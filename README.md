@@ -48,10 +48,34 @@ Please rename `.env_example` to `.env` And fill in the variables.
 
 #### Run in dev mode
 
-Run the development server:
+You can start the entire development environment (Docker infrastructure + all Node services) with a single command:
 
 ```bash
-npm run dev
+npm run dev:all
+```
+
+This command:
+
+1. Executes `npm run docker:infra` in the background and waits until all containers (MongoDB, Kafka, Redis, Kafbat UI) are healthy and ready.
+2. Automatically launches all three services concurrently in the same terminal with distinct colored prefixes:
+   - **Consumer Worker** (`consumer:dev`)
+   - **Outbox Worker** (`worker:dev`)
+   - **HTTP API** (`dev`)
+
+Pressing `Ctrl + C` gracefully terminates all three processes at once.
+
+If your Docker infrastructure is already up and running and you only want to start the three Node services:
+
+```bash
+npm run dev:services
+```
+
+Or you can run each process independently in separate terminals:
+
+```bash
+npm run dev           # HTTP API
+npm run worker:dev    # Outbox Worker (tails outbox collection change stream)
+npm run consumer:dev  # Consumer Worker (Kafka consumer)
 ```
 
 #### Run the build
@@ -68,29 +92,17 @@ Or just with:
 npm run docker:local
 ```
 
-#### Run the outbox worker (event bus)
+#### Architecture of workers (event bus & consumers)
 
-The HTTP API and the **outbox worker** are two separate processes that share the
-same codebase and the same MongoDB. The API, inside each write transaction,
-stages domain events into the `outbox` collection; the worker tails that
-collection and forwards every staged event downstream. See
-[`docs/spec/modules/event-bus.md`](docs/spec/modules/event-bus.md) for the full
-design.
+The HTTP API, the **outbox worker**, and the **consumer worker** are separate processes that share the same codebase:
 
-Run them in two terminals (Mongo must be up — see _Setup Local Persistence_):
+- The **API**, inside each write transaction, stages domain events into the `outbox` collection.
+- The **outbox worker** tails that collection (via MongoDB change streams) and publishes staged events to Kafka downstream.
+- The **consumer worker** subscribes to Kafka topics (e.g. `agro.domain.events`) and processes incoming events.
 
-```bash
-npm run dev          # terminal A — HTTP API
-npm run worker:dev   # terminal B — outbox worker (watch mode, no build needed)
-```
+See [`docs/spec/modules/event-bus.md`](docs/spec/modules/event-bus.md) for the full design.
 
-The worker reads a **MongoDB change stream**, which only works against a replica
-set. The local Mongo from `npm run docker:infra` already runs as replica set
-`rs0`, so no extra setup is needed. The worker needs only the `MONGO_*` variables
-(it has no HTTP port and does not use Redis); the shared `.env` already covers it.
-
-Trigger an event (e.g. delete a bed) and the worker logs the forwarded event and
-persists its progress in the `outbox_progress` collection.
+The local Mongo from `npm run docker:infra` runs as replica set `rs0` (required for change streams), so no extra manual setup is needed.
 
 ### Setup Local Infrastructure
 
