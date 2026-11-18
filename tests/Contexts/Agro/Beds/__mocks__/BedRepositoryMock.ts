@@ -3,7 +3,10 @@
 import type { Bed } from '../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedFilter } from '../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
-import type { BedRepository } from '../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import type {
+  BedRepository,
+  SoftDeletedBedRef
+} from '../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { bedDomainMapper } from '../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
@@ -73,6 +76,16 @@ export class BedRepositoryMock
         this.storage.set(bed.id, this.toDomain(primitives));
       }
     }
+  }
+
+  // Active crops live in another repository, so this fake cannot honour the
+  // contract; a test that needs the query stubs it instead.
+  findSoftDeletedWithActiveCrops(): Promise<SoftDeletedBedRef[]> {
+    return Promise.reject(
+      new Error(
+        'BedRepositoryMock cannot see crops: stub findSoftDeletedWithActiveCrops in the test'
+      )
+    );
   }
 
   protected toDomain(primitives: BedPrimitives): Bed {

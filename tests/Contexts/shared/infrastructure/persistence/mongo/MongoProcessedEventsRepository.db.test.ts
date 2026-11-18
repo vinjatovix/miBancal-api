@@ -176,4 +176,55 @@ describe('MongoProcessedEventsRepository (integration)', () => {
       expect(ttlIndex?.expireAfterSeconds).toBe(1209600);
     });
   });
+
+  describe('claimTtlSeconds', () => {
+    const TTL_INDEX = 'processed_events_processedAt_ttl';
+
+    // Indexes survive the reset, so drop the collection: the next test then
+    // starts again from exactly what the migration creates.
+    afterEach(async () => {
+      const [existing] = await db
+        .listCollections({ name: 'processed_events' })
+        .toArray();
+      if (existing) await db.collection('processed_events').drop();
+    });
+
+    it('reads how long claims last from the TTL index the migration creates', async () => {
+      await expect(repository.claimTtlSeconds()).resolves.toBe(1209600);
+    });
+
+    it('reads whichever TTL index expires the claims, whatever its name', async () => {
+      const processedEvents = db.collection('processed_events');
+      await processedEvents.dropIndex(TTL_INDEX);
+      await processedEvents.createIndex(
+        { processedAt: 1 },
+        { name: 'claims_expire_hourly', expireAfterSeconds: 3600 }
+      );
+
+      await expect(repository.claimTtlSeconds()).resolves.toBe(3600);
+    });
+
+    it('ignores TTL indexes on other fields', async () => {
+      const processedEvents = db.collection('processed_events');
+      await processedEvents.dropIndex(TTL_INDEX);
+      await processedEvents.createIndex(
+        { consumer: 1 },
+        { name: 'unrelated_ttl', expireAfterSeconds: 3600 }
+      );
+
+      await expect(repository.claimTtlSeconds()).resolves.toBeUndefined();
+    });
+
+    it('reports no TTL when the index is missing', async () => {
+      await db.collection('processed_events').dropIndex(TTL_INDEX);
+
+      await expect(repository.claimTtlSeconds()).resolves.toBeUndefined();
+    });
+
+    it('reports no TTL before the collection exists', async () => {
+      await db.collection('processed_events').drop();
+
+      await expect(repository.claimTtlSeconds()).resolves.toBeUndefined();
+    });
+  });
 });

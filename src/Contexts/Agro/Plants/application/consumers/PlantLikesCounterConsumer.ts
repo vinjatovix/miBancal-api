@@ -1,6 +1,8 @@
-import type { DomainEventConsumer } from '../../../../shared/application/consumers/index.js';
+import {
+  type DomainEventConsumer,
+  isDuplicateClaimError
+} from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import { DomainConflictException } from '../../../../shared/domain/errors/index.js';
 import type {
   KafkaDomainEventEnvelope,
   ProcessedEventsRepository
@@ -45,7 +47,7 @@ export class PlantLikesCounterConsumer implements DomainEventConsumer {
   }
 
   public async handle(envelope: KafkaDomainEventEnvelope): Promise<void> {
-    const { eventId, eventName, aggregateId, occurredAt, payload } = envelope;
+    const { eventId, eventName, aggregateId, payload } = envelope;
 
     if (!this.eventNames.has(eventName)) {
       this.logger.debug('Domain event ignored by consumer', {
@@ -69,15 +71,12 @@ export class PlantLikesCounterConsumer implements DomainEventConsumer {
     }
 
     const plantId = payload.plantId ?? aggregateId;
-    const processedAt = occurredAt ? new Date(occurredAt) : new Date();
 
     try {
       await this.unitOfWork.run(async () => {
-        await this.processedEventsRepository.claim(
-          this.name,
-          eventId,
-          processedAt
-        );
+        // Stamped at processing time, never earlier than the broker's copy
+        // of the event, so the claim's TTL outlasts the topic retention.
+        await this.processedEventsRepository.claim(this.name, eventId);
 
         const plantExists = await this.plantRepository.exists(plantId);
         if (!plantExists) {
@@ -105,7 +104,7 @@ export class PlantLikesCounterConsumer implements DomainEventConsumer {
         aggregateId
       });
     } catch (error: unknown) {
-      if (this.isDuplicateKeyError(error)) {
+      if (isDuplicateClaimError(error)) {
         this.logger.info('Duplicate domain event skipped', {
           eventId,
           eventName,
@@ -121,26 +120,5 @@ export class PlantLikesCounterConsumer implements DomainEventConsumer {
       });
       throw error;
     }
-  }
-
-  private isDuplicateKeyError(error: unknown): boolean {
-    if (error instanceof DomainConflictException) {
-      return true;
-    }
-
-    if (typeof error === 'object' && error !== null) {
-      const err = error as { code?: number; message?: string };
-      if (err.code === 11000) {
-        return true;
-      }
-      if (
-        typeof err.message === 'string' &&
-        (err.message.includes('E11000') || err.message.includes('Duplicate'))
-      ) {
-        return true;
-      }
-    }
-
-    return false;
   }
 }

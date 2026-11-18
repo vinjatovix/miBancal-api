@@ -6,6 +6,13 @@ import type { Bed } from '../../entities/Bed.js';
 import type { BedFilter } from '../../entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../entities/types/BedPrimitives.js';
 
+export type SoftDeletedBedRef = {
+  id: string;
+  ownerId: string;
+  deletedBy: string;
+  deletedAt: Date;
+};
+
 export interface BedRepository {
   findById(id: string): Promise<Nullable<Bed>>;
   findOwnedActiveById(id: string, userId: string): Promise<Nullable<Bed>>;
@@ -33,4 +40,11 @@ export interface BedRepository {
   exists(id: string): Promise<boolean>;
   findByUserId(userId: string, filter?: BedFilter): Promise<Bed[]>;
   updateLayouts(beds: Bed[]): Promise<void>;
+  /**
+   * Beds deleted strictly before `deletedBefore`, oldest deletion first;
+   * `deletedBy` is the bed's last audited updater.
+   */
+  findSoftDeletedWithActiveCrops(
+    deletedBefore: Date
+  ): Promise<SoftDeletedBedRef[]>;
 }

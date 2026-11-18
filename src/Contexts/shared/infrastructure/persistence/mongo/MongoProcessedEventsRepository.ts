@@ -1,7 +1,23 @@
-import type { Db, Document } from 'mongodb';
+import {
+  type Db,
+  type Document,
+  type IndexDescriptionInfo,
+  MongoServerError
+} from 'mongodb';
 
 import type { ProcessedEventsRepository } from '../../../domain/events/ProcessedEventsRepository.js';
 import { MongoRepository } from './MongoRepository.js';
+
+const CLAIM_TTL_FIELD = 'processedAt';
+const NAMESPACE_NOT_FOUND = 26;
+
+// A TTL index is single-field: the one on the claim instant expires claims.
+const isClaimTtlIndex = ({
+  key,
+  expireAfterSeconds
+}: IndexDescriptionInfo): boolean =>
+  typeof expireAfterSeconds === 'number' &&
+  Object.keys(key).join() === CLAIM_TTL_FIELD;
 
 export type MongoProcessedEventsRepositoryDependencies = {
   db: Db;
@@ -65,5 +81,26 @@ export class MongoProcessedEventsRepository
     return this.handleMongoError(() =>
       this.collection().countDocuments({}, this.sessionOptions())
     );
+  }
+
+  public async claimTtlSeconds(): Promise<number | undefined> {
+    const indexes = await this.handleMongoError(() => this.claimIndexes());
+
+    return indexes.find(isClaimTtlIndex)?.expireAfterSeconds;
+  }
+
+  private async claimIndexes(): Promise<IndexDescriptionInfo[]> {
+    try {
+      return await this.collection().indexes();
+    } catch (error: unknown) {
+      // The collection appears with the first claim or the migration.
+      if (
+        error instanceof MongoServerError &&
+        error.code === NAMESPACE_NOT_FOUND
+      ) {
+        return [];
+      }
+      throw error;
+    }
   }
 }

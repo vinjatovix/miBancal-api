@@ -59,9 +59,11 @@ const buildContainer = (
 };
 
 describe('consumerRegistry', () => {
-  it('registers plantLikesCounterConsumer in the consumer registry', () => {
-    expect(CONSUMER_REGISTRATIONS).toContain('plantLikesCounterConsumer');
-    expect(CONSUMER_REGISTRATIONS).toEqual(['plantLikesCounterConsumer']);
+  it('registers the plant likes counter and the bed deletion crop cascade consumers', () => {
+    expect(CONSUMER_REGISTRATIONS).toEqual([
+      'plantLikesCounterConsumer',
+      'removeCropsOnBedDeletedConsumer'
+    ]);
   });
 
   it('resolves every registered consumer key and the logger from the container into a ConsumerDispatcher', () => {
@@ -71,7 +73,11 @@ describe('consumerRegistry', () => {
       'plant.unliked'
     ]);
     const consumersByKey: Record<string, FakeConsumer> = {
-      plantLikesCounterConsumer: plantLikesConsumer
+      plantLikesCounterConsumer: plantLikesConsumer,
+      removeCropsOnBedDeletedConsumer: buildConsumer(
+        'bed-deleted-crop-cascade',
+        ['bed.deleted']
+      )
     };
     const { container, resolve } = buildContainer(consumersByKey, logger);
 
@@ -90,18 +96,27 @@ describe('consumerRegistry', () => {
       'plant.liked',
       'plant.unliked'
     ]);
+    const cropCascadeConsumer = buildConsumer('bed-deleted-crop-cascade', [
+      'bed.deleted'
+    ]);
     const consumersByKey: Record<string, FakeConsumer> = {
-      plantLikesCounterConsumer: plantLikesConsumer
+      plantLikesCounterConsumer: plantLikesConsumer,
+      removeCropsOnBedDeletedConsumer: cropCascadeConsumer
     };
     const { container } = buildContainer(consumersByKey, logger);
     const dispatcher = buildConsumerDispatcher(container);
 
     await dispatcher.dispatch(buildEnvelope('plant.liked'));
+    await dispatcher.dispatch(buildEnvelope('bed.deleted'));
     await dispatcher.dispatch(buildEnvelope('unrelated.event'));
 
     expect(plantLikesConsumer.handle).toHaveBeenCalledTimes(1);
     expect(plantLikesConsumer.handle).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'plant.liked' })
+    );
+    expect(cropCascadeConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(cropCascadeConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'bed.deleted' })
     );
   });
 });

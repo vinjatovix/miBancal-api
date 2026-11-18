@@ -66,18 +66,32 @@ Given('a bed exists for another user', async function (this: AgroWorld) {
   this.bedId = bed.id;
 });
 
+async function seedSoftDeletedBed(
+  world: AgroWorld,
+  deletedAt: Date
+): Promise<void> {
+  const bedSeeder = BedSeeder(suite().httpServer, tokenFor(world, 'user'));
+  const bed = await bedSeeder.createOne({});
+  const bedIdStr = bed.id.toString();
+
+  world.storedDocument = await softDeleteDocument('beds', bedIdStr, {
+    deleted: true,
+    deletedAt: deletedAt.toISOString()
+  });
+  world.bedId = bedIdStr;
+}
+
 Given(
   'a soft-deleted bed exists for the current user',
   async function (this: AgroWorld) {
-    const bedSeeder = BedSeeder(suite().httpServer, tokenFor(this, 'user'));
-    const bed = await bedSeeder.createOne({});
-    const bedIdStr = bed.id.toString();
+    await seedSoftDeletedBed(this, new Date());
+  }
+);
 
-    this.storedDocument = await softDeleteDocument('beds', bedIdStr, {
-      deleted: true,
-      deletedAt: new Date().toISOString()
-    });
-    this.bedId = bedIdStr;
+Given(
+  'a soft-deleted bed exists for the current user, deleted {int} minutes ago',
+  async function (this: AgroWorld, minutesAgo: number) {
+    await seedSoftDeletedBed(this, new Date(Date.now() - minutesAgo * 60_000));
   }
 );
 

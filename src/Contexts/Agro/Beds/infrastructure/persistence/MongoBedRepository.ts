@@ -3,13 +3,27 @@ import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../../shared/domain/types/UnknownRecord.js';
 import { DomainConflictException } from '../../../../shared/domain/errors/index.js';
 import { MongoCrudRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoCrudRepository.js';
-import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
+import {
+  fromMongoId,
+  toMongoId
+} from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
+import { PlantInstanceLifecycleStatus } from '../../../PlantInstances/domain/entities/types/index.js';
 import type { Bed } from '../../domain/entities/Bed.js';
 import type { BedFilter } from '../../domain/entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../domain/entities/types/BedPrimitives.js';
-import type { BedRepository } from '../../domain/repositories/interfaces/BedRepository.js';
+import type {
+  BedRepository,
+  SoftDeletedBedRef
+} from '../../domain/repositories/interfaces/BedRepository.js';
 import type { BedPersistenceMapper } from '../../mappers/interfaces/BedPersistenceMapper.js';
 import type { MongoBedDocument } from './types/MongoBedDocument.js';
+
+const PLANT_INSTANCES_COLLECTION = 'plant_instances';
+
+type SoftDeletedBedDocument = Pick<MongoBedDocument, '_id' | 'userId'> & {
+  deletedAt: string;
+  metadata: Pick<MongoBedDocument['metadata'], 'updatedBy'>;
+};
 
 export type MongoBedRepositoryDependencies = {
   db: Db;
@@ -160,6 +174,60 @@ export class MongoBedRepository
     });
 
     await this.collection().bulkWrite(operations, this.sessionOptions());
+  }
+
+  async findSoftDeletedWithActiveCrops(
+    deletedBefore: Date
+  ): Promise<SoftDeletedBedRef[]> {
+    const documents = await this.collection()
+      .aggregate<SoftDeletedBedDocument>(
+        [
+          {
+            $match: {
+              deleted: true,
+              deletedAt: { $lt: deletedBefore.toISOString() }
+            }
+          },
+          { $sort: { deletedAt: 1 } },
+          {
+            $lookup: {
+              from: PLANT_INSTANCES_COLLECTION,
+              localField: '_id',
+              foreignField: 'bedId',
+              let: { ownerId: '$userId' },
+              pipeline: [
+                {
+                  $match: {
+                    instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
+                    $expr: { $eq: ['$userId', '$$ownerId'] }
+                  }
+                },
+                { $limit: 1 },
+                { $project: { _id: 1 } }
+              ],
+              as: 'activeCrops'
+            }
+          },
+          { $match: { activeCrops: { $ne: [] } } },
+          {
+            $project: {
+              _id: 1,
+              userId: 1,
+              deletedAt: 1,
+              'metadata.updatedBy': 1
+            }
+          }
+        ],
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => ({
+      id: fromMongoId(document._id),
+      ownerId: fromMongoId(document.userId),
+      deletedBy: document.metadata.updatedBy,
+      deletedAt: new Date(document.deletedAt)
+    }));
   }
 
   protected activeFilter(): UnknownRecord {

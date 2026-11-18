@@ -1,12 +1,20 @@
 import { asClass } from 'awilix';
-import { Collection, type MongoClient } from 'mongodb';
+import { Collection, type Document, type MongoClient } from 'mongodb';
+import { up as createPlantInstancesCollection } from '../../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
+import { up as createBedsSoftDeletedIndex } from '../../../../../../../migrations/scripts/20261117120000-create-beds-soft-deleted-index.js';
 import { randomBedId } from '../../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedPrimitives } from '../../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
 import type { BedRepository } from '../../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { MongoBedRepository } from '../../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { bedDomainMapper } from '../../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
-import { randomUserId } from '../../../../../../../src/Contexts/Auth/domain/UserId.js';
+import { PlantInstanceLifecycleStatus } from '../../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import type { MongoPlantInstanceDocument } from '../../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
+import { plantInstancePersistenceMapper } from '../../../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
+import {
+  randomUserId,
+  type UserId
+} from '../../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
   DomainConflictException,
   DomainNotFoundException,
@@ -17,11 +25,56 @@ import {
   type DbTestContext
 } from '../../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { random } from '../../../../../shared/fixtures/random.js';
+import { PlantInstanceMother } from '../../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedFactory } from '../../../domain/mothers/BedFactory.js';
 
 let context: DbTestContext;
 let repository: BedRepository;
 let client: MongoClient;
+
+async function saveSoftDeletedBed(
+  deletedBy: string,
+  deletedAt: Date
+): Promise<Bed> {
+  const bed = BedFactory.create();
+  bed.markAsDeleted(deletedBy, deletedAt);
+  await repository.save(bed);
+  return bed;
+}
+
+async function seedCrops(
+  bed: Bed,
+  count: number,
+  instanceStatus: PlantInstanceLifecycleStatus = PlantInstanceLifecycleStatus.ACTIVE,
+  ownerId: UserId = bed.userId
+): Promise<void> {
+  const crops = Array.from({ length: count }, () => ({
+    ...plantInstancePersistenceMapper.toMongoDocument(
+      PlantInstanceMother.create({ userId: ownerId, bedId: bed.id })
+    ),
+    instanceStatus
+  }));
+  await client
+    .db()
+    .collection<MongoPlantInstanceDocument>('plant_instances')
+    .insertMany(crops);
+}
+
+async function pipelineSentBy(
+  read: () => Promise<unknown>
+): Promise<Document[]> {
+  const aggregateSpy = jest.spyOn(Collection.prototype, 'aggregate');
+
+  try {
+    await read();
+    const [pipeline] = aggregateSpy.mock.calls.at(-1) ?? [];
+    if (pipeline === undefined) throw new TypeError('No aggregate was sent');
+
+    return pipeline;
+  } finally {
+    aggregateSpy.mockRestore();
+  }
+}
 
 async function findExisting(id: string): Promise<Bed> {
   const found = await repository.findById(id);
@@ -40,6 +93,8 @@ describe('MongoBedRepository', () => {
     });
     client = context.client;
     repository = context.container.resolve<BedRepository>('bedRepository');
+    await createPlantInstancesCollection(client.db());
+    await createBedsSoftDeletedIndex(client.db());
   });
 
   beforeEach(async () => {
@@ -573,6 +628,131 @@ describe('MongoBedRepository', () => {
       });
 
       expect(found).toEqual([]);
+    });
+  });
+
+  describe('findSoftDeletedWithActiveCrops', () => {
+    const CUTOFF = new Date('2026-11-17T12:00:00.000Z');
+    const BEFORE_CUTOFF = new Date('2026-11-17T10:00:00.000Z');
+
+    it('returns a soft-deleted bed that still has active crops, with its owner, deleter and deletion instant', async () => {
+      const bed = await saveSoftDeletedBed('deleter', BEFORE_CUTOFF);
+      await seedCrops(bed, 2);
+
+      const found = await repository.findSoftDeletedWithActiveCrops(CUTOFF);
+
+      expect(found).toEqual([
+        {
+          id: bed.id,
+          ownerId: bed.userId,
+          deletedBy: 'deleter',
+          deletedAt: BEFORE_CUTOFF
+        }
+      ]);
+    });
+
+    it('leaves out active beds even when they have active crops', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+      await seedCrops(bed, 2);
+
+      await expect(
+        repository.findSoftDeletedWithActiveCrops(CUTOFF)
+      ).resolves.toEqual([]);
+    });
+
+    it('leaves out soft-deleted beds whose crops are all removed', async () => {
+      const bed = await saveSoftDeletedBed('deleter', BEFORE_CUTOFF);
+      await seedCrops(bed, 3, PlantInstanceLifecycleStatus.REMOVED);
+
+      await expect(
+        repository.findSoftDeletedWithActiveCrops(CUTOFF)
+      ).resolves.toEqual([]);
+    });
+
+    // The sweep retires crops by bed and owner, so reporting a bed whose active
+    // crops belong to someone else would warn on every sweep and retire none.
+    it('leaves out soft-deleted beds whose only active crops belong to another user', async () => {
+      const bed = await saveSoftDeletedBed('deleter', BEFORE_CUTOFF);
+      await seedCrops(
+        bed,
+        2,
+        PlantInstanceLifecycleStatus.ACTIVE,
+        randomUserId()
+      );
+
+      await expect(
+        repository.findSoftDeletedWithActiveCrops(CUTOFF)
+      ).resolves.toEqual([]);
+    });
+
+    it('leaves out soft-deleted beds that never had crops', async () => {
+      await saveSoftDeletedBed('deleter', BEFORE_CUTOFF);
+
+      await expect(
+        repository.findSoftDeletedWithActiveCrops(CUTOFF)
+      ).resolves.toEqual([]);
+    });
+
+    it('leaves out beds deleted at or after the cutoff', async () => {
+      const justBefore = await saveSoftDeletedBed(
+        'deleter',
+        new Date(CUTOFF.getTime() - 1)
+      );
+      const atCutoff = await saveSoftDeletedBed('deleter', CUTOFF);
+      await seedCrops(justBefore, 1);
+      await seedCrops(atCutoff, 1);
+
+      const found = await repository.findSoftDeletedWithActiveCrops(CUTOFF);
+
+      expect(found.map(({ id }) => id)).toEqual([justBefore.id]);
+    });
+
+    it('returns only the orphaned beds among a mix, oldest deletion first', async () => {
+      const newer = await saveSoftDeletedBed(
+        'newer-deleter',
+        new Date('2026-11-17T11:00:00.000Z')
+      );
+      const older = await saveSoftDeletedBed(
+        'older-deleter',
+        new Date('2026-11-17T08:00:00.000Z')
+      );
+      const settled = await saveSoftDeletedBed('settled', BEFORE_CUTOFF);
+      await seedCrops(newer, 1);
+      await seedCrops(older, 1);
+      await seedCrops(settled, 1, PlantInstanceLifecycleStatus.REMOVED);
+
+      const found = await repository.findSoftDeletedWithActiveCrops(CUTOFF);
+
+      expect(found.map(({ id }) => id)).toEqual([older.id, newer.id]);
+    });
+
+    it('serves the beds and the crop lookup from indexes, never a collection scan', async () => {
+      const bed = await saveSoftDeletedBed('deleter', BEFORE_CUTOFF);
+      await seedCrops(bed, 2);
+      const active = BedFactory.create();
+      await repository.save(active);
+      await seedCrops(active, 1);
+
+      const pipeline = await pipelineSentBy(() =>
+        repository.findSoftDeletedWithActiveCrops(CUTOFF)
+      );
+      const explain = await client
+        .db()
+        .collection('beds')
+        .aggregate(pipeline)
+        .explain('executionStats');
+      const plan = JSON.stringify(explain);
+      const cropLookup = (explain.stages as Document[]).find(
+        (stage) => '$lookup' in stage
+      );
+
+      expect(plan).not.toContain('COLLSCAN');
+      expect(plan).toContain('beds_soft_deleted_deletedAt');
+      expect(cropLookup?.collectionScans).toBe(0);
+      expect(cropLookup?.indexesUsed).toEqual([
+        expect.stringMatching(/^plant_instances_/)
+      ]);
     });
   });
 });

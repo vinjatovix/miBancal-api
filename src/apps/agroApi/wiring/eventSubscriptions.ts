@@ -12,13 +12,12 @@ export type EventSubscription = {
   handler: EventHandlerComponentKey;
 };
 
-export const EVENT_SUBSCRIPTIONS: EventSubscription[] = [
-  { eventName: 'bed.deleted', handler: 'removeCropsOnBedDeleted' }
-];
+export const EVENT_SUBSCRIPTIONS: EventSubscription[] = [];
 
 export function registerEventSubscribers(container: AppContainer): void {
   const eventBus = container.resolve('eventBus');
 
+  // eslint-disable-next-line sonarjs/no-empty-collection -- empty since the bed-deletion crop cascade moved to the consumer worker; kept as the assembly seam for future in-process reactors
   for (const { eventName, handler } of EVENT_SUBSCRIPTIONS) {
     eventBus.subscribe(eventName, container.resolve(handler));
   }

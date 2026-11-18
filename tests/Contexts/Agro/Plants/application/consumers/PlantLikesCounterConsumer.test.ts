@@ -53,7 +53,8 @@ describe('PlantLikesCounterConsumer', () => {
     const processedEventsRepository: ProcessedEventsRepository = {
       claim,
       has,
-      count
+      count,
+      claimTtlSeconds: jest.fn()
     };
 
     const plantLikesCounterRepository: PlantLikesCounterRepository = {
@@ -119,8 +120,7 @@ describe('PlantLikesCounterConsumer', () => {
       expect(run).toHaveBeenCalledTimes(1);
       expect(claim).toHaveBeenCalledWith(
         'plant-likes-counter',
-        envelope.eventId,
-        expect.any(Date)
+        envelope.eventId
       );
       expect(increment).toHaveBeenCalledWith(plantId);
       expect(info).toHaveBeenCalledWith(
@@ -161,8 +161,7 @@ describe('PlantLikesCounterConsumer', () => {
       expect(run).toHaveBeenCalledTimes(1);
       expect(claim).toHaveBeenCalledWith(
         'plant-likes-counter',
-        envelope.eventId,
-        expect.any(Date)
+        envelope.eventId
       );
       expect(decrement).toHaveBeenCalledWith(plantId);
       expect(info).toHaveBeenCalledWith(
@@ -312,8 +311,7 @@ describe('PlantLikesCounterConsumer', () => {
 
       expect(claim).toHaveBeenCalledWith(
         'plant-likes-counter',
-        envelope.eventId,
-        expect.any(Date)
+        envelope.eventId
       );
       expect(increment).not.toHaveBeenCalled();
       expect(info).toHaveBeenCalledWith(

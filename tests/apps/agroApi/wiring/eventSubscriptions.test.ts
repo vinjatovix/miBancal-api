@@ -1,79 +1,38 @@
 import type { AppContainer } from '../../../../src/apps/agroApi/wiring/ContainerCradle.js';
-import {
-  EVENT_SUBSCRIPTIONS,
-  registerEventSubscribers
-} from '../../../../src/apps/agroApi/wiring/eventSubscriptions.js';
-import { BedDeleted } from '../../../../src/Contexts/Agro/Beds/domain/events/index.js';
+import { registerEventSubscribers } from '../../../../src/apps/agroApi/wiring/eventSubscriptions.js';
 import type { EventHandler } from '../../../../src/Contexts/shared/application/eventBus/index.js';
 import type { DomainEvent } from '../../../../src/Contexts/shared/domain/events/index.js';
 import { InMemoryEventBusAdapter } from '../../../../src/Contexts/shared/infrastructure/eventBus/index.js';
-import { random } from '../../../Contexts/shared/fixtures/random.js';
 
 describe('registerEventSubscribers', () => {
-  const buildContainer = (
+  // Every reactor the API could subscribe records its run, so the test keeps
+  // guarding these events when unrelated in-process reactors are added.
+  const containerWith = (
     bus: InMemoryEventBusAdapter,
-    calls: string[]
-  ): AppContainer => {
-    const record = (name: string): EventHandler => {
-      return (): Promise<void> => {
-        calls.push(name);
-        return Promise.resolve();
-      };
-    };
+    reactorRuns: string[]
+  ): AppContainer =>
+    ({
+      resolve: (name: string): unknown => {
+        if (name === 'eventBus') return bus;
 
-    const handlers: Record<string, EventHandler> = {};
-    for (const { handler } of EVENT_SUBSCRIPTIONS) {
-      handlers[handler] = record(handler);
-    }
+        const reactor: EventHandler = () => {
+          reactorRuns.push(name);
+          return Promise.resolve();
+        };
+        return reactor;
+      }
+    }) as unknown as AppContainer;
 
-    return {
-      resolve: (name: string): unknown =>
-        name === 'eventBus' ? bus : handlers[name]
-    } as unknown as AppContainer;
-  };
-
-  const bedDeleted = (): BedDeleted =>
-    new BedDeleted({
-      bedId: random.uuid(),
-      ownerId: random.uuid(),
-      deletedBy: 'deleter',
-      occurredAt: '2026-11-14T10:00:00.000Z'
-    });
-
-  it('routes every declared row to exactly its reactor and no other', async () => {
-    expect(EVENT_SUBSCRIPTIONS.length).toBeGreaterThan(0);
-
-    for (const { eventName, handler } of EVENT_SUBSCRIPTIONS) {
+  it.each(['bed.deleted', 'plant.liked', 'plant.unliked'])(
+    'runs no in-process reactor for %s, which only the consumer worker handles',
+    async (eventName) => {
       const bus = new InMemoryEventBusAdapter();
-      const calls: string[] = [];
+      const reactorRuns: string[] = [];
 
-      registerEventSubscribers(buildContainer(bus, calls));
+      registerEventSubscribers(containerWith(bus, reactorRuns));
       await bus.publish([{ eventName } as unknown as DomainEvent]);
 
-      expect(calls).toEqual([handler]);
+      expect(reactorRuns).toEqual([]);
     }
-  });
-
-  it('runs a second reactor added to an existing fact, in registration order, with no producer change', async () => {
-    const bus = new InMemoryEventBusAdapter();
-    const calls: string[] = [];
-
-    registerEventSubscribers(buildContainer(bus, calls));
-    bus.subscribe('bed.deleted', (): Promise<void> => {
-      calls.push('secondReactor');
-      return Promise.resolve();
-    });
-
-    await bus.publish([bedDeleted()]);
-
-    expect(calls).toEqual(['removeCropsOnBedDeleted', 'secondReactor']);
-  });
-
-  it('excludes plant.liked and plant.unliked from in-process subscriptions', () => {
-    const eventNames = EVENT_SUBSCRIPTIONS.map((sub) => sub.eventName);
-
-    expect(eventNames).not.toContain('plant.liked');
-    expect(eventNames).not.toContain('plant.unliked');
-    expect(eventNames).toEqual(['bed.deleted']);
-  });
+  );
 });

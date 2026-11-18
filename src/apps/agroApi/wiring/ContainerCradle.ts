@@ -134,10 +134,7 @@ import type { MongoAuthRepository } from '../../../Contexts/Auth/infrastructure/
 import type { CheckHealth } from '../../../Contexts/health/application/useCases/CheckHealth.js';
 import type { BackgroundTasks } from '../../../Contexts/shared/application/background/index.js';
 import type { CacheRepository } from '../../../Contexts/shared/application/cache/index.js';
-import type {
-  EventBus,
-  EventHandler
-} from '../../../Contexts/shared/application/eventBus/index.js';
+import type { EventBus } from '../../../Contexts/shared/application/eventBus/index.js';
 import type { UnitOfWork } from '../../../Contexts/shared/application/interfaces/index.js';
 import type { Mailer } from '../../../Contexts/shared/application/mailer/index.js';
 import type { OutboxRepository } from '../../../Contexts/shared/application/outbox/index.js';
@@ -366,8 +363,6 @@ export type ContainerCradle = {
   listPlantRelations: ListPlantRelations;
   updatePlantRelation: UpdatePlantRelation;
   deletePlantRelation: DeletePlantRelation;
-
-  removeCropsOnBedDeleted: EventHandler;
 
   healthController: HealthController;
   registerUserLocalController: RegisterUserLocalController;

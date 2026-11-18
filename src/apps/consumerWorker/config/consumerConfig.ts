@@ -1,18 +1,20 @@
 import env from 'env-var';
 
+import { CASCADE_GRACE_PERIOD_MS } from '../../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import type {
   RetryConfig,
   RetryLevelConfig
 } from '../../../Contexts/shared/application/consumers/index.js';
 import { loadEnvFile } from '../../../shared/infrastructure/config/loadEnvFile.js';
 
-const DEFAULT_PROCESSED_EVENTS_TTL_SECONDS = 1209600; // 14 days
 const DEFAULT_TOPIC_RETENTION_SECONDS = 604800; // 7 days
 
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_RETRY_DELAYS_MS = '5000,30000,300000';
 const DEFAULT_RETRY_TOPIC_LABELS = '5s,30s,5m';
 const DEFAULT_RETRY_CLIENT_ID = 'agro-domain-events-consumer-producer';
+
+const DEFAULT_RECONCILIATION_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
 const splitCsv = (value: string): string[] =>
   value
@@ -43,6 +45,17 @@ const assertStrictlyAscending = (delays: readonly number[]): void => {
   }
 };
 
+// The reconciliation sweep must only take over beds the crop cascade gave up
+// on, so the whole retry ladder has to run out within the sweep's grace period.
+const assertLadderEndsWithinSweepGrace = (delays: readonly number[]): void => {
+  const ladderMs = delays.reduce((total, delay) => total + delay, 0);
+  if (ladderMs >= CASCADE_GRACE_PERIOD_MS) {
+    throw new Error(
+      `CONSUMER_RETRY_DELAYS_MS must add up to less than the ${CASCADE_GRACE_PERIOD_MS} ms reconciliation sweep grace period, received ${ladderMs} ms`
+    );
+  }
+};
+
 const buildRetryConfig = (mainTopic: string): RetryConfig => {
   const maxRetries = env
     .get('CONSUMER_MAX_RETRIES')
@@ -68,6 +81,7 @@ const buildRetryConfig = (mainTopic: string): RetryConfig => {
     );
   }
   assertStrictlyAscending(delays);
+  assertLadderEndsWithinSweepGrace(delays);
 
   const levels: RetryLevelConfig[] = labels.map((label, index) => ({
     label,
@@ -98,6 +112,21 @@ const buildRetryConfig = (mainTopic: string): RetryConfig => {
   };
 };
 
+const buildReconciliationConfig = (): { sweepIntervalMs: number } => {
+  const sweepIntervalMs = env
+    .get('CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS')
+    .default(String(DEFAULT_RECONCILIATION_SWEEP_INTERVAL_MS))
+    .asIntPositive();
+
+  if (sweepIntervalMs === 0) {
+    throw new Error(
+      'CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS must be greater than zero'
+    );
+  }
+
+  return { sweepIntervalMs };
+};
+
 function loadConsumerConfig() {
   loadEnvFile();
 
@@ -115,33 +144,31 @@ function loadConsumerConfig() {
 
   const topic = env.get('KAFKA_TOPIC').default('agro.domain.events').asString();
 
+  // Derived from the topic so workers on different topics never share a group
+  // on the same broker: KafkaJS members subscribed to different topics starve
+  // each other. The default topic still yields agro-domain-events-consumer.
   const consumerGroupId = env
     .get('KAFKA_CONSUMER_GROUP_ID')
-    .default('agro-domain-events-consumer')
+    .default(`${topic.replaceAll('.', '-')}-consumer`)
     .asString();
 
+  // Not KAFKA_CLIENT_ID: the outbox worker reads that one, and both workers
+  // load the same env file, which overrides the process environment.
   const clientId = env
-    .get('KAFKA_CLIENT_ID')
+    .get('KAFKA_CONSUMER_CLIENT_ID')
     .default('agro-domain-events-consumer')
     .asString();
 
-  const processedEventsTtlSeconds = env
-    .get('PROCESSED_EVENTS_TTL_SECONDS')
-    .default(String(DEFAULT_PROCESSED_EVENTS_TTL_SECONDS))
-    .asIntPositive();
-
+  // Declared, not applied: the broker owns the topic's retention. The worker
+  // checks the processed-event claims outlive it once Mongo is reachable.
   const topicRetentionSeconds = env
     .get('KAFKA_TOPIC_RETENTION_SECONDS')
     .default(String(DEFAULT_TOPIC_RETENTION_SECONDS))
     .asIntPositive();
 
-  if (processedEventsTtlSeconds < topicRetentionSeconds) {
-    throw new Error(
-      `PROCESSED_EVENTS_TTL_SECONDS (${processedEventsTtlSeconds}) must be greater than or equal to broker topic retention (${topicRetentionSeconds})`
-    );
-  }
-
   const retry = buildRetryConfig(topic);
+
+  const reconciliation = buildReconciliationConfig();
 
   return {
     kafka: {
@@ -150,9 +177,9 @@ function loadConsumerConfig() {
       consumerGroupId,
       clientId
     },
-    processedEventsTtlSeconds,
     topicRetentionSeconds,
-    retry
+    retry,
+    reconciliation
   };
 }
 

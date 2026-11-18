@@ -122,6 +122,26 @@ Feature: Place a Crop in a Bed
         Then the response status code should be 404
         And response matches OpenAPI contract
 
+    Scenario: Placing a crop in a soft-deleted bed returns a 404
+        Given a family exists
+        And a plant exists
+        And a soft-deleted bed exists for the current user
+        When I send a POST user request to "/api/v1/plant-instances" with body
+            """
+            {
+                "id": "e7b0e1b2-5f11-4a12-8e12-9c12345678b1",
+                "bedId": "<bedId>",
+                "plantId": "<plantId>",
+                "position": {
+                    "x": 20,
+                    "y": 20
+                }
+            }
+            """
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+        And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c12345678b1"
+
     Scenario: Placing crops whose vital circles only touch is accepted (reported real case)
         Given a family exists
         And a bed exists
