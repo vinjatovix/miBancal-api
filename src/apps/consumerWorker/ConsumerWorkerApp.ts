@@ -6,6 +6,7 @@ import type {
 } from 'kafkajs';
 import type { MongoClient } from 'mongodb';
 
+import type { OrphanedCropSweeper } from '../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import {
   ConsumerDispatchFailure,
   type ConsumerDispatcher,
@@ -17,7 +18,8 @@ import {
 } from '../../Contexts/shared/application/consumers/index.js';
 import {
   type KafkaDomainEventEnvelope,
-  kafkaDomainEventEnvelopeSchema
+  kafkaDomainEventEnvelopeSchema,
+  type ProcessedEventsRepository
 } from '../../Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
 import {
@@ -57,12 +59,29 @@ type MessageContext = {
 
 export type ScheduleDelay = (callback: () => void, delayMs: number) => void;
 
+export type ScheduledInterval = { cancel: () => void };
+
+export type ScheduleInterval = (
+  callback: () => void,
+  intervalMs: number
+) => ScheduledInterval;
+
 export type ConsumerWorkerAppDependencies = {
   logger: AppLogger;
   connect?: () => Promise<MongoClient>;
   buildContainer?: (deps: CreateConsumerContainerDeps) => ConsumerContainer;
   consumerConfig?: ConsumerConfig;
   scheduleDelay?: ScheduleDelay;
+  scheduleInterval?: ScheduleInterval;
+};
+
+const scheduleWithSetInterval: ScheduleInterval = (callback, intervalMs) => {
+  const timer = setInterval(callback, intervalMs);
+  return {
+    cancel: () => {
+      clearInterval(timer);
+    }
+  };
 };
 
 export class ConsumerWorkerApp {
@@ -73,17 +92,21 @@ export class ConsumerWorkerApp {
   ) => ConsumerContainer;
   private readonly consumerConfig: ConsumerConfig;
   private readonly scheduleDelay: ScheduleDelay;
+  private readonly scheduleInterval: ScheduleInterval;
 
   private client?: MongoClient;
   private consumer?: Consumer;
   private retryProducer?: Producer;
+  private reconciliationSchedule: ScheduledInterval | undefined;
+  private runningSweep: Promise<void> | undefined;
 
   constructor({
     logger,
     connect,
     buildContainer,
     consumerConfig,
-    scheduleDelay
+    scheduleDelay,
+    scheduleInterval
   }: ConsumerWorkerAppDependencies) {
     this.logger = logger;
     this.connect =
@@ -100,6 +123,7 @@ export class ConsumerWorkerApp {
       ((callback, delayMs) => {
         setTimeout(callback, delayMs);
       });
+    this.scheduleInterval = scheduleInterval ?? scheduleWithSetInterval;
   }
 
   public async start(): Promise<void> {
@@ -110,6 +134,10 @@ export class ConsumerWorkerApp {
       logger: this.logger,
       consumerConfig: this.consumerConfig
     });
+
+    await this.assertClaimsOutliveTopicRetention(
+      container.resolve('processedEventsRepository')
+    );
 
     this.consumer = container.resolve('kafkaConsumer');
     this.retryProducer = container.resolve('kafkaRetryProducer');
@@ -138,11 +166,16 @@ export class ConsumerWorkerApp {
       eachBatch: (payload) => this.processBatch(payload, routing)
     });
 
+    this.scheduleReconciliationSweep(container.resolve('orphanedCropSweeper'));
+
     this.logger.info('Consumer worker started; listening for domain events');
   }
 
   public async stop(): Promise<void> {
     try {
+      this.reconciliationSchedule?.cancel();
+      this.reconciliationSchedule = undefined;
+      await this.runningSweep;
       if (this.consumer) {
         await this.consumer.disconnect();
         this.logger.info('Kafka consumer disconnected');
@@ -157,6 +190,62 @@ export class ConsumerWorkerApp {
         this.logger.info('Consumer worker database connection closed');
       }
     }
+  }
+
+  /**
+   * A message the broker can still redeliver must find its claim, or it would
+   * be applied twice. Without the TTL index yet (the API runs the migrations
+   * and may start later) claims just never expire, so the worker can proceed.
+   */
+  private async assertClaimsOutliveTopicRetention(
+    processedEventsRepository: ProcessedEventsRepository
+  ): Promise<void> {
+    const { topicRetentionSeconds } = this.consumerConfig;
+    const claimTtlSeconds = await processedEventsRepository.claimTtlSeconds();
+
+    if (claimTtlSeconds === undefined) {
+      this.logger.warn(
+        'Processed-event claims have no TTL yet; they will not expire until the migrations create the index'
+      );
+      return;
+    }
+
+    if (claimTtlSeconds < topicRetentionSeconds) {
+      throw new Error(
+        `Processed-event claims expire after ${claimTtlSeconds} s, before the ${topicRetentionSeconds} s topic retention declared in KAFKA_TOPIC_RETENTION_SECONDS: a redelivered event could be applied twice`
+      );
+    }
+  }
+
+  private scheduleReconciliationSweep(sweeper: OrphanedCropSweeper): void {
+    const { sweepIntervalMs } = this.consumerConfig.reconciliation;
+    this.reconciliationSchedule = this.scheduleInterval(() => {
+      this.runReconciliationSweep(sweeper);
+    }, sweepIntervalMs);
+    this.logger.info(
+      `Reconciliation sweep scheduled every ${sweepIntervalMs} ms`
+    );
+  }
+
+  private runReconciliationSweep(sweeper: OrphanedCropSweeper): void {
+    if (this.runningSweep) {
+      this.logger.warn(
+        'Reconciliation sweep still running; skipping this tick'
+      );
+      return;
+    }
+
+    this.runningSweep = sweeper
+      .sweep()
+      .then((outcome) => {
+        this.logger.info('Reconciliation sweep completed', outcome);
+      })
+      .catch((error: unknown) => {
+        this.logger.error('Reconciliation sweep failed', error);
+      })
+      .finally(() => {
+        this.runningSweep = undefined;
+      });
   }
 
   private subscriptionTopics(): string[] {

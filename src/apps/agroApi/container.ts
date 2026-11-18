@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import {
   aliasTo,
   asClass,
-  asFunction,
   asValue,
   createContainer,
   InjectionMode,
@@ -12,13 +11,11 @@ import {
 import type { Db, MongoClient } from 'mongodb';
 
 import { anomalyPersistenceMapper } from '../../Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
-import { BedDeleted } from '../../Contexts/Agro/Beds/domain/events/index.js';
 import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { userBookmarksPersistenceMapper } from '../../Contexts/Agro/Bookmarks/mappers/userBookmarksPersistenceMapper.js';
 import { familyPersistenceMapper } from '../../Contexts/Agro/Families/mappers/familyPersistenceMapper.js';
 import { gardenInputPersistenceMapper } from '../../Contexts/Agro/GardenInputs/mappers/gardenInputPersistenceMapperImpl.js';
 import { locationPersistenceMapper } from '../../Contexts/Agro/Locations/mappers/locationPersistenceMapper.js';
-import { RemoveCropsOnBedDeleted } from '../../Contexts/Agro/PlantInstances/application/eventHandlers/RemoveCropsOnBedDeleted.js';
 import { CropSpatialService } from '../../Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import { plantInstancePersistenceMapper } from '../../Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import { plantLikePersistenceMapper } from '../../Contexts/Agro/PlantLikes/mappers/plantLikePersistenceMapper.js';
@@ -31,9 +28,7 @@ import {
   SessionTokenIssuer
 } from '../../Contexts/Auth/application/services/index.js';
 import type { CacheRepository } from '../../Contexts/shared/application/cache/index.js';
-import type { EventHandler } from '../../Contexts/shared/application/eventBus/index.js';
 import type { Mailer } from '../../Contexts/shared/application/mailer/index.js';
-import type { DomainEvent } from '../../Contexts/shared/domain/events/index.js';
 import { InProcessBackgroundTasks } from '../../Contexts/shared/infrastructure/background/index.js';
 import { createCache } from '../../Contexts/shared/infrastructure/cache/index.js';
 import {
@@ -135,20 +130,7 @@ export function buildExplicitRegistrations({
     googleClientId: asValue(envs.GOOGLE_CLIENT_ID),
     githubClientId: asValue(envs.GITHUB_CLIENT_ID),
     githubClientSecret: asValue(envs.GITHUB_CLIENT_SECRET),
-    githubRedirectUri: asValue(envs.GITHUB_REDIRECT_URI),
-    removeCropsOnBedDeleted: asFunction(
-      ({ plantInstanceRepository }: ContainerCradle): EventHandler => {
-        const reactor = new RemoveCropsOnBedDeleted({
-          plantInstanceRepository
-        });
-
-        return async (event: DomainEvent): Promise<void> => {
-          if (event instanceof BedDeleted) {
-            await reactor.handle(event);
-          }
-        };
-      }
-    ).singleton()
+    githubRedirectUri: asValue(envs.GITHUB_REDIRECT_URI)
   };
 }
 

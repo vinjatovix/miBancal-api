@@ -1,6 +1,10 @@
 import type { MongoClient } from 'mongodb';
 
 import { createConsumerContainer } from '../../../src/apps/consumerWorker/container.js';
+import { MongoBedRepository } from '../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import { RemoveCropsOnBedDeletedConsumer } from '../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
+import { OrphanedCropSweeper } from '../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
+import { MongoPlantInstanceRepository } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { PlantLikesCounterConsumer } from '../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import { MongoPlantLikesCounterRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
@@ -40,7 +44,6 @@ describe('createConsumerContainer', () => {
       consumerGroupId: 'test-group',
       clientId: 'test-client'
     },
-    processedEventsTtlSeconds: 1209600,
     topicRetentionSeconds: 604800,
     retry: {
       maxRetries: 3,
@@ -68,6 +71,9 @@ describe('createConsumerContainer', () => {
       clientId: 'agro-domain-events-consumer-producer',
       topicPartitions: 6,
       replicationFactor: 1
+    },
+    reconciliation: {
+      sweepIntervalMs: 300000
     }
   };
 
@@ -100,6 +106,58 @@ describe('createConsumerContainer', () => {
     );
     expect(container.resolve('consumerDispatcher')).toBeInstanceOf(
       ConsumerDispatcher
+    );
+  });
+
+  it('registers the bed deletion crop cascade and its reconciliation sweep with their repositories', () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    expect(container.resolve('bedRepository')).toBeInstanceOf(
+      MongoBedRepository
+    );
+    expect(container.resolve('plantInstanceRepository')).toBeInstanceOf(
+      MongoPlantInstanceRepository
+    );
+    expect(container.resolve('removeCropsOnBedDeletedConsumer')).toBeInstanceOf(
+      RemoveCropsOnBedDeletedConsumer
+    );
+    expect(container.resolve('orphanedCropSweeper')).toBeInstanceOf(
+      OrphanedCropSweeper
+    );
+  });
+
+  it('wires the crop cascade consumer into the resolved consumerDispatcher for bed deletions', async () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    const cropCascadeConsumer =
+      container.resolve<RemoveCropsOnBedDeletedConsumer>(
+        'removeCropsOnBedDeletedConsumer'
+      );
+    const handleSpy = jest
+      .spyOn(cropCascadeConsumer, 'handle')
+      .mockResolvedValue(undefined);
+
+    await container.resolve<ConsumerDispatcher>('consumerDispatcher').dispatch({
+      eventId: '019318a0-0000-7000-8000-000000000000',
+      eventName: 'bed.deleted',
+      aggregateId: '00000000-0000-4000-8000-000000000000',
+      occurredAt: new Date().toISOString(),
+      payload: {}
+    });
+
+    expect(handleSpy).toHaveBeenCalledTimes(1);
+    expect(handleSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'bed.deleted' })
     );
   });
 

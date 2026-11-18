@@ -16,7 +16,12 @@ import { MongoProcessedEventsRepository } from '../../../../../src/Contexts/shar
 import { MongoUnitOfWork } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import { buildLogger } from '../../../../../src/Contexts/shared/plugins/index.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
-import { currentResponse, suite, type AgroWorld } from './utils/index.js';
+import {
+  currentResponse,
+  readStagedEnvelopes,
+  suite,
+  type AgroWorld
+} from './utils/index.js';
 
 const likesCollection = () =>
   suite().client.db().collection<MongoPlantLikeDocument>('plant_likes');
@@ -207,24 +212,8 @@ const buildConsumer = (): PlantLikesCounterConsumer => {
 
 const processStagedEvents = async (): Promise<void> => {
   const consumer = buildConsumer();
-  const outboxDocs = await suite()
-    .client.db()
-    .collection('outbox')
-    .find()
-    .sort({ _id: 1 })
-    .toArray();
 
-  for (const doc of outboxDocs) {
-    const envelope: KafkaDomainEventEnvelope = {
-      eventId: doc._id.toString(),
-      eventName: doc.eventName as string,
-      aggregateId: doc.aggregateId as string,
-      occurredAt:
-        doc.occurredAt instanceof Date
-          ? doc.occurredAt.toISOString()
-          : (doc.occurredAt as string),
-      payload: (doc.payload ?? {}) as KafkaDomainEventEnvelope['payload']
-    };
+  for (const envelope of await readStagedEnvelopes()) {
     await consumer.handle(envelope); // NOSONAR: events replayed in occurrence order; the counter depends on the sequence
   }
 };

@@ -9,13 +9,14 @@ import {
   getConsumerConfig,
   resetConsumerConfigCache
 } from '../../../../src/apps/consumerWorker/config/consumerConfig.js';
+import { CASCADE_GRACE_PERIOD_MS } from '../../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 
 const CONSUMER_KEYS = [
   'KAFKA_BROKERS',
   'KAFKA_TOPIC',
   'KAFKA_CONSUMER_GROUP_ID',
+  'KAFKA_CONSUMER_CLIENT_ID',
   'KAFKA_CLIENT_ID',
-  'PROCESSED_EVENTS_TTL_SECONDS',
   'KAFKA_TOPIC_RETENTION_SECONDS',
   'CONSUMER_MAX_RETRIES',
   'CONSUMER_RETRY_DELAYS_MS',
@@ -23,7 +24,8 @@ const CONSUMER_KEYS = [
   'CONSUMER_DLQ_TOPIC',
   'CONSUMER_RETRY_CLIENT_ID',
   'KAFKA_TOPIC_PARTITIONS',
-  'KAFKA_TOPIC_REPLICATION_FACTOR'
+  'KAFKA_TOPIC_REPLICATION_FACTOR',
+  'CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS'
 ] as const;
 
 const snapshot = new Map<string, string | undefined>();
@@ -64,7 +66,6 @@ describe('consumerConfig', () => {
     expect(config.kafka.topic).toBe('agro.domain.events');
     expect(config.kafka.consumerGroupId).toBe('agro-domain-events-consumer');
     expect(config.kafka.clientId).toBe('agro-domain-events-consumer');
-    expect(config.processedEventsTtlSeconds).toBe(1209600);
     expect(config.topicRetentionSeconds).toBe(604800);
   });
 
@@ -73,8 +74,7 @@ describe('consumerConfig', () => {
     process.env.KAFKA_BROKERS = 'custom-broker:9092';
     process.env.KAFKA_TOPIC = 'custom.events';
     process.env.KAFKA_CONSUMER_GROUP_ID = 'custom-group';
-    process.env.KAFKA_CLIENT_ID = 'custom-client';
-    process.env.PROCESSED_EVENTS_TTL_SECONDS = '2419200';
+    process.env.KAFKA_CONSUMER_CLIENT_ID = 'custom-client';
     process.env.KAFKA_TOPIC_RETENTION_SECONDS = '1209600';
 
     const config = getConsumerConfig();
@@ -86,9 +86,28 @@ describe('consumerConfig', () => {
         consumerGroupId: 'custom-group',
         clientId: 'custom-client'
       },
-      processedEventsTtlSeconds: 2419200,
       topicRetentionSeconds: 1209600
     });
+  });
+
+  it('derives the default consumer group from the topic', () => {
+    clearConsumerEnv();
+    process.env.KAFKA_BROKERS = 'localhost:9092';
+    process.env.KAFKA_TOPIC = 'agro.domain.events.test';
+
+    expect(getConsumerConfig().kafka.consumerGroupId).toBe(
+      'agro-domain-events-test-consumer'
+    );
+  });
+
+  it('keeps its own client id when the shared env file names the outbox worker', () => {
+    clearConsumerEnv();
+    process.env.KAFKA_BROKERS = 'localhost:9092';
+    process.env.KAFKA_CLIENT_ID = 'agro-outbox-worker';
+
+    expect(getConsumerConfig().kafka.clientId).toBe(
+      'agro-domain-events-consumer'
+    );
   });
 
   it('throws an error when KAFKA_BROKERS is missing', () => {
@@ -103,17 +122,6 @@ describe('consumerConfig', () => {
 
     expect(() => getConsumerConfig()).toThrow(
       'KAFKA_BROKERS must contain at least one valid broker'
-    );
-  });
-
-  it('throws an error when PROCESSED_EVENTS_TTL_SECONDS is less than topic retention', () => {
-    clearConsumerEnv();
-    process.env.KAFKA_BROKERS = 'localhost:9092';
-    process.env.PROCESSED_EVENTS_TTL_SECONDS = '100';
-    process.env.KAFKA_TOPIC_RETENTION_SECONDS = '1000';
-
-    expect(() => getConsumerConfig()).toThrow(
-      /must be greater than or equal to broker topic retention/
     );
   });
 
@@ -201,5 +209,63 @@ describe('consumerConfig', () => {
 
       expect(() => getConsumerConfig()).toThrow(/positive integers/);
     });
+
+    describe('against the reconciliation sweep grace period', () => {
+      const useRetryLadderLasting = (ladderMs: number): void => {
+        clearConsumerEnv();
+        process.env.KAFKA_BROKERS = 'localhost:9092';
+        process.env.CONSUMER_MAX_RETRIES = '3';
+        process.env.CONSUMER_RETRY_DELAYS_MS = `1000,2000,${ladderMs - 3000}`;
+        process.env.CONSUMER_RETRY_TOPIC_LABELS = '1s,2s,last';
+      };
+
+      it('rejects a retry ladder that lasts as long as the grace period, so the sweep would race its last retry', () => {
+        useRetryLadderLasting(CASCADE_GRACE_PERIOD_MS);
+
+        expect(() => getConsumerConfig()).toThrow(
+          `CONSUMER_RETRY_DELAYS_MS must add up to less than the ${CASCADE_GRACE_PERIOD_MS} ms reconciliation sweep grace period, received ${CASCADE_GRACE_PERIOD_MS} ms`
+        );
+      });
+
+      it('accepts a retry ladder that runs out just before the grace period', () => {
+        useRetryLadderLasting(CASCADE_GRACE_PERIOD_MS - 1);
+
+        expect(
+          getConsumerConfig().retry.levels.map(({ delayMs }) => delayMs)
+        ).toEqual([1000, 2000, CASCADE_GRACE_PERIOD_MS - 3001]);
+      });
+    });
+  });
+
+  describe('reconciliation sweep slice', () => {
+    it('sweeps every five minutes by default', () => {
+      clearConsumerEnv();
+      process.env.KAFKA_BROKERS = 'localhost:9092';
+
+      expect(getConsumerConfig().reconciliation).toEqual({
+        sweepIntervalMs: 300000
+      });
+    });
+
+    it('honours an explicit sweep interval', () => {
+      clearConsumerEnv();
+      process.env.KAFKA_BROKERS = 'localhost:9092';
+      process.env.CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS = '60000';
+
+      expect(getConsumerConfig().reconciliation.sweepIntervalMs).toBe(60000);
+    });
+
+    it.each(['0', '-1', 'often'])(
+      'rejects a sweep interval of %s',
+      (interval) => {
+        clearConsumerEnv();
+        process.env.KAFKA_BROKERS = 'localhost:9092';
+        process.env.CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS = interval;
+
+        expect(() => getConsumerConfig()).toThrow(
+          /CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS/
+        );
+      }
+    );
   });
 });

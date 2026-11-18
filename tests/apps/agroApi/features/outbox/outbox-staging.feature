@@ -11,7 +11,6 @@ Feature: Stage domain events to the outbox within transactions
         When I send a DELETE user request to "/api/v1/beds/<bedId>"
         Then the response status code should be 204
         And response matches OpenAPI contract
-        And the bed should have no active crops
         And exactly 1 outbox records should be staged
         And a complete "bed.deleted" outbox record should be staged for the bed
 

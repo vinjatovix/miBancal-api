@@ -45,7 +45,6 @@ const CONSUMER_CONFIG = {
     consumerGroupId: 'agro-plant-likes-counter-consumer-test',
     clientId: 'agro-plant-likes-counter-consumer-test'
   },
-  processedEventsTtlSeconds: 1209600,
   topicRetentionSeconds: 604800,
   retry: {
     maxRetries: 3,
@@ -54,8 +53,18 @@ const CONSUMER_CONFIG = {
     clientId: 'agro-domain-events-consumer-producer',
     topicPartitions: 6,
     replicationFactor: 1
+  },
+  reconciliation: {
+    sweepIntervalMs: 300000
   }
 };
+
+type SweepOutcome = { beds: number; crops: number };
+
+const flushPromises = (): Promise<void> =>
+  new Promise((resolve) => {
+    setImmediate(resolve);
+  });
 
 type BatchMessage = {
   value: string | null;
@@ -111,15 +120,27 @@ const buildHarness = () => {
     connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
     disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
   };
+  const orphanedCropSweeper = {
+    sweep: jest
+      .fn<Promise<SweepOutcome>, []>()
+      .mockResolvedValue({ beds: 0, crops: 0 })
+  };
+  const processedEventsRepository = {
+    claimTtlSeconds: jest
+      .fn<Promise<number | undefined>, []>()
+      .mockResolvedValue(1209600)
+  };
 
   const resolveMap: Record<string, unknown> = {
+    processedEventsRepository,
     kafkaConsumer,
     consumerDispatcher,
     retryRouter,
     delayGate,
     retryContext,
     messagePublisher,
-    kafkaRetryProducer
+    kafkaRetryProducer,
+    orphanedCropSweeper
   };
 
   const close = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
@@ -138,13 +159,24 @@ const buildHarness = () => {
 
   const logger = buildLogger();
   const scheduleDelay = jest.fn<void, [() => void, number]>();
+  const cancelSweepSchedule = jest.fn();
+  const scheduleInterval = jest
+    .fn<{ cancel: () => void }, [() => void, number]>()
+    .mockReturnValue({ cancel: cancelSweepSchedule });
+  const sweepTick = (): void => {
+    const tick = scheduleInterval.mock.calls[0]?.[0];
+    if (!tick)
+      throw new TypeError('The reconciliation sweep was not scheduled');
+    tick();
+  };
 
   const app = new ConsumerWorkerApp({
     logger,
     connect,
     buildContainer,
     consumerConfig: CONSUMER_CONFIG,
-    scheduleDelay
+    scheduleDelay,
+    scheduleInterval
   });
 
   const resolveOffset = jest.fn();
@@ -184,6 +216,11 @@ const buildHarness = () => {
     kafkaRetryProducer,
     close,
     scheduleDelay,
+    scheduleInterval,
+    cancelSweepSchedule,
+    sweepTick,
+    orphanedCropSweeper,
+    processedEventsRepository,
     resolveOffset,
     triggerBatch
   };
@@ -397,6 +434,154 @@ describe('ConsumerWorkerApp', () => {
       );
       expect(consumerDispatcher.dispatch).not.toHaveBeenCalled();
       expect(resolveOffset).toHaveBeenCalledWith('0');
+    });
+  });
+
+  describe('reconciliation sweep', () => {
+    it('schedules the sweep at the configured cadence once the consumer is running', async () => {
+      const { app, scheduleInterval, orphanedCropSweeper } = buildHarness();
+
+      await app.start();
+
+      expect(scheduleInterval).toHaveBeenCalledTimes(1);
+      expect(scheduleInterval).toHaveBeenCalledWith(
+        expect.any(Function),
+        CONSUMER_CONFIG.reconciliation.sweepIntervalMs
+      );
+      expect(orphanedCropSweeper.sweep).not.toHaveBeenCalled();
+    });
+
+    it('runs the sweep on every tick and reports what it retired', async () => {
+      const { app, logger, sweepTick, orphanedCropSweeper } = buildHarness();
+      orphanedCropSweeper.sweep.mockResolvedValue({ beds: 2, crops: 5 });
+      await app.start();
+
+      sweepTick();
+      await flushPromises();
+      sweepTick();
+      await flushPromises();
+
+      expect(orphanedCropSweeper.sweep).toHaveBeenCalledTimes(2);
+      expect(logger.info).toHaveBeenCalledWith(
+        'Reconciliation sweep completed',
+        { beds: 2, crops: 5 }
+      );
+    });
+
+    it('skips a tick while the previous sweep is still running', async () => {
+      const { app, logger, sweepTick, orphanedCropSweeper } = buildHarness();
+      let finishSweep: ((outcome: SweepOutcome) => void) | undefined;
+      orphanedCropSweeper.sweep.mockReturnValueOnce(
+        new Promise<SweepOutcome>((resolve) => {
+          finishSweep = resolve;
+        })
+      );
+      await app.start();
+
+      sweepTick();
+      sweepTick();
+
+      expect(orphanedCropSweeper.sweep).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Reconciliation sweep still running; skipping this tick'
+      );
+
+      finishSweep?.({ beds: 0, crops: 0 });
+      await flushPromises();
+      sweepTick();
+
+      expect(orphanedCropSweeper.sweep).toHaveBeenCalledTimes(2);
+    });
+
+    it('logs a failed sweep and keeps sweeping on later ticks', async () => {
+      const { app, logger, sweepTick, orphanedCropSweeper } = buildHarness();
+      const failure = new Error('database connection lost');
+      orphanedCropSweeper.sweep.mockRejectedValueOnce(failure);
+      await app.start();
+
+      sweepTick();
+      await flushPromises();
+      sweepTick();
+      await flushPromises();
+
+      expect(logger.error).toHaveBeenCalledWith(
+        'Reconciliation sweep failed',
+        failure
+      );
+      expect(orphanedCropSweeper.sweep).toHaveBeenCalledTimes(2);
+    });
+
+    it('cancels the schedule and lets a running sweep finish before closing Mongo on stop', async () => {
+      const {
+        app,
+        close,
+        cancelSweepSchedule,
+        sweepTick,
+        orphanedCropSweeper
+      } = buildHarness();
+      let finishSweep: ((outcome: SweepOutcome) => void) | undefined;
+      orphanedCropSweeper.sweep.mockReturnValueOnce(
+        new Promise<SweepOutcome>((resolve) => {
+          finishSweep = resolve;
+        })
+      );
+      await app.start();
+      sweepTick();
+
+      const stopping = app.stop();
+      await flushPromises();
+
+      expect(cancelSweepSchedule).toHaveBeenCalledTimes(1);
+      expect(close).not.toHaveBeenCalled();
+
+      finishSweep?.({ beds: 0, crops: 0 });
+      await stopping;
+
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('processed-event claims against the topic retention', () => {
+    it('refuses to start, before touching Kafka, when claims expire before the topic retention', async () => {
+      const {
+        app,
+        kafkaConsumer,
+        kafkaRetryProducer,
+        processedEventsRepository
+      } = buildHarness();
+      processedEventsRepository.claimTtlSeconds.mockResolvedValue(
+        CONSUMER_CONFIG.topicRetentionSeconds - 1
+      );
+
+      await expect(app.start()).rejects.toThrow(
+        'Processed-event claims expire after 604799 s, before the 604800 s topic retention declared in KAFKA_TOPIC_RETENTION_SECONDS: a redelivered event could be applied twice'
+      );
+      expect(kafkaRetryProducer.connect).not.toHaveBeenCalled();
+      expect(kafkaConsumer.connect).not.toHaveBeenCalled();
+    });
+
+    it('starts when claims last exactly as long as the topic retention', async () => {
+      const { app, kafkaConsumer, processedEventsRepository } = buildHarness();
+      processedEventsRepository.claimTtlSeconds.mockResolvedValue(
+        CONSUMER_CONFIG.topicRetentionSeconds
+      );
+
+      await app.start();
+
+      expect(kafkaConsumer.run).toHaveBeenCalledTimes(1);
+    });
+
+    it('warns and starts when the claims have no TTL index yet', async () => {
+      const { app, logger, kafkaConsumer, processedEventsRepository } =
+        buildHarness();
+      processedEventsRepository.claimTtlSeconds.mockResolvedValue(undefined);
+
+      await app.start();
+
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Processed-event claims have no TTL yet; they will not expire until the migrations create the index'
+      );
+      expect(kafkaConsumer.run).toHaveBeenCalledTimes(1);
     });
   });
 
