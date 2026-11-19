@@ -3,10 +3,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { RemoveCropsOnBedDeletedConsumer } from '../../../../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
-import {
-  DomainConflictException,
-  InvalidArgumentException
-} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { InvalidArgumentException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import type {
   KafkaDomainEventEnvelope,
   ProcessedEventsRepository
@@ -114,67 +111,19 @@ describe('RemoveCropsOnBedDeletedConsumer', () => {
     );
   });
 
-  it('stamps the claim at processing time, not at the deletion instant, so it outlives the broker copy of the event', async () => {
+  it('acknowledges a bed with no active crops as a successful no-op', async () => {
+    markAllInBedAsRemoved.mockResolvedValue(0);
     const envelope = bedDeletedEnvelope();
 
     await consumer.handle(envelope);
 
     expect(claim).toHaveBeenCalledWith(CONSUMER_NAME, envelope.eventId);
-  });
-
-  it('claims the event and retires the crops inside one unit of work', async () => {
-    const envelope = bedDeletedEnvelope();
-    let pendingOperation: (() => Promise<unknown>) | undefined;
-    run.mockImplementation((operation: () => Promise<unknown>) => {
-      pendingOperation = operation;
-      return Promise.resolve();
+    expect(logger.info).toHaveBeenCalledWith('Domain event applied', {
+      removedCrops: 0,
+      eventId: envelope.eventId,
+      eventName: envelope.eventName,
+      aggregateId: envelope.aggregateId
     });
-
-    await consumer.handle(envelope);
-
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(claim).not.toHaveBeenCalled();
-    expect(markAllInBedAsRemoved).not.toHaveBeenCalled();
-
-    await pendingOperation?.();
-
-    expect(claim).toHaveBeenCalledTimes(1);
-    expect(markAllInBedAsRemoved).toHaveBeenCalledTimes(1);
-    expect(claim.mock.invocationCallOrder[0]).toBeLessThan(
-      markAllInBedAsRemoved.mock.invocationCallOrder[0] ?? 0
-    );
-  });
-
-  it('skips an event it already processed without touching any crop', async () => {
-    const envelope = bedDeletedEnvelope();
-    has.mockResolvedValue(true);
-
-    await consumer.handle(envelope);
-
-    expect(has).toHaveBeenCalledWith(CONSUMER_NAME, envelope.eventId);
-    expect(run).not.toHaveBeenCalled();
-    expect(claim).not.toHaveBeenCalled();
-    expect(markAllInBedAsRemoved).not.toHaveBeenCalled();
-  });
-
-  it('acknowledges a bed with no active crops as a successful no-op', async () => {
-    markAllInBedAsRemoved.mockResolvedValue(0);
-
-    await expect(
-      consumer.handle(bedDeletedEnvelope())
-    ).resolves.toBeUndefined();
-
-    expect(claim).toHaveBeenCalledTimes(1);
-  });
-
-  it('ignores events other than bed deletions', async () => {
-    const envelope = { ...bedDeletedEnvelope(), eventName: 'plant.liked' };
-
-    await consumer.handle(envelope);
-
-    expect(has).not.toHaveBeenCalled();
-    expect(run).not.toHaveBeenCalled();
-    expect(markAllInBedAsRemoved).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -183,10 +132,13 @@ describe('RemoveCropsOnBedDeletedConsumer', () => {
     ['without the user who deleted the bed', { deletedBy: undefined }],
     ['with an empty deleter', { deletedBy: '' }]
   ])(
-    'rejects a payload %s as non-retryable, so it is dead-lettered and never applied',
+    'rejects a payload %s with an invalid argument exception',
     async (_case, overrides) => {
       const envelope = bedDeletedEnvelope(overrides);
 
+      await expect(consumer.handle(envelope)).rejects.toThrow(
+        `Malformed bed.deleted payload for event ${envelope.eventId}`
+      );
       await expect(consumer.handle(envelope)).rejects.toBeInstanceOf(
         InvalidArgumentException
       );
@@ -196,32 +148,4 @@ describe('RemoveCropsOnBedDeletedConsumer', () => {
       expect(markAllInBedAsRemoved).not.toHaveBeenCalled();
     }
   );
-
-  it('treats a claim lost to a concurrent delivery as already processed', async () => {
-    run.mockRejectedValue(
-      new DomainConflictException('Duplicate document with {"_id":"..."}')
-    );
-
-    await expect(
-      consumer.handle(bedDeletedEnvelope())
-    ).resolves.toBeUndefined();
-  });
-
-  it('treats a raw duplicate key error from the claim as already processed', async () => {
-    run.mockRejectedValue({
-      code: 11000,
-      message: 'E11000 duplicate key error collection'
-    });
-
-    await expect(
-      consumer.handle(bedDeletedEnvelope())
-    ).resolves.toBeUndefined();
-  });
-
-  it('rethrows any other failure so the delivery is retried', async () => {
-    const failure = new Error('database connection lost');
-    run.mockRejectedValue(failure);
-
-    await expect(consumer.handle(bedDeletedEnvelope())).rejects.toBe(failure);
-  });
 });

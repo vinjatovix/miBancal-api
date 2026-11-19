@@ -1,9 +1,9 @@
 import type { MongoClient } from 'mongodb';
 
 import { createConsumerContainer } from '../../../src/apps/consumerWorker/container.js';
-import { MongoBedRepository } from '../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { OrphanedCropSweeper } from '../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
+import { MongoOrphanedCropReader } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
 import { MongoPlantInstanceRepository } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { PlantLikesCounterConsumer } from '../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import { MongoPlantLikesCounterRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
@@ -109,7 +109,7 @@ describe('createConsumerContainer', () => {
     );
   });
 
-  it('registers the bed deletion crop cascade and its reconciliation sweep with their repositories', () => {
+  it('registers the bed deletion crop cascade and its reconciliation sweep with their reader and repository', () => {
     const container = createConsumerContainer({
       db,
       client,
@@ -117,9 +117,10 @@ describe('createConsumerContainer', () => {
       consumerConfig
     });
 
-    expect(container.resolve('bedRepository')).toBeInstanceOf(
-      MongoBedRepository
+    expect(container.resolve('orphanedCropReader')).toBeInstanceOf(
+      MongoOrphanedCropReader
     );
+    expect(container.hasRegistration('bedRepository')).toBe(false);
     expect(container.resolve('plantInstanceRepository')).toBeInstanceOf(
       MongoPlantInstanceRepository
     );

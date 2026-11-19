@@ -5,7 +5,9 @@ import {
   MongoServerError
 } from 'mongodb';
 
+import { EventAlreadyClaimedException } from '../../../domain/events/index.js';
 import type { ProcessedEventsRepository } from '../../../domain/events/ProcessedEventsRepository.js';
+import { MONGO_ERROR_CODES } from './mongoErrorCodes.js';
 import { MongoRepository } from './MongoRepository.js';
 
 const CLAIM_TTL_FIELD = 'processedAt';
@@ -61,9 +63,19 @@ export class MongoProcessedEventsRepository
       processedAt
     };
 
-    await this.handleMongoError(() =>
-      this.collection().insertOne(document, this.sessionOptions())
-    );
+    await this.handleMongoError(async () => {
+      try {
+        await this.collection().insertOne(document, this.sessionOptions());
+      } catch (error: unknown) {
+        if (
+          error instanceof MongoServerError &&
+          error.code === MONGO_ERROR_CODES.DUPLICATE_KEY
+        ) {
+          throw new EventAlreadyClaimedException(consumer, eventId);
+        }
+        throw error;
+      }
+    });
   }
 
   public async has(consumer: string, eventId: string): Promise<boolean> {

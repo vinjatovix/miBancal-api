@@ -7,12 +7,10 @@ import {
 } from 'awilix';
 import { Kafka } from 'kafkajs';
 
-import type { BedRepository } from '../../Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
-import { MongoBedRepository } from '../../Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
-import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { OrphanedCropSweeper } from '../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import type { PlantInstanceRepository } from '../../Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import { MongoOrphanedCropReader } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
 import { MongoPlantInstanceRepository } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import { PlantLikesCounterConsumer } from '../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
@@ -117,10 +115,7 @@ export function createConsumerContainer({
           plantQueryMapper: new PlantQueryMapper()
         })
     ).singleton(),
-    bedRepository: asFunction(
-      ({ db: database }: ConsumerContainerCradle): BedRepository =>
-        new MongoBedRepository({ db: database, bedPersistenceMapper })
-    ).singleton(),
+    orphanedCropReader: asClass(MongoOrphanedCropReader).singleton(),
     plantInstanceRepository: asFunction(
       ({ db: database }: ConsumerContainerCradle): PlantInstanceRepository =>
         new MongoPlantInstanceRepository({

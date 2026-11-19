@@ -6,7 +6,7 @@ import {
 } from 'mongodb';
 
 import type { UnitOfWork } from '../../../application/interfaces/index.js';
-import { DomainConflictException } from '../../../domain/errors/index.js';
+import { DomainConcurrentModificationException } from '../../../domain/errors/index.js';
 import type { AppLogger } from '../../../plugins/index.js';
 import { MONGO_ERROR_CODES } from './mongoErrorCodes.js';
 import { currentSession, runWithSession } from './MongoSessionContext.js';
@@ -148,9 +148,7 @@ export class MongoUnitOfWork implements UnitOfWork {
    */
   private toExhaustedError(error: MongoError): Error {
     if (error.code === MONGO_ERROR_CODES.WRITE_CONFLICT) {
-      return new DomainConflictException(
-        'The resource was modified concurrently, try again'
-      );
+      return new DomainConcurrentModificationException();
     }
 
     return error;

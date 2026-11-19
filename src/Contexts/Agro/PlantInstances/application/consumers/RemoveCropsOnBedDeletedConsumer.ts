@@ -1,6 +1,6 @@
 import {
-  type DomainEventConsumer,
-  isDuplicateClaimError
+  type AppliedLogContext,
+  IdempotentDomainEventConsumer
 } from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
@@ -29,16 +29,13 @@ type BedCropCascade = {
   removedAt: Date;
 };
 
-export class RemoveCropsOnBedDeletedConsumer implements DomainEventConsumer {
+export class RemoveCropsOnBedDeletedConsumer extends IdempotentDomainEventConsumer<BedCropCascade> {
   public readonly name = 'bed-deleted-crop-cascade';
   public readonly eventNames: ReadonlySet<string> = new Set([
     BedDeleted.EVENT_NAME
   ]);
 
-  private readonly processedEventsRepository: ProcessedEventsRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
-  private readonly unitOfWork: UnitOfWork;
-  private readonly logger: AppLogger;
 
   constructor({
     processedEventsRepository,
@@ -46,65 +43,11 @@ export class RemoveCropsOnBedDeletedConsumer implements DomainEventConsumer {
     unitOfWork,
     logger
   }: RemoveCropsOnBedDeletedConsumerDependencies) {
-    this.processedEventsRepository = processedEventsRepository;
+    super({ processedEventsRepository, unitOfWork, logger });
     this.plantInstanceRepository = plantInstanceRepository;
-    this.unitOfWork = unitOfWork;
-    this.logger = logger;
   }
 
-  public async handle(envelope: KafkaDomainEventEnvelope): Promise<void> {
-    const { eventId, eventName, aggregateId } = envelope;
-
-    if (!this.eventNames.has(eventName)) {
-      this.logger.debug('Domain event ignored by consumer', {
-        eventId,
-        eventName
-      });
-      return;
-    }
-
-    if (await this.processedEventsRepository.has(this.name, eventId)) {
-      this.logDuplicate(envelope);
-      return;
-    }
-
-    const cascade = this.toCascade(envelope);
-
-    try {
-      const removedCrops = await this.unitOfWork.run(async () => {
-        // Stamped at processing time, never earlier than the broker's copy
-        // of the event, so the claim's TTL outlasts the topic retention.
-        await this.processedEventsRepository.claim(this.name, eventId);
-        return this.plantInstanceRepository.markAllInBedAsRemoved(
-          cascade.bedId,
-          cascade.ownerId,
-          cascade.removedAt,
-          cascade.deletedBy
-        );
-      });
-
-      this.logger.info('Domain event applied', {
-        eventId,
-        eventName,
-        aggregateId,
-        removedCrops
-      });
-    } catch (error: unknown) {
-      if (isDuplicateClaimError(error)) {
-        this.logDuplicate(envelope);
-        return;
-      }
-
-      this.logger.error('Domain event processing failed', error, {
-        eventId,
-        eventName,
-        aggregateId
-      });
-      throw error;
-    }
-  }
-
-  private toCascade(envelope: KafkaDomainEventEnvelope): BedCropCascade {
+  protected interpret(envelope: KafkaDomainEventEnvelope): BedCropCascade {
     const parsed = bedDeletedPayloadSchema.safeParse(envelope.payload);
     if (!parsed.success) {
       throw new InvalidArgumentException(
@@ -126,15 +69,15 @@ export class RemoveCropsOnBedDeletedConsumer implements DomainEventConsumer {
     };
   }
 
-  private logDuplicate({
-    eventId,
-    eventName,
-    aggregateId
-  }: KafkaDomainEventEnvelope): void {
-    this.logger.info('Duplicate domain event skipped', {
-      eventId,
-      eventName,
-      aggregateId
-    });
+  protected async apply(cascade: BedCropCascade): Promise<AppliedLogContext> {
+    const removedCrops =
+      await this.plantInstanceRepository.markAllInBedAsRemoved(
+        cascade.bedId,
+        cascade.ownerId,
+        cascade.removedAt,
+        cascade.deletedBy
+      );
+
+    return { removedCrops };
   }
 }

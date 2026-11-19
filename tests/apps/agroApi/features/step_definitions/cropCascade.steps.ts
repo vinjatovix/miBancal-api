@@ -1,10 +1,9 @@
 import { Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
-import { MongoBedRepository } from '../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
-import { bedPersistenceMapper } from '../../../../../src/Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { OrphanedCropSweeper } from '../../../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
+import { MongoOrphanedCropReader } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
 import { MongoPlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
@@ -58,9 +57,8 @@ const consumeStagedEvents = async (): Promise<void> => {
 
 const runReconciliationSweep = async (): Promise<void> => {
   const sweeper = new OrphanedCropSweeper({
-    bedRepository: new MongoBedRepository({
-      db: suite().client.db(),
-      bedPersistenceMapper
+    orphanedCropReader: new MongoOrphanedCropReader({
+      db: suite().client.db()
     }),
     plantInstanceRepository: plantInstanceRepository(),
     logger: buildLogger('cucumberReconciliationSweep')
