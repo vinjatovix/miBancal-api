@@ -2,8 +2,8 @@ import type { AwilixContainer } from 'awilix';
 import type { Admin, Consumer, Kafka, Producer } from 'kafkajs';
 import type { Db, MongoClient } from 'mongodb';
 
-import type { BedRepository } from '../../../Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import type { RemoveCropsOnBedDeletedConsumer } from '../../../Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
+import type { OrphanedCropReader } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
 import type { OrphanedCropSweeper } from '../../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import type { PlantInstanceRepository } from '../../../Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { PlantLikesCounterConsumer } from '../../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
@@ -46,7 +46,7 @@ export type ConsumerContainerCradle = {
   processedEventsRepository: ProcessedEventsRepository;
   plantLikesCounterRepository: PlantLikesCounterRepository;
   plantRepository: PlantRepository;
-  bedRepository: BedRepository;
+  orphanedCropReader: OrphanedCropReader;
   plantInstanceRepository: PlantInstanceRepository;
   unitOfWork: UnitOfWork;
   plantLikesCounterConsumer: PlantLikesCounterConsumer;

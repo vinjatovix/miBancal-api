@@ -1,14 +1,20 @@
 import {
+  DomainConcurrentModificationException,
   DomainException,
   DomainServiceUnavailableException
 } from '../../domain/errors/index.js';
 import type { ConsumerDispatchFailure } from './ConsumerDispatchFailure.js';
 
+const RETRYABLE_DOMAIN_EXCEPTIONS = [
+  DomainServiceUnavailableException,
+  DomainConcurrentModificationException
+] as const;
+
 export class FailureClassifier {
   public isNonRetryable(error: unknown): boolean {
     return (
       error instanceof DomainException &&
-      !(error instanceof DomainServiceUnavailableException)
+      !RETRYABLE_DOMAIN_EXCEPTIONS.some((type) => error instanceof type)
     );
   }
 

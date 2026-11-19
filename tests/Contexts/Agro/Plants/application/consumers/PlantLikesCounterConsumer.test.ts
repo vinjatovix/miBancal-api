@@ -4,7 +4,6 @@ import { PlantLikesCounterConsumer } from '../../../../../../src/Contexts/Agro/P
 import type { PlantLikesCounterRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
-import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import type {
   KafkaDomainEventEnvelope,
   ProcessedEventsRepository
@@ -110,7 +109,16 @@ describe('PlantLikesCounterConsumer', () => {
     }
   });
 
-  describe('User Story 1: Duplicate delivery protection', () => {
+  describe('event handling declaration', () => {
+    it('exposes a stable name and the declared event names it handles', () => {
+      expect(consumer.name).toBe('plant-likes-counter');
+      expect(
+        [...consumer.eventNames].sort((a, b) => a.localeCompare(b))
+      ).toEqual(['plant.liked', 'plant.unliked']);
+    });
+  });
+
+  describe('counter updates', () => {
     it('applies increment and claims event id for a new plant.liked event', async () => {
       const plantId = uuidv4();
       const envelope = buildEnvelope('plant.liked', plantId);
@@ -129,25 +137,6 @@ describe('PlantLikesCounterConsumer', () => {
           eventId: envelope.eventId,
           eventName: 'plant.liked',
           aggregateId: plantId
-        })
-      );
-    });
-
-    it('skips increment and acknowledges when plant.liked event was already processed', async () => {
-      const envelope = buildEnvelope('plant.liked');
-      has.mockResolvedValue(true);
-
-      await consumer.handle(envelope);
-
-      expect(run).not.toHaveBeenCalled();
-      expect(claim).not.toHaveBeenCalled();
-      expect(increment).not.toHaveBeenCalled();
-      expect(info).toHaveBeenCalledWith(
-        'Duplicate domain event skipped',
-        expect.objectContaining({
-          eventId: envelope.eventId,
-          eventName: 'plant.liked',
-          aggregateId: envelope.aggregateId
         })
       );
     });
@@ -174,132 +163,22 @@ describe('PlantLikesCounterConsumer', () => {
       );
     });
 
-    it('skips decrement and acknowledges when plant.unliked event was already processed', async () => {
-      const envelope = buildEnvelope('plant.unliked');
-      has.mockResolvedValue(true);
+    it('falls back to aggregateId when payload has no plantId', async () => {
+      const aggregateId = uuidv4();
+      const envelope: KafkaDomainEventEnvelope = {
+        eventId: uuidv7(),
+        eventName: 'plant.liked',
+        aggregateId,
+        occurredAt: new Date().toISOString(),
+        payload: {
+          userId: uuidv4(),
+          likedAt: new Date().toISOString()
+        }
+      };
 
       await consumer.handle(envelope);
 
-      expect(run).not.toHaveBeenCalled();
-      expect(claim).not.toHaveBeenCalled();
-      expect(decrement).not.toHaveBeenCalled();
-      expect(info).toHaveBeenCalledWith(
-        'Duplicate domain event skipped',
-        expect.objectContaining({
-          eventId: envelope.eventId,
-          eventName: 'plant.unliked',
-          aggregateId: envelope.aggregateId
-        })
-      );
-    });
-  });
-
-  describe('DomainEventConsumer declaration', () => {
-    it('exposes a stable name and the declared event names it handles', () => {
-      expect(consumer.name).toBe('plant-likes-counter');
-      expect(
-        [...consumer.eventNames].sort((a, b) => a.localeCompare(b))
-      ).toEqual(['plant.liked', 'plant.unliked']);
-    });
-
-    it('ignores unrelated domain events without modifying storage or claiming events', async () => {
-      const envelope = buildEnvelope('bed.deleted');
-
-      await consumer.handle(envelope);
-
-      expect(has).not.toHaveBeenCalled();
-      expect(run).not.toHaveBeenCalled();
-      expect(claim).not.toHaveBeenCalled();
-      expect(increment).not.toHaveBeenCalled();
-      expect(decrement).not.toHaveBeenCalled();
-      expect(debug).toHaveBeenCalledWith(
-        'Domain event ignored by consumer',
-        expect.objectContaining({
-          eventId: envelope.eventId,
-          eventName: 'bed.deleted'
-        })
-      );
-    });
-  });
-
-  describe('User Story 2: Transactional atomicity and edge cases', () => {
-    it('defers claim and counter side-effect until the unit of work executes', async () => {
-      const envelope = buildEnvelope('plant.liked');
-      let capturedOperation: (() => Promise<unknown>) | undefined;
-      run.mockImplementation((operation: () => Promise<unknown>) => {
-        capturedOperation = operation;
-        return Promise.resolve();
-      });
-
-      await consumer.handle(envelope);
-
-      expect(run).toHaveBeenCalledTimes(1);
-      expect(claim).not.toHaveBeenCalled();
-      expect(increment).not.toHaveBeenCalled();
-
-      await capturedOperation?.();
-
-      expect(claim).toHaveBeenCalledTimes(1);
-      expect(increment).toHaveBeenCalledTimes(1);
-    });
-
-    it('rethrows when unit of work throws an unexpected database error', async () => {
-      const envelope = buildEnvelope('plant.liked');
-      const dbError = new Error('database connection lost');
-      run.mockRejectedValue(dbError);
-
-      await expect(consumer.handle(envelope)).rejects.toThrow(
-        'database connection lost'
-      );
-
-      expect(error).toHaveBeenCalledWith(
-        'Domain event processing failed',
-        dbError,
-        expect.objectContaining({
-          eventId: envelope.eventId,
-          eventName: 'plant.liked',
-          aggregateId: envelope.aggregateId
-        })
-      );
-    });
-
-    it('handles duplicate key conflict during concurrent claim race as already processed', async () => {
-      const envelope = buildEnvelope('plant.liked');
-      has.mockResolvedValue(false);
-      run.mockRejectedValue(
-        new DomainConflictException('Duplicate document with {"_id":"..."}')
-      );
-
-      await expect(consumer.handle(envelope)).resolves.not.toThrow();
-
-      expect(info).toHaveBeenCalledWith(
-        'Duplicate domain event skipped',
-        expect.objectContaining({
-          eventId: envelope.eventId,
-          eventName: 'plant.liked',
-          aggregateId: envelope.aggregateId
-        })
-      );
-    });
-
-    it('handles raw MongoDB code 11000 duplicate key error as already processed', async () => {
-      const envelope = buildEnvelope('plant.liked');
-      has.mockResolvedValue(false);
-      run.mockRejectedValue({
-        code: 11000,
-        message: 'E11000 duplicate key error collection'
-      });
-
-      await expect(consumer.handle(envelope)).resolves.not.toThrow();
-
-      expect(info).toHaveBeenCalledWith(
-        'Duplicate domain event skipped',
-        expect.objectContaining({
-          eventId: envelope.eventId,
-          eventName: 'plant.liked',
-          aggregateId: envelope.aggregateId
-        })
-      );
+      expect(increment).toHaveBeenCalledWith(aggregateId);
     });
 
     it('claims event without modifying counter when target plant does not exist', async () => {

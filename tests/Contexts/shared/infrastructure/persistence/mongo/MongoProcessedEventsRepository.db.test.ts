@@ -3,7 +3,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { up as createProcessedEventsCollection } from '../../../../../../migrations/scripts/20261116120000-create-processed-events-collection.js';
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
-import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { EventAlreadyClaimedException } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import { MongoProcessedEventsRepository } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import {
   createDbTestContext,
@@ -59,13 +59,18 @@ describe('MongoProcessedEventsRepository (integration)', () => {
       expect(doc?.processedAt).toBeInstanceOf(Date);
     });
 
-    it('throws DomainConflictException on repeat claim by the same consumer', async () => {
+    it('throws EventAlreadyClaimedException on repeat claim by the same consumer', async () => {
       const eventId = uuidv7();
       await repository.claim(CONSUMER, eventId);
 
-      await expect(repository.claim(CONSUMER, eventId)).rejects.toBeInstanceOf(
-        DomainConflictException
+      await expect(repository.claim(CONSUMER, eventId)).rejects.toThrow(
+        EventAlreadyClaimedException
       );
+      await expect(repository.claim(CONSUMER, eventId)).rejects.toMatchObject({
+        consumer: CONSUMER,
+        eventId,
+        message: `Event ${eventId} is already claimed by consumer ${CONSUMER}`
+      });
     });
 
     it('lets two consumers claim the same event id independently', async () => {

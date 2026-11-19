@@ -4,6 +4,7 @@ import httpStatus from 'http-status';
 import { errorHandler } from '../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import {
   DomainException,
+  DomainConcurrentModificationException,
   DomainConflictException,
   DomainForbiddenException,
   DomainNotFoundException,
@@ -127,6 +128,17 @@ describe('errorHandler middleware', () => {
     expect(mockRes.status).toHaveBeenCalledWith(httpStatus.CONFLICT);
     expect(mockRes.json).toHaveBeenCalledWith({
       message: 'Conflict occurred'
+    });
+  });
+
+  it('should map DomainConcurrentModificationException to 409 Conflict', () => {
+    const error = new DomainConcurrentModificationException();
+
+    errorHandler({ logger: mockLogger })(error, req, res, next);
+
+    expect(mockRes.status).toHaveBeenCalledWith(httpStatus.CONFLICT);
+    expect(mockRes.json).toHaveBeenCalledWith({
+      message: 'The resource was modified concurrently, try again'
     });
   });
 

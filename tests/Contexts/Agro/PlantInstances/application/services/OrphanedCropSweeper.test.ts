@@ -1,15 +1,15 @@
-import type {
-  BedRepository,
-  SoftDeletedBedRef
-} from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
-import { OrphanedCropSweeper } from '../../../../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
+import type { OrphanedCropBed } from '../../../../../../src/Contexts/Agro/PlantInstances/application/queries/index.js';
+import {
+  OrphanedCropSweeper,
+  OrphanedCropSweepFailure
+} from '../../../../../../src/Contexts/Agro/PlantInstances/application/services/index.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
 
 describe('OrphanedCropSweeper', () => {
-  const findSoftDeletedWithActiveCrops = jest.fn<
-    Promise<SoftDeletedBedRef[]>,
+  const findBedsWithOrphanedCrops = jest.fn<
+    Promise<readonly OrphanedCropBed[]>,
     [Date]
   >();
   const markAllInBedAsRemoved = jest.fn<
@@ -26,8 +26,8 @@ describe('OrphanedCropSweeper', () => {
   let sweeper: OrphanedCropSweeper;
 
   const softDeletedBed = (
-    overrides: Partial<SoftDeletedBedRef> = {}
-  ): SoftDeletedBedRef => ({
+    overrides: Partial<OrphanedCropBed> = {}
+  ): OrphanedCropBed => ({
     id: random.uuid(),
     ownerId: random.uuid(),
     deletedBy: 'gardener',
@@ -37,13 +37,13 @@ describe('OrphanedCropSweeper', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    findSoftDeletedWithActiveCrops.mockResolvedValue([]);
+    findBedsWithOrphanedCrops.mockResolvedValue([]);
     markAllInBedAsRemoved.mockResolvedValue(0);
 
     sweeper = new OrphanedCropSweeper({
-      bedRepository: {
-        findSoftDeletedWithActiveCrops
-      } as unknown as BedRepository,
+      orphanedCropReader: {
+        findBedsWithOrphanedCrops
+      },
       plantInstanceRepository: {
         markAllInBedAsRemoved
       } as unknown as PlantInstanceRepository,
@@ -53,7 +53,7 @@ describe('OrphanedCropSweeper', () => {
 
   it('retires the crops of a soft-deleted bed on behalf of its deleter at its deletion instant', async () => {
     const bed = softDeletedBed();
-    findSoftDeletedWithActiveCrops.mockResolvedValue([bed]);
+    findBedsWithOrphanedCrops.mockResolvedValue([bed]);
     markAllInBedAsRemoved.mockResolvedValue(4);
 
     const outcome = await sweeper.sweep();
@@ -74,7 +74,7 @@ describe('OrphanedCropSweeper', () => {
       deletedBy: 'second-deleter',
       deletedAt: new Date('2026-11-17T11:00:00.000Z')
     });
-    findSoftDeletedWithActiveCrops.mockResolvedValue([first, second]);
+    findBedsWithOrphanedCrops.mockResolvedValue([first, second]);
     markAllInBedAsRemoved.mockResolvedValueOnce(2).mockResolvedValueOnce(5);
 
     const outcome = await sweeper.sweep();
@@ -96,14 +96,14 @@ describe('OrphanedCropSweeper', () => {
   it('leaves beds deleted in the last 10 minutes to the crop cascade consumer', async () => {
     await sweeper.sweep(new Date('2026-11-17T10:00:00.000Z'));
 
-    expect(findSoftDeletedWithActiveCrops).toHaveBeenCalledWith(
+    expect(findBedsWithOrphanedCrops).toHaveBeenCalledWith(
       new Date('2026-11-17T09:50:00.000Z')
     );
   });
 
   it('warns operators about each bed whose crops the asynchronous cascade left active', async () => {
     const bed = softDeletedBed();
-    findSoftDeletedWithActiveCrops.mockResolvedValue([bed]);
+    findBedsWithOrphanedCrops.mockResolvedValue([bed]);
     markAllInBedAsRemoved.mockResolvedValue(2);
 
     await sweeper.sweep();
@@ -117,7 +117,7 @@ describe('OrphanedCropSweeper', () => {
   it('neither warns about nor counts a bed whose crops were retired before the sweep reached it', async () => {
     const raced = softDeletedBed({ deletedBy: 'raced-deleter' });
     const orphaned = softDeletedBed({ deletedBy: 'orphaned-deleter' });
-    findSoftDeletedWithActiveCrops.mockResolvedValue([raced, orphaned]);
+    findBedsWithOrphanedCrops.mockResolvedValue([raced, orphaned]);
     markAllInBedAsRemoved.mockResolvedValueOnce(0).mockResolvedValueOnce(3);
 
     const outcome = await sweeper.sweep();
@@ -130,15 +130,89 @@ describe('OrphanedCropSweeper', () => {
     );
   });
 
-  it('stops and propagates a failure to retire the crops of a bed', async () => {
-    const failure = new Error('database connection lost');
-    findSoftDeletedWithActiveCrops.mockResolvedValue([
-      softDeletedBed(),
-      softDeletedBed()
-    ]);
-    markAllInBedAsRemoved.mockRejectedValueOnce(failure);
+  it('retires preceding and following beds when one bed fails', async () => {
+    const first = softDeletedBed({ deletedBy: 'first' });
+    const second = softDeletedBed({ deletedBy: 'second' });
+    const third = softDeletedBed({ deletedBy: 'third' });
+    const failure = new Error('lock timeout on second bed');
 
-    await expect(sweeper.sweep()).rejects.toBe(failure);
-    expect(markAllInBedAsRemoved).toHaveBeenCalledTimes(1);
+    findBedsWithOrphanedCrops.mockResolvedValue([first, second, third]);
+    markAllInBedAsRemoved
+      .mockResolvedValueOnce(2)
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(3);
+
+    let thrownError: unknown;
+    try {
+      await sweeper.sweep();
+    } catch (error: unknown) {
+      thrownError = error;
+    }
+
+    expect(thrownError).toBeInstanceOf(OrphanedCropSweepFailure);
+    expect(thrownError).toMatchObject({
+      failures: [{ bedId: second.id, error: failure }]
+    });
+    expect(markAllInBedAsRemoved).toHaveBeenCalledTimes(3);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Orphaned crops retired by reconciliation sweep',
+      expect.objectContaining({ bedId: first.id, removedCrops: 2 })
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Orphaned crops retired by reconciliation sweep',
+      expect.objectContaining({ bedId: third.id, removedCrops: 3 })
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      'Orphaned crops could not be retired by reconciliation sweep',
+      failure,
+      { bedId: second.id }
+    );
+  });
+
+  it('rejects with a summary of every failed bed when every bed fails', async () => {
+    const first = softDeletedBed({ deletedBy: 'first' });
+    const second = softDeletedBed({ deletedBy: 'second' });
+    const failure1 = new Error('db error 1');
+    const failure2 = new Error('db error 2');
+
+    findBedsWithOrphanedCrops.mockResolvedValue([first, second]);
+    markAllInBedAsRemoved
+      .mockRejectedValueOnce(failure1)
+      .mockRejectedValueOnce(failure2);
+
+    let thrownError: unknown;
+    try {
+      await sweeper.sweep();
+    } catch (error: unknown) {
+      thrownError = error;
+    }
+
+    expect(thrownError).toBeInstanceOf(OrphanedCropSweepFailure);
+    expect(thrownError).toMatchObject({
+      failures: [
+        { bedId: first.id, error: failure1 },
+        { bedId: second.id, error: failure2 }
+      ]
+    });
+    expect(logger.error).toHaveBeenCalledWith(
+      'Orphaned crops could not be retired by reconciliation sweep',
+      failure1,
+      { bedId: first.id }
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      'Orphaned crops could not be retired by reconciliation sweep',
+      failure2,
+      { bedId: second.id }
+    );
+  });
+
+  it('propagates a failure of the orphaned-crop lookup without attempting any crop retirement', async () => {
+    const lookupError = new Error('lookup connection failed');
+    findBedsWithOrphanedCrops.mockRejectedValue(lookupError);
+
+    await expect(sweeper.sweep()).rejects.toBe(lookupError);
+
+    expect(markAllInBedAsRemoved).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });

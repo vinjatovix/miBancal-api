@@ -6,7 +6,11 @@ export {
 export type { DomainEventConsumer } from './DomainEventConsumer.js';
 export { DelayGate, type DelayDecision } from './DelayGate.js';
 export { FailureClassifier } from './FailureClassifier.js';
-export { isDuplicateClaimError } from './isDuplicateClaimError.js';
+export {
+  type AppliedLogContext,
+  IdempotentDomainEventConsumer,
+  type IdempotentDomainEventConsumerDependencies
+} from './IdempotentDomainEventConsumer.js';
 export type { MessagePublisher, OutboundMessage } from './MessagePublisher.js';
 export type { RetryConfig, RetryLevelConfig } from './RetryConfig.js';
 export {

@@ -1,6 +1,6 @@
 import {
-  type DomainEventConsumer,
-  isDuplicateClaimError
+  type AppliedLogContext,
+  IdempotentDomainEventConsumer
 } from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import type {
@@ -19,18 +19,19 @@ export type PlantLikesCounterConsumerDependencies = {
   logger: AppLogger;
 };
 
-export class PlantLikesCounterConsumer implements DomainEventConsumer {
+type PlantLikesInput = {
+  plantId: string;
+};
+
+export class PlantLikesCounterConsumer extends IdempotentDomainEventConsumer<PlantLikesInput> {
   public readonly name = 'plant-likes-counter';
   public readonly eventNames: ReadonlySet<string> = new Set([
     'plant.liked',
     'plant.unliked'
   ]);
 
-  private readonly processedEventsRepository: ProcessedEventsRepository;
   private readonly plantLikesCounterRepository: PlantLikesCounterRepository;
   private readonly plantRepository: PlantRepository;
-  private readonly unitOfWork: UnitOfWork;
-  private readonly logger: AppLogger;
 
   constructor({
     processedEventsRepository,
@@ -39,86 +40,41 @@ export class PlantLikesCounterConsumer implements DomainEventConsumer {
     unitOfWork,
     logger
   }: PlantLikesCounterConsumerDependencies) {
-    this.processedEventsRepository = processedEventsRepository;
+    super({ processedEventsRepository, unitOfWork, logger });
     this.plantLikesCounterRepository = plantLikesCounterRepository;
     this.plantRepository = plantRepository;
-    this.unitOfWork = unitOfWork;
-    this.logger = logger;
   }
 
-  public async handle(envelope: KafkaDomainEventEnvelope): Promise<void> {
-    const { eventId, eventName, aggregateId, payload } = envelope;
+  protected interpret({
+    payload,
+    aggregateId
+  }: KafkaDomainEventEnvelope): PlantLikesInput {
+    return { plantId: payload.plantId ?? aggregateId };
+  }
 
-    if (!this.eventNames.has(eventName)) {
-      this.logger.debug('Domain event ignored by consumer', {
-        eventId,
-        eventName
-      });
-      return;
-    }
-
-    const alreadyProcessed = await this.processedEventsRepository.has(
-      this.name,
-      eventId
-    );
-    if (alreadyProcessed) {
-      this.logger.info('Duplicate domain event skipped', {
-        eventId,
-        eventName,
-        aggregateId
-      });
-      return;
-    }
-
-    const plantId = payload.plantId ?? aggregateId;
-
-    try {
-      await this.unitOfWork.run(async () => {
-        // Stamped at processing time, never earlier than the broker's copy
-        // of the event, so the claim's TTL outlasts the topic retention.
-        await this.processedEventsRepository.claim(this.name, eventId);
-
-        const plantExists = await this.plantRepository.exists(plantId);
-        if (!plantExists) {
-          this.logger.info(
-            'Domain event target plant not found; acknowledged without counter update',
-            {
-              eventId,
-              eventName,
-              plantId
-            }
-          );
-          return;
-        }
-
-        if (eventName === 'plant.liked') {
-          await this.plantLikesCounterRepository.increment(plantId);
-        } else if (eventName === 'plant.unliked') {
-          await this.plantLikesCounterRepository.decrement(plantId);
-        }
-      });
-
-      this.logger.info('Domain event applied', {
-        eventId,
-        eventName,
-        aggregateId
-      });
-    } catch (error: unknown) {
-      if (isDuplicateClaimError(error)) {
-        this.logger.info('Duplicate domain event skipped', {
+  protected async apply(
+    { plantId }: PlantLikesInput,
+    { eventId, eventName }: KafkaDomainEventEnvelope
+  ): Promise<AppliedLogContext> {
+    const plantExists = await this.plantRepository.exists(plantId);
+    if (!plantExists) {
+      this.logger.info(
+        'Domain event target plant not found; acknowledged without counter update',
+        {
           eventId,
           eventName,
-          aggregateId
-        });
-        return;
-      }
-
-      this.logger.error('Domain event processing failed', error, {
-        eventId,
-        eventName,
-        aggregateId
-      });
-      throw error;
+          plantId
+        }
+      );
+      return {};
     }
+
+    if (eventName === 'plant.liked') {
+      await this.plantLikesCounterRepository.increment(plantId);
+    } else if (eventName === 'plant.unliked') {
+      await this.plantLikesCounterRepository.decrement(plantId);
+    }
+
+    return {};
   }
 }
