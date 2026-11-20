@@ -504,6 +504,47 @@ describe('ChangeStreamOutboxTailer', () => {
     });
   });
 
+  describe('resilience to Mongo unavailability', () => {
+    const mongoUnavailable = (): Error =>
+      Object.assign(new Error('server selection timed out'), {
+        name: 'MongoServerSelectionError'
+      });
+
+    it('survives a transient Mongo outage while reloading progress and reconnects with the last known token', async () => {
+      const token = { _data: 'known-token' };
+      const collection = new FakeOutboxCollection([
+        { throwError: mongoError(6, 'HostUnreachable') },
+        { inserts: [] }
+      ]);
+      const progressRepository = {
+        load: jest
+          .fn<Promise<OutboxProgress>, []>()
+          .mockResolvedValueOnce({
+            resumeToken: token,
+            lastForwardedId: 'id-1'
+          })
+          .mockRejectedValueOnce(mongoUnavailable())
+          .mockResolvedValue({ resumeToken: token, lastForwardedId: 'id-1' }),
+        save: jest
+          .fn<Promise<void>, [OutboxProgress]>()
+          .mockResolvedValue(undefined)
+      };
+      const tailer = new ChangeStreamOutboxTailer({
+        outboxCollection: collection as unknown as Collection<Document>,
+        eventForwarder: resolvingForwarder(),
+        outboxProgressRepository: progressRepository,
+        outboxDispatchRepository: buildDispatchRepository(),
+        logger: buildLogger(),
+        workerConfig: CONFIG
+      });
+
+      await expect(tailer.start()).resolves.toBeUndefined();
+
+      expect(collection.watchCalls).toHaveLength(2);
+      expect(collection.watchCalls[1]?.options.resumeAfter).toEqual(token);
+    });
+  });
+
   describe('status() seam', () => {
     it('reports running false and undefined timestamps before first start', () => {
       const collection = new FakeOutboxCollection([]);
