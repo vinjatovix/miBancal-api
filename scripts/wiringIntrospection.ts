@@ -35,7 +35,14 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'googleClientId',
   'githubClientId',
   'githubClientSecret',
-  'githubRedirectUri'
+  'githubRedirectUri',
+  'openMeteoForecastUrl',
+  'weatherForecastTtlSeconds',
+  'weatherForecastStaleGraceSeconds',
+  'weatherGeohashPrecision',
+  'weatherHttpTimeoutMs',
+  'weatherHistoryMaxRangeDays',
+  'forecastProvider'
 ]);
 
 export function getCradlePropertyNames(cradleFilePath: string): string[] {

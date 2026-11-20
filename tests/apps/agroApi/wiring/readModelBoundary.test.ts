@@ -16,7 +16,7 @@ type ImportStatement = {
 
 const READ_MODULES = [
   'Contexts/Agro/{Plants,Families}/application/queries/**/*.ts',
-  'Contexts/Agro/**/infrastructure/persistence/**/*Read*.ts',
+  'Contexts/Agro/{Plants,Families}/infrastructure/persistence/**/*Read*.ts',
   'Contexts/shared/infrastructure/persistence/mongo/MongoReadRepository.ts',
   'Contexts/shared/infrastructure/persistence/mongo/MongoPageQuery.ts'
 ];

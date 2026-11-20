@@ -57,14 +57,15 @@ npm run dev:all
 This command:
 
 1. Executes `npm run docker:infra` in the background and waits until all containers (MongoDB, Kafka, Redis, Kafbat UI) are healthy and ready.
-2. Automatically launches all three services concurrently in the same terminal with distinct colored prefixes:
+2. Automatically launches all four services concurrently in the same terminal with distinct colored prefixes:
    - **Consumer Worker** (`consumer:dev`)
    - **Outbox Worker** (`worker:dev`)
+   - **Weather Worker** (`weather:dev`)
    - **HTTP API** (`dev`)
 
-Pressing `Ctrl + C` gracefully terminates all three processes at once.
+Pressing `Ctrl + C` gracefully terminates all four processes at once.
 
-If your Docker infrastructure is already up and running and you only want to start the three Node services:
+If your Docker infrastructure is already up and running and you only want to start the four Node services:
 
 ```bash
 npm run dev:services
@@ -76,6 +77,7 @@ Or you can run each process independently in separate terminals:
 npm run dev           # HTTP API
 npm run worker:dev    # Outbox Worker (tails outbox collection change stream)
 npm run consumer:dev  # Consumer Worker (Kafka consumer)
+npm run weather:dev   # Weather Worker (ERA5 history backfill and climatology, every 6 h; run exactly 1 replica)
 ```
 
 #### Run the build

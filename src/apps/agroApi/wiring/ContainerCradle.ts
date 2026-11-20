@@ -145,6 +145,14 @@ import type {
   GoogleIdTokenVerifierTool,
   OneTimeTokenTool
 } from '../../../Contexts/shared/plugins/index.js';
+import type { GetForecast } from '../../../Contexts/Weather/Forecast/application/useCases/GetForecast.js';
+import type { ForecastProvider } from '../../../Contexts/Weather/Forecast/domain/index.js';
+import type { QueryHistory } from '../../../Contexts/Weather/History/application/useCases/QueryHistory.js';
+import type { RegisterRequestedCell } from '../../../Contexts/Weather/History/application/useCases/RegisterRequestedCell.js';
+import type {
+  WeatherCellRepository,
+  WeatherHistoryRepository
+} from '../../../Contexts/Weather/History/domain/index.js';
 import type { DBEnvironmentArranger } from '../../../shared/infrastructure/persistence/index.js';
 import type {
   CreateAnomalyController,
@@ -235,6 +243,10 @@ import type {
   LookupUserController,
   UpdateUserProfileController
 } from '../controllers/Users/index.js';
+import type {
+  GetForecastController,
+  GetHistoryController
+} from '../controllers/Weather/index.js';
 
 export type ContainerCradle = {
   db: Db;
@@ -271,6 +283,15 @@ export type ContainerCradle = {
   githubClientId: string;
   githubClientSecret: string;
   githubRedirectUri: string;
+  openMeteoForecastUrl: string;
+  weatherForecastTtlSeconds: number;
+  weatherForecastStaleGraceSeconds: number;
+  weatherGeohashPrecision: number;
+  weatherHttpTimeoutMs: number;
+  weatherHistoryMaxRangeDays: number;
+  forecastProvider: ForecastProvider;
+  weatherHistoryRepository: WeatherHistoryRepository;
+  weatherCellRepository: WeatherCellRepository;
 
   environmentArranger: DBEnvironmentArranger;
   encrypter: EncrypterTool;
@@ -363,6 +384,9 @@ export type ContainerCradle = {
   listPlantRelations: ListPlantRelations;
   updatePlantRelation: UpdatePlantRelation;
   deletePlantRelation: DeletePlantRelation;
+  getForecast: GetForecast;
+  queryHistory: QueryHistory;
+  registerRequestedCell: RegisterRequestedCell;
 
   healthController: HealthController;
   registerUserLocalController: RegisterUserLocalController;
@@ -429,6 +453,8 @@ export type ContainerCradle = {
   likePlantController: LikePlantController;
   unlikePlantController: UnlikePlantController;
   checkPlantLikeController: CheckPlantLikeController;
+  getForecastController: GetForecastController;
+  getHistoryController: GetHistoryController;
 };
 
 export type AppContainer = AwilixContainer<ContainerCradle>;

@@ -1865,22 +1865,23 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ## Iteration 83: Integrate Open-Meteo Forecasts with Redis GeoHash
 
-**Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
+**Spec Module(s)**: [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)
 
-- **Value delivered**: Lays the foundation for meteorologically adaptive agriculture.
-- **Definition of Done**: Open-Meteo API integration fetches precipitation. Weather results cache in Redis by GeoHash with a 2-hour TTL.
+- **Value delivered**: Lays the foundation for meteorologically adaptive agriculture and exposes authenticated weather forecast endpoints for growing sites.
+- **Definition of Done**: Open-Meteo API integration fetches temperature and precipitation forecasts. Results cache in Redis by GeoHash (precision 6, ~1 km) with a 2-hour TTL and grace-window stale fallback. Exposed via authenticated REST endpoint `/api/v1/weather/forecast`.
 - **Dependencies**: Iteration 30.
 - **Risks**: External API failures or rate limits.
+- **Roadmap Divergence Note**: Re-scopes the original internal-only reminder input framing into a public, front-consumable REST API resource documented in OpenAPI.
 - **Prompt for /speckit.specify**:
   ```text
   INTEGRATE OPEN-METEO FORECASTS WITH REDIS GEOHASH
   WHY: Static calendars ignore real weather. Calling APIs per user hits rate limits.
-  WHAT: Integrate Open-Meteo precipitation forecasts. Cache data in Redis using a shared GeoHash key with a 2-hour TTL.
+  WHAT: Integrate Open-Meteo precipitation and temperature forecasts. Cache data in Redis using a shared GeoHash key with a 2-hour TTL and expose via public REST.
   ```
 
 ## Iteration 84: Implement Promise Deduplication for Weather Fetching
 
-**Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
+**Spec Module(s)**: [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)
 
 - **Value delivered**: Protects against thundering herds when thousands of reminders fire simultaneously.
 - **Definition of Done**: First thread initiates Open-Meteo fetch; concurrent threads await the same Promise without making new HTTP requests.
@@ -1891,6 +1892,23 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   IMPLEMENT PROMISE DEDUPLICATION FOR WEATHER FETCHING
   WHY: Thousands of concurrent reminders fetching weather simultaneously will overwhelm Open-Meteo if the Redis cache is empty.
   WHAT: Implement lazy fetching via Promise Deduplication, storing pending fetches in a memory Map to ensure only 1 HTTP request goes out.
+  ```
+
+## Iteration 84b: Durable ERA5 Weather History & Background Backfill
+
+**Spec Module(s)**: [weather.md](spec/modules/weather.md)
+
+- **Operation**: npm scripts `weather:dev` / `start:weather` launch the worker, and `dev:services` starts it with the other workers. It is a long-running process (one run at start-up, then every 6 h) and must run as exactly 1 replica: the archive spending budget is shared through Mongo, but nothing stops two replicas from fetching the same chunk.
+- **Value delivered**: Unlocks historical climate tracking and retrospective agronomic analysis for growing sites.
+- **Definition of Done**: Persistent daily weather observations (`weather_daily`) queried by date range with uncovered gap reporting via `/api/v1/weather/history`. Requested geographic cells are tracked in `weather_cells` and lazily backfilled from Open-Meteo ERA5 archive on a dedicated worker schedule (`weatherWorker`).
+- **Dependencies**: Iteration 83, Iteration 84.
+- **Risks**: Open-Meteo archive API latency and 5-day ERA5 finalization lag.
+- **Roadmap Divergence Note**: Net-new persistence layer for historical weather observations extending the original forecast-only roadmap scope.
+- **Prompt for /speckit.specify**:
+  ```text
+  DURABLE ERA5 WEATHER HISTORY AND BACKGROUND BACKFILL
+  WHY: Growers and care engines need historical weather observations to track soil moisture trends, growing degree days, and frost events.
+  WHAT: Store daily observations in MongoDB, expose date-range history queries with uncovered sub-ranges, and backfill ERA5 archive observations asynchronously via worker.
   ```
 
 ## Iteration 85: Delay Irrigation Reminders based on Precipitation

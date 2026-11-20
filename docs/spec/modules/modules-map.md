@@ -464,6 +464,26 @@ Rules:
 
 ---
 
+### 3.23 Weather Forecast & Durable History System `[DELIVERED (spec 076, Iteration 83 & Iteration 84b)]`
+
+```sh
+/modules/weather.md
+```
+
+- Decoupled meteorological forecast and durable observation layer for growing sites.
+- Spatial grouping via GeoHash precision 6 (~1 km cell) and cache-aside with in-flight promise deduplication.
+- Public, front-consumable authenticated endpoints: `GET /api/v1/weather/forecast` and `GET /api/v1/weather/history`.
+- Resilient stale degradation on third-party provider outage and in-memory cache fallback.
+- Durable daily history (`weather_daily`) and lazy asynchronous ERA5 archive backfill (`weatherWorker`).
+
+Rules:
+
+- Decoupled from `Bed` and `Location` aggregates: callers resolve site coordinates and pass `(latitude, longitude)`.
+- Never stores or returns `null` for absent measurements; missing variables are omitted.
+- Read endpoints never fetch historical archive data directly; historical backfill runs asynchronously via worker.
+
+---
+
 ## 4. DEPENDENCY RULES
 
 ```sh
