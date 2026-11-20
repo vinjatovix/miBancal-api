@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import {
   aliasTo,
   asClass,
+  asFunction,
   asValue,
   createContainer,
   InjectionMode,
@@ -42,6 +43,7 @@ import {
   buildLogger,
   type AppLogger
 } from '../../Contexts/shared/plugins/index.js';
+import { OpenMeteoForecastProvider } from '../../Contexts/Weather/Forecast/infrastructure/OpenMeteoForecastProvider.js';
 import { getEnvs } from './config/plugins/envs.plugin.js';
 import { COMPONENT_ROLES } from './wiring/componentRoles.js';
 import type {
@@ -130,7 +132,27 @@ export function buildExplicitRegistrations({
     googleClientId: asValue(envs.GOOGLE_CLIENT_ID),
     githubClientId: asValue(envs.GITHUB_CLIENT_ID),
     githubClientSecret: asValue(envs.GITHUB_CLIENT_SECRET),
-    githubRedirectUri: asValue(envs.GITHUB_REDIRECT_URI)
+    githubRedirectUri: asValue(envs.GITHUB_REDIRECT_URI),
+    openMeteoForecastUrl: asValue(envs.OPEN_METEO_FORECAST_URL),
+    weatherForecastTtlSeconds: asValue(envs.WEATHER_FORECAST_TTL_SECONDS),
+    weatherForecastStaleGraceSeconds: asValue(
+      envs.WEATHER_FORECAST_STALE_GRACE_SECONDS
+    ),
+    weatherGeohashPrecision: asValue(envs.WEATHER_GEOHASH_PRECISION),
+    weatherHttpTimeoutMs: asValue(envs.WEATHER_HTTP_TIMEOUT_MS),
+    weatherHistoryMaxRangeDays: asValue(envs.WEATHER_HISTORY_MAX_RANGE_DAYS),
+    forecastProvider: asFunction(
+      ({
+        openMeteoForecastUrl,
+        weatherHttpTimeoutMs,
+        logger: appLogger
+      }: ContainerCradle) =>
+        new OpenMeteoForecastProvider({
+          forecastUrl: openMeteoForecastUrl,
+          timeoutMs: weatherHttpTimeoutMs,
+          logger: appLogger
+        })
+    ).singleton()
   };
 }
 

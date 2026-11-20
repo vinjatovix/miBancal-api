@@ -9,7 +9,8 @@ import {
   DomainStaleVersionException,
   DomainUnauthorizedException,
   DomainForbiddenException,
-  DomainServiceUnavailableException
+  DomainServiceUnavailableException,
+  DomainUnprocessableEntityException
 } from '../../../../Contexts/shared/domain/errors/index.js';
 
 const DOMAIN_EXCEPTION_MAP = new Map<DomainExceptionConstructor, number>([
@@ -19,7 +20,8 @@ const DOMAIN_EXCEPTION_MAP = new Map<DomainExceptionConstructor, number>([
   [DomainStaleVersionException, httpStatus.PRECONDITION_FAILED],
   [DomainUnauthorizedException, httpStatus.UNAUTHORIZED],
   [DomainForbiddenException, httpStatus.FORBIDDEN],
-  [DomainServiceUnavailableException, httpStatus.SERVICE_UNAVAILABLE]
+  [DomainServiceUnavailableException, httpStatus.SERVICE_UNAVAILABLE],
+  [DomainUnprocessableEntityException, httpStatus.UNPROCESSABLE_ENTITY]
 ]);
 
 export const domainExceptionMapper = (

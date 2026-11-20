@@ -1,5 +1,5 @@
 export type { CacheRepository } from './CacheRepository.js';
-export { cacheAside } from './cacheAside.js';
+export { cacheAside, coalesce } from './cacheAside.js';
 export {
   catalogIdKey,
   catalogListKey,

@@ -11,5 +11,6 @@ export const API_PREFIXES = {
   users: '/api/v1/users',
   bookmarks: '/api/v1/bookmarks',
   plantRelations: '/api/v1/plant-relations',
-  locations: '/api/v1/locations'
+  locations: '/api/v1/locations',
+  weather: '/api/v1/weather'
 } as const;

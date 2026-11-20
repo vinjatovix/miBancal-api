@@ -81,6 +81,42 @@ function loadEnvs() {
       .get('CACHE_FALLBACK_MAX_ENTRIES')
       .default('1000')
       .asIntPositive(),
+    OPEN_METEO_FORECAST_URL: env
+      .get('OPEN_METEO_FORECAST_URL')
+      .default('https://api.open-meteo.com/v1/forecast')
+      .asUrlString(),
+    OPEN_METEO_ARCHIVE_URL: env
+      .get('OPEN_METEO_ARCHIVE_URL')
+      .default('https://archive-api.open-meteo.com/v1/archive')
+      .asUrlString(),
+    WEATHER_FORECAST_TTL_SECONDS: env
+      .get('WEATHER_FORECAST_TTL_SECONDS')
+      .default('7200')
+      .asIntPositive(),
+    WEATHER_FORECAST_STALE_GRACE_SECONDS: env
+      .get('WEATHER_FORECAST_STALE_GRACE_SECONDS')
+      .default('86400')
+      .asIntPositive(),
+    WEATHER_GEOHASH_PRECISION: env
+      .get('WEATHER_GEOHASH_PRECISION')
+      .default('6')
+      .asIntPositive(),
+    WEATHER_FORECAST_DAYS_DEFAULT: env
+      .get('WEATHER_FORECAST_DAYS_DEFAULT')
+      .default('7')
+      .asIntPositive(),
+    WEATHER_HISTORY_MAX_RANGE_DAYS: env
+      .get('WEATHER_HISTORY_MAX_RANGE_DAYS')
+      .default('366')
+      .asIntPositive(),
+    WEATHER_BACKFILL_INTERVAL_MS: env
+      .get('WEATHER_BACKFILL_INTERVAL_MS')
+      .default('21600000')
+      .asIntPositive(),
+    WEATHER_HTTP_TIMEOUT_MS: env
+      .get('WEATHER_HTTP_TIMEOUT_MS')
+      .default('10000')
+      .asIntPositive(),
     TEST_LOGS: env.get('TEST_LOGS').default('false').asBool()
   };
 }
