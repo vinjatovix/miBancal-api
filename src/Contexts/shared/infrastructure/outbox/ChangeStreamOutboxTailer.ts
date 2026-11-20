@@ -134,7 +134,7 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
           this.config.OUTBOX_WORKER_RECONNECT_MAX_MS
         );
         drainFirst = false;
-        resumeToken = await this.reloadResumeToken();
+        resumeToken = await this.reloadResumeTokenOrKeep(resumeToken);
       }
     }
   }
@@ -267,6 +267,23 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
     const progress = await this.outboxProgressRepository.load();
     this.lastForwardedId = progress.lastForwardedId;
     return progress.resumeToken;
+  }
+
+  private async reloadResumeTokenOrKeep(
+    current: ResumeToken
+  ): Promise<ResumeToken> {
+    try {
+      return await this.reloadResumeToken();
+    } catch (error) {
+      // Mongo can be transiently unreachable mid-reconnect (primary election,
+      // paused dev cluster). Surviving it keeps the worker from dying and
+      // crash-looping on the platform; the backoff loop retries until it heals.
+      this.logger.warn(
+        'Outbox tailer could not reload progress; retrying with the last known resume token',
+        error
+      );
+      return current;
+    }
   }
 
   private async closeStream(stream: ChangeStream<Document>): Promise<void> {
