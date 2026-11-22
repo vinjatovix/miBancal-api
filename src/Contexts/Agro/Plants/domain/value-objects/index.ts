@@ -5,6 +5,8 @@ export * from './PlantKnowledge.js';
 export * from './PlantLifecycle.js';
 export * from './PlantPhenology.js';
 export * from './PlantSowing.js';
+export * from './PlantThermal.js';
+export * from './PlantThermalMilestone.js';
 export * from './Pollination.js';
 export * from './RootSystem.js';
 export * from './SoilProfile.js';

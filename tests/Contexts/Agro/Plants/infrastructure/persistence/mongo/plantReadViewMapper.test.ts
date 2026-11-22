@@ -18,7 +18,9 @@ import {
 import { PlantFactory } from '../../../domain/mothers/PlantFactory.js';
 import { PlantIdentityBuilder } from '../../../domain/mothers/PlantIdentityBuilder.js';
 import { PlantKnowledgeBuilder } from '../../../domain/mothers/PlantKnowledgeBuilder.js';
+import { PlantPhenologyBuilder } from '../../../domain/mothers/PlantPhenologyBuilder.js';
 import { PlantResourceBuilder } from '../../../domain/mothers/PlantResourceBuilder.js';
+import { PlantThermalBuilder } from '../../../domain/mothers/PlantThermalBuilder.js';
 import { PlantTraitsBuilder } from '../../../domain/mothers/PlantTraitsBuilder.js';
 import { projectedPlantDocument } from './projectedPlantDocument.js';
 
@@ -63,6 +65,25 @@ describe('toPlantReadView', () => {
       ['a tomato', () => PlantFactory.tomato()],
       ['a lettuce', () => PlantFactory.lettuce()],
       ['a fully described plant', () => PlantFactory.full()],
+      [
+        'a plant with a thermal profile',
+        () =>
+          PlantFactory.tomato({
+            phenology: PlantPhenologyBuilder.withThermal(
+              PlantThermalBuilder.tomato().build()
+            )
+          })
+      ],
+      [
+        'a plant with a minimal thermal profile',
+        () =>
+          PlantFactory.lettuce({
+            phenology: PlantPhenologyBuilder.withThermal(
+              PlantThermalBuilder.minimal().build(),
+              PlantPhenologyBuilder.lettuce()
+            )
+          })
+      ],
       [
         'a plant with full knowledge',
         () => PlantFactory.random({ knowledge: PlantKnowledgeBuilder.full() })

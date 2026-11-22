@@ -8,7 +8,9 @@ import {
 } from '../../../../Contexts/Agro/Plants/application/queries/index.js';
 import {
   PollinationType,
-  SEASONS
+  SEASONS,
+  ThermalMilestoneName,
+  ThermalOriginEvent
 } from '../../../../Contexts/Agro/Plants/domain/entities/types/index.js';
 import type { PlantFilter } from '../../../../Contexts/Agro/Plants/domain/entities/types/PlantFilter.js';
 import type { QueryOptions } from '../../../../shared/domain/query/interfaces/QueryOptions.js';
@@ -37,6 +39,7 @@ import {
   partialRangeSchema,
   rangeSchema,
   REQUEST_LIMITS,
+  requiredLongTextSchema,
   requiredShortTextSchema,
   shortTextSchema,
   supportResourceSchema,
@@ -95,6 +98,35 @@ const harvestDescriptionSchema = z
   .trim()
   .min(1)
   .max(REQUEST_LIMITS.longText);
+
+// Cross-field rules (cut-off above base, unique names and citations, complete
+// new profile) belong to the domain `PlantThermal`: it sees the resulting
+// profile, not only the submitted fragment.
+const thermalBaseTemperatureSchema = z.number().min(-5).max(35);
+
+const thermalUpperCutoffSchema = z.number().max(50);
+
+// A milestone is always sent whole: its description is omitted, never `null`.
+const thermalMilestoneSchema = z.object({
+  milestone: z.enum(ThermalMilestoneName),
+  targetGdd: z.number().positive(),
+  fromEvent: z.enum(ThermalOriginEvent),
+  description: requiredLongTextSchema.exactOptional()
+});
+
+const thermalMilestonesSchema = z
+  .array(thermalMilestoneSchema)
+  .min(1)
+  .max(Object.keys(ThermalMilestoneName).length);
+
+const thermalSourcesSchema = listSchema(requiredLongTextSchema);
+
+const createThermalSchema = z.object({
+  baseTemperature: thermalBaseTemperatureSchema,
+  upperCutoff: thermalUpperCutoffSchema.exactOptional(),
+  milestones: thermalMilestonesSchema,
+  sources: thermalSourcesSchema.exactOptional()
+});
 
 const pruningItemSchema = z.object({
   type: requiredShortTextSchema,
@@ -204,7 +236,8 @@ const createPlantBody = z.object({
         months: monthsSchema,
         description: harvestDescriptionSchema.exactOptional()
       })
-      .exactOptional()
+      .exactOptional(),
+    thermal: createThermalSchema.exactOptional()
   }),
   knowledge: z.object({
     rootSystem: z.object({
@@ -317,7 +350,17 @@ const updatePlantBody = z.object({
           months: monthsSchema.exactOptional(),
           description: clearable(harvestDescriptionSchema)
         })
-        .exactOptional()
+        .exactOptional(),
+      // `baseTemperature` and `milestones` are required while a profile
+      // exists, so they reject `null`.
+      thermal: clearable(
+        z.object({
+          baseTemperature: thermalBaseTemperatureSchema.exactOptional(),
+          upperCutoff: clearable(thermalUpperCutoffSchema),
+          milestones: thermalMilestonesSchema.exactOptional(),
+          sources: clearable(thermalSourcesSchema)
+        })
+      )
     })
     .exactOptional(),
   knowledge: z

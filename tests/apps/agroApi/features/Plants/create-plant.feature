@@ -1736,3 +1736,224 @@ Feature: Create a new plant
       | knowledge                                                                                                                                                                                                            | errorPath                                 |
       | { "rootSystem": { "type": "fibrous", "depthCm": { "min": 10, "max": 30 }, "spreadCm": { "min": 10, "max": 20 } }, "soil": { "ph": { "min": 6, "max": 7 }, "availableDepthCm": { "min": 10, "max": 20 } }, "light": { "hoursMin": 6, "type": "full_sun" }, "propagation": { "methods": { "seed": {} } }, "watering": { "frequency": "weekly", "amountMm": 25 } } | knowledge.watering.amountMm               |
       | { "rootSystem": { "type": "fibrous", "depthCm": { "min": 10, "max": 30 }, "spreadCm": { "min": 10, "max": 20 } }, "soil": { "ph": { "min": 6, "max": 7 }, "availableDepthCm": { "min": 10, "max": 20 } }, "light": { "hoursMin": 6, "type": "full_sun" }, "propagation": { "methods": { "seed.season": { "seasons": ["spring"] } } } }                                 | knowledge.propagation.methods.seed.season |
+
+  Scenario: Create a plant with a complete thermal profile
+    Given a family exists
+    And a POST admin request to "/api/v1/plants" with body
+      """
+      {
+        "id": "3b7e2a91-5c4d-4f8e-9a1b-0c2d3e4f5a60",
+        "identity": {
+          "name": { "primary": "Tomato" },
+          "scientificName": "Solanum thermale",
+          "family": "<familyId>"
+        },
+        "traits": {
+          "lifecycle": "annual",
+          "size": {
+            "height": { "min": 30, "max": 200 },
+            "spread": { "min": 30, "max": 80 }
+          },
+          "spacingCm": { "min": 40, "max": 60 }
+        },
+        "phenology": {
+          "flowering": { "months": [6, 7] },
+          "harvest": { "months": [8, 9] },
+          "thermal": {
+            "baseTemperature": 10,
+            "upperCutoff": 30,
+            "milestones": [
+              {
+                "milestone": "harvest",
+                "targetGdd": 1200,
+                "fromEvent": "transplant",
+                "description": "Standard mid-season cultivar"
+              }
+            ],
+            "sources": ["UC Davis IPM, Tomato degree-day model"]
+          }
+        },
+        "knowledge": {
+          "resources": [{ "type": "image", "url": "https://example.org/tomato.jpg" }],
+          "rootSystem": { "type": "fibrous", "depthCm": { "min": 20, "max": 60 }, "spreadCm": { "min": 30, "max": 80 } },
+          "soil": {
+            "ph": { "min": 6, "max": 7 },
+            "availableDepthCm": { "min": 30, "max": 60 }
+          },
+          "light": { "hoursMin": 6, "type": "full_sun" },
+          "propagation": { "methods": {} }
+        }
+      }
+      """
+    Then the response status code should be 201
+    And the response should have ETag '"0"'
+    And the response body should contain
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "baseTemperature": 10,
+            "upperCutoff": 30,
+            "milestones": [
+              {
+                "milestone": "harvest",
+                "targetGdd": 1200,
+                "fromEvent": "transplant",
+                "description": "Standard mid-season cultivar"
+              }
+            ],
+            "sources": ["UC Davis IPM, Tomato degree-day model"]
+          }
+        }
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Create a plant without a thermal profile
+    Given a family exists
+    And a POST admin request to "/api/v1/plants" with body
+      """
+      {
+        "id": "4c8f3ba2-6d5e-4a9f-8b2c-1d3e4f5a6b71",
+        "identity": {
+          "name": { "primary": "Pepper" },
+          "scientificName": "Capsicum sine calore",
+          "family": "<familyId>"
+        },
+        "traits": {
+          "lifecycle": "annual",
+          "size": {
+            "height": { "min": 30, "max": 200 },
+            "spread": { "min": 30, "max": 80 }
+          },
+          "spacingCm": { "min": 40, "max": 60 }
+        },
+        "phenology": {
+          "flowering": { "months": [6, 7] },
+          "harvest": { "months": [8, 9] }
+        },
+        "knowledge": {
+          "resources": [{ "type": "image", "url": "https://example.org/tomato.jpg" }],
+          "rootSystem": { "type": "fibrous", "depthCm": { "min": 20, "max": 60 }, "spreadCm": { "min": 30, "max": 80 } },
+          "soil": {
+            "ph": { "min": 6, "max": 7 },
+            "availableDepthCm": { "min": 30, "max": 60 }
+          },
+          "light": { "hoursMin": 6, "type": "full_sun" },
+          "propagation": { "methods": {} }
+        }
+      }
+      """
+    Then the response status code should be 201
+    And the response phenology should omit thermal
+    And response matches OpenAPI contract
+
+  Scenario: Fail to create a plant with a thermal profile without a catalog role
+    Given a family exists
+    And a POST user request to "/api/v1/plants" with body
+      """
+      {
+        "id": "5d9a4cb3-7e6f-4b0a-9c3d-2e4f5a6b7c82",
+        "identity": {
+          "name": { "primary": "Tomato" },
+          "scientificName": "Solanum prohibitum",
+          "family": "<familyId>"
+        },
+        "traits": {
+          "lifecycle": "annual",
+          "size": {
+            "height": { "min": 30, "max": 200 },
+            "spread": { "min": 30, "max": 80 }
+          },
+          "spacingCm": { "min": 40, "max": 60 }
+        },
+        "phenology": {
+          "flowering": { "months": [6, 7] },
+          "harvest": { "months": [8, 9] },
+          "thermal": {
+            "baseTemperature": 10,
+            "upperCutoff": 30,
+            "milestones": [
+              {
+                "milestone": "harvest",
+                "targetGdd": 1200,
+                "fromEvent": "transplant",
+                "description": "Standard mid-season cultivar"
+              }
+            ],
+            "sources": ["UC Davis IPM, Tomato degree-day model"]
+          }
+        },
+        "knowledge": {
+          "resources": [{ "type": "image", "url": "https://example.org/tomato.jpg" }],
+          "rootSystem": { "type": "fibrous", "depthCm": { "min": 20, "max": 60 }, "spreadCm": { "min": 30, "max": 80 } },
+          "soil": {
+            "ph": { "min": 6, "max": 7 },
+            "availableDepthCm": { "min": 30, "max": 60 }
+          },
+          "light": { "hoursMin": 6, "type": "full_sun" },
+          "propagation": { "methods": {} }
+        }
+      }
+      """
+    Then the response status code should be 403
+    And no plant should be stored with id "5d9a4cb3-7e6f-4b0a-9c3d-2e4f5a6b7c82"
+    And response matches OpenAPI contract
+
+  Scenario Outline: Fail to create a plant with an invalid thermal profile (<case>)
+    Given a family exists
+    And a POST admin request to "/api/v1/plants" with body
+      """
+      {
+        "id": "6e0b5dc4-8f7a-4c1b-8d4e-3f5a6b7c8d93",
+        "identity": {
+          "name": { "primary": "Tomato" },
+          "scientificName": "Solanum invalidum",
+          "family": "<familyId>"
+        },
+        "traits": {
+          "lifecycle": "annual",
+          "size": {
+            "height": { "min": 30, "max": 200 },
+            "spread": { "min": 30, "max": 80 }
+          },
+          "spacingCm": { "min": 40, "max": 60 }
+        },
+        "phenology": {
+          "flowering": { "months": [6, 7] },
+          "harvest": { "months": [8, 9] },
+          "thermal": <thermal>
+        },
+        "knowledge": {
+          "resources": [{ "type": "image", "url": "https://example.org/tomato.jpg" }],
+          "rootSystem": { "type": "fibrous", "depthCm": { "min": 20, "max": 60 }, "spreadCm": { "min": 30, "max": 80 } },
+          "soil": {
+            "ph": { "min": 6, "max": 7 },
+            "availableDepthCm": { "min": 30, "max": 60 }
+          },
+          "light": { "hoursMin": 6, "type": "full_sun" },
+          "propagation": { "methods": {} }
+        }
+      }
+      """
+    Then the response status code should be 400
+    And the response errors should include "<errorPath>"
+    And no plant should be stored with id "6e0b5dc4-8f7a-4c1b-8d4e-3f5a6b7c8d93"
+    And response matches OpenAPI contract
+
+    Examples:
+      | case                     | thermal                                                                                                                                                                         | errorPath                                  |
+      | base below -5            | { "baseTemperature": -6, "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }] }                                                                 | phenology.thermal.baseTemperature          |
+      | base above 35            | { "baseTemperature": 36, "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }] }                                                                 | phenology.thermal.baseTemperature          |
+      | cut-off equal to base    | { "baseTemperature": 10, "upperCutoff": 10, "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }] }                                              | phenology.thermal.upperCutoff              |
+      | cut-off below base       | { "baseTemperature": 10, "upperCutoff": 8, "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }] }                                               | phenology.thermal.upperCutoff              |
+      | target of zero           | { "baseTemperature": 10, "milestones": [{ "milestone": "harvest", "targetGdd": 0, "fromEvent": "sowing" }] }                                                                    | phenology.thermal.milestones.0.targetGdd   |
+      | negative target          | { "baseTemperature": 10, "milestones": [{ "milestone": "harvest", "targetGdd": -1, "fromEvent": "sowing" }] }                                                                   | phenology.thermal.milestones.0.targetGdd   |
+      | repeated milestone       | { "baseTemperature": 10, "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }, { "milestone": "harvest", "targetGdd": 900, "fromEvent": "transplant" }] } | phenology.thermal.milestones               |
+      | empty milestones         | { "baseTemperature": 10, "milestones": [] }                                                                                                                                     | phenology.thermal.milestones               |
+      | missing base             | { "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }] }                                                                                        | phenology.thermal.baseTemperature          |
+      | missing milestones       | { "baseTemperature": 10 }                                                                                                                                                       | phenology.thermal.milestones               |
+      | unknown milestone        | { "baseTemperature": 10, "milestones": [{ "milestone": "germination", "targetGdd": 100, "fromEvent": "sowing" }] }                                                              | phenology.thermal.milestones.0.milestone   |
+      | unknown starting event   | { "baseTemperature": 10, "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "emergence" }] }                                                              | phenology.thermal.milestones.0.fromEvent   |
+      | blank description        | { "baseTemperature": 10, "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing", "description": "   " }] }                                           | phenology.thermal.milestones.0.description |
+      | repeated citation        | { "baseTemperature": 10, "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }], "sources": ["FAO 56", " fao 56 "] }                               | phenology.thermal.sources                  |

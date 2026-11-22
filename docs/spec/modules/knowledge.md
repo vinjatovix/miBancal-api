@@ -53,6 +53,17 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `naturalEnemies`: string[] (optional beneficial biological control agents)
 - `resources`: SupportResource[] (optional support materials: image, article, video, each with absolute http/https url and optional title, source, tags; no mandatory image)
 - `confusedWith`: string[] (optional differential-diagnosis pointers to look-alike anomaly slugs; validated active at write time, absent-safe on retirement)
+- `phenology`: PestPhenology (optional degree-day development model, only valid when `category === 'pest'`) `[TARGET STATE (Pending [Iteration 84g](../../roadmap.md#iteration-84g-proposal-degree-day-phenological-model-for-pests--entomological-curation))]`
+  - `baseTemperature`: number (°C lower developmental threshold)
+  - `upperCutoff`: optional number (°C upper developmental threshold)
+  - `biofix`: `{ type: 'calendar_date' | 'accumulated_thermal_threshold', rule: string }`
+  - `stages`: `{ stage: 'biofix' | 'egg_hatch' | 'larval_emergence' | 'adult_flight' | 'peak_generation', cumulativeGdd: number, riskLevel: 'low' | 'moderate' | 'high' | 'critical', description: string }[]`
+  - `sources`: string[] (traceable bibliographic citations, e.g. UC Davis IPM)
+- `infectionModel`: DiseaseInfectionModel (optional microclimatic infection conditions, only valid when `category === 'disease'`) `[TARGET STATE (Pending [Iteration 84h](../../roadmap.md#iteration-84h-proposal-infection-conditions-model-for-plant-pathogens--epidemiological-curation))]`
+  - `temperature`: `{ min: number, max: number, optimalMin?: number, optimalMax?: number }` (°C infection range)
+  - `moisture`: `{ minHoursHighHumidity?: number, relativeHumidityThreshold?: number, minPrecipitationMm?: number, leafWetnessProbabilityThreshold?: number }`
+  - `favorableConsecutiveDays`: optional integer (e.g. 2 days required for sporulation / outbreak)
+  - `sources`: string[] (traceable epidemiological citations)
 - `status`: `active` | `deleted` (soft deletion)
 - `deletedAt`: Date (optional ISO timestamp)
 - `version`: integer (optimistic concurrency version, integer >= 0)
@@ -66,6 +77,8 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `SupportResource` is a single shared Agro concept (`src/Contexts/Agro/shared/domain/supportResource/`), reused across Plants, Anomalies, and GardenInputs
 - `confusedWith` is **declarative and one-directional**: recording `A.confusedWith = [B]` writes nothing on `B`; no symmetry is enforced and no back-reference is kept
 - every `confusedWith` slug must name an existing (ACTIVE) anomaly at write time (non-transactional pre-check); a pointer that dangles later (target retired) never breaks the read of the referring entry
+- `phenology` and `infectionModel` follow JSON Merge Patch: omitted keys are preserved, `null` removes the block; MongoDB omits absent keys and never stores `null`. Zod rejects `phenology` on non-pest anomalies and `infectionModel` on non-disease anomalies (`400`).
+- **Historical Leaf Wetness Gap Resolution**: In `infectionModel` evaluation, because Copernicus ERA5 lacks stored `leafWetness`, historical observation windows use the standardized empirical proxy: wet conditions occur when `relativeHumidity.mean >= 85%` OR `relativeHumidity.max >= 90%` OR `precipitationHours >= 4`. Forecast windows use direct provider `leafWetness.probabilityMean >= leafWetnessProbabilityThreshold`.
 - public read access via `/api/v1/anomalies`, curator write access (`admin` | `collaborator`) guarded by `If-Match` OCC
 
 ---

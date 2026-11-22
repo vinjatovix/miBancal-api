@@ -3,6 +3,7 @@ import type { PlantPrimitives } from '../entities/types/PlantPrimitives.js';
 import { PlantFlowering } from './PlantFlowering.js';
 import { PlantHarvest } from './PlantHarvest.js';
 import { PlantSowing } from './PlantSowing.js';
+import { PlantThermal } from './PlantThermal.js';
 
 export type PlantPhenologyPrimitives = PlantPrimitives['phenology'];
 
@@ -10,6 +11,7 @@ export type PlantPhenologyProps = {
   sowing?: PlantSowing;
   flowering: PlantFlowering;
   harvest: PlantHarvest;
+  thermal?: PlantThermal;
 };
 
 /**
@@ -22,11 +24,13 @@ export class PlantPhenology {
   readonly sowing?: PlantSowing;
   readonly flowering: PlantFlowering;
   readonly harvest: PlantHarvest;
+  readonly thermal?: PlantThermal;
 
   constructor(props: PlantPhenologyProps) {
     if (props.sowing !== undefined) this.sowing = props.sowing;
     this.flowering = props.flowering;
     this.harvest = props.harvest;
+    if (props.thermal !== undefined) this.thermal = props.thermal;
   }
 
   update(changes: PlantPhenologyChanges): PlantPhenology {
@@ -37,7 +41,8 @@ export class PlantPhenology {
         : this.flowering,
       harvest: changes.harvest
         ? this.harvest.update(changes.harvest)
-        : this.harvest
+        : this.harvest,
+      ...this.thermalProp(this.nextThermal(changes))
     });
   }
 
@@ -62,11 +67,30 @@ export class PlantPhenology {
     return sowing !== undefined ? { sowing } : {};
   }
 
+  private nextThermal(
+    changes: PlantPhenologyChanges
+  ): PlantThermal | undefined {
+    if (changes.thermal === undefined) return this.thermal;
+    if (changes.thermal === null) return undefined;
+    return this.thermal
+      ? this.thermal.update(changes.thermal)
+      : PlantThermal.fromChanges(changes.thermal);
+  }
+
+  private thermalProp(
+    thermal: PlantThermal | undefined
+  ): Pick<PlantPhenologyProps, 'thermal'> {
+    return thermal !== undefined ? { thermal } : {};
+  }
+
   toPrimitives(): PlantPhenologyPrimitives {
     return {
       ...(this.sowing !== undefined && { sowing: this.sowing.toPrimitives() }),
       flowering: this.flowering.toPrimitives(),
-      harvest: this.harvest.toPrimitives()
+      harvest: this.harvest.toPrimitives(),
+      ...(this.thermal !== undefined && {
+        thermal: this.thermal.toPrimitives()
+      })
     };
   }
 
@@ -76,7 +100,10 @@ export class PlantPhenology {
         sowing: PlantSowing.fromPrimitives(primitives.sowing)
       }),
       flowering: PlantFlowering.fromPrimitives(primitives.flowering),
-      harvest: PlantHarvest.fromPrimitives(primitives.harvest)
+      harvest: PlantHarvest.fromPrimitives(primitives.harvest),
+      ...(primitives.thermal !== undefined && {
+        thermal: PlantThermal.fromPrimitives(primitives.thermal)
+      })
     });
   }
 }

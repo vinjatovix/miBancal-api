@@ -1927,20 +1927,180 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Opt-in per-day agronomic variables on both weather endpoints, provider-neutral names, per-endpoint applicability, soil layers by depth, no nulls, unchanged response without a selection.
   ```
 
-## Iteration 84d (Proposal): Crop Thermal Progress with Per-Plant Growing Degree Days
+## Iteration 84d: Optional Thermal Phenology Block on Plant Aggregate
 
-**Spec Module(s)**: [plant.md](spec/modules/plant.md), [weather.md](spec/modules/weather.md)
+**Spec Module(s)**: [plant.md](spec/modules/plant.md), [api-layer.md](spec/modules/api-layer.md)
 
-- **Value delivered**: Growers see how far each crop has advanced towards harvest in heat units, which fits real growth far better than calendar days (a cold month delays harvest; a warm one brings it forward), and get a harvest-date estimate that adapts to the actual weather of the site.
-- **Definition of Done**: Optional thermal block on the plant sheet: base temperature (°C, below which the plant does not grow), optional upper cutoff (°C, above which extra heat no longer speeds it up) and optional degree days from planting to harvest. A crop's thermal progress is the sum, from its `plantedAt` up to today, of each day's `max(0, (min′ + max′) / 2 − base)` with the stored daily minimum and maximum of the bed's location (min′/max′ clamped to the plant's base and cutoff), exposed on the crop read side together with the percentage of the target reached and an estimated harvest date that extends the sum with the forecast and then with the history average. Plants without thermal data keep their current behaviour and expose no progress. The weather endpoints keep their generic base-0 `gdd`.
-- **Dependencies**: Iteration 20, Iteration 29, Iteration 84b, Iteration 84c.
-- **Risks**: Curating reliable base temperatures and degree-day targets per species/variety (varieties of one species can differ by hundreds of degree days); history gaps before backfill completes; crops in indoor/greenhouse beds, whose air temperature is not the site's.
-- **Roadmap Divergence Note**: Proposal raised while reviewing the weather chart (2026-11-21): with base 0 °C the daily `gdd` copies the mean temperature and is only useful accumulated with a crop-specific base and target. Not yet scheduled; owner to confirm scope and data sourcing before `/speckit.specify`.
+- **Status**: ✅ Delivered (2026-11-22, branch `078-plant-thermal-phenology`). Optional `phenology.thermal` (`PlantThermal` + `PlantThermalMilestone`) written through `POST /api/v1/plants` and `PATCH /api/v1/plants/{id}` and returned by every plant read that includes phenology (single, listing, `fields[plants]=phenology`). Lists keep the submitted order (a reorder is a change); empty `sources` is no sources; repeated citations are rejected, not dropped. No migration, endpoint, index or DI registration. See [plant.md Sec. 4.3](spec/modules/plant.md).
+
+- **Value delivered**: Biological plant sheets in the catalog can record species-level base temperatures, optional upper developmental cutoffs, and degree-day targets to agronomic milestones, establishing the biological baseline for microclimatic phenology tracking.
+- **Definition of Done**:
+  - `PlantPhenology` supports an optional `thermal?: PlantThermal` submodel containing:
+    - `baseTemperature`: number in °C (lower developmental threshold below which metabolic activity ceases, e.g. 10.0 °C for tomato, 4.4 °C for lettuce).
+    - `upperCutoff`: optional number in °C (upper developmental threshold above which additional heat no longer accelerates development or induces heat dormancy, e.g. 30.0–35.0 °C).
+    - `milestones`: non-empty array of `{ milestone: 'harvest' | 'flowering' | 'maturity', targetGdd: number, fromEvent: 'sowing' | 'transplant', description?: string }`.
+    - `sources`: optional array of bibliographic citation strings documenting the scientific origin of the thermal parameters.
+  - **Design Decision (`fromEvent` location)**: The reference baseline event (`fromEvent: 'sowing' | 'transplant'`) is encapsulated within each milestone of the `Plant` definition (`PlantThermalMilestone`). In published agronomic literature, degree-day totals are empirically established from either direct field sowing (common for root crops and legumes) or field transplanting (common for solanaceous and brassica crops). Anchoring `fromEvent` to the milestone preserves traceability to source literature. Concurrently, `PlantInstance` records `plantedAt: ISODate` representing when the crop was placed into the bed, allowing the thermal progress engine to align with the milestone baseline.
+  - **PATCH Semantics & Persistence**: Follows JSON Merge Patch and project conventions: omitted properties are ignored; `null` explicitly removes/clears the field or entire block (`phenology.thermal: null` unsets the thermal block). MongoDB never stores `null`: unsetting via `$unset`, omitting keys from documents and JSON responses (only `deletedAt: null` is tolerated elsewhere in storage).
+  - **Validation**: Zod checks shape and single-field bounds: `baseTemperature` between -5.0 °C and 35.0 °C; `upperCutoff` at most 50 °C; `targetGdd` a positive number; 1–3 milestones. Rules that span fields or items are domain rules of `PlantThermal`, evaluated on the profile that results from the request: `upperCutoff` strictly greater than `baseTemperature` (a Zod check would only see the submitted fragment, so a `PATCH` of the base alone could break it), unique milestone names, unique citations and completeness of a new profile. Every rejection reports the field path in `errors`.
+  - OpenAPI schemas updated (`PlantThermal`, `PlantThermalMilestone`, `PlantPhenology`).
+- **Dependencies**: Iteration 7, Iteration 12, Iteration 35.
+- **Risks**: None; purely additive and optional on existing plant records.
+- **Roadmap Divergence Note**: Refines and structures the thermal data model previously outlined in the initial Iteration 84d sketch into a dedicated schema with milestone-level origin events.
 - **Prompt for /speckit.specify**:
   ```text
-  CROP THERMAL PROGRESS WITH PER-PLANT GROWING DEGREE DAYS
-  WHY: Calendar days misjudge crop development; heat accumulated above the plant's base temperature predicts it far better.
-  WHAT: Optional base temperature, upper cutoff and degree-days-to-harvest on the plant sheet; per-crop accumulated degree days since planting from the stored site weather, percentage of target and an adaptive harvest-date estimate; no change for plants without thermal data.
+  OPTIONAL THERMAL PHENOLOGY BLOCK ON PLANT AGGREGATE
+  WHY: Calendar days cannot reliably predict plant development across varying microclimates and seasons; heat accumulation above a species-specific base temperature is required.
+  WHAT: Add optional `phenology.thermal` to Plant aggregate with `baseTemperature`, optional `upperCutoff`, and an array of `milestones` ({ milestone, targetGdd, fromEvent: 'sowing' | 'transplant' }), with full Zod validation, JSON Merge Patch null-removal, and Mongo key-omission.
+  ```
+
+## Iteration 84e (Proposal): Curate Baseline Thermal Requirements for Catalog Plants
+
+**Spec Module(s)**: [plant.md](spec/modules/plant.md), [persistence.md](spec/modules/persistence.md)
+
+- **Value delivered**: Populates verified, scientifically cited base temperatures and GDD-to-harvest milestones for an initial cohort of essential garden crops, giving users immediate access to thermal progress tracking.
+- **Definition of Done**:
+  - Research and curation of an initial cohort of 8–10 diverse catalog species already present in the catalog (`Solanum lycopersicum` / Tomato, `Lactuca sativa` / Lettuce, `Daucus carota` / Carrot, `Capsicum annuum` / Pepper, `Allium cepa` / Onion, `Raphanus sativus` / Radish, `Spinacia oleracea` / Spinach, `Ocimum basilicum` / Basil).
+  - **Traceable Sourcing**: Every curated record carries explicit bibliographic citations in `sources` (e.g. FAO Irrigation and Drainage Paper 56, UC Davis IPM Phenology Models, Cornell Cooperative Extension, INRAE).
+  - **Explicit Variety Criterion**: Cultivars within a species can vary widely in degree-day requirements (e.g. early 60-day cherry tomato vs 90-day late beefsteak). The species-level catalog entry represents the standard, mid-season reference cultivar (e.g. "Standard mid-season cultivar, ~75–80 days equivalent"), documented in the milestone description and citations.
+  - **⚠️ Conflict to resolve before specifying**: the migration below writes catalog data without touching `version` or audit metadata, which the constitution forbids (Principle V, "Migration Data Seeding": migrations never insert or curate catalog data). The compliant path is curation by catalog maintainers through `PATCH /api/v1/plants/{id}` (delivered in Iteration 84d), which keeps versioning, audit and validation; this DoD item should be rewritten accordingly.
+  - **Database Migration**: Dedicated, forward-only `migrate-mongo` migration script. Historical migrations are strictly immutable and never touched. The migration updates only targeted plants without modifying `version` or audit timestamps, and its `down` script cleanly removes `$unset: { "phenology.thermal": "" }`.
+  - Automated migration test using `FakeMongoCollection`.
+- **Dependencies**: Iteration 84d.
+- **Risks**: Minor discrepancies in base temperatures across research stations; mitigated by choosing recognized extension consensus standards (UC Davis / FAO) and recording exact literature sources.
+- **Prompt for /speckit.specify**:
+  ```text
+  CURATE BASELINE THERMAL REQUIREMENTS FOR CATALOG PLANTS
+  WHY: Thermal calculation logic requires accurate species-level biological thresholds and targets to produce meaningful progress calculations.
+  WHAT: Create a forward-only migrate-mongo migration populating `phenology.thermal` with baseTemperature, upperCutoff, targetGdd, and traceable bibliographic citations for 8-10 primary catalog species, following the mid-season standard cultivar baseline convention.
+  ```
+
+## Iteration 84f (Proposal): Crop Thermal Progress & Adaptive Harvest Projection
+
+**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [weather.md](spec/modules/weather.md), [bed.md](spec/modules/bed.md)
+
+- **Value delivered**: Growers see the exact physiological heat units accumulated by each living crop instance, their percentage toward harvest, and a dynamically adapting harvest date that accounts for local microclimate and near-term weather forecasts.
+- **Definition of Done**:
+  - **Standard Daily GDD Calculation**: For each day from the crop's baseline date (`plantedAt`) up to today, GDD is calculated from the bed location's stored daily minimum and maximum temperatures in `weather_daily` using the standard agricultural horizontal cutoff method:
+    `min' = max(baseTemperature, min(tmin, upperCutoff ?? tmin))`
+    `max' = max(baseTemperature, min(tmax, upperCutoff ?? tmax))`
+    `gdd_day = max(0, (min' + max') / 2 - baseTemperature)`
+  - **Strict Separation from Generic Weather GDD**: Does NOT reuse the weather module's generic base 0 °C / cap 50 °C `gdd`. Daily GDD is evaluated dynamically with the plant's specific base and cutoff temperatures.
+  - **Cumulative Progress & Percentage**:
+    Sum of daily GDD from `plantedAt` up to today, exposed on the crop read side (`GET /api/v1/plant-instances/{id}` and layout queries) alongside percentage of target reached: `round((accumulatedGdd / targetGdd) * 100)`.
+  - **Adaptive Milestone Projection**:
+    If target GDD is not yet reached, project the estimated harvest date by:
+    1. Stepping forward through the 16-day forecast from `/api/v1/weather/forecast` (calculating forecasted daily GDD).
+    2. If the target remains unmet after the forecast window, stepping forward using the 10-year historical daily ERA5 climatological mean for that location cell until the target is satisfied.
+  - **Boundary Cases & Resilience**:
+    - Crops whose `Plant` lacks `phenology.thermal`: `thermalProgress: null` (or omitted), request succeeds with 200.
+    - Beds without `locationId` or whose location lacks geographic coordinates: `thermalProgress: null`, request succeeds with 200.
+    - Unfinalized ERA5 history gap (past 5 days): falls back to forecast/recent observations.
+  - **Protected Environment Handling (Iteration 86 Coherence)**:
+    - Beds with `environment: 'indoor'` bypass thermal tracking (`thermalProgress: null`, `reason: 'indoor_protected'`).
+    - Beds with `environment: 'greenhouse'` are flagged with `environmentWarning: 'greenhouse_ambient_untracked'` because outdoor ERA5 reanalysis underestimates unheated greenhouse heat accumulation without localized sensors.
+- **Dependencies**: Iteration 20, Iteration 29, Iteration 84b, Iteration 84c, Iteration 84d, Iteration 84e, Iteration 86.
+- **Risks**: Cold geographic cells without complete backfill; mitigated by using available ERA5 history and falling back gracefully without failing the request.
+- **Roadmap Divergence Note**: Supersedes and expands the original brief Iteration 84d proposal into a multi-step agronomic pipeline with explicit milestone projection and protected environment boundaries.
+- **Prompt for /speckit.specify**:
+  ```text
+  CROP THERMAL PROGRESS AND ADAPTIVE HARVEST PROJECTION
+  WHY: Fixed calendar maturity days fail when temperatures fluctuate; degree-days accumulated from real site weather predict development accurately.
+  WHAT: Compute per-crop accumulated GDD from plantedAt using stored site daily Tmin/Tmax clamped to plant base/cutoff (never generic weather base-0 GDD), expose % progress and projected harvest date via forecast + historical climatological mean, gracefully omit for crops without data/location, and flag greenhouse or bypass indoor beds.
+  ```
+
+## Iteration 84g (Proposal): Degree-Day Phenological Model for Pests & Entomological Curation
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
+
+- **Value delivered**: Equips the Anomaly catalog with insect physiological development models based on degree-days and biofix rules, enabling predictive alerts before pest outbreaks cause visible crop damage.
+- **Definition of Done**:
+  - **Phenological Model Extension for Pests**: Extend `Anomaly` aggregate with an optional `phenology?: PestPhenology` block applicable when `category === 'pest'`:
+    - `baseTemperature`: Lower developmental threshold in °C.
+    - `upperCutoff`: Optional upper developmental threshold in °C.
+    - `biofix`: Structured biological starting point `{ type: 'calendar_date' | 'accumulated_thermal_threshold', rule: string }` (e.g. standard regional biofix: January 1 in Northern Hemisphere, July 1 in Southern Hemisphere; or first 3 consecutive days with mean temperature above base).
+    - `stages`: Array of developmental milestones `{ stage: 'biofix' | 'egg_hatch' | 'larval_emergence' | 'adult_flight' | 'peak_generation', cumulativeGdd: number, riskLevel: 'low' | 'moderate' | 'high' | 'critical', description: string }`.
+    - `sources`: Array of bibliographic citation strings.
+  - **PATCH Semantics & Persistence**: `undefined` ignored, `null` removes `phenology`. Mongo omits absent keys (no nulls stored). Zod validation rejects `phenology` on non-pest categories (`400`).
+  - **Entomological Curation**: Research and curate a first cohort of 5–6 high-impact agricultural pests already present or common in urban gardens:
+    1. Tomato leafminer / Tuta absoluta (_Tuta absoluta_): base 8.0 °C, egg hatch ~120 GDD.
+    2. Green peach aphid (_Myzus persicae_): base 4.0 °C, nymph development ~115 GDD.
+    3. Whitefly (_Trialeurodes vaporariorum_): base 8.3 °C, egg-to-adult ~380 GDD.
+    4. Codling moth (_Cydia pomonella_): base 10.0 °C, first flight ~150 GDD, egg hatch ~250 GDD.
+    5. Onion fly (_Delia antiqua_): base 4.0 °C, spring emergence ~210 GDD.
+  - **Traceable Sources**: Citations included for each curated entry (e.g. UC Davis Statewide IPM Program, FAO Pest Phenology Guidelines, EPPO Global Database).
+  - Forward-only `migrate-mongo` migration script with test.
+- **Dependencies**: Iteration 41, Iteration 84d.
+- **Risks**: Biofix calibration without on-site pheromone trap data; mitigated by using standard hemispheric calendar biofixes and cumulative thermal threshold rules.
+- **Prompt for /speckit.specify**:
+  ```text
+  DEGREE-DAY PHENOLOGICAL MODEL FOR PESTS AND ENTOMOLOGICAL CURATION
+  WHY: Insect pests develop in direct response to thermal accumulation; predicting emergence windows allows targeted organic interventions before irreversible crop damage.
+  WHAT: Add optional `phenology` to Anomaly aggregate for category `pest` with baseTemperature, upperCutoff, biofix rule, and cumulative GDD stages; curate an initial cohort of 5-6 common agricultural pests with traceable citations and load via migrate-mongo migration.
+  ```
+
+## Iteration 84h (Proposal): Infection Conditions Model for Plant Pathogens & Epidemiological Curation
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [weather.md](spec/modules/weather.md)
+
+- **Value delivered**: Models the microclimatic temperature and moisture conditions that trigger fungal and bacterial plant infections, resolving the historical absence of leaf wetness data with validated agro-climatic proxies.
+- **Definition of Done**:
+  - **Infection Model Extension for Diseases**: Extend `Anomaly` aggregate with an optional `infectionModel?: DiseaseInfectionModel` applicable when `category === 'disease'`:
+    - `temperature`: `{ min: number, max: number, optimalMin?: number, optimalMax?: number }` (°C range for spore germination and infection).
+    - `moisture`: `{ minHoursHighHumidity?: number, relativeHumidityThreshold?: number, minPrecipitationMm?: number, leafWetnessProbabilityThreshold?: number }`.
+    - `favorableConsecutiveDays`: Optional integer (consecutive favorable days required to trigger epidemic outbreak, e.g. 2).
+    - `sources`: Array of bibliographic citation strings.
+  - **PATCH Semantics & Persistence**: `undefined` ignored, `null` removes `infectionModel`. Zod validation rejects `infectionModel` on non-disease anomalies (`400`).
+  - **Resolution of Historical `leafWetness` Gap (Architectural Decision)**:
+    - Because Copernicus ERA5 in `weather_daily` does NOT provide `leafWetness` (which is forecast-only), the disease risk engine implements a standardized, cited empirical agro-climatic proxy for historical daily records:
+      - Proxy Leaf Wetness Hours: A day is marked as having wetting conditions if `relativeHumidity.mean >= 85%` OR `relativeHumidity.max >= 90%` OR `precipitationHours >= 4` (following Sentelhas et al. / FAO empirical leaf-wetness duration standards).
+      - In the forecast window (days 0–16): Direct provider `leafWetness.probabilityMean >= leafWetnessProbabilityThreshold` is combined with forecasted precipitation probability and relative humidity.
+  - **Epidemiological Curation**: Research and curate a first cohort of 5–6 critical fungal and bacterial diseases:
+    1. Tomato Late Blight (_Phytophthora infestans_): Mills/Wallin rules (10–24 °C, relative humidity >= 90% for >= 10 h or rain >= 0.2 mm).
+    2. Cucurbit Downy Mildew (_Pseudoperonospora cubensis_): 15–25 °C, leaf wetness / relative humidity >= 85% for >= 6 h.
+    3. Powdery Mildew (_Podosphaera xanthii_ / _Leveillula taurica_): 18–28 °C, high relative humidity (70–90%) without requiring heavy rainfall (free rain inhibits conidia).
+    4. Grey Mould / Botrytis (_Botrytis cinerea_): 15–22 °C, prolonged wetness (relative humidity >= 90% or wet leaves for >= 8 h).
+    5. Early Blight (_Alternaria solani_): 20–30 °C, alternating wet and dry periods with relative humidity >= 85%.
+  - Forward-only `migrate-mongo` migration script with test.
+- **Dependencies**: Iteration 41, Iteration 84c.
+- **Risks**: Empirical relative humidity proxy can slightly over-predict in dry windy microclimates; mitigated by requiring both humidity threshold and temperature window match.
+- **Prompt for /speckit.specify**:
+  ```text
+  INFECTION CONDITIONS MODEL FOR PLANT PATHOGENS AND EPIDEMIOLOGICAL CURATION
+  WHY: Fungal and bacterial pathogens require specific simultaneous thermal and moisture conditions to germinate and infect crop tissue; predicting infection windows enables proactive preventive organic treatment.
+  WHAT: Add optional `infectionModel` to Anomaly for category `disease` with temperature ranges and moisture thresholds; resolve ERA5 historical absence of leaf wetness via standardized empirical RH/precipitation proxy; curate 5-6 common plant diseases with traceable citations and load via migrate-mongo migration.
+  ```
+
+## Iteration 84i (Proposal): Crop-Level Weather-Driven Phytosanitary Risk & Care Reminders
+
+**Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [plant-instance.md](spec/modules/plant-instance.md), [knowledge.md](spec/modules/knowledge.md)
+
+- **Value delivered**: Protects user crops by cross-referencing planted crop instances with their susceptible anomalies and local weather, generating timely phytosanitary risk warnings and preventative care tasks in the daily reminders calendar.
+- **Definition of Done**:
+  - **Pure Domain Risk Evaluation Service (`CropPhytosanitaryRiskService`)**:
+    - For a given Bed and its active `PlantInstance`s:
+      1. Resolves associated `Plant` definitions and their declared `Plant.anomalies` (susceptible anomaly slugs).
+      2. If Bed has `environment: 'indoor'`, bypasses outdoor meteorological risk checks.
+      3. Retrieves Location's ERA5 historical observations (`weather_daily`) and 16-day forecast from weather cache.
+      4. For each susceptible pest: evaluates accumulated GDD from biofix against pest phenology milestones to determine current developmental stage and risk (`low`, `moderate`, `high`, `critical`).
+      5. For each susceptible pathogen: evaluates recent and forecasted microclimate against infection conditions (temperature window + leaf wetness proxy or forecast leaf wetness) to determine infection risk (`none`, `favorable`, `high`).
+  - **REST API Endpoint**:
+    - `GET /api/v1/beds/{id}/phytosanitary-risks` returns structured active risks grouped by crop instance and bed: `{ plantInstanceId, anomaly: { id, slug, name, category }, riskLevel, stageOrCondition, recommendedAction, targetGardenInputSlugs }`.
+  - **Integration with Reminders Engine (Phase 14)**:
+    - When a phytosanitary risk reaches `high` or `critical` during daily schedule evaluation, the Reminders Engine automatically schedules a preventive treatment `Reminder`:
+      - `scope`: `'instance'` (if localized) or `'bed'` (if multiple crops susceptible).
+      - `type`: `'treatment'`.
+      - `scheduledDate`: morning of forecasted infection or pest emergence.
+      - `notes`: names the anomaly and links recommended organic inputs (`GardenInput` where `targets` contains anomaly slug).
+    - If weather conditions improve before the scheduled date (e.g. cold snap or dry spell drops infection risk), the reminder status is updated or dismissed with reason `"risk_subsided"`.
+    - Logging a `recovery` event cancels subsequent treatment reminders (coherence with Iteration 80).
+- **Dependencies**: Iteration 79, Iteration 80, Iteration 84f, Iteration 84g, Iteration 84h, Iteration 86.
+- **Risks**: Alert fatigue if too many low-confidence alerts fire; mitigated by only auto-scheduling Reminders for `high` and `critical` risk thresholds.
+- **Prompt for /speckit.specify**:
+  ```text
+  CROP-LEVEL WEATHER-DRIVEN PHYTOSANITARY RISK AND CARE REMINDERS
+  WHY: Gardeners struggle to connect weather forecasts with specific crop vulnerabilities, missing the narrow preventive treatment window before visible infection or pest outbreaks.
+  WHAT: Cross-reference living crop instances and their susceptible anomalies against local weather (GDD for pests, infection conditions for diseases) via CropPhytosanitaryRiskService, expose GET /api/v1/beds/{id}/phytosanitary-risks, and automatically schedule high/critical preventive treatment Reminders linking organic GardenInputs.
   ```
 
 ## Iteration 85: Delay Irrigation Reminders based on Precipitation

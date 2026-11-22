@@ -4555,6 +4555,10 @@ components:
           $ref: '#/components/schemas/PlantFlowering'
         harvest:
           $ref: '#/components/schemas/PlantHarvest'
+        thermal:
+          # Omitted from the response when the plant has no thermal profile
+          # (never null).
+          $ref: '#/components/schemas/PlantThermal'
 
     PlantFieldset:
       description: >
@@ -4633,6 +4637,12 @@ components:
               $ref: '#/components/schemas/PlantFlowering'
             harvest:
               $ref: '#/components/schemas/PlantHarvest'
+            thermal:
+              description: >-
+                Optional. When present it must be a complete, valid profile.
+                Omit it for plants without recorded heat requirements.
+              allOf:
+                - $ref: '#/components/schemas/PlantThermal'
         knowledge:
           description: >
             `resources` must include at least one entry of type `image`
@@ -4782,6 +4792,45 @@ components:
                   minLength: 1
                   maxLength: 2000
                   pattern: '\S'
+
+            thermal:
+              type: object
+              nullable: true
+              additionalProperties: false
+              description: >-
+                `thermal: null` removes the whole profile (no-op when there is
+                none). An absent key keeps the stored value; `{}` changes
+                nothing. When the plant already has a profile the object is
+                merged into it: `baseTemperature` replaces the stored value,
+                `upperCutoff: null` and `sources: null` (or `[]`) remove those
+                fields, and `milestones` / `sources` replace the stored lists as
+                a whole (order is significant). When the plant has no profile
+                the object must include `baseTemperature` and `milestones`,
+                otherwise 400. The cut-off rule is checked on the resulting
+                profile.
+              properties:
+                baseTemperature:
+                  $ref: '#/components/schemas/ThermalBaseTemperature'
+                upperCutoff:
+                  type: number
+                  nullable: true
+                  maximum: 50
+                  description: >-
+                    Upper developmental threshold in °C, above which extra
+                    heat no longer speeds development. Must be strictly
+                    greater than the base temperature of the resulting
+                    profile. `null` removes the cutoff.
+                milestones:
+                  $ref: '#/components/schemas/PlantThermalMilestones'
+                sources:
+                  type: array
+                  nullable: true
+                  description: >-
+                    Bibliographic citations of the figures. An empty list or
+                    `null` removes the sources.
+                  maxItems: 200
+                  items:
+                    $ref: '#/components/schemas/RequiredLongText'
 
         knowledge:
           $ref: '#/components/schemas/UpdatePlantKnowledge'
@@ -5063,6 +5112,90 @@ components:
       minLength: 1
       maxLength: 2000
       pattern: '\S'
+
+    PlantThermal:
+      type: object
+      description: >-
+        Heat-unit requirements of the species (standard mid-season reference
+        cultivar). `upperCutoff`, when present, is strictly greater than
+        `baseTemperature`; milestone names do not repeat; citations do not
+        repeat (compared trimmed, ignoring case). `upperCutoff` and `sources`
+        are omitted when not set (never null or empty). Milestones and sources
+        keep the order in which they were submitted.
+      required: [baseTemperature, milestones]
+      additionalProperties: false
+      properties:
+        baseTemperature:
+          $ref: '#/components/schemas/ThermalBaseTemperature'
+        upperCutoff:
+          $ref: '#/components/schemas/ThermalUpperCutoff'
+        milestones:
+          $ref: '#/components/schemas/PlantThermalMilestones'
+        sources:
+          $ref: '#/components/schemas/ThermalSources'
+
+    ThermalBaseTemperature:
+      type: number
+      description: >-
+        Lower developmental threshold in °C, below which the species stops
+        developing.
+      minimum: -5
+      maximum: 35
+      example: 10
+
+    ThermalUpperCutoff:
+      type: number
+      description: >-
+        Upper developmental threshold in °C, above which extra heat no longer
+        speeds development. Must be strictly greater than the base temperature
+        of the resulting profile.
+      maximum: 50
+      example: 30
+
+    PlantThermalMilestones:
+      type: array
+      description: Development milestones; each name appears at most once.
+      minItems: 1
+      maxItems: 3
+      items:
+        $ref: '#/components/schemas/PlantThermalMilestone'
+
+    PlantThermalMilestone:
+      type: object
+      required: [milestone, targetGdd, fromEvent]
+      additionalProperties: false
+      properties:
+        milestone:
+          type: string
+          enum: [harvest, flowering, maturity]
+        targetGdd:
+          type: number
+          description: >-
+            Accumulated growing degree-days (°C·day) needed to reach the
+            milestone, counted from `fromEvent`. Positive; no comparison with
+            other milestones is applied.
+          exclusiveMinimum: true
+          minimum: 0
+          example: 1200
+        fromEvent:
+          type: string
+          description: Event the target is measured from in the source literature.
+          enum: [sowing, transplant]
+        description:
+          description: >-
+            Optional context (e.g. reference cultivar class); never blank or
+            null.
+          allOf:
+            - $ref: '#/components/schemas/RequiredLongText'
+
+    ThermalSources:
+      type: array
+      description: >-
+        Bibliographic citations of the figures. An empty list is treated as no
+        sources and is not stored.
+      maxItems: 200
+      items:
+        $ref: '#/components/schemas/RequiredLongText'
 
     # ================= KNOWLEDGE =================
 

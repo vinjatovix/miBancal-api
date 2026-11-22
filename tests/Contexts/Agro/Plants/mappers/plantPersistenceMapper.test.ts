@@ -3,7 +3,9 @@ import { PollinationType } from '../../../../../src/Contexts/Agro/Plants/domain/
 import { plantPersistenceMapper } from '../../../../../src/Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
 import { InternalServerError } from '../../../../../src/shared/errors/index.js';
 import { PlantFactory } from '../domain/mothers/PlantFactory.js';
+import { PlantPhenologyBuilder } from '../domain/mothers/PlantPhenologyBuilder.js';
 import { PlantResourceBuilder } from '../domain/mothers/PlantResourceBuilder.js';
+import { PlantThermalBuilder } from '../domain/mothers/PlantThermalBuilder.js';
 import { PlantTraitsBuilder } from '../domain/mothers/PlantTraitsBuilder.js';
 
 describe('PlantPersistenceMapper', () => {
@@ -30,6 +32,30 @@ describe('PlantPersistenceMapper', () => {
       expect(doc.phenology.flowering.months).toEqual(
         plant.phenology.flowering.months.toArray()
       );
+    });
+
+    it('should store the thermal profile and read it back unchanged', () => {
+      const plant = PlantFactory.tomato({
+        phenology: PlantPhenologyBuilder.withThermal(
+          PlantThermalBuilder.tomato().build()
+        )
+      });
+
+      const doc = plantPersistenceMapper.toMongoDocument(plant);
+      const restored = plantPersistenceMapper.fromMongoDocument(doc);
+
+      expect(doc.phenology.thermal).toEqual(
+        PlantThermalBuilder.tomato().buildPrimitives()
+      );
+      expect(restored.phenology.toPrimitives()).toEqual(
+        plant.phenology.toPrimitives()
+      );
+    });
+
+    it('should store no thermal key for a plant without a profile', () => {
+      const doc = plantPersistenceMapper.toMongoDocument(PlantFactory.tomato());
+
+      expect(doc.phenology).not.toHaveProperty('thermal');
     });
 
     it('should include pollination when present', () => {

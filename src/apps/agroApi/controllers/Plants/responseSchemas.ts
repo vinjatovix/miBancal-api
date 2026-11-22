@@ -4,7 +4,9 @@ import type { PlantField } from '../../../../Contexts/Agro/Plants/application/qu
 import {
   PLANT_RESOURCE_TYPES,
   PollinationType,
-  SEASONS
+  SEASONS,
+  ThermalMilestoneName,
+  ThermalOriginEvent
 } from '../../../../Contexts/Agro/Plants/domain/entities/types/index.js';
 import {
   listSchema,
@@ -73,6 +75,23 @@ const traitsSchema = z.object({
     .exactOptional()
 });
 
+const thermalSchema = z.object({
+  baseTemperature: z.number().min(-5).max(35),
+  upperCutoff: z.number().max(50).exactOptional(),
+  milestones: z
+    .array(
+      z.object({
+        milestone: z.enum(ThermalMilestoneName),
+        targetGdd: z.number().positive(),
+        fromEvent: z.enum(ThermalOriginEvent),
+        description: requiredLongTextResponseSchema.exactOptional()
+      })
+    )
+    .min(1)
+    .max(Object.keys(ThermalMilestoneName).length),
+  sources: listSchema(requiredLongTextResponseSchema).exactOptional()
+});
+
 const phenologySchema = z.object({
   // Omitted from the response when the plant has no seed cycle (never null).
   sowing: z
@@ -101,7 +120,9 @@ const phenologySchema = z.object({
   harvest: z.object({
     months: monthsSchema,
     description: requiredLongTextResponseSchema.exactOptional()
-  })
+  }),
+  // Omitted from the response when the plant has no thermal profile.
+  thermal: thermalSchema.exactOptional()
 });
 
 /** Absolute `http(s)` URL of a knowledge resource or the plant image. */

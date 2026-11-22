@@ -6,6 +6,7 @@ import type { PlantKnowledgePrimitives } from './PlantKnowledgePrimitives.js';
 import type { PlantLifecycleValue } from './PlantLifecycleValue.js';
 import type { PlantSowingPrimitives } from './PlantSowingPrimitives.js';
 import type { PlantStatus } from './PlantStatus.js';
+import type { PlantThermalPrimitives } from './PlantThermalPrimitives.js';
 import type { PollinationType } from './PollinationType.js';
 
 export type PlantPrimitives = {
@@ -36,6 +37,7 @@ export type PlantPrimitives = {
       months: number[];
       description?: string;
     };
+    thermal?: PlantThermalPrimitives;
   };
 
   knowledge?: PlantKnowledgePrimitives;

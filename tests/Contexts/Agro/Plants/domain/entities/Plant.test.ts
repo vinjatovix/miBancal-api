@@ -3,6 +3,7 @@ import { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entitie
 import type { PlantKnowledgeChanges } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantKnowledgeChanges.js';
 import type { PlantPhenologyChanges } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantPhenologyChanges.js';
 import { PlantStatus } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantStatus.js';
+import type { PlantThermalPrimitives } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantThermalPrimitives.js';
 import { PollinationType } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PollinationType.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import {
@@ -26,7 +27,12 @@ import {
   SOLANACEAE_FAMILY_ID
 } from '../mothers/PlantIdentityBuilder.js';
 import { PlantKnowledgeBuilder } from '../mothers/PlantKnowledgeBuilder.js';
+import { PlantPhenologyBuilder } from '../mothers/PlantPhenologyBuilder.js';
 import { PlantResourceBuilder } from '../mothers/PlantResourceBuilder.js';
+import {
+  PlantThermalBuilder,
+  ThermalMilestoneMother
+} from '../mothers/PlantThermalBuilder.js';
 import { PlantTraitsBuilder } from '../mothers/PlantTraitsBuilder.js';
 
 const captureError = (run: () => void): unknown => {
@@ -1062,5 +1068,110 @@ describe('Plant audit metadata', () => {
         expect(plant.metadata).toBe(metadata);
       }
     );
+  });
+});
+
+describe('Plant thermal profile changes', () => {
+  const OLD = new Date('2024-01-01T00:00:00.000Z');
+
+  const plantWith = (thermal?: PlantThermalBuilder): Plant =>
+    plantDomainMapper.fromPrimitives({
+      ...plantDomainMapper.toPrimitives(
+        PlantFactory.tomato({
+          phenology: thermal
+            ? PlantPhenologyBuilder.withThermal(thermal.build())
+            : PlantPhenologyBuilder.tomato()
+        })
+      ),
+      metadata: {
+        createdAt: OLD,
+        createdBy: 'creator',
+        updatedAt: OLD,
+        updatedBy: 'creator'
+      }
+    });
+
+  const expectAuditedBy = (plant: Plant, user: string): void => {
+    expect(plant.metadata.updatedBy).toBe(user);
+    expect(plant.metadata.updatedAt.getTime()).toBeGreaterThan(OLD.getTime());
+  };
+
+  const expectUntouched = (plant: Plant, run: () => void): void => {
+    const metadata = plant.metadata;
+    const before = plantDomainMapper.toPrimitives(plant);
+
+    run();
+
+    expect(plant.metadata).toBe(metadata);
+    expect(plantDomainMapper.toPrimitives(plant)).toEqual(before);
+  };
+
+  it('should add a complete profile and refresh the audit data', () => {
+    const plant = plantWith();
+    const thermal = PlantThermalBuilder.tomato().buildPrimitives();
+
+    plant.updatePhenology({ thermal }, 'editor');
+
+    expect(plant.phenology.thermal?.toPrimitives()).toEqual(thermal);
+    expectAuditedBy(plant, 'editor');
+  });
+
+  const reorderedMilestones = [
+    ThermalMilestoneMother.harvestFromTransplant(),
+    ThermalMilestoneMother.floweringFromSowing()
+  ];
+
+  it.each<[string, PlantPhenologyChanges, PlantThermalPrimitives | undefined]>([
+    ['removes the profile', { thermal: null }, undefined],
+    [
+      'only reorders the milestones',
+      { thermal: { milestones: reorderedMilestones } },
+      PlantThermalBuilder.tomato()
+        .withMilestones(reorderedMilestones)
+        .buildPrimitives()
+    ]
+  ])(
+    'should apply and audit the change when it %s',
+    (_case, changes, expected) => {
+      const plant = plantWith(
+        PlantThermalBuilder.tomato().withMilestones([
+          ThermalMilestoneMother.floweringFromSowing(),
+          ThermalMilestoneMother.harvestFromTransplant()
+        ])
+      );
+
+      plant.updatePhenology(changes, 'editor');
+
+      expect(plant.phenology.toPrimitives().thermal).toStrictEqual(expected);
+      expectAuditedBy(plant, 'editor');
+    }
+  );
+
+  it('should leave the plant untouched when the thermal values are resent', () => {
+    const plant = plantWith(PlantThermalBuilder.tomato());
+    const thermal = PlantThermalBuilder.tomato().buildPrimitives();
+
+    expectUntouched(plant, () => plant.updatePhenology({ thermal }, 'editor'));
+  });
+
+  it('should leave a plant without a profile untouched when the profile is cleared', () => {
+    const plant = plantWith();
+
+    expectUntouched(plant, () =>
+      plant.updatePhenology({ thermal: null }, 'editor')
+    );
+  });
+
+  it('should reject a base that leaves the cut-off not above it, keeping the plant', () => {
+    const plant = plantWith(PlantThermalBuilder.tomato());
+
+    expectUntouched(plant, () => {
+      const error = captureError(() =>
+        plant.updatePhenology({ thermal: { baseTemperature: 32 } }, 'editor')
+      );
+      expect((error as InvalidArgumentException).errors).toHaveProperty([
+        'phenology.thermal.upperCutoff'
+      ]);
+    });
   });
 });

@@ -22,10 +22,14 @@ import {
   runWithValidation
 } from '../../shared/fixtures/httpFakes.js';
 import {
+  buildCreatePlantBodyWithThermal,
   buildFullCreatePlantBody,
   buildMinimalCreatePlantBody,
   buildPruningEntryBody,
-  buildResourceBody
+  buildResourceBody,
+  buildThermalBody,
+  buildThermalMilestoneBody,
+  buildThermalUpdateBody
 } from './fixtures/plantBodies.js';
 
 type RequestParts = Parameters<typeof buildRequest>[0];
@@ -1075,6 +1079,168 @@ describe('Plant requestSchemas', () => {
       [{ foo: 'bar' }, 'foo']
     ])('should reject %j at %s', async (query, path) => {
       const errors = await errorsOf(schemas, { params, query });
+
+      expect(errors).toHaveProperty([path]);
+    });
+  });
+});
+
+describe('Plant requestSchemas: thermal profile', () => {
+  const params = { id: randomPlantId() };
+  const thermalWith = (path: string, value: unknown) =>
+    withPath(buildThermalBody(), path, value);
+  const milestoneWith = (overrides: Record<string, unknown>) =>
+    buildThermalBody({
+      milestones: [buildThermalMilestoneBody(overrides)]
+    });
+
+  describe('on create', () => {
+    it.each([
+      ['a complete profile', buildThermalBody()],
+      [
+        'a profile without cut-off nor sources',
+        withoutPath(withoutPath(buildThermalBody(), 'upperCutoff'), 'sources')
+      ],
+      ['a base temperature of -5', thermalWith('baseTemperature', -5)],
+      ['a base temperature of 35', thermalWith('baseTemperature', 35)]
+    ])('should accept %s', async (_case, thermal) => {
+      const body = buildCreatePlantBodyWithThermal(thermal);
+
+      expect(await validate(createPlantRequest, { body })).toBeUndefined();
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+      [
+        'a base below -5',
+        thermalWith('baseTemperature', -6),
+        'phenology.thermal.baseTemperature'
+      ],
+      [
+        'a base above 35',
+        thermalWith('baseTemperature', 36),
+        'phenology.thermal.baseTemperature'
+      ],
+      [
+        'a cut-off above 50',
+        thermalWith('upperCutoff', 51),
+        'phenology.thermal.upperCutoff'
+      ],
+      [
+        'a target of zero',
+        milestoneWith({ targetGdd: 0 }),
+        'phenology.thermal.milestones.0.targetGdd'
+      ],
+      [
+        'a negative target',
+        milestoneWith({ targetGdd: -1 }),
+        'phenology.thermal.milestones.0.targetGdd'
+      ],
+      [
+        'an empty milestone list',
+        thermalWith('milestones', []),
+        'phenology.thermal.milestones'
+      ],
+      [
+        'more than three milestones',
+        thermalWith('milestones', [
+          buildThermalMilestoneBody({ milestone: 'flowering' }),
+          buildThermalMilestoneBody({ milestone: 'harvest' }),
+          buildThermalMilestoneBody({ milestone: 'maturity' }),
+          buildThermalMilestoneBody({ milestone: 'harvest' })
+        ]),
+        'phenology.thermal.milestones'
+      ],
+      [
+        'an unknown milestone',
+        milestoneWith({ milestone: 'germination' }),
+        'phenology.thermal.milestones.0.milestone'
+      ],
+      [
+        'an unknown starting event',
+        milestoneWith({ fromEvent: 'emergence' }),
+        'phenology.thermal.milestones.0.fromEvent'
+      ],
+      [
+        'a blank description',
+        milestoneWith({ description: '   ' }),
+        'phenology.thermal.milestones.0.description'
+      ],
+      [
+        'a null description',
+        milestoneWith({ description: null }),
+        'phenology.thermal.milestones.0.description'
+      ],
+      [
+        'a blank citation',
+        thermalWith('sources', ['FAO 56', ' ']),
+        'phenology.thermal.sources.1'
+      ],
+      [
+        'a missing base temperature',
+        withoutPath(buildThermalBody(), 'baseTemperature'),
+        'phenology.thermal.baseTemperature'
+      ],
+      [
+        'missing milestones',
+        withoutPath(buildThermalBody(), 'milestones'),
+        'phenology.thermal.milestones'
+      ],
+      [
+        'an unknown key',
+        thermalWith('unit', 'celsius'),
+        'phenology.thermal.unit'
+      ]
+    ])('should reject %s', async (_case, thermal, path) => {
+      const body = buildCreatePlantBodyWithThermal(thermal);
+
+      const errors = await errorsOf(createPlantRequest, { body });
+
+      expect(errors).toHaveProperty([path]);
+    });
+
+    it('should leave the cut-off rule and repeated names to the domain', async () => {
+      const thermal = buildThermalBody({
+        baseTemperature: 20,
+        upperCutoff: 10,
+        milestones: [buildThermalMilestoneBody(), buildThermalMilestoneBody()]
+      });
+      const body = buildCreatePlantBodyWithThermal(thermal);
+
+      expect(await validate(createPlantRequest, { body })).toBeUndefined();
+    });
+  });
+
+  describe('on update', () => {
+    it.each([
+      ['a complete profile', buildThermalBody()],
+      ['a null profile', null],
+      ['a null cut-off', { upperCutoff: null }],
+      ['null sources', { sources: null }],
+      ['an empty profile', {}]
+    ])('should accept %s', async (_case, thermal) => {
+      const body = buildThermalUpdateBody(thermal);
+
+      expect(
+        await validate(updatePlantRequest, { params, body })
+      ).toBeUndefined();
+    });
+
+    it.each<[string, unknown, string]>([
+      [
+        'a null base temperature',
+        { baseTemperature: null },
+        'phenology.thermal.baseTemperature'
+      ],
+      ['null milestones', { milestones: null }, 'phenology.thermal.milestones'],
+      [
+        'a null description inside a milestone',
+        { milestones: [buildThermalMilestoneBody({ description: null })] },
+        'phenology.thermal.milestones.0.description'
+      ]
+    ])('should reject %s', async (_case, thermal, path) => {
+      const body = buildThermalUpdateBody(thermal);
+
+      const errors = await errorsOf(updatePlantRequest, { params, body });
 
       expect(errors).toHaveProperty([path]);
     });

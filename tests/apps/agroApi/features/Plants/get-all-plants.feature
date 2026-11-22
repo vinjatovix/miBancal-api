@@ -299,3 +299,12 @@ Feature: Get All Plants
       | fields[plants]=identity.name     | fields.plants   | identity.name |
       | fields[plants]=Identity          | fields.plants   | Identity      |
       | fields=traits                    | fields          | traits        |
+
+  Scenario: The listing sends each plant's thermal profile only when it has one
+    Given a family exists
+    And a plant without a thermal profile exists
+    And a plant with a thermal profile exists
+    When I send a GET request to "/api/v1/plants"
+    Then the response status code should be 200
+    And every listed plant should send the thermal profile it has stored
+    And response matches OpenAPI contract

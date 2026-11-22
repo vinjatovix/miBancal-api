@@ -157,10 +157,40 @@ Value object `PlantFlowering`.
 
 Value object `PlantHarvest`.
 
-- `months`: MonthSet (empty for a plant that is not harvested)
+- `months`: MonthSet (empty for a plant that does not harvest)
 - `description` (optional; trimmed and never blank when given, decided 2026-10-02)
 
-Every plant is sown, but not every plant flowers or is harvested: on create, `phenology.flowering` and `phenology.harvest` may be left out and are stored with no months (decided 2026-10-02). The three sections form the `PlantPhenology` value object, whose `update(changes)` applies a `PATCH`.
+Every plant is sown, but not every plant flowers or is harvested: on create, `phenology.flowering` and `phenology.harvest` may be left out and are stored with no months (decided 2026-10-02).
+
+---
+
+#### Thermal Requirements `[CURRENT STATE (Done in [Iteration 84d](../../roadmap.md#iteration-84d-optional-thermal-phenology-block-on-plant-aggregate))]`
+
+Optional value object `PlantThermal` under `phenology.thermal`: the heat a species needs to develop, for a standard mid-season reference cultivar. A plant without recorded heat requirements has no `thermal` key at all (never `null` or `{}`).
+
+- `baseTemperature`: number in °C, required. The lower developmental threshold $T_{base}$ below which development stops (10 °C tomato, 4.4 °C lettuce, 7 °C pea). Closed range [-5, 35]; decimals are kept as sent.
+- `upperCutoff`: optional number in °C. The upper threshold $T_{cutoff}$ above which extra heat no longer speeds development. At most 50 °C and strictly greater than `baseTemperature`.
+- `milestones`: 1 to 3 `PlantThermalMilestone`, each name at most once:
+  - `milestone`: `harvest` | `flowering` | `maturity`
+  - `targetGdd`: positive finite number (accumulated degree-days in °C·day), stored as sent (no rounding, no upper bound)
+  - `fromEvent`: `sowing` | `transplant`, the event the published target is counted from
+  - `description`: optional; trimmed, never blank (≤ 2000 characters) and never `null`
+- `sources`: optional bibliographic citations (FAO 56, UC Davis IPM…), up to 200; each trimmed and never blank (≤ 2000 characters); two citations equal after trimming and ignoring case are rejected (not silently dropped). An empty list is no sources and is not stored.
+
+Milestones and sources keep the submitted order: order is significant, and an update that only reorders them is a change (it advances the version). Milestone targets are not compared with each other (lettuce is harvested before it flowers), and `fromEvent` is not checked against the plant's sowing methods.
+
+##### Design Decisions & Rules
+
+- **Why `fromEvent` lives on the milestone**: published degree-day targets are calibrated against a specific event (from transplanting for Solanaceae, from direct sowing for root crops). Keeping it per milestone preserves traceability to the source and lets the future progress engine align each target with the crop's `plantedAt`.
+- **Where the rules live**: Zod checks shape and single-field bounds (types, enums, ranges, list sizes, non-blank texts, which fields accept `null`). `PlantThermal` checks them again and owns every rule that spans fields or items: cut-off above base, unique milestone names, unique citations and completeness of a new profile. The cut-off rule is evaluated on the **resulting** profile, so a `PATCH` that raises `baseTemperature` to 32 °C against a stored cut-off of 30 °C is rejected. Every rejection answers `400` with the field path in `errors` (`phenology.thermal.upperCutoff`, `phenology.thermal.milestones.0.targetGdd`, `phenology.thermal.sources.1`…).
+- **PATCH semantics** (JSON Merge Patch, as `phenology.sowing`):
+  - `thermal` absent → kept; `thermal: {}` → no-op; `thermal: null` → the profile is removed (no-op when there is none).
+  - Object on a plant with a profile → merged: `baseTemperature` replaces the stored value, `upperCutoff: null` and `sources: null` (or `[]`) remove those fields, `milestones` and `sources` replace the stored lists as a whole (no item merge).
+  - Object on a plant without a profile → must be complete (`baseTemperature` and `milestones`), otherwise `400` at the missing path.
+  - `baseTemperature: null`, `milestones: null` and `null` on any field inside a milestone are rejected.
+  - An update whose resulting profile equals the stored one does not advance the version nor refresh audit data.
+- **Persistence**: absence is modeled by **omitting the key** in MongoDB and in responses; removals are `$unset` (`phenology.thermal`, `phenology.thermal.upperCutoff`, `phenology.thermal.sources`). No migration, index or validator was needed.
+- The phenology sections (`sowing`, `flowering`, `harvest`, and optional `thermal`) form the `PlantPhenology` value object, whose `update(changes)` applies a `PATCH`.
 
 ---
 
@@ -521,7 +551,8 @@ Forbidden in Plant:
 ### 13.1 Likely future stabilizations
 
 - PlantLifecycle may become full state machine module
-- Phenology may split further (GrowthModel module)
+- Phenology encapsulates thermal growth modeling (`phenology.thermal` in [Iteration 84d](../../roadmap.md#iteration-84d-optional-thermal-phenology-block-on-plant-aggregate)), providing $T_{base}$, $T_{cutoff}$, and milestones with citable literature sources
+- Phenology may split further (GrowthModel module) if dynamic photoperiod or vernalization curves are added
 - Knowledge may become external query system only
 
 ---

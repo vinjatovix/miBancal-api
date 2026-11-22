@@ -1,6 +1,8 @@
 import type { Server } from 'node:http';
 import request, { type Response } from 'supertest';
 import type { PlantPrimitives } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantPrimitives.js';
+import type { PlantThermalPrimitives } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantThermalPrimitives.js';
+import { PlantThermalBuilder } from '../../../../../Contexts/Agro/Plants/domain/mothers/PlantThermalBuilder.js';
 import { random } from '../../../../../Contexts/shared/fixtures/random.js';
 import { buildPatch } from '../../../../../shared/dto/buildPatch.js';
 import { deepMerge } from '../../../../../shared/dto/deepMerge.js';
@@ -73,6 +75,18 @@ export const PlantSeeder = (httpServer: Server, token: string) => {
       const { sowing: _sowing, ...phenology } = base.phenology;
       const body = deepMerge(
         { ...base, phenology },
+        buildPatch(overrides)
+      ) as object;
+
+      return post(body);
+    },
+    async createWithThermal(
+      thermal: PlantThermalPrimitives = PlantThermalBuilder.tomato().buildPrimitives(),
+      overrides = {}
+    ) {
+      const base = basePlant();
+      const body = deepMerge(
+        { ...base, phenology: { ...base.phenology, thermal } },
         buildPatch(overrides)
       ) as object;
 

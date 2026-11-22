@@ -1,6 +1,13 @@
-import { PlantPhenology } from '../../../../../../src/Contexts/Agro/Plants/domain/value-objects/PlantPhenology.js';
+import {
+  PlantPhenology,
+  type PlantPhenologyPrimitives
+} from '../../../../../../src/Contexts/Agro/Plants/domain/value-objects/PlantPhenology.js';
 import { InvalidArgumentException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { PlantPhenologyBuilder } from '../mothers/PlantPhenologyBuilder.js';
+import {
+  PlantThermalBuilder,
+  ThermalMilestoneMother
+} from '../mothers/PlantThermalBuilder.js';
 
 describe('PlantPhenology (value object)', () => {
   it('should round-trip through its primitives', () => {
@@ -106,5 +113,99 @@ describe('PlantPhenology (value object)', () => {
     phenology.update({ flowering: { months: [1] } });
 
     expect(phenology.toPrimitives()).toEqual(before);
+  });
+
+  describe('thermal profile', () => {
+    const withThermal = () =>
+      PlantPhenologyBuilder.withThermal(PlantThermalBuilder.tomato().build());
+
+    const otherSections = (primitives: PlantPhenologyPrimitives) => ({
+      sowing: primitives.sowing,
+      flowering: primitives.flowering,
+      harvest: primitives.harvest
+    });
+
+    it('should round-trip a phenology with a thermal profile', () => {
+      const primitives = withThermal().toPrimitives();
+
+      expect(PlantPhenology.fromPrimitives(primitives).toPrimitives()).toEqual(
+        primitives
+      );
+      expect(primitives.thermal).toEqual(
+        PlantThermalBuilder.tomato().buildPrimitives()
+      );
+    });
+
+    it('should omit the thermal key when there is no profile', () => {
+      expect(PlantPhenologyBuilder.tomato().toPrimitives()).not.toHaveProperty(
+        'thermal'
+      );
+    });
+
+    it('should keep the stored profile when the changes omit it', () => {
+      const phenology = withThermal();
+
+      const updated = phenology.update({ harvest: { months: [10] } });
+
+      expect(updated.thermal).toBe(phenology.thermal);
+    });
+
+    it('should add a complete profile to a phenology without one', () => {
+      const phenology = PlantPhenologyBuilder.tomato();
+      const thermal = PlantThermalBuilder.tomato().buildPrimitives();
+
+      const updated = phenology.update({ thermal }).toPrimitives();
+
+      expect(updated.thermal).toEqual(thermal);
+      expect(otherSections(updated)).toEqual(
+        otherSections(phenology.toPrimitives())
+      );
+    });
+
+    it('should accept a milestone counted from transplant on a plant without nursery sowing', () => {
+      const phenology = PlantPhenologyBuilder.lettuce();
+      const thermal = PlantThermalBuilder.minimal()
+        .withMilestones([ThermalMilestoneMother.harvestFromTransplant()])
+        .buildPrimitives();
+
+      expect(phenology.update({ thermal }).toPrimitives().thermal).toEqual(
+        thermal
+      );
+    });
+
+    it('should remove the profile sent as null and keep the other sections', () => {
+      const phenology = withThermal();
+
+      const updated = phenology.update({ thermal: null }).toPrimitives();
+
+      expect(updated).not.toHaveProperty('thermal');
+      expect(otherSections(updated)).toEqual(
+        otherSections(phenology.toPrimitives())
+      );
+    });
+
+    it('should leave a phenology without a profile unchanged on null', () => {
+      const phenology = PlantPhenologyBuilder.tomato();
+
+      expect(phenology.update({ thermal: null }).toPrimitives()).toEqual(
+        phenology.toPrimitives()
+      );
+    });
+
+    it('should reject a partial profile on a phenology without one', () => {
+      const phenology = PlantPhenologyBuilder.tomato();
+
+      let error: unknown;
+      try {
+        phenology.update({ thermal: { upperCutoff: 30 } });
+      } catch (caught) {
+        error = caught;
+      }
+
+      expect(error).toBeInstanceOf(InvalidArgumentException);
+      expect((error as InvalidArgumentException).errors).toHaveProperty([
+        'phenology.thermal.baseTemperature'
+      ]);
+    });
   });
 });
