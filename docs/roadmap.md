@@ -1911,6 +1911,38 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Store daily observations in MongoDB, expose date-range history queries with uncovered sub-ranges, and backfill ERA5 archive observations asynchronously via worker.
   ```
 
+## Iteration 84c: Rich Agronomic Weather Variables
+
+**Spec Module(s)**: [weather.md](spec/modules/weather.md)
+
+- **Value delivered**: Growers and care engines get the agronomic variables that drive irrigation, phenology and crop-protection decisions (reference evapotranspiration, vapour pressure deficit, soil temperature and moisture by depth, photoperiod, growing degree days, humidity, precipitation probability and hours, wind, solar radiation, weather code, leaf wetness and moon data) on the existing forecast and history endpoints.
+- **Definition of Done**: Opt-in `variables` query parameter on `/api/v1/weather/forecast` and `/api/v1/weather/history`; without it both responses are byte-identical to Iteration 84b. One shared provider-neutral variable catalog with per-endpoint applicability in OpenAPI (`x-weather-applicability`). Soil layers exposed as `{ fromCm, toCm, mean }`. Forecast cached under `weather:forecast:v2:{cell}` with one provider call per cell regardless of selection. History stores the provider-sourced measurements in `weather_daily` (`agronomy`, `timezone`) and already-covered cells re-capture themselves through `weather_cells.measurementSet`. No migration.
+- **Dependencies**: Iteration 83, Iteration 84, Iteration 84b.
+- **Risks**: Archive re-capture payload size (8 hourly soil series per day); provider identifiers documented only as labels (confirmed against live responses and frozen in fixtures).
+- **Roadmap Divergence Note**: Net-new scope beyond the temperature + precipitation contract of Iterations 83/84b. Owner checkpoints taken as defaults: (1) moon data is computed by the system on both endpoints with one deterministic function (new `astronomy-engine` dependency) so the phase matches exactly for the same date; (2) history growing degree days are derived at read time from the stored daily minimum and maximum with the provider's parameters (base 0 °C, cap 50 °C); (3) spec corrections from the provider docs: `precipitationHours` applies to both endpoints, and forecast soil moisture is banded (only forecast soil temperature uses point depths).
+- **Prompt for /speckit.specify**:
+  ```text
+  RICH AGRONOMIC WEATHER VARIABLES (FORECAST & HISTORY)
+  WHY: Temperature and precipitation alone cannot drive irrigation, phenology or disease-risk decisions.
+  WHAT: Opt-in per-day agronomic variables on both weather endpoints, provider-neutral names, per-endpoint applicability, soil layers by depth, no nulls, unchanged response without a selection.
+  ```
+
+## Iteration 84d (Proposal): Crop Thermal Progress with Per-Plant Growing Degree Days
+
+**Spec Module(s)**: [plant.md](spec/modules/plant.md), [weather.md](spec/modules/weather.md)
+
+- **Value delivered**: Growers see how far each crop has advanced towards harvest in heat units, which fits real growth far better than calendar days (a cold month delays harvest; a warm one brings it forward), and get a harvest-date estimate that adapts to the actual weather of the site.
+- **Definition of Done**: Optional thermal block on the plant sheet: base temperature (°C, below which the plant does not grow), optional upper cutoff (°C, above which extra heat no longer speeds it up) and optional degree days from planting to harvest. A crop's thermal progress is the sum, from its `plantedAt` up to today, of each day's `max(0, (min′ + max′) / 2 − base)` with the stored daily minimum and maximum of the bed's location (min′/max′ clamped to the plant's base and cutoff), exposed on the crop read side together with the percentage of the target reached and an estimated harvest date that extends the sum with the forecast and then with the history average. Plants without thermal data keep their current behaviour and expose no progress. The weather endpoints keep their generic base-0 `gdd`.
+- **Dependencies**: Iteration 20, Iteration 29, Iteration 84b, Iteration 84c.
+- **Risks**: Curating reliable base temperatures and degree-day targets per species/variety (varieties of one species can differ by hundreds of degree days); history gaps before backfill completes; crops in indoor/greenhouse beds, whose air temperature is not the site's.
+- **Roadmap Divergence Note**: Proposal raised while reviewing the weather chart (2026-11-21): with base 0 °C the daily `gdd` copies the mean temperature and is only useful accumulated with a crop-specific base and target. Not yet scheduled; owner to confirm scope and data sourcing before `/speckit.specify`.
+- **Prompt for /speckit.specify**:
+  ```text
+  CROP THERMAL PROGRESS WITH PER-PLANT GROWING DEGREE DAYS
+  WHY: Calendar days misjudge crop development; heat accumulated above the plant's base temperature predicts it far better.
+  WHAT: Optional base temperature, upper cutoff and degree-days-to-harvest on the plant sheet; per-crop accumulated degree days since planting from the stored site weather, percentage of target and an adaptive harvest-date estimate; no change for plants without thermal data.
+  ```
+
 ## Iteration 85: Delay Irrigation Reminders based on Precipitation
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md)

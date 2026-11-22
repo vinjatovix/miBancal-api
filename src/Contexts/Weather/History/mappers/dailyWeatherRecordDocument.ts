@@ -5,19 +5,24 @@ export const toDailyWeatherDocument = (
   record: DailyWeatherRecord
 ): MongoDailyWeatherDocument => {
   const primitives = record.toPrimitives();
-  const document: MongoDailyWeatherDocument = {
+  return {
     _id: record.id,
     cell: primitives.cell,
     coordinates: primitives.coordinates,
     date: primitives.date,
     temperature: primitives.temperature,
+    ...(primitives.precipitationTotal !== undefined
+      ? { precipitationTotal: primitives.precipitationTotal }
+      : {}),
+    ...(primitives.agronomy !== undefined
+      ? { agronomy: primitives.agronomy }
+      : {}),
+    ...(primitives.timezone !== undefined
+      ? { timezone: primitives.timezone }
+      : {}),
     source: primitives.source,
     capturedAt: primitives.capturedAt
   };
-  if (primitives.precipitationTotal !== undefined) {
-    document.precipitationTotal = primitives.precipitationTotal;
-  }
-  return document;
 };
 
 export const fromDailyWeatherDocument = (
@@ -31,6 +36,8 @@ export const fromDailyWeatherDocument = (
     ...(document.precipitationTotal !== undefined
       ? { precipitationTotal: document.precipitationTotal }
       : {}),
+    ...(document.agronomy !== undefined ? { agronomy: document.agronomy } : {}),
+    ...(document.timezone !== undefined ? { timezone: document.timezone } : {}),
     source: document.source,
     capturedAt: document.capturedAt
   });

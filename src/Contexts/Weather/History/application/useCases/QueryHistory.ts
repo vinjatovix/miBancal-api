@@ -7,7 +7,12 @@ import type { AppLogger } from '../../../../shared/plugins/index.js';
 import {
   CoordinatesRequiredError,
   DateRange,
-  InvalidDateRangeError
+  EMPTY_WEATHER_VARIABLE_SELECTION,
+  InvalidDateRangeError,
+  moonCalendar,
+  type LunarEphemeris,
+  type MoonCalendar,
+  type WeatherVariableSelection
 } from '../../../shared/domain/index.js';
 import type {
   DailyWeatherRecord,
@@ -20,6 +25,7 @@ export type QueryHistoryInput = {
   longitude?: number | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  variables?: WeatherVariableSelection | undefined;
 };
 
 export type UncoveredRange = { from: string; to: string };
@@ -30,6 +36,8 @@ export type QueryHistoryResult = {
   range: { from: string; to: string };
   records: DailyWeatherRecord[];
   uncovered: UncoveredRange[];
+  variables: WeatherVariableSelection;
+  moonByDate: MoonCalendar;
 };
 
 export type QueryHistoryDependencies = {
@@ -37,6 +45,7 @@ export type QueryHistoryDependencies = {
   registerRequestedCell: RegisterRequestedCell;
   weatherHistoryMaxRangeDays: number;
   weatherGeohashPrecision: number;
+  lunarEphemeris: LunarEphemeris;
   logger: AppLogger;
 };
 
@@ -72,6 +81,7 @@ export class QueryHistory {
   private readonly registerRequestedCell: RegisterRequestedCell;
   private readonly maxRangeDays: number;
   private readonly precision: number;
+  private readonly lunarEphemeris: LunarEphemeris;
   private readonly logger: AppLogger;
 
   constructor({
@@ -79,12 +89,14 @@ export class QueryHistory {
     registerRequestedCell,
     weatherHistoryMaxRangeDays,
     weatherGeohashPrecision,
+    lunarEphemeris,
     logger
   }: QueryHistoryDependencies) {
     this.weatherHistoryRepository = weatherHistoryRepository;
     this.registerRequestedCell = registerRequestedCell;
     this.maxRangeDays = weatherHistoryMaxRangeDays;
     this.precision = weatherGeohashPrecision;
+    this.lunarEphemeris = lunarEphemeris;
     this.logger = logger;
   }
 
@@ -115,14 +127,24 @@ export class QueryHistory {
     const coveredDates = new Set(records.map((record) => record.date));
     const uncovered = computeUncovered(range.eachDay(), coveredDates);
 
+    const variables = input.variables ?? EMPTY_WEATHER_VARIABLE_SELECTION;
+    const cellCoordinates = cell.coordinates.toPrimitives();
+
     await this.register(cell);
 
     return {
       cell: cell.value,
-      coordinates: cell.coordinates.toPrimitives(),
+      coordinates: cellCoordinates,
       range: range.toPrimitives(),
       records,
-      uncovered
+      uncovered,
+      variables,
+      moonByDate: moonCalendar(
+        this.lunarEphemeris,
+        variables,
+        cellCoordinates,
+        records
+      )
     };
   }
 

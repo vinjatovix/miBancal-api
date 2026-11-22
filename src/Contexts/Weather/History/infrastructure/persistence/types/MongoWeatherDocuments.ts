@@ -1,3 +1,4 @@
+import type { StoredAgronomicMeasurements } from '../../../../shared/domain/index.js';
 import type {
   DailyTemperature,
   DailyWeatherSource
@@ -10,6 +11,8 @@ export type MongoDailyWeatherDocument = {
   date: string;
   temperature: DailyTemperature;
   precipitationTotal?: number;
+  agronomy?: StoredAgronomicMeasurements;
+  timezone?: string;
   source: DailyWeatherSource;
   capturedAt: Date;
 };
@@ -22,4 +25,5 @@ export type MongoWeatherCellDocument = {
   coveredFrom?: string;
   coveredTo?: string;
   lastBackfillAt?: Date;
+  measurementSet?: number;
 };

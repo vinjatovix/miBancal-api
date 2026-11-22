@@ -1,0 +1,92 @@
+import { describe, expect, it } from '@jest/globals';
+
+import type { ForecastView } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/GetForecast.js';
+import type { WeatherForecastDay } from '../../../../../src/Contexts/Weather/Forecast/domain/index.js';
+import { toWeatherForecastResponse } from '../../../../../src/Contexts/Weather/Forecast/mappers/weatherForecastResponseMapper.js';
+import {
+  EMPTY_WEATHER_VARIABLE_SELECTION,
+  moonCalendar,
+  type WeatherVariable
+} from '../../../../../src/Contexts/Weather/shared/domain/index.js';
+import { LunarEphemerisFake } from '../../__mocks__/LunarEphemerisFake.js';
+import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasurementsMother.js';
+
+const COORDINATES = { latitude: 40.416, longitude: -3.708 };
+
+const enrichedDay = (date: string): WeatherForecastDay => ({
+  date,
+  temperature: { min: 5, max: 15, mean: 10 },
+  precipitation: 1.5,
+  ...AgronomicMeasurementsMother.forecastStyle()
+});
+
+const forecastView = (
+  variables: ReadonlySet<WeatherVariable>,
+  moonSelection: ReadonlySet<WeatherVariable> = variables
+): ForecastView => {
+  const days = [enrichedDay('2026-11-21'), enrichedDay('2026-11-22')];
+  return {
+    cell: 'ezjmgt',
+    coordinates: COORDINATES,
+    source: 'open-meteo',
+    generatedAt: '2026-11-21T00:00:00.000Z',
+    expiresAt: '2026-11-21T02:00:00.000Z',
+    stale: false,
+    timezone: 'Europe/Madrid',
+    days,
+    variables,
+    moonByDate: moonCalendar(
+      new LunarEphemerisFake(),
+      moonSelection,
+      COORDINATES,
+      days.map(({ date }) => ({ date, timezone: 'Europe/Madrid' }))
+    )
+  };
+};
+
+describe('toWeatherForecastResponse', () => {
+  it('keeps the previous day shape byte for byte without a selection', () => {
+    const response = toWeatherForecastResponse(
+      forecastView(EMPTY_WEATHER_VARIABLE_SELECTION)
+    );
+
+    expect(JSON.stringify(response.days[0])).toBe(
+      JSON.stringify({
+        date: '2026-11-21',
+        temperature: { min: 5, max: 15, mean: 10 },
+        precipitation: 1.5
+      })
+    );
+  });
+
+  it('adds only the selected variables after the existing fields', () => {
+    const response = toWeatherForecastResponse(
+      forecastView(new Set(['soilTemperature', 'et0']))
+    );
+
+    expect(Object.keys(response.days[0] ?? {})).toEqual([
+      'date',
+      'temperature',
+      'precipitation',
+      'et0',
+      'soilTemperature'
+    ]);
+  });
+
+  it('adds moon data per day when moon is selected', () => {
+    const response = toWeatherForecastResponse(forecastView(new Set(['moon'])));
+
+    expect(response.days[0]?.moon).toEqual({
+      phase: 0.25,
+      moonrise: '2026-11-21T14:37'
+    });
+  });
+
+  it('omits available moon data when moon is not selected', () => {
+    const response = toWeatherForecastResponse(
+      forecastView(new Set(['et0', 'gdd']), new Set(['moon']))
+    );
+
+    expect(response.days[0]).not.toHaveProperty('moon');
+  });
+});

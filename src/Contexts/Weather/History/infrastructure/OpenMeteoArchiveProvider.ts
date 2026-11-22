@@ -7,12 +7,11 @@ import type {
   WeatherArchiveProvider
 } from '../domain/index.js';
 import {
+  ARCHIVE_DAILY_IDENTIFIERS,
+  ARCHIVE_HOURLY_IDENTIFIERS,
   mapOpenMeteoArchive,
   type OpenMeteoArchivePayload
 } from '../mappers/openMeteoArchiveMapper.js';
-
-const DAILY_VARIABLES =
-  'temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum';
 
 type OpenMeteoArchiveProviderDeps = {
   archiveUrl: string;
@@ -78,7 +77,8 @@ export class OpenMeteoArchiveProvider implements WeatherArchiveProvider {
       longitude: String(longitude),
       start_date: from,
       end_date: to,
-      daily: DAILY_VARIABLES,
+      daily: ARCHIVE_DAILY_IDENTIFIERS.join(','),
+      hourly: ARCHIVE_HOURLY_IDENTIFIERS.join(','),
       temperature_unit: 'celsius',
       precipitation_unit: 'mm',
       timezone: 'auto'

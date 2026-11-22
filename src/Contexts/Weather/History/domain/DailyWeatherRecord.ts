@@ -1,4 +1,9 @@
 import type { CoordinatesPrimitives } from '../../../shared/domain/spatial/index.js';
+import {
+  toStoredAgronomicMeasurements,
+  type RawAgronomicMeasurements,
+  type StoredAgronomicMeasurements
+} from '../../shared/domain/index.js';
 import type {
   DailyTemperature,
   DailyWeatherSource
@@ -13,6 +18,7 @@ type RawTemperature = {
 export type RawMeasurements = {
   temperature?: RawTemperature;
   precipitationTotal?: number | null;
+  agronomy?: RawAgronomicMeasurements;
 };
 
 export type DailyWeatherRecordPrimitives = {
@@ -21,6 +27,8 @@ export type DailyWeatherRecordPrimitives = {
   date: string;
   temperature: DailyTemperature;
   precipitationTotal?: number;
+  agronomy?: StoredAgronomicMeasurements;
+  timezone?: string;
   source: DailyWeatherSource;
   capturedAt: Date;
 };
@@ -30,6 +38,7 @@ export type CaptureInput = {
   date: string;
   coordinates: CoordinatesPrimitives;
   measurements: RawMeasurements;
+  timezone?: string | undefined;
   source: DailyWeatherSource;
   clock: () => Date;
 };
@@ -58,48 +67,65 @@ const cleanTemperature = (
   return temperature;
 };
 
+const cleanTimezone = (timezone: string | undefined): string | undefined =>
+  timezone !== undefined && timezone.length > 0 ? timezone : undefined;
+
 export class DailyWeatherRecord {
-  private constructor(
-    readonly cell: string,
-    readonly coordinates: CoordinatesPrimitives,
-    readonly date: string,
-    readonly temperature: DailyTemperature,
-    readonly precipitationTotal: number | undefined,
-    readonly source: DailyWeatherSource,
-    readonly capturedAt: Date
-  ) {}
+  readonly cell: string;
+  readonly coordinates: CoordinatesPrimitives;
+  readonly date: string;
+  readonly temperature: DailyTemperature;
+  readonly precipitationTotal: number | undefined;
+  readonly agronomy: StoredAgronomicMeasurements | undefined;
+  readonly timezone: string | undefined;
+  readonly source: DailyWeatherSource;
+  readonly capturedAt: Date;
+
+  private constructor(primitives: DailyWeatherRecordPrimitives) {
+    this.cell = primitives.cell;
+    this.coordinates = primitives.coordinates;
+    this.date = primitives.date;
+    this.temperature = primitives.temperature;
+    this.precipitationTotal = primitives.precipitationTotal;
+    this.agronomy = primitives.agronomy;
+    this.timezone = primitives.timezone;
+    this.source = primitives.source;
+    this.capturedAt = primitives.capturedAt;
+  }
 
   static capture({
     cell,
     date,
     coordinates,
     measurements,
+    timezone,
     source,
     clock
   }: CaptureInput): DailyWeatherRecord {
-    return new DailyWeatherRecord(
+    const primitives: DailyWeatherRecordPrimitives = {
       cell,
       coordinates,
       date,
-      cleanTemperature(measurements.temperature),
-      finite(measurements.precipitationTotal),
+      temperature: cleanTemperature(measurements.temperature),
       source,
-      clock()
-    );
+      capturedAt: clock()
+    };
+    const precipitationTotal = finite(measurements.precipitationTotal);
+    const agronomy = toStoredAgronomicMeasurements(measurements.agronomy);
+    const cleanZone = cleanTimezone(timezone);
+
+    return new DailyWeatherRecord({
+      ...primitives,
+      ...(precipitationTotal !== undefined ? { precipitationTotal } : {}),
+      ...(agronomy !== undefined ? { agronomy } : {}),
+      ...(cleanZone !== undefined ? { timezone: cleanZone } : {})
+    });
   }
 
   static fromPrimitives(
     primitives: DailyWeatherRecordPrimitives
   ): DailyWeatherRecord {
-    return new DailyWeatherRecord(
-      primitives.cell,
-      primitives.coordinates,
-      primitives.date,
-      primitives.temperature,
-      primitives.precipitationTotal,
-      primitives.source,
-      primitives.capturedAt
-    );
+    return new DailyWeatherRecord(primitives);
   }
 
   get id(): string {
@@ -109,22 +135,24 @@ export class DailyWeatherRecord {
   hasMeasurements(): boolean {
     return (
       Object.keys(this.temperature).length > 0 ||
-      this.precipitationTotal !== undefined
+      this.precipitationTotal !== undefined ||
+      this.agronomy !== undefined
     );
   }
 
   toPrimitives(): DailyWeatherRecordPrimitives {
-    const primitives: DailyWeatherRecordPrimitives = {
+    return {
       cell: this.cell,
       coordinates: this.coordinates,
       date: this.date,
       temperature: this.temperature,
       source: this.source,
-      capturedAt: this.capturedAt
+      capturedAt: this.capturedAt,
+      ...(this.precipitationTotal !== undefined
+        ? { precipitationTotal: this.precipitationTotal }
+        : {}),
+      ...(this.agronomy !== undefined ? { agronomy: this.agronomy } : {}),
+      ...(this.timezone !== undefined ? { timezone: this.timezone } : {})
     };
-    if (this.precipitationTotal !== undefined) {
-      primitives.precipitationTotal = this.precipitationTotal;
-    }
-    return primitives;
   }
 }

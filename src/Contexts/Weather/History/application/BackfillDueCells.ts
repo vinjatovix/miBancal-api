@@ -2,6 +2,8 @@ import { Coordinates } from '../../../shared/domain/spatial/index.js';
 import type { AppLogger } from '../../../shared/plugins/index.js';
 import {
   DailyWeatherRecord,
+  needsFullRecapture,
+  WEATHER_MEASUREMENT_SET,
   type ArchiveDay,
   type WeatherArchiveProvider,
   type WeatherCellPrimitives,
@@ -20,6 +22,22 @@ const addDays = (civilDay: string, delta: number): string =>
   toCivilDay(
     new Date(Date.parse(`${civilDay}T00:00:00.000Z`) + delta * MS_PER_DAY)
   );
+
+const initialWindowStart = (latestFinalized: string): string =>
+  addDays(latestFinalized, -(BACKFILL_INITIAL_WINDOW_DAYS - 1));
+
+const backfillStart = (
+  cell: WeatherCellPrimitives,
+  latestFinalized: string
+): string => {
+  if (cell.coveredTo === undefined) {
+    return initialWindowStart(latestFinalized);
+  }
+  if (needsFullRecapture(cell)) {
+    return cell.coveredFrom ?? initialWindowStart(latestFinalized);
+  }
+  return addDays(cell.coveredTo, 1);
+};
 
 export type BackfillDueCellsDependencies = {
   weatherArchiveProvider: WeatherArchiveProvider;
@@ -72,9 +90,7 @@ export class BackfillDueCells {
     latestFinalized: string,
     now: Date
   ): Promise<void> {
-    const start = cell.coveredTo
-      ? addDays(cell.coveredTo, 1)
-      : addDays(latestFinalized, -(BACKFILL_INITIAL_WINDOW_DAYS - 1));
+    const start = backfillStart(cell, latestFinalized);
 
     if (start > latestFinalized) {
       return;
@@ -92,6 +108,7 @@ export class BackfillDueCells {
         cell: cell.cell,
         coveredFrom: cell.coveredFrom ?? start,
         coveredTo: latestFinalized,
+        measurementSet: WEATHER_MEASUREMENT_SET,
         now
       });
     } catch {
@@ -112,8 +129,10 @@ export class BackfillDueCells {
           temperature: day.temperature,
           ...(day.precipitationTotal !== undefined
             ? { precipitationTotal: day.precipitationTotal }
-            : {})
+            : {}),
+          ...(day.agronomy !== undefined ? { agronomy: day.agronomy } : {})
         },
+        timezone: day.timezone,
         source: 'archive',
         clock: () => this.clock()
       });

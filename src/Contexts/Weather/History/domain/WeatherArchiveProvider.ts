@@ -1,10 +1,13 @@
 import type { Coordinates } from '../../../shared/domain/spatial/index.js';
+import type { StoredAgronomicMeasurements } from '../../shared/domain/index.js';
 import type { DailyTemperature } from './WeatherMeasurements.js';
 
 export type ArchiveDay = {
   date: string;
   temperature: DailyTemperature;
   precipitationTotal?: number;
+  agronomy?: StoredAgronomicMeasurements;
+  timezone?: string;
 };
 
 export type ArchiveRequest = {

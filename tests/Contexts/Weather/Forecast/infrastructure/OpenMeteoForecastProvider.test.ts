@@ -4,6 +4,7 @@ import { Coordinates } from '../../../../../src/Contexts/shared/domain/spatial/i
 import { OpenMeteoForecastProvider } from '../../../../../src/Contexts/Weather/Forecast/infrastructure/OpenMeteoForecastProvider.js';
 import { WeatherProviderUnavailableError } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
+import { openMeteoForecastFixture } from '../../__fixtures__/loadOpenMeteoFixture.js';
 
 const FORECAST_URL = 'https://provider.test/v1/forecast';
 
@@ -113,5 +114,57 @@ describe('OpenMeteoForecastProvider', () => {
       .catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(WeatherProviderUnavailableError);
+  });
+
+  it('requests the full daily and hourly variable lists in a single call', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn = ((url: string) => {
+      requestedUrls.push(url);
+      return Promise.resolve(jsonResponse(openMeteoForecastFixture()));
+    }) as unknown as typeof fetch;
+
+    await buildProvider(fetchFn).fetchForecast({
+      coordinates: madrid,
+      days: 7
+    });
+
+    expect(requestedUrls).toHaveLength(1);
+    const query = new URL(requestedUrls[0] ?? '').searchParams;
+    expect(query.get('daily')?.split(',').sort()).toEqual([
+      'daylight_duration',
+      'et0_fao_evapotranspiration',
+      'growing_degree_days_base_0_limit_50',
+      'leaf_wetness_probability_mean',
+      'precipitation_hours',
+      'precipitation_probability_max',
+      'precipitation_probability_mean',
+      'precipitation_probability_min',
+      'precipitation_sum',
+      'relative_humidity_2m_max',
+      'relative_humidity_2m_mean',
+      'relative_humidity_2m_min',
+      'shortwave_radiation_sum',
+      'sunrise',
+      'sunset',
+      'sunshine_duration',
+      'temperature_2m_max',
+      'temperature_2m_mean',
+      'temperature_2m_min',
+      'vapour_pressure_deficit_max',
+      'weather_code',
+      'wind_gusts_10m_max',
+      'wind_speed_10m_max'
+    ]);
+    expect(query.get('hourly')?.split(',').sort()).toEqual([
+      'soil_moisture_0_to_1cm',
+      'soil_moisture_1_to_3cm',
+      'soil_moisture_27_to_81cm',
+      'soil_moisture_3_to_9cm',
+      'soil_moisture_9_to_27cm',
+      'soil_temperature_0cm',
+      'soil_temperature_18cm',
+      'soil_temperature_54cm',
+      'soil_temperature_6cm'
+    ]);
   });
 });

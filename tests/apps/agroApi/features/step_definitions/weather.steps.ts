@@ -11,7 +11,14 @@ import {
   InMemoryCache,
   ResilientCache
 } from '../../../../../src/Contexts/shared/infrastructure/cache/index.js';
+import type { MongoDailyWeatherDocument } from '../../../../../src/Contexts/Weather/History/infrastructure/persistence/types/MongoWeatherDocuments.js';
+import type { StoredAgronomicMeasurements } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
+import { openMeteoForecastFixture } from '../../../../Contexts/Weather/__fixtures__/loadOpenMeteoFixture.js';
+import { buildWeatherDailyDocuments } from '../../../../Contexts/Weather/History/__seeders__/weatherDailySeeder.js';
+import { AgronomicMeasurementsMother } from '../../../../Contexts/Weather/shared/domain/AgronomicMeasurementsMother.js';
 import {
+  currentResponse,
+  prepareRequest,
   resetSuiteCache,
   sendConcurrently,
   suite,
@@ -19,17 +26,6 @@ import {
 } from './utils/index.js';
 
 type FetchInput = Parameters<typeof fetch>[0];
-
-type WeatherDailyDoc = {
-  _id: string;
-  cell: string;
-  date: string;
-  coordinates: { latitude: number; longitude: number };
-  temperature: { min: number; max: number; mean: number };
-  precipitationTotal: number;
-  source: string;
-  capturedAt: Date;
-};
 
 const originalFetch = globalThis.fetch;
 
@@ -45,10 +41,18 @@ const failingPrimary: CacheRepository = {
   currentGeneration: () => Promise.reject(new Error('Redis connection refused'))
 };
 
+type WeatherDay = Record<string, unknown> & { date: string };
+
 const weatherMock = {
   forecastCalls: 0,
   providerAvailable: true
 };
+
+const moonComparison: { forecastDays: WeatherDay[] } = { forecastDays: [] };
+
+const HOURS_PER_DAY = 24;
+const FORECAST_STUB_DAYS = 16;
+const SITE_TIMEZONE = 'Europe/Madrid';
 
 const resolveUrlString = (input: FetchInput): string => {
   if (typeof input === 'string') {
@@ -60,28 +64,134 @@ const resolveUrlString = (input: FetchInput): string => {
   return input.url;
 };
 
+type SeriesValue = number | string | null;
+
+type Series = ReadonlyArray<SeriesValue> | undefined;
+
+const forecastFixture = openMeteoForecastFixture();
+
+const civilDayFromToday = (offset: number): string =>
+  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+const shiftToDate = (
+  value: SeriesValue | undefined,
+  date: string
+): SeriesValue =>
+  typeof value === 'string'
+    ? `${date}${value.slice(date.length)}`
+    : (value ?? null);
+
+const fixtureDayCount = (): number => forecastFixture.daily?.time?.length ?? 1;
+
+const repeatDaily = (series: Series, dates: string[]) =>
+  dates.map((date, index) =>
+    shiftToDate(series?.[index % fixtureDayCount()], date)
+  );
+
+const repeatHourly = (series: Series, dates: string[]) =>
+  dates.flatMap((_, dayIndex) =>
+    Array.from(
+      { length: HOURS_PER_DAY },
+      (__, hour) =>
+        series?.[(dayIndex % fixtureDayCount()) * HOURS_PER_DAY + hour] ?? null
+    )
+  );
+
+const seriesOf = (
+  block: Record<string, Series> | undefined,
+  repeat: (series: Series) => SeriesValue[]
+): Record<string, SeriesValue[]> =>
+  Object.fromEntries(
+    Object.entries(block ?? {})
+      .filter(([identifier]) => identifier !== 'time')
+      .map(([identifier, series]) => [identifier, repeat(series)])
+  );
+
 const mockForecastPayload = (latitude: number, longitude: number) => {
-  const dates = Array.from({ length: 16 }, (_, index) => {
-    const day = new Date(Date.now() + index * 86_400_000);
-    return day.toISOString().slice(0, 10);
-  });
+  const dates = Array.from({ length: FORECAST_STUB_DAYS }, (_, index) =>
+    civilDayFromToday(index)
+  );
 
   return {
     latitude,
     longitude,
+    timezone: forecastFixture.timezone,
     daily: {
       time: dates,
-      temperature_2m_min: dates.map((_, index) => 5 + (index % 4)),
-      temperature_2m_max: dates.map((_, index) => 15 + (index % 4)),
-      temperature_2m_mean: dates.map((_, index) => 10 + (index % 4)),
-      precipitation_sum: dates.map((_, index) => (index % 3 === 0 ? 1.5 : 0))
+      ...seriesOf(forecastFixture.daily, (series) => repeatDaily(series, dates))
+    },
+    hourly: {
+      time: dates.flatMap((date) =>
+        Array.from(
+          { length: HOURS_PER_DAY },
+          (_, hour) => `${date}T${String(hour).padStart(2, '0')}:00`
+        )
+      ),
+      ...seriesOf(forecastFixture.hourly, (series) =>
+        repeatHourly(series, dates)
+      )
     }
   };
 };
 
+const cellOf = (latitude: number, longitude: number): string =>
+  GeographicCell.fromCoordinates(
+    Coordinates.fromPrimitives({ latitude, longitude }),
+    6
+  ).value;
+
+const seedWeatherDaily = async (
+  latitude: number,
+  longitude: number,
+  from: string,
+  to: string,
+  extra: { agronomy?: StoredAgronomicMeasurements; timezone?: string } = {}
+): Promise<void> => {
+  const docs = buildWeatherDailyDocuments({
+    cell: cellOf(latitude, longitude),
+    coordinates: { latitude, longitude },
+    from,
+    to,
+    ...extra
+  });
+
+  if (docs.length > 0) {
+    await suite()
+      .client.db()
+      .collection<MongoDailyWeatherDocument>('weather_daily')
+      .insertMany(docs);
+  }
+};
+
+const csvFields = (csv: string): string[] =>
+  csv
+    .split(',')
+    .map((field) => field.trim())
+    .filter((field) => field.length > 0);
+
+const responseDays = async (world: AgroWorld): Promise<WeatherDay[]> => {
+  const body = (await currentResponse(world)).body as { days?: WeatherDay[] };
+  assert.isArray(body.days, 'Response body has no days');
+  assert.isNotEmpty(body.days, 'Response body has no days to check');
+  return body.days ?? [];
+};
+
+const layerRanges = (day: WeatherDay, field: string): string => {
+  const layers = day[field] as Array<{ fromCm: number; toCm: number }>;
+  assert.isArray(layers, `Day ${day.date} has no ${field}`);
+  return layers.map(({ fromCm, toCm }) => `${fromCm}-${toCm}`).join(',');
+};
+
+const moonPhaseOn = (days: WeatherDay[], date: string): unknown =>
+  (
+    days.find((day) => day.date === date)?.moon as
+      { phase?: number } | undefined
+  )?.phase;
+
 Before(() => {
   weatherMock.forecastCalls = 0;
   weatherMock.providerAvailable = true;
+  moonComparison.forecastDays = [];
 
   globalThis.fetch = async (
     input: FetchInput,
@@ -143,35 +253,52 @@ Given(
     from: string,
     to: string
   ) {
-    const coords = Coordinates.fromPrimitives({ latitude, longitude });
-    const cell = GeographicCell.fromCoordinates(coords, 6).value;
-    const db = suite().client.db();
+    await seedWeatherDaily(latitude, longitude, from, to);
+  }
+);
 
-    const fromDate = new Date(`${from}T00:00:00.000Z`);
-    const toDate = new Date(`${to}T00:00:00.000Z`);
-    const docs: WeatherDailyDoc[] = [];
+Given(
+  'daily weather records with agronomic measurements exist for coordinates {float}, {float} from {string} to {string}',
+  async function (
+    this: AgroWorld,
+    latitude: number,
+    longitude: number,
+    from: string,
+    to: string
+  ) {
+    await seedWeatherDaily(latitude, longitude, from, to, {
+      agronomy: AgronomicMeasurementsMother.stored(),
+      timezone: SITE_TIMEZONE
+    });
+  }
+);
 
-    for (
-      let current = new Date(fromDate);
-      current <= toDate;
-      current.setUTCDate(current.getUTCDate() + 1)
-    ) {
-      const dateStr = current.toISOString().slice(0, 10);
-      docs.push({
-        _id: `${cell}:${dateStr}`,
-        cell,
-        date: dateStr,
-        coordinates: { latitude, longitude },
-        temperature: { min: 8, max: 18, mean: 13 },
-        precipitationTotal: 1.2,
-        source: 'archive',
-        capturedAt: new Date()
-      });
-    }
+Given(
+  'daily weather records without soil moisture exist for coordinates {float}, {float} from {string} to {string}',
+  async function (
+    this: AgroWorld,
+    latitude: number,
+    longitude: number,
+    from: string,
+    to: string
+  ) {
+    const { soilMoisture: _soilMoisture, ...agronomy } =
+      AgronomicMeasurementsMother.stored();
+    await seedWeatherDaily(latitude, longitude, from, to, {
+      agronomy,
+      timezone: SITE_TIMEZONE
+    });
+  }
+);
 
-    if (docs.length > 0) {
-      await db.collection<WeatherDailyDoc>('weather_daily').insertMany(docs);
-    }
+Given(
+  'daily weather records with agronomic measurements exist for coordinates {float}, {float} for today',
+  async function (this: AgroWorld, latitude: number, longitude: number) {
+    const today = civilDayFromToday(0);
+    await seedWeatherDaily(latitude, longitude, today, today, {
+      agronomy: AgronomicMeasurementsMother.stored(),
+      timezone: SITE_TIMEZONE
+    });
   }
 );
 
@@ -182,8 +309,7 @@ Given('the shared cache is flushed', function (this: AgroWorld) {
 Given(
   'a cached weather forecast exists for coordinates {float}, {float} that is expired but within grace',
   async function (this: AgroWorld, latitude: number, longitude: number) {
-    const coords = Coordinates.fromPrimitives({ latitude, longitude });
-    const cell = GeographicCell.fromCoordinates(coords, 6).value;
+    const cell = cellOf(latitude, longitude);
 
     const now = Date.now();
     const forecast = {
@@ -205,7 +331,7 @@ Given(
       const cache = current.resolve<{
         set: (key: string, value: unknown, ttl: number) => Promise<void>;
       }>('cacheRepository');
-      await cache.set(`weather:forecast:${cell}`, forecast, 86400);
+      await cache.set(`weather:forecast:v2:${cell}`, forecast, 86400);
     }
   }
 );
@@ -290,5 +416,90 @@ Then(
   'exactly {int} upstream weather forecast calls were made',
   function (expected: number) {
     assert.strictEqual(weatherMock.forecastCalls, expected);
+  }
+);
+
+When(
+  'I request moon data for today from the forecast and the history of coordinates {float}, {float}',
+  async function (this: AgroWorld, latitude: number, longitude: number) {
+    const today = civilDayFromToday(0);
+    const coordinates = `latitude=${latitude}&longitude=${longitude}`;
+
+    prepareRequest(this, {
+      method: 'GET',
+      route: `/api/v1/weather/forecast?${coordinates}&days=3&variables=moon`,
+      role: 'user'
+    });
+    moonComparison.forecastDays = await responseDays(this);
+
+    prepareRequest(this, {
+      method: 'GET',
+      route: `/api/v1/weather/history?${coordinates}&from=${today}&to=${today}&variables=moon`,
+      role: 'user'
+    });
+  }
+);
+
+Then(
+  'each day should hold exactly the fields {string}',
+  async function (this: AgroWorld, fields: string) {
+    for (const day of await responseDays(this)) {
+      assert.sameMembers(
+        Object.keys(day),
+        csvFields(fields),
+        `Day ${day.date}`
+      );
+    }
+  }
+);
+
+Then(
+  'every day should hold the fields {string}',
+  async function (this: AgroWorld, fields: string) {
+    for (const day of await responseDays(this)) {
+      for (const field of csvFields(fields)) {
+        assert.property(day, field, `Day ${day.date} lacks ${field}`);
+      }
+    }
+  }
+);
+
+Then(
+  'no day should hold the fields {string}',
+  async function (this: AgroWorld, fields: string) {
+    for (const day of await responseDays(this)) {
+      for (const field of csvFields(fields)) {
+        assert.notProperty(day, field, `Day ${day.date} holds ${field}`);
+      }
+    }
+  }
+);
+
+Then(
+  'every day should have {string} layers {string}',
+  async function (this: AgroWorld, field: string, ranges: string) {
+    for (const day of await responseDays(this)) {
+      assert.strictEqual(layerRanges(day, field), ranges, `Day ${day.date}`);
+    }
+  }
+);
+
+Then(
+  'the first day should have {string} equal to {float}',
+  async function (this: AgroWorld, field: string, expected: number) {
+    const [first] = await responseDays(this);
+    assert.strictEqual(first?.[field], expected);
+  }
+);
+
+Then(
+  'the moon phase for today should be equal on the forecast and the history',
+  async function (this: AgroWorld) {
+    const today = civilDayFromToday(0);
+    const forecastPhase = moonPhaseOn(moonComparison.forecastDays, today);
+    const historyPhase = moonPhaseOn(await responseDays(this), today);
+
+    assert.isNumber(forecastPhase, 'Forecast has no moon phase for today');
+    assert.strictEqual(historyPhase, forecastPhase);
   }
 );

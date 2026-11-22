@@ -11,6 +11,7 @@ import {
   InvalidDateRangeError
 } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
+import { LunarEphemerisFake } from '../../__mocks__/LunarEphemerisFake.js';
 
 const coordinates = { latitude: 40.4168, longitude: -3.7038 };
 
@@ -38,12 +39,16 @@ const registerRequestedCell = (): RegisterRequestedCell =>
     execute: jest.fn((): Promise<void> => Promise.resolve())
   }) as unknown as RegisterRequestedCell;
 
-const buildUseCase = (records: DailyWeatherRecord[]): QueryHistory =>
+const buildUseCase = (
+  records: DailyWeatherRecord[],
+  lunarEphemeris: LunarEphemerisFake = new LunarEphemerisFake()
+): QueryHistory =>
   new QueryHistory({
     weatherHistoryRepository: buildRepository(records),
     registerRequestedCell: registerRequestedCell(),
     weatherHistoryMaxRangeDays: 366,
     weatherGeohashPrecision: 6,
+    lunarEphemeris,
     logger: fakeLogger()
   });
 
@@ -104,5 +109,51 @@ describe('QueryHistory', () => {
         to: '2026-10-01'
       })
     ).rejects.toBeInstanceOf(InvalidDateRangeError);
+  });
+
+  it('propagates the variable selection to the result', async () => {
+    const queryHistory = buildUseCase([recordOn('2026-10-01')]);
+
+    const result = await queryHistory.execute({
+      ...coordinates,
+      from: '2026-10-01',
+      to: '2026-10-01',
+      variables: new Set(['et0', 'leafWetness'])
+    });
+
+    expect([...result.variables]).toEqual(['et0', 'leafWetness']);
+  });
+
+  it('defaults to an empty selection and computes no moon data', async () => {
+    const ephemeris = new LunarEphemerisFake();
+    const queryHistory = buildUseCase([recordOn('2026-10-01')], ephemeris);
+
+    const result = await queryHistory.execute({
+      ...coordinates,
+      from: '2026-10-01',
+      to: '2026-10-01'
+    });
+
+    expect(result.variables.size).toBe(0);
+    expect(result.moonByDate.size).toBe(0);
+    expect(ephemeris.totalCalls).toBe(0);
+  });
+
+  it('computes the moon phase per stored day without rise times when no timezone was captured', async () => {
+    const ephemeris = new LunarEphemerisFake();
+    const queryHistory = buildUseCase(
+      [recordOn('2026-10-01'), recordOn('2026-10-02')],
+      ephemeris
+    );
+
+    const result = await queryHistory.execute({
+      ...coordinates,
+      from: '2026-10-01',
+      to: '2026-10-02',
+      variables: new Set(['moon'])
+    });
+
+    expect(result.moonByDate.get('2026-10-01')).toEqual({ phase: 0.25 });
+    expect(ephemeris.riseSetCalls).toEqual([]);
   });
 });
