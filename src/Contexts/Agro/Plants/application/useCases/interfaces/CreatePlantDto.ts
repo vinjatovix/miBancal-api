@@ -2,6 +2,7 @@ import type { RangePrimitives } from '../../../../../../shared/domain/value-obje
 import type { PlantEcologicalTraits } from '../../../domain/entities/types/PlantEcologicalTraits.js';
 import type { PlantKnowledgePrimitives } from '../../../domain/entities/types/PlantKnowledgePrimitives.js';
 import type { PlantLifecycleValue } from '../../../domain/entities/types/PlantLifecycleValue.js';
+import type { PlantThermalPrimitives } from '../../../domain/entities/types/PlantThermalPrimitives.js';
 import type { PollinationType } from '../../../domain/entities/types/PollinationType.js';
 
 // Create requires the sections every plant has; the rest stay optional.
@@ -59,6 +60,7 @@ export interface CreatePlantDto {
       months: number[];
       description?: string;
     };
+    thermal?: PlantThermalPrimitives;
   };
 
   knowledge: CreatePlantKnowledgeDto;

@@ -2,6 +2,7 @@ import type { PartialRange } from '../../../../../../shared/domain/value-objects
 import type { PlantEcologicalTraitsChanges } from '../../../domain/entities/types/PlantEcologicalTraits.js';
 import type { PlantKnowledgeChanges } from '../../../domain/entities/types/PlantKnowledgeChanges.js';
 import type { PlantLifecycleValue } from '../../../domain/entities/types/PlantLifecycleValue.js';
+import type { PlantThermalChanges } from '../../../domain/entities/types/PlantPhenologyChanges.js';
 import type { PollinationType } from '../../../domain/entities/types/PollinationType.js';
 
 // Ranges are partial: PATCH may send a single bound, merged by the domain.
@@ -50,6 +51,7 @@ export interface UpdatePlantDto {
       months?: number[];
       description?: string | null;
     };
+    thermal?: PlantThermalChanges | null;
   };
 
   knowledge?: PlantKnowledgeChanges;

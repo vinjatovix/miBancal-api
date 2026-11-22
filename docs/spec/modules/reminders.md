@@ -105,6 +105,20 @@ All technical specifications of these caching mechanisms (such as TTLs, serializ
 - **Protected Environment Bypass `[TARGET STATE (Pending [Iteration 86](../../roadmap.md#iteration-86-bypass-rain-delays-for-indoorgreenhouse-beds))]`:** This meteorological check is strictly **bypassed** under the centralized **Protected Environment Bypass Rule (spatial.md Sec. 5.4.1)** for `'indoor'` or `'greenhouse'` Bed environments. These protected crops are isolated from external precipitation and must never have their watering schedules silenced.
 - **Resilient Fallback:** If Open-Meteo or Redis is unreachable, the system silently falls back to the standard static calendar schedule, ensuring continuous operation.
 
+### 7.4 Phytosanitary Meteorological Risk Integration `[TARGET STATE (Pending [Iteration 84i](../../roadmap.md#iteration-84i-proposal-crop-level-weather-driven-phytosanitary-risk--care-reminders))]`
+
+The Reminders Engine integrates with `CropPhytosanitaryRiskService` to translate agro-climatic conditions into actionable, preventative crop-care tasks:
+
+- **Trigger Conditions**: When a living crop's susceptible pest (accumulated GDD reaching egg-hatch or emergence) or disease pathogen (forecasted temperature and leaf wetness meeting infection criteria) reaches `high` or `critical` risk:
+  - Generates a preventative `Reminder` of type `'treatment'`.
+  - Sets `scope` to `'instance'` (if a single crop is vulnerable) or `'bed'` (if multiple crops share susceptibility).
+  - Anchors `scheduledDate` to the local morning of the predicted emergence or infection window.
+  - Links recommended organic treatments by resolving `GardenInput` documents where `targets` contains the anomaly's slug.
+- **Protected Environment Boundary**: Crops in beds with `environment: 'indoor'` bypass outdoor phytosanitary risk evaluations.
+- **Lifecycle & Dismissal**:
+  - If weather conditions subside before execution (e.g. cold front halts pest development or dry wind ends infection risk), the pending reminder is dismissed with reason `"risk_subsided"`.
+  - Logging an anomaly `recovery` event cancels pending treatment reminders in cascade (Iteration 80).
+
 ---
 
 ## 8. SYSTEM BOUNDARIES

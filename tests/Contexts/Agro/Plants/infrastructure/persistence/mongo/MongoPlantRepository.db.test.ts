@@ -1,6 +1,7 @@
 import { asClass } from 'awilix';
 import { Collection, type MongoClient, MongoServerError } from 'mongodb';
 import type { Plant } from '../../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
+import type { PlantPhenologyChanges } from '../../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantPhenologyChanges.js';
 import type { PlantPrimitives } from '../../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantPrimitives.js';
 import type { PlantRepository } from '../../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import { PlantQueryMapper } from '../../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
@@ -19,6 +20,11 @@ import {
 import { random } from '../../../../../shared/fixtures/random.js';
 import { PlantFactory } from '../../../domain/mothers/PlantFactory.js';
 import { PlantIdentityBuilder } from '../../../domain/mothers/PlantIdentityBuilder.js';
+import { PlantPhenologyBuilder } from '../../../domain/mothers/PlantPhenologyBuilder.js';
+import {
+  PlantThermalBuilder,
+  ThermalMilestoneMother
+} from '../../../domain/mothers/PlantThermalBuilder.js';
 
 let context: DbTestContext;
 let repository: PlantRepository;
@@ -336,6 +342,77 @@ describe('MongoPlantRepository', () => {
         .findOne<{ phenology: Record<string, unknown> }>({});
       expect(stored?.phenology).toBeDefined();
       expect(stored?.phenology).not.toHaveProperty('sowing');
+    });
+
+    describe('thermal profile', () => {
+      type StoredThermal = { phenology: { thermal?: Record<string, unknown> } };
+
+      const storedThermal = async (): Promise<
+        Record<string, unknown> | undefined
+      > => {
+        const stored = await client
+          .db()
+          .collection('plants')
+          .findOne<StoredThermal>({});
+        return stored?.phenology.thermal;
+      };
+
+      const saveAndUpdate = async (
+        changes: PlantPhenologyChanges
+      ): Promise<void> => {
+        const plant = PlantFactory.tomato({
+          phenology: PlantPhenologyBuilder.withThermal(
+            PlantThermalBuilder.tomato()
+              .withMilestones([
+                ThermalMilestoneMother.floweringFromSowing(),
+                ThermalMilestoneMother.harvestFromTransplant()
+              ])
+              .build()
+          )
+        });
+        await repository.save(plant);
+        const current = plantDomainMapper.toPrimitives(plant);
+        plant.updatePhenology(changes, 'test-user');
+
+        await repository.updateWithDiff(
+          current,
+          plantDomainMapper.toPrimitives(plant)
+        );
+      };
+
+      it('should leave no thermal key once the profile is removed', async () => {
+        await saveAndUpdate({ thermal: null });
+
+        const stored = await client
+          .db()
+          .collection('plants')
+          .findOne<StoredThermal>({});
+        expect(stored?.phenology).not.toHaveProperty('thermal');
+        expect(stored?.phenology).toHaveProperty('harvest');
+      });
+
+      it('should leave no cut-off nor sources keys once they are removed', async () => {
+        await saveAndUpdate({
+          thermal: { upperCutoff: null, sources: null }
+        });
+
+        const thermal = await storedThermal();
+        expect(thermal).toBeDefined();
+        expect(thermal).not.toHaveProperty('upperCutoff');
+        expect(thermal).not.toHaveProperty('sources');
+        expect(JSON.stringify(thermal)).not.toContain('null');
+      });
+
+      it('should store exactly the new milestone list in its submitted order', async () => {
+        const milestones = [
+          ThermalMilestoneMother.maturityFromSowing(),
+          ThermalMilestoneMother.floweringFromSowing()
+        ];
+
+        await saveAndUpdate({ thermal: { milestones } });
+
+        expect((await storedThermal())?.['milestones']).toEqual(milestones);
+      });
     });
 
     it('should NOT overwrite untouched fields', async () => {

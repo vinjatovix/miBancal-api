@@ -11,6 +11,7 @@ import type {
   PlantPhenologyChanges,
   PlantProps,
   PlantSowingChanges,
+  PlantThermalChanges,
   PlantTraitsChanges
 } from '../domain/entities/types/index.js';
 import { createPlantId } from '../domain/PlantId.js';
@@ -20,7 +21,8 @@ import {
   PlantIdentity,
   PlantLifecycle,
   PlantPhenology,
-  PlantSowing
+  PlantSowing,
+  PlantThermal
 } from '../domain/value-objects/index.js';
 import type { PlantInputMapper } from './interfaces/PlantInputMapper.js';
 import { plantKnowledgeMapper } from './plantKnowledgeMapper.js';
@@ -122,6 +124,26 @@ function buildHarvestChanges(
   return Object.keys(harvest).length ? harvest : undefined;
 }
 
+function pickThermalChanges(raw: PlantThermalChanges): PlantThermalChanges {
+  const thermal: PlantThermalChanges = {};
+  if (raw.baseTemperature !== undefined)
+    thermal.baseTemperature = raw.baseTemperature;
+  if (raw.upperCutoff !== undefined) thermal.upperCutoff = raw.upperCutoff;
+  if (raw.milestones !== undefined) thermal.milestones = raw.milestones;
+  if (raw.sources !== undefined) thermal.sources = raw.sources;
+  return thermal;
+}
+
+function buildThermalChanges(
+  dto: UpdatePlantDto
+): PlantThermalChanges | null | undefined {
+  const raw = dto.phenology?.thermal;
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const thermal = pickThermalChanges(raw);
+  return Object.keys(thermal).length ? thermal : undefined;
+}
+
 function buildPhenologyChanges(
   dto: UpdatePlantDto
 ): PlantPhenologyChanges | undefined {
@@ -133,12 +155,14 @@ function buildPhenologyChanges(
   if (flowering) phenology.flowering = flowering;
   const harvest = buildHarvestChanges(dto);
   if (harvest) phenology.harvest = harvest;
+  const thermal = buildThermalChanges(dto);
+  if (thermal !== undefined) phenology.thermal = thermal;
   return Object.keys(phenology).length ? phenology : undefined;
 }
 
 export const plantInputMapper: PlantInputMapper = {
   fromCreateDto(dto: CreatePlantDto, user = 'system'): Plant {
-    const { sowing, flowering, harvest } = dto.phenology;
+    const { sowing, flowering, harvest, thermal } = dto.phenology;
     const phenology = new PlantPhenology({
       ...(sowing && { sowing: PlantSowing.fromPrimitives(sowing) }),
       flowering: flowering
@@ -146,7 +170,8 @@ export const plantInputMapper: PlantInputMapper = {
         : PlantFlowering.never(),
       harvest: harvest
         ? PlantHarvest.fromPrimitives(harvest)
-        : PlantHarvest.never()
+        : PlantHarvest.never(),
+      ...(thermal && { thermal: PlantThermal.fromPrimitives(thermal) })
     });
 
     const knowledge = plantKnowledgeMapper.fromPrimitives(dto.knowledge);

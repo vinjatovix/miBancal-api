@@ -138,6 +138,39 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 
 ---
 
+## 5.5 Crop Thermal Progress & Milestone Projection `[TARGET STATE (Pending [Iteration 84f](../../roadmap.md#iteration-84f-proposal-crop-thermal-progress--adaptive-harvest-projection))]`
+
+On the read side (`GET /api/v1/plant-instances/{id}` and bed layout queries), each crop instance whose underlying `Plant` definition specifies `phenology.thermal` exposes its physiological heat accumulation and harvest projection under `thermalProgress`:
+
+```ts
+type CropThermalProgress = {
+  accumulatedGdd: number; // accumulated °C·day from plantedAt to today
+  targetGdd: number; // species milestone GDD target
+  percentage: number; // min(100, round((accumulatedGdd / targetGdd) * 100))
+  projectedHarvestDate?: string; // ISODate string
+  environmentWarning?: 'greenhouse_ambient_untracked';
+};
+```
+
+### Calculation Rules & Environmental Boundaries
+
+1. **Specific GDD Calculation**: For each civil day from `plantedAt` up to the current date, daily GDD is derived from the bed's location cell daily minimum and maximum temperatures stored in `weather_daily` using the horizontal cutoff method:
+   $$\text{min}' = \max(T_{base}, \min(T_{min}, T_{cutoff}))$$
+   $$\text{max}' = \max(T_{base}, \min(T_{max}, T_{cutoff}))$$
+   $$\text{GDD}_{day} = \max\left(0, \frac{\text{min}' + \text{max}'}{2} - T_{base}\right)$$
+   This explicitly does NOT reuse the weather module's generic base-0 `gdd`.
+2. **Adaptive Milestone Projection**:
+   If $\text{accumulatedGdd} < \text{targetGdd}$, the remaining degree-days are projected day-by-day:
+   - First, across the 16-day forecast from `/api/v1/weather/forecast`.
+   - Then, if the target is still unmet, across historical daily 10-year ERA5 climatological means for that location cell until the target sum is satisfied, yielding `projectedHarvestDate`.
+3. **Resilience & Missing Context**:
+   - If the `Plant` lacks `phenology.thermal`, or the parent `Bed` lacks `locationId`, or the Location lacks geographic coordinates: `thermalProgress` is omitted (or `null`), and the request completes successfully (`200`).
+4. **Protected Environment Bypass (Iteration 86 Coherence)**:
+   - Beds with `environment: 'indoor'` completely bypass thermal tracking (`thermalProgress: null`), as indoor room temperatures do not track outdoor ERA5 reanalysis.
+   - Beds with `environment: 'greenhouse'` calculate outdoor GDD but flag `environmentWarning: 'greenhouse_ambient_untracked'`, informing the user that passive solar gain in a greenhouse typically accelerates development beyond outdoor weather models.
+
+---
+
 # 6. SPATIAL BEHAVIOR
 
 PlantInstance participates in spatial rules:

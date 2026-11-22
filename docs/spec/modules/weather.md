@@ -29,6 +29,9 @@ The Weather context does not depend on `Bed` or `Location` aggregates. Callers (
 - **Public REST Resource**: Extends the internal reminders-only framing in Iteration 83 to a public, front-consumable API under `/api/v1/weather/*` documented in OpenAPI.
 - **Durable History Layer**: Introduces a dedicated persistence collection (`weather_daily`) and lazy backfill worker (`weatherWorker`), extending the roadmap's original forecast-only scope via Iteration 84b.
 - **Agronomic Variables**: Iteration 84c adds 14 opt-in variables beyond temperature and precipitation (see §6).
+- **Downstream Agro-Climatic Intelligence (Iterations 84d–84i)**: Downstream crop phenology (Iteration 84f), pest phenology (Iteration 84g), and disease infection risk (Iteration 84h) derive their specific metrics directly from the raw stored observations in `weather_daily`:
+  - **Dynamic GDD Calculation**: Downstream models calculate degree-days using the plant or pest's specific $T_{base}$ and $T_{cutoff}$ clamped against stored daily minimum and maximum temperatures, deliberately bypassing the generic base-0 °C `gdd`.
+  - **Historical Moisture Proxy**: Because `leafWetness` is available only in the forecast, retrospective pathogen infection evaluation uses an empirical relative humidity and precipitation duration proxy on historical observations.
 
 ---
 

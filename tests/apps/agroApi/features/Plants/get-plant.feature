@@ -280,3 +280,44 @@ Feature: Get Plant
       | include=seeds           | include         | seeds  |
       | fields[plants]=colour   | fields.plants   | colour |
       | foo=bar                 | foo             | bar    |
+
+  Scenario: Get a plant with a thermal profile
+    Given a family exists
+    And a plant with a thermal profile exists
+    When I get the plant
+    Then the response status code should be 200
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "upperCutoff": 30,
+        "milestones": [
+          {
+            "milestone": "harvest",
+            "targetGdd": 1200,
+            "fromEvent": "transplant",
+            "description": "Standard mid-season cultivar"
+          }
+        ],
+        "sources": ["UC Davis IPM, Tomato degree-day model"]
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: The phenology fieldset includes the thermal profile
+    Given a family exists
+    And a plant with a thermal profile exists
+    When I send a GET request to "/api/v1/plants/<plantId>?fields[plants]=phenology"
+    Then the response status code should be 200
+    And the response body should hold exactly the fields "id,phenology"
+    And the stored plant thermal profile should equal the response thermal profile
+    And the response should not have an ETag
+    And response matches OpenAPI contract
+
+  Scenario: A plant without a thermal profile is read without a thermal key
+    Given a family exists
+    And a plant without a thermal profile exists
+    When I get the plant
+    Then the response status code should be 200
+    And the response phenology should omit thermal
+    And response matches OpenAPI contract

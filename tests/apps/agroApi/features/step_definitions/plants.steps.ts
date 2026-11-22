@@ -7,6 +7,10 @@ import {
   fromMongoId,
   toMongoId
 } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import {
+  PlantThermalBuilder,
+  ThermalMilestoneMother
+} from '../../../../Contexts/Agro/Plants/domain/mothers/PlantThermalBuilder.js';
 
 import {
   assertDocumentUnchanged,
@@ -14,6 +18,7 @@ import {
   plantOverrides,
   prepareRequest,
   rawCollection,
+  recordDocument,
   softDeleteDocument,
   suite,
   updateStoredDocument,
@@ -422,5 +427,158 @@ Then(
     const phenology = await responsePhenology(this);
 
     assert.property(phenology, 'sowing', 'Response is missing sowing');
+  }
+);
+
+const seedThermalPlant = async (
+  world: AgroWorld,
+  builder: PlantThermalBuilder
+): Promise<void> => {
+  const thermal = builder.buildPrimitives();
+  const plant = await suite().seeders.plant.createWithThermal(thermal, {
+    'identity.family': world.familyId
+  });
+  assert.exists(
+    plant.id,
+    'PlantSeeder created no plant with a thermal profile'
+  );
+
+  world.plantId = plant.id;
+  await recordDocument(world, 'plants', plant.id);
+};
+
+Given(
+  'a plant with a thermal profile exists',
+  async function (this: AgroWorld) {
+    await seedThermalPlant(this, PlantThermalBuilder.tomato());
+  }
+);
+
+Given(
+  'a plant with a two-milestone thermal profile exists',
+  async function (this: AgroWorld) {
+    await seedThermalPlant(
+      this,
+      PlantThermalBuilder.tomato().withMilestones([
+        ThermalMilestoneMother.floweringFromSowing(),
+        ThermalMilestoneMother.harvestFromTransplant()
+      ])
+    );
+  }
+);
+
+Given(
+  'a plant without a thermal profile exists',
+  async function (this: AgroWorld) {
+    const plant = await suite().seeders.plant.create({
+      'identity.family': this.familyId
+    });
+    assert.exists(plant.id, 'PlantSeeder created no plant');
+    assert.notProperty(plant.phenology, 'thermal');
+
+    this.plantId = plant.id;
+    await recordDocument(this, 'plants', plant.id);
+  }
+);
+
+Given(
+  'a soft-deleted plant with a thermal profile exists',
+  async function (this: AgroWorld) {
+    await seedThermalPlant(this, PlantThermalBuilder.tomato());
+    this.storedDocument = await softDeleteDocument(
+      'plants',
+      this.plantId as string,
+      { status: PlantStatus.DELETED, deletedAt: new Date().toISOString() }
+    );
+  }
+);
+
+// Exact match, not a subset: a thermal change must prove which keys and
+// list items are gone, not only which ones remain.
+Then(
+  'the response thermal profile should be',
+  async function (this: AgroWorld, docString: string) {
+    const phenology = await responsePhenology(this);
+
+    assert.deepStrictEqual(phenology['thermal'], JSON.parse(docString));
+  }
+);
+
+Then(
+  'the response phenology should omit thermal',
+  async function (this: AgroWorld) {
+    const phenology = await responsePhenology(this);
+
+    assert.notProperty(phenology, 'thermal', 'Response still carries thermal');
+    assert.property(phenology, 'flowering');
+    assert.property(phenology, 'harvest');
+  }
+);
+
+const storedThermal = async (
+  id: string
+): Promise<Record<string, unknown> | undefined> =>
+  (await storedPhenology(id))['thermal'] as Record<string, unknown> | undefined;
+
+Then(
+  'the stored plant thermal profile should equal the response thermal profile',
+  async function (this: AgroWorld) {
+    const phenology = await responsePhenology(this);
+    const stored = await storedThermal(this.plantId as string);
+
+    assert.exists(stored, 'The stored document has no phenology.thermal');
+    assert.deepStrictEqual(stored, phenology['thermal']);
+  }
+);
+
+Then(
+  'the stored plant should have no thermal profile',
+  async function (this: AgroWorld) {
+    const phenology = await storedPhenology(this.plantId as string);
+
+    assert.notProperty(
+      phenology,
+      'thermal',
+      'The stored document still has phenology.thermal'
+    );
+  }
+);
+
+Then(
+  'the stored plant should keep its sowing, flowering and harvest',
+  async function (this: AgroWorld) {
+    const phenology = await storedPhenology(this.plantId as string);
+    const seeded = (
+      this.storedDocument as { phenology?: Record<string, unknown> } | undefined
+    )?.phenology;
+    assert.exists(seeded, 'No seeded plant document was recorded');
+
+    for (const section of ['sowing', 'flowering', 'harvest']) {
+      assert.deepStrictEqual(phenology[section], seeded[section]);
+    }
+  }
+);
+
+type ListedPlant = { id: string; phenology?: Record<string, unknown> };
+
+Then(
+  'every listed plant should send the thermal profile it has stored',
+  async function (this: AgroWorld) {
+    const { data } = (await currentResponse(this)).body as {
+      data: ListedPlant[];
+    };
+    assert.isAtLeast(data.length, 2, 'The list has too few plants to check');
+
+    const listedWithThermal = data.filter(
+      (plant) => plant.phenology?.['thermal'] !== undefined
+    );
+    assert.lengthOf(listedWithThermal, 1, 'Expected one plant with thermal');
+
+    const stored = await Promise.all(
+      data.map((plant) => storedThermal(plant.id))
+    );
+    data.forEach((plant, index) => {
+      assert.deepStrictEqual(plant.phenology?.['thermal'], stored[index]);
+    });
   }
 );

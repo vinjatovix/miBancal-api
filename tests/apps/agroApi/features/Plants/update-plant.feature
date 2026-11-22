@@ -1415,3 +1415,272 @@ Feature: Update a plant
     And the response body matches "0" for field "version"
     And the response phenology should omit sowing
     And response matches OpenAPI contract
+
+  Scenario: Add a complete thermal profile to a plant without one
+    Given a family exists
+    And a plant without a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "baseTemperature": 10,
+            "upperCutoff": 30,
+            "milestones": [
+              { "milestone": "harvest", "targetGdd": 1200, "fromEvent": "transplant" }
+            ],
+            "sources": ["UC Davis IPM, Tomato degree-day model"]
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "upperCutoff": 30,
+        "milestones": [
+          { "milestone": "harvest", "targetGdd": 1200, "fromEvent": "transplant" }
+        ],
+        "sources": ["UC Davis IPM, Tomato degree-day model"]
+      }
+      """
+    And the stored plant thermal profile should equal the response thermal profile
+    And the stored plant should keep its sowing, flowering and harvest
+    And response matches OpenAPI contract
+
+  Scenario: Change only the thermal cut-off
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": { "upperCutoff": 32 }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "upperCutoff": 32,
+        "milestones": [
+          {
+            "milestone": "harvest",
+            "targetGdd": 1200,
+            "fromEvent": "transplant",
+            "description": "Standard mid-season cultivar"
+          }
+        ],
+        "sources": ["UC Davis IPM, Tomato degree-day model"]
+      }
+      """
+    And the stored plant thermal profile should equal the response thermal profile
+    And response matches OpenAPI contract
+
+  Scenario: Replace the thermal milestones as a whole
+    Given a family exists
+    And a plant with a two-milestone thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "milestones": [
+              { "milestone": "maturity", "targetGdd": 1500, "fromEvent": "sowing" }
+            ]
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "upperCutoff": 30,
+        "milestones": [
+          { "milestone": "maturity", "targetGdd": 1500, "fromEvent": "sowing" }
+        ],
+        "sources": ["UC Davis IPM, Tomato degree-day model"]
+      }
+      """
+    And the stored plant thermal profile should equal the response thermal profile
+    And response matches OpenAPI contract
+
+  Scenario: Remove the thermal cut-off and sources with null
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": { "upperCutoff": null, "sources": null }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "milestones": [
+          {
+            "milestone": "harvest",
+            "targetGdd": 1200,
+            "fromEvent": "transplant",
+            "description": "Standard mid-season cultivar"
+          }
+        ]
+      }
+      """
+    And the stored plant thermal profile should equal the response thermal profile
+    And response matches OpenAPI contract
+
+  Scenario: Remove the whole thermal profile with null
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": null
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response phenology should omit thermal
+    And the stored plant should have no thermal profile
+    And the stored plant should keep its sowing, flowering and harvest
+    And response matches OpenAPI contract
+
+  Scenario: Resending the stored thermal profile changes nothing
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "baseTemperature": 10,
+            "upperCutoff": 30,
+            "milestones": [
+              {
+                "milestone": "harvest",
+                "targetGdd": 1200,
+                "fromEvent": "transplant",
+                "description": "Standard mid-season cultivar"
+              }
+            ],
+            "sources": ["UC Davis IPM, Tomato degree-day model"]
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"0"'
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: An empty thermal object changes nothing
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {}
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"0"'
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: Removing the thermal profile of a plant without one changes nothing
+    Given a family exists
+    And a plant without a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": null
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"0"'
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: Fail to add an incomplete thermal profile
+    Given a family exists
+    And a plant without a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": { "upperCutoff": 30 }
+        }
+      }
+      """
+    Then the response status code should be 400
+    And the response errors should include "phenology.thermal.baseTemperature"
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: Fail to change the thermal profile of a soft-deleted plant
+    Given a family exists
+    And a soft-deleted plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": { "upperCutoff": 32 }
+        }
+      }
+      """
+    Then the response status code should be 404
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario Outline: Fail to apply an invalid thermal change (<case>)
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      { "phenology": { "thermal": <thermal> } }
+      """
+    Then the response status code should be 400
+    And the response errors should include "<errorPath>"
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+    Examples:
+      | case                              | thermal                                                                                                                              | errorPath                                |
+      | base above the stored cut-off     | { "baseTemperature": 32 }                                                                                                            | phenology.thermal.upperCutoff            |
+      | cut-off below the stored base     | { "upperCutoff": 9 }                                                                                                                 | phenology.thermal.upperCutoff            |
+      | repeated milestone names          | { "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }, { "milestone": "harvest", "targetGdd": 900, "fromEvent": "transplant" }] } | phenology.thermal.milestones             |
+      | target of zero                    | { "milestones": [{ "milestone": "harvest", "targetGdd": 0, "fromEvent": "sowing" }] }                                                | phenology.thermal.milestones.0.targetGdd |
+      | null base temperature             | { "baseTemperature": null }                                                                                                          | phenology.thermal.baseTemperature        |
+      | null milestones                   | { "milestones": null }                                                                                                               | phenology.thermal.milestones             |

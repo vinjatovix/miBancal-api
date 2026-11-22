@@ -1,6 +1,8 @@
+import type { PlantThermalChanges } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantPhenologyChanges.js';
 import { PollinationType } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/PollinationType.js';
 import { plantInputMapper } from '../../../../../src/Contexts/Agro/Plants/mappers/plantInputMapper.js';
 import { CreatePlantDtoMother } from '../application/useCases/mothers/CreatePlantDtoMother.js';
+import { PlantThermalBuilder } from '../domain/mothers/PlantThermalBuilder.js';
 
 const USER = 'test-user';
 
@@ -101,6 +103,25 @@ describe('PlantInputMapper', () => {
 
       expect(plant.identity.scientificName).toBe(dto.identity.scientificName);
       expect(plant.knowledge?.toPrimitives()).toEqual(dto.knowledge);
+    });
+
+    it('should carry the thermal profile when the create dto supplies one', () => {
+      const dto = CreatePlantDtoMother.withThermal();
+
+      const plant = plantInputMapper.fromCreateDto(dto, USER);
+
+      expect(plant.phenology.toPrimitives().thermal).toEqual(
+        dto.phenology.thermal
+      );
+    });
+
+    it('should omit the thermal profile when the create dto has none', () => {
+      const plant = plantInputMapper.fromCreateDto(
+        CreatePlantDtoMother.tomato(),
+        USER
+      );
+
+      expect(plant.phenology.toPrimitives()).not.toHaveProperty('thermal');
     });
 
     it('should set metadata with user', () => {
@@ -303,6 +324,47 @@ describe('PlantInputMapper', () => {
       expect(changes).not.toHaveProperty('id');
       expect(changes).not.toHaveProperty('userId');
       expect(changes).not.toHaveProperty('plantInstances');
+    });
+
+    it('should forward a complete thermal profile', () => {
+      const thermal = PlantThermalBuilder.tomato().buildPrimitives();
+
+      const changes = plantInputMapper.toChanges({ phenology: { thermal } });
+
+      expect(changes.phenology?.thermal).toEqual(thermal);
+    });
+
+    it('should drop an empty thermal object', () => {
+      const changes = plantInputMapper.toChanges({
+        phenology: { thermal: {} }
+      });
+
+      expect(changes).not.toHaveProperty('phenology');
+    });
+
+    it('should pass thermal: null through as a removal', () => {
+      const changes = plantInputMapper.toChanges({
+        phenology: { thermal: null }
+      });
+
+      expect(changes.phenology?.thermal).toBeNull();
+    });
+
+    it.each<[string, PlantThermalChanges]>([
+      ['null removals', { upperCutoff: null, sources: null }],
+      ['an empty sources list', { sources: [] }]
+    ])('should keep %s inside the thermal profile', (_case, thermal) => {
+      const changes = plantInputMapper.toChanges({ phenology: { thermal } });
+
+      expect(changes.phenology?.thermal).toEqual(thermal);
+    });
+
+    it('should forward only the thermal keys that were sent', () => {
+      const changes = plantInputMapper.toChanges({
+        phenology: { thermal: { upperCutoff: 32 } }
+      });
+
+      expect(changes.phenology?.thermal).toStrictEqual({ upperCutoff: 32 });
     });
 
     it('should return empty object when dto is empty', () => {

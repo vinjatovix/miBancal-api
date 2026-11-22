@@ -10,6 +10,7 @@ import {
   fullPlantView,
   minimalPlantView,
   plantViewWithImage,
+  plantViewWithThermal,
   withoutKeyAt,
   withValueAt
 } from './fixtures/plantResponses.js';
@@ -99,6 +100,12 @@ describe('plantResponseSchema', () => {
       plantResponseSchema.safeParse(withValueAt(fullPlantView(), path, value))
         .success
     ).toBe(false);
+  });
+
+  it('accepts a view with a thermal profile and returns it unchanged', () => {
+    const view = plantViewWithThermal();
+
+    expect(plantResponseSchema.parse(view)).toEqual(view);
   });
 
   it('keeps a plain family id that is not a UUID', () => {
