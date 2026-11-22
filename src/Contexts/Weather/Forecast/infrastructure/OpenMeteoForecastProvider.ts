@@ -7,12 +7,11 @@ import type {
   ProviderForecast
 } from '../domain/index.js';
 import {
+  FORECAST_DAILY_IDENTIFIERS,
+  FORECAST_HOURLY_IDENTIFIERS,
   mapOpenMeteoForecast,
   type OpenMeteoForecastPayload
 } from '../mappers/openMeteoForecastMapper.js';
-
-const DAILY_VARIABLES =
-  'temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum';
 
 type OpenMeteoForecastProviderDeps = {
   forecastUrl: string;
@@ -74,7 +73,8 @@ export class OpenMeteoForecastProvider implements ForecastProvider {
     const query = new URLSearchParams({
       latitude: String(latitude),
       longitude: String(longitude),
-      daily: DAILY_VARIABLES,
+      daily: FORECAST_DAILY_IDENTIFIERS.join(','),
+      hourly: FORECAST_HOURLY_IDENTIFIERS.join(','),
       temperature_unit: 'celsius',
       precipitation_unit: 'mm',
       timezone: 'auto',

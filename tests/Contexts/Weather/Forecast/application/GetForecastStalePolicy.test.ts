@@ -9,8 +9,10 @@ import type {
 import type { RegisterRequestedCell } from '../../../../../src/Contexts/Weather/History/application/useCases/RegisterRequestedCell.js';
 import { WeatherProviderUnavailableError } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
+import { LunarEphemerisFake } from '../../__mocks__/LunarEphemerisFake.js';
+import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasurementsMother.js';
 
-const CELL_KEY = 'weather:forecast:ezjmgt';
+const CELL_KEY = 'weather:forecast:v2:ezjmgt';
 const coordinates = { latitude: 40.4168, longitude: -3.7038 };
 
 const seededForecast = (expiresAt: string): WeatherForecast => ({
@@ -22,7 +24,8 @@ const seededForecast = (expiresAt: string): WeatherForecast => ({
   stale: false,
   days: Array.from({ length: 16 }, (_, index) => ({
     date: `2026-11-${String(20 + index).padStart(2, '0')}`,
-    temperature: { min: 5, max: 15 }
+    temperature: { min: 5, max: 15 },
+    ...AgronomicMeasurementsMother.forecastStyle()
   }))
 });
 
@@ -67,6 +70,7 @@ const buildUseCase = (
     weatherForecastTtlSeconds: 7200,
     weatherForecastStaleGraceSeconds: 86400,
     weatherGeohashPrecision: 6,
+    lunarEphemeris: new LunarEphemerisFake(),
     logger: fakeLogger()
   });
 
@@ -97,6 +101,24 @@ describe('GetForecast stale policy', () => {
 
     expect(forecast.stale).toBe(true);
     expect(provider.fetchForecast).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves the enriched snapshot when falling back to a stale forecast', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const getForecast = buildUseCase(
+      buildCache(seededForecast(past)),
+      buildUnavailableProvider()
+    );
+
+    const forecast = await getForecast.execute({
+      ...coordinates,
+      days: 7,
+      variables: new Set(['et0', 'soilTemperature'])
+    });
+
+    expect(forecast.stale).toBe(true);
+    expect(forecast.days[0]?.et0).toBeDefined();
+    expect(forecast.days[0]?.soilTemperature).toHaveLength(4);
   });
 
   it('fails when nothing is servable and the provider is unavailable', async () => {

@@ -1,4 +1,19 @@
-import type { WeatherForecast, WeatherForecastDay } from '../domain/index.js';
+import {
+  selectAgronomicFields,
+  type AgronomicDayFields
+} from '../../shared/domain/index.js';
+import type { ForecastView } from '../application/useCases/GetForecast.js';
+import type {
+  WeatherForecast,
+  WeatherForecastDay,
+  WeatherTemperature
+} from '../domain/index.js';
+
+export type WeatherForecastResponseDay = {
+  date: string;
+  temperature: WeatherTemperature;
+  precipitation?: number;
+} & AgronomicDayFields;
 
 export type WeatherForecastResponse = {
   cell: string;
@@ -9,30 +24,39 @@ export type WeatherForecastResponse = {
     generatedAt: string;
     expiresAt: string;
   };
-  days: WeatherForecastDay[];
+  days: WeatherForecastResponseDay[];
 };
 
-const toResponseDay = (day: WeatherForecastDay): WeatherForecastDay => {
-  const result: WeatherForecastDay = {
-    date: day.date,
-    temperature: { ...day.temperature }
-  };
-  if (day.precipitation !== undefined) {
-    result.precipitation = day.precipitation;
-  }
-  return result;
+const agronomicSource = (
+  day: WeatherForecastDay,
+  view: ForecastView
+): AgronomicDayFields => {
+  const moon = view.moonByDate.get(day.date);
+  return moon !== undefined ? { ...day, moon } : day;
 };
+
+const toResponseDay = (
+  day: WeatherForecastDay,
+  view: ForecastView
+): WeatherForecastResponseDay => ({
+  date: day.date,
+  temperature: { ...day.temperature },
+  ...(day.precipitation !== undefined
+    ? { precipitation: day.precipitation }
+    : {}),
+  ...selectAgronomicFields(agronomicSource(day, view), view.variables)
+});
 
 export const toWeatherForecastResponse = (
-  forecast: WeatherForecast
+  view: ForecastView
 ): WeatherForecastResponse => ({
-  cell: forecast.cell,
-  coordinates: forecast.coordinates,
-  source: forecast.source,
+  cell: view.cell,
+  coordinates: view.coordinates,
+  source: view.source,
   cache: {
-    stale: forecast.stale,
-    generatedAt: forecast.generatedAt,
-    expiresAt: forecast.expiresAt
+    stale: view.stale,
+    generatedAt: view.generatedAt,
+    expiresAt: view.expiresAt
   },
-  days: forecast.days.map(toResponseDay)
+  days: view.days.map((day) => toResponseDay(day, view))
 });

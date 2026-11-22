@@ -44,6 +44,7 @@ import {
   type AppLogger
 } from '../../Contexts/shared/plugins/index.js';
 import { OpenMeteoForecastProvider } from '../../Contexts/Weather/Forecast/infrastructure/OpenMeteoForecastProvider.js';
+import { AstronomyEngineLunarEphemeris } from '../../Contexts/Weather/shared/infrastructure/AstronomyEngineLunarEphemeris.js';
 import { getEnvs } from './config/plugins/envs.plugin.js';
 import { COMPONENT_ROLES } from './wiring/componentRoles.js';
 import type {
@@ -152,7 +153,8 @@ export function buildExplicitRegistrations({
           timeoutMs: weatherHttpTimeoutMs,
           logger: appLogger
         })
-    ).singleton()
+    ).singleton(),
+    lunarEphemeris: asClass(AstronomyEngineLunarEphemeris).singleton()
   };
 }
 

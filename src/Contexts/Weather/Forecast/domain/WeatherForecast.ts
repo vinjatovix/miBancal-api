@@ -1,3 +1,5 @@
+import type { AgronomicMeasurements } from '../../shared/domain/index.js';
+
 export type WeatherTemperature = {
   min?: number;
   max?: number;
@@ -8,7 +10,7 @@ export type WeatherForecastDay = {
   date: string;
   temperature: WeatherTemperature;
   precipitation?: number;
-};
+} & AgronomicMeasurements;
 
 export const FORECAST_SOURCE = 'open-meteo';
 export type ForecastSource = typeof FORECAST_SOURCE;
@@ -20,5 +22,6 @@ export type WeatherForecast = {
   generatedAt: string;
   expiresAt: string;
   stale: boolean;
+  timezone?: string;
   days: WeatherForecastDay[];
 };

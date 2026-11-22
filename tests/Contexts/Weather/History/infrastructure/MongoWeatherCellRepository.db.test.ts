@@ -2,7 +2,11 @@ import { asClass } from 'awilix';
 import type { Db } from 'mongodb';
 
 import { up } from '../../../../../migrations/scripts/20261120120000-create-weather-collections.js';
-import type { WeatherCellRepository } from '../../../../../src/Contexts/Weather/History/domain/index.js';
+import {
+  needsFullRecapture,
+  WEATHER_MEASUREMENT_SET,
+  type WeatherCellRepository
+} from '../../../../../src/Contexts/Weather/History/domain/index.js';
 import { MongoWeatherCellRepository } from '../../../../../src/Contexts/Weather/History/infrastructure/persistence/MongoWeatherCellRepository.js';
 import type { MongoWeatherCellDocument } from '../../../../../src/Contexts/Weather/History/infrastructure/persistence/types/MongoWeatherDocuments.js';
 import {
@@ -67,5 +71,41 @@ describe('MongoWeatherCellRepository (integration)', () => {
     expect(count).toBe(1);
     expect(document?.firstRequestedAt).toEqual(first);
     expect(document?.lastRequestedAt).toEqual(later);
+  });
+
+  it('persists the measurement set when a cell is marked as backfilled', async () => {
+    const now = new Date('2026-11-01T10:00:00.000Z');
+    await repository.register({ cell: CELL, coordinates, now });
+
+    await repository.markBackfilled({
+      cell: CELL,
+      coveredFrom: '2025-11-01',
+      coveredTo: '2026-10-27',
+      measurementSet: WEATHER_MEASUREMENT_SET,
+      now
+    });
+
+    const [found] = await repository.findAll();
+    expect(found?.measurementSet).toBe(WEATHER_MEASUREMENT_SET);
+    expect(found?.coveredTo).toBe('2026-10-27');
+  });
+
+  it('reads a cell backfilled before measurement sets existed as due for a full re-capture', async () => {
+    const backfilledAt = new Date('2026-11-01T10:00:00.000Z');
+    await db.collection<MongoWeatherCellDocument>('weather_cells').insertOne({
+      _id: CELL,
+      coordinates,
+      firstRequestedAt: backfilledAt,
+      lastRequestedAt: backfilledAt,
+      coveredFrom: '2025-11-01',
+      coveredTo: '2026-10-27',
+      lastBackfillAt: backfilledAt
+    });
+
+    const [found] = await repository.findAll();
+
+    expect(found).not.toHaveProperty('measurementSet');
+    expect(found?.coveredTo).toBe('2026-10-27');
+    expect(found !== undefined && needsFullRecapture(found)).toBe(true);
   });
 });

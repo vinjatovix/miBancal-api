@@ -35,3 +35,55 @@ Feature: Durable weather history for a growing site
     When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03"
     Then the response status code should be 200
     And response matches OpenAPI contract
+
+  Scenario: History without variable selection keeps the previous day shape
+    Given daily weather records with agronomic measurements exist for coordinates 40.4168, -3.7038 from "2026-11-01" to "2026-11-03"
+    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And each day should hold exactly the fields "date, temperature, precipitation"
+
+  Scenario: An empty variable selection on history behaves like no selection
+    Given daily weather records with agronomic measurements exist for coordinates 40.4168, -3.7038 from "2026-11-01" to "2026-11-03"
+    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03&variables="
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And each day should hold exactly the fields "date, temperature, precipitation"
+
+  Scenario: History returns the same selection with archive soil bands
+    Given daily weather records with agronomic measurements exist for coordinates 40.4168, -3.7038 from "2026-11-01" to "2026-11-03"
+    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03&variables=et0,vpd,soilTemperature,soilMoisture"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And every day should hold the fields "et0, vpd, soilTemperature, soilMoisture"
+    And every day should have "soilTemperature" layers "0-7,7-28,28-100,100-255"
+    And every day should have "soilMoisture" layers "0-7,7-28,28-100,100-255"
+
+  Scenario: A day without soil data omits soil moisture
+    Given daily weather records without soil moisture exist for coordinates 40.4168, -3.7038 from "2026-11-01" to "2026-11-02"
+    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-02&variables=et0,soilMoisture"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And every day should hold the fields "et0"
+    And no day should hold the fields "soilMoisture"
+
+  Scenario: Forecast-only variables are omitted from history without error
+    Given daily weather records with agronomic measurements exist for coordinates 40.4168, -3.7038 from "2026-11-01" to "2026-11-03"
+    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03&variables=precipitationProbability,precipitationHours,gdd,photoperiod,wind,solarRadiation,weatherCode,relativeHumidity,leafWetness"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And no day should hold the fields "precipitationProbability, leafWetness"
+    And every day should hold the fields "precipitationHours, photoperiod, wind, solarRadiation, weatherCode, relativeHumidity, gdd"
+
+  Scenario: An unknown variable is rejected on history
+    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03&variables=et0,banana"
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "variables.1"
+
+  Scenario: Moon phase for a date is identical on forecast and history
+    Given daily weather records with agronomic measurements exist for coordinates 40.4168, -3.7038 for today
+    When I request moon data for today from the forecast and the history of coordinates 40.4168, -3.7038
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the moon phase for today should be equal on the forecast and the history

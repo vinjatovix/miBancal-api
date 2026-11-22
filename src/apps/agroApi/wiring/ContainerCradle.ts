@@ -153,6 +153,7 @@ import type {
   WeatherCellRepository,
   WeatherHistoryRepository
 } from '../../../Contexts/Weather/History/domain/index.js';
+import type { LunarEphemeris } from '../../../Contexts/Weather/shared/domain/index.js';
 import type { DBEnvironmentArranger } from '../../../shared/infrastructure/persistence/index.js';
 import type {
   CreateAnomalyController,
@@ -290,6 +291,7 @@ export type ContainerCradle = {
   weatherHttpTimeoutMs: number;
   weatherHistoryMaxRangeDays: number;
   forecastProvider: ForecastProvider;
+  lunarEphemeris: LunarEphemeris;
   weatherHistoryRepository: WeatherHistoryRepository;
   weatherCellRepository: WeatherCellRepository;
 

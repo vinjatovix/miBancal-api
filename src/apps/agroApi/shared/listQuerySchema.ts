@@ -67,7 +67,7 @@ const singleWithoutComma = <T>(item: ItemSchema<T>, hint: string) =>
     .pipe(item);
 
 // A comma-separated string or a repeated key, as trimmed non-blank entries.
-const listEntries = z
+export const listEntries = z
   .union([z.string(), z.array(z.string())])
   .transform((value) =>
     [value]

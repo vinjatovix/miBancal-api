@@ -28,6 +28,9 @@ const toPrimitives = (
     : {}),
   ...(document.lastBackfillAt !== undefined
     ? { lastBackfillAt: document.lastBackfillAt }
+    : {}),
+  ...(document.measurementSet !== undefined
+    ? { measurementSet: document.measurementSet }
     : {})
 });
 
@@ -72,12 +75,15 @@ export class MongoWeatherCellRepository
     cell,
     coveredFrom,
     coveredTo,
+    measurementSet,
     now
   }: MarkBackfilledInput): Promise<void> {
     await this.handleMongoError(() =>
       this.collection().updateOne(
         { _id: cell },
-        { $set: { coveredFrom, coveredTo, lastBackfillAt: now } },
+        {
+          $set: { coveredFrom, coveredTo, measurementSet, lastBackfillAt: now }
+        },
         this.sessionOptions()
       )
     );

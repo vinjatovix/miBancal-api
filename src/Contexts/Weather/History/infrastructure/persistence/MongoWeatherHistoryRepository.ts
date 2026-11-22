@@ -33,17 +33,9 @@ export class MongoWeatherHistoryRepository
 
   async upsert(record: DailyWeatherRecord): Promise<void> {
     const { _id, ...fields } = toDailyWeatherDocument(record);
-    const update: {
-      $set: Omit<MongoDailyWeatherDocument, '_id'>;
-      $unset?: { precipitationTotal: '' };
-    } = { $set: fields };
-
-    if (fields.precipitationTotal === undefined) {
-      update.$unset = { precipitationTotal: '' };
-    }
 
     await this.handleMongoError(() =>
-      this.collection().updateOne({ _id }, update, {
+      this.collection().replaceOne({ _id }, fields, {
         upsert: true,
         ...this.sessionOptions()
       })

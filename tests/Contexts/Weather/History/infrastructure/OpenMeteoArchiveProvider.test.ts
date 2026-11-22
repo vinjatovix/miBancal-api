@@ -4,6 +4,7 @@ import { Coordinates } from '../../../../../src/Contexts/shared/domain/spatial/i
 import { OpenMeteoArchiveProvider } from '../../../../../src/Contexts/Weather/History/infrastructure/OpenMeteoArchiveProvider.js';
 import { WeatherProviderUnavailableError } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
+import { openMeteoArchiveFixture } from '../../__fixtures__/loadOpenMeteoFixture.js';
 
 const ARCHIVE_URL = 'https://archive.test/v1/archive';
 
@@ -95,5 +96,52 @@ describe('OpenMeteoArchiveProvider', () => {
         to: '2026-10-07'
       })
     ).rejects.toBeInstanceOf(WeatherProviderUnavailableError);
+  });
+
+  it('requests the full daily and hourly variable lists in a single call', async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn = ((url: string) => {
+      requestedUrls.push(url);
+      return Promise.resolve(jsonResponse(openMeteoArchiveFixture()));
+    }) as unknown as typeof fetch;
+
+    await buildProvider(fetchFn).fetchArchive({
+      coordinates: madrid,
+      from: '2026-10-01',
+      to: '2026-10-07'
+    });
+
+    expect(requestedUrls).toHaveLength(1);
+    const query = new URL(requestedUrls[0] ?? '').searchParams;
+    expect(query.get('daily')?.split(',').sort()).toEqual([
+      'daylight_duration',
+      'et0_fao_evapotranspiration',
+      'precipitation_hours',
+      'precipitation_sum',
+      'relative_humidity_2m_max',
+      'relative_humidity_2m_mean',
+      'relative_humidity_2m_min',
+      'shortwave_radiation_sum',
+      'sunrise',
+      'sunset',
+      'sunshine_duration',
+      'temperature_2m_max',
+      'temperature_2m_mean',
+      'temperature_2m_min',
+      'vapour_pressure_deficit_max',
+      'weather_code',
+      'wind_gusts_10m_max',
+      'wind_speed_10m_max'
+    ]);
+    expect(query.get('hourly')?.split(',').sort()).toEqual([
+      'soil_moisture_0_to_7cm',
+      'soil_moisture_100_to_255cm',
+      'soil_moisture_28_to_100cm',
+      'soil_moisture_7_to_28cm',
+      'soil_temperature_0_to_7cm',
+      'soil_temperature_100_to_255cm',
+      'soil_temperature_28_to_100cm',
+      'soil_temperature_7_to_28cm'
+    ]);
   });
 });

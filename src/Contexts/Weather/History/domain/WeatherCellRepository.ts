@@ -11,6 +11,7 @@ export type MarkBackfilledInput = {
   cell: string;
   coveredFrom: string;
   coveredTo: string;
+  measurementSet: number;
   now: Date;
 };
 

@@ -3,6 +3,7 @@ import type { WeatherForecastDay } from './WeatherForecast.js';
 
 export type ProviderForecast = {
   coordinates: { latitude: number; longitude: number };
+  timezone?: string;
   days: WeatherForecastDay[];
 };
 

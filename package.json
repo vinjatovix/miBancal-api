@@ -112,6 +112,7 @@
     "typescript": "^6.0.3"
   },
   "dependencies": {
+    "astronomy-engine": "2.1.19",
     "awilix": "^13.0.5",
     "awilix-express": "^11.0.1",
     "bcryptjs": "^3.0.3",

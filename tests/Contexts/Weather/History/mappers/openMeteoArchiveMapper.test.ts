@@ -1,0 +1,68 @@
+import { describe, expect, it } from '@jest/globals';
+
+import { mapOpenMeteoArchive } from '../../../../../src/Contexts/Weather/History/mappers/openMeteoArchiveMapper.js';
+import { openMeteoArchiveFixture } from '../../__fixtures__/loadOpenMeteoFixture.js';
+
+const mapFixture = () => mapOpenMeteoArchive(openMeteoArchiveFixture());
+
+describe('mapOpenMeteoArchive', () => {
+  it('maps the stored agronomic measurements of each day', () => {
+    const [first] = mapFixture();
+
+    expect(first).toStrictEqual({
+      date: '2026-11-01',
+      temperature: { min: 7.3, max: 20.4, mean: 13.6 },
+      precipitationTotal: 0,
+      timezone: 'Europe/Madrid',
+      agronomy: {
+        et0: 2.34,
+        vpd: { max: 1.47 },
+        soilTemperature: [
+          { fromCm: 0, toCm: 7, mean: 15.243 },
+          { fromCm: 7, toCm: 28, mean: 16.525 },
+          { fromCm: 28, toCm: 100, mean: 18.842 },
+          { fromCm: 100, toCm: 255, mean: 23.729 }
+        ],
+        soilMoisture: [
+          { fromCm: 0, toCm: 7, mean: 0.081 },
+          { fromCm: 7, toCm: 28, mean: 0.191 },
+          { fromCm: 28, toCm: 100, mean: 0.234 },
+          { fromCm: 100, toCm: 255, mean: 0.179 }
+        ],
+        photoperiod: {
+          daylightSeconds: 37657.51,
+          sunshineSeconds: 36000,
+          sunrise: '2026-11-01T07:44',
+          sunset: '2026-11-01T18:11'
+        },
+        relativeHumidity: { min: 39, max: 76, mean: 58 },
+        precipitationHours: 0,
+        wind: { speedMax: 9.8, gustsMax: 21.6 },
+        solarRadiation: { shortwaveSum: 13.47 },
+        weatherCode: 0
+      }
+    });
+  });
+
+  it('never produces values that the archive does not provide', () => {
+    for (const day of mapFixture()) {
+      expect(day.agronomy).not.toHaveProperty('gdd');
+      expect(day.agronomy).not.toHaveProperty('precipitationProbability');
+      expect(day.agronomy).not.toHaveProperty('leafWetness');
+    }
+  });
+
+  it('omits soil moisture on a day without any valid hour', () => {
+    const third = mapFixture()[2];
+
+    expect(third?.agronomy).not.toHaveProperty('soilMoisture');
+    expect(third?.agronomy?.soilTemperature).toHaveLength(4);
+  });
+
+  it('omits a daily value the archive leaves out instead of storing null', () => {
+    const second = mapFixture()[1];
+
+    expect(second?.agronomy).not.toHaveProperty('vpd');
+    expect(JSON.stringify(mapFixture())).not.toContain('null');
+  });
+});
