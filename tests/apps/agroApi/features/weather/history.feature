@@ -20,6 +20,7 @@ Feature: Durable weather history for a growing site
     When I send a GET user request to "/api/v1/weather/history?latitude=10.0000&longitude=10.0000&from=2026-11-01&to=2026-11-05"
     Then the response status code should be 200
     And response matches OpenAPI contract
+    And a weather cell is registered for coordinates 10.0000, 10.0000
 
   Scenario: Invalid date range where from is after to returns 422
     When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-05&to=2026-11-01"
@@ -69,17 +70,30 @@ Feature: Durable weather history for a growing site
 
   Scenario: Forecast-only variables are omitted from history without error
     Given daily weather records with agronomic measurements exist for coordinates 40.4168, -3.7038 from "2026-11-01" to "2026-11-03"
-    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03&variables=precipitationProbability,precipitationHours,gdd,photoperiod,wind,solarRadiation,weatherCode,relativeHumidity,leafWetness"
+    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03&variables=et0,vpd,soilTemperature,soilMoisture,photoperiod,relativeHumidity,precipitationProbability,precipitationHours,wind,solarRadiation,weatherCode,leafWetness,moon"
     Then the response status code should be 200
     And response matches OpenAPI contract
     And no day should hold the fields "precipitationProbability, leafWetness"
-    And every day should hold the fields "precipitationHours, photoperiod, wind, solarRadiation, weatherCode, relativeHumidity, gdd"
+    And every day should hold the fields "et0, vpd, soilTemperature, soilMoisture, photoperiod, relativeHumidity, precipitationHours, wind, solarRadiation, weatherCode, moon"
 
   Scenario: An unknown variable is rejected on history
     When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03&variables=et0,banana"
     Then the response status code should be 400
     And response matches OpenAPI contract
     And the response errors should include "variables.1"
+    And no weather cell is registered for coordinates 40.4168, -3.7038
+
+  Scenario Outline: The retired degree-day variable is rejected on history (<variables>)
+    When I send a GET user request to "/api/v1/weather/history?latitude=40.4168&longitude=-3.7038&from=2026-11-01&to=2026-11-03&variables=<variables>"
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "<position>"
+    And no weather cell is registered for coordinates 40.4168, -3.7038
+
+    Examples:
+      | variables | position    |
+      | et0,gdd   | variables.1 |
+      | gdd       | variables.0 |
 
   Scenario: Moon phase for a date is identical on forecast and history
     Given daily weather records with agronomic measurements exist for coordinates 40.4168, -3.7038 for today

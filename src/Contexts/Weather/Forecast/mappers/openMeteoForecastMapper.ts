@@ -18,7 +18,6 @@ import type { ProviderForecast, WeatherForecastDay } from '../domain/index.js';
 
 const FORECAST_DAILY_AGRONOMY: DailyAgronomySpec = {
   ...SHARED_DAILY_AGRONOMY,
-  gdd: 'growing_degree_days_base_0_limit_50',
   precipitationProbability: {
     min: 'precipitation_probability_min',
     max: 'precipitation_probability_max',

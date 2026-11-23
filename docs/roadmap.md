@@ -28,7 +28,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 12 — Cultivation Logs         | 70–73 ⬜ (no `CultivationLog`)                                                                                                                                                                                                                                                                                                                                                                                           | ⬜      |
 | 13 — Nurseries & Analytics    | 74a, 74, 75 ⬜ proposals (bed environment, seedbeds as beds, transplant) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                                                                     | ⬜      |
-| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 84d, 84e ✅ (thermal profiles, curated baselines) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                                                                                                                                                                       | 🟡      |
+| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84j ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, generic GDD removed) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                                              | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
 
 **Blocking the most work:** Phase 7 (the event bus). Its async consumers (69, 76, 80–82) and GDPR deletion (91) all sit behind it. See the sequencing note at the head of Phase 7.
@@ -1928,6 +1928,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)
 
+- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`, [spec](../specs/076-weather-forecast-history/spec.md)). Authenticated `GET /api/v1/weather/forecast` backed by Open-Meteo, cached per GeoHash cell with a 2-hour TTL by default and a stale-grace fallback during provider outages. Delivered together with Iterations 84 and 84b.
 - **Value delivered**: Lays the foundation for meteorologically adaptive agriculture and exposes authenticated weather forecast endpoints for growing sites.
 - **Definition of Done**: Open-Meteo API integration fetches temperature and precipitation forecasts. Results cache in Redis by GeoHash (precision 6, ~1 km) with a 2-hour TTL and grace-window stale fallback. Exposed via authenticated REST endpoint `/api/v1/weather/forecast`.
 - **Dependencies**: Iteration 30.
@@ -1944,6 +1945,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)
 
+- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`, [spec](../specs/076-weather-forecast-history/spec.md)). Concurrent forecast fetches for the same cold cell share one in-flight request (`coalesce`), so only one upstream call leaves per cell. Delivered together with Iterations 83 and 84b.
 - **Value delivered**: Protects against thundering herds when thousands of reminders fire simultaneously.
 - **Definition of Done**: First thread initiates Open-Meteo fetch; concurrent threads await the same Promise without making new HTTP requests.
 - **Dependencies**: Iteration 83.
@@ -1959,6 +1961,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md)
 
+- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`, [spec](../specs/076-weather-forecast-history/spec.md)). `GET /api/v1/weather/history` serves the stored `weather_daily` records of a date range and reports uncovered gaps; requested cells are tracked in `weather_cells` and backfilled from the ERA5 archive by the separate `weatherWorker`. Delivered together with Iterations 83 and 84.
 - **Operation**: npm scripts `weather:dev` / `start:weather` launch the worker, and `dev:services` starts it with the other workers. It is a long-running process (one run at start-up, then every 6 h) and must run as exactly 1 replica: the archive spending budget is shared through Mongo, but nothing stops two replicas from fetching the same chunk.
 - **Value delivered**: Unlocks historical climate tracking and retrospective agronomic analysis for growing sites.
 - **Definition of Done**: Persistent daily weather observations (`weather_daily`) queried by date range with uncovered gap reporting via `/api/v1/weather/history`. Requested geographic cells are tracked in `weather_cells` and lazily backfilled from Open-Meteo ERA5 archive on a dedicated worker schedule (`weatherWorker`).
@@ -1976,6 +1979,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md)
 
+- **Status**: ✅ Delivered (2026-11-22, branch `077-weather-agronomic-variables`, [spec](../specs/077-weather-agronomic-variables/spec.md)). Opt-in `variables` parameter on both weather endpoints, as described in the Definition of Done below.
+- **Superseded in part**: Iteration 84j removed the generic `gdd` variable (forecast pass-through and history derivation); the rest of this entry stands as delivered.
 - **Value delivered**: Growers and care engines get the agronomic variables that drive irrigation, phenology and crop-protection decisions (reference evapotranspiration, vapour pressure deficit, soil temperature and moisture by depth, photoperiod, growing degree days, humidity, precipitation probability and hours, wind, solar radiation, weather code, leaf wetness and moon data) on the existing forecast and history endpoints.
 - **Definition of Done**: Opt-in `variables` query parameter on `/api/v1/weather/forecast` and `/api/v1/weather/history`; without it both responses are byte-identical to Iteration 84b. One shared provider-neutral variable catalog with per-endpoint applicability in OpenAPI (`x-weather-applicability`). Soil layers exposed as `{ fromCm, toCm, mean }`. Forecast cached under `weather:forecast:v2:{cell}` with one provider call per cell regardless of selection. History stores the provider-sourced measurements in `weather_daily` (`agronomy`, `timezone`) and already-covered cells re-capture themselves through `weather_cells.measurementSet`. No migration.
 - **Dependencies**: Iteration 83, Iteration 84, Iteration 84b.
@@ -2051,7 +2056,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
     `min' = max(baseTemperature, min(tmin, upperCutoff ?? tmin))`
     `max' = max(baseTemperature, min(tmax, upperCutoff ?? tmax))`
     `gdd_day = max(0, (min' + max') / 2 - baseTemperature)`
-  - **Strict Separation from Generic Weather GDD**: Does NOT reuse the weather module's generic base 0 °C / cap 50 °C `gdd`. Daily GDD is evaluated dynamically with the plant's specific base and cutoff temperatures.
+  - **Sole Source of Degree Days**: The weather endpoints expose no degree-day figure (removed in Iteration 84j). Daily GDD is evaluated dynamically with the plant's specific base and cutoff temperatures.
   - **Cumulative Progress & Percentage**:
     Sum of daily GDD from `plantedAt` up to today, exposed on the crop read side (`GET /api/v1/plant-instances/{id}` and layout queries) alongside percentage of target reached: `round((accumulatedGdd / targetGdd) * 100)`.
   - **Adaptive Milestone Projection**:
@@ -2078,7 +2083,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   ```text
   CROP THERMAL PROGRESS AND ADAPTIVE HARVEST PROJECTION
   WHY: Fixed calendar maturity days fail when temperatures fluctuate; degree-days accumulated from real site weather predict development accurately.
-  WHAT: Compute per-crop accumulated GDD from plantedAt using stored site daily Tmin/Tmax clamped to plant base/cutoff (never generic weather base-0 GDD), expose % progress and projected harvest date via forecast + historical climatological mean, gracefully omit for crops without data/location, and flag greenhouse or bypass indoor beds.
+  WHAT: Compute per-crop accumulated GDD from plantedAt using stored site daily Tmin/Tmax clamped to plant base/cutoff, expose % progress and projected harvest date via forecast + historical climatological mean, gracefully omit for crops without data/location, and flag greenhouse or bypass indoor beds.
   ```
 
 ## Iteration 84g (Proposal): Degree-Day Phenological Model for Pests & Entomological Curation
@@ -2177,10 +2182,11 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Cross-reference living crop instances and their susceptible anomalies against local weather (GDD for pests, infection conditions for diseases) via CropPhytosanitaryRiskService, expose GET /api/v1/beds/{id}/phytosanitary-risks, and automatically schedule high/critical preventive treatment Reminders linking organic GardenInputs.
   ```
 
-## Iteration 84j (Proposal): Remove the Generic GDD from Weather Variables
+## Iteration 84j: Remove the Generic GDD from Weather Variables
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md), [openapi.md](spec/modules/openapi.md)
 
+- **Status**: ✅ Delivered (2026-11-23, branch `080-remove-generic-gdd`, [spec](../specs/080-remove-generic-gdd/spec.md)).
 - **Value delivered**: The front end cannot mistake a base 0 °C, cap 50 °C degree-day figure for a crop's heat accumulation.
 - **Definition of Done**: `gdd` is removed from the weather variables of forecast and history (schemas, contract, presenters, tests). Crop degree days come only from Iteration 84f, with each plant's base and cut-off. Today the two endpoints are also inconsistent: the forecast passes the provider value through, the history derives it.
 - **Dependencies**: None. Coordinate with the front end if it already shows `gdd`.

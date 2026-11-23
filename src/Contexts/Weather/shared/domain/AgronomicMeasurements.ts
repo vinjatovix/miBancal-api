@@ -34,7 +34,6 @@ export type AgronomicMeasurements = {
   soilTemperature?: SoilLayer[];
   soilMoisture?: SoilLayer[];
   photoperiod?: Photoperiod;
-  gdd?: number;
   relativeHumidity?: MinMaxMean;
   precipitationProbability?: MinMaxMean;
   precipitationHours?: number;
@@ -46,7 +45,7 @@ export type AgronomicMeasurements = {
 
 export type StoredAgronomicMeasurements = Omit<
   AgronomicMeasurements,
-  'gdd' | 'precipitationProbability' | 'leafWetness'
+  'precipitationProbability' | 'leafWetness'
 >;
 
 export const LOCAL_DATE_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -143,7 +142,6 @@ const cleanMeasurements = cleanWith<AgronomicMeasurements>({
     sunrise: localDateTime,
     sunset: localDateTime
   }),
-  gdd: nonNegativeNumber,
   relativeHumidity: minMaxMean,
   precipitationProbability: minMaxMean,
   precipitationHours: nonNegativeNumber,
@@ -170,7 +168,6 @@ export const toStoredAgronomicMeasurements = (
     return undefined;
   }
   const {
-    gdd: _gdd,
     precipitationProbability: _precipitationProbability,
     leafWetness: _leafWetness,
     ...stored

@@ -19,7 +19,7 @@ describe('cleanAgronomicMeasurements', () => {
     const cleaned = cleanAgronomicMeasurements({
       et0: Number.NaN,
       precipitationHours: Number.POSITIVE_INFINITY,
-      gdd: null,
+      vpd: { max: null },
       weatherCode: 3
     });
 
@@ -126,7 +126,7 @@ describe('toStoredAgronomicMeasurements', () => {
   it('returns undefined when only unstored values are present', () => {
     expect(
       toStoredAgronomicMeasurements({
-        gdd: 10,
+        precipitationProbability: { min: 0, max: 40, mean: 3 },
         leafWetness: { probabilityMean: 5 }
       })
     ).toBeUndefined();

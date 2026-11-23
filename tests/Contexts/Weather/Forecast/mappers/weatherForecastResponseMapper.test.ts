@@ -6,10 +6,12 @@ import { toWeatherForecastResponse } from '../../../../../src/Contexts/Weather/F
 import {
   EMPTY_WEATHER_VARIABLE_SELECTION,
   moonCalendar,
+  WEATHER_VARIABLES,
   type WeatherVariable
 } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { LunarEphemerisFake } from '../../__mocks__/LunarEphemerisFake.js';
 import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasurementsMother.js';
+import { buildForecastSnapshotDay } from '../__seeders__/forecastSnapshotSeeder.js';
 
 const COORDINATES = { latitude: 40.416, longitude: -3.708 };
 
@@ -22,27 +24,28 @@ const enrichedDay = (date: string): WeatherForecastDay => ({
 
 const forecastView = (
   variables: ReadonlySet<WeatherVariable>,
-  moonSelection: ReadonlySet<WeatherVariable> = variables
-): ForecastView => {
-  const days = [enrichedDay('2026-11-21'), enrichedDay('2026-11-22')];
-  return {
-    cell: 'ezjmgt',
-    coordinates: COORDINATES,
-    source: 'open-meteo',
-    generatedAt: '2026-11-21T00:00:00.000Z',
-    expiresAt: '2026-11-21T02:00:00.000Z',
-    stale: false,
-    timezone: 'Europe/Madrid',
-    days,
-    variables,
-    moonByDate: moonCalendar(
-      new LunarEphemerisFake(),
-      moonSelection,
-      COORDINATES,
-      days.map(({ date }) => ({ date, timezone: 'Europe/Madrid' }))
-    )
-  };
-};
+  moonSelection: ReadonlySet<WeatherVariable> = variables,
+  days: WeatherForecastDay[] = [
+    enrichedDay('2026-11-21'),
+    enrichedDay('2026-11-22')
+  ]
+): ForecastView => ({
+  cell: 'ezjmgt',
+  coordinates: COORDINATES,
+  source: 'open-meteo',
+  generatedAt: '2026-11-21T00:00:00.000Z',
+  expiresAt: '2026-11-21T02:00:00.000Z',
+  stale: false,
+  timezone: 'Europe/Madrid',
+  days,
+  variables,
+  moonByDate: moonCalendar(
+    new LunarEphemerisFake(),
+    moonSelection,
+    COORDINATES,
+    days.map(({ date }) => ({ date, timezone: 'Europe/Madrid' }))
+  )
+});
 
 describe('toWeatherForecastResponse', () => {
   it('keeps the previous day shape byte for byte without a selection', () => {
@@ -84,9 +87,29 @@ describe('toWeatherForecastResponse', () => {
 
   it('omits available moon data when moon is not selected', () => {
     const response = toWeatherForecastResponse(
-      forecastView(new Set(['et0', 'gdd']), new Set(['moon']))
+      forecastView(new Set(['et0', 'vpd']), new Set(['moon']))
     );
 
     expect(response.days[0]).not.toHaveProperty('moon');
+  });
+
+  it('never exposes the degree-day figure of a snapshot cached before its removal', () => {
+    const snapshotOptions = { withAgronomy: true, withRetiredDegreeDays: true };
+    const snapshotDays = [
+      buildForecastSnapshotDay('2026-11-21', snapshotOptions),
+      buildForecastSnapshotDay('2026-11-22', snapshotOptions)
+    ];
+    const selection = new Set(WEATHER_VARIABLES);
+
+    const response = toWeatherForecastResponse(
+      forecastView(selection, selection, snapshotDays)
+    );
+
+    for (const day of response.days) {
+      expect(day).not.toHaveProperty('gdd');
+      expect(day).toHaveProperty('et0');
+      expect(day).toHaveProperty('leafWetness');
+      expect(day).toHaveProperty('moon');
+    }
   });
 });
