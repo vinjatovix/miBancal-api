@@ -84,6 +84,8 @@ Within a `Location` canvas, placed beds must not collide or overlap with each ot
 
 ### 5.1 Hybrid Bed Types `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
 
+> **Proposal (2026-11-23)**: `environment` and `bedType` (adding `seedbed`) are scheduled in [Iteration 74a](../../roadmap.md#iteration-74a-proposal-bed-environment-and-bed-type).
+
 The system supports different growing environments, defined by the `bedType`, `environment`, and lighting properties:
 
 - `bedType`:

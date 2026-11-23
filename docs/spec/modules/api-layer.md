@@ -154,7 +154,9 @@ The PlantInstance properties include a `warnings` field (an array of strings), r
 
 _Note on Deletion:_ Removing a plant instance MUST execute a soft delete by changing its status to `'removed'` and setting `deletedAt` (ISODate) to preserve event history integrity. This soft delete immediately liberates the spatial occupancy of the instance, allowing new plant instances to be placed in that same location without collision alerts.
 
-#### 5.2.1 Transplant API `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-implement-transplant-api-with-spatial-validation))]`
+#### 5.2.1 Transplant API `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations))]`
+
+> **Proposal (2026-11-23)**: [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations) replaces this single-crop endpoint with a batch `POST /api/v1/plant-instances/transplant` that can move crops across beds and locations, sets `transplantedAt` and emits `plant-instance.transplanted`. This section is updated when the iteration is specified.
 
 - **Endpoint:** `POST /api/v1/plant-instances/:id/transplant`
 - **Behavior:** Takes a target `bedId` and coordinates `(x, y)`. Executes on-the-fly Bed boundary validations, geometric/volumetric spatial collision tests, and companion plant proximity checks.

@@ -244,7 +244,7 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 - GET /api/v1/plant-instances/{id}
 - PATCH /api/v1/plant-instances/{id}
 - DELETE /api/v1/plant-instances/{id}
-- POST /api/v1/plant-instances/:id/transplant `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-implement-transplant-api-with-spatial-validation))]`
+- POST /api/v1/plant-instances/:id/transplant `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations))]`, proposed to become a batch `POST /api/v1/plant-instances/transplant` across beds and locations
 
 #### Schemas
 

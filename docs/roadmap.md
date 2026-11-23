@@ -19,7 +19,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 2 — Identity & Access         | 25–30b                                                                                                                                                                                                                                                                                                                                                                                                                   | ✅ Done |
 | 3 — Taxonomy & Social         | 31, 33, 34 ✅ · **32 ⬜ (no DeleteFamily route)**                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 4 — Botanical Enhancements    | 35, 37, 38 ✅ · **36 ⬜ (southern-hemisphere shift)**                                                                                                                                                                                                                                                                                                                                                                    | 🟡      |
-| 5 — Organics & Diagnostics    | 39–42                                                                                                                                                                                                                                                                                                                                                                                                                    | ✅ Done |
+| 5 — Organics & Diagnostics    | 39, 40 ✅ · **41, 41b ⬜ (no anomaly → remedy link)** · **42 ⬜ (no dilution calculator)**                                                                                                                                                                                                                                                                                                                               | 🟡      |
 | 6 — Telemetry                 | 44 🟡 (PII masking partial) · **43, 45 ⬜ (no Kafka dep installed)**                                                                                                                                                                                                                                                                                                                                                     | ⬜      |
 | **7 — Distributed Event Bus** | **45b ✅ · 45c ✅ · 45d ✅ · 46 ✅ · 47 ✅ · 48 ✅ (Change Stream tailer) · 48b ✅ (watchdog self-exit) · 49 ✅ (Kafka routing by partition key) · 49b ✅ (Local Kafka Web UI) · 50 ✅ (consumer idempotence TTL — first Kafka consumer live) · 50b ✅ (consumer dispatch registry & fan-out) · 51 ✅ (progressive retry & DLQ) · 51b ✅ (async bed-deletion crop cascade) · 51c ⬜ (consumer seam hardening) · 45e ⬜** | 🟡      |
 | 8 — Inventory                 | 52–55 ⬜ (no `SeedBatch`)                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
@@ -27,8 +27,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 10 — Microclimates            | 61–64 ⬜ (no `shadeZones`/`sunExposure`)                                                                                                                                                                                                                                                                                                                                                                                 | ⬜      |
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 12 — Cultivation Logs         | 70–73 ⬜ (no `CultivationLog`)                                                                                                                                                                                                                                                                                                                                                                                           | ⬜      |
-| 13 — Nurseries & Analytics    | 74–78 ⬜ (no `Nursery`/`Transplant` API/`occupancy`)                                                                                                                                                                                                                                                                                                                                                                     | ⬜      |
-| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                                                                                                                                                                                                                                 | 🟡      |
+| 13 — Nurseries & Analytics    | 74a, 74, 75 ⬜ proposals (bed environment, seedbeds as beds, transplant) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                                                                     | ⬜      |
+| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 84d, 84e ✅ (thermal profiles, curated baselines) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                                                                                                                                                                       | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
 
 **Blocking the most work:** Phase 7 (the event bus). Its async consumers (69, 76, 80–82) and GDPR deletion (91) all sit behind it. See the sequencing note at the head of Phase 7.
@@ -1013,17 +1013,50 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ## Iteration 41: Map Therapeutic Links in Anomaly Documents
 
-**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [api-layer.md](spec/modules/api-layer.md), [openapi.md](spec/modules/openapi.md)
 
-- **Value delivered**: Connects diagnostics to actionable cures.
-- **Definition of Done**: `treatments` property (array of `GardenInput` UUIDs) is added to `Anomaly` documents.
+- **Status**: ⬜ Pending (studied against the code on 2026-11-22). `Anomaly` only carries `treatment` as free text (e.g. `oidio`: "Pulverización de cola de caballo", "Caldo bordelés"…), and nothing links it to the `GardenInput` catalog, so a client cannot go from a diagnosis to a recipe. Groundwork already in place: `GardenInputReadRepository.findExistingSlugs` (active-only `$in`, no production caller yet), the slug-reference precedents `Plant.anomalies` and `Anomaly.confusedWith`, and the `include=family` embedding convention on plants. `GardenInput.targets` is not a usable reverse link: it is free text with inconsistent spelling (`Oídio` / `oídio`, `Pulgón` / `Pulgones`) and also holds non-anomaly indications (`Floración`, `Esquejes`).
+- **Value delivered**: From any anomaly a client reaches its organic remedies in one request (`oidio` → `cola-caballo`, `caldo-bordeles`, `bicarbonato-potasico`…), and from any remedy it finds the anomalies it treats, without coupling the `GardenInput` catalog to anomalies.
+- **Definition of Done**:
+  - **Link Owned by the Anomaly (one-directional)**: optional `remedies` on `Anomaly`, an ordered list of `{ input: <GardenInput slug>, purpose?: 'preventive' | 'curative' }`. `GardenInput` gets no back-reference and no import from `Anomalies` (already decided in the `041-anomaly-domain` and `043-gardeninput-domain` specs; enforced by `npm run check-circular`). The free-text `treatment` list stays: it also holds cultural practices ("Eliminar hojas afectadas") and products missing from the catalog, plus dosing context ("cada 5 días").
+  - **Domain Invariants**: `input` is a kebab-case slug, unique within the list; the submitted order is kept (curator priority; a reorder is a change); an empty list is stored as absent. `purpose` qualifies the link, not the input (the same input can be preventive for one anomaly and curative for another).
+  - **PATCH Semantics**: `remedies` is replaced atomically when sent; `null` clears it; omitted leaves it untouched. Mongo never stores `null` or an empty list.
+  - **Write-Time Reference Check**: `CreateAnomaly` and `UpdateAnomaly` reject (`400`, same as an unknown `confusedWith` slug) any `input` that is not an active `GardenInput`, with one indexed `$in` as a non-transactional pre-check, through an Anomalies-owned `RemedySummaryReader` port in `Anomalies/application/queries/` (the `*Reader` convention, see `PlantSummaryReader`), implemented on top of the GardenInput read side.
+  - **Navigation (anomaly → remedies)**: `GET /api/v1/anomalies` and `GET /api/v1/anomalies/{idOrSlug}` accept `include=remedies`, which embeds `{ id, slug, name, category, actions }` in each item's `input`, following the `include=family` convention: one `$in` per page, an input that is no longer active keeps its plain slug, skipped when the fieldset leaves out `remedies`, no `ETag` on the included representation. Embedding runs **after** the catalog cache read (as `GetPlant` does with its family), so renaming a remedy never leaves a stale anomaly cache entry and no cross-catalog invalidation is needed.
+  - **Reverse Query (remedy → anomalies)**: `GET /api/v1/anomalies?filter[remedy]=caldo-bordeles` (exact and `in`), served by a multikey index on `remedies.input` created in a forward-only DDL migration. This answers "what does this input treat?" without storing anything on `GardenInput`.
+  - **Dangling References**: soft-deleting a `GardenInput` neither is blocked nor rewrites anomalies; reads stay absent-safe (plain slug, never an error), the same rule as `confusedWith`.
+  - **Contract & Tests**: OpenAPI gains `remedies` on the anomaly create/update/response schemas, the `include` and `filter[remedy]` parameters and the `oneOf` slug/summary shape of `input`; `no-db` unit tests for invariants and the reference check; a `db` test for the filter and its index (explain plan); Gherkin scenarios for create/patch/clear, unknown input (`400`), `include=remedies` and the reverse filter, with prior state built by seeders.
+  - **Docs**: [knowledge.md](spec/modules/knowledge.md) §3.1 documents `remedies` and its rules, §5 the anomaly → input dependency, and the stale §7 "Current Status" note (knowledge entities "mock data only") is corrected.
+- **Out of scope**: populating links for the existing catalog ([Iteration 41b](#iteration-41b-proposal-curate-therapeutic-links-for-the-anomaly-catalog)); deriving links from `GardenInput.targets`; preferred recipe per link; the dilution calculator ([Iteration 42](#iteration-42-build-organic-dilution-calculator-service)); cleaning dangling links when a `GardenInput` is deleted (only worth an async consumer once `GardenInput` publishes domain events).
 - **Dependencies**: Iteration 39, Iteration 40.
-- **Risks**: Broken reference links.
+- **Risks**: Near-homonyms `treatment` (text guidance) and `remedies` (catalog links); mitigated by documenting both in knowledge.md and in the OpenAPI field descriptions. Links pointing at a deleted input; mitigated by absent-safe reads.
+- **Roadmap Divergence Note**: The earlier DoD was "`treatments` property (array of `GardenInput` UUIDs)". Slugs replace UUIDs to match `Plant.anomalies`, `confusedWith` and spec 043 ("other domains reference `GardenInput` by slug"); slugs are immutable and unique-indexed, and readable in curation datasets. `remedies` replaces `treatments` to avoid a field that differs from the existing `treatment` by one letter. Object items with an optional `purpose` replace bare ids because the link has its own attribute (the anomaly text already tells preventive uses, "cola de caballo como fortificante", from curative ones) and later attributes stay additive instead of a breaking change. A separate relation collection (as `PlantRelation`) was rejected: the link has no lifecycle of its own, few entries per anomaly, and is always read with the anomaly.
 - **Prompt for /speckit.specify**:
   ```text
   MAP THERAPEUTIC LINKS IN ANOMALY DOCUMENTS
-  WHY: Anomalies must point to the specific inputs used to cure them.
-  WHAT: Add a treatments array to the Anomaly schema to persist therapeutic links as foreign references to GardenInputs.
+  WHY: Growers who diagnose an anomaly (e.g. powdery mildew) need to reach the organic remedies that treat it (horsetail decoction, Bordeaux mixture) and their recipes directly; today treatment is free text with no link to the GardenInput catalog.
+  WHAT: Add optional `remedies` to Anomaly, an ordered list of { input: GardenInput slug, purpose?: preventive | curative }, one-directional (no back-reference on GardenInput). Validate every input against active GardenInputs at write time through an Anomalies-owned reader port (400 on unknown). Support `include=remedies` on anomaly reads (summary embedded after the cache read, plain slug when not active) and `filter[remedy]` on the anomaly listing for the reverse query, backed by a multikey index migration. Keep the free-text `treatment` list.
+  ```
+
+## Iteration 41b (Proposal): Curate Therapeutic Links for the Anomaly Catalog
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
+
+- **Value delivered**: The anomaly catalog ships with its remedy links already filled in, so navigation from Iteration 41 is useful from day one instead of an empty field.
+- **Definition of Done**:
+  - **Curation Through the API**: links enter the catalog only through `PATCH /api/v1/anomalies/{idOrSlug}` as a catalog curator with `If-Match`, so each change is validated, versioned and audited. No `migrate-mongo` data migration and no direct database writes (Constitution, "Migration Data Seeding").
+  - **Versioned Curated Dataset**: one data file in the repository keyed by anomaly slug, holding each `remedies` payload, reviewed in a PR. A `no-db` contract test checks that every entry is accepted by the anomaly update request schema and that slugs are unique per entry.
+  - **Apply Script**: same behavior as the Iteration 84e runner (shared if both ship): dry run by default; unchanged entries reported as such; an existing different list reported as a conflict and not overwritten without an explicit flag; per-anomaly report (applied, unchanged, conflict, missing anomaly, rejected input).
+  - **Curation Rules**: link a remedy only when a `treatment` or `prevention` line names a catalog input (e.g. "jabón potásico + aceite de neem" → the combined `insecticida-jabon-neem`, "lejía ecológica casera" → `lejia-ceniza`, "decocción de tomillo" → `infusion-tomillo`); cultural practices and products missing from the catalog stay as text only; the free-text lists are not rewritten by this iteration. Agronomic review before linking: `bacillus-thuringiensis` is never linked to molluscs, although the `caracoles-y-babosas` text currently suggests it (spec 043 limits Bt to susceptible insects); that text line is reported for correction.
+  - **Catalog Gap Report**: the run lists the products named in the text that have no `GardenInput` (local catalog on 2026-11-22: _Bacillus subtilis_, _Trichoderma_ spp., _Ampelomyces quisqualis_, potassium salts, entomopathogenic nematodes, spinosad, pyrethrins, kaolin, ferric phosphate, iron chelates, magnesium sulphate). Creating them is a separate curation decision.
+- **Expected Coverage**: in the local catalog (54 anomalies, 54 inputs), about two thirds of the anomalies (≈36) have at least one treatment line that names a catalog input; the rest are disorders or pests handled by management practices or by products outside the catalog.
+- **Dependencies**: Iteration 41.
+- **Risks**: Wrong text-to-input matches (`infusión` vs `extracto` names, combined recipes); mitigated by human review of the dataset in the PR, never automatic text matching.
+- **Prompt for /speckit.specify**:
+  ```text
+  CURATE THERAPEUTIC LINKS FOR THE ANOMALY CATALOG
+  WHY: The anomaly → remedy navigation is only useful if existing anomalies already point at their catalog remedies.
+  WHAT: A versioned, reviewed dataset of `remedies` per anomaly slug, derived by a curator from the existing treatment and prevention text, validated by a no-db contract test and applied through PATCH /api/v1/anomalies/{idOrSlug} with If-Match (dry run by default, idempotent, conflicts never overwritten silently). Report products named in the text that are missing from the GardenInput catalog. No migration, no direct database writes.
   ```
 
 ## Iteration 42: Build Organic Dilution Calculator Service
@@ -1723,35 +1756,63 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 # Phase 13: Nurseries & Analytics
 
-## Iteration 74: Support Null Coordinates for Nursery Establishments
+## Iteration 74a (Proposal): Bed Environment and Bed Type
 
-**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [validation.md](spec/modules/validation.md)
+**Spec Module(s)**: [bed.md](spec/modules/bed.md), [openapi.md](spec/modules/openapi.md)
 
-- **Value delivered**: Replicates real physical gardening lifecycles (starter trays).
-- **Definition of Done**: Sowing in nurseries (`establishment: 'nursery'`) allows `null` coordinates and bypasses spatial checks.
+- **Value delivered**: A bed says where it grows (outdoors, in a greenhouse or indoors) and what it is (in the ground, raised, a container or a seedbed), so weather-driven features know when outdoor weather applies.
+- **Definition of Done**:
+  - `Bed` gains two independent, optional fields, as already described in [bed.md §5.1](spec/modules/bed.md): `environment: 'outdoor' | 'greenhouse' | 'indoor'` (absent means `outdoor`) and `bedType: 'in_ground' | 'raised_bed' | 'container' | 'seedbed'`. They are separate because they vary independently (a container can stand in a greenhouse, a seedbed can sit indoors or outdoors).
+  - Zod schemas, OpenAPI contract, mappers and read views updated; `PATCH` semantics as usual (`null` clears).
+  - No weather behaviour changes in this iteration; consumers (84f, 84i, 86) read the fields.
 - **Dependencies**: None.
-- **Risks**: UI components expecting strict coordinates crashing.
+- **Risks**: `hasArtificialLight` and greenhouse heat offsets are out of scope; a later iteration may add a per-greenhouse temperature offset for thermal progress.
 - **Prompt for /speckit.specify**:
   ```text
-  SUPPORT NULL COORDINATES FOR NURSERY ESTABLISHMENTS
-  WHY: Crops often begin in starter trays with no coordinates before being transplanted to final beds.
-  WHAT: Update PlantInstance validation to support null coordinates for nursery establishment, bypassing geometric checks.
+  BED ENVIRONMENT AND BED TYPE
+  WHY: Thermal progress, rain-based reminders and phytosanitary risk must know whether a bed is exposed to outdoor weather, and seedbeds must be told apart from garden beds.
+  WHAT: Add optional environment (outdoor | greenhouse | indoor) and bedType (in_ground | raised_bed | container | seedbed) to Bed, with schemas, contract and read views.
   ```
 
-## Iteration 75: Implement Transplant API with Spatial Validation
+## Iteration 74 (Proposal): Seedbeds as Beds and Explicit Sowing Dates
 
-**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [api-layer.md](spec/modules/api-layer.md)
+**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [bed.md](spec/modules/bed.md), [openapi.md](spec/modules/openapi.md)
 
-- **Value delivered**: Transitions virtual seedlings into the physical spatial reality safely.
-- **Definition of Done**: Transplant API takes `bedId` and coordinates, executes spatial checks, updates status, and records a `'transplant'` event.
-- **Existing domain support**: `Bed.removePlant(plantId, user, at?)` already exists (unused by any use case today) and is kept for this iteration: moving a plant out of a bed uses it, and it refreshes audit data only when a plant is actually removed.
-- **Dependencies**: Iteration 74.
-- **Risks**: Coordinate synchronization errors during transplant state transitions.
+- **Value delivered**: Gardeners sow in trays or seedbeds, often at home and several kilometres from the garden, and later transplant. Each crop knows when it was sown and, if it was, when it was transplanted.
+- **Definition of Done**:
+  - A seedbed is a `Bed` with `bedType: 'seedbed'` (Iteration 74a). It belongs to its own `Location`, which may differ from the garden's, so it has its own coordinates and weather. Cells are positions on its canvas, so placement and layout work as for any bed.
+  - One `PlantInstance` per cell or seedling, as today. Sowing a whole tray row is a front-end shortcut over the existing batch placement.
+  - **Spatial rules relaxed for seedbeds**: plant spacing (`traits.spacingCm`) and collision distances do not apply in a `seedbed`; only bounds (a position must lie inside the seedbed) and one crop per position are checked. Seedbed crops are also left out of the companion graph and of family occupancy and rotation (Iterations 77–78), since a tray is a temporary stage, not a growing site. Spacing applies again when the crop is transplanted to its final bed (Iteration 75).
+  - `PlantInstance` replaces the ambiguous `plantedAt` with `sownAt` (required) and `transplantedAt` (optional, set only by Iteration 75). Migration renames the field for existing documents (no production data yet).
+  - Schemas, OpenAPI contract, mappers, read views and acceptance tests updated.
+- **Roadmap Divergence Note** (2026-11-23): replaces the earlier plan of nursery crops with `null` coordinates and `establishment: 'nursery'`. Modelling the seedbed as a bed reuses location, layout, environment and spatial validation instead of a parallel structure.
+- **Dependencies**: Iteration 74a.
+- **Risks**: Renaming `plantedAt` touches every crop read and write; do it before the front end consumes thermal progress.
 - **Prompt for /speckit.specify**:
   ```text
-  IMPLEMENT TRANSPLANT API WITH SPATIAL VALIDATION
-  WHY: Surviving nursery seedlings must be transplanted to physical beds safely.
-  WHAT: Implement a transplant API that assigns positions, triggers on-the-fly spatial validations, updates status to vegetative, and logs an event.
+  SEEDBEDS AS BEDS AND EXPLICIT SOWING DATES
+  WHY: Crops often start in a seedbed, sometimes at another location, and degree-day milestones count from sowing or from transplanting, which the current plantedAt cannot tell apart.
+  WHAT: Treat a seedbed as a Bed with bedType seedbed (any location), keep one PlantInstance per cell, and replace plantedAt with sownAt plus optional transplantedAt, with schemas, contract and migration.
+  ```
+
+## Iteration 75 (Proposal): Transplant Between Beds and Locations
+
+**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [api-layer.md](spec/modules/api-layer.md), [openapi.md](spec/modules/openapi.md)
+
+- **Value delivered**: Seedlings move from the seedbed to their final bed, even in another location, keeping their history.
+- **Definition of Done**:
+  - Batch endpoint `POST /api/v1/plant-instances/transplant` with items `{ plantInstanceId, bedId, position }` and a date (default today). The target bed must be owned and active and may belong to any of the user's locations.
+  - Spatial validation on the target bed (inside bounds, spacing and collisions) as for placement.
+  - Sets `bedId`, `position` and `transplantedAt`, updates the growth status, and emits a `plant-instance.transplanted` event carrying `fromBedId`, `toBedId` and the date. Seedlings not transplanted are removed with the existing flow.
+  - The transplant history is queryable, so degree-day sums can tell which location's weather applies to each day (Iteration 84f).
+- **Existing domain support**: `Bed.removePlant(plantId, user, at?)` already exists (unused by any use case today) and can serve the move out of the seedbed.
+- **Dependencies**: Iteration 74.
+- **Risks**: Partial batch failures; follow the existing batch placement semantics. Hardening off (acclimatisation) is out of scope.
+- **Prompt for /speckit.specify**:
+  ```text
+  TRANSPLANT BETWEEN BEDS AND LOCATIONS
+  WHY: Seedlings raised in a seedbed, possibly at home kilometres away, must move to their garden bed without losing their sowing date and history.
+  WHAT: Add a batch transplant endpoint that validates the target bed spatially, moves each crop across beds or locations, sets transplantedAt and emits plant-instance.transplanted with origin and target beds.
   ```
 
 ## Iteration 76: Decrement SeedBatch Stock and Handle Grace Period Refunds via Kafka Consumers
@@ -1954,25 +2015,30 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Add optional `phenology.thermal` to Plant aggregate with `baseTemperature`, optional `upperCutoff`, and an array of `milestones` ({ milestone, targetGdd, fromEvent: 'sowing' | 'transplant' }), with full Zod validation, JSON Merge Patch null-removal, and Mongo key-omission.
   ```
 
-## Iteration 84e (Proposal): Curate Baseline Thermal Requirements for Catalog Plants
+## Iteration 84e: Curate Baseline Thermal Requirements for Catalog Plants
 
-**Spec Module(s)**: [plant.md](spec/modules/plant.md), [persistence.md](spec/modules/persistence.md)
+**Spec Module(s)**: [plant.md](spec/modules/plant.md)
+
+- **Status**: ✅ Delivered (2026-11-22, applied to the local catalog; apply to other environments with the same script, branch `079-curate-thermal-baselines`, [spec](../specs/079-curate-thermal-baselines/)). Forty-six profiles, each figure read in the full text of its source, live in `docs/runbooks/plant-thermal-baselines/plant-thermal-baselines.json` as `PATCH` bodies: tomato, lettuce, carrot, pepper, onion, zucchini, common bean, sweet corn, broccoli, cucumber, pea, sunflower, canola, barley, oats, wheat, sorghum, eggplant, watermelon, chickpea, faba bean, okra, flax, cauliflower, Brussels sprouts, safflower, fennel, cowpea, spinach, radish, beet, arugula, escarole, basil, garlic, potato, cotton, melon, edamame (soybean), rice, Indian mustard, foxtail millet, proso millet, durum wheat, peanut and anise (the last thirty-eight beyond the initial cohort; the last twenty-nine added 2026-11-23). Since 2026-11-23 a less precise figure is accepted for this orientative gardening app when its milestone description starts with "Approximate:" and says why; figures that would be wrong stay out. They are applied with curl through the existing `PATCH /api/v1/plants/{id}` with `If-Match` (`apply-thermal-baselines.sh` in the same folder; see the [runbook](runbooks/plant-thermal-baselines/README.md), which also records the sourcing rules, open leads and what to search next), so no code is added to the application. The script follows the Apply Script item below (dry run by default, unchanged and conflicting profiles reported, conflicts replaced only on request, per-species report). **Divergence from the DoD below**: the apply script lives in the runbook instead of the codebase, there is no dataset contract test (the API's own validation rejects a bad body, which the script reports as `rejected`), and there is no fixed species list.
 
 - **Value delivered**: Populates verified, scientifically cited base temperatures and GDD-to-harvest milestones for an initial cohort of essential garden crops, giving users immediate access to thermal progress tracking.
 - **Definition of Done**:
-  - Research and curation of an initial cohort of 8–10 diverse catalog species already present in the catalog (`Solanum lycopersicum` / Tomato, `Lactuca sativa` / Lettuce, `Daucus carota` / Carrot, `Capsicum annuum` / Pepper, `Allium cepa` / Onion, `Raphanus sativus` / Radish, `Spinacia oleracea` / Spinach, `Ocimum basilicum` / Basil).
+  - Research and curation of an initial cohort of 8–10 diverse species (`Solanum lycopersicum` / Tomato, `Lactuca sativa` / Lettuce, `Daucus carota` / Carrot, `Capsicum annuum` / Pepper, `Allium cepa` / Onion, `Raphanus sativus` / Radish, `Spinacia oleracea` / Spinach, `Ocimum basilicum` / Basil, `Cucurbita pepo` / Zucchini, `Phaseolus vulgaris` / Common bean). Each species is matched to an existing catalog plant by `scientificName`; a species missing from an environment's catalog is reported, never created by this iteration.
   - **Traceable Sourcing**: Every curated record carries explicit bibliographic citations in `sources` (e.g. FAO Irrigation and Drainage Paper 56, UC Davis IPM Phenology Models, Cornell Cooperative Extension, INRAE).
   - **Explicit Variety Criterion**: Cultivars within a species can vary widely in degree-day requirements (e.g. early 60-day cherry tomato vs 90-day late beefsteak). The species-level catalog entry represents the standard, mid-season reference cultivar (e.g. "Standard mid-season cultivar, ~75–80 days equivalent"), documented in the milestone description and citations.
-  - **⚠️ Conflict to resolve before specifying**: the migration below writes catalog data without touching `version` or audit metadata, which the constitution forbids (Principle V, "Migration Data Seeding": migrations never insert or curate catalog data). The compliant path is curation by catalog maintainers through `PATCH /api/v1/plants/{id}` (delivered in Iteration 84d), which keeps versioning, audit and validation; this DoD item should be rewritten accordingly.
-  - **Database Migration**: Dedicated, forward-only `migrate-mongo` migration script. Historical migrations are strictly immutable and never touched. The migration updates only targeted plants without modifying `version` or audit timestamps, and its `down` script cleanly removes `$unset: { "phenology.thermal": "" }`.
-  - Automated migration test using `FakeMongoCollection`.
+  - **Curation Through the API**: Values enter the catalog only through `PATCH /api/v1/plants/{id}` (Iteration 84d), sent as a catalog maintainer with `If-Match`. Each real change therefore passes the same Zod and `PlantThermal` validation as any edit, increments `version` and refreshes `updatedAt`/`updatedBy`. No `migrate-mongo` migration and no direct database writes (Constitution, "Migration Data Seeding": migrations stay purely DDL).
+  - **Versioned Curated Dataset**: The cohort lives in the repository as one data file keyed by `scientificName`, holding each `phenology.thermal` payload with its `sources`, so values are reviewed in a PR and reproducible in every environment.
+  - **Dataset Contract Test** (`no-db`): every entry is accepted by the plant update request schema and builds a valid `PlantThermal`; every entry has at least one source; `scientificName` values are unique and stored-form (lowercase). Bad data fails CI, not the apply run.
+  - **Apply Script**: Reads the dataset and, per species, resolves the plant through the plant listing (exact `scientificName` match), then sends the `PATCH` with the current ETag. Dry run by default; an entry equal to the stored profile is reported as unchanged (the API also leaves `version` untouched); a different existing profile is reported as a conflict and not overwritten without an explicit flag; ends with a per-species report (applied, unchanged, conflict, missing, rejected).
+  - **Rollback**: `PATCH` with `phenology.thermal: null` on the affected plants, versioned and audited like the forward change.
 - **Dependencies**: Iteration 84d.
-- **Risks**: Minor discrepancies in base temperatures across research stations; mitigated by choosing recognized extension consensus standards (UC Davis / FAO) and recording exact literature sources.
+- **Risks**: Minor discrepancies in base temperatures across research stations; mitigated by choosing recognized extension consensus standards (UC Davis / FAO) and recording exact literature sources. A cohort species absent from a given environment's catalog; surfaced as `missing` in the apply report.
+- **Roadmap Divergence Note**: Replaces the earlier migration-based DoD (forward-only migration writing `phenology.thermal` without touching `version` or audit metadata, tested with `FakeMongoCollection`), which the constitution forbids. Curation through the maintainer API keeps versioning, audit and validation; the API's validation at apply time takes the place of the migration test (no dataset contract test was added, see Status).
 - **Prompt for /speckit.specify**:
   ```text
   CURATE BASELINE THERMAL REQUIREMENTS FOR CATALOG PLANTS
   WHY: Thermal calculation logic requires accurate species-level biological thresholds and targets to produce meaningful progress calculations.
-  WHAT: Create a forward-only migrate-mongo migration populating `phenology.thermal` with baseTemperature, upperCutoff, targetGdd, and traceable bibliographic citations for 8-10 primary catalog species, following the mid-season standard cultivar baseline convention.
+  WHAT: A versioned, cited dataset of `phenology.thermal` profiles (baseTemperature, upperCutoff, milestones with targetGdd and fromEvent, sources) for 8-10 catalog species under the mid-season reference cultivar convention, validated by a no-db contract test and applied through PATCH /api/v1/plants/{id} as a catalog maintainer with If-Match (dry run by default, idempotent, never overwrites a different profile silently). No migration, no direct database writes.
   ```
 
 ## Iteration 84f (Proposal): Crop Thermal Progress & Adaptive Harvest Projection
@@ -1991,7 +2057,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - **Adaptive Milestone Projection**:
     If target GDD is not yet reached, project the estimated harvest date by:
     1. Stepping forward through the 16-day forecast from `/api/v1/weather/forecast` (calculating forecasted daily GDD).
-    2. If the target remains unmet after the forecast window, stepping forward using the 10-year historical daily ERA5 climatological mean for that location cell until the target is satisfied.
+    2. If the target remains unmet after the forecast window, stepping forward using the five-year daily temperature climatology of that weather cell (Iteration 84k) until the target is satisfied.
   - **Boundary Cases & Resilience**:
     - Crops whose `Plant` lacks `phenology.thermal`: `thermalProgress: null` (or omitted), request succeeds with 200.
     - Beds without `locationId` or whose location lacks geographic coordinates: `thermalProgress: null`, request succeeds with 200.
@@ -1999,7 +2065,13 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - **Protected Environment Handling (Iteration 86 Coherence)**:
     - Beds with `environment: 'indoor'` bypass thermal tracking (`thermalProgress: null`, `reason: 'indoor_protected'`).
     - Beds with `environment: 'greenhouse'` are flagged with `environmentWarning: 'greenhouse_ambient_untracked'` because outdoor ERA5 reanalysis underestimates unheated greenhouse heat accumulation without localized sensors.
-- **Dependencies**: Iteration 20, Iteration 29, Iteration 84b, Iteration 84c, Iteration 84d, Iteration 84e, Iteration 86.
+  - **Refinements agreed on 2026-11-23** (supersede the points above where they differ):
+    - Progress is computed **per milestone** (a profile has up to three: `flowering`, `harvest`, `maturity`), each from its own event: `sownAt` or `transplantedAt` (Iterations 74–75).
+    - A crop that moved between beds sums segments: each day uses the weather of the location where the crop was that day (transplant history). Days in an `indoor` seedbed add nothing.
+    - The projected date beyond the 16-day forecast is shown as a range, not a single day.
+    - Exposed as an opt-in computed field on `GET /api/v1/plant-instances/{id}` and on the plant-instance listing (computed once per location for all its crops), **not** on the location layout, which stays spatial.
+    - Milestones carry a structured `approximate: boolean` instead of the `Approximate:` description prefix used by the curated dataset; the dataset and its runbook are updated in the same change.
+- **Dependencies**: Iteration 20, Iteration 29, Iteration 74a, Iteration 74, Iteration 75, Iteration 84b, Iteration 84c, Iteration 84d, Iteration 84e, Iteration 84j, Iteration 84k, Iteration 86.
 - **Risks**: Cold geographic cells without complete backfill; mitigated by using available ERA5 history and falling back gracefully without failing the request.
 - **Roadmap Divergence Note**: Supersedes and expands the original brief Iteration 84d proposal into a multi-step agronomic pipeline with explicit milestone projection and protected environment boundaries.
 - **Prompt for /speckit.specify**:
@@ -2030,6 +2102,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
     5. Onion fly (_Delia antiqua_): base 4.0 °C, spring emergence ~210 GDD.
   - **Traceable Sources**: Citations included for each curated entry (e.g. UC Davis Statewide IPM Program, FAO Pest Phenology Guidelines, EPPO Global Database).
   - Forward-only `migrate-mongo` migration script with test.
+  - **Flag (from Iteration 84e, not yet rewritten)**: this migration contradicts the constitution's "Migration Data Seeding" rule (migrations stay purely DDL). The specify step should reuse Iteration 84e's pattern instead: a versioned, cited dataset checked by a `no-db` contract test and applied through the maintainer API with `If-Match`.
 - **Dependencies**: Iteration 41, Iteration 84d.
 - **Risks**: Biofix calibration without on-site pheromone trap data; mitigated by using standard hemispheric calendar biofixes and cumulative thermal threshold rules.
 - **Prompt for /speckit.specify**:
@@ -2062,6 +2135,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
     4. Grey Mould / Botrytis (_Botrytis cinerea_): 15–22 °C, prolonged wetness (relative humidity >= 90% or wet leaves for >= 8 h).
     5. Early Blight (_Alternaria solani_): 20–30 °C, alternating wet and dry periods with relative humidity >= 85%.
   - Forward-only `migrate-mongo` migration script with test.
+  - **Flag (from Iteration 84e, not yet rewritten)**: this migration contradicts the constitution's "Migration Data Seeding" rule (migrations stay purely DDL). The specify step should reuse Iteration 84e's pattern instead: a versioned, cited dataset checked by a `no-db` contract test and applied through the maintainer API with `If-Match`.
 - **Dependencies**: Iteration 41, Iteration 84c.
 - **Risks**: Empirical relative humidity proxy can slightly over-predict in dry windy microclimates; mitigated by requiring both humidity threshold and temperature window match.
 - **Prompt for /speckit.specify**:
@@ -2091,16 +2165,49 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
       - `scope`: `'instance'` (if localized) or `'bed'` (if multiple crops susceptible).
       - `type`: `'treatment'`.
       - `scheduledDate`: morning of forecasted infection or pest emergence.
-      - `notes`: names the anomaly and links recommended organic inputs (`GardenInput` where `targets` contains anomaly slug).
+      - `notes`: names the anomaly and links recommended organic inputs, taken from the anomaly's `remedies` ([Iteration 41](#iteration-41-map-therapeutic-links-in-anomaly-documents)), preferring `purpose: 'preventive'`. Not from `GardenInput.targets`, which is free text holding display names, not anomaly slugs.
     - If weather conditions improve before the scheduled date (e.g. cold snap or dry spell drops infection risk), the reminder status is updated or dismissed with reason `"risk_subsided"`.
     - Logging a `recovery` event cancels subsequent treatment reminders (coherence with Iteration 80).
-- **Dependencies**: Iteration 79, Iteration 80, Iteration 84f, Iteration 84g, Iteration 84h, Iteration 86.
+- **Dependencies**: Iteration 41, Iteration 79, Iteration 80, Iteration 84f, Iteration 84g, Iteration 84h, Iteration 86.
 - **Risks**: Alert fatigue if too many low-confidence alerts fire; mitigated by only auto-scheduling Reminders for `high` and `critical` risk thresholds.
 - **Prompt for /speckit.specify**:
   ```text
   CROP-LEVEL WEATHER-DRIVEN PHYTOSANITARY RISK AND CARE REMINDERS
   WHY: Gardeners struggle to connect weather forecasts with specific crop vulnerabilities, missing the narrow preventive treatment window before visible infection or pest outbreaks.
   WHAT: Cross-reference living crop instances and their susceptible anomalies against local weather (GDD for pests, infection conditions for diseases) via CropPhytosanitaryRiskService, expose GET /api/v1/beds/{id}/phytosanitary-risks, and automatically schedule high/critical preventive treatment Reminders linking organic GardenInputs.
+  ```
+
+## Iteration 84j (Proposal): Remove the Generic GDD from Weather Variables
+
+**Spec Module(s)**: [weather.md](spec/modules/weather.md), [openapi.md](spec/modules/openapi.md)
+
+- **Value delivered**: The front end cannot mistake a base 0 °C, cap 50 °C degree-day figure for a crop's heat accumulation.
+- **Definition of Done**: `gdd` is removed from the weather variables of forecast and history (schemas, contract, presenters, tests). Crop degree days come only from Iteration 84f, with each plant's base and cut-off. Today the two endpoints are also inconsistent: the forecast passes the provider value through, the history derives it.
+- **Dependencies**: None. Coordinate with the front end if it already shows `gdd`.
+- **Risks**: Breaking change for any client requesting `variables=gdd`; acceptable before the front end adopts it.
+- **Prompt for /speckit.specify**:
+  ```text
+  REMOVE THE GENERIC GDD FROM WEATHER VARIABLES
+  WHY: A base-0 / cap-50 degree-day value is meaningless for any crop and invites misuse; crop degree days must use each plant's own thresholds.
+  WHAT: Drop gdd from forecast and history weather variables, schemas and contract, leaving crop degree days to the thermal progress feature.
+  ```
+
+## Iteration 84k (Proposal): Five-Year Temperature Climatology per Weather Cell
+
+**Spec Module(s)**: [weather.md](spec/modules/weather.md)
+
+- **Value delivered**: Harvest projections beyond the 16-day forecast use the site's typical temperatures for each day of the year.
+- **Definition of Done**:
+  - The weather worker extends each requested cell's ERA5 coverage to the last five years of daily maximum and minimum temperature (today the initial window is 365 days), in small chunks that respect Open-Meteo's free limits (600 calls/minute, 5,000/hour, 10,000/day; requests over two weeks count as several calls).
+  - It stores a per-cell climatology of 366 day-of-year means (Tmin, Tmax), recomputed once a year.
+  - Read port for Iteration 84f; no public endpoint required.
+- **Dependencies**: Iteration 84b.
+- **Risks**: Many new cells at once could exhaust the daily quota; the backfill queue spreads the work across days. Open-Meteo's free tier is non-commercial; re-check if the app is monetised.
+- **Prompt for /speckit.specify**:
+  ```text
+  FIVE-YEAR TEMPERATURE CLIMATOLOGY PER WEATHER CELL
+  WHY: Projecting a harvest date past the 16-day forecast needs typical local temperatures, and ten years of history is unnecessary for an orientative estimate.
+  WHAT: Have the weather worker backfill five years of daily Tmin/Tmax per cell within Open-Meteo free limits and store a yearly-refreshed day-of-year climatology for thermal projections.
   ```
 
 ## Iteration 85: Delay Irrigation Reminders based on Precipitation

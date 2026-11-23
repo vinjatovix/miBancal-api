@@ -76,7 +76,7 @@ A PlantInstance includes:
 - `plantId`: UUID (reference to Plant)
 - `bedId`: UUID (reference to Bed)
 - `seedBatchId`: **`[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`** (optional UUID reference pointing to the user's private `SeedBatch`)
-- `establishment`: **`[TARGET STATE (Pending [Iteration 74](../../roadmap.md#iteration-74-support-null-coordinates-for-nursery-establishments))]`** `direct` | `nursery` (represents how it was established, aligned with the biological catalog's methods). _Migration Note: When this schema change is implemented in code ([Iteration 74](../../roadmap.md#iteration-74-support-null-coordinates-for-nursery-establishments)), a MongoDB migration MUST be created to rename existing `sowingMethod` fields to `establishment`, and to map existing `'starter'` values to `'nursery'`._
+- `establishment`: **`[TARGET STATE (Pending [Iteration 74](../../roadmap.md#iteration-74-proposal-seedbeds-as-beds-and-explicit-sowing-dates))]`** `direct` | `nursery` (represents how it was established, aligned with the biological catalog's methods). _Migration Note: When this schema change is implemented in code ([Iteration 74](../../roadmap.md#iteration-74-proposal-seedbeds-as-beds-and-explicit-sowing-dates)), a MongoDB migration MUST be created to rename existing `sowingMethod` fields to `establishment`, and to map existing `'starter'` values to `'nursery'`._
 - `position`: Coordinates object `(x, y)`
 - `growthStatus`: (germinating, seedling, vegetative, flowering, fruiting, harvesting, dormant, dead)
 - `status`: `'active'` | `'removed'` _(Migration Note: Currently implemented in code as `instanceStatus` with enum `PlantInstanceLifecycleStatus`. Must be migrated to `status` in [Iteration 22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance))._
@@ -89,7 +89,9 @@ A PlantInstance includes:
 
 ---
 
-## 5.2 Establishment & Germination Lifecycle (Nurseries) `[TARGET STATE (Pending Iterations [54](../../roadmap.md#iteration-54-calculate-germination-rates-dynamically-in-domain) & [74](../../roadmap.md#iteration-74-support-null-coordinates-for-nursery-establishments))]`
+## 5.2 Establishment & Germination Lifecycle (Nurseries) `[TARGET STATE (Pending Iterations [54](../../roadmap.md#iteration-54-calculate-germination-rates-dynamically-in-domain) & [74](../../roadmap.md#iteration-74-proposal-seedbeds-as-beds-and-explicit-sowing-dates))]`
+
+> **Proposal (2026-11-23)**: [Iteration 74](../../roadmap.md#iteration-74-proposal-seedbeds-as-beds-and-explicit-sowing-dates) replaces this nursery design. The seedbed becomes a `Bed` with `bedType: 'seedbed'` (any location), crops keep coordinates, `plantedAt` becomes `sownAt` plus optional `transplantedAt`, and [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations) moves crops between beds and locations. This section and `establishment` are updated when those iterations are specified.
 
 The life of a crop instance can begin through two distinct sowing paths:
 
@@ -107,7 +109,7 @@ The life of a crop instance can begin through two distinct sowing paths:
 
 ---
 
-## 5.3 Transplant Workflow `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-implement-transplant-api-with-spatial-validation))]`
+## 5.3 Transplant Workflow `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations))]`
 
 Survival seedlings started in nurseries (`nursery` sowing) must eventually be moved to a real physical bed.
 
