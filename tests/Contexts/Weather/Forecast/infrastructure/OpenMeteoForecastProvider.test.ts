@@ -133,7 +133,6 @@ describe('OpenMeteoForecastProvider', () => {
     expect(query.get('daily')?.split(',').sort()).toEqual([
       'daylight_duration',
       'et0_fao_evapotranspiration',
-      'growing_degree_days_base_0_limit_50',
       'leaf_wetness_probability_mean',
       'precipitation_hours',
       'precipitation_probability_max',

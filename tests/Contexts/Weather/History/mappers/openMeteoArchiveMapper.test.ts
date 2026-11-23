@@ -46,7 +46,6 @@ describe('mapOpenMeteoArchive', () => {
 
   it('never produces values that the archive does not provide', () => {
     for (const day of mapFixture()) {
-      expect(day.agronomy).not.toHaveProperty('gdd');
       expect(day.agronomy).not.toHaveProperty('precipitationProbability');
       expect(day.agronomy).not.toHaveProperty('leafWetness');
     }

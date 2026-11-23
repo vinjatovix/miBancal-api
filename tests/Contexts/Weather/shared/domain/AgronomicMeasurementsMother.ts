@@ -49,7 +49,6 @@ export class AgronomicMeasurementsMother {
         sunrise: '2026-11-01T07:44',
         sunset: '2026-11-01T18:11'
       },
-      gdd: 13.85,
       relativeHumidity: { min: 39, max: 76, mean: 58 },
       precipitationProbability: { min: 0, max: 40, mean: 3 },
       precipitationHours: 2,
@@ -65,7 +64,6 @@ export class AgronomicMeasurementsMother {
     overrides: Partial<StoredAgronomicMeasurements> = {}
   ): StoredAgronomicMeasurements {
     const {
-      gdd: _gdd,
       precipitationProbability: _probability,
       leafWetness: _leafWetness,
       ...stored

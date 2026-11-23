@@ -6449,6 +6449,10 @@ components:
         only when it was selected in `variables`, applies to the endpoint, and
         has a value for that day. Never null.
 
+        Crop degree days are not a weather variable: each crop's thermal
+        progress computes them with the plant's own base temperature and
+        cut-off.
+
         | Name | Applies to | Units |
         |---|---|---|
         | et0 | both | mm (FAO-56 reference evapotranspiration) |
@@ -6456,7 +6460,6 @@ components:
         | soilTemperature | both | °C (daily mean per layer) |
         | soilMoisture | both | m³/m³ (daily mean per layer) |
         | photoperiod | both | seconds; local date-time |
-        | gdd | both | °C·day, base 0 °C, upper limit 50 °C |
         | relativeHumidity | both | % |
         | precipitationProbability | forecast | % |
         | precipitationHours | both | hours |
@@ -6471,7 +6474,6 @@ components:
         - soilTemperature
         - soilMoisture
         - photoperiod
-        - gdd
         - relativeHumidity
         - precipitationProbability
         - precipitationHours
@@ -6486,7 +6488,6 @@ components:
         soilTemperature: both
         soilMoisture: both
         photoperiod: both
-        gdd: both
         relativeHumidity: both
         precipitationProbability: forecast
         precipitationHours: both
@@ -6611,7 +6612,6 @@ components:
         soilTemperature: { $ref: '#/components/schemas/WeatherSoilLayers' }
         soilMoisture: { $ref: '#/components/schemas/WeatherSoilLayers' }
         photoperiod: { $ref: '#/components/schemas/WeatherPhotoperiod' }
-        gdd: { type: number, format: double, minimum: 0 }
         relativeHumidity: { $ref: '#/components/schemas/WeatherMinMaxMean' }
         precipitationProbability:
           { $ref: '#/components/schemas/WeatherMinMaxMean' }
@@ -6676,11 +6676,6 @@ components:
         soilTemperature: { $ref: '#/components/schemas/WeatherSoilLayers' }
         soilMoisture: { $ref: '#/components/schemas/WeatherSoilLayers' }
         photoperiod: { $ref: '#/components/schemas/WeatherPhotoperiod' }
-        gdd:
-          type: number
-          format: double
-          minimum: 0
-          description: Derived from the stored daily minimum and maximum temperature.
         relativeHumidity: { $ref: '#/components/schemas/WeatherMinMaxMean' }
         precipitationHours: { type: number, format: double, minimum: 0 }
         wind: { $ref: '#/components/schemas/WeatherWind' }

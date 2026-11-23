@@ -4,7 +4,6 @@ export const WEATHER_VARIABLES = [
   'soilTemperature',
   'soilMoisture',
   'photoperiod',
-  'gdd',
   'relativeHumidity',
   'precipitationProbability',
   'precipitationHours',

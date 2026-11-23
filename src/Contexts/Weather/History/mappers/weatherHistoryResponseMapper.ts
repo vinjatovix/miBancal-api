@@ -1,5 +1,4 @@
 import {
-  deriveGrowingDegreeDays,
   selectAgronomicFields,
   type AgronomicDayFields
 } from '../../shared/domain/index.js';
@@ -27,11 +26,9 @@ const agronomicSource = (
   record: DailyWeatherRecord,
   result: QueryHistoryResult
 ): AgronomicDayFields => {
-  const gdd = deriveGrowingDegreeDays(record.temperature);
   const moon = result.moonByDate.get(record.date);
   return {
     ...record.agronomy,
-    ...(gdd !== undefined ? { gdd } : {}),
     ...(moon !== undefined ? { moon } : {})
   };
 };

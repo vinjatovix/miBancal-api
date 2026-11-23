@@ -55,11 +55,34 @@ Feature: Weather forecast for a growing site
     And every day should have "soilMoisture" layers "0-1,1-3,3-9,9-27,27-81"
 
   Scenario: Forecast returns planning variables when selected
-    When I send a GET user request to "/api/v1/weather/forecast?latitude=40.4168&longitude=-3.7038&days=3&variables=precipitationProbability,precipitationHours,gdd,photoperiod,wind,solarRadiation,weatherCode,relativeHumidity,leafWetness"
+    When I send a GET user request to "/api/v1/weather/forecast?latitude=40.4168&longitude=-3.7038&days=3&variables=precipitationProbability,precipitationHours,photoperiod,wind,solarRadiation,weatherCode,relativeHumidity,leafWetness"
     Then the response status code should be 200
     And response matches OpenAPI contract
-    And every day should hold the fields "precipitationProbability, precipitationHours, gdd, photoperiod, wind, solarRadiation, weatherCode, relativeHumidity, leafWetness"
-    And the first day should have "gdd" equal to 11.58
+    And every day should hold the fields "precipitationProbability, precipitationHours, photoperiod, wind, solarRadiation, weatherCode, relativeHumidity, leafWetness"
+
+  Scenario: A forecast cached with the retired degree-day figure never exposes it
+    Given upstream weather forecast provider is monitored
+    And a cached weather forecast holding the retired degree-day figure exists for coordinates 40.4168, -3.7038
+    When I send a GET user request to "/api/v1/weather/forecast?latitude=40.4168&longitude=-3.7038&days=3&variables=et0,vpd,soilTemperature,soilMoisture,photoperiod,relativeHumidity,precipitationProbability,precipitationHours,wind,solarRadiation,weatherCode,leafWetness,moon"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And exactly 0 upstream weather forecast calls were made
+    And every day should hold the fields "et0, vpd, soilTemperature, soilMoisture, photoperiod, relativeHumidity, precipitationProbability, precipitationHours, wind, solarRadiation, weatherCode, leafWetness"
+    And no day should hold the fields "gdd"
+
+  Scenario: A stale forecast cached with the retired degree-day figure never exposes it during a provider outage
+    Given a cached weather forecast holding the retired degree-day figure exists for coordinates 40.4168, -3.7038 that is expired but within grace
+    And the upstream weather provider is unavailable
+    When I send a GET user request to "/api/v1/weather/forecast?latitude=40.4168&longitude=-3.7038&days=3&variables=et0,vpd,soilTemperature,soilMoisture,photoperiod,relativeHumidity,precipitationProbability,precipitationHours,wind,solarRadiation,weatherCode,leafWetness,moon"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      {
+        "cache": { "stale": true }
+      }
+      """
+    And no day should hold the fields "gdd"
 
   Scenario: An unknown variable is rejected without calling the provider
     Given upstream weather forecast provider is monitored
@@ -68,3 +91,16 @@ Feature: Weather forecast for a growing site
     And response matches OpenAPI contract
     And the response errors should include "variables.1"
     And exactly 0 upstream weather forecast calls were made
+
+  Scenario Outline: The retired degree-day variable is rejected without calling the provider (<variables>)
+    Given upstream weather forecast provider is monitored
+    When I send a GET user request to "/api/v1/weather/forecast?latitude=40.4168&longitude=-3.7038&variables=<variables>"
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "<position>"
+    And exactly 0 upstream weather forecast calls were made
+
+    Examples:
+      | variables | position    |
+      | et0,gdd   | variables.1 |
+      | gdd       | variables.0 |

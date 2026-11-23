@@ -49,7 +49,6 @@ const historyAgronomicFields = {
     sunrise: localDateTime.optional(),
     sunset: localDateTime.optional()
   }).optional(),
-  gdd: nonNegative.optional(),
   relativeHumidity: minMaxMeanSchema.optional(),
   precipitationHours: nonNegative.optional(),
   wind: nonEmptyObject({

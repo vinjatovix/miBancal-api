@@ -14,7 +14,6 @@ import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasur
 const COORDINATES = { latitude: 40.416, longitude: -3.708 };
 
 const PLANNING_SELECTION: ReadonlySet<WeatherVariable> = new Set([
-  'gdd',
   'precipitationProbability',
   'leafWetness',
   'precipitationHours',
@@ -72,12 +71,6 @@ describe('toWeatherHistoryResponse', () => {
         precipitation: 0.4
       })
     );
-  });
-
-  it('derives growing degree days from the stored temperature', () => {
-    const response = toWeatherHistoryResponse(historyResult(new Set(['gdd'])));
-
-    expect(response.days[0]?.gdd).toBe(13.9);
   });
 
   it('omits forecast-only variables and serves the other planning variables', () => {

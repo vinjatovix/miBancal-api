@@ -1,6 +1,5 @@
 export * from './AgronomicMeasurements.js';
 export * from './DateRange.js';
-export * from './deriveGrowingDegreeDays.js';
 export * from './ForecastHorizon.js';
 export * from './LunarEphemeris.js';
 export * from './SoilLayer.js';

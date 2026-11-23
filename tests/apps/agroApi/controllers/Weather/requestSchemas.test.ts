@@ -33,7 +33,7 @@ const parseVariables = async (
 
 const errorsOf = async (
   schemas: WeatherRequest,
-  variables: string
+  variables: string | string[]
 ): Promise<Record<string, string>> => {
   const error = await runWithValidation(
     schemas,
@@ -91,4 +91,17 @@ describe.each([
     expect(errors).toHaveProperty(['variables.1']);
     expect(errors).not.toHaveProperty(['variables.0']);
   });
+
+  it.each([
+    ['after a valid name', 'et0,gdd', 'variables.1'],
+    ['as the only selected name', 'gdd', 'variables.0'],
+    ['in the repeated-key form', ['gdd', 'et0'], 'variables.0']
+  ])(
+    'rejects only the retired degree-day name %s',
+    async (_form, variables, position) => {
+      const errors = await errorsOf(schemas, variables);
+
+      expect(Object.keys(errors)).toEqual([position]);
+    }
+  );
 });

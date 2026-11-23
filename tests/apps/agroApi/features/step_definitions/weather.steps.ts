@@ -11,9 +11,18 @@ import {
   InMemoryCache,
   ResilientCache
 } from '../../../../../src/Contexts/shared/infrastructure/cache/index.js';
-import type { MongoDailyWeatherDocument } from '../../../../../src/Contexts/Weather/History/infrastructure/persistence/types/MongoWeatherDocuments.js';
+import type {
+  MongoDailyWeatherDocument,
+  MongoWeatherCellDocument
+} from '../../../../../src/Contexts/Weather/History/infrastructure/persistence/types/MongoWeatherDocuments.js';
 import type { StoredAgronomicMeasurements } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { openMeteoForecastFixture } from '../../../../Contexts/Weather/__fixtures__/loadOpenMeteoFixture.js';
+import {
+  buildForecastSnapshot,
+  type ForecastSnapshot,
+  type ForecastSnapshotContents,
+  type ForecastSnapshotFreshness
+} from '../../../../Contexts/Weather/Forecast/__seeders__/forecastSnapshotSeeder.js';
 import { buildWeatherDailyDocuments } from '../../../../Contexts/Weather/History/__seeders__/weatherDailySeeder.js';
 import { AgronomicMeasurementsMother } from '../../../../Contexts/Weather/shared/domain/AgronomicMeasurementsMother.js';
 import {
@@ -53,6 +62,7 @@ const moonComparison: { forecastDays: WeatherDay[] } = { forecastDays: [] };
 const HOURS_PER_DAY = 24;
 const FORECAST_STUB_DAYS = 16;
 const SITE_TIMEZONE = 'Europe/Madrid';
+const CACHED_FORECAST_TTL_SECONDS = 86_400;
 
 const resolveUrlString = (input: FetchInput): string => {
   if (typeof input === 'string') {
@@ -161,6 +171,41 @@ const seedWeatherDaily = async (
       .collection<MongoDailyWeatherDocument>('weather_daily')
       .insertMany(docs);
   }
+};
+
+const storeCachedForecast = async (
+  snapshot: ForecastSnapshot
+): Promise<void> => {
+  const { container, appContainer } = suite();
+  for (const current of new Set([container, appContainer])) {
+    await current
+      .resolve<CacheRepository>('cacheRepository')
+      .set(
+        `weather:forecast:v2:${snapshot.cell}`,
+        snapshot,
+        CACHED_FORECAST_TTL_SECONDS
+      );
+  }
+};
+
+const seedCachedForecast = (
+  latitude: number,
+  longitude: number,
+  freshness: ForecastSnapshotFreshness,
+  contents: ForecastSnapshotContents = {}
+): Promise<void> =>
+  storeCachedForecast(
+    buildForecastSnapshot({
+      cell: cellOf(latitude, longitude),
+      coordinates: { latitude, longitude },
+      freshness,
+      ...contents
+    })
+  );
+
+const RETIRED_DEGREE_DAYS_SNAPSHOT: ForecastSnapshotContents = {
+  withAgronomy: true,
+  withRetiredDegreeDays: true
 };
 
 const csvFields = (csv: string): string[] =>
@@ -309,30 +354,31 @@ Given('the shared cache is flushed', function (this: AgroWorld) {
 Given(
   'a cached weather forecast exists for coordinates {float}, {float} that is expired but within grace',
   async function (this: AgroWorld, latitude: number, longitude: number) {
-    const cell = cellOf(latitude, longitude);
+    await seedCachedForecast(latitude, longitude, 'expiredWithinGrace');
+  }
+);
 
-    const now = Date.now();
-    const forecast = {
-      cell,
-      coordinates: { latitude, longitude },
-      source: 'open-meteo',
-      generatedAt: new Date(now - 10_000 * 1000).toISOString(),
-      expiresAt: new Date(now - 1_000 * 1000).toISOString(),
-      stale: false,
-      days: Array.from({ length: 16 }, (_, index) => ({
-        date: new Date(now + index * 86_400_000).toISOString().slice(0, 10),
-        temperature: { min: 10, max: 20, mean: 15 },
-        precipitation: 0.5
-      }))
-    };
+Given(
+  'a cached weather forecast holding the retired degree-day figure exists for coordinates {float}, {float}',
+  async function (this: AgroWorld, latitude: number, longitude: number) {
+    await seedCachedForecast(
+      latitude,
+      longitude,
+      'fresh',
+      RETIRED_DEGREE_DAYS_SNAPSHOT
+    );
+  }
+);
 
-    const { container, appContainer } = suite();
-    for (const current of new Set([container, appContainer])) {
-      const cache = current.resolve<{
-        set: (key: string, value: unknown, ttl: number) => Promise<void>;
-      }>('cacheRepository');
-      await cache.set(`weather:forecast:v2:${cell}`, forecast, 86400);
-    }
+Given(
+  'a cached weather forecast holding the retired degree-day figure exists for coordinates {float}, {float} that is expired but within grace',
+  async function (this: AgroWorld, latitude: number, longitude: number) {
+    await seedCachedForecast(
+      latitude,
+      longitude,
+      'expiredWithinGrace',
+      RETIRED_DEGREE_DAYS_SNAPSHOT
+    );
   }
 );
 
@@ -472,6 +518,29 @@ Then(
         assert.notProperty(day, field, `Day ${day.date} holds ${field}`);
       }
     }
+  }
+);
+
+const registeredCellCount = (
+  latitude: number,
+  longitude: number
+): Promise<number> =>
+  suite()
+    .client.db()
+    .collection<MongoWeatherCellDocument>('weather_cells')
+    .countDocuments({ _id: cellOf(latitude, longitude) });
+
+Then(
+  'a weather cell is registered for coordinates {float}, {float}',
+  async function (this: AgroWorld, latitude: number, longitude: number) {
+    assert.strictEqual(await registeredCellCount(latitude, longitude), 1);
+  }
+);
+
+Then(
+  'no weather cell is registered for coordinates {float}, {float}',
+  async function (this: AgroWorld, latitude: number, longitude: number) {
+    assert.strictEqual(await registeredCellCount(latitude, longitude), 0);
   }
 );
 

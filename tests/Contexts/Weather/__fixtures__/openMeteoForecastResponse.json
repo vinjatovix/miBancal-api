@@ -14,7 +14,6 @@
     "sunshine_duration": [0, 34451.89, 34253.82],
     "sunrise": ["2026-11-21T08:07", "2026-11-22T08:08", null],
     "sunset": ["2026-11-21T17:53", "2026-11-22T17:52", null],
-    "growing_degree_days_base_0_limit_50": [11.58, 10.48, 7.55],
     "relative_humidity_2m_min": [70, 43, 49],
     "relative_humidity_2m_max": [92, 93, 92],
     "relative_humidity_2m_mean": [81, 64, 73],

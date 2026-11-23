@@ -44,7 +44,6 @@ describe('mapOpenMeteoForecast', () => {
         sunrise: '2026-11-21T08:07',
         sunset: '2026-11-21T17:53'
       },
-      gdd: 11.58,
       relativeHumidity: { min: 70, max: 92, mean: 81 },
       precipitationProbability: { min: 5, max: 78, mean: 30 },
       precipitationHours: 6,
@@ -60,12 +59,6 @@ describe('mapOpenMeteoForecast', () => {
 
     expect(third).not.toHaveProperty('et0');
     expect(JSON.stringify(mapFixture())).not.toContain('null');
-  });
-
-  it('passes the growing degree days through unchanged', () => {
-    expect(mapFixture().days.map((day) => day.gdd)).toEqual([
-      11.58, 10.48, 7.55
-    ]);
   });
 
   it('keeps the day length when sunrise and sunset are missing', () => {

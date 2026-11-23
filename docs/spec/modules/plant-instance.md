@@ -160,7 +160,7 @@ type CropThermalProgress = {
    $$\text{min}' = \max(T_{base}, \min(T_{min}, T_{cutoff}))$$
    $$\text{max}' = \max(T_{base}, \min(T_{max}, T_{cutoff}))$$
    $$\text{GDD}_{day} = \max\left(0, \frac{\text{min}' + \text{max}'}{2} - T_{base}\right)$$
-   This explicitly does NOT reuse the weather module's generic base-0 `gdd`.
+   The weather module exposes no degree-day figure; this calculation is the only source of crop degree days.
 2. **Adaptive Milestone Projection**:
    If $\text{accumulatedGdd} < \text{targetGdd}$, the remaining degree-days are projected day-by-day:
    - First, across the 16-day forecast from `/api/v1/weather/forecast`.
