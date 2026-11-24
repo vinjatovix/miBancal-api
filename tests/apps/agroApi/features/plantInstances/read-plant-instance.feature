@@ -55,3 +55,4 @@ Feature: Read Plant Instance (Crop)
         And response matches OpenAPI contract
         And the response body matches "2026-03-01" for field "sownAt"
         And the response body matches "2026-04-10" for field "transplantedAt"
+        And the response crop should list its moves on the days "2026-04-10"

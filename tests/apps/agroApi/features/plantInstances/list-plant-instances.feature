@@ -21,6 +21,16 @@ Feature: List Plant Instances (Crops)
         Then the response status code should be 200
         And response matches OpenAPI contract
 
+    Scenario: A transplanted crop is listed with its transplant history
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567859" sown on "2026-03-01" and transplanted on the days "2026-04-01" exists in the bed at 30, 30
+        When I send a GET user request to "/api/v1/plant-instances?filter[bedId][eq]=<bedId>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the listed crop "e7b0e1b2-5f11-4a12-8e12-9c1234567859" should list its moves on the days "2026-04-01"
+
     Scenario: Unknown query parameters are rejected with 400
         When I send a GET user request to "/api/v1/plant-instances?unknownParam=123"
         Then the response status code should be 400

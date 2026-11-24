@@ -76,7 +76,7 @@ describe('plant instance request schemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
       'refuses the %s field',
       async (field) => {
         const errors = await errorsOf(placePlantInstanceRequest, {
@@ -130,7 +130,7 @@ describe('plant instance request schemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
       'refuses the %s field',
       async (field) => {
         const errors = await errorsOf(updatePlantInstanceRequest, {

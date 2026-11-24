@@ -92,6 +92,8 @@ To prevent race conditions across parallel consumers (such as processing a "wate
 
 ---
 
+- **`plant-instance.transplanted`** `[DELIVERED — [Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations), 2026-11-24]`: recorded by `PlantInstance.transplantTo`, one per moved crop, and staged in the outbox in the same transaction as the move (pulled before the unit of work, which may retry its callback). `aggregateId` is the crop id; payload `{ plantInstanceId, ownerId, fromBedId, toBedId, transplantedAt: 'YYYY-MM-DD', transplantedBy }`. Its partition key is `plantInstanceId`, so every event of a crop's life shares one partition. No consumer yet (a cultivation-log `transplant` entry or the seed bank may subscribe later); its payload Zod schema is added with the first consumer, as `bedDeletedPayloadSchema` was.
+
 ### 3.3 Strict Consumer Idempotence (Duplicate Protection)
 
 Because the Outbox publisher guarantees _at-least-once_ delivery, network failures or consumer crashes will eventually cause duplicate messages to be processed.

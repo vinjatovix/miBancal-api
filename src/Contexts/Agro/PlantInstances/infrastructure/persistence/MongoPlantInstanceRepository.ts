@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mongo/MongoPageQuery.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
+import type { TransplantRecordPrimitives } from '../../domain/entities/TransplantRecord.js';
 import {
   PlantInstanceLifecycleStatus,
   type PlantInstancePrimitives
@@ -20,6 +21,7 @@ import type {
   PlantInstanceRepository
 } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { PlantInstancePersistenceMapper } from '../../mappers/interfaces/PlantInstancePersistenceMapper.js';
+import { toMongoTransplantRecord } from './mongoTransplantRecord.js';
 import type { MongoPlantInstanceDocument } from './types/MongoPlantInstanceDocument.js';
 
 // Earliest sown first, `_id` as tie-break, so a bed lists its crops stably.
@@ -67,6 +69,27 @@ export class MongoPlantInstanceRepository
 
   protected activeFilter(): UnknownRecord {
     return { instanceStatus: PlantInstanceLifecycleStatus.ACTIVE };
+  }
+
+  // A transplant is the only diff that changes `bedId` or the history; both
+  // must keep the UUID type the bed queries and indexes match on.
+  protected override normalizePatch(diff: UnknownRecord): {
+    set: UnknownRecord;
+    unset: Record<string, ''>;
+  } {
+    const patch = super.normalizePatch(diff);
+
+    if (typeof patch.set.bedId === 'string') {
+      patch.set.bedId = toMongoId(patch.set.bedId);
+    }
+
+    if (Array.isArray(patch.set.transplants)) {
+      patch.set.transplants = (
+        patch.set.transplants as TransplantRecordPrimitives[]
+      ).map(toMongoTransplantRecord);
+    }
+
+    return patch;
   }
 
   // Insert-only: the id comes from the client, so an upsert would let a

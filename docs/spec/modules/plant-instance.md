@@ -81,7 +81,8 @@ A PlantInstance includes:
 - `status`: `'active'` | `'removed'` _(Migration Note: Currently implemented in code as `instanceStatus` with enum `PlantInstanceLifecycleStatus`. Must be migrated to `status` in [Iteration 22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance))._
 - `warnings`: (array of pre-computed and persisted spatial/biological alerts). To secure high-performance reads on the Canvas map, these alerts are evaluated and stored during save/placement write mutations. When calculating seasonality checks (verifying if sowing, transplanting, flowering, or harvesting is occurring in appropriate calendar months), the system inherits the `hemisphere` from the owning User's profile. **`[TARGET STATE (Pending [Iteration 36](../../roadmap.md#iteration-36-apply-southern-hemisphere-sowing-calendar-shift))]`** If the hemisphere is `south`, the sowing, flowering, and harvest calendars of the `Plant` aggregate (if present) are shifted by 6 months dynamically in-memory during validation using the 1-indexed circular arithmetic shift formula: `shiftedMonth = ((month - 1 + 6) % 12) + 1`. This guarantees correct circular month rotation and prevents month 6 (June) from being incorrectly evaluated as month 0, which would violate Zod calendar schema boundaries. If a plant definition lacks a `sowing` block, the sowing seasonality warning is automatically bypassed.
 - `sownAt`: calendar day `YYYY-MM-DD` ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)). Required on every placement (single and batch); the server never fills it in. Future days are accepted (a planned sowing). It can be corrected through `PATCH` (single or batch item) but never cleared (`null` is refused). No date is compared with "today".
-- `transplantedAt`: optional calendar day `YYYY-MM-DD`, read-only. Only the transplant operation of [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations) sets it; placement and update refuse it as an unknown field. It is never earlier than `sownAt` (same day allowed), an invariant checked on every path, including loading a stored crop. The key is omitted while the crop has not been transplanted.
+- `transplants`: read-only list of the crop's moves between beds ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)), oldest first; entries on the same day keep the order they were recorded in. Each entry is `{ transplantedAt, fromBedId, fromLocationId?, toBedId, toLocationId? }`: the day and both beds with their location on that day, so a later bed relocation never rewrites where the crop grew. Only the transplant operation appends to it; placement and update refuse it as an unknown field. Invariants, checked on every path including loading: days never decrease, `sownAt` is not after the first day, each entry starts in the bed the previous one ended in, the last one ends in `bedId`, and no entry stays in the same bed. Stored with every id as a Mongo UUID. The key is omitted while the crop has never been transplanted.
+- `transplantedAt`: optional calendar day `YYYY-MM-DD`, read-only, **derived**: the day of the latest `transplants` entry. It is kept in the response and stored as a copy for the family occupancy pipelines (Iterations 77–78); loading a document whose copy differs from its latest entry fails. The key is omitted while the crop has never been transplanted.
 - `deletedAt`: (optional ISODate / null) _(Migration Note: Currently implemented in code as `removedAt`. Must be migrated to `deletedAt` in [Iteration 22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance))._
 - `variety`: (optional string)
 - `notes`: (optional string)
@@ -101,17 +102,17 @@ A seedbed is an ordinary `Bed` with `bedType: 'seedbed'`, in any location (for e
 
 ---
 
-## 5.3 Transplant Workflow `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations))]`
+## 5.3 Transplant Workflow ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations))
 
-Seedlings sown in a seedbed are eventually moved to a garden bed, possibly in another location.
+Seedlings sown in a seedbed are moved to a garden bed, possibly in another location, with `POST /api/v1/plant-instances/transplant` (api-layer.md §5.2.1). Only this operation changes a crop's bed: `PlantInstance.transplantTo({ from, to, position?, on }, user, at)`.
 
-- **Action:** A secure transplant request is triggered, providing target `bedId` and coordinates `(x, y)`.
-- **Validations:** The backend performs on-the-fly Bed boundary validations, geometric/volumetric spatial collision tests, and companion plant proximity checks.
-- **State Transition:** On validation success:
-  - Sets the instance's `bedId`, `position` coordinates `(x, y)` and `transplantedAt` (never earlier than `sownAt`).
-  - Updates `growthStatus` to `vegetative`.
-  - Registers a `transplant` Event in the chronological cultivation log.
-- **Thinning/Discarding:** Any seedling discarded during thinning does not penalize the seed batch germination rate, as it successfully sprouted in the seedbed.
+- **Crop rules** (in this order): the crop is active (`409`); the origin is its current bed (programming guard); the target is another bed (`400`, detail on `bedId`); the crop is not `harvested` (`409`); the day is not before `sownAt` nor before the latest transplant (`400`, detail on `transplantedAt`; the same day is allowed in both cases, so a wrong move is fixed with a same-day transplant); the position is non-negative.
+- **State transition**: the crop keeps its id, plant, `sownAt`, variety and notes; it takes the target `bedId` and the given position (or none), appends one `transplants` entry, refreshes its audit metadata and records `plant-instance.transplanted` (Sec. 7.3).
+- **Growth status**: a `seeded` crop becomes `planted` unless the target is a `seedbed`; `planted` and `growing` are kept.
+- **Space**: each position is checked with the placement rule of the target bed (spatial.md), against its crops and the other items going there; crops of the request that leave a bed do not occupy it, so two crops can swap beds.
+- **Sowing-day bound**: once transplanted, a sowing-day correction (`PATCH`, single or batch) may not be later than the **first** transplant (same day allowed).
+- **Thinning/Discarding:** seedlings not transplanted are removed with the existing flow; a seedling discarded during thinning does not penalize the seed batch germination rate, as it successfully sprouted in the seedbed.
+- **Out of scope**: the cultivation-log `transplant` entry (left to a consumer of the event) and hardening off.
 
 ---
 
@@ -133,6 +134,8 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 ---
 
 ## 5.5 Crop Thermal Progress & Milestone Projection `[TARGET STATE (Pending [Iteration 84f](../../roadmap.md#iteration-84f-proposal-crop-thermal-progress--adaptive-harvest-projection))]`
+
+**Residence timeline (delivered in [Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)).** `PlantInstance.residences()` returns `{ bedId, locationId?, from }` segments in day order: the first starts on `sownAt` in the first entry's origin bed (or the current bed, without `locationId`, when never transplanted), then one per entry starting on its day. On a day with several entries only the last is kept, and an entry on `sownAt` replaces the initial segment. Each segment ends the day before the next starts; the last is open. Known limitation: a crop never transplanted is placed in its bed's current location for every past day, so if that bed is later moved to another location the earlier days count there.
 
 On the read side (`GET /api/v1/plant-instances/{id}` and bed layout queries), each crop instance whose underlying `Plant` definition specifies `phenology.thermal` exposes its physiological heat accumulation and harvest projection under `thermalProgress`:
 
@@ -191,9 +194,10 @@ Spatial validation is delegated to SpatialService.
 - defines coordinate system
 - defines collision domain
 
-## 7.3 PlantInstance → Events (future)
+## 7.3 PlantInstance → Events
 
-- events modify or annotate state over time
+- `plant-instance.transplanted` ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): recorded by `transplantTo`, one per moved crop, staged in the outbox in the same transaction as the move. Payload `{ plantInstanceId, ownerId, fromBedId, toBedId, transplantedAt, transplantedBy }`; partition key `plantInstanceId`. No consumer yet (see event-bus.md).
+- other events modify or annotate state over time (future)
 - PlantInstance does not own event logic
 
 ---
@@ -218,13 +222,14 @@ Spatial validation is delegated to SpatialService.
 - integration with SpatialService validation
 - linkage to Plant and Bed identifiers
 - place, move and remove are atomic with the bed version raise (one transaction; Sec. 4.1)
+- batch transplant between beds and locations with a read-only transplant history and `residences()` (Sec. 5.3, 5.5)
 
 ---
 
 ## Partial
 
 - lifecycle state machine not formalized
-- event integration missing
+- event integration: only `plant-instance.transplanted` is published so far
 - persistence contract incomplete
 - validation rules still evolving
 - the existing `addPlantToBed.ts` use case and tests are written for the embedded model and must be completely re-architected.

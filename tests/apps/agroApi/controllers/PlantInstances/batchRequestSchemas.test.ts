@@ -2,7 +2,8 @@ import {
   batchPlacePlantInstancesBody,
   batchPlacePlantInstancesRequest,
   batchRemovePlantInstancesRequest,
-  batchUpdatePlantInstancesRequest
+  batchUpdatePlantInstancesRequest,
+  transplantPlantInstancesRequest
 } from '../../../../../src/apps/agroApi/controllers/PlantInstances/requestSchemas.js';
 import type { RequestSchemas } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
@@ -148,7 +149,7 @@ describe('batchRequestSchemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
       'refuses the %s field on an item',
       async (field) => {
         const errors = await errorsOf(batchPlacePlantInstancesRequest, {
@@ -270,6 +271,139 @@ describe('batchRequestSchemas', () => {
       });
 
       expect(errors).toHaveProperty(['items.0.sownAt']);
+    });
+
+    it('refuses a transplant history on an item', async () => {
+      const errors = await errorsOf(batchUpdatePlantInstancesRequest, {
+        items: [{ id: validCropId1, version: 0, transplants: [] }]
+      });
+
+      expect(errors).toEqual({ 'items.0.transplants': 'Unknown field' });
+    });
+  });
+
+  describe('transplantPlantInstancesRequest', () => {
+    const item = (id = validCropId1): Record<string, unknown> => ({
+      id,
+      version: 0,
+      bedId: validBedId,
+      position: { x: 10, y: 20 }
+    });
+    const cropIds = (count: number): string[] =>
+      Array.from(
+        { length: count },
+        (_unused, index) =>
+          `${index.toString(16).padStart(8, '0')}-3333-4333-8333-333333333333`
+      );
+
+    const accepts = async (body: Record<string, unknown>): Promise<void> => {
+      const req = buildRequest({ body });
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(transplantPlantInstancesRequest, req, res)
+      ).resolves.toBeUndefined();
+    };
+
+    it('accepts a day and items with and without a position', async () => {
+      await accepts({
+        transplantedAt: '2026-04-15',
+        items: [item(), { id: validCropId2, version: 3, bedId: validBedId }]
+      });
+    });
+
+    it('accepts exactly 100 items', async () => {
+      await accepts({
+        transplantedAt: '2026-04-15',
+        items: cropIds(100).map((id) => item(id))
+      });
+    });
+
+    it('refuses a request without a day', async () => {
+      const errors = await errorsOf(transplantPlantInstancesRequest, {
+        items: [item()]
+      });
+
+      expect(errors).toHaveProperty(['transplantedAt']);
+    });
+
+    it.each(['2026-04-15T08:00:00Z', '15/04/2026', '2026-4-15'])(
+      'refuses the day %s',
+      async (transplantedAt) => {
+        const errors = await errorsOf(transplantPlantInstancesRequest, {
+          transplantedAt,
+          items: [item()]
+        });
+
+        expect(errors).toHaveProperty(['transplantedAt']);
+      }
+    );
+
+    it.each([
+      ['no items', []],
+      ['101 items', cropIds(101).map((id) => item(id))]
+    ])('refuses %s', async (_label, items) => {
+      const errors = await errorsOf(transplantPlantInstancesRequest, {
+        transplantedAt: '2026-04-15',
+        items
+      });
+
+      expect(errors).toHaveProperty('items');
+    });
+
+    it('refuses a crop sent twice', async () => {
+      const errors = await errorsOf(transplantPlantInstancesRequest, {
+        transplantedAt: '2026-04-15',
+        items: [item(), item()]
+      });
+
+      expect(errors.items).toBe('Duplicate item IDs within batch');
+    });
+
+    it.each([
+      ['a crop id that is not a uuid', { id: 'crop-1' }, 'items.0.id'],
+      ['a bed id that is not a uuid', { bedId: 'bed-1' }, 'items.0.bedId'],
+      ['a fractional version', { version: 1.5 }, 'items.0.version'],
+      ['a negative version', { version: -1 }, 'items.0.version'],
+      [
+        'a negative coordinate',
+        { position: { x: -1, y: 5 } },
+        'items.0.position.x'
+      ]
+    ])('refuses %s', async (_label, change, field) => {
+      const errors = await errorsOf(transplantPlantInstancesRequest, {
+        transplantedAt: '2026-04-15',
+        items: [{ ...item(), ...change }]
+      });
+
+      expect(errors).toHaveProperty([field]);
+    });
+
+    it.each([
+      ['transplants', { transplants: [] }, 'items.0.transplants'],
+      ['growthStatus', { growthStatus: 'planted' }, 'items.0.growthStatus'],
+      [
+        'an extra key in position',
+        { position: { x: 1, y: 2, z: 3 } },
+        'items.0.position.z'
+      ]
+    ])('refuses the unknown field %s', async (_label, change, field) => {
+      const errors = await errorsOf(transplantPlantInstancesRequest, {
+        transplantedAt: '2026-04-15',
+        items: [{ ...item(), ...change }]
+      });
+
+      expect(errors).toEqual({ [field]: 'Unknown field' });
+    });
+
+    it('refuses an unknown field at the top of the body', async () => {
+      const errors = await errorsOf(transplantPlantInstancesRequest, {
+        transplantedAt: '2026-04-15',
+        bedId: validBedId,
+        items: [item()]
+      });
+
+      expect(errors).toEqual({ bedId: 'Unknown field' });
     });
   });
 

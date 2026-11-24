@@ -4,6 +4,7 @@ export * from './PlacePlantInstanceController.js';
 export * from './PlacePlantInstanceBatchController.js';
 export * from './RemovePlantInstanceController.js';
 export * from './RemovePlantInstanceBatchController.js';
+export * from './TransplantPlantInstancesController.js';
 export * from './UpdatePlantInstanceController.js';
 export * from './UpdatePlantInstanceBatchController.js';
 export * from './requestSchemas.js';

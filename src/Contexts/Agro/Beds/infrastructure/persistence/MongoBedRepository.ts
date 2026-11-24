@@ -89,6 +89,23 @@ export class MongoBedRepository
     });
   }
 
+  async findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoBedDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(userId),
+          ...this.activeFilter()
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   async conditionalIncrementVersion(
     id: string,
     expectedVersion: number

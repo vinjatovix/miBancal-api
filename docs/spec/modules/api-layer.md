@@ -152,18 +152,17 @@ The PlantInstance properties include a `warnings` field (an array of strings), r
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
-**Crop dates and seedbeds** ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)): every placement carries a required `sownAt` calendar day (`YYYY-MM-DD`, future days allowed); updates may correct it but never clear it; `transplantedAt` is read-only. Zod (`z.iso.date()`) checks the shape and the `CalendarDate` value object repeats the rule in the domain. In a `seedbed`, placements and moves check only the bed's edges and one crop per position (`409` on equal coordinates); crops placed there without `growthStatus` start as `seeded`. The location layout's bed summaries carry `bedType` when the bed has one.
+**Crop dates and seedbeds** ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)): every placement carries a required `sownAt` calendar day (`YYYY-MM-DD`, future days allowed); updates may correct it but never clear it, and not past the first transplant; `transplantedAt` and `transplants` are read-only (Iteration 75). Zod (`z.iso.date()`) checks the shape and the `CalendarDate` value object repeats the rule in the domain. In a `seedbed`, placements and moves check only the bed's edges and one crop per position (`409` on equal coordinates); crops placed there without `growthStatus` start as `seeded`. The location layout's bed summaries carry `bedType` when the bed has one.
 
 _Note on Deletion:_ Removing a plant instance MUST execute a soft delete by changing its status to `'removed'` and setting `deletedAt` (ISODate) to preserve event history integrity. This soft delete immediately liberates the spatial occupancy of the instance, allowing new plant instances to be placed in that same location without collision alerts.
 
-#### 5.2.1 Transplant API `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations))]`
+#### 5.2.1 Batch Transplant API ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations))
 
-> **Proposal (2026-11-23)**: [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations) replaces this single-crop endpoint with a batch `POST /api/v1/plant-instances/transplant` that can move crops across beds and locations, sets `transplantedAt` and emits `plant-instance.transplanted`. This section is updated when the iteration is specified.
-
-- **Endpoint:** `POST /api/v1/plant-instances/:id/transplant`
-- **Behavior:** Takes a target `bedId` and coordinates `(x, y)`. Executes on-the-fly Bed boundary validations, geometric/volumetric spatial collision tests, and companion plant proximity checks.
-- **State Transition:** Updates the instance's `bedId`, `position` coordinates `(x, y)`, and sets `growthStatus` to `'vegetative'`.
-- **Events:** Registers a `'transplant'` Event in the chronological cultivation log.
+- **Endpoint:** `POST /api/v1/plant-instances/transplant` (authenticated). Body `{ transplantedAt, items: [{ id, version, bedId, position? }] }`: one required calendar day for the whole request, 1–100 items with unique crop ids, strict objects at every depth (`transplants`, `growthStatus` or any other unknown field → `400`). No `ETag` and no `If-Match`: concurrency is per item through `version`, as in the other crop batches.
+- **Behavior:** moves each crop to its target bed, which may be in any of the user's locations, with the given position or none. Rules live in `PlantInstance.transplantTo` (plant-instance.md §5.3) and the `TransplantPlantInstances` use case; spatial checks use the placement rule of each target bed, with every crop of the request excluded from its old bed's occupancy.
+- **Error precedence** (all checks run before anything is written; the first failure refuses the whole request): shape `400` → day not a real calendar day `400` → a crop missing, removed or foreign `404` → an origin or target bed missing, deleted or foreign `404` (no existence leak) → stale crop version `412` → crop rules (target is the current bed `400`, harvested `409`, day before `sownAt` or before the latest transplant `400`) → bounds, spacing or one-per-position `409` → a bed changed concurrently at commit `409`.
+- **Atomicity:** one unit of work raises each touched bed's version once (origin and target), writes each crop's diff and stages one `plant-instance.transplanted` event per crop in the outbox. Nothing is written or published on any refusal.
+- **Response:** `200` with the moved crops in request order, each a `PlantInstanceResponse` carrying `transplantedAt` and `transplants`.
 
 ---
 

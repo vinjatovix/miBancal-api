@@ -1810,6 +1810,65 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/plant-instances/transplant:
+    post:
+      summary: Batch transplant crops to other beds
+      description: >-
+        Moves up to 100 of the user's crops to other beds, in any of the user's
+        locations, on one calendar day. Each crop keeps its id, plant, `sownAt`,
+        variety and notes; it takes the target bed and the given position (or
+        none), records `transplantedAt` and appends an entry to `transplants`.
+        A `seeded` crop becomes `planted` unless the target is a `seedbed`.
+        Positions are checked as for a placement in the target bed: in a
+        `seedbed` only its edges and one crop per position, elsewhere also plant
+        spacing against the bed's crops and the other items going there. Crops
+        of the request that leave a bed do not occupy it. All or nothing: any
+        failed check refuses the whole request, and every bed that gains or
+        loses a crop raises its version once. One `plant-instance.transplanted`
+        event is published per moved crop, only if the move is committed.
+      operationId: transplantPlantInstances
+      security:
+        - bearerAuth: []
+      tags:
+        - PlantInstances
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransplantPlantInstancesRequest'
+      responses:
+        '200':
+          description: All crops moved; returned in the order sent.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlantInstanceResponse'
+        # 400: malformed body (missing or invalid day, empty or over 100 items,
+        # duplicate crop, unknown field), a target bed equal to the crop's
+        # current bed, or a day earlier than a crop's `sownAt` or latest
+        # transplant. Same shared response as every other write.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: >-
+            A position outside the target bed, a spacing or same-position
+            collision, a harvested crop, or a bed changed concurrently.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpatialConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/plant-instances/{id}:
     get:
       tags: [PlantInstances]
@@ -5683,9 +5742,8 @@ components:
           $ref: '#/components/schemas/CropGrowthStatus'
         sownAt:
           description: >-
-            Corrects the sowing day. Cannot be cleared (`null` is refused). When
-            the crop has a transplant date, the sowing day may not be later than
-            it.
+            Corrects the sowing day; cannot be cleared (`null` is refused). Not
+            later than the crop's first transplant (same day allowed).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         variety:
@@ -5763,12 +5821,23 @@ components:
           $ref: '#/components/schemas/CalendarDate'
         transplantedAt:
           description: >-
-            Day the crop moved to its final bed. Read-only: present only once the
-            crop has been transplanted (set by the transplant operation, never by
-            placement or update). Never earlier than `sownAt`.
+            Day of the crop's latest transplant. Read-only: present only once
+            the crop has been transplanted (set by the transplant operation,
+            never by placement or update). Never earlier than `sownAt`.
           readOnly: true
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
+        transplants:
+          description: >-
+            The crop's moves between beds, oldest first; entries on the same day
+            keep the order they were recorded in. Read-only and omitted while
+            the crop has never been transplanted; refused as an unknown field on
+            every write.
+          readOnly: true
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/TransplantRecord'
         removedAt:
           type: string
           format: date-time
@@ -5781,6 +5850,75 @@ components:
         version:
           type: integer
           minimum: 0
+
+    TransplantRecord:
+      type: object
+      additionalProperties: false
+      readOnly: true
+      required: [transplantedAt, fromBedId, toBedId]
+      properties:
+        transplantedAt:
+          $ref: '#/components/schemas/CalendarDate'
+        fromBedId:
+          type: string
+          format: uuid
+        fromLocationId:
+          type: string
+          format: uuid
+          description: Location of the origin bed on the transplant day.
+        toBedId:
+          type: string
+          format: uuid
+        toLocationId:
+          type: string
+          format: uuid
+          description: Location of the target bed on the transplant day.
+
+    TransplantPlantInstancesRequest:
+      type: object
+      additionalProperties: false
+      required: [transplantedAt, items]
+      properties:
+        transplantedAt:
+          description: >-
+            Day of the transplant, as the gardener's local calendar day.
+            Required; the server never fills it in. Not earlier than any item's
+            `sownAt` or latest transplant (same day allowed).
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Crop ids must be unique within the request.
+          items:
+            $ref: '#/components/schemas/TransplantPlantInstanceItem'
+
+    TransplantPlantInstanceItem:
+      type: object
+      additionalProperties: false
+      required: [id, version, bedId]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The crop to move.
+        version:
+          type: integer
+          minimum: 0
+          description: The crop's current version; a stale one answers `412`.
+        bedId:
+          type: string
+          format: uuid
+          description: >-
+            Target bed: active, owned by the user, in any location, and not the
+            crop's current bed.
+        position:
+          description: >-
+            Position in the target bed. Omit it to move the crop without a spot;
+            no spatial check is made for it.
+          allOf:
+            - $ref: '#/components/schemas/Coordinates'
 
     PaginatedPlantInstances:
       type: object
@@ -5875,7 +6013,9 @@ components:
         growthStatus:
           $ref: '#/components/schemas/CropGrowthStatus'
         sownAt:
-          description: Corrects the sowing day; cannot be cleared.
+          description: >-
+            Corrects the sowing day; cannot be cleared. Not later than the
+            crop's first transplant (same day allowed).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         variety:

@@ -350,6 +350,7 @@ Feature: Place a Crop in a Bed
             | field          |
             | plantedAt      |
             | transplantedAt |
+            | transplants    |
 
     Scenario Outline: Placing a crop with a sowing day that is not a calendar day is refused (<sownAt>)
         Given a family exists

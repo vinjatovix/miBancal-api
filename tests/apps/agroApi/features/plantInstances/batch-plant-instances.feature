@@ -452,3 +452,69 @@ Feature: Batch Plant Instances Operations
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567854" should be at version 1
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567855" should be at version 1
         And the bed stored version should be 1
+
+    Scenario: A batch placement with a transplant history is refused
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        When I send a POST user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "bedId": "<bedId>",
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567856",
+                        "plantId": "<plantId>",
+                        "sownAt": "2026-03-01",
+                        "transplants": []
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "items.0.transplants"
+        And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567856"
+
+    Scenario: A batch update with a transplant history is refused
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567857" sown on "2026-03-10" exists in the bed at 20, 20
+        When I send a PATCH user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567857",
+                        "version": 0,
+                        "transplants": []
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "items.0.transplants"
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567857" should be at version 0
+
+    Scenario: A batch update returns the transplant history of a moved crop
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567858" sown on "2026-03-01" and transplanted on the days "2026-04-01,2026-04-20" exists in the bed at 20, 20
+        When I send a PATCH user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567858",
+                        "version": 0,
+                        "notes": "Planted out"
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the listed crop "e7b0e1b2-5f11-4a12-8e12-9c1234567858" should list its moves on the days "2026-04-01,2026-04-20"

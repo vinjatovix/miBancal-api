@@ -1,41 +1,40 @@
 import {
-  CalendarDate,
-  Coordinates
-} from '../../../../shared/domain/value-objects/index.js';
-import { createUserId } from '../../../Auth/domain/UserId.js';
-import { Metadata } from '../../../shared/domain/valueObject/Metadata.js';
-import {
   fromMongoId,
   toMongoId
 } from '../../../shared/infrastructure/persistence/mongo/MongoId.js';
-import { createBedId } from '../../Beds/domain/BedId.js';
-import { createPlantId } from '../../Plants/domain/PlantId.js';
 import { PlantInstance } from '../domain/entities/PlantInstance.js';
-import { createPlantInstanceId } from '../domain/PlantInstanceId.js';
+import {
+  fromMongoTransplantRecord,
+  toMongoTransplantRecord
+} from '../infrastructure/persistence/mongoTransplantRecord.js';
 import type { MongoPlantInstanceDocument } from '../infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import type { PlantInstancePersistenceMapper } from './interfaces/PlantInstancePersistenceMapper.js';
 
 export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
   fromMongoDocument(document: MongoPlantInstanceDocument): PlantInstance {
-    return PlantInstance.create({
-      id: createPlantInstanceId(fromMongoId(document._id)),
-      userId: createUserId(fromMongoId(document.userId)),
-      bedId: createBedId(fromMongoId(document.bedId)),
-      plantId: createPlantId(fromMongoId(document.plantId)),
-      position: document.position
-        ? new Coordinates(document.position.x, document.position.y)
-        : undefined,
+    return PlantInstance.fromPrimitives({
+      id: fromMongoId(document._id),
+      userId: fromMongoId(document.userId),
+      bedId: fromMongoId(document.bedId),
+      plantId: fromMongoId(document.plantId),
+      ...(document.position !== undefined && {
+        position: { x: document.position.x, y: document.position.y }
+      }),
       growthStatus: document.growthStatus,
       instanceStatus: document.instanceStatus,
-      sownAt: CalendarDate.parse(document.sownAt, 'sownAt'),
-      transplantedAt:
-        document.transplantedAt === undefined
-          ? undefined
-          : CalendarDate.parse(document.transplantedAt, 'transplantedAt'),
-      removedAt: document.removedAt ? new Date(document.removedAt) : undefined,
-      variety: document.variety,
-      notes: document.notes,
-      metadata: Metadata.fromPrimitives(document.metadata),
+      sownAt: document.sownAt,
+      ...(document.transplantedAt !== undefined && {
+        transplantedAt: document.transplantedAt
+      }),
+      ...(document.transplants !== undefined && {
+        transplants: document.transplants.map(fromMongoTransplantRecord)
+      }),
+      ...(document.removedAt !== undefined && {
+        removedAt: document.removedAt
+      }),
+      ...(document.variety !== undefined && { variety: document.variety }),
+      ...(document.notes !== undefined && { notes: document.notes }),
+      metadata: document.metadata,
       version: document.version
     });
   },
@@ -62,6 +61,9 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
 
     if (instance.transplantedAt !== undefined) {
       doc.transplantedAt = instance.transplantedAt.toString();
+      doc.transplants = instance.transplants.map((entry) =>
+        toMongoTransplantRecord(entry.toPrimitives())
+      );
     }
 
     if (instance.removedAt !== undefined) {
