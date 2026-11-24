@@ -1,7 +1,17 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { BedName } from '../../../../../../src/Contexts/Agro/Beds/domain/BedName.js';
 import { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
+import type { BedClassificationChanges } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedClassificationChanges.js';
+import type { BedProps } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedProps.js';
 import { BedDeleted } from '../../../../../../src/Contexts/Agro/Beds/domain/events/index.js';
+import {
+  BED_ENVIRONMENTS,
+  type BedEnvironment
+} from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedEnvironment.js';
+import {
+  BED_TYPES,
+  type BedType
+} from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
 import { bedDomainMapper } from '../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -10,6 +20,7 @@ import {
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
 import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
+import { invalidArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { BedFactory } from '../mothers/BedFactory.js';
 
 describe('Bed (unit)', () => {
@@ -484,6 +495,249 @@ describe('Bed (unit)', () => {
           'gardener'
         )
       ).toThrow(DomainConflictException);
+    });
+  });
+
+  describe('environment and bed type', () => {
+    const OLD = new Date('2024-01-01T00:00:00.000Z');
+    const AT = new Date('2024-06-01T00:00:00.000Z');
+    const AUDIT_KEPT = { updatedAt: OLD, updatedBy: 'creator' };
+    const AUDIT_REFRESHED = { updatedAt: AT, updatedBy: 'editor' };
+
+    type Classification = Pick<BedProps, 'environment' | 'bedType'>;
+
+    const unknownValue = <T>(value: string): T => value as unknown as T;
+
+    const classifiedBed = (classification: Classification = {}): Bed =>
+      BedFactory.create({
+        ...classification,
+        metadata: Metadata.fromPrimitives({
+          createdAt: OLD,
+          createdBy: 'creator',
+          updatedAt: OLD,
+          updatedBy: 'creator'
+        })
+      });
+
+    const heldClassification = (
+      target: Bed
+    ): {
+      environment: BedEnvironment | undefined;
+      bedType: BedType | undefined;
+    } => ({
+      environment: target.environment,
+      bedType: target.bedType
+    });
+
+    const auditOf = (target: Bed): { updatedAt: Date; updatedBy: string } => ({
+      updatedAt: target.metadata.updatedAt,
+      updatedBy: target.metadata.updatedBy
+    });
+
+    describe('construction', () => {
+      it.each(BED_ENVIRONMENTS)('exposes the %s environment', (environment) => {
+        expect(classifiedBed({ environment }).environment).toBe(environment);
+      });
+
+      it.each(BED_TYPES)('exposes the %s type', (bedType) => {
+        expect(classifiedBed({ bedType }).bedType).toBe(bedType);
+      });
+
+      it('holds neither attribute when none is given', () => {
+        const unclassified = classifiedBed();
+
+        expect(unclassified.environment).toBeUndefined();
+        expect(unclassified.bedType).toBeUndefined();
+      });
+
+      it.each([
+        [
+          'environment',
+          { environment: unknownValue<BedEnvironment>('polytunnel') }
+        ],
+        ['bedType', { bedType: unknownValue<BedType>('raised-bed') }]
+      ])(
+        'refuses an unknown %s naming the field',
+        (field, classification: Classification) => {
+          const errors = invalidArgumentErrorsOf(() =>
+            classifiedBed(classification)
+          );
+
+          expect(Object.keys(errors)).toEqual([field]);
+        }
+      );
+    });
+
+    describe('reclassify', () => {
+      it.each<
+        [
+          string,
+          Classification,
+          BedClassificationChanges,
+          Classification,
+          boolean
+        ]
+      >([
+        ['nothing held and nothing sent', {}, {}, {}, false],
+        [
+          'no environment kept when cleared',
+          {},
+          { environment: null },
+          {},
+          false
+        ],
+        [
+          'outdoor set on a bed with no environment',
+          {},
+          { environment: 'outdoor' },
+          { environment: 'outdoor' },
+          true
+        ],
+        [
+          'greenhouse set on a bed with no environment',
+          {},
+          { environment: 'greenhouse' },
+          { environment: 'greenhouse' },
+          true
+        ],
+        [
+          'outdoor sent again',
+          { environment: 'outdoor' },
+          { environment: 'outdoor' },
+          { environment: 'outdoor' },
+          false
+        ],
+        [
+          'outdoor cleared',
+          { environment: 'outdoor' },
+          { environment: null },
+          {},
+          true
+        ],
+        [
+          'greenhouse replaced by indoor',
+          { environment: 'greenhouse' },
+          { environment: 'indoor' },
+          { environment: 'indoor' },
+          true
+        ],
+        [
+          'greenhouse kept when omitted',
+          { environment: 'greenhouse' },
+          {},
+          { environment: 'greenhouse' },
+          false
+        ],
+        ['no type kept when cleared', {}, { bedType: null }, {}, false],
+        [
+          'in_ground set on a bed with no type',
+          {},
+          { bedType: 'in_ground' },
+          { bedType: 'in_ground' },
+          true
+        ],
+        [
+          'raised_bed sent again',
+          { bedType: 'raised_bed' },
+          { bedType: 'raised_bed' },
+          { bedType: 'raised_bed' },
+          false
+        ],
+        [
+          'raised_bed cleared',
+          { bedType: 'raised_bed' },
+          { bedType: null },
+          {},
+          true
+        ],
+        [
+          'container replaced by seedbed',
+          { bedType: 'container' },
+          { bedType: 'seedbed' },
+          { bedType: 'seedbed' },
+          true
+        ],
+        [
+          'container kept when omitted',
+          { bedType: 'container' },
+          {},
+          { bedType: 'container' },
+          false
+        ],
+        [
+          'only the type replaced',
+          { environment: 'indoor', bedType: 'seedbed' },
+          { bedType: 'container' },
+          { environment: 'indoor', bedType: 'container' },
+          true
+        ]
+      ])('%s', (_, stored, changes, expected, changed) => {
+        const target = classifiedBed(stored);
+
+        target.reclassify(changes, 'editor', AT);
+
+        expect(heldClassification(target)).toEqual(expected);
+        expect(auditOf(target)).toEqual(changed ? AUDIT_REFRESHED : AUDIT_KEPT);
+      });
+
+      it.each<[string, BedClassificationChanges]>([
+        [
+          'environment',
+          { environment: unknownValue<BedEnvironment>('polytunnel') }
+        ],
+        ['bedType', { bedType: unknownValue<BedType>('Raised_Bed') }]
+      ])(
+        'refuses an unknown %s and leaves the bed unchanged',
+        (field, changes) => {
+          const target = classifiedBed({
+            environment: 'greenhouse',
+            bedType: 'container'
+          });
+
+          const errors = invalidArgumentErrorsOf(() =>
+            target.reclassify(changes, 'editor', AT)
+          );
+
+          expect(Object.keys(errors)).toEqual([field]);
+          expect(heldClassification(target)).toEqual({
+            environment: 'greenhouse',
+            bedType: 'container'
+          });
+          expect(auditOf(target)).toEqual(AUDIT_KEPT);
+        }
+      );
+
+      it('refuses to reclassify a deleted bed', () => {
+        const target = classifiedBed();
+        target.markAsDeleted('editor');
+
+        expect(() =>
+          target.reclassify({ environment: 'indoor' }, 'editor', AT)
+        ).toThrow(DomainConflictException);
+      });
+
+      it('keeps both attributes through the other bed changes', () => {
+        const target = classifiedBed({
+          environment: 'greenhouse',
+          bedType: 'container'
+        });
+
+        target.rename('Another name', 'editor', AT);
+        target.resize({ width: 150 }, 'editor', AT);
+        target.relocate(
+          '22222222-2222-4222-8222-222222222222',
+          { latitude: 40.4168, longitude: -3.7038 },
+          'editor',
+          AT
+        );
+        target.place({ x: 10, y: 20 }, 90, undefined, 'editor', AT);
+        target.unplace('editor', AT);
+
+        expect(heldClassification(target)).toEqual({
+          environment: 'greenhouse',
+          bedType: 'container'
+        });
+      });
     });
   });
 });

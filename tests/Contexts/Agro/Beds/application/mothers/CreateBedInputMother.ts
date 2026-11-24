@@ -14,4 +14,12 @@ export class CreateBedInputMother {
       ...overrides
     };
   }
+
+  static classified(overrides: Partial<CreateBedInput> = {}): CreateBedInput {
+    return CreateBedInputMother.random({
+      environment: 'greenhouse',
+      bedType: 'container',
+      ...overrides
+    });
+  }
 }

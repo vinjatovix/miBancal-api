@@ -64,6 +64,9 @@ export class UpdateBed {
     if (Object.keys(changes.dimensions).length > 0) {
       bed.resize(changes.dimensions, user.username, at);
     }
+    if (Object.keys(changes.classification).length > 0) {
+      bed.reclassify(changes.classification, user.username, at);
+    }
     if (changes.locationId !== undefined) {
       if (changes.locationId === null) {
         throw new InvalidArgumentException(

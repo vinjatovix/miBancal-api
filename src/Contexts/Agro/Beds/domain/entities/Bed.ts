@@ -1,4 +1,5 @@
 import { hasStateChanged } from '../../../../../shared/domain/diff/hasStateChanged.js';
+import { patchField } from '../../../../../shared/domain/utils/patchField.js';
 import type { UserId } from '../../../../Auth/domain/UserId.js';
 import { AggregateRoot } from '../../../../shared/domain/entities/AggregateRoot.js';
 import {
@@ -14,7 +15,17 @@ import { PositiveNumber } from '../../../../shared/domain/valueObject/PositiveNu
 import type { BedId } from '../BedId.js';
 import { BedName } from '../BedName.js';
 import { BedDeleted } from '../events/index.js';
+import {
+  type BedClassification,
+  pickBedClassification
+} from '../valueObjects/BedClassification.js';
+import {
+  assertBedEnvironment,
+  type BedEnvironment
+} from '../valueObjects/BedEnvironment.js';
 import { BedRotation } from '../valueObjects/BedRotation.js';
+import { assertBedType, type BedType } from '../valueObjects/BedType.js';
+import type { BedClassificationChanges } from './types/BedClassificationChanges.js';
 import type { BedDimensionsChanges } from './types/BedDimensionsChanges.js';
 import type { BedGeographicSnapshot } from './types/BedGeographicSnapshot.js';
 import type { BedPosition } from './types/BedPosition.js';
@@ -22,11 +33,20 @@ import type { BedProps } from './types/BedProps.js';
 
 type BedState = BedProps & { version: number };
 
+const assertClassification = ({
+  environment,
+  bedType
+}: BedClassification): void => {
+  if (environment !== undefined) assertBedEnvironment(environment);
+  if (bedType !== undefined) assertBedType(bedType);
+};
+
 export class Bed extends AggregateRoot<BedId> {
   private props: Readonly<BedState>;
 
   constructor(props: BedProps) {
     super(props.id);
+    assertClassification(props);
 
     this.props = Object.freeze({
       ...props,
@@ -48,6 +68,14 @@ export class Bed extends AggregateRoot<BedId> {
 
   get netOrientation(): number | undefined {
     return this.props.netOrientation;
+  }
+
+  get environment(): BedEnvironment | undefined {
+    return this.props.environment;
+  }
+
+  get bedType(): BedType | undefined {
+    return this.props.bedType;
   }
 
   get width(): PositiveNumber {
@@ -149,6 +177,35 @@ export class Bed extends AggregateRoot<BedId> {
     if (!hasStateChanged(before, after)) return;
 
     this.commit({ width, height, depth }, user, at);
+  }
+
+  reclassify(
+    changes: BedClassificationChanges,
+    user: string,
+    at: Date = new Date()
+  ): void {
+    if (this.isDeleted) {
+      throw new DomainConflictException('Cannot reclassify a deleted bed');
+    }
+
+    const next = pickBedClassification({
+      environment: patchField(changes.environment, this.props.environment),
+      bedType: patchField(changes.bedType, this.props.bedType)
+    });
+    assertClassification(next);
+
+    const current = pickBedClassification(this.props);
+    if (!hasStateChanged(current, next)) return;
+
+    const nextProps: BedState = {
+      ...this.props,
+      metadata: Metadata.update(this.props.metadata, user, at)
+    };
+
+    delete nextProps.environment;
+    delete nextProps.bedType;
+
+    this.props = Object.freeze({ ...nextProps, ...next });
   }
 
   /**

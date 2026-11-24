@@ -10,6 +10,7 @@ import {
 import { createBedId } from '../domain/BedId.js';
 import { BedName } from '../domain/BedName.js';
 import { Bed } from '../domain/entities/Bed.js';
+import { pickBedClassification } from '../domain/valueObjects/BedClassification.js';
 import type { BedPersistenceMapper } from './interfaces/BedPersistenceMapper.js';
 
 export const bedPersistenceMapper: BedPersistenceMapper = {
@@ -38,6 +39,7 @@ export const bedPersistenceMapper: BedPersistenceMapper = {
       ...(document.netOrientation !== undefined && {
         netOrientation: document.netOrientation
       }),
+      ...pickBedClassification(document),
       metadata: Metadata.fromPrimitives(document.metadata),
       deleted: document.deleted,
       ...(document.deletedAt && { deletedAt: new Date(document.deletedAt) }),
@@ -61,6 +63,7 @@ export const bedPersistenceMapper: BedPersistenceMapper = {
       ...(bed.netOrientation !== undefined && {
         netOrientation: bed.netOrientation
       }),
+      ...pickBedClassification(bed),
       metadata: bed.metadata.toPrimitives(),
       deleted: bed.isDeleted,
       ...(bed.deletedAt && { deletedAt: bed.deletedAt.toISOString() }),

@@ -155,3 +155,10 @@ Feature: GetBed
             }
             """
         And response matches OpenAPI contract
+
+    Scenario: A bed read with embedded crops and location keeps its environment
+        Given a bed exists with environment "greenhouse"
+        When I send a GET user request to "/api/v1/beds/<bedId>?include=plantInstances,location"
+        Then the response status code should be 200
+        And the response should carry environment "greenhouse" and type ""
+        And response matches OpenAPI contract

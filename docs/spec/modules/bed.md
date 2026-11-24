@@ -82,22 +82,38 @@ Within a `Location` canvas, placed beds must not collide or overlap with each ot
 - Accounts for each bed's physical `width`, `height`, canvas offset `position: { x, y }`, and `rotation` angle.
 - Overlapping beds in a layout update reject the request with `400 Bad Request` (`DomainConflictException` / validation error).
 
-### 5.1 Hybrid Bed Types `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
+### 5.1 Hybrid Bed Types
 
-> **Proposal (2026-11-23)**: `environment` and `bedType` (adding `seedbed`) are scheduled in [Iteration 74a](../../roadmap.md#iteration-74a-proposal-bed-environment-and-bed-type).
+#### 5.1.1 Environment and Bed Type — Implemented ([Iteration 74a](../../roadmap.md#iteration-74a-bed-environment-and-bed-type))
 
-The system supports different growing environments, defined by the `bedType`, `environment`, and lighting properties:
+A bed holds two optional, independent attributes. Every combination is valid (a container can stand in a greenhouse, a seedbed can sit indoors or outdoors), and no rule links them to crops, dimensions, placement or location.
 
-- `bedType`:
-  - `container`: Individual pots, planter boxes, or grow bags.
-  - `raised_bed`: Elevated soil beds with physical wooden or stone boundaries.
-  - `in_ground`: Direct agricultural plots in the soil.
-- `environment`:
-  - `'outdoor'`: Fully exposed to natural weather conditions.
-  - `'indoor'`: Protected indoors; completely bypasses weather checking (Open-Meteo).
-  - `'greenhouse'`: Protected under a greenhouse; bypasses precipitation checking (rain silencing for reminders), but NOT solar microclimate checks by default.
+- `environment` (`BedEnvironment`):
+  - `outdoor`: fully exposed to outdoor weather.
+  - `greenhouse`: under a transparent roof; outdoor rain does not reach it, sunlight does.
+  - `indoor`: inside a building, shielded from outdoor weather.
+- `bedType` (`BedType`):
+  - `in_ground`: a plot in the soil.
+  - `raised_bed`: an elevated bed with physical edges.
+  - `container`: a pot, planter or grow bag.
+  - `seedbed`: a tray or nursery bed where crops start before being transplanted.
+
+Rules:
+
+- Values are matched exactly (case-sensitive, no trimming, text only). The allowed sets are `BED_ENVIRONMENTS` and `BED_TYPES` in the Beds domain; the Zod request schemas and the `Bed` constructor share them, so every construction path (create, load from Mongo, domain mapper) refuses an unknown value.
+- Absence is never filled in. No environment means the bed is outdoors without that being stated, and stays distinct from an explicit `outdoor`; no type means no stated type. No default is stored or returned, and neither attribute is ever `null` or an empty string in storage or responses.
+- `POST /beds` accepts either, both or neither (`null` → 400). `PATCH /beds/{id}` sets or replaces a value, clears it with `null` (the stored key is removed with `$unset`), and leaves an omitted one as it is. `Bed.reclassify` refreshes the audit data only on a real change; sending the held value or clearing an absent one changes nothing (same version). Setting `outdoor` on a bed with no environment, or clearing an explicit `outdoor`, is a real change.
+- Every bed read (create, update, single read with or without `include`, listing) carries exactly the attributes the bed holds. The location layout and the bed summaries embedded in a location do not carry them, and `GET /beds` has no filter on them.
+- What each value does to weather, reminders or spatial rules is decided by the consuming iterations (84f, 84i, 86, 74), not here.
+
+#### 5.1.2 Lighting and Weather Bypasses `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
+
+- `environment` effects (not implemented yet):
+  - `indoor`: completely bypasses weather checking (Open-Meteo).
+  - `greenhouse`: bypasses precipitation checking (rain silencing for reminders), but NOT solar microclimate checks by default.
 - `hasArtificialLight`: (boolean, optional)
   - If set to `true`, the Bed is equipped with artificial crop lighting. This explicitly bypasses all solar microclimate checks and sun exposure matching in the Spatial System, regardless of the `environment` setting (e.g., allowing an outdoor bed with supplementary lights or a tecnified greenhouse to bypass natural sunlight constraints).
+- Volumetric and container rules (§5.2) and relaxed spatial rules for seedbeds are pending as well.
 
 _(Note: For the exact definition of environmental protection level and its behavior in reminders or spatial system, see **Module: Spatial System (spatial.md) Sec. 5.4.1**)_
 
@@ -234,9 +250,9 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 - validation contract enforcement (OpenAPI-driven tests)
 - optimistic concurrency control via `version` and `If-Match` (stale version → `412`, missing `If-Match` → `428`)
 - `BedName` value object (since [Iteration 14](../../roadmap.md#iteration-14-migrate-beds-and-query-dsl-to-zod)): the name is trimmed and never blank (`InvalidArgumentException`), the same rule on create (`bedInputMapper`), rename and load (`bedDomainMapper`, `bedPersistenceMapper`)
-- `UpdateBed` accepts only `name`, `width`, `height` and `depth` (validated by `updateBedRequest`, none nullable); it calls `rename`/`resize` only for the fields sent, so `{}` changes nothing (no audit refresh, version kept) but still checks the version and confirms against storage. Plant instances are never changed by patching the bed
-- aggregate mutation methods: `Bed.rename(name, user)` and `Bed.resize(changes, user)` — both throw `DomainConflictException` on a soft-deleted bed; `resize` validates each dimension with `PositiveNumber.create` before mutating (atomic: if any dimension is invalid, nothing changes)
-- in-memory audit metadata (domain-core.md Sec. 5.2): `rename`/`resize` refresh `updatedAt`/`updatedBy` only on a real change; `markAsDeleted(user, at)` uses one timestamp for `deletedAt` and `updatedAt`. All of them accept an optional `at` timestamp; `UpdateBed` passes one `at` to `rename` and `resize`. `UpdateBed` returns the in-memory bed after `syncVersion` (1 read + 1 write, no read-back)
+- `UpdateBed` accepts `name`, `width`, `height` and `depth` (validated by `updateBedRequest`, none nullable) plus the clearable `environment` and `bedType` (§5.1.1); it calls `rename`/`resize`/`reclassify` only for the fields sent, so `{}` changes nothing (no audit refresh, version kept) but still checks the version and confirms against storage. Plant instances are never changed by patching the bed
+- aggregate mutation methods: `Bed.rename(name, user)`, `Bed.resize(changes, user)` and `Bed.reclassify(changes, user)` — all throw `DomainConflictException` on a soft-deleted bed; `resize` validates each dimension with `PositiveNumber.create` before mutating (atomic: if any dimension is invalid, nothing changes)
+- in-memory audit metadata (domain-core.md Sec. 5.2): `rename`/`resize`/`reclassify` refresh `updatedAt`/`updatedBy` only on a real change; `markAsDeleted(user, at)` uses one timestamp for `deletedAt` and `updatedAt`. All of them accept an optional `at` timestamp; `UpdateBed` passes one `at` to `rename`, `resize` and `reclassify`. `UpdateBed` returns the in-memory bed after `syncVersion` (1 read + 1 write, no read-back)
 - soft deletion cascades: `DeleteBed` soft-deletes the bed first (so an outdated version answers `412` before any crop is touched) and then marks every active crop of the bed as removed with the same timestamp; deleting an already deleted bed returns `404`. Both writes run in one transaction (Sec. 7.2.2)
 - cross-collection transactions ([Iteration 24](../../roadmap.md#iteration-24-wrap-cross-aggregate-mutations-in-acid-transactions)): placing, moving and removing a crop, and deleting a bed, change the bed and its crops together or not at all
 - spatial positioning and rotation inside locations ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)): `position: { x, y }` and `rotation` in `[0, 359]` degrees, `updatePosition`/`updateRotation` aggregate methods, layout orchestration and OBB/SAT collision detection via `BedCollisionDetector`

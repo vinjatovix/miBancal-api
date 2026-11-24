@@ -1,3 +1,4 @@
+import type { BedClassificationChanges } from './BedClassificationChanges.js';
 import type { BedDimensionsChanges } from './BedDimensionsChanges.js';
 
 export type BedChanges = {
@@ -8,4 +9,5 @@ export type BedChanges = {
   locationId?: string | null;
   position?: { x: number; y: number } | null;
   rotation?: number;
+  classification: BedClassificationChanges;
 };

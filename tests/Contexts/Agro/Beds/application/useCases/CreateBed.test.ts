@@ -150,4 +150,26 @@ describe('CreateBed', () => {
 
     repository.assertExistsCalledWith(input.id);
   });
+
+  describe('environment and bed type', () => {
+    it('should persist the sent environment and type', async () => {
+      await useCase.execute(
+        { ...input, environment: 'greenhouse', bedType: 'container' },
+        USER_NAME
+      );
+
+      expect(repository.getStoredPrimitives(input.id)).toMatchObject({
+        environment: 'greenhouse',
+        bedType: 'container'
+      });
+    });
+
+    it('should persist a bed holding neither when none is sent', async () => {
+      await useCase.execute(input, USER_NAME);
+
+      const stored = repository.getStoredPrimitives(input.id);
+      expect(stored).not.toHaveProperty('environment');
+      expect(stored).not.toHaveProperty('bedType');
+    });
+  });
 });

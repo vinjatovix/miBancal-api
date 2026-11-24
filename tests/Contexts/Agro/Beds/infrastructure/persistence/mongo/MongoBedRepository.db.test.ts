@@ -6,6 +6,7 @@ import type { Bed } from '../../../../../../../src/Contexts/Agro/Beds/domain/ent
 import type { BedPrimitives } from '../../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
 import type { BedRepository } from '../../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { MongoBedRepository } from '../../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import type { MongoBedDocument } from '../../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/types/MongoBedDocument.js';
 import { bedDomainMapper } from '../../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
 import { randomUserId } from '../../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -13,6 +14,7 @@ import {
   DomainNotFoundException,
   DomainStaleVersionException
 } from '../../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { toMongoId } from '../../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
   createDbTestContext,
   type DbTestContext
@@ -507,6 +509,67 @@ describe('MongoBedRepository', () => {
       expect(found).toHaveLength(1);
       expect(found[0]?.id).toBe(bed.id);
       expect(found[0]?.locationId).toBe(newLocationId);
+    });
+  });
+
+  describe('environment and bed type', () => {
+    const storedDocument = async (bed: Bed): Promise<MongoBedDocument | null> =>
+      client
+        .db()
+        .collection<MongoBedDocument>('beds')
+        .findOne({ _id: toMongoId(bed.id) });
+
+    it('stores a set attribute as its exact text and raises the version by one', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+      const current = bedDomainMapper.toPrimitives(bed);
+
+      bed.reclassify({ environment: 'greenhouse' }, 'editor');
+      await repository.updateWithDiff(
+        current,
+        bedDomainMapper.toPrimitives(bed)
+      );
+
+      const document = await storedDocument(bed);
+      expect(document?.environment).toBe('greenhouse');
+      expect(document?.version).toBe(current.version + 1);
+    });
+
+    it('removes the key from the stored document when an attribute is cleared', async () => {
+      const bed = BedFactory.create({
+        environment: 'outdoor',
+        bedType: 'raised_bed'
+      });
+      await repository.save(bed);
+      const current = bedDomainMapper.toPrimitives(bed);
+
+      bed.reclassify({ environment: null }, 'editor');
+      await repository.updateWithDiff(
+        current,
+        bedDomainMapper.toPrimitives(bed)
+      );
+
+      const document = await storedDocument(bed);
+      expect(document).not.toHaveProperty('environment');
+      expect(document?.bedType).toBe('raised_bed');
+      expect(document?.version).toBe(current.version + 1);
+    });
+
+    it('writes nothing and keeps the version when the attributes do not change', async () => {
+      const bed = BedFactory.create({ environment: 'indoor' });
+      await repository.save(bed);
+      const current = bedDomainMapper.toPrimitives(bed);
+
+      bed.reclassify({ environment: 'indoor', bedType: null }, 'editor');
+      const outcome = await repository.updateWithDiff(
+        current,
+        bedDomainMapper.toPrimitives(bed)
+      );
+
+      const document = await storedDocument(bed);
+      expect(outcome).toBe('unchanged');
+      expect(document?.environment).toBe('indoor');
+      expect(document?.version).toBe(current.version);
     });
   });
 

@@ -1,6 +1,8 @@
 import type { Server } from 'node:http';
 import request, { type Response } from 'supertest';
 import type { BedPrimitives } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
+import type { BedEnvironment } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedEnvironment.js';
+import type { BedType } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
 import { random } from '../../../../../Contexts/shared/fixtures/random.js';
 
 export const BedSeeder = (server: Server, token: string) => ({
@@ -12,6 +14,8 @@ export const BedSeeder = (server: Server, token: string) => ({
       width: number;
       height: number;
       depth: number;
+      environment: BedEnvironment;
+      bedType: BedType;
     }>
   ) {
     let locationId = overrides?.locationId;
@@ -21,7 +25,7 @@ export const BedSeeder = (server: Server, token: string) => ({
         .set('Authorization', `Bearer ${token}`)
         .send({
           id: random.uuid(),
-          name: `Location ${random.uuid().slice(0, 8)}`,
+          name: `Location ${random.legacyUuid().slice(0, 8)}`,
           latitude: 40.4168,
           longitude: -3.7038
         })
