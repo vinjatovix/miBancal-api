@@ -220,7 +220,13 @@ describe('Crop transactions (integration)', () => {
 
         return () =>
           place.execute(
-            { id: random.uuid(), bedId: bed.id, plantId, position: TARGET },
+            {
+              id: random.uuid(),
+              bedId: bed.id,
+              plantId,
+              position: TARGET,
+              sownAt: PlantInstanceMother.DEFAULT_SOWN_AT
+            },
             ownerOf(bed)
           );
       });

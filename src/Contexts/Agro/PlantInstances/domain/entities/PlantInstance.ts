@@ -1,6 +1,9 @@
 import { hasStateChanged } from '../../../../../shared/domain/diff/hasStateChanged.js';
 import { patchField } from '../../../../../shared/domain/utils/patchField.js';
-import { Coordinates } from '../../../../../shared/domain/value-objects/index.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../../shared/domain/value-objects/index.js';
 import { createUserId, type UserId } from '../../../../Auth/domain/UserId.js';
 import { AggregateRoot } from '../../../../shared/domain/entities/AggregateRoot.js';
 import {
@@ -28,12 +31,28 @@ import {
 } from './types/index.js';
 
 type PlantInstanceState = PlantInstanceProps & { version: number };
+type PlantInstanceDetails = Pick<
+  PlantInstanceProps,
+  'growthStatus' | 'variety' | 'notes' | 'sownAt'
+>;
 type PlantInstanceMutationChanges = Partial<
   Omit<
     PlantInstanceProps,
     'id' | 'userId' | 'bedId' | 'plantId' | 'metadata' | 'version'
   >
 >;
+
+const detailsSnapshot = ({
+  growthStatus,
+  variety,
+  notes,
+  sownAt
+}: PlantInstanceDetails): Record<string, string | undefined> => ({
+  growthStatus,
+  variety,
+  notes,
+  sownAt: sownAt.toString()
+});
 
 export class PlantInstance
   extends AggregateRoot<PlantInstanceId>
@@ -75,8 +94,12 @@ export class PlantInstance
     return this.props.instanceStatus;
   }
 
-  get plantedAt(): Date {
-    return this.props.plantedAt;
+  get sownAt(): CalendarDate {
+    return this.props.sownAt;
+  }
+
+  get transplantedAt(): CalendarDate | undefined {
+    return this.props.transplantedAt;
   }
 
   get removedAt(): Date | undefined {
@@ -114,21 +137,21 @@ export class PlantInstance
     this.assertVariety(changes.variety ?? undefined);
     this.assertNotes(changes.notes ?? undefined);
 
-    const before = {
-      growthStatus: this.props.growthStatus,
-      variety: this.props.variety,
-      notes: this.props.notes
-    };
-    const after = {
+    const after: PlantInstanceDetails = {
       growthStatus: changes.growthStatus ?? this.props.growthStatus,
       variety: patchField(changes.variety, this.props.variety),
-      notes: patchField(changes.notes, this.props.notes)
+      notes: patchField(changes.notes, this.props.notes),
+      sownAt: changes.sownAt ?? this.props.sownAt
     };
 
-    if (!hasStateChanged(before, after)) {
+    if (!hasStateChanged(detailsSnapshot(this.props), detailsSnapshot(after))) {
       return;
     }
 
+    this.assertTransplantNotBeforeSowing(
+      after.sownAt,
+      this.props.transplantedAt
+    );
     this.commit(after, actingUser, at);
   }
 
@@ -189,13 +212,17 @@ export class PlantInstance
       plantId: this.props.plantId,
       growthStatus: this.props.growthStatus,
       instanceStatus: this.props.instanceStatus,
-      plantedAt: this.props.plantedAt.toISOString(),
+      sownAt: this.props.sownAt.toString(),
       metadata: this.props.metadata.toPrimitives(),
       version: this.props.version
     };
 
     if (this.props.position !== undefined) {
       result.position = this.props.position.toPrimitives();
+    }
+
+    if (this.props.transplantedAt !== undefined) {
+      result.transplantedAt = this.props.transplantedAt.toString();
     }
 
     if (this.props.removedAt !== undefined) {
@@ -226,7 +253,10 @@ export class PlantInstance
       position: p.position ? Coordinates.fromPrimitives(p.position) : undefined,
       growthStatus: p.growthStatus,
       instanceStatus: p.instanceStatus,
-      plantedAt: new Date(p.plantedAt),
+      sownAt: CalendarDate.parse(p.sownAt, 'sownAt'),
+      ...(p.transplantedAt !== undefined && {
+        transplantedAt: CalendarDate.parse(p.transplantedAt, 'transplantedAt')
+      }),
       ...(p.removedAt !== undefined && { removedAt: new Date(p.removedAt) }),
       ...(p.variety !== undefined && { variety: p.variety }),
       ...(p.notes !== undefined && { notes: p.notes }),
@@ -266,6 +296,19 @@ export class PlantInstance
     this.assertCoordinatesInvariants(props.position);
     this.assertVariety(props.variety);
     this.assertNotes(props.notes);
+    this.assertTransplantNotBeforeSowing(props.sownAt, props.transplantedAt);
+  }
+
+  private assertTransplantNotBeforeSowing(
+    sownAt: CalendarDate,
+    transplantedAt: CalendarDate | undefined
+  ): void {
+    if (transplantedAt?.isBefore(sownAt)) {
+      throw new InvalidArgumentException(
+        'A crop cannot be transplanted before it is sown',
+        { sownAt: 'must not be later than transplantedAt' }
+      );
+    }
   }
 
   private assertLifecycleInvariants(props: PlantInstanceProps): void {

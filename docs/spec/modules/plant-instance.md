@@ -62,7 +62,7 @@ PlantInstance is NOT:
 ### 4.1 Persistence Architecture & Aggregate Integration
 
 - **Architecture:** `PlantInstance` is a standalone aggregate root (`PlantInstance` extending `AggregateRoot<PlantInstanceId>`) with its own dedicated MongoDB collection (`plant_instances`), separate repository interface (`PlantInstanceRepository`), and decoupled use cases (`PlacePlantInstance`, `GetPlantInstanceById`, `ListPlantInstances`, `UpdatePlantInstance`, `RemovePlantInstance`). Position coordinates are optional to seamlessly support positionless crop representations.
-- **Transactional guarantee** ([Iteration 24](../../roadmap.md#iteration-24-wrap-cross-aggregate-mutations-in-acid-transactions)): placing, moving and removing a crop also raise the version of its bed. The bed raise and the crop write run in one MongoDB transaction through the `UnitOfWork` port (persistence.md Sec. 5.9.1), so they change together or not at all: a crop id already taken, or any failure of the crop write, leaves the bed version (and its `ETag`) as it was. Every rule is checked before the transaction opens. Editing only `growthStatus`, `variety` or `notes` writes the crop alone, outside any transaction, and leaves the bed version unchanged. See bed.md Sec. 7.2.2.
+- **Transactional guarantee** ([Iteration 24](../../roadmap.md#iteration-24-wrap-cross-aggregate-mutations-in-acid-transactions)): placing, moving and removing a crop also raise the version of its bed. The bed raise and the crop write run in one MongoDB transaction through the `UnitOfWork` port (persistence.md Sec. 5.9.1), so they change together or not at all: a crop id already taken, or any failure of the crop write, leaves the bed version (and its `ETag`) as it was. Every rule is checked before the transaction opens. Editing only `growthStatus`, `variety`, `notes` or `sownAt` writes the crop alone, outside any transaction, and leaves the bed version unchanged. See bed.md Sec. 7.2.2.
 
 ---
 
@@ -76,12 +76,12 @@ A PlantInstance includes:
 - `plantId`: UUID (reference to Plant)
 - `bedId`: UUID (reference to Bed)
 - `seedBatchId`: **`[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`** (optional UUID reference pointing to the user's private `SeedBatch`)
-- `establishment`: **`[TARGET STATE (Pending [Iteration 74](../../roadmap.md#iteration-74-proposal-seedbeds-as-beds-and-explicit-sowing-dates))]`** `direct` | `nursery` (represents how it was established, aligned with the biological catalog's methods). _Migration Note: When this schema change is implemented in code ([Iteration 74](../../roadmap.md#iteration-74-proposal-seedbeds-as-beds-and-explicit-sowing-dates)), a MongoDB migration MUST be created to rename existing `sowingMethod` fields to `establishment`, and to map existing `'starter'` values to `'nursery'`._
 - `position`: Coordinates object `(x, y)`
 - `growthStatus`: (germinating, seedling, vegetative, flowering, fruiting, harvesting, dormant, dead)
 - `status`: `'active'` | `'removed'` _(Migration Note: Currently implemented in code as `instanceStatus` with enum `PlantInstanceLifecycleStatus`. Must be migrated to `status` in [Iteration 22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance))._
 - `warnings`: (array of pre-computed and persisted spatial/biological alerts). To secure high-performance reads on the Canvas map, these alerts are evaluated and stored during save/placement write mutations. When calculating seasonality checks (verifying if sowing, transplanting, flowering, or harvesting is occurring in appropriate calendar months), the system inherits the `hemisphere` from the owning User's profile. **`[TARGET STATE (Pending [Iteration 36](../../roadmap.md#iteration-36-apply-southern-hemisphere-sowing-calendar-shift))]`** If the hemisphere is `south`, the sowing, flowering, and harvest calendars of the `Plant` aggregate (if present) are shifted by 6 months dynamically in-memory during validation using the 1-indexed circular arithmetic shift formula: `shiftedMonth = ((month - 1 + 6) % 12) + 1`. This guarantees correct circular month rotation and prevents month 6 (June) from being incorrectly evaluated as month 0, which would violate Zod calendar schema boundaries. If a plant definition lacks a `sowing` block, the sowing seasonality warning is automatically bypassed.
-- `plantedAt`: ISODate
+- `sownAt`: calendar day `YYYY-MM-DD` ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)). Required on every placement (single and batch); the server never fills it in. Future days are accepted (a planned sowing). It can be corrected through `PATCH` (single or batch item) but never cleared (`null` is refused). No date is compared with "today".
+- `transplantedAt`: optional calendar day `YYYY-MM-DD`, read-only. Only the transplant operation of [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations) sets it; placement and update refuse it as an unknown field. It is never earlier than `sownAt` (same day allowed), an invariant checked on every path, including loading a stored crop. The key is omitted while the crop has not been transplanted.
 - `deletedAt`: (optional ISODate / null) _(Migration Note: Currently implemented in code as `removedAt`. Must be migrated to `deletedAt` in [Iteration 22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance))._
 - `variety`: (optional string)
 - `notes`: (optional string)
@@ -89,37 +89,29 @@ A PlantInstance includes:
 
 ---
 
-## 5.2 Establishment & Germination Lifecycle (Nurseries) `[TARGET STATE (Pending Iterations [54](../../roadmap.md#iteration-54-calculate-germination-rates-dynamically-in-domain) & [74](../../roadmap.md#iteration-74-proposal-seedbeds-as-beds-and-explicit-sowing-dates))]`
+## 5.2 Seedbeds and Sowing Days ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
 
-> **Proposal (2026-11-23)**: [Iteration 74](../../roadmap.md#iteration-74-proposal-seedbeds-as-beds-and-explicit-sowing-dates) replaces this nursery design. The seedbed becomes a `Bed` with `bedType: 'seedbed'` (any location), crops keep coordinates, `plantedAt` becomes `sownAt` plus optional `transplantedAt`, and [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations) moves crops between beds and locations. This section and `establishment` are updated when those iterations are specified.
+A seedbed is an ordinary `Bed` with `bedType: 'seedbed'`, in any location (for example a "Home" location for a windowsill tray). Its crops are ordinary crops: they hold a bed, coordinates and a sowing day. There is no virtual container, no `null` coordinates and no `establishment` flag.
 
-The life of a crop instance can begin through two distinct sowing paths:
-
-1. **Direct Establishment (`direct`):**
-   - The plant is sown directly in the final `Bed` at specific coordinates `(x, y)`.
-   - Instantly undergoes full geometric/volumetric boundary validations.
-   - Decrements seed batch quantity immediately.
-   - **Double-Deduction and Movement Protection [CRITICAL LOGICAL RULE]:** Saving or moving an existing layout (dragging coordinates) fires the `BedLayoutSaved` event. To prevent false seed depletions during mere spatial reorganization, the layout payload MUST explicitly segregate `addedInstances` (newly placed plants) from `movedInstances` (re-positioned existing plants). The stock deduction worker ONLY decrements inventories for IDs listed inside the `addedInstances` array. Additionally, the worker is backed by unique event-id idempotency checks inside Redis to prevent double-deductions during Kafka retries.
-
-2. **Nursery Establishment (`nursery`):**
-   - The plant is started in a seedbed (nursery tray cell) under controlled conditions.
-   - **Nursery State:** The `position` coordinates are `null` and `bedId` points to a virtual container or is `null`.
-   - **Stock Deduction:** Decrements `remainingQuantity` in the linked `SeedBatch` upon sowing.
-   - **Germination Recalculation:** When seeds sprout, the user records the result (e.g., "planted 10, germinated 8"). The system automatically recalculates and updates the `germinationRate` of that `SeedBatch` aggregate. Surviving seedlings are kept in nursery state under `growthStatus: 'seedling'`.
+- **Placement rule.** In a seedbed, placing or moving a crop (single or batch placement, single or batch update) checks only the bed's edges and one crop per position: two crops at exactly equal coordinates conflict (`409`), whatever their radius. Plant spacing does not apply. Every other bed keeps the spacing rule unchanged (see spatial.md).
+- **Default growth status.** A crop placed in a seedbed without a `growthStatus` starts as `seeded`; in any other bed it starts as `planted`. A value sent is always kept. Existing crops are never touched when a bed changes type.
+- **Sowing day.** Every crop records `sownAt` (Sec. 5.1). Crops placed in one batch can carry different days.
+- **Companion advice.** Crops in a seedbed never take part in the location layout's companion graph.
+- **Germination** ([Iteration 54](../../roadmap.md#iteration-54-calculate-germination-rates-dynamically-in-domain), pending): when seeds sprout, the user records the result and the `germinationRate` of the linked `SeedBatch` is recalculated. Stock is decremented once, on placement; moving crops in a layout never decrements it again (the layout payload separates `addedInstances` from `movedInstances`, and the worker is idempotent per event id).
 
 ---
 
 ## 5.3 Transplant Workflow `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations))]`
 
-Survival seedlings started in nurseries (`nursery` sowing) must eventually be moved to a real physical bed.
+Seedlings sown in a seedbed are eventually moved to a garden bed, possibly in another location.
 
 - **Action:** A secure transplant request is triggered, providing target `bedId` and coordinates `(x, y)`.
 - **Validations:** The backend performs on-the-fly Bed boundary validations, geometric/volumetric spatial collision tests, and companion plant proximity checks.
 - **State Transition:** On validation success:
-  - Sets the instance's `bedId` and `position` coordinates `(x, y)`.
+  - Sets the instance's `bedId`, `position` coordinates `(x, y)` and `transplantedAt` (never earlier than `sownAt`).
   - Updates `growthStatus` to `vegetative`.
   - Registers a `transplant` Event in the chronological cultivation log.
-- **Thinning/Discarding:** Any seedling discarded during thinning does not penalize the seed batch germination rate, as it successfully sprouted during the nursery stage.
+- **Thinning/Discarding:** Any seedling discarded during thinning does not penalize the seed batch germination rate, as it successfully sprouted in the seedbed.
 
 ---
 
@@ -146,7 +138,7 @@ On the read side (`GET /api/v1/plant-instances/{id}` and bed layout queries), ea
 
 ```ts
 type CropThermalProgress = {
-  accumulatedGdd: number; // accumulated °C·day from plantedAt to today
+  accumulatedGdd: number; // accumulated °C·day from transplantedAt ?? sownAt to today
   targetGdd: number; // species milestone GDD target
   percentage: number; // min(100, round((accumulatedGdd / targetGdd) * 100))
   projectedHarvestDate?: string; // ISODate string
@@ -156,7 +148,7 @@ type CropThermalProgress = {
 
 ### Calculation Rules & Environmental Boundaries
 
-1. **Specific GDD Calculation**: For each civil day from `plantedAt` up to the current date, daily GDD is derived from the bed's location cell daily minimum and maximum temperatures stored in `weather_daily` using the horizontal cutoff method:
+1. **Specific GDD Calculation**: For each civil day from `transplantedAt ?? sownAt` (the day the crop reached its current bed) up to the current date, daily GDD is derived from the bed's location cell daily minimum and maximum temperatures stored in `weather_daily` using the horizontal cutoff method:
    $$\text{min}' = \max(T_{base}, \min(T_{min}, T_{cutoff}))$$
    $$\text{max}' = \max(T_{base}, \min(T_{max}, T_{cutoff}))$$
    $$\text{GDD}_{day} = \max\left(0, \frac{\text{min}' + \text{max}'}{2} - T_{base}\right)$$

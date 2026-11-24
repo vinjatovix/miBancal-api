@@ -78,6 +78,8 @@ export class AgroWorld extends World {
   activationToken?: string;
   /** Accounts the scenario seeded, by email. */
   readonly seededUsers = new Map<string, SeededUser>();
+  /** Ids of the resources a scenario names (plants, locations, beds), by name. */
+  readonly namedIds = new Map<string, string>();
 
   route?: string;
   method?: HttpMethod;
@@ -88,9 +90,14 @@ export class AgroWorld extends World {
   responses?: request.Response[];
   storedDocument?: Nullable<Record<string, unknown>>;
 
-  /** Values that `<key>` placeholders in routes and bodies can read. */
-  placeholders(): Readonly<Partial<Record<PlaceholderKey, string>>> {
-    const values: Partial<Record<PlaceholderKey, string>> = {};
+  /**
+   * Values that `<key>` placeholders in routes and bodies can read: the
+   * scenario ids, then the resources it named.
+   */
+  placeholders(): Readonly<Partial<Record<string, string>>> {
+    const values: Partial<Record<string, string>> = Object.fromEntries(
+      this.namedIds
+    );
 
     for (const key of PLACEHOLDER_KEYS) {
       const value = this[key];

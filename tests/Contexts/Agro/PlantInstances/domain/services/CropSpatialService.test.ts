@@ -19,7 +19,12 @@ describe('CropSpatialService', () => {
     ];
 
     expect(() =>
-      service.validatePlacement({ bed, proposed, existingCrops })
+      service.validatePlacement({
+        bed,
+        proposed,
+        existingCrops,
+        rule: 'spacing'
+      })
     ).not.toThrow();
   });
 
@@ -37,7 +42,12 @@ describe('CropSpatialService', () => {
       };
 
       expect(() =>
-        service.validatePlacement({ bed, proposed, existingCrops: [] })
+        service.validatePlacement({
+          bed,
+          proposed,
+          existingCrops: [],
+          rule: 'spacing'
+        })
       ).toThrow(DomainConflictException);
     }
   );
@@ -49,7 +59,12 @@ describe('CropSpatialService', () => {
     };
 
     expect(() =>
-      service.validatePlacement({ bed, proposed, existingCrops: [] })
+      service.validatePlacement({
+        bed,
+        proposed,
+        existingCrops: [],
+        rule: 'spacing'
+      })
     ).not.toThrow();
   });
 
@@ -67,7 +82,12 @@ describe('CropSpatialService', () => {
     ];
 
     expect(() =>
-      service.validatePlacement({ bed, proposed, existingCrops })
+      service.validatePlacement({
+        bed,
+        proposed,
+        existingCrops,
+        rule: 'spacing'
+      })
     ).not.toThrow();
   });
 
@@ -85,7 +105,12 @@ describe('CropSpatialService', () => {
     ];
 
     expect(() =>
-      service.validatePlacement({ bed, proposed, existingCrops })
+      service.validatePlacement({
+        bed,
+        proposed,
+        existingCrops,
+        rule: 'spacing'
+      })
     ).toThrow(DomainConflictException);
   });
 
@@ -103,7 +128,12 @@ describe('CropSpatialService', () => {
     ];
 
     expect(() =>
-      service.validatePlacement({ bed, proposed, existingCrops })
+      service.validatePlacement({
+        bed,
+        proposed,
+        existingCrops,
+        rule: 'spacing'
+      })
     ).not.toThrow();
   });
 
@@ -121,7 +151,12 @@ describe('CropSpatialService', () => {
     ];
 
     expect(() =>
-      service.validatePlacement({ bed, proposed, existingCrops })
+      service.validatePlacement({
+        bed,
+        proposed,
+        existingCrops,
+        rule: 'spacing'
+      })
     ).not.toThrow();
   });
 
@@ -139,7 +174,12 @@ describe('CropSpatialService', () => {
     ];
 
     expect(() =>
-      service.validatePlacement({ bed, proposed, existingCrops })
+      service.validatePlacement({
+        bed,
+        proposed,
+        existingCrops,
+        rule: 'spacing'
+      })
     ).not.toThrow();
   });
 
@@ -159,10 +199,99 @@ describe('CropSpatialService', () => {
     expect(() =>
       service.validatePlacement({
         bed,
+        rule: 'spacing',
         proposed,
         existingCrops,
         excludeCropId: 'self-crop'
       })
     ).not.toThrow();
+  });
+
+  describe('one crop per position', () => {
+    const rule = 'onePerPosition' as const;
+    const seedbed = { width: 60, height: 40 };
+    const neighbour = (
+      x: number,
+      y: number,
+      vitalRadiusCm = 25
+    ): {
+      id: string;
+      position: { x: number; y: number };
+      vitalRadiusCm: number;
+    } => ({
+      id: 'neighbour',
+      position: { x, y },
+      vitalRadiusCm
+    });
+
+    it('accepts crops 3 cm apart whatever their spacing', () => {
+      expect(() =>
+        service.validatePlacement({
+          bed: seedbed,
+          rule,
+          proposed: { position: { x: 13, y: 10 }, vitalRadiusCm: 25 },
+          existingCrops: [neighbour(10, 10)]
+        })
+      ).not.toThrow();
+    });
+
+    it('accepts crops half a centimetre apart', () => {
+      expect(() =>
+        service.validatePlacement({
+          bed: seedbed,
+          rule,
+          proposed: { position: { x: 10.5, y: 10 }, vitalRadiusCm: 25 },
+          existingCrops: [neighbour(10, 10)]
+        })
+      ).not.toThrow();
+    });
+
+    it.each([25, 0])(
+      'refuses a crop at the exact position of another (radius %i)',
+      (vitalRadiusCm) => {
+        expect(() =>
+          service.validatePlacement({
+            bed: seedbed,
+            rule,
+            proposed: { position: { x: 10, y: 10 }, vitalRadiusCm },
+            existingCrops: [neighbour(10, 10, vitalRadiusCm)]
+          })
+        ).toThrow(DomainConflictException);
+      }
+    );
+
+    it('lets a moved crop stay at its own position', () => {
+      expect(() =>
+        service.validatePlacement({
+          bed: seedbed,
+          rule,
+          proposed: { position: { x: 10, y: 10 }, vitalRadiusCm: 25 },
+          existingCrops: [neighbour(10, 10)],
+          excludeCropId: 'neighbour'
+        })
+      ).not.toThrow();
+    });
+
+    it('ignores an existing crop without a position', () => {
+      expect(() =>
+        service.validatePlacement({
+          bed: seedbed,
+          rule,
+          proposed: { position: { x: 10, y: 10 }, vitalRadiusCm: 25 },
+          existingCrops: [{ id: 'unplaced', vitalRadiusCm: 25 }]
+        })
+      ).not.toThrow();
+    });
+
+    it('still refuses a crop outside the bed', () => {
+      expect(() =>
+        service.validatePlacement({
+          bed: seedbed,
+          rule,
+          proposed: { position: { x: 61, y: 10 }, vitalRadiusCm: 0 },
+          existingCrops: []
+        })
+      ).toThrow(DomainConflictException);
+    });
   });
 });

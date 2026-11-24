@@ -232,7 +232,7 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 - `CreateLocation`: `name` (`RequiredShortText`), optional geographic fields (`postalCode`, `country`, `timezone`, `hemisphere`), `northAngle` (0–359), `canvasDimensions` (`{ width, height }`); `additionalProperties: false`
 - `UpdateLocation`: JSON Merge Patch; fields `null` unsets, omitted leaves unchanged; accepts `northAngle` and `canvasDimensions`; `additionalProperties: false`
 - `LocationSummary`: lightweight projection for embedding in related resources
-- `LocationLayoutResponse`: full site layout with canvas dimensions, placed beds array, projected plant instance coordinates, and cross-bed companion relationships
+- `LocationLayoutResponse`: full site layout with canvas dimensions, placed beds array, projected plant instance coordinates, and cross-bed companion relationships. `PlacedBedSummary` and `UnplacedBedSummary` carry an optional `bedType` only when the bed states one; crops in a `seedbed` never take part in `companionGraph` ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
 - `BedLayoutPlacementInput`: element schema for `PATCH /api/v1/locations/:id/beds-layout` array (`bedId`, `position: { x, y }`, `rotation`)
 
 ---
@@ -254,6 +254,9 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 - CreatePlantInstanceRequest
 - UpdatePlantInstanceRequest
 - PlantInstanceResponse
+- `CalendarDate`: `type: string`, `format: date`, `YYYY-MM-DD`, a real day ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
+
+Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)): placement (single and every batch item) requires `sownAt` (`CalendarDate`, future days allowed); updates (single and batch item) accept it but never `null`; `PlantInstanceResponse` requires `sownAt` and carries a read-only `transplantedAt` only once the crop has been transplanted. `plantedAt` no longer exists and, like `transplantedAt`, is refused as an unknown field on every write. The list sorts with `sort[sownAt]=asc|desc` (default `desc`, ties broken by crop id); `sort[plantedAt]` → `400`. `growthStatus` has no fixed default in the contract: an omitted value becomes `seeded` in a `seedbed` and `planted` elsewhere.
 
 ---
 

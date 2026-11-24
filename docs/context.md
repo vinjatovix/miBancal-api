@@ -10,7 +10,7 @@ This document serves as the absolute technical baseline and source of truth for 
 
 1.  **Botanical Knowledge Catalog:** A taxonomical and cultural reference library of plants (`plants`) and families (`families`) describing optimal requirements (soil pH, sunlight exposure, root depths, watering) and seasonality calendars.
 2.  **Spatial Distribution Validator:** A pure computational geometry engine that evaluates plant placement coordinate-by-coordinate in real-time. It computes spacing constraints and boundary collisions in an advisory, non-blocking manner (generating warnings), except for impossible $0\text{cm}$ physical overlaps which are strictly blocked.
-3.  **Standalone Crop Instance Manager:** A temporal tracker of living crops (`plantInstance`) sown in physical spaces, tracking their growth phenology, establishment methods (nurseries vs. direct sowing), and dynamic warning lists.
+3.  **Standalone Crop Instance Manager:** A temporal tracker of living crops (`plantInstance`) sown in physical spaces, tracking their growth phenology, their sowing and transplant days, and dynamic warning lists.
 4.  **Chronological Journal & Suggested Care Engine:** An append-only historical log of cultivation events (watering, pruning, harvests) that passively drives stateful, cached care reminders, dynamically adaptive to local weather forecasts (precipitation rain-silencing).
 5.  **Ecological Remedy & Garden Inputs Knowledge Catalog:** A peer-reviewed, empirically verified encyclopedia of natural defenses, fertilizers, biostimulants, and soil amendments (`gardenInputs`), complete with structured multi-step recipes, precise volumetric dosages, safety thresholds, and academic citations (EU Basic Substances, EPA 25(b), university cooperative extensions).
 
@@ -82,10 +82,12 @@ To drive the new system roadmap, this section contrasts the current state of eac
 - **Current State in Code:**
   - Standalone aggregate root (`PlantInstance`) with its own dedicated MongoDB collection (`plant_instances`) and `PlantInstanceRepository` (delivered in `specs/024-extract-plant-instances`).
   - Full CRUD HTTP API at `/api/v1/plant-instances` supporting placement with spatial collision checks (409 on boundary or spacing collision), partial updates, movement, and soft-deletion (`instanceStatus: 'active' | 'removed'`).
-  - Position coordinates are optional to support future nursery establishment.
+  - Position coordinates are optional (a crop can be placed without a spot yet).
+  - Every crop records a required sowing day `sownAt` (`YYYY-MM-DD`, future days allowed, correctable, never cleared) and an optional read-only `transplantedAt` ([Iteration 74](roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
+  - Seedbeds are ordinary beds of type `seedbed` in any location: crops there keep coordinates, only the bed's edges and one crop per position are checked, they start as `seeded` by default and never take part in the companion graph.
 - **Target State (Spec v1.4.0):**
-  - **Nursery Sowing & Seedbed Lifecycle:** Supports direct sowing vs. nursery trays (`establishment: 'direct' | 'nursery'`). Starter tray instances have null coordinates. Sprouting events update the linked `SeedBatch` germination success logs on-the-fly.
-  - **Transplant Workflow:** Seedlings are moved to physical beds via a transplant endpoint, triggering on-the-fly spatial/collision validations and recording a `'transplant'` event.
+  - **Germination:** sprouting events update the linked `SeedBatch` germination success logs on-the-fly.
+  - **Transplant Workflow:** Seedlings are moved from a seedbed to garden beds (possibly in another location) via a transplant endpoint that sets `transplantedAt`, triggering on-the-fly spatial/collision validations and recording a `'transplant'` event.
 
 ### C. Plants Module
 
@@ -210,10 +212,11 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `userId`: Binary (UUID) - Foreign Key.
 - `bedId`: Binary (UUID) - Foreign Key.
 - `plantId`: Binary (UUID) - Foreign Key.
-- `position`: Coordinates object `{ x: number, y: number }` (Optional for nursery).
+- `position`: Coordinates object `{ x: number, y: number }` (Optional: a crop without a spot yet).
 - `growthStatus`: String (Enum: `seed`, `germinated`, `seedling`, `vegetative`, `flowering`, `fruiting`, `harvested`, `dormant`, `dead`).
 - `instanceStatus`: String (Enum: `active`, `removed`).
-- `plantedAt`: ISODate.
+- `sownAt`: String `YYYY-MM-DD` (calendar day, required).
+- `transplantedAt`: String `YYYY-MM-DD` (Optional; never earlier than `sownAt`).
 - `removedAt`: ISODate (Optional).
 - `variety`: String (Optional).
 - `notes`: String (Optional).

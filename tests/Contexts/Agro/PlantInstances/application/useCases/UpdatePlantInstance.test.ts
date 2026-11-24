@@ -10,6 +10,7 @@ import {
   DomainStaleVersionException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
@@ -389,5 +390,161 @@ describe('UpdatePlantInstance', () => {
 
       expect(unitOfWork.runCount).toBe(0);
     });
+  });
+
+  describe('sowing day', () => {
+    const seedSownCrop = (): {
+      bed: ReturnType<typeof BedFactory.fromUser>;
+      crop: PlantInstance;
+    } => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const crop = PlantInstanceMother.create({
+        userId: createUserId(user.id),
+        bedId: bed.id,
+        sownAt: PlantInstanceMother.sownOn('2026-03-10')
+      });
+      plantInstanceRepository.addToStorage(crop);
+
+      return { bed, crop };
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('corrects the sowing day without a unit of work and leaves the bed version', async () => {
+      const { bed, crop } = seedSownCrop();
+
+      const result = await useCase.execute(
+        { id: crop.id, sownAt: '2026-03-01' },
+        user,
+        [crop.version]
+      );
+
+      expect(result.sownAt.toString()).toBe('2026-03-01');
+      expect(
+        plantInstanceRepository.getStored(crop.id)?.sownAt.toString()
+      ).toBe('2026-03-01');
+      expect(unitOfWork.runCount).toBe(0);
+      expect((await bedRepository.findById(bed.id))?.version).toBe(bed.version);
+    });
+
+    it('hands storage an unchanged crop when the same sowing day is sent', async () => {
+      const { crop } = seedSownCrop();
+      const write = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+
+      await useCase.execute({ id: crop.id, sownAt: '2026-03-10' }, user, [
+        crop.version
+      ]);
+
+      const [current, updated] = write.mock.calls[0]!;
+      expect(updated).toEqual(current);
+    });
+
+    it('refuses a sowing day that is not a real day', async () => {
+      const { crop } = seedSownCrop();
+
+      const rejection = useCase.execute(
+        { id: crop.id, sownAt: '2026-02-30' },
+        user,
+        [crop.version]
+      );
+
+      await expect(rejection).rejects.toBeInstanceOf(InvalidArgumentException);
+      await expect(rejection).rejects.toHaveProperty(['errors', 'sownAt']);
+      expect(
+        plantInstanceRepository.getStored(crop.id)?.sownAt.toString()
+      ).toBe('2026-03-10');
+    });
+
+    it('refuses a sowing day that is not a real day before looking up the crop', async () => {
+      const read = jest.spyOn(plantInstanceRepository, 'findOwnedActiveById');
+
+      const rejection = useCase.execute(
+        { id: random.uuid(), sownAt: '2026-02-30' },
+        user,
+        [0]
+      );
+
+      await expect(rejection).rejects.toBeInstanceOf(InvalidArgumentException);
+      expect(read).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('placement rule of the bed', () => {
+    const seedbedSize = {
+      width: PositiveNumber.create(60),
+      height: PositiveNumber.create(40)
+    };
+
+    const twoCrops = (
+      overrides: Parameters<typeof BedFactory.fromUser>[1]
+    ): { moving: PlantInstance } => {
+      const bed = BedFactory.fromUser(user, { ...seedbedSize, ...overrides });
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.withMinSpacing(50);
+      plantRepository.addToStorage(plant);
+      const inBed = { userId: bed.userId, bedId: bed.id };
+      const moving = PlantInstanceMother.fromPlantAtPosition(
+        plant,
+        30,
+        30,
+        inBed
+      );
+      plantInstanceRepository.addToStorage(moving);
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.fromPlantAtPosition(plant, 10, 10, inBed)
+      );
+
+      return { moving };
+    };
+
+    const moveTo = (
+      crop: PlantInstance,
+      x: number,
+      y: number
+    ): ReturnType<UpdatePlantInstance['execute']> =>
+      useCase.execute({ id: crop.id, position: { x, y } }, user, [
+        crop.version
+      ]);
+
+    it('moves a crop 3 cm from a neighbour in a seedbed', async () => {
+      const { moving } = twoCrops({ bedType: 'seedbed' });
+
+      await moveTo(moving, 13, 10);
+
+      expect(plantInstanceRepository.getStored(moving.id)?.position).toEqual(
+        new Coordinates(13, 10)
+      );
+    });
+
+    it('refuses to move a crop onto a neighbour in a seedbed', async () => {
+      const { moving } = twoCrops({ bedType: 'seedbed' });
+
+      await expect(moveTo(moving, 10, 10)).rejects.toThrow(
+        DomainConflictException
+      );
+      expect(plantInstanceRepository.getStored(moving.id)?.position).toEqual(
+        new Coordinates(30, 30)
+      );
+    });
+
+    it('lets a crop stay at its own position in a seedbed', async () => {
+      const { moving } = twoCrops({ bedType: 'seedbed' });
+
+      await expect(moveTo(moving, 30, 30)).resolves.toBeDefined();
+    });
+
+    it.each([{ bedType: 'container' as const }, {}])(
+      'applies plant spacing to the same move in any other bed (%o)',
+      async (overrides) => {
+        const { moving } = twoCrops(overrides);
+
+        await expect(moveTo(moving, 13, 10)).rejects.toThrow(
+          DomainConflictException
+        );
+      }
+    );
   });
 });

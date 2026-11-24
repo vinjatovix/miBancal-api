@@ -22,6 +22,9 @@ import type {
   UnplacedBedSummary
 } from './types/LocationLayoutDto.js';
 
+const bedTypeOf = (bed: Bed): Pick<PlacedBedSummary, 'bedType'> =>
+  bed.bedType === undefined ? {} : { bedType: bed.bedType };
+
 export type GetLocationLayoutDependencies = {
   locationRepository: LocationRepository;
   bedRepository: BedRepository;
@@ -80,7 +83,11 @@ export class GetLocationLayout {
       }
     }
 
-    const companionGraph = await this.computeCompanionGraph(placedBeds, userId);
+    // Seedbed crops are seedlings in a tray, not garden neighbours.
+    const companionGraph = await this.computeCompanionGraph(
+      placedBeds.filter((bed) => !bed.isSeedbed()),
+      userId
+    );
 
     const placedSummaries: PlacedBedSummary[] = placedBeds.map((bed) => {
       const netOrientation = this.calculateNetOrientation(location, bed);
@@ -91,7 +98,8 @@ export class GetLocationLayout {
         height: bed.height.value,
         position: bed.position!,
         rotation: bed.rotation ?? 0,
-        netOrientation
+        netOrientation,
+        ...bedTypeOf(bed)
       };
     });
 
@@ -101,7 +109,8 @@ export class GetLocationLayout {
       width: bed.width.value,
       height: bed.height.value,
       position: null,
-      rotation: 0
+      rotation: 0,
+      ...bedTypeOf(bed)
     }));
 
     return {

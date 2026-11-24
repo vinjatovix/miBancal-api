@@ -1,4 +1,7 @@
-import { Coordinates } from '../../../../../shared/domain/value-objects/Coordinates.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../../shared/domain/value-objects/index.js';
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import { createUserId } from '../../../../Auth/domain/UserId.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
@@ -9,13 +12,15 @@ import { createBedId } from '../../../Beds/domain/BedId.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import { createPlantId } from '../../../Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
+import { defaultGrowthStatusFor } from '../../domain/defaultGrowthStatusFor.js';
 import { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import {
-  CropGrowthStatus,
+  type CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../domain/entities/types/index.js';
 import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 
@@ -24,6 +29,7 @@ export type PlacePlantInstanceBatchItemInput = {
   plantId: string;
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
+  sownAt: string;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -66,6 +72,10 @@ export class PlacePlantInstanceBatch {
     input: PlacePlantInstanceBatchInput,
     user: UserSessionInfo
   ): Promise<PlantInstance[]> {
+    const itemsWithSowingDay = input.items.map((item, index) => ({
+      item,
+      sownAt: CalendarDate.parse(item.sownAt, `items.${index}.sownAt`)
+    }));
     const bed = ensureFound(
       await this.bedRepository.findOwnedActiveById(input.bedId, user.id),
       'Bed',
@@ -113,14 +123,14 @@ export class PlacePlantInstanceBatch {
           height: bed.height.value
         },
         items: spatialItems,
-        existingCrops
+        existingCrops,
+        rule: placementRuleFor(bed.bedType)
       });
     }
 
-    const plantedAt = new Date();
     const metadata = Metadata.create(user.username);
 
-    const instances = input.items.map((item) =>
+    const instances = itemsWithSowingDay.map(({ item, sownAt }) =>
       PlantInstance.create({
         id: createPlantInstanceId(item.id),
         userId: createUserId(user.id),
@@ -129,9 +139,9 @@ export class PlacePlantInstanceBatch {
         position: item.position
           ? new Coordinates(item.position.x, item.position.y)
           : undefined,
-        growthStatus: item.growthStatus ?? CropGrowthStatus.PLANTED,
+        growthStatus: item.growthStatus ?? defaultGrowthStatusFor(bed.bedType),
         instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
-        plantedAt,
+        sownAt,
         ...(item.variety ? { variety: item.variety } : {}),
         ...(item.notes ? { notes: item.notes } : {}),
         metadata,

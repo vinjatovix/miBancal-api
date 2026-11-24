@@ -1,6 +1,8 @@
 import { PlantInstanceLifecycleStatus } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantLifecycleStatus.js';
+import type { MongoPlantInstanceDocument } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import { plantInstanceDomainMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstanceDomainMapper.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
+import { InvalidArgumentException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import { Coordinates } from '../../../../../src/shared/domain/value-objects/Coordinates.js';
 import { PlantInstanceMother } from '../domain/mothers/PlantInstanceMother.js';
 
@@ -55,6 +57,77 @@ describe('PlantInstance Mappers', () => {
       expect(restored.variety).toBe('Cherry');
       expect(restored.notes).toBe('Sweet variety');
       expect(restored.version).toBe(original.version);
+    });
+  });
+
+  describe('sowing and transplant days in storage', () => {
+    it('loads the stored sowing day', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create({
+          sownAt: PlantInstanceMother.sownOn('2026-03-01')
+        })
+      );
+
+      const restored = plantInstancePersistenceMapper.fromMongoDocument(doc);
+
+      expect(doc.sownAt).toBe('2026-03-01');
+      expect(restored.sownAt.toString()).toBe('2026-03-01');
+    });
+
+    it('stores no transplant key when the crop has not been transplanted', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      expect('transplantedAt' in doc).toBe(false);
+      expect('plantedAt' in doc).toBe(false);
+      expect(
+        plantInstancePersistenceMapper.fromMongoDocument(doc).transplantedAt
+      ).toBeUndefined();
+    });
+
+    it('maps the transplant day both ways when present', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create({
+          sownAt: PlantInstanceMother.sownOn('2026-03-01'),
+          transplantedAt: PlantInstanceMother.sownOn('2026-04-10')
+        })
+      );
+
+      const restored = plantInstancePersistenceMapper.fromMongoDocument(doc);
+
+      expect(doc.transplantedAt).toBe('2026-04-10');
+      expect(restored.transplantedAt?.toString()).toBe('2026-04-10');
+    });
+
+    it('refuses to load a document of the old shape without a sowing day', () => {
+      const { sownAt: _sownAt, ...withoutSowing } =
+        plantInstancePersistenceMapper.toMongoDocument(
+          PlantInstanceMother.create()
+        );
+      const oldShape = {
+        ...withoutSowing,
+        plantedAt: '2026-03-01T10:00:00.000Z'
+      } as unknown as MongoPlantInstanceDocument;
+
+      expect(() =>
+        plantInstancePersistenceMapper.fromMongoDocument(oldShape)
+      ).toThrow(InvalidArgumentException);
+    });
+
+    it('refuses to load a transplant earlier than the sowing day', () => {
+      const doc = {
+        ...plantInstancePersistenceMapper.toMongoDocument(
+          PlantInstanceMother.create({
+            sownAt: PlantInstanceMother.sownOn('2026-03-02')
+          })
+        ),
+        transplantedAt: '2026-03-01'
+      };
+
+      expect(() =>
+        plantInstancePersistenceMapper.fromMongoDocument(doc)
+      ).toThrow(InvalidArgumentException);
     });
   });
 

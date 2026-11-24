@@ -305,3 +305,22 @@ Feature: Location Beds Layout Batch Persistence
                 ]
             }
             """
+
+    Scenario: A seedbed cannot overlap another bed on the canvas
+        Given a location named "Home" exists
+        And a bed "Tray" of type "seedbed" is placed at 0, 0 in location "Home"
+        And a bed "Patch" with no type is placed at 300, 0 in location "Home"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/locations/<Home>/beds-layout" with body
+            """
+            [
+                {
+                    "id": "<Tray>",
+                    "position": { "x": 320, "y": 20 },
+                    "rotation": 0
+                }
+            ]
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the bed "Tray" should be stored at 0, 0

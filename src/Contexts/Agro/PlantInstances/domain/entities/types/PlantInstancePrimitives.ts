@@ -11,7 +11,8 @@ export type PlantInstancePrimitives = {
   position?: CoordinatesPrimitives | undefined;
   growthStatus: CropGrowthStatus;
   instanceStatus: PlantInstanceLifecycleStatus;
-  plantedAt: string;
+  sownAt: string;
+  transplantedAt?: string | undefined;
   removedAt?: string | undefined;
   variety?: string | undefined;
   notes?: string | undefined;

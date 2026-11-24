@@ -1605,7 +1605,9 @@ paths:
       description: >
         Places a crop of an existing catalog plant at coordinates inside an active bed
         owned by the authenticated user. Checks spatial rules (boundaries and neighbor spacing)
-        and conditionally increments the bed's version before storing the crop.
+        and conditionally increments the bed's version before storing the crop. In a `seedbed`,
+        plant spacing does not apply: only the bed's edges and one crop per position are
+        checked (409 otherwise).
       security:
         - bearerAuth: []
       requestBody:
@@ -1640,7 +1642,8 @@ paths:
       summary: List user crops
       description: >
         Returns a paginated list of active crops owned by the user. Supports filtering by bed
-        (`filter[bedId][eq]`) and/or plant (`filter[plantId][eq]`), and sorting by `sort[plantedAt]`.
+        (`filter[bedId][eq]`) and/or plant (`filter[plantId][eq]`), and sorting by sowing day
+        with `sort[sownAt]` (ties broken by crop id).
       security:
         - bearerAuth: []
       parameters:
@@ -1656,7 +1659,7 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: sort[plantedAt]
+        - name: sort[sownAt]
           in: query
           required: false
           schema:
@@ -1695,7 +1698,10 @@ paths:
   /api/v1/plant-instances/batch:
     post:
       summary: Batch place plant instances
-      description: Plants multiple crops in a single target bed atomically.
+      description: >-
+        Places up to 100 crops atomically, each with its own `sownAt`. In a
+        `seedbed`, items are checked only against the bed's edges and against
+        exactly repeated positions (among the items and against occupying crops).
       operationId: batchPlacePlantInstances
       security:
         - bearerAuth: []
@@ -1733,7 +1739,10 @@ paths:
 
     patch:
       summary: Batch update and relocate plant instances
-      description: Updates and/or relocates multiple crops within a single target bed atomically with OCC.
+      description: >-
+        Updates and/or relocates up to 100 crops of one bed atomically with OCC.
+        Moves in a `seedbed` follow the seedbed rules; `sownAt` may be corrected
+        per item.
       operationId: batchUpdatePlantInstances
       security:
         - bearerAuth: []
@@ -5620,7 +5629,7 @@ components:
     PlacePlantInstance:
       type: object
       additionalProperties: false
-      required: [id, bedId, plantId]
+      required: [id, bedId, plantId, sownAt]
       properties:
         id:
           type: string
@@ -5634,16 +5643,24 @@ components:
         position:
           description: >
             Omit it for a crop without a spot in the bed yet; spatial checks
-            (boundaries and neighbor spacing) only run when it is sent.
+            only run when it is sent. In a bed of type `seedbed` only the bed's
+            edges and one crop per position (exactly equal coordinates) are
+            checked; plant spacing does not apply. In every other bed the
+            position must also respect the spacing of the neighbouring crops.
           allOf:
             - $ref: '#/components/schemas/Coordinates'
         growthStatus:
+          description: >-
+            When omitted, a crop placed in a `seedbed` starts as `seeded` and
+            any other crop as `planted`. A value sent is always kept.
           allOf:
             - $ref: '#/components/schemas/CropGrowthStatus'
-          default: planted
-        plantedAt:
-          type: string
-          format: date-time
+        sownAt:
+          description: >-
+            Day the crop was sown, or is planned to be sown (future days are
+            accepted). Required; the server never fills it in.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
         variety:
           type: string
           minLength: 1
@@ -5655,11 +5672,22 @@ components:
     UpdatePlantInstance:
       type: object
       additionalProperties: false
+      description: >-
+        Partial update. In a `seedbed`, a new `position` is checked only against
+        the bed's edges and the positions of other crops; elsewhere spacing also
+        applies. `transplantedAt` and `plantedAt` cannot be sent.
       properties:
         position:
           $ref: '#/components/schemas/Coordinates'
         growthStatus:
           $ref: '#/components/schemas/CropGrowthStatus'
+        sownAt:
+          description: >-
+            Corrects the sowing day. Cannot be cleared (`null` is refused). When
+            the crop has a transplant date, the sowing day may not be later than
+            it.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
         variety:
           type: string
           nullable: true
@@ -5669,6 +5697,15 @@ components:
           type: string
           nullable: true
           maxLength: 1000
+
+    CalendarDate:
+      type: string
+      format: date
+      pattern: '^\d{4}-\d{2}-\d{2}$'
+      description: >-
+        A calendar day (`YYYY-MM-DD`) with no time or time zone. Must be a real
+        day (`2026-02-30` is refused).
+      example: '2026-03-01'
 
     Coordinates:
       type: object
@@ -5700,7 +5737,7 @@ components:
         - plantId
         - growthStatus
         - instanceStatus
-        - plantedAt
+        - sownAt
         - metadata
         - version
       properties:
@@ -5722,9 +5759,16 @@ components:
           $ref: '#/components/schemas/CropGrowthStatus'
         instanceStatus:
           $ref: '#/components/schemas/PlantInstanceLifecycleStatus'
-        plantedAt:
-          type: string
-          format: date-time
+        sownAt:
+          $ref: '#/components/schemas/CalendarDate'
+        transplantedAt:
+          description: >-
+            Day the crop moved to its final bed. Read-only: present only once the
+            crop has been transplanted (set by the transplant operation, never by
+            placement or update). Never earlier than `sownAt`.
+          readOnly: true
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
         removedAt:
           type: string
           format: date-time
@@ -5772,6 +5816,7 @@ components:
       required:
         - id
         - plantId
+        - sownAt
       properties:
         id:
           type: string
@@ -5784,8 +5829,12 @@ components:
         position:
           $ref: '#/components/schemas/Coordinates'
         growthStatus:
-          $ref: '#/components/schemas/CropGrowthStatus'
-          default: planted
+          description: >-
+            When omitted, `seeded` in a `seedbed` and `planted` in any other bed.
+          allOf:
+            - $ref: '#/components/schemas/CropGrowthStatus'
+        sownAt:
+          $ref: '#/components/schemas/CalendarDate'
         variety:
           type: string
           nullable: true
@@ -5825,6 +5874,10 @@ components:
           $ref: '#/components/schemas/Coordinates'
         growthStatus:
           $ref: '#/components/schemas/CropGrowthStatus'
+        sownAt:
+          description: Corrects the sowing day; cannot be cleared.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
         variety:
           type: string
           nullable: true
@@ -6338,6 +6391,10 @@ components:
           minimum: 0
           maximum: 359
           example: 135
+        bedType:
+          description: Present only when the bed states its type.
+          allOf:
+            - $ref: '#/components/schemas/BedType'
 
     UnplacedBedSummary:
       type: object
@@ -6369,6 +6426,10 @@ components:
           type: integer
           default: 0
           example: 0
+        bedType:
+          description: Present only when the bed states its type.
+          allOf:
+            - $ref: '#/components/schemas/BedType'
 
     CompanionGraphEdge:
       type: object
@@ -6446,6 +6507,9 @@ components:
           items:
             $ref: '#/components/schemas/UnplacedBedSummary'
         companionGraph:
+          description: >-
+            Companion edges between living crops of placed beds. Crops in a
+            `seedbed` never take part.
           type: array
           items:
             $ref: '#/components/schemas/CompanionGraphEdge'

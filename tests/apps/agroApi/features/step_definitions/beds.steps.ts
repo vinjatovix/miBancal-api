@@ -51,7 +51,7 @@ Given('the bed has a plant', async function (this: AgroWorld) {
     position: { x: 20, y: 20 },
     growthStatus: 'planted',
     instanceStatus: 'active',
-    plantedAt: new Date().toISOString(),
+    sownAt: '2026-03-01',
     metadata: {
       createdAt: new Date(),
       createdBy: 'test-user',
@@ -154,12 +154,15 @@ const classificationFrom = (
   ...(bedType !== '' && { bedType: assertBedType(bedType) })
 });
 
+type SeededSize = { width?: number; height?: number };
+
 async function seedClassifiedBed(
   world: AgroWorld,
-  classification: SeededClassification
+  classification: SeededClassification,
+  size: SeededSize = {}
 ): Promise<void> {
   const bedSeeder = BedSeeder(suite().httpServer, tokenFor(world, 'user'));
-  const bed = await bedSeeder.createOne(classification);
+  const bed = await bedSeeder.createOne({ ...classification, ...size });
 
   world.bedId = bed.id;
 }
@@ -182,6 +185,21 @@ Given(
   'a bed exists with type {string}',
   async function (this: AgroWorld, bedType: string) {
     await seedClassifiedBed(this, classificationFrom('', bedType));
+  }
+);
+
+Given(
+  'a bed exists with type {string} of {int} by {int} cm',
+  async function (
+    this: AgroWorld,
+    bedType: string,
+    width: number,
+    height: number
+  ) {
+    await seedClassifiedBed(this, classificationFrom('', bedType), {
+      width,
+      height
+    });
   }
 );
 

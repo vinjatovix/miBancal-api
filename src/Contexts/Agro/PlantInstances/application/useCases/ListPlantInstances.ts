@@ -13,7 +13,7 @@ export type ListPlantInstancesInput = {
     | undefined;
   sort?:
     | {
-        plantedAt?: 'asc' | 'desc' | undefined;
+        sownAt?: 'asc' | 'desc' | undefined;
       }
     | undefined;
   pagination?:
@@ -47,8 +47,8 @@ function extractPagination(
 }
 
 function extractSort(sort: ListPlantInstancesInput['sort']) {
-  if (!sort?.plantedAt) return undefined;
-  return { field: 'plantedAt' as const, order: sort.plantedAt };
+  if (!sort?.sownAt) return undefined;
+  return { field: 'sownAt' as const, order: sort.sownAt };
 }
 
 export class ListPlantInstances {

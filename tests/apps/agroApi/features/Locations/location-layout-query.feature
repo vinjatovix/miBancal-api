@@ -126,3 +126,38 @@ Feature: Location Visual Layout & Lightweight Embedding
         When I send a GET user request to "/api/v1/locations/99999999-9999-4999-8999-999999999999/layout"
         Then the response status code should be 404
         And response matches OpenAPI contract
+
+    Scenario: A seedbed at home is listed on its own location's canvas only
+        Given a location named "Garden" exists
+        And a location named "Home" exists
+        And a bed "Vegetable patch" with no type is placed at 0, 0 in location "Garden"
+        And a bed "Windowsill tray" of type "seedbed" is placed at 0, 0 in location "Home"
+        And a crop sown on "2026-03-01" exists in the bed at 10, 10
+        When I send a GET user request to "/api/v1/locations/<Home>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout should list the placed bed "Windowsill tray" with type "seedbed"
+        And the layout should not list the bed "Vegetable patch"
+
+    Scenario: The garden canvas does not list the seedbed kept at home
+        Given a location named "Garden" exists
+        And a location named "Home" exists
+        And a bed "Vegetable patch" with no type is placed at 0, 0 in location "Garden"
+        And a bed "Windowsill tray" of type "seedbed" is placed at 0, 0 in location "Home"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout should list the placed bed "Vegetable patch" without a type
+        And the layout should not list the bed "Windowsill tray"
+
+    Scenario: Bed summaries tell their type only when the bed states one
+        Given a location named "Home" exists
+        And a bed "Placed tray" of type "seedbed" is placed at 0, 0 in location "Home"
+        And an unplaced bed "Spare tray" of type "seedbed" exists in location "Home"
+        And a bed "Pot" with no type is placed at 300, 0 in location "Home"
+        When I send a GET user request to "/api/v1/locations/<Home>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout should list the placed bed "Placed tray" with type "seedbed"
+        And the layout should list the unplaced bed "Spare tray" with type "seedbed"
+        And the layout should list the placed bed "Pot" without a type

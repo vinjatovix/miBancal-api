@@ -1,4 +1,5 @@
 import type { BedPosition } from '../../../../Beds/domain/entities/types/BedPosition.js';
+import type { BedType } from '../../../../Beds/domain/valueObjects/BedType.js';
 import type { CompanionGraphEdge } from '../../../../PlantRelations/domain/services/types/CompanionGraphEdge.js';
 
 export interface PlacedBedSummary {
@@ -9,6 +10,7 @@ export interface PlacedBedSummary {
   readonly position: BedPosition;
   readonly rotation: number;
   readonly netOrientation: number;
+  readonly bedType?: BedType;
 }
 
 export interface UnplacedBedSummary {
@@ -18,6 +20,7 @@ export interface UnplacedBedSummary {
   readonly height: number;
   readonly position: null;
   readonly rotation: 0;
+  readonly bedType?: BedType;
 }
 
 export interface LocationCanvasSummary {

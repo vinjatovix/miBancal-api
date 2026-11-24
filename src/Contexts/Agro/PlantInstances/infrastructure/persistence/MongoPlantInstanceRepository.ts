@@ -22,8 +22,8 @@ import type {
 import type { PlantInstancePersistenceMapper } from '../../mappers/interfaces/PlantInstancePersistenceMapper.js';
 import type { MongoPlantInstanceDocument } from './types/MongoPlantInstanceDocument.js';
 
-// Oldest planted first, `_id` as tie-break, so a bed lists its crops stably.
-const BED_CROPS_SORT = { plantedAt: 1, _id: 1 } as const;
+// Earliest sown first, `_id` as tie-break, so a bed lists its crops stably.
+const BED_CROPS_SORT = { sownAt: 1, _id: 1 } as const;
 
 export type MongoPlantInstanceRepositoryDependencies = {
   db: Db;
@@ -135,10 +135,10 @@ export class MongoPlantInstanceRepository
       filter.plantId = toMongoId(params.plantId);
     }
 
-    // `_id` breaks ties: crops planted at the same instant are common, and
-    // without a total order skip/limit could repeat or skip them across pages.
+    // `_id` breaks ties: crops sown on the same day are common, and without a
+    // total order skip/limit could repeat or skip them across pages.
     const order = params.sort?.order ?? 'desc';
-    const sort: SortOptions = { plantedAt: order, _id: order };
+    const sort: SortOptions = { sownAt: order, _id: order };
 
     const { documents, pagination } =
       await MongoPageQuery.find<MongoPlantInstanceDocument>(

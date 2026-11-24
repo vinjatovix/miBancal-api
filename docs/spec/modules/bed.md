@@ -103,8 +103,16 @@ Rules:
 - Values are matched exactly (case-sensitive, no trimming, text only). The allowed sets are `BED_ENVIRONMENTS` and `BED_TYPES` in the Beds domain; the Zod request schemas and the `Bed` constructor share them, so every construction path (create, load from Mongo, domain mapper) refuses an unknown value.
 - Absence is never filled in. No environment means the bed is outdoors without that being stated, and stays distinct from an explicit `outdoor`; no type means no stated type. No default is stored or returned, and neither attribute is ever `null` or an empty string in storage or responses.
 - `POST /beds` accepts either, both or neither (`null` → 400). `PATCH /beds/{id}` sets or replaces a value, clears it with `null` (the stored key is removed with `$unset`), and leaves an omitted one as it is. `Bed.reclassify` refreshes the audit data only on a real change; sending the held value or clearing an absent one changes nothing (same version). Setting `outdoor` on a bed with no environment, or clearing an explicit `outdoor`, is a real change.
-- Every bed read (create, update, single read with or without `include`, listing) carries exactly the attributes the bed holds. The location layout and the bed summaries embedded in a location do not carry them, and `GET /beds` has no filter on them.
-- What each value does to weather, reminders or spatial rules is decided by the consuming iterations (84f, 84i, 86, 74), not here.
+- Every bed read (create, update, single read with or without `include`, listing) carries exactly the attributes the bed holds. The location layout's bed summaries carry `bedType` only when the bed states one (never `environment`); the bed summaries embedded in a location (`GET /locations/{id}?include=beds`) carry neither, and `GET /beds` has no filter on them.
+- What each value does to weather and reminders is decided by the consuming iterations (84f, 84i, 86), not here. The effect of `seedbed` is §5.1.3.
+
+#### 5.1.3 Seedbeds — Implemented ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
+
+A seedbed is an ordinary bed of type `seedbed`, in any location, with its own canvas position and the same bed-to-bed collision rules on the location canvas. `Bed.isSeedbed()` is the semantic getter the other contexts use. It changes three things for its crops, and nothing for the bed itself:
+
+- **Placement:** placing or moving a crop (single or batch placement, single or batch update) checks only the bed's edges and one crop per position (exactly equal coordinates conflict, `409`). Plant spacing does not apply, so a tray can be filled with cells a few centimetres apart. Every other bed, with another type or none, keeps the spacing rule exactly as before. The rule follows the bed's type at the moment of the write; reclassifying a bed never touches its crops.
+- **Default growth status:** a crop placed in a seedbed without `growthStatus` starts as `seeded` (elsewhere `planted`).
+- **Companion advice:** seedbed crops never take part in the location layout's companion graph; family occupancy and rotation (Iterations 77–78) will skip them too.
 
 #### 5.1.2 Lighting and Weather Bypasses `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
 
@@ -113,7 +121,7 @@ Rules:
   - `greenhouse`: bypasses precipitation checking (rain silencing for reminders), but NOT solar microclimate checks by default.
 - `hasArtificialLight`: (boolean, optional)
   - If set to `true`, the Bed is equipped with artificial crop lighting. This explicitly bypasses all solar microclimate checks and sun exposure matching in the Spatial System, regardless of the `environment` setting (e.g., allowing an outdoor bed with supplementary lights or a tecnified greenhouse to bypass natural sunlight constraints).
-- Volumetric and container rules (§5.2) and relaxed spatial rules for seedbeds are pending as well.
+- Volumetric and container rules (§5.2) are pending as well. The relaxed spatial rule for seedbeds is implemented (§5.1.3).
 
 _(Note: For the exact definition of environmental protection level and its behavior in reminders or spatial system, see **Module: Spatial System (spatial.md) Sec. 5.4.1**)_
 
@@ -244,7 +252,7 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 
 - Bed aggregate structure
 - basic spatial anchoring concept
-- integration with `CropSpatialService` (boundaries and neighbor spacing)
+- integration with `CropSpatialService` (boundaries and neighbor spacing; one crop per position in a `seedbed`, §5.1.3)
 - full REST lifecycle coverage (create, read, update, delete)
 - ownership enforcement in API layer
 - validation contract enforcement (OpenAPI-driven tests)

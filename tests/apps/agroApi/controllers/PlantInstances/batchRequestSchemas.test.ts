@@ -1,4 +1,5 @@
 import {
+  batchPlacePlantInstancesBody,
   batchPlacePlantInstancesRequest,
   batchRemovePlantInstancesRequest,
   batchUpdatePlantInstancesRequest
@@ -30,6 +31,7 @@ describe('batchRequestSchemas', () => {
   const validPlantId = '22222222-2222-4222-8222-222222222222';
   const validCropId1 = '33333333-3333-4333-8333-333333333333';
   const validCropId2 = '44444444-4444-4444-8444-444444444444';
+  const sownAt = '2026-03-01';
 
   describe('batchPlacePlantInstancesRequest', () => {
     it('accepts valid batch place payload', async () => {
@@ -42,12 +44,14 @@ describe('batchRequestSchemas', () => {
               plantId: validPlantId,
               position: { x: 10, y: 20 },
               growthStatus: 'seeded',
+              sownAt: '2026-03-01',
               variety: 'Cherry',
               notes: 'First row'
             },
             {
               id: validCropId2,
-              plantId: validPlantId
+              plantId: validPlantId,
+              sownAt: '2026-03-02'
             }
           ]
         }
@@ -75,7 +79,8 @@ describe('batchRequestSchemas', () => {
     it('rejects items array with more than 100 elements', async () => {
       const items = Array.from({ length: 101 }, (_, i) => ({
         id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
-        plantId: validPlantId
+        plantId: validPlantId,
+        sownAt
       }));
       const errors = await errorsOf(batchPlacePlantInstancesRequest, {
         bedId: validBedId,
@@ -89,8 +94,8 @@ describe('batchRequestSchemas', () => {
       const errors = await errorsOf(batchPlacePlantInstancesRequest, {
         bedId: validBedId,
         items: [
-          { id: validCropId1, plantId: validPlantId },
-          { id: validCropId1, plantId: validPlantId }
+          { id: validCropId1, plantId: validPlantId, sownAt },
+          { id: validCropId1, plantId: validPlantId, sownAt }
         ]
       });
 
@@ -108,12 +113,67 @@ describe('batchRequestSchemas', () => {
           {
             id: validCropId1,
             plantId: validPlantId,
+            sownAt,
             position: { x, y }
           }
         ]
       });
 
       expect(errors).toHaveProperty([fieldPath]);
+    });
+
+    it('refuses an item without a sowing day naming the item', async () => {
+      const errors = await errorsOf(batchPlacePlantInstancesRequest, {
+        bedId: validBedId,
+        items: [
+          { id: validCropId1, plantId: validPlantId, sownAt },
+          { id: validCropId2, plantId: validPlantId }
+        ]
+      });
+
+      expect(errors).toHaveProperty(['items.1.sownAt']);
+    });
+
+    it.each(['2026-03-01T08:00:00Z', '2026-02-30', '2026-3-1'])(
+      'refuses the malformed sowing day %s on an item',
+      async (malformed) => {
+        const errors = await errorsOf(batchPlacePlantInstancesRequest, {
+          bedId: validBedId,
+          items: [
+            { id: validCropId1, plantId: validPlantId, sownAt: malformed }
+          ]
+        });
+
+        expect(errors).toHaveProperty(['items.0.sownAt']);
+      }
+    );
+
+    it.each(['plantedAt', 'transplantedAt'])(
+      'refuses the %s field on an item',
+      async (field) => {
+        const errors = await errorsOf(batchPlacePlantInstancesRequest, {
+          bedId: validBedId,
+          items: [
+            {
+              id: validCropId1,
+              plantId: validPlantId,
+              sownAt,
+              [field]: '2026-03-01'
+            }
+          ]
+        });
+
+        expect(errors).toEqual({ [`items.0.${field}`]: 'Unknown field' });
+      }
+    );
+
+    it('leaves the growth status of an item unset when it is not sent', () => {
+      const parsed = batchPlacePlantInstancesBody.parse({
+        bedId: validBedId,
+        items: [{ id: validCropId1, plantId: validPlantId, sownAt }]
+      });
+
+      expect(parsed.items[0]).not.toHaveProperty('growthStatus');
     });
   });
 
@@ -191,6 +251,25 @@ describe('batchRequestSchemas', () => {
       });
 
       expect(errors).toHaveProperty([fieldPath]);
+    });
+
+    it('accepts an item with a corrected sowing day', async () => {
+      const req = buildRequest({
+        body: { items: [{ id: validCropId1, version: 0, sownAt }] }
+      });
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(batchUpdatePlantInstancesRequest, req, res)
+      ).resolves.toBeUndefined();
+    });
+
+    it('refuses to clear the sowing day of an item', async () => {
+      const errors = await errorsOf(batchUpdatePlantInstancesRequest, {
+        items: [{ id: validCropId1, version: 0, sownAt: null }]
+      });
+
+      expect(errors).toHaveProperty(['items.0.sownAt']);
     });
   });
 

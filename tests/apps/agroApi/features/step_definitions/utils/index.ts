@@ -8,6 +8,7 @@ export * from './parseJsonObject.js';
 export * from './plantOverrides.js';
 export * from './requests.js';
 export * from './resources.js';
+export * from './seedCrop.js';
 export * from './seedMockGardenInputs.js';
 export * from './stagedEvents.js';
 export * from './suite.js';

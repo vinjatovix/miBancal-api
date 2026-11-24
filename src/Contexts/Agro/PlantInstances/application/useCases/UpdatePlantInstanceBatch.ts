@@ -1,4 +1,7 @@
-import { Coordinates } from '../../../../../shared/domain/value-objects/Coordinates.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../../shared/domain/value-objects/index.js';
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import type { WriteOutcome } from '../../../../shared/domain/repositories/WriteOutcome.js';
@@ -12,6 +15,7 @@ import type {
 } from '../../domain/entities/types/index.js';
 import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import { validatePlantInstanceBatch } from './validatePlantInstanceBatch.js';
@@ -21,6 +25,7 @@ export type UpdatePlantInstanceBatchItemInput = {
   version: number;
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
+  sownAt?: string | undefined;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -28,6 +33,15 @@ export type UpdatePlantInstanceBatchItemInput = {
 export type UpdatePlantInstanceBatchInput = {
   items: UpdatePlantInstanceBatchItemInput[];
 };
+
+function parseSowingDay(
+  sownAt: string | undefined,
+  index: number
+): CalendarDate | undefined {
+  return sownAt === undefined
+    ? undefined
+    : CalendarDate.parse(sownAt, `items.${index}.sownAt`);
+}
 
 function resolveItemPosition(
   itemPosition?: { x: number; y: number },
@@ -75,6 +89,9 @@ export class UpdatePlantInstanceBatch {
     input: UpdatePlantInstanceBatchInput,
     user: UserSessionInfo
   ): Promise<PlantInstance[]> {
+    const sowingDays = input.items.map((item, index) =>
+      parseSowingDay(item.sownAt, index)
+    );
     const { bed, foundCrops, cropsMap } = await validatePlantInstanceBatch({
       items: input.items,
       userId: user.id,
@@ -123,7 +140,8 @@ export class UpdatePlantInstanceBatch {
         },
         items: batchSpatialItems,
         existingCrops: allBedCrops,
-        excludeCropIds: new Set(foundCrops.map((c) => c.id))
+        excludeCropIds: new Set(foundCrops.map((c) => c.id)),
+        rule: placementRuleFor(bed.bedType)
       });
     }
 
@@ -134,7 +152,7 @@ export class UpdatePlantInstanceBatch {
       crop: PlantInstance;
     }> = [];
 
-    for (const item of input.items) {
+    for (const [index, item] of input.items.entries()) {
       const crop = cropsMap.get(createPlantInstanceId(item.id))!;
       const currentPrimitives = crop.toPrimitives();
 
@@ -150,7 +168,8 @@ export class UpdatePlantInstanceBatch {
         {
           growthStatus: item.growthStatus,
           variety: item.variety,
-          notes: item.notes
+          notes: item.notes,
+          sownAt: sowingDays[index]
         },
         user.username,
         at

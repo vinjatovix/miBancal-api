@@ -3,6 +3,7 @@ import type { PlantProps } from '../../../../../../src/Contexts/Agro/Plants/doma
 import { PlantStatus } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantStatus.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
+import { Range } from '../../../../../../src/shared/domain/value-objects/Range.js';
 import { PlantIdentityBuilder } from './PlantIdentityBuilder.js';
 import { PlantKnowledgeBuilder } from './PlantKnowledgeBuilder.js';
 import { PlantPhenologyBuilder } from './PlantPhenologyBuilder.js';
@@ -42,6 +43,16 @@ export class PlantFactory {
         phenology: () => PlantPhenologyBuilder.generic()
       })
     );
+  }
+
+  /** A plant whose vital radius is `minSpacingCm / 2`. */
+  static withMinSpacing(minSpacingCm: number): Plant {
+    return this.create({
+      traits: {
+        ...PlantTraitsBuilder.generic(),
+        spacingCm: new Range(minSpacingCm, minSpacingCm)
+      }
+    });
   }
 
   static random(overrides: Partial<PlantProps> = {}): Plant {

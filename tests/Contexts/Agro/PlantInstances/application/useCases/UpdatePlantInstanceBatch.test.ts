@@ -9,6 +9,7 @@ import {
   DomainStaleVersionException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
@@ -470,5 +471,168 @@ describe('UpdatePlantInstanceBatch', () => {
     const storedCrop = plantInstanceRepository.getStored(crop.id);
     expect(storedCrop?.position).toBeUndefined();
     expect(storedCrop?.notes).toBe('Unplaced crop notes');
+  });
+
+  describe('sowing day', () => {
+    const seedSownCrops = (): {
+      bed: ReturnType<typeof BedFactory.fromUser>;
+      first: ReturnType<typeof PlantInstanceMother.create>;
+      second: ReturnType<typeof PlantInstanceMother.create>;
+    } => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const sownCrop = (): ReturnType<typeof PlantInstanceMother.create> =>
+        PlantInstanceMother.create({
+          bedId: bed.id,
+          userId: createUserId(user.id),
+          sownAt: PlantInstanceMother.sownOn('2026-03-10')
+        });
+      const first = sownCrop();
+      const second = sownCrop();
+      plantInstanceRepository.addToStorage(first);
+      plantInstanceRepository.addToStorage(second);
+
+      return { bed, first, second };
+    };
+
+    it('corrects the sowing day of each crop and raises each version once', async () => {
+      const { bed, first, second } = seedSownCrops();
+
+      await useCase.execute(
+        {
+          items: [
+            { id: first.id, version: 0, sownAt: '2026-03-01' },
+            { id: second.id, version: 0, sownAt: '2026-03-05' }
+          ]
+        },
+        user
+      );
+
+      const storedFirst = plantInstanceRepository.getStored(first.id);
+      const storedSecond = plantInstanceRepository.getStored(second.id);
+      expect(storedFirst?.sownAt.toString()).toBe('2026-03-01');
+      expect(storedFirst?.version).toBe(1);
+      expect(storedSecond?.sownAt.toString()).toBe('2026-03-05');
+      expect(storedSecond?.version).toBe(1);
+      expect((await bedRepository.findById(bed.id))?.version).toBe(
+        bed.version + 1
+      );
+    });
+
+    it('refuses an item whose sowing day is not a real day and writes nothing', async () => {
+      const { bed, first, second } = seedSownCrops();
+
+      const rejection = useCase.execute(
+        {
+          items: [
+            { id: first.id, version: 0, sownAt: '2026-03-01' },
+            { id: second.id, version: 0, sownAt: '2026-02-30' }
+          ]
+        },
+        user
+      );
+
+      await expect(rejection).rejects.toBeInstanceOf(InvalidArgumentException);
+      await expect(rejection).rejects.toHaveProperty([
+        'errors',
+        'items.1.sownAt'
+      ]);
+      expect(
+        plantInstanceRepository.getStored(first.id)?.sownAt.toString()
+      ).toBe('2026-03-10');
+      expect((await bedRepository.findById(bed.id))?.version).toBe(bed.version);
+    });
+  });
+
+  describe('placement rule of the bed', () => {
+    const seedbedSize = {
+      width: PositiveNumber.create(60),
+      height: PositiveNumber.create(40)
+    };
+
+    const twoCrops = (
+      overrides: Parameters<typeof BedFactory.fromUser>[1]
+    ): {
+      bed: ReturnType<typeof BedFactory.fromUser>;
+      first: ReturnType<typeof PlantInstanceMother.create>;
+      second: ReturnType<typeof PlantInstanceMother.create>;
+    } => {
+      const bed = BedFactory.fromUser(user, { ...seedbedSize, ...overrides });
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.withMinSpacing(50);
+      plantRepository.addToStorage(plant);
+      const inBed = { userId: bed.userId, bedId: bed.id };
+      const first = PlantInstanceMother.fromPlantAtPosition(
+        plant,
+        10,
+        10,
+        inBed
+      );
+      const second = PlantInstanceMother.fromPlantAtPosition(
+        plant,
+        30,
+        30,
+        inBed
+      );
+      plantInstanceRepository.addToStorage(first);
+      plantInstanceRepository.addToStorage(second);
+
+      return { bed, first, second };
+    };
+
+    it('moves two crops 3 cm from each other in a seedbed', async () => {
+      const { first, second } = twoCrops({ bedType: 'seedbed' });
+
+      await useCase.execute(
+        {
+          items: [
+            { id: first.id, version: 0, position: { x: 20, y: 20 } },
+            { id: second.id, version: 0, position: { x: 23, y: 20 } }
+          ]
+        },
+        user
+      );
+
+      expect(plantInstanceRepository.getStored(second.id)?.position).toEqual(
+        new Coordinates(23, 20)
+      );
+    });
+
+    it('refuses to move a crop onto another in a seedbed and writes nothing', async () => {
+      const { bed, first, second } = twoCrops({ bedType: 'seedbed' });
+
+      await expect(
+        useCase.execute(
+          {
+            items: [{ id: second.id, version: 0, position: { x: 10, y: 10 } }]
+          },
+          user
+        )
+      ).rejects.toThrow(DomainConflictException);
+      expect(plantInstanceRepository.getStored(second.id)?.position).toEqual(
+        new Coordinates(30, 30)
+      );
+      expect(plantInstanceRepository.getStored(first.id)?.version).toBe(0);
+      expect((await bedRepository.findById(bed.id))?.version).toBe(bed.version);
+    });
+
+    it.each([{ bedType: 'raised_bed' as const }, {}])(
+      'applies plant spacing to the same batch in any other bed (%o)',
+      async (overrides) => {
+        const { first, second } = twoCrops(overrides);
+
+        await expect(
+          useCase.execute(
+            {
+              items: [
+                { id: first.id, version: 0, position: { x: 20, y: 20 } },
+                { id: second.id, version: 0, position: { x: 23, y: 20 } }
+              ]
+            },
+            user
+          )
+        ).rejects.toThrow(DomainConflictException);
+      }
+    );
   });
 });

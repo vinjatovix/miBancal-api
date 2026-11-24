@@ -78,6 +78,10 @@ export class Bed extends AggregateRoot<BedId> {
     return this.props.bedType;
   }
 
+  isSeedbed(): boolean {
+    return this.props.bedType === 'seedbed';
+  }
+
   get width(): PositiveNumber {
     return this.props.width;
   }
