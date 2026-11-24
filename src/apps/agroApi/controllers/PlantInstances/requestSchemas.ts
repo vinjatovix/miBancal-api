@@ -21,7 +21,7 @@ export const placePlantInstanceBody = z.object({
   plantId: z.uuid(),
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
-  plantedAt: z.iso.datetime().exactOptional(),
+  sownAt: z.iso.date(),
   variety: z.string().min(1).max(100).exactOptional(),
   notes: z.string().max(1000).exactOptional()
 });
@@ -34,6 +34,7 @@ export const placePlantInstanceRequest = {
 export const updatePlantInstanceBody = z.object({
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
+  sownAt: z.iso.date().exactOptional(),
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });
@@ -73,7 +74,7 @@ export const listPlantInstancesQuery = z.object({
     .exactOptional(),
   sort: z
     .object({
-      plantedAt: z.enum(['asc', 'desc'])
+      sownAt: z.enum(['asc', 'desc'])
     })
     .exactOptional(),
   pagination: z
@@ -96,9 +97,8 @@ export const batchPlacePlantInstanceItemSchema = z.object({
   id: z.uuid(),
   plantId: z.uuid(),
   position: coordinatesSchema.exactOptional(),
-  growthStatus: cropGrowthStatusSchema
-    .exactOptional()
-    .default(CropGrowthStatus.PLANTED),
+  growthStatus: cropGrowthStatusSchema.exactOptional(),
+  sownAt: z.iso.date(),
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });
@@ -124,6 +124,7 @@ export const batchUpdatePlantInstanceItemSchema = z.object({
   version: z.number().int().min(0),
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
+  sownAt: z.iso.date().exactOptional(),
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });

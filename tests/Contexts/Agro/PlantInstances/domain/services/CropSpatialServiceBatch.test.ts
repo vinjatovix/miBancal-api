@@ -17,7 +17,12 @@ describe('CropSpatialService - Batch Operations', () => {
       ];
 
       expect(() =>
-        service.validateBatchPlacement({ bed, items, existingCrops })
+        service.validateBatchPlacement({
+          bed,
+          items,
+          existingCrops,
+          rule: 'spacing'
+        })
       ).not.toThrow();
     });
 
@@ -36,7 +41,12 @@ describe('CropSpatialService - Batch Operations', () => {
 
         let thrownError: DomainConflictException | undefined;
         try {
-          service.validateBatchPlacement({ bed, items, existingCrops: [] });
+          service.validateBatchPlacement({
+            bed,
+            items,
+            existingCrops: [],
+            rule: 'spacing'
+          });
         } catch (error) {
           if (error instanceof DomainConflictException) {
             thrownError = error;
@@ -74,7 +84,12 @@ describe('CropSpatialService - Batch Operations', () => {
 
       let thrownError: DomainConflictException | undefined;
       try {
-        service.validateBatchPlacement({ bed, items, existingCrops: [] });
+        service.validateBatchPlacement({
+          bed,
+          items,
+          existingCrops: [],
+          rule: 'spacing'
+        });
       } catch (error) {
         if (error instanceof DomainConflictException) {
           thrownError = error;
@@ -110,7 +125,12 @@ describe('CropSpatialService - Batch Operations', () => {
 
       let thrownError: DomainConflictException | undefined;
       try {
-        service.validateBatchPlacement({ bed, items, existingCrops });
+        service.validateBatchPlacement({
+          bed,
+          items,
+          existingCrops,
+          rule: 'spacing'
+        });
       } catch (error) {
         if (error instanceof DomainConflictException) {
           thrownError = error;
@@ -151,7 +171,12 @@ describe('CropSpatialService - Batch Operations', () => {
       ];
 
       expect(() =>
-        service.validateBatchPlacement({ bed, items, existingCrops })
+        service.validateBatchPlacement({
+          bed,
+          items,
+          existingCrops,
+          rule: 'spacing'
+        })
       ).not.toThrow();
     });
 
@@ -175,7 +200,12 @@ describe('CropSpatialService - Batch Operations', () => {
       ];
 
       expect(() =>
-        service.validateBatchPlacement({ bed, items, existingCrops })
+        service.validateBatchPlacement({
+          bed,
+          items,
+          existingCrops,
+          rule: 'spacing'
+        })
       ).not.toThrow();
     });
   });
@@ -204,6 +234,7 @@ describe('CropSpatialService - Batch Operations', () => {
       expect(() =>
         service.validateBatchMovement({
           bed,
+          rule: 'spacing',
           items,
           existingCrops,
           excludeCropIds: new Set(['crop-a', 'crop-b'])
@@ -234,6 +265,7 @@ describe('CropSpatialService - Batch Operations', () => {
       expect(() =>
         service.validateBatchMovement({
           bed,
+          rule: 'spacing',
           items,
           existingCrops,
           excludeCropIds: new Set(['crop-a', 'crop-b'])
@@ -259,6 +291,7 @@ describe('CropSpatialService - Batch Operations', () => {
       try {
         service.validateBatchMovement({
           bed,
+          rule: 'spacing',
           items,
           existingCrops,
           excludeCropIds: new Set(['moving-crop'])
@@ -275,6 +308,147 @@ describe('CropSpatialService - Batch Operations', () => {
       );
       expect(thrownError?.errors?.conflictType).toBe('existing');
       expect(thrownError?.errors?.collidingWithCropId).toBe('fixed-crop');
+    });
+  });
+
+  describe('one crop per position', () => {
+    const rule = 'onePerPosition' as const;
+    const seedbed = { width: 60, height: 40 };
+
+    const conflictOf = (
+      run: () => void
+    ): DomainConflictException | undefined => {
+      let thrown: unknown;
+      try {
+        run();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(DomainConflictException);
+      return thrown instanceof DomainConflictException ? thrown : undefined;
+    };
+
+    const tray = (count: number, vitalRadiusCm: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        itemIndex: index,
+        position: { x: 3 + (index % 6) * 3, y: 3 + Math.floor(index / 6) * 3 },
+        vitalRadiusCm
+      }));
+
+    it('accepts a 24-cell tray 3 cm apart next to existing crops', () => {
+      expect(() =>
+        service.validateBatchPlacement({
+          bed: seedbed,
+          rule,
+          items: tray(24, 30),
+          existingCrops: [
+            { id: 'existing', position: { x: 3, y: 15 }, vitalRadiusCm: 30 }
+          ]
+        })
+      ).not.toThrow();
+    });
+
+    it('refuses two items at the same position', () => {
+      const conflict = conflictOf(() =>
+        service.validateBatchPlacement({
+          bed: seedbed,
+          rule,
+          items: [
+            { itemIndex: 0, position: { x: 9, y: 9 }, vitalRadiusCm: 0 },
+            { itemIndex: 1, position: { x: 9, y: 9 }, vitalRadiusCm: 0 }
+          ],
+          existingCrops: []
+        })
+      );
+
+      expect(conflict?.errors).toEqual({
+        conflictType: 'internal',
+        itemIndex: '0',
+        collidingWithIndex: '1',
+        coordinates: '(9, 9)',
+        rule: 'onePerPosition'
+      });
+    });
+
+    it('refuses an item at the position of an existing crop', () => {
+      const conflict = conflictOf(() =>
+        service.validateBatchPlacement({
+          bed: seedbed,
+          rule,
+          items: [
+            {
+              itemIndex: 0,
+              id: 'new-crop',
+              position: { x: 9, y: 9 },
+              vitalRadiusCm: 25
+            }
+          ],
+          existingCrops: [
+            { id: 'existing', position: { x: 9, y: 9 }, vitalRadiusCm: 25 }
+          ]
+        })
+      );
+
+      expect(conflict?.errors).toMatchObject({
+        conflictType: 'existing',
+        itemIndex: '0',
+        collidingWithCropId: 'existing',
+        cropId: 'new-crop',
+        coordinates: '(9, 9)',
+        rule: 'onePerPosition'
+      });
+      expect(conflict?.errors).not.toHaveProperty('distance');
+      expect(conflict?.errors).not.toHaveProperty('minRequired');
+    });
+
+    it('skips the crops being moved by the batch', () => {
+      expect(() =>
+        service.validateBatchMovement({
+          bed: seedbed,
+          rule,
+          items: [
+            {
+              itemIndex: 0,
+              id: 'crop-a',
+              position: { x: 9, y: 9 },
+              vitalRadiusCm: 25
+            }
+          ],
+          existingCrops: [
+            { id: 'crop-a', position: { x: 9, y: 9 }, vitalRadiusCm: 25 }
+          ],
+          excludeCropIds: ['crop-a']
+        })
+      ).not.toThrow();
+    });
+
+    it('ignores items without a position', () => {
+      expect(() =>
+        service.validateBatchPlacement({
+          bed: seedbed,
+          rule,
+          items: [
+            { itemIndex: 0, vitalRadiusCm: 25 },
+            { itemIndex: 1, vitalRadiusCm: 25 }
+          ],
+          existingCrops: []
+        })
+      ).not.toThrow();
+    });
+
+    it('keeps reporting items outside the bed as a bounds conflict', () => {
+      const conflict = conflictOf(() =>
+        service.validateBatchPlacement({
+          bed: seedbed,
+          rule,
+          items: [
+            { itemIndex: 0, position: { x: 61, y: 9 }, vitalRadiusCm: 0 }
+          ],
+          existingCrops: []
+        })
+      );
+
+      expect(conflict?.errors?.conflictType).toBe('bounds');
     });
   });
 });

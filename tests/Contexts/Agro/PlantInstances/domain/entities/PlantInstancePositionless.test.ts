@@ -57,7 +57,12 @@ describe('PlantInstance (Positionless Crop)', () => {
     ];
 
     expect(() =>
-      spatialService.validatePlacement({ bed, proposed, existingCrops })
+      spatialService.validatePlacement({
+        bed,
+        proposed,
+        existingCrops,
+        rule: 'spacing'
+      })
     ).not.toThrow();
   });
 

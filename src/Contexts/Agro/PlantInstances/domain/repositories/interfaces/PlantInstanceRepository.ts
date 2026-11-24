@@ -11,7 +11,7 @@ export type ListPlantInstancesParams = {
   plantId?: string | undefined;
   sort?:
     | {
-        field: 'plantedAt';
+        field: 'sownAt';
         order: 'asc' | 'desc';
       }
     | undefined;
@@ -41,7 +41,7 @@ export interface PlantInstanceRepository {
   listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>>;
-  /** Active crops of the beds, oldest planted first. */
+  /** Active crops of the beds, earliest sown first, crop id breaking ties. */
   findActiveByBedIds(
     bedIds: string[],
     userId: string

@@ -27,7 +27,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 10 — Microclimates            | 61–64 ⬜ (no `shadeZones`/`sunExposure`)                                                                                                                                                                                                                                                                                                                                                                                 | ⬜      |
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 12 — Cultivation Logs         | 70–73 ⬜ (no `CultivationLog`)                                                                                                                                                                                                                                                                                                                                                                                           | ⬜      |
-| 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74, 75 ⬜ proposals (seedbeds as beds, transplant) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                                                       | ⬜      |
+| 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ⬜ proposal (transplant) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                                     | 🟡      |
 | 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84j ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, generic GDD removed) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                                              | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
 
@@ -1776,9 +1776,11 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Add optional environment (outdoor | greenhouse | indoor) and bedType (in_ground | raised_bed | container | seedbed) to Bed, with schemas, contract and read views.
   ```
 
-## Iteration 74 (Proposal): Seedbeds as Beds and Explicit Sowing Dates
+## Iteration 74: Seedbeds as Beds and Explicit Sowing Dates
 
-**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [bed.md](spec/modules/bed.md), [openapi.md](spec/modules/openapi.md)
+**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [bed.md](spec/modules/bed.md), [spatial.md](spec/modules/spatial.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ✅ Delivered (2026-11-24, branch `082-seedbed-sowing-dates`). In a `seedbed` only the bed's edges and one crop per position are checked (single and batch placement and update); crops placed there without a status start as `seeded`; seedbed crops are left out of the layout's companion graph, and the layout's bed summaries carry `bedType`. `plantedAt` is replaced by the required calendar day `sownAt` (future days allowed, correctable, never cleared) and the read-only `transplantedAt`; the migration `20261124120000-plant-instances-sown-at` converts each stored `plantedAt` to its UTC day and rebuilds the four indexes on `sownAt`. See [plant-instance.md §5.1–5.2](spec/modules/plant-instance.md), [bed.md §5.1.3](spec/modules/bed.md) and [spatial.md §5.1.0](spec/modules/spatial.md).
 
 - **Value delivered**: Gardeners sow in trays or seedbeds, often at home and several kilometres from the garden, and later transplant. Each crop knows when it was sown and, if it was, when it was transplanted.
 - **Definition of Done**:
@@ -1837,8 +1839,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 **Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md)
 
 - **Value delivered**: Analyzes crop rotation histories rapidly without hydrating massive object graphs in Node.js.
-- **Definition of Done**: An optimized MongoDB Aggregation Pipeline calculates cumulative active days per botanical family using flat `HistoricalCropSummary` projections.
-- **Dependencies**: None.
+- **Definition of Done**: An optimized MongoDB Aggregation Pipeline calculates cumulative active days per botanical family using flat `HistoricalCropSummary` projections. A crop occupies its bed from `transplantedAt ?? sownAt`, and crops in a `seedbed` are left out (Iteration 74).
+- **Dependencies**: Iteration 74.
 - **Risks**: Aggregation pipeline performance on huge beds.
 - **Prompt for /speckit.specify**:
   ```text
@@ -1852,7 +1854,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 **Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md), [spatial.md](spec/modules/spatial.md)
 
 - **Value delivered**: Warns growers before pathogen and nutrient depletion occurs.
-- **Definition of Done**: Spatial engine raises non-blocking warnings if cumulative family occupancy exceeds thresholds (e.g., 365 days).
+- **Definition of Done**: Spatial engine raises non-blocking warnings if cumulative family occupancy exceeds thresholds (e.g., 365 days). Seedbeds never receive rotation warnings (Iteration 74).
 - **Dependencies**: Iteration 77, Iteration 68.
 - **Risks**: None.
 - **Prompt for /speckit.specify**:
@@ -2008,7 +2010,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
     - `upperCutoff`: optional number in °C (upper developmental threshold above which additional heat no longer accelerates development or induces heat dormancy, e.g. 30.0–35.0 °C).
     - `milestones`: non-empty array of `{ milestone: 'harvest' | 'flowering' | 'maturity', targetGdd: number, fromEvent: 'sowing' | 'transplant', description?: string }`.
     - `sources`: optional array of bibliographic citation strings documenting the scientific origin of the thermal parameters.
-  - **Design Decision (`fromEvent` location)**: The reference baseline event (`fromEvent: 'sowing' | 'transplant'`) is encapsulated within each milestone of the `Plant` definition (`PlantThermalMilestone`). In published agronomic literature, degree-day totals are empirically established from either direct field sowing (common for root crops and legumes) or field transplanting (common for solanaceous and brassica crops). Anchoring `fromEvent` to the milestone preserves traceability to source literature. Concurrently, `PlantInstance` records `plantedAt: ISODate` representing when the crop was placed into the bed, allowing the thermal progress engine to align with the milestone baseline.
+  - **Design Decision (`fromEvent` location)**: The reference baseline event (`fromEvent: 'sowing' | 'transplant'`) is encapsulated within each milestone of the `Plant` definition (`PlantThermalMilestone`). In published agronomic literature, degree-day totals are empirically established from either direct field sowing (common for root crops and legumes) or field transplanting (common for solanaceous and brassica crops). Anchoring `fromEvent` to the milestone preserves traceability to source literature. Concurrently, `PlantInstance` records `sownAt` and, once transplanted, `transplantedAt` (calendar days, [Iteration 74](#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)), allowing the thermal progress engine to align each milestone with its baseline event.
   - **PATCH Semantics & Persistence**: Follows JSON Merge Patch and project conventions: omitted properties are ignored; `null` explicitly removes/clears the field or entire block (`phenology.thermal: null` unsets the thermal block). MongoDB never stores `null`: unsetting via `$unset`, omitting keys from documents and JSON responses (only `deletedAt: null` is tolerated elsewhere in storage).
   - **Validation**: Zod checks shape and single-field bounds: `baseTemperature` between -5.0 °C and 35.0 °C; `upperCutoff` at most 50 °C; `targetGdd` a positive number; 1–3 milestones. Rules that span fields or items are domain rules of `PlantThermal`, evaluated on the profile that results from the request: `upperCutoff` strictly greater than `baseTemperature` (a Zod check would only see the submitted fragment, so a `PATCH` of the base alone could break it), unique milestone names, unique citations and completeness of a new profile. Every rejection reports the field path in `errors`.
   - OpenAPI schemas updated (`PlantThermal`, `PlantThermalMilestone`, `PlantPhenology`).
@@ -2054,13 +2056,13 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 - **Value delivered**: Growers see the exact physiological heat units accumulated by each living crop instance, their percentage toward harvest, and a dynamically adapting harvest date that accounts for local microclimate and near-term weather forecasts.
 - **Definition of Done**:
-  - **Standard Daily GDD Calculation**: For each day from the crop's baseline date (`plantedAt`) up to today, GDD is calculated from the bed location's stored daily minimum and maximum temperatures in `weather_daily` using the standard agricultural horizontal cutoff method:
+  - **Standard Daily GDD Calculation**: For each day from the crop's baseline date (`sownAt`, or `transplantedAt` for a milestone counted from transplanting) up to today, GDD is calculated from the bed location's stored daily minimum and maximum temperatures in `weather_daily` using the standard agricultural horizontal cutoff method:
     `min' = max(baseTemperature, min(tmin, upperCutoff ?? tmin))`
     `max' = max(baseTemperature, min(tmax, upperCutoff ?? tmax))`
     `gdd_day = max(0, (min' + max') / 2 - baseTemperature)`
   - **Sole Source of Degree Days**: The weather endpoints expose no degree-day figure (removed in Iteration 84j). Daily GDD is evaluated dynamically with the plant's specific base and cutoff temperatures.
   - **Cumulative Progress & Percentage**:
-    Sum of daily GDD from `plantedAt` up to today, exposed on the crop read side (`GET /api/v1/plant-instances/{id}` and layout queries) alongside percentage of target reached: `round((accumulatedGdd / targetGdd) * 100)`.
+    Sum of daily GDD from that baseline date up to today, exposed on the crop read side (`GET /api/v1/plant-instances/{id}` and layout queries) alongside percentage of target reached: `round((accumulatedGdd / targetGdd) * 100)`.
   - **Adaptive Milestone Projection**:
     If target GDD is not yet reached, project the estimated harvest date by:
     1. Stepping forward through the 16-day forecast from `/api/v1/weather/forecast` (calculating forecasted daily GDD).
@@ -2085,7 +2087,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   ```text
   CROP THERMAL PROGRESS AND ADAPTIVE HARVEST PROJECTION
   WHY: Fixed calendar maturity days fail when temperatures fluctuate; degree-days accumulated from real site weather predict development accurately.
-  WHAT: Compute per-crop accumulated GDD from plantedAt using stored site daily Tmin/Tmax clamped to plant base/cutoff, expose % progress and projected harvest date via forecast + historical climatological mean, gracefully omit for crops without data/location, and flag greenhouse or bypass indoor beds.
+  WHAT: Compute per-crop accumulated GDD from sownAt or transplantedAt using stored site daily Tmin/Tmax clamped to plant base/cutoff, expose % progress and projected harvest date via forecast + historical climatological mean, gracefully omit for crops without data/location, and flag greenhouse or bypass indoor beds.
   ```
 
 ## Iteration 84g (Proposal): Degree-Day Phenological Model for Pests & Entomological Curation

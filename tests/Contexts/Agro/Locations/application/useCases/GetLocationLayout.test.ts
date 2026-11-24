@@ -172,4 +172,142 @@ describe('GetLocationLayout', () => {
 
     await expect(execution).rejects.toBeInstanceOf(DomainNotFoundException);
   });
+
+  describe('bed types', () => {
+    const owned = { userId: createUserId(USER_ID) };
+
+    const seedLocation = (): ReturnType<typeof LocationFactory.domainBase> => {
+      const location = LocationFactory.domainBase({ ...owned, northAngle: 0 });
+      locationRepository.addToStorage(location);
+      return location;
+    };
+
+    const placedBed = (
+      locationId: string,
+      x: number,
+      overrides: Parameters<typeof BedFactory.create>[0] = {}
+    ): ReturnType<typeof BedFactory.create> => {
+      const bed = BedFactory.create({
+        ...owned,
+        locationId,
+        width: PositiveNumber.create(120),
+        height: PositiveNumber.create(200),
+        position: { x, y: 0 },
+        rotation: 0,
+        ...overrides
+      });
+      bedRepository.addToStorage(bed);
+      return bed;
+    };
+
+    const companions = (): {
+      marigold: ReturnType<typeof PlantFactory.create>;
+      tomato: ReturnType<typeof PlantFactory.create>;
+    } => {
+      const marigold = PlantFactory.create();
+      const tomato = PlantFactory.create();
+      plantRepository.addToStorage(marigold);
+      plantRepository.addToStorage(tomato);
+      plantRelationRepository.populate([
+        PlantRelationMother.beneficial(marigold.id, tomato.id, {
+          proximity: ProximityDistance.create(0, 100),
+          reason: 'Pest repellent synergy'
+        })
+      ]);
+      return { marigold, tomato };
+    };
+
+    const cropOf = (
+      plantId: ReturnType<typeof PlantFactory.create>['id'],
+      bedId: ReturnType<typeof BedFactory.create>['id'],
+      x: number
+    ): ReturnType<typeof PlantInstanceMother.create> => {
+      const crop = PlantInstanceMother.atPosition(x, 50, {
+        ...owned,
+        bedId,
+        plantId
+      });
+      plantInstanceRepository.addToStorage(crop);
+      return crop;
+    };
+
+    it('tells the type of placed and unplaced seedbeds', async () => {
+      const location = seedLocation();
+      const placed = placedBed(location.id, 0, { bedType: 'seedbed' });
+      const unplaced = BedFactory.create({
+        ...owned,
+        locationId: location.id,
+        bedType: 'seedbed'
+      });
+      bedRepository.addToStorage(unplaced);
+
+      const layout = await useCase.execute(location.id, USER_ID);
+
+      expect(
+        layout.placedBeds.find((bed) => bed.id === placed.id)?.bedType
+      ).toBe('seedbed');
+      expect(layout.unplacedBeds[0]?.bedType).toBe('seedbed');
+    });
+
+    it('leaves out the type of a bed that states none and never shows the environment', async () => {
+      const location = seedLocation();
+      placedBed(location.id, 0, { environment: 'greenhouse' });
+
+      const layout = await useCase.execute(location.id, USER_ID);
+
+      expect(layout.placedBeds[0]).not.toHaveProperty('bedType');
+      expect(layout.placedBeds[0]).not.toHaveProperty('environment');
+    });
+
+    it('never reads the crops of a seedbed and links none of them', async () => {
+      const location = seedLocation();
+      const seedbed = placedBed(location.id, 0, { bedType: 'seedbed' });
+      const garden = placedBed(location.id, 160);
+      const { marigold, tomato } = companions();
+      const seedling = cropOf(marigold.id, seedbed.id, 110);
+      cropOf(tomato.id, garden.id, 10);
+      const readCrops = jest.spyOn(
+        plantInstanceRepository,
+        'findActiveByBedIds'
+      );
+
+      const layout = await useCase.execute(location.id, USER_ID);
+
+      const readBedIds = readCrops.mock.calls.flatMap(([bedIds]) => bedIds);
+      expect(readBedIds).toContain(garden.id);
+      expect(readBedIds).not.toContain(seedbed.id);
+      expect(
+        layout.companionGraph.some(
+          (edge) =>
+            edge.sourcePlantInstanceId === seedling.id ||
+            edge.targetPlantInstanceId === seedling.id
+        )
+      ).toBe(false);
+    });
+
+    it('links no two crops of the same seedbed', async () => {
+      const location = seedLocation();
+      const seedbed = placedBed(location.id, 0, { bedType: 'seedbed' });
+      const { marigold, tomato } = companions();
+      cropOf(marigold.id, seedbed.id, 10);
+      cropOf(tomato.id, seedbed.id, 13);
+
+      const layout = await useCase.execute(location.id, USER_ID);
+
+      expect(layout.companionGraph).toEqual([]);
+    });
+
+    it('keeps linking crops of two garden beds', async () => {
+      const location = seedLocation();
+      const first = placedBed(location.id, 0, { bedType: 'raised_bed' });
+      const second = placedBed(location.id, 160);
+      const { marigold, tomato } = companions();
+      cropOf(marigold.id, first.id, 110);
+      cropOf(tomato.id, second.id, 10);
+
+      const layout = await useCase.execute(location.id, USER_ID);
+
+      expect(layout.companionGraph).toHaveLength(1);
+    });
+  });
 });

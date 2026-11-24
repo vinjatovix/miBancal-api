@@ -1,4 +1,7 @@
-import type { Coordinates } from '../../../../../../shared/domain/value-objects/index.js';
+import type {
+  CalendarDate,
+  Coordinates
+} from '../../../../../../shared/domain/value-objects/index.js';
 import type { UserId } from '../../../../../Auth/domain/UserId.js';
 import type { Metadata } from '../../../../../shared/domain/valueObject/Metadata.js';
 import type { BedId } from '../../../../Beds/domain/BedId.js';
@@ -15,7 +18,8 @@ export type PlantInstanceProps = {
   position?: Coordinates | undefined;
   growthStatus: CropGrowthStatus;
   instanceStatus: PlantInstanceLifecycleStatus;
-  plantedAt: Date;
+  sownAt: CalendarDate;
+  transplantedAt?: CalendarDate | undefined;
   removedAt?: Date | undefined;
   variety?: string | undefined;
   notes?: string | undefined;

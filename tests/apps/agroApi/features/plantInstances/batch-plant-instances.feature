@@ -19,6 +19,7 @@ Feature: Batch Plant Instances Operations
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567801",
                         "plantId": "<plantId>",
+                        "sownAt": "2026-03-01",
                         "position": {
                             "x": 20,
                             "y": 20
@@ -30,6 +31,7 @@ Feature: Batch Plant Instances Operations
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567802",
                         "plantId": "<plantId>",
+                        "sownAt": "2026-03-01",
                         "position": {
                             "x": 80,
                             "y": 80
@@ -60,6 +62,7 @@ Feature: Batch Plant Instances Operations
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567803",
                         "plantId": "<plantId>",
+                        "sownAt": "2026-03-01",
                         "position": {
                             "x": 50,
                             "y": 50
@@ -68,6 +71,7 @@ Feature: Batch Plant Instances Operations
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567804",
                         "plantId": "<plantId>",
+                        "sownAt": "2026-03-01",
                         "position": {
                             "x": 50.5,
                             "y": 50
@@ -95,6 +99,7 @@ Feature: Batch Plant Instances Operations
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567806",
                         "plantId": "<plantId>",
+                        "sownAt": "2026-03-01",
                         "position": {
                             "x": 51,
                             "y": 50
@@ -120,6 +125,7 @@ Feature: Batch Plant Instances Operations
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567807",
                         "plantId": "<plantId>",
+                        "sownAt": "2026-03-01",
                         "position": {
                             "x": 9999,
                             "y": 9999
@@ -343,14 +349,106 @@ Feature: Batch Plant Instances Operations
                 "items": [
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567830",
-                        "plantId": "e7b0e1b2-5f11-4a12-8e12-9c1234567831"
+                        "plantId": "e7b0e1b2-5f11-4a12-8e12-9c1234567831",
+                        "sownAt": "2026-03-01"
                     },
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567830",
-                        "plantId": "e7b0e1b2-5f11-4a12-8e12-9c1234567831"
+                        "plantId": "e7b0e1b2-5f11-4a12-8e12-9c1234567831",
+                        "sownAt": "2026-03-01"
                     }
                 ]
             }
             """
         Then the response status code should be 400
         And response matches OpenAPI contract
+
+    # --------------------------------------------------------------------------
+    # Sowing days
+    # --------------------------------------------------------------------------
+
+    Scenario: Each crop of a batch keeps its own sowing day
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        When I send a POST user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "bedId": "<bedId>",
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567850",
+                        "plantId": "<plantId>",
+                        "sownAt": "2026-03-01"
+                    },
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567851",
+                        "plantId": "<plantId>",
+                        "sownAt": "2027-04-15"
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567850" should hold "2026-03-01" as "sownAt"
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567851" should hold "2027-04-15" as "sownAt"
+
+    Scenario: A batch with an item without a sowing day stores none of its crops
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        When I send a POST user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "bedId": "<bedId>",
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567852",
+                        "plantId": "<plantId>",
+                        "sownAt": "2026-03-01"
+                    },
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567853",
+                        "plantId": "<plantId>"
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "items.1.sownAt"
+        And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567852"
+        And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567853"
+        And the bed stored version should be 0
+
+    Scenario: A batch update corrects the sowing day of each crop
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567854" sown on "2026-03-10" exists in the bed at 20, 20
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567855" sown on "2026-03-10" exists in the bed at 60, 60
+        When I send a PATCH user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567854",
+                        "version": 0,
+                        "sownAt": "2026-03-01"
+                    },
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567855",
+                        "version": 0,
+                        "sownAt": "2026-03-05"
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567854" should hold "2026-03-01" as "sownAt"
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567855" should hold "2026-03-05" as "sownAt"
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567854" should be at version 1
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567855" should be at version 1
+        And the bed stored version should be 1

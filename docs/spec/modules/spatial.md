@@ -102,7 +102,7 @@ Plants located near the perimeter of a bed can exert beneficial or harmful effec
 
 `CrossBedCompanionService`:
 
-- Operates on the set of projected plants across all placed beds in a given `Location`.
+- Operates on the set of projected plants across all placed beds in a given `Location`, except seedbeds: crops in a bed of type `seedbed` are never loaded or projected, so no edge ever involves them ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
 - Excludes intra-bed plant pairs (intra-bed synergies are evaluated within `Bed` scope).
 - For each cross-bed pair $(P_1, P_2)$, calculates Euclidean distance in global canvas space:
   $$d = \|\vec{P}_{1,\text{global}} - \vec{P}_{2,\text{global}}\|$$
@@ -133,6 +133,20 @@ Neither plant-to-plant overlap nor bed boundary validation is blocking. Spacing 
 _Migration Note: In the current codebase, `BasicSpatialService.ts` throws a hard `InvalidArgumentException` on any collision or out-of-bounds, halting execution and returning a 400 Bad Request error. Transitioning these validations to a non-blocking advisory model (where alerts are recorded and returned without interrupting mutations, except for the exact $0\text{cm}$ geometric collision) is a target state slated for the Phase 4 Spatial Bed Design iterations._
 
 All dimensional comparisons rely on `PositiveNumber` value objects.
+
+### 5.1.0 Crop Placement Rule per Bed Type — Implemented ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
+
+`CropSpatialService` takes a required `CropPlacementRule`, derived from the crop's bed by `placementRuleFor(bed.bedType)`. It applies on every crop write path: single and batch placement, single and batch update.
+
+| Check                                  | `spacing` (every bed that is not a seedbed) | `onePerPosition` (`bedType: 'seedbed'`)  |
+| -------------------------------------- | ------------------------------------------- | ---------------------------------------- |
+| Position inside `0..width × 0..height` | `409` (bounds)                              | `409` (bounds), identical                |
+| Against active positioned crops        | `distance < r1 + r2` (radius 0 → skipped)   | `x1 === x2 && y1 === y2`, radius ignored |
+| Against other items of the same batch  | same as above                               | same as above                            |
+| A moved crop against its own position  | excluded                                    | excluded                                 |
+| Crop without position                  | no spatial check                            | no spatial check                         |
+
+"Active positioned crops" are the crops that are not removed and hold a position, harvested ones included: a cell is freed when its crop is removed. Same-position conflicts keep the canonical `409` shape; batch details carry `conflictType` (`internal` | `existing`), `itemIndex`, `collidingWithIndex` or `collidingWithCropId`, `cropId`, `coordinates` and `rule: 'onePerPosition'`, without `distance` or `minRequired`.
 
 ### 5.1.1 Geometric 2D Collision (Ground/Raised Beds) `[TARGET STATE (Pending [Iteration 56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator))]`
 
@@ -193,14 +207,15 @@ To maintain soil health, prevent nitrogen depletion, and minimize pathogen accum
   ```typescript
   type HistoricalCropSummary = {
     familyId: string;
-    plantedAt: Date;
+    occupiedFrom: string; // transplantedAt ?? sownAt
     deletedAt: Date | null;
   };
   ```
 - **Heuristic: Cumulative Occupancy:** Instead of a complex, error-prone sequential analysis of consecutive plantings in code, rotation suitability is evaluated using a **cumulative temporal occupancy** metric:
   - The database layer executes an optimized **MongoDB Aggregation Pipeline** that groups historical crops in the target `Bed` over the past 36 months by botanical `familyId`, summing up their active growing days:
-    $$\text{activeDays} = \sum (\min(T, \text{deletedAt}) - \text{plantedAt})$$
+    $$\text{activeDays} = \sum (\min(T, \text{deletedAt}) - \text{occupiedFrom})$$
     where $T$ represents the evaluation time (now) and `deletedAt` defaults to $T$ for crops that are still active/alive.
+  - A crop occupies its bed from `transplantedAt ?? sownAt`: a crop sown in a seedbed and transplanted later counts in its final bed only from the transplant day. Crops in a seedbed are excluded from family occupancy and rotation altogether ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
   - The `SpatialService` receives this aggregated temporal summary `[{ familyId: string, activeDays: number }]` via the context.
   - **Invariant Warning:** If any botanical family (such as Solanaceae) has occupied the bed for more than a critical threshold (e.g., more than **365 cumulative days** out of the past 36 months), the engine generates a non-blocking advisory warning suggesting restorative, nitrogen-fixing crops (like Leguminosae).
 
@@ -233,7 +248,7 @@ To ensure realistic climate and biological modeling, environmental protection by
 
 - The spatial system processes space-time coordinates. All spatial calculations (collision detection, boundary checks, and companion distance calculations) are evaluated relative to a target datetime parameter `T` (defaulting to the current execution time).
 - A plant instance is considered physically occupying space in the bed at time `T` if and only if:
-  1. It has been planted (`plantedAt <= T`)
+  1. It occupies the bed (`(transplantedAt ?? sownAt) <= T`)
   2. It has NOT been soft-deleted by mistake (`status !== 'removed'` or `deletedAt > T`)
   3. It has NOT reached a terminal biological state (`growthStatus !== 'harvested'` AND `growthStatus !== 'dead'`).
 - Any plant instance that has been soft-deleted or has reached a terminal biological state (e.g., via a `harvest` event with `isFinal: true`) immediately liberates the physical space it occupied in the bed.
@@ -285,7 +300,8 @@ To support real-time visual drag-and-drop on a spatial canvas (using rendering e
 - Math-based distance calculations.
 - Vector2D domain spatial value object and mathematical operations ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
 - SpatialProjectionService (transforms local bed plant coordinates to site global coordinates) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
-- CrossBedCompanionService (cross-bed companion graph calculation across placed beds in location layout) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
+- CrossBedCompanionService (cross-bed companion graph calculation across placed beds in location layout) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)); seedbed crops are left out ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
+- `CropPlacementRule` (`spacing` | `onePerPosition`): plant spacing in garden beds, one crop per position in seedbeds (§5.1.0, [Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
 - BedCollisionDetector (OBB/SAT bed-to-bed collision detection and canvas boundary confinement) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
 
 ## Pending `[TARGET STATE (Pending Phase 9, 10 & 13 Iterations)]`

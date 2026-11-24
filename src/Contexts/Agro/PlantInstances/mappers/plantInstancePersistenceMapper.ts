@@ -1,4 +1,7 @@
-import { Coordinates } from '../../../../shared/domain/value-objects/Coordinates.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../shared/domain/value-objects/index.js';
 import { createUserId } from '../../../Auth/domain/UserId.js';
 import { Metadata } from '../../../shared/domain/valueObject/Metadata.js';
 import {
@@ -24,7 +27,11 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
         : undefined,
       growthStatus: document.growthStatus,
       instanceStatus: document.instanceStatus,
-      plantedAt: new Date(document.plantedAt),
+      sownAt: CalendarDate.parse(document.sownAt, 'sownAt'),
+      transplantedAt:
+        document.transplantedAt === undefined
+          ? undefined
+          : CalendarDate.parse(document.transplantedAt, 'transplantedAt'),
       removedAt: document.removedAt ? new Date(document.removedAt) : undefined,
       variety: document.variety,
       notes: document.notes,
@@ -41,7 +48,7 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
       plantId: toMongoId(instance.plantId),
       growthStatus: instance.growthStatus,
       instanceStatus: instance.instanceStatus,
-      plantedAt: instance.plantedAt.toISOString(),
+      sownAt: instance.sownAt.toString(),
       metadata: instance.metadata.toPrimitives(),
       version: instance.version
     };
@@ -51,6 +58,10 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
         x: instance.position.x,
         y: instance.position.y
       };
+    }
+
+    if (instance.transplantedAt !== undefined) {
+      doc.transplantedAt = instance.transplantedAt.toString();
     }
 
     if (instance.removedAt !== undefined) {

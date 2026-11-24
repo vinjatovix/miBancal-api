@@ -10,9 +10,18 @@ import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/en
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
-import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../../../src/shared/domain/value-objects/index.js';
 
 export class PlantInstanceMother {
+  static readonly DEFAULT_SOWN_AT = '2026-03-01';
+
+  static sownOn(day: string): CalendarDate {
+    return CalendarDate.parse(day, 'sownAt');
+  }
+
   static create(overrides: Partial<PlantInstanceProps> = {}): PlantInstance {
     return new PlantInstance({
       id: randomPlantInstanceId(),
@@ -22,7 +31,7 @@ export class PlantInstanceMother {
       position: new Coordinates(50, 50),
       growthStatus: CropGrowthStatus.PLANTED,
       instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
-      plantedAt: new Date(),
+      sownAt: CalendarDate.parse(PlantInstanceMother.DEFAULT_SOWN_AT, 'sownAt'),
       metadata: Metadata.create('test-user'),
       version: 0,
       ...overrides

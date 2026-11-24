@@ -739,5 +739,39 @@ describe('Bed (unit)', () => {
         });
       });
     });
+
+    describe('isSeedbed', () => {
+      const otherBedTypes = BED_TYPES.filter(
+        (bedType) => bedType !== 'seedbed'
+      );
+
+      it('is true for a bed of type seedbed', () => {
+        expect(classifiedBed({ bedType: 'seedbed' }).isSeedbed()).toBe(true);
+      });
+
+      it.each(otherBedTypes)('is false for a bed of type %s', (bedType) => {
+        expect(classifiedBed({ bedType }).isSeedbed()).toBe(false);
+      });
+
+      it('is false for a bed with no type', () => {
+        expect(classifiedBed().isSeedbed()).toBe(false);
+      });
+
+      it('is false once a seedbed loses its type', () => {
+        const target = classifiedBed({ bedType: 'seedbed' });
+
+        target.reclassify({ bedType: null }, 'editor', AT);
+
+        expect(target.isSeedbed()).toBe(false);
+      });
+
+      it('is true once a garden bed is reclassified as a seedbed', () => {
+        const target = classifiedBed({ bedType: 'in_ground' });
+
+        target.reclassify({ bedType: 'seedbed' }, 'editor', AT);
+
+        expect(target.isSeedbed()).toBe(true);
+      });
+    });
   });
 });

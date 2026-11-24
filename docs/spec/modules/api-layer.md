@@ -152,6 +152,8 @@ The PlantInstance properties include a `warnings` field (an array of strings), r
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
+**Crop dates and seedbeds** ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)): every placement carries a required `sownAt` calendar day (`YYYY-MM-DD`, future days allowed); updates may correct it but never clear it; `transplantedAt` is read-only. Zod (`z.iso.date()`) checks the shape and the `CalendarDate` value object repeats the rule in the domain. In a `seedbed`, placements and moves check only the bed's edges and one crop per position (`409` on equal coordinates); crops placed there without `growthStatus` start as `seeded`. The location layout's bed summaries carry `bedType` when the bed has one.
+
 _Note on Deletion:_ Removing a plant instance MUST execute a soft delete by changing its status to `'removed'` and setting `deletedAt` (ISODate) to preserve event history integrity. This soft delete immediately liberates the spatial occupancy of the instance, allowing new plant instances to be placed in that same location without collision alerts.
 
 #### 5.2.1 Transplant API `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-proposal-transplant-between-beds-and-locations))]`

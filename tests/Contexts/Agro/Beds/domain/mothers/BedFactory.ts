@@ -67,7 +67,7 @@ export class BedFactory {
     });
   }
 
-  static fromUser(user: UserSessionInfo): Bed {
+  static fromUser(user: UserSessionInfo, overrides: BedOverrides = {}): Bed {
     return Bed.create({
       ...baseBed(),
       ...randomSize(),
@@ -75,7 +75,8 @@ export class BedFactory {
       userId: createUserId(user.id),
       name: randomName(),
       metadata: Metadata.create(user.username),
-      deleted: false
+      deleted: false,
+      ...overrides
     });
   }
 }

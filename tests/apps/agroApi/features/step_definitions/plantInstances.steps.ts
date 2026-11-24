@@ -1,54 +1,17 @@
-import { Given, Then } from '@cucumber/cucumber';
+import { Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
   currentResponse,
+  DEFAULT_SOWN_AT,
+  prepareRequest,
   rawCollection,
+  seedCropInCurrentBed,
   suite,
   type AgroWorld
 } from './utils/index.js';
-
-const seedCropInCurrentBed = async (
-  world: AgroWorld,
-  fields: Record<string, unknown>
-): Promise<void> => {
-  if (!world.bedId) {
-    assert.fail('bedId not set');
-  }
-
-  const bed = await rawCollection('beds').findOne({
-    _id: toMongoId(world.bedId)
-  });
-  if (!bed) {
-    assert.fail(`Bed ${world.bedId} not found`);
-  }
-
-  const cropId = random.uuid();
-  const plantId = world.plantId ?? random.uuid();
-
-  await rawCollection('plant_instances').insertOne({
-    _id: toMongoId(cropId),
-    userId: bed.userId,
-    bedId: toMongoId(world.bedId),
-    plantId: toMongoId(plantId),
-    position: { x: 30, y: 30 },
-    growthStatus: 'planted',
-    instanceStatus: 'active',
-    plantedAt: new Date().toISOString(),
-    metadata: {
-      createdAt: new Date(),
-      createdBy: 'test-user',
-      updatedAt: new Date(),
-      updatedBy: 'test-user'
-    },
-    version: 0,
-    ...fields
-  });
-
-  world.cropId = cropId;
-};
 
 /**
  * Seeds an active plant whose minimum planting spacing is `minSpacingCm`, so a
@@ -81,6 +44,54 @@ Given(
 );
 
 Given(
+  'a plant named {string} with min spacing {int} exists',
+  async function (this: AgroWorld, name: string, minSpacingCm: number) {
+    this.namedIds.set(name, await seedPlantWithMinSpacing(this, minSpacingCm));
+  }
+);
+
+const namedPlantId = (world: AgroWorld, name: string): string => {
+  const id = world.namedIds.get(name);
+  if (id === undefined) {
+    assert.fail(`No plant named ${name}`);
+  }
+  return id;
+};
+
+When(
+  'I place in the bed a {int} by {int} grid of crops {int} cm apart from {int}, {int} using the plants {string}',
+  function (
+    this: AgroWorld,
+    columns: number,
+    rows: number,
+    gapCm: number,
+    originX: number,
+    originY: number,
+    plantNames: string
+  ) {
+    const plantIds = plantNames
+      .split(',')
+      .map((name) => namedPlantId(this, name.trim()));
+    const items = Array.from({ length: columns * rows }, (_, index) => ({
+      id: random.uuid(),
+      plantId: plantIds[index % plantIds.length],
+      sownAt: DEFAULT_SOWN_AT,
+      position: {
+        x: originX + (index % columns) * gapCm,
+        y: originY + Math.floor(index / columns) * gapCm
+      }
+    }));
+
+    prepareRequest(this, {
+      method: 'POST',
+      route: '/api/v1/plant-instances/batch',
+      role: 'user',
+      body: JSON.stringify({ bedId: this.bedId, items })
+    });
+  }
+);
+
+Given(
   'a crop of a plant with min spacing {int} exists in the bed at {int}, {int}',
   async function (this: AgroWorld, minSpacingCm: number, x: number, y: number) {
     const neighborPlantId = await seedPlantWithMinSpacing(this, minSpacingCm);
@@ -98,6 +109,105 @@ Given(
       variety: 'Roma',
       notes: 'Near the edge'
     });
+  }
+);
+
+Given(
+  'a crop sown on {string} exists in the bed at {int}, {int}',
+  async function (this: AgroWorld, sownAt: string, x: number, y: number) {
+    await seedCropInCurrentBed(this, { sownAt, position: { x, y } });
+  }
+);
+
+Given(
+  'a crop with id {string} sown on {string} exists in the bed at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    id: string,
+    sownAt: string,
+    x: number,
+    y: number
+  ) {
+    await seedCropInCurrentBed(this, {
+      _id: toMongoId(id),
+      sownAt,
+      position: { x, y }
+    });
+  }
+);
+
+Given(
+  'a crop with id {string} sown on {string} and transplanted on {string} exists in the bed at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    id: string,
+    sownAt: string,
+    transplantedAt: string,
+    x: number,
+    y: number
+  ) {
+    await seedCropInCurrentBed(this, {
+      _id: toMongoId(id),
+      sownAt,
+      transplantedAt,
+      position: { x, y }
+    });
+  }
+);
+
+const assertStoredCropField = async (
+  cropId: string,
+  field: string,
+  expected: unknown
+): Promise<void> => {
+  const crop = await rawCollection('plant_instances').findOne({
+    _id: toMongoId(cropId)
+  });
+  assert.exists(crop, `Crop ${cropId} not found`);
+  assert.strictEqual(
+    (crop as Record<string, unknown> | null)?.[field],
+    expected,
+    `Crop ${cropId} holds an unexpected ${field}`
+  );
+};
+
+Then(
+  'the stored crop should hold {string} as {string}',
+  async function (this: AgroWorld, value: string, field: string) {
+    if (!this.cropId) {
+      assert.fail('cropId not set');
+    }
+
+    await assertStoredCropField(this.cropId, field, value);
+  }
+);
+
+Then(
+  'the crop with id {string} should hold {string} as {string}',
+  async function (id: string, value: string, field: string) {
+    await assertStoredCropField(id, field, value);
+  }
+);
+
+Then(
+  'the crop with id {string} should be at version {int}',
+  async function (id: string, version: number) {
+    await assertStoredCropField(id, 'version', version);
+  }
+);
+
+Then(
+  'the bed should hold {int} active crops',
+  async function (this: AgroWorld, expected: number) {
+    if (!this.bedId) {
+      assert.fail('bedId not set');
+    }
+
+    const activeCount = await rawCollection('plant_instances').countDocuments({
+      bedId: toMongoId(this.bedId),
+      instanceStatus: 'active'
+    });
+    assert.strictEqual(activeCount, expected);
   }
 );
 

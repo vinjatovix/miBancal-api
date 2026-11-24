@@ -1,6 +1,7 @@
 import { asClass } from 'awilix';
 import type { Db } from 'mongodb';
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
+import { up as moveToSowingDays } from '../../../../../../migrations/scripts/20261124120000-plant-instances-sown-at.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -27,6 +28,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     db = context.db;
 
     await up(db);
+    await moveToSowingDays(db);
 
     repository = context.container.resolve<PlantInstanceRepository>(
       'plantInstanceRepository'
@@ -133,18 +135,18 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     );
   });
 
-  it('reads only the id and bed of active crops, oldest planted first', async () => {
+  it('reads only the id and bed of active crops, earliest sown first', async () => {
     const userId = randomUserId();
     const bedId = randomBedId();
     const newer = PlantInstanceMother.create({
       userId,
       bedId,
-      plantedAt: new Date('2026-05-02')
+      sownAt: PlantInstanceMother.sownOn('2026-05-02')
     });
     const older = PlantInstanceMother.create({
       userId,
       bedId,
-      plantedAt: new Date('2026-05-01')
+      sownAt: PlantInstanceMother.sownOn('2026-05-01')
     });
     await repository.save(newer);
     await repository.save(older);
@@ -184,12 +186,12 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     const crop1 = PlantInstanceMother.create({
       userId,
       bedId,
-      plantedAt: new Date('2026-05-01')
+      sownAt: PlantInstanceMother.sownOn('2026-05-01')
     });
     const crop2 = PlantInstanceMother.create({
       userId,
       bedId,
-      plantedAt: new Date('2026-05-02')
+      sownAt: PlantInstanceMother.sownOn('2026-05-02')
     });
     await repository.save(crop1);
     await repository.save(crop2);
@@ -204,11 +206,11 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     expect(result.pagination.totalItems).toBe(2);
   });
 
-  it('pages through crops planted at the same instant without repeating or skipping any', async () => {
+  it('pages through crops sown on the same day without repeating or skipping any', async () => {
     const userId = randomUserId();
-    const plantedAt = new Date('2026-05-01T00:00:00.000Z');
+    const sownAt = PlantInstanceMother.sownOn('2026-05-01');
     const crops = Array.from({ length: 5 }, () =>
-      PlantInstanceMother.create({ userId, plantedAt })
+      PlantInstanceMother.create({ userId, sownAt })
     );
     for (const crop of crops) {
       await repository.save(crop);
@@ -227,6 +229,125 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     expect([...pageIds].sort((a, b) => a.localeCompare(b))).toEqual(
       crops.map((c) => c.id).sort((a, b) => a.localeCompare(b))
     );
+  });
+
+  describe('sowing and transplant days', () => {
+    // UUIDs are stored as binary, whose byte order matches the order of their
+    // lowercase hex strings.
+    const inStoredIdOrder = (ids: string[]): string[] =>
+      [...ids].sort((a, b) => (a < b ? -1 : 1));
+    const sownCrop = (
+      userId: ReturnType<typeof randomUserId>,
+      bedId: ReturnType<typeof randomBedId>,
+      day: string
+    ): ReturnType<typeof PlantInstanceMother.create> =>
+      PlantInstanceMother.create({
+        userId,
+        bedId,
+        sownAt: PlantInstanceMother.sownOn(day)
+      });
+
+    it('stores the sowing day as a calendar day without the old planting key', async () => {
+      const crop = PlantInstanceMother.create({
+        sownAt: PlantInstanceMother.sownOn('2026-03-01')
+      });
+
+      await repository.save(crop);
+
+      const raw = await db
+        .collection<MongoPlantInstanceDocument>('plant_instances')
+        .findOne({ _id: toMongoId(crop.id) });
+      const found = await repository.findOwnedActiveById(crop.id, crop.userId);
+      expect(raw?.sownAt).toBe('2026-03-01');
+      expect(raw).not.toHaveProperty('plantedAt');
+      expect(raw).not.toHaveProperty('transplantedAt');
+      expect(found?.sownAt.toString()).toBe('2026-03-01');
+      expect(found?.transplantedAt).toBeUndefined();
+    });
+
+    it('loads a transplant day written straight into storage', async () => {
+      const crop = PlantInstanceMother.create({
+        sownAt: PlantInstanceMother.sownOn('2026-03-01')
+      });
+      await repository.save(crop);
+      await db
+        .collection<MongoPlantInstanceDocument>('plant_instances')
+        .updateOne(
+          { _id: toMongoId(crop.id) },
+          { $set: { transplantedAt: '2026-04-10' } }
+        );
+
+      const found = await repository.findOwnedActiveById(crop.id, crop.userId);
+
+      expect(found?.transplantedAt?.toString()).toBe('2026-04-10');
+    });
+
+    it.each([
+      ['asc', ['2026-03-01', '2026-03-05', '2026-03-10']],
+      ['desc', ['2026-03-10', '2026-03-05', '2026-03-01']]
+    ] as const)(
+      'lists crops in %s sowing order',
+      async (order, expectedDays) => {
+        const userId = randomUserId();
+        const bedId = randomBedId();
+        for (const day of ['2026-03-05', '2026-03-10', '2026-03-01']) {
+          await repository.save(sownCrop(userId, bedId, day));
+        }
+
+        const result = await repository.listOwnedActive({
+          userId,
+          sort: { field: 'sownAt', order },
+          pagination: { page: 1, limit: 10 }
+        });
+
+        expect(result.data.map((crop) => crop.sownAt.toString())).toEqual(
+          expectedDays
+        );
+      }
+    );
+
+    it('breaks ties between crops sown on the same day by crop id', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const crops = Array.from({ length: 3 }, () =>
+        sownCrop(userId, bedId, '2026-03-05')
+      );
+      for (const crop of crops) {
+        await repository.save(crop);
+      }
+
+      const result = await repository.listOwnedActive({
+        userId,
+        sort: { field: 'sownAt', order: 'asc' },
+        pagination: { page: 1, limit: 10 }
+      });
+
+      expect(result.data.map((crop) => crop.id)).toEqual(
+        inStoredIdOrder(crops.map((crop) => crop.id))
+      );
+    });
+
+    it('returns the crops of a bed earliest sown first, then by crop id', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const late = sownCrop(userId, bedId, '2026-03-10');
+      const early = sownCrop(userId, bedId, '2026-03-01');
+      const sameDay = [
+        sownCrop(userId, bedId, '2026-03-05'),
+        sownCrop(userId, bedId, '2026-03-05')
+      ];
+      for (const crop of [late, early, ...sameDay]) {
+        await repository.save(crop);
+      }
+
+      const crops = await repository.findActiveByBedIds([bedId], userId);
+
+      expect(crops.map((crop) => crop.id)).toEqual([
+        early.id,
+        ...inStoredIdOrder(sameDay.map((crop) => crop.id)),
+        late.id
+      ]);
+    });
   });
 
   describe('query index execution analysis', () => {
@@ -267,7 +388,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       expect(executionStages).not.toContain('COLLSCAN');
     });
 
-    it('uses compound index for listing crops with plantedAt sort and never COLLSCAN', async () => {
+    it('uses a compound index for listing crops sorted by sowing day and never COLLSCAN', async () => {
       const crop = PlantInstanceMother.create();
       await repository.save(crop);
 
@@ -277,7 +398,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
           userId: toMongoId(crop.userId),
           instanceStatus: PlantInstanceLifecycleStatus.ACTIVE
         })
-        .sort({ plantedAt: -1, _id: -1 })
+        .sort({ sownAt: -1, _id: -1 })
         .explain('executionStats')) as Record<string, unknown>;
 
       const executionStages = getStageNames(
@@ -301,7 +422,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
           userId: toMongoId(crop.userId),
           instanceStatus: PlantInstanceLifecycleStatus.ACTIVE
         })
-        .sort({ plantedAt: 1, _id: 1 })
+        .sort({ sownAt: 1, _id: 1 })
         .explain('executionStats')) as Record<string, unknown>;
 
       const executionStages = getStageNames(
@@ -313,5 +434,35 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       expect(executionStages).not.toContain('COLLSCAN');
       expect(executionStages).not.toContain('SORT');
     });
+
+    it.each([
+      ['bed', 'bedId'],
+      ['plant', 'plantId']
+    ] as const)(
+      'uses a compound index for listing crops of one %s sorted by sowing day and never COLLSCAN',
+      async (_label, field) => {
+        const crop = PlantInstanceMother.create();
+        await repository.save(crop);
+
+        const explain = (await db
+          .collection<MongoPlantInstanceDocument>('plant_instances')
+          .find({
+            userId: toMongoId(crop.userId),
+            [field]: toMongoId(crop[field]),
+            instanceStatus: PlantInstanceLifecycleStatus.ACTIVE
+          })
+          .sort({ sownAt: -1, _id: -1 })
+          .explain('executionStats')) as Record<string, unknown>;
+
+        const executionStages = getStageNames(
+          (explain.executionStats as Record<string, unknown>)
+            ?.executionStages as Record<string, unknown>
+        );
+
+        expect(executionStages).toContain('IXSCAN');
+        expect(executionStages).not.toContain('COLLSCAN');
+        expect(executionStages).not.toContain('SORT');
+      }
+    );
   });
 });

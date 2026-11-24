@@ -106,4 +106,27 @@ describe('ListPlantInstances', () => {
     expect(result.data).toHaveLength(1);
     expect(result.data[0]?.id).toBe(crop1.id);
   });
+
+  describe('sorting by sowing day', () => {
+    it.each(['asc', 'desc'] as const)(
+      'forwards the %s order on the sowing day to storage',
+      async (order) => {
+        const list = jest.spyOn(repository, 'listOwnedActive');
+
+        await useCase.execute({ sort: { sownAt: order } }, user);
+
+        expect(list).toHaveBeenCalledWith(
+          expect.objectContaining({ sort: { field: 'sownAt', order } })
+        );
+      }
+    );
+
+    it('forwards no order when none is requested', async () => {
+      const list = jest.spyOn(repository, 'listOwnedActive');
+
+      await useCase.execute({}, user);
+
+      expect(list.mock.calls[0]?.[0].sort).toBeUndefined();
+    });
+  });
 });
