@@ -5460,6 +5460,20 @@ components:
           maximum: 359
           description: Net solar orientation (location.northAngle + rotation) % 360.
           example: 135
+        environment:
+          description: >-
+            Optional. Absent means the bed is outdoors without that being
+            stated; an explicit `outdoor` means it was confirmed. The two are
+            kept as distinct states and neither is turned into the other.
+            Any combination with `bedType` is valid.
+          allOf:
+            - $ref: '#/components/schemas/BedEnvironment'
+        bedType:
+          description: >-
+            Optional. Absent means the bed has no stated type; no default is
+            filled in. Any combination with `environment` is valid.
+          allOf:
+            - $ref: '#/components/schemas/BedType'
         plantInstances:
           description: >
             Flat array of active crop UUIDs by default; full PlantInstance objects
@@ -5492,6 +5506,25 @@ components:
       type: number
       exclusiveMinimum: 0
 
+    BedEnvironment:
+      type: string
+      enum: [outdoor, greenhouse, indoor]
+      description: >-
+        Where the bed grows, and so which outdoor weather reaches it.
+        `outdoor`: fully exposed to the weather. `greenhouse`: under a
+        transparent roof; outdoor rain does not reach it, sunlight does.
+        `indoor`: inside a building, shielded from outdoor weather.
+        Values are matched exactly (case-sensitive, no surrounding spaces).
+
+    BedType:
+      type: string
+      enum: [in_ground, raised_bed, container, seedbed]
+      description: >-
+        What kind of growing space the bed is. `in_ground`: a plot in the
+        soil. `raised_bed`: an elevated bed with physical edges. `container`:
+        a pot, planter or grow bag. `seedbed`: a tray or nursery bed where
+        crops start before being transplanted. Values are matched exactly.
+
     CreateBed:
       type: object
       additionalProperties: false
@@ -5515,6 +5548,16 @@ components:
             Mandatory reference to an active owned Location whose provided geographic
             fields are copied into the bed as a static snapshot. Unknown or
             non-owned id → 404 before the bed is persisted.
+        environment:
+          description: >-
+            Optional. Omit it to leave the environment unstated (treated as
+            outdoor). `null` → 400.
+          allOf:
+            - $ref: '#/components/schemas/BedEnvironment'
+        bedType:
+          description: Optional. Omit it to leave the type unstated. `null` → 400.
+          allOf:
+            - $ref: '#/components/schemas/BedType'
 
     UpdateBed:
       description: >
@@ -5522,6 +5565,11 @@ components:
         cleared (`null` → 400). `{}` is a no-op: 200, version unchanged.
         `locationId` can be replaced with another valid location UUID to relocate,
         but setting `locationId: null` is rejected (400).
+        `environment` and `bedType` can be set, replaced or cleared with `null`;
+        an omitted one is left as it is. Sending the value the bed already
+        holds, or clearing one it does not hold, changes nothing (same version
+        and audit data). Setting `outdoor` on a bed with no environment, or
+        clearing an explicit `outdoor`, is a real change.
         Raw geographic fields are never accepted here. Plants are never placed by patching the bed.
       type: object
       additionalProperties: false
@@ -5551,6 +5599,21 @@ components:
           minimum: 0
           maximum: 359
           description: Clockwise rotation in degrees around bed origin.
+        environment:
+          type: string
+          nullable: true
+          enum: [outdoor, greenhouse, indoor, null]
+          description: >-
+            A value from `BedEnvironment` sets or replaces it; `null` removes
+            it (the bed then reads as outdoor, not stated); omitted leaves it
+            unchanged.
+        bedType:
+          type: string
+          nullable: true
+          enum: [in_ground, raised_bed, container, seedbed, null]
+          description: >-
+            A value from `BedType` sets or replaces it; `null` removes it;
+            omitted leaves it unchanged.
 
     #  ================= PLANT INSTANCES =================
 

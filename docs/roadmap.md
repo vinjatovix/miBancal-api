@@ -27,7 +27,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 10 — Microclimates            | 61–64 ⬜ (no `shadeZones`/`sunExposure`)                                                                                                                                                                                                                                                                                                                                                                                 | ⬜      |
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 12 — Cultivation Logs         | 70–73 ⬜ (no `CultivationLog`)                                                                                                                                                                                                                                                                                                                                                                                           | ⬜      |
-| 13 — Nurseries & Analytics    | 74a, 74, 75 ⬜ proposals (bed environment, seedbeds as beds, transplant) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                                                                     | ⬜      |
+| 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74, 75 ⬜ proposals (seedbeds as beds, transplant) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                                                       | ⬜      |
 | 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84j ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, generic GDD removed) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                                              | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
 
@@ -1756,9 +1756,11 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 # Phase 13: Nurseries & Analytics
 
-## Iteration 74a (Proposal): Bed Environment and Bed Type
+## Iteration 74a: Bed Environment and Bed Type
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ✅ Delivered (2026-11-24, branch `081-bed-environment-type`). `Bed` holds the optional, independent `environment` and `bedType` (with the new `seedbed`), accepted on create, set or cleared on update and returned by every bed read, as described in [bed.md §5.1.1](spec/modules/bed.md). No weather behaviour changes; the consumers (84f, 84i, 86, 74) read the fields.
 
 - **Value delivered**: A bed says where it grows (outdoors, in a greenhouse or indoors) and what it is (in the ground, raised, a container or a seedbed), so weather-driven features know when outdoor weather applies.
 - **Definition of Done**:

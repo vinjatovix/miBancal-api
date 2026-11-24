@@ -13,6 +13,8 @@ import {
   type ValidatedRequest
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { REQUEST_LIMITS } from '../../../../../src/apps/agroApi/shared/requestSchemas.js';
+import { BED_ENVIRONMENTS } from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedEnvironment.js';
+import { BED_TYPES } from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
@@ -21,8 +23,10 @@ import {
   runWithValidation
 } from '../../shared/fixtures/httpFakes.js';
 import {
+  buildClassifiedCreateBedBody,
   buildCreateBedBody,
-  buildUpdateBedBody
+  buildUpdateBedBody,
+  INVALID_CLASSIFICATION_VALUES
 } from './fixtures/bedBodies.js';
 
 type RequestParts = Parameters<typeof buildRequest>[0];
@@ -343,6 +347,98 @@ describe('Bed requestSchemas', () => {
       });
 
       expect(errors).toEqual({ x: UNKNOWN_FIELD });
+    });
+  });
+
+  describe('environment and bed type', () => {
+    describe('createBedRequest', () => {
+      it.each(BED_ENVIRONMENTS)(
+        'should accept the %s environment',
+        async (environment) => {
+          const body = buildCreateBedBody({ environment });
+
+          const parsed = await parsedOf(createBedRequest, { body });
+
+          expect(parsed.body).toEqual(body);
+        }
+      );
+
+      it.each(BED_TYPES)('should accept the %s type', async (bedType) => {
+        const body = buildCreateBedBody({ bedType });
+
+        const parsed = await parsedOf(createBedRequest, { body });
+
+        expect(parsed.body).toEqual(body);
+      });
+
+      it('should accept both attributes together', async () => {
+        const body = buildClassifiedCreateBedBody();
+
+        const parsed = await parsedOf(createBedRequest, { body });
+
+        expect(parsed.body).toEqual(body);
+      });
+
+      it('should accept a body without either attribute', async () => {
+        const parsed = await parsedOf(createBedRequest, {
+          body: buildCreateBedBody()
+        });
+
+        expect(parsed.body).not.toHaveProperty('environment');
+        expect(parsed.body).not.toHaveProperty('bedType');
+      });
+
+      it.each(INVALID_CLASSIFICATION_VALUES)(
+        'should reject %s',
+        async (_label, field, value) => {
+          const errors = await errorsOf(createBedRequest, {
+            body: buildCreateBedBody({ [field]: value })
+          });
+
+          expect(Object.keys(errors)).toEqual([field]);
+        }
+      );
+
+      it.each(['environment', 'bedType'])(
+        'should reject a null %s, as there is nothing to clear yet',
+        async (field) => {
+          const errors = await errorsOf(createBedRequest, {
+            body: buildCreateBedBody({ [field]: null })
+          });
+
+          expect(Object.keys(errors)).toEqual([field]);
+        }
+      );
+    });
+
+    describe('updateBedRequest', () => {
+      it.each([
+        ...BED_ENVIRONMENTS.map((environment) => ({ environment })),
+        ...BED_TYPES.map((bedType) => ({ bedType })),
+        { environment: null },
+        { bedType: null },
+        { environment: 'indoor', bedType: null },
+        { name: 'Bed' }
+      ])('should accept %o', async (body) => {
+        const parsed = await parsedOf(updateBedRequest, {
+          params: bedParams(),
+          body
+        });
+
+        expect(parsed.body).toEqual(body);
+      });
+
+      it.each(INVALID_CLASSIFICATION_VALUES)(
+        'should reject %s',
+        async (_label, field, value) => {
+          const errors = await errorsOf(updateBedRequest, {
+            params: bedParams(),
+            body: { [field]: value }
+          });
+
+          expect(Object.keys(errors)).toEqual([field]);
+        }
+      );
     });
   });
 });

@@ -205,9 +205,11 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 
 #### Schemas
 
-- `Bed` (response; `name` and `depth` always present; optional `position` and `rotation`)
-- `CreateBed`: `id` (UUID), `name` (`RequiredShortText`), `width`/`height`/`depth` (`BedDimension`: JSON number > 0); `additionalProperties: false`
-- `UpdateBed`: any of `name`, `width`, `height`, `depth`, `position` (object `{ x, y }` or `null`), `rotation` (`0–359` or `null`); `{}` is a no-op; no `plantInstances`; `additionalProperties: false`
+- `Bed` (response; `name` and `depth` always present; optional `position`, `rotation`, `environment` and `bedType`, each present only when the bed holds it, never `null`)
+- `CreateBed`: `id` (UUID), `name` (`RequiredShortText`), `width`/`height`/`depth` (`BedDimension`: JSON number > 0), optional `environment` (`BedEnvironment`) and `bedType` (`BedType`), `null` rejected; `additionalProperties: false`
+- `UpdateBed`: any of `name`, `width`, `height`, `depth`, `position` (object `{ x, y }` or `null`), `rotation` (`0–359` or `null`), `environment` and `bedType` (a value sets or replaces, `null` clears, omitted keeps); `{}` is a no-op; no `plantInstances`; `additionalProperties: false`
+- `BedEnvironment`: `outdoor` | `greenhouse` | `indoor` (exact match). Absent on a bed means outdoors, not stated
+- `BedType`: `in_ground` | `raised_bed` | `container` | `seedbed` (exact match). Absent means no stated type
 - `BedId` path parameter (`format: uuid`); `GET /beds` and `GET /beds/{id}` declare `400`
 
 ---

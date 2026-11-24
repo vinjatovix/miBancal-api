@@ -1,4 +1,6 @@
 import type { MetadataPrimitives } from '../../../../../shared/domain/MetadataPrimitives.js';
+import type { BedEnvironment } from '../../valueObjects/BedEnvironment.js';
+import type { BedType } from '../../valueObjects/BedType.js';
 
 export type BedPrimitives = {
   id: string;
@@ -13,6 +15,8 @@ export type BedPrimitives = {
   position?: { x: number; y: number } | null;
   rotation?: number;
   netOrientation?: number;
+  environment?: BedEnvironment;
+  bedType?: BedType;
   metadata: MetadataPrimitives;
   deleted: boolean;
   deletedAt?: string;

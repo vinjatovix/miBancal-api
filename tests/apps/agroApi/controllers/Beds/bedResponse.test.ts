@@ -1,5 +1,6 @@
 import { toBedResponse } from '../../../../../src/apps/agroApi/controllers/Beds/bedResponse.js';
 import { BedFactory } from '../../../../Contexts/Agro/Beds/domain/mothers/BedFactory.js';
+import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
 
 describe('toBedResponse', () => {
   it('includes coordinates when present on bed', () => {
@@ -42,5 +43,62 @@ describe('toBedResponse', () => {
     expect('country' in response).toBe(false);
     expect('timezone' in response).toBe(false);
     expect('hemisphere' in response).toBe(false);
+  });
+
+  describe('environment and bed type', () => {
+    const LOCATION = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Back garden',
+      latitude: 40.4168,
+      longitude: -3.7038
+    };
+
+    it('carries both attributes the bed holds', () => {
+      const bed = BedFactory.create({
+        environment: 'indoor',
+        bedType: 'seedbed'
+      });
+
+      const response = toBedResponse({ bed, cropIds: [] });
+
+      expect(response.environment).toBe('indoor');
+      expect(response.bedType).toBe('seedbed');
+    });
+
+    it('carries the attributes alongside included crops and location', () => {
+      const bed = BedFactory.create({ environment: 'greenhouse' });
+
+      const response = toBedResponse({
+        bed,
+        cropIds: [],
+        crops: [PlantInstanceMother.create()],
+        location: LOCATION
+      });
+
+      expect(response.environment).toBe('greenhouse');
+      expect(response).not.toHaveProperty('bedType');
+      expect(response.location).toEqual(LOCATION);
+    });
+
+    it('keeps the body of a bed holding neither as it was', () => {
+      const response = toBedResponse({ bed: BedFactory.create(), cropIds: [] });
+
+      expect(Object.keys(response)).toHaveLength(11);
+      expect(Object.keys(response)).toEqual(
+        expect.arrayContaining([
+          'id',
+          'userId',
+          'locationId',
+          'name',
+          'width',
+          'height',
+          'depth',
+          'metadata',
+          'deleted',
+          'version',
+          'plantInstances'
+        ])
+      );
+    });
   });
 });

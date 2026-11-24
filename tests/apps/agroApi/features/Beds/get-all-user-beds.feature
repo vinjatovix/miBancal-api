@@ -148,3 +148,16 @@ Feature: Get all user's beds
         }
       ]
       """
+
+  Scenario: Every listed bed carries exactly its own environment and type
+    Given a bed exists with environment "indoor" and type "seedbed"
+    And a bed exists with type "raised_bed"
+    And a bed exists
+    When I send a GET user request to "/api/v1/beds"
+    Then the response status code should be 200
+    And the listed beds should include, one bed each:
+      | environment | bedType    |
+      | indoor      | seedbed    |
+      |             | raised_bed |
+      |             |            |
+    And response matches OpenAPI contract

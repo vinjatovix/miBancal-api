@@ -7,6 +7,7 @@ import { createBedId } from '../domain/BedId.js';
 import { BedName } from '../domain/BedName.js';
 import { Bed } from '../domain/entities/Bed.js';
 import type { BedPrimitives } from '../domain/entities/types/BedPrimitives.js';
+import { pickBedClassification } from '../domain/valueObjects/BedClassification.js';
 import type { BedDomainMapper } from './interfaces/BedDomainMapper.js';
 
 export const bedDomainMapper: BedDomainMapper = {
@@ -26,6 +27,7 @@ export const bedDomainMapper: BedDomainMapper = {
       ...(bed.netOrientation !== undefined && {
         netOrientation: bed.netOrientation
       }),
+      ...pickBedClassification(bed),
       metadata: bed.metadata.toPrimitives(),
       deleted: bed.isDeleted,
       ...(bed.deletedAt && { deletedAt: bed.deletedAt.toISOString() }),
@@ -57,6 +59,7 @@ export const bedDomainMapper: BedDomainMapper = {
       ...(primitives.netOrientation !== undefined && {
         netOrientation: primitives.netOrientation
       }),
+      ...pickBedClassification(primitives),
       deleted: primitives.deleted,
       ...(primitives.deletedAt && {
         deletedAt: new Date(primitives.deletedAt)

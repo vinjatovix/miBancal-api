@@ -264,3 +264,70 @@ Feature: Create Bed
             """
         Then the response status code should be 409
         And response matches OpenAPI contract
+
+    Scenario Outline: Create a bed with environment "<environment>" and type "<bedType>"
+        When I create a bed in location "e1111111-1111-4111-8111-111111111101" with environment "<environment>" and type "<bedType>"
+        Then the response status code should be 201
+        And the response should carry environment "<environment>" and type "<bedType>"
+        And response matches OpenAPI contract
+        And a GET user request to "/api/v1/beds/<bedId>" should return the same body
+
+        Examples:
+            | environment | bedType    |
+            |             |            |
+            |             | in_ground  |
+            |             | raised_bed |
+            |             | container  |
+            |             | seedbed    |
+            | outdoor     |            |
+            | outdoor     | in_ground  |
+            | outdoor     | raised_bed |
+            | outdoor     | container  |
+            | outdoor     | seedbed    |
+            | greenhouse  |            |
+            | greenhouse  | in_ground  |
+            | greenhouse  | raised_bed |
+            | greenhouse  | container  |
+            | greenhouse  | seedbed    |
+            | indoor      |            |
+            | indoor      | in_ground  |
+            | indoor      | raised_bed |
+            | indoor      | container  |
+            | indoor      | seedbed    |
+
+    Scenario Outline: Create a bed with an invalid <field> (<case>) is rejected
+        When I send a POST user request to "/api/v1/beds" with body
+            """
+            {
+                "id": "8c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e09",
+                "name": "Rejected bed",
+                "width": 100,
+                "height": 100,
+                "depth": 30,
+                "locationId": "e1111111-1111-4111-8111-111111111101",
+                "<field>": <value>
+            }
+            """
+        Then the response status code should be 400
+        And the response errors should include "<field>"
+        And response matches OpenAPI contract
+        And no bed should be stored with id "8c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e09"
+
+        Examples:
+            | field       | case        | value                  |
+            | environment | unknown     | "polytunnel"           |
+            | environment | mis-cased   | "Greenhouse"           |
+            | environment | padded      | " outdoor"             |
+            | environment | empty       | ""                     |
+            | environment | number      | 42                     |
+            | environment | list        | ["outdoor"]            |
+            | environment | object      | {"value": "outdoor"}   |
+            | environment | null        | null                   |
+            | bedType     | unknown     | "greenhouse"           |
+            | bedType     | mis-cased   | "Raised_Bed"           |
+            | bedType     | hyphenated  | "raised-bed"           |
+            | bedType     | empty       | ""                     |
+            | bedType     | number      | 42                     |
+            | bedType     | list        | ["container"]          |
+            | bedType     | object      | {"value": "container"} |
+            | bedType     | null        | null                   |

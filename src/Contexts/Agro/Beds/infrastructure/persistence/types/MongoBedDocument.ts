@@ -1,5 +1,7 @@
 import type { Binary, UUID } from 'mongodb';
 import type { BedPrimitives } from '../../../domain/entities/types/BedPrimitives.js';
+import type { BedEnvironment } from '../../../domain/valueObjects/BedEnvironment.js';
+import type { BedType } from '../../../domain/valueObjects/BedType.js';
 
 export type MongoBedDocument = {
   _id: string | Binary | UUID;
@@ -14,6 +16,8 @@ export type MongoBedDocument = {
   position?: { x: number; y: number } | null;
   rotation?: number;
   netOrientation?: number;
+  environment?: BedEnvironment;
+  bedType?: BedType;
   metadata: BedPrimitives['metadata'];
   deleted: boolean;
   deletedAt?: string;

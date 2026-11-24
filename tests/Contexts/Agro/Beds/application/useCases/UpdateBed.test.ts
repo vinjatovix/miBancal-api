@@ -1,5 +1,6 @@
 import { UpdateBed } from '../../../../../../src/Contexts/Agro/Beds/application/useCases/UpdateBed.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedPrimitives } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
 import { bedDomainMapper } from '../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
@@ -628,6 +629,71 @@ describe('UpdateBed', () => {
           [bed.version]
         )
       ).rejects.toBeInstanceOf(DomainNotFoundException);
+    });
+  });
+
+  describe('environment and bed type', () => {
+    const loadSpiedBed = (): Bed => {
+      const loaded = bedDomainMapper.fromPrimitives(
+        bedDomainMapper.toPrimitives(bed)
+      );
+      jest
+        .spyOn(repository, 'findOwnedActiveById')
+        .mockResolvedValueOnce(loaded);
+      return loaded;
+    };
+
+    it('should reclassify with the sent changes and the request time', async () => {
+      const loaded = loadSpiedBed();
+      const reclassify = jest.spyOn(loaded, 'reclassify');
+      const rename = jest.spyOn(loaded, 'rename');
+
+      await useCase.execute(
+        { id: bed.id, name: 'Renamed', environment: 'indoor', bedType: null },
+        USER,
+        [CURRENT_VERSION]
+      );
+
+      const at = rename.mock.calls[0]?.[2];
+      expect(at).toBeInstanceOf(Date);
+      expect(reclassify).toHaveBeenCalledWith(
+        { environment: 'indoor', bedType: null },
+        USER.username,
+        at
+      );
+    });
+
+    it('should write a rename and an environment change in one diff', async () => {
+      await useCase.execute(
+        { id: bed.id, name: 'Renamed', environment: 'greenhouse' },
+        USER,
+        [CURRENT_VERSION]
+      );
+
+      const [before, after] = repository.getLastUpdateArgs();
+      expect(before).not.toHaveProperty('environment');
+      expect(after).toMatchObject({
+        name: 'Renamed',
+        environment: 'greenhouse'
+      });
+      repository.assertUpdateCalledTimes(1);
+      expect(repository.getStored(bed.id)?.version).toBe(CURRENT_VERSION + 1);
+    });
+
+    it.each([
+      ['an empty update', {}],
+      ['clearing an attribute the bed does not hold', { environment: null }]
+    ])('should leave the bed unchanged for %s', async (_label, changes) => {
+      const { bed: result } = await useCase.execute(
+        { id: bed.id, ...changes },
+        USER,
+        [CURRENT_VERSION]
+      );
+
+      const [before, after] = repository.getLastUpdateArgs();
+      expect(after).toEqual(before);
+      expect(result.version).toBe(CURRENT_VERSION);
+      expect(result.metadata).toEqual(bed.metadata);
     });
   });
 });

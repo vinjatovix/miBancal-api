@@ -1,3 +1,4 @@
+import type { BedEnvironment } from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedEnvironment.js';
 import { bedPersistenceMapper } from '../../../../../src/Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { InvalidArgumentException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import { BedFactory } from '../domain/mothers/BedFactory.js';
@@ -162,6 +163,47 @@ describe('bedPersistenceMapper', () => {
       const document = {
         ...bedPersistenceMapper.toMongoDocument(BedFactory.create()),
         name: ''
+      };
+
+      const load = () => bedPersistenceMapper.fromMongoDocument(document);
+
+      expect(load).toThrow(InvalidArgumentException);
+    });
+  });
+
+  describe('environment and bed type', () => {
+    const unknownValue = <T>(value: string): T => value as unknown as T;
+
+    it('should round-trip both attributes', () => {
+      const original = BedFactory.create({
+        environment: 'indoor',
+        bedType: 'seedbed'
+      });
+
+      const document = bedPersistenceMapper.toMongoDocument(original);
+      const restored = bedPersistenceMapper.fromMongoDocument(document);
+
+      expect(document).toMatchObject({
+        environment: 'indoor',
+        bedType: 'seedbed'
+      });
+      expect(restored.environment).toBe('indoor');
+      expect(restored.bedType).toBe('seedbed');
+    });
+
+    it('should leave both keys out of the document for a bed holding neither', () => {
+      const document = bedPersistenceMapper.toMongoDocument(
+        BedFactory.create()
+      );
+
+      expect(document).not.toHaveProperty('environment');
+      expect(document).not.toHaveProperty('bedType');
+    });
+
+    it('should reject a stored unknown environment', () => {
+      const document = {
+        ...bedPersistenceMapper.toMongoDocument(BedFactory.create()),
+        environment: unknownValue<BedEnvironment>('polytunnel')
       };
 
       const load = () => bedPersistenceMapper.fromMongoDocument(document);
