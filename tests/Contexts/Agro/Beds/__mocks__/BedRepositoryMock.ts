@@ -14,6 +14,7 @@ export class BedRepositoryMock
   implements BedRepository
 {
   private readonly findOwnedActiveByIdMock = jest.fn();
+  private readonly findOwnedActiveByIdsMock = jest.fn();
 
   async findOwnedActiveById(
     id: string,
@@ -27,6 +28,18 @@ export class BedRepositoryMock
     return bed && this.isActive(bed) && bed.userId === userId
       ? this.toDomain(this.toPrimitives(bed))
       : null;
+  }
+
+  async findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]> {
+    this.findOwnedActiveByIdsMock(ids, userId);
+
+    return [...new Set(ids)]
+      .map((id) => this.storage.get(id))
+      .filter(
+        (bed): bed is Bed =>
+          bed !== undefined && this.isActive(bed) && bed.userId === userId
+      )
+      .map((bed) => this.toDomain(this.toPrimitives(bed)));
   }
 
   async conditionalIncrementVersion(
@@ -93,5 +106,16 @@ export class BedRepositoryMock
 
   assertFindOwnedActiveByIdHasBeenCalledWith(id: string, userId: string): void {
     expect(this.findOwnedActiveByIdMock).toHaveBeenCalledWith(id, userId);
+  }
+
+  assertFindOwnedActiveByIdsCalledWith(ids: string[], userId: string): void {
+    expect(this.findOwnedActiveByIdsMock).toHaveBeenCalledWith(
+      expect.arrayContaining(ids),
+      userId
+    );
+  }
+
+  assertFindOwnedActiveByIdsCalledTimes(times: number): void {
+    expect(this.findOwnedActiveByIdsMock).toHaveBeenCalledTimes(times);
   }
 }

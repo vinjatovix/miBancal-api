@@ -1,10 +1,15 @@
+import { Binary } from 'bson';
+
+import { randomBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantLifecycleStatus.js';
 import type { MongoPlantInstanceDocument } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import { plantInstanceDomainMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstanceDomainMapper.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import { InvalidArgumentException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
+import { fromMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { Coordinates } from '../../../../../src/shared/domain/value-objects/Coordinates.js';
 import { PlantInstanceMother } from '../domain/mothers/PlantInstanceMother.js';
+import { TransplantRecordMother } from '../domain/mothers/TransplantRecordMother.js';
 
 describe('PlantInstance Mappers', () => {
   describe('plantInstancePersistenceMapper', () => {
@@ -86,18 +91,78 @@ describe('PlantInstance Mappers', () => {
       ).toBeUndefined();
     });
 
-    it('maps the transplant day both ways when present', () => {
-      const doc = plantInstancePersistenceMapper.toMongoDocument(
-        PlantInstanceMother.create({
-          sownAt: PlantInstanceMother.sownOn('2026-03-01'),
-          transplantedAt: PlantInstanceMother.sownOn('2026-04-10')
-        })
+    it('stores the history with bed and location ids as Mongo UUIDs and the latest day as transplant day', () => {
+      const crop = PlantInstanceMother.transplantedOn(
+        ['2026-04-01', '2026-04-20'],
+        { sownAt: PlantInstanceMother.sownOn('2026-03-01') }
       );
 
-      const restored = plantInstancePersistenceMapper.fromMongoDocument(doc);
+      const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
 
-      expect(doc.transplantedAt).toBe('2026-04-10');
-      expect(restored.transplantedAt?.toString()).toBe('2026-04-10');
+      expect(doc.transplantedAt).toBe('2026-04-20');
+      const storedIds = (doc.transplants ?? []).flatMap((entry) => [
+        entry.fromBedId,
+        entry.fromLocationId,
+        entry.toBedId,
+        entry.toLocationId
+      ]);
+      expect(storedIds).toHaveLength(8);
+      for (const id of storedIds) {
+        expect(id).toBeInstanceOf(Binary);
+      }
+      expect(
+        (doc.transplants ?? []).map((entry) => ({
+          day: entry.transplantedAt,
+          from: fromMongoId(entry.fromBedId),
+          to: fromMongoId(entry.toBedId)
+        }))
+      ).toEqual(
+        crop.transplants.map((entry) => ({
+          day: entry.transplantedAt.toString(),
+          from: entry.fromBedId,
+          to: entry.toBedId
+        }))
+      );
+    });
+
+    it('stores history entries without locations when the beds had none', () => {
+      const bedId = randomBedId();
+      const crop = PlantInstanceMother.create({
+        bedId,
+        transplants: [
+          TransplantRecordMother.between(randomBedId(), bedId, '2026-04-01', {
+            withoutLocations: true
+          })
+        ]
+      });
+
+      const [entry] =
+        plantInstancePersistenceMapper.toMongoDocument(crop).transplants ?? [];
+
+      expect(entry).not.toHaveProperty('fromLocationId');
+      expect(entry).not.toHaveProperty('toLocationId');
+    });
+
+    it('reads the history and the transplant day back', () => {
+      const crop = PlantInstanceMother.transplantedOn([
+        '2026-04-01',
+        '2026-04-20'
+      ]);
+
+      const restored = plantInstancePersistenceMapper.fromMongoDocument(
+        plantInstancePersistenceMapper.toMongoDocument(crop)
+      );
+
+      expect(restored.toPrimitives()).toEqual(crop.toPrimitives());
+      expect(restored.transplantedAt?.toString()).toBe('2026-04-20');
+    });
+
+    it('stores no history key when the crop has not been transplanted', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      expect('transplants' in doc).toBe(false);
     });
 
     it('refuses to load a document of the old shape without a sowing day', () => {
@@ -116,17 +181,30 @@ describe('PlantInstance Mappers', () => {
     });
 
     it('refuses to load a transplant earlier than the sowing day', () => {
-      const doc = {
-        ...plantInstancePersistenceMapper.toMongoDocument(
-          PlantInstanceMother.create({
-            sownAt: PlantInstanceMother.sownOn('2026-03-02')
-          })
-        ),
-        transplantedAt: '2026-03-01'
-      };
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.transplantedOn(['2026-03-02'], {
+          sownAt: PlantInstanceMother.sownOn('2026-03-02')
+        })
+      );
 
       expect(() =>
-        plantInstancePersistenceMapper.fromMongoDocument(doc)
+        plantInstancePersistenceMapper.fromMongoDocument({
+          ...doc,
+          sownAt: '2026-03-03'
+        })
+      ).toThrow(InvalidArgumentException);
+    });
+
+    it('refuses to load a transplant day that differs from the latest move', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.transplantedOn(['2026-04-01'])
+      );
+
+      expect(() =>
+        plantInstancePersistenceMapper.fromMongoDocument({
+          ...doc,
+          transplantedAt: '2026-04-02'
+        })
       ).toThrow(InvalidArgumentException);
     });
   });
@@ -143,6 +221,17 @@ describe('PlantInstance Mappers', () => {
       expect(primitives.id).toBe(plant.id);
       expect(primitives.position).toEqual({ x: 12, y: 34 });
       expect(primitives.variety).toBe('Cherokee Purple');
+    });
+
+    it('passes the history through to the primitives', () => {
+      const crop = PlantInstanceMother.transplantedOn(['2026-04-01']);
+
+      const primitives = plantInstanceDomainMapper.toPrimitives(crop);
+
+      expect(primitives.transplants).toEqual(
+        crop.transplants.map((entry) => entry.toPrimitives())
+      );
+      expect(primitives.transplantedAt).toBe('2026-04-01');
     });
 
     it('maps primitives back to PlantInstance', () => {

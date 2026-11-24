@@ -4,6 +4,7 @@ import type {
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../domain/entities/types/index.js';
+import type { MongoTransplantRecord } from '../mongoTransplantRecord.js';
 
 export type MongoPlantInstanceDocument = {
   _id: Binary | UUID | string;
@@ -18,6 +19,7 @@ export type MongoPlantInstanceDocument = {
   instanceStatus: PlantInstanceLifecycleStatus;
   sownAt: string;
   transplantedAt?: string;
+  transplants?: MongoTransplantRecord[];
   removedAt?: string;
   variety?: string;
   notes?: string;

@@ -66,6 +66,7 @@ import type {
   PlacePlantInstanceBatch,
   RemovePlantInstance,
   RemovePlantInstanceBatch,
+  TransplantPlantInstances,
   UpdatePlantInstance,
   UpdatePlantInstanceBatch
 } from '../../../Contexts/Agro/PlantInstances/application/useCases/index.js';
@@ -216,6 +217,7 @@ import type {
   PlacePlantInstanceBatchController,
   RemovePlantInstanceController,
   RemovePlantInstanceBatchController,
+  TransplantPlantInstancesController,
   UpdatePlantInstanceController,
   UpdatePlantInstanceBatchController
 } from '../controllers/PlantInstances/index.js';
@@ -374,6 +376,7 @@ export type ContainerCradle = {
   updatePlantInstanceBatch: UpdatePlantInstanceBatch;
   removePlantInstance: RemovePlantInstance;
   removePlantInstanceBatch: RemovePlantInstanceBatch;
+  transplantPlantInstances: TransplantPlantInstances;
   addPlantBookmark: AddPlantBookmark;
   removePlantBookmark: RemovePlantBookmark;
   getUserBookmarks: GetUserBookmarks;
@@ -448,6 +451,7 @@ export type ContainerCradle = {
   updatePlantInstanceBatchController: UpdatePlantInstanceBatchController;
   removePlantInstanceController: RemovePlantInstanceController;
   removePlantInstanceBatchController: RemovePlantInstanceBatchController;
+  transplantPlantInstancesController: TransplantPlantInstancesController;
   addPlantBookmarkController: AddPlantBookmarkController;
   removePlantBookmarkController: RemovePlantBookmarkController;
   getUserBookmarksController: GetUserBookmarksController;

@@ -163,3 +163,26 @@ export const batchRemovePlantInstancesRequest = {
   query: emptyQuery,
   body: batchRemovePlantInstancesBody
 } satisfies RequestSchemas;
+
+export const transplantPlantInstanceItemSchema = z.object({
+  id: z.uuid(),
+  version: z.number().int().min(0),
+  bedId: z.uuid(),
+  position: coordinatesSchema.exactOptional()
+});
+
+export const transplantPlantInstancesBody = z.object({
+  transplantedAt: z.iso.date(),
+  items: z
+    .array(transplantPlantInstanceItemSchema)
+    .min(1)
+    .max(100)
+    .refine(hasUniqueIds, {
+      message: 'Duplicate item IDs within batch'
+    })
+});
+
+export const transplantPlantInstancesRequest = {
+  query: emptyQuery,
+  body: transplantPlantInstancesBody
+} satisfies RequestSchemas;

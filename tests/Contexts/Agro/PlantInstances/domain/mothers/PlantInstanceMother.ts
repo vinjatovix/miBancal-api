@@ -14,6 +14,7 @@ import {
   CalendarDate,
   Coordinates
 } from '../../../../../../src/shared/domain/value-objects/index.js';
+import { TransplantRecordMother } from './TransplantRecordMother.js';
 
 export class PlantInstanceMother {
   static readonly DEFAULT_SOWN_AT = '2026-03-01';
@@ -58,6 +59,19 @@ export class PlantInstanceMother {
     return this.create({
       plantId: plant.id,
       position: new Coordinates(x, y),
+      ...overrides
+    });
+  }
+
+  static transplantedOn(
+    days: readonly string[],
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    const bedId = overrides.bedId ?? randomBedId();
+
+    return this.create({
+      bedId,
+      transplants: TransplantRecordMother.chainEndingIn(bedId, days),
       ...overrides
     });
   }

@@ -18,12 +18,21 @@ import {
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId, type BedId } from '../../../Beds/domain/BedId.js';
 import { createPlantId, type PlantId } from '../../../Plants/domain/PlantId.js';
+import { PlantInstanceTransplanted } from '../events/index.js';
+import { growthStatusAfterTransplant } from '../growthStatusAfterTransplant.js';
 import {
   createPlantInstanceId,
   type PlantInstanceId
 } from '../PlantInstanceId.js';
 import {
-  type CropGrowthStatus,
+  TransplantRecord,
+  type TransplantRecordProps
+} from './TransplantRecord.js';
+import {
+  CropGrowthStatus,
+  type CropResidence,
+  type CropSite,
+  type CropTransplant,
   PlantInstanceLifecycleStatus,
   type PlantInstanceDetailChanges,
   type PlantInstancePrimitives,
@@ -36,11 +45,35 @@ type PlantInstanceDetails = Pick<
   'growthStatus' | 'variety' | 'notes' | 'sownAt'
 >;
 type PlantInstanceMutationChanges = Partial<
-  Omit<
-    PlantInstanceProps,
-    'id' | 'userId' | 'bedId' | 'plantId' | 'metadata' | 'version'
-  >
+  Omit<PlantInstanceProps, 'id' | 'userId' | 'plantId' | 'metadata' | 'version'>
 >;
+type StoredTransplants = Pick<
+  PlantInstancePrimitives,
+  'transplantedAt' | 'transplants'
+>;
+
+const residenceIn = (
+  bedId: BedId,
+  locationId: string | undefined,
+  from: CalendarDate
+): CropResidence => ({
+  bedId,
+  ...(locationId !== undefined && { locationId }),
+  from
+});
+
+const isSupersededBy = (
+  segment: CropResidence,
+  next: CropResidence | undefined
+): boolean => next?.from.equals(segment.from) === true;
+
+const recordOf = ({ from, to, on }: CropTransplant): TransplantRecordProps => ({
+  transplantedAt: on,
+  fromBedId: from.bedId,
+  ...(from.locationId !== undefined && { fromLocationId: from.locationId }),
+  toBedId: to.bedId,
+  ...(to.locationId !== undefined && { toLocationId: to.locationId })
+});
 
 const detailsSnapshot = ({
   growthStatus,
@@ -99,7 +132,11 @@ export class PlantInstance
   }
 
   get transplantedAt(): CalendarDate | undefined {
-    return this.props.transplantedAt;
+    return this.latestTransplant()?.transplantedAt;
+  }
+
+  get transplants(): TransplantRecord[] {
+    return [...this.history()];
   }
 
   get removedAt(): Date | undefined {
@@ -148,11 +185,70 @@ export class PlantInstance
       return;
     }
 
-    this.assertTransplantNotBeforeSowing(
-      after.sownAt,
-      this.props.transplantedAt
-    );
+    this.assertSownNotAfterFirstTransplant(after.sownAt, this.history());
     this.commit(after, actingUser, at);
+  }
+
+  transplantTo(
+    move: CropTransplant,
+    actingUser: string,
+    at: Date = new Date()
+  ): void {
+    this.assertActive('Cannot transplant a removed plant instance');
+    this.assertLeavesCurrentBed(move.from);
+    this.assertTargetIsAnotherBed(move.to);
+    this.assertNotHarvested();
+    this.assertTransplantNotBeforeSowing(move.on);
+    this.assertTransplantNotBeforeLatest(move.on);
+    this.assertCoordinatesInvariants(move.position);
+
+    this.commit(
+      {
+        bedId: move.to.bedId,
+        position: move.position,
+        growthStatus: growthStatusAfterTransplant(
+          this.props.growthStatus,
+          move.to.bedType
+        ),
+        transplants: [
+          ...this.history(),
+          TransplantRecord.create(recordOf(move))
+        ]
+      },
+      actingUser,
+      at
+    );
+    this.record(
+      new PlantInstanceTransplanted(
+        {
+          plantInstanceId: this.id,
+          ownerId: this.props.userId,
+          fromBedId: move.from.bedId,
+          toBedId: move.to.bedId,
+          transplantedAt: move.on.toString(),
+          transplantedBy: actingUser
+        },
+        at
+      )
+    );
+  }
+
+  residences(): CropResidence[] {
+    const history = this.history();
+    const first = history[0];
+    const initial = first
+      ? residenceIn(first.fromBedId, first.fromLocationId, this.props.sownAt)
+      : residenceIn(this.props.bedId, undefined, this.props.sownAt);
+    const segments = [
+      initial,
+      ...history.map((entry) =>
+        residenceIn(entry.toBedId, entry.toLocationId, entry.transplantedAt)
+      )
+    ];
+
+    return segments.filter(
+      (segment, index) => !isSupersededBy(segment, segments[index + 1])
+    );
   }
 
   moveTo(
@@ -221,8 +317,10 @@ export class PlantInstance
       result.position = this.props.position.toPrimitives();
     }
 
-    if (this.props.transplantedAt !== undefined) {
-      result.transplantedAt = this.props.transplantedAt.toString();
+    const history = this.history();
+    if (history.length > 0) {
+      result.transplants = history.map((entry) => entry.toPrimitives());
+      result.transplantedAt = this.transplantedAt?.toString();
     }
 
     if (this.props.removedAt !== undefined) {
@@ -245,6 +343,8 @@ export class PlantInstance
   }
 
   static fromPrimitives(p: PlantInstancePrimitives): PlantInstance {
+    const transplants = PlantInstance.parseTransplants(p);
+
     return new PlantInstance({
       id: createPlantInstanceId(p.id),
       userId: createUserId(p.userId),
@@ -254,15 +354,40 @@ export class PlantInstance
       growthStatus: p.growthStatus,
       instanceStatus: p.instanceStatus,
       sownAt: CalendarDate.parse(p.sownAt, 'sownAt'),
-      ...(p.transplantedAt !== undefined && {
-        transplantedAt: CalendarDate.parse(p.transplantedAt, 'transplantedAt')
-      }),
+      ...(transplants.length > 0 && { transplants }),
       ...(p.removedAt !== undefined && { removedAt: new Date(p.removedAt) }),
       ...(p.variety !== undefined && { variety: p.variety }),
       ...(p.notes !== undefined && { notes: p.notes }),
       metadata: Metadata.fromPrimitives(p.metadata),
       version: p.version
     });
+  }
+
+  private static parseTransplants({
+    transplantedAt,
+    transplants = []
+  }: StoredTransplants): TransplantRecord[] {
+    const records = transplants.map((entry) =>
+      TransplantRecord.fromPrimitives(entry)
+    );
+    const latestDay = records.at(-1)?.transplantedAt.toString();
+
+    if (transplantedAt !== undefined && transplantedAt !== latestDay) {
+      throw new InvalidArgumentException(
+        'Invalid PlantInstance: transplantedAt must be the day of the latest transplant',
+        { transplantedAt: 'must match the latest transplant' }
+      );
+    }
+
+    return records;
+  }
+
+  private history(): readonly TransplantRecord[] {
+    return this.props.transplants ?? [];
+  }
+
+  private latestTransplant(): TransplantRecord | undefined {
+    return this.history().at(-1);
   }
 
   private commit(
@@ -296,17 +421,119 @@ export class PlantInstance
     this.assertCoordinatesInvariants(props.position);
     this.assertVariety(props.variety);
     this.assertNotes(props.notes);
-    this.assertTransplantNotBeforeSowing(props.sownAt, props.transplantedAt);
+    this.assertTransplantHistory(props);
   }
 
-  private assertTransplantNotBeforeSowing(
+  private assertTransplantHistory(props: PlantInstanceProps): void {
+    const history = props.transplants ?? [];
+
+    this.assertSownNotAfterFirstTransplant(props.sownAt, history);
+    this.assertTransplantsInDayOrder(history);
+    this.assertTransplantsChained(history);
+    this.assertHistoryEndsInBed(history, props.bedId);
+  }
+
+  private assertSownNotAfterFirstTransplant(
     sownAt: CalendarDate,
-    transplantedAt: CalendarDate | undefined
+    history: readonly TransplantRecord[]
   ): void {
-    if (transplantedAt?.isBefore(sownAt)) {
+    if (history[0]?.transplantedAt.isBefore(sownAt)) {
       throw new InvalidArgumentException(
         'A crop cannot be transplanted before it is sown',
-        { sownAt: 'must not be later than transplantedAt' }
+        { sownAt: 'must not be later than the first transplant' }
+      );
+    }
+  }
+
+  private assertTransplantsInDayOrder(
+    history: readonly TransplantRecord[]
+  ): void {
+    const outOfOrder = history.some((entry, index) =>
+      entry.transplantedAt.isBefore(
+        history[index - 1]?.transplantedAt ?? entry.transplantedAt
+      )
+    );
+
+    if (outOfOrder) {
+      throw new InvalidArgumentException(
+        'Invalid PlantInstance: transplants must be in day order'
+      );
+    }
+  }
+
+  private assertTransplantsChained(history: readonly TransplantRecord[]): void {
+    const broken = history.some(
+      (entry, index) =>
+        index > 0 && history[index - 1]?.toBedId !== entry.fromBedId
+    );
+
+    if (broken) {
+      throw new InvalidArgumentException(
+        'Invalid PlantInstance: each transplant must start in the bed the previous one ended in'
+      );
+    }
+  }
+
+  private assertHistoryEndsInBed(
+    history: readonly TransplantRecord[],
+    bedId: BedId
+  ): void {
+    const latest = history.at(-1);
+
+    if (latest !== undefined && latest.toBedId !== bedId) {
+      throw new InvalidArgumentException(
+        'Invalid PlantInstance: the latest transplant must end in the crop bed'
+      );
+    }
+  }
+
+  private assertActive(message: string): void {
+    if (this.props.instanceStatus === PlantInstanceLifecycleStatus.REMOVED) {
+      throw new DomainConflictException(message);
+    }
+  }
+
+  private assertLeavesCurrentBed(from: CropSite): void {
+    if (from.bedId !== this.props.bedId) {
+      throw new InvalidArgumentException(
+        'A transplant must start in the crop current bed'
+      );
+    }
+  }
+
+  private assertTargetIsAnotherBed(to: CropSite): void {
+    if (to.bedId === this.props.bedId) {
+      throw new InvalidArgumentException(
+        'A crop cannot be transplanted to the bed it is already in',
+        { bedId: 'must differ from the crop current bed' }
+      );
+    }
+  }
+
+  private assertNotHarvested(): void {
+    if (this.props.growthStatus === CropGrowthStatus.HARVESTED) {
+      throw new DomainConflictException(
+        'A harvested crop cannot be transplanted'
+      );
+    }
+  }
+
+  private assertTransplantNotBeforeSowing(on: CalendarDate): void {
+    if (on.isBefore(this.props.sownAt)) {
+      throw new InvalidArgumentException(
+        'A crop cannot be transplanted before it is sown',
+        { transplantedAt: 'must not be earlier than sownAt' }
+      );
+    }
+  }
+
+  private assertTransplantNotBeforeLatest(on: CalendarDate): void {
+    const latest = this.latestTransplant()?.transplantedAt;
+
+    if (latest !== undefined && on.isBefore(latest)) {
+      throw new InvalidArgumentException(
+        'A crop cannot be transplanted before its latest transplant',
+        { transplantedAt: 'must not be earlier than the latest transplant' }
       );
     }
   }

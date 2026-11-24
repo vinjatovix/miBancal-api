@@ -239,6 +239,40 @@ Feature: Update Plant Instance (Crop)
             | { "sownAt": "2026-03-01T08:00:00Z" } | sownAt         |
             | { "sownAt": "2026-02-30" }          | sownAt         |
             | { "transplantedAt": "2026-04-01" }  | transplantedAt |
+            | { "transplants": [] }               | transplants    |
+
+    Scenario: A sowing day later than the first transplant is refused even before the latest one
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567865" sown on "2026-03-01" and transplanted on the days "2026-04-01,2026-05-01" exists in the bed at 30, 30
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            {
+                "sownAt": "2026-04-10"
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "sownAt"
+        And the stored crop should hold "2026-03-01" as "sownAt"
+
+    Scenario: A sowing day on the first transplant is accepted
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567866" sown on "2026-03-01" and transplanted on the days "2026-04-01,2026-05-01" exists in the bed at 30, 30
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            {
+                "sownAt": "2026-04-01"
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored crop should hold "2026-04-01" as "sownAt"
 
     Scenario: Correcting the sowing day without If-Match returns 428 Precondition Required
         Given a family exists

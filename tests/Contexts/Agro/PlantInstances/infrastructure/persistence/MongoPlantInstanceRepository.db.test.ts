@@ -1,8 +1,14 @@
+import { randomUUID } from 'node:crypto';
+
 import { asClass } from 'awilix';
 import type { Db } from 'mongodb';
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import { up as moveToSowingDays } from '../../../../../../migrations/scripts/20261124120000-plant-instances-sown-at.js';
-import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import {
+  type BedId,
+  randomBedId
+} from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
@@ -10,6 +16,10 @@ import type { MongoPlantInstanceDocument } from '../../../../../../src/Contexts/
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../../../src/shared/domain/value-objects/index.js';
 import {
   createDbTestContext,
   type DbTestContext
@@ -232,21 +242,6 @@ describe('MongoPlantInstanceRepository (integration)', () => {
   });
 
   describe('sowing and transplant days', () => {
-    // UUIDs are stored as binary, whose byte order matches the order of their
-    // lowercase hex strings.
-    const inStoredIdOrder = (ids: string[]): string[] =>
-      [...ids].sort((a, b) => (a < b ? -1 : 1));
-    const sownCrop = (
-      userId: ReturnType<typeof randomUserId>,
-      bedId: ReturnType<typeof randomBedId>,
-      day: string
-    ): ReturnType<typeof PlantInstanceMother.create> =>
-      PlantInstanceMother.create({
-        userId,
-        bedId,
-        sownAt: PlantInstanceMother.sownOn(day)
-      });
-
     it('stores the sowing day as a calendar day without the old planting key', async () => {
       const crop = PlantInstanceMother.create({
         sownAt: PlantInstanceMother.sownOn('2026-03-01')
@@ -261,26 +256,132 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       expect(raw?.sownAt).toBe('2026-03-01');
       expect(raw).not.toHaveProperty('plantedAt');
       expect(raw).not.toHaveProperty('transplantedAt');
+      expect(raw).not.toHaveProperty('transplants');
       expect(found?.sownAt.toString()).toBe('2026-03-01');
       expect(found?.transplantedAt).toBeUndefined();
     });
+  });
 
-    it('loads a transplant day written straight into storage', async () => {
+  describe('transplanted crops', () => {
+    const AT = new Date('2026-04-15T10:00:00.000Z');
+
+    const transplant = (
+      crop: PlantInstance,
+      toBedId: BedId,
+      day: string
+    ): void => {
+      crop.transplantTo(
+        {
+          from: { bedId: crop.bedId, locationId: randomUUID() },
+          to: { bedId: toBedId, locationId: randomUUID() },
+          position: new Coordinates(10, 10),
+          on: CalendarDate.parse(day, 'transplantedAt')
+        },
+        'gardener',
+        AT
+      );
+    };
+
+    const rawCrop = (
+      crop: PlantInstance,
+      projection: Record<string, unknown>
+    ): Promise<Record<string, unknown> | null> =>
+      db
+        .collection<MongoPlantInstanceDocument>('plant_instances')
+        .findOne<Record<string, unknown>>(
+          { _id: toMongoId(crop.id) },
+          { projection }
+        );
+
+    it('stores the new bed and every history id as Mongo UUIDs after a move', async () => {
       const crop = PlantInstanceMother.create({
         sownAt: PlantInstanceMother.sownOn('2026-03-01')
       });
       await repository.save(crop);
-      await db
-        .collection<MongoPlantInstanceDocument>('plant_instances')
-        .updateOne(
-          { _id: toMongoId(crop.id) },
-          { $set: { transplantedAt: '2026-04-10' } }
-        );
+      const current = crop.toPrimitives();
+      const targetBedId = randomBedId();
+      transplant(crop, targetBedId, '2026-04-15');
+
+      await repository.updateWithDiff(current, crop.toPrimitives());
+
+      const typed = await rawCrop(crop, {
+        bedType: { $type: '$bedId' },
+        idTypes: {
+          $map: {
+            input: '$transplants',
+            as: 'entry',
+            in: [
+              { $type: '$$entry.fromBedId' },
+              { $type: '$$entry.fromLocationId' },
+              { $type: '$$entry.toBedId' },
+              { $type: '$$entry.toLocationId' }
+            ]
+          }
+        },
+        transplantedAt: 1
+      });
+      expect(typed).toMatchObject({
+        bedType: 'binData',
+        idTypes: [['binData', 'binData', 'binData', 'binData']],
+        transplantedAt: '2026-04-15'
+      });
+    });
+
+    it('lists a moved crop in its new bed and no longer in the old one', async () => {
+      const crop = PlantInstanceMother.create();
+      const originBedId = crop.bedId;
+      await repository.save(crop);
+      const current = crop.toPrimitives();
+      const targetBedId = randomBedId();
+      transplant(crop, targetBedId, '2026-04-15');
+
+      await repository.updateWithDiff(current, crop.toPrimitives());
+
+      const inTarget = await repository.findActiveByBedId(
+        targetBedId,
+        crop.userId
+      );
+      const inOrigin = await repository.findActiveByBedId(
+        originBedId,
+        crop.userId
+      );
+      expect(inTarget.map((found) => found.id)).toEqual([crop.id]);
+      expect(inOrigin).toEqual([]);
+    });
+
+    it('keeps the history and the transplant day across a second move', async () => {
+      const crop = PlantInstanceMother.transplantedOn(['2026-04-01'], {
+        sownAt: PlantInstanceMother.sownOn('2026-03-01')
+      });
+      await repository.save(crop);
+      const current = crop.toPrimitives();
+      transplant(crop, randomBedId(), '2026-04-20');
+
+      await repository.updateWithDiff(current, crop.toPrimitives());
 
       const found = await repository.findOwnedActiveById(crop.id, crop.userId);
-
-      expect(found?.transplantedAt?.toString()).toBe('2026-04-10');
+      expect(found?.transplantedAt?.toString()).toBe('2026-04-20');
+      expect(found?.toPrimitives().transplants).toEqual(
+        crop.toPrimitives().transplants
+      );
     });
+  });
+
+  describe('sowing order', () => {
+    // UUIDs are stored as binary, whose byte order matches the order of their
+    // lowercase hex strings.
+    const inStoredIdOrder = (ids: string[]): string[] =>
+      [...ids].sort((a, b) => (a < b ? -1 : 1));
+    const sownCrop = (
+      userId: ReturnType<typeof randomUserId>,
+      bedId: ReturnType<typeof randomBedId>,
+      day: string
+    ): ReturnType<typeof PlantInstanceMother.create> =>
+      PlantInstanceMother.create({
+        userId,
+        bedId,
+        sownAt: PlantInstanceMother.sownOn(day)
+      });
 
     it.each([
       ['asc', ['2026-03-01', '2026-03-05', '2026-03-10']],

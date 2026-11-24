@@ -5,6 +5,7 @@ import type { PlacePlantInstanceBatchController } from '../../controllers/PlantI
 import type { PlacePlantInstanceController } from '../../controllers/PlantInstances/PlacePlantInstanceController.js';
 import type { RemovePlantInstanceBatchController } from '../../controllers/PlantInstances/RemovePlantInstanceBatchController.js';
 import type { RemovePlantInstanceController } from '../../controllers/PlantInstances/RemovePlantInstanceController.js';
+import type { TransplantPlantInstancesController } from '../../controllers/PlantInstances/TransplantPlantInstancesController.js';
 import type { UpdatePlantInstanceBatchController } from '../../controllers/PlantInstances/UpdatePlantInstanceBatchController.js';
 import type { UpdatePlantInstanceController } from '../../controllers/PlantInstances/UpdatePlantInstanceController.js';
 
@@ -16,7 +17,8 @@ const api = ({
   updatePlantInstanceController,
   updatePlantInstanceBatchController,
   removePlantInstanceController,
-  removePlantInstanceBatchController
+  removePlantInstanceBatchController,
+  transplantPlantInstancesController
 }: {
   placePlantInstanceController: PlacePlantInstanceController;
   placePlantInstanceBatchController: PlacePlantInstanceBatchController;
@@ -26,6 +28,7 @@ const api = ({
   updatePlantInstanceBatchController: UpdatePlantInstanceBatchController;
   removePlantInstanceController: RemovePlantInstanceController;
   removePlantInstanceBatchController: RemovePlantInstanceBatchController;
+  transplantPlantInstancesController: TransplantPlantInstancesController;
 }) => ({
   placePlantInstance: placePlantInstanceController.run,
   placePlantInstanceBatch: placePlantInstanceBatchController.run,
@@ -34,7 +37,8 @@ const api = ({
   updatePlantInstance: updatePlantInstanceController.run,
   updatePlantInstanceBatch: updatePlantInstanceBatchController.run,
   removePlantInstance: removePlantInstanceController.run,
-  removePlantInstanceBatch: removePlantInstanceBatchController.run
+  removePlantInstanceBatch: removePlantInstanceBatchController.run,
+  transplantPlantInstances: transplantPlantInstancesController.run
 });
 
 export const plantInstanceApiInvoker = makeInvoker(api);

@@ -53,6 +53,43 @@ Then(
 );
 
 Then(
+  'exactly {int} {string} outbox records should be staged',
+  async function (expected: number, eventName: string) {
+    assert.strictEqual(await outbox().countDocuments({ eventName }), expected);
+  }
+);
+
+Then(
+  'a {string} outbox record should be staged for the crop {string} from bed {string} to bed {string} on {string}',
+  async function (
+    this: AgroWorld,
+    eventName: string,
+    cropName: string,
+    originName: string,
+    targetName: string,
+    day: string
+  ) {
+    const idOf = (name: string): string => {
+      const id = this.namedIds.get(name);
+      assert.exists(id, `Nothing named ${name} was seeded`);
+      return id ?? '';
+    };
+    const cropId = idOf(cropName);
+
+    const docs = await outbox()
+      .find({ eventName, aggregateId: cropId })
+      .toArray();
+    assert.lengthOf(docs, 1, `expected exactly one ${eventName} record`);
+    assert.deepInclude(docs[0]?.payload, {
+      plantInstanceId: cropId,
+      fromBedId: idOf(originName),
+      toBedId: idOf(targetName),
+      transplantedAt: day
+    });
+  }
+);
+
+Then(
   'a complete {string} outbox record should be staged for the bed',
   async function (this: AgroWorld, eventName: string) {
     const bedId = this.bedId;

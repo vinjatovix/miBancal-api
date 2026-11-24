@@ -85,9 +85,10 @@ To drive the new system roadmap, this section contrasts the current state of eac
   - Position coordinates are optional (a crop can be placed without a spot yet).
   - Every crop records a required sowing day `sownAt` (`YYYY-MM-DD`, future days allowed, correctable, never cleared) and an optional read-only `transplantedAt` ([Iteration 74](roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
   - Seedbeds are ordinary beds of type `seedbed` in any location: crops there keep coordinates, only the bed's edges and one crop per position are checked, they start as `seeded` by default and never take part in the companion graph.
+  - **Transplant Workflow** ([Iteration 75](roadmap.md#iteration-75-transplant-between-beds-and-locations)): `POST /api/v1/plant-instances/transplant` moves up to 100 crops, all or nothing, to other beds in any of the user's locations on one required day. Each crop keeps its id and `sownAt`, takes the target bed and position (checked with the target bed's placement rule), appends a read-only `transplants` entry with both beds and their locations, and `transplantedAt` becomes the latest move. A `seeded` crop becomes `planted` outside a seedbed, every touched bed raises its version once, and one `plant-instance.transplanted` event per crop is staged in the outbox. `PlantInstance.residences()` gives where a crop was on any day since sowing, for degree-day sums (Iteration 84f).
 - **Target State (Spec v1.4.0):**
   - **Germination:** sprouting events update the linked `SeedBatch` germination success logs on-the-fly.
-  - **Transplant Workflow:** Seedlings are moved from a seedbed to garden beds (possibly in another location) via a transplant endpoint that sets `transplantedAt`, triggering on-the-fly spatial/collision validations and recording a `'transplant'` event.
+  - **Cultivation log:** a consumer of `plant-instance.transplanted` records a `'transplant'` entry.
 
 ### C. Plants Module
 
@@ -216,7 +217,8 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `growthStatus`: String (Enum: `seed`, `germinated`, `seedling`, `vegetative`, `flowering`, `fruiting`, `harvested`, `dormant`, `dead`).
 - `instanceStatus`: String (Enum: `active`, `removed`).
 - `sownAt`: String `YYYY-MM-DD` (calendar day, required).
-- `transplantedAt`: String `YYYY-MM-DD` (Optional; never earlier than `sownAt`).
+- `transplantedAt`: String `YYYY-MM-DD` (Optional; copy of the latest `transplants` day, never earlier than `sownAt`).
+- `transplants`: Array (Optional, omitted when empty) of `{ transplantedAt: 'YYYY-MM-DD', fromBedId: UUID, fromLocationId?: UUID, toBedId: UUID, toLocationId?: UUID }`, oldest first.
 - `removedAt`: ISODate (Optional).
 - `variety`: String (Optional).
 - `notes`: String (Optional).

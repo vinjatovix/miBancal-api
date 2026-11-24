@@ -9,6 +9,7 @@ import {
   prepareRequest,
   rawCollection,
   seedCropInCurrentBed,
+  seedTransplantedCropInCurrentBed,
   suite,
   type AgroWorld
 } from './utils/index.js';
@@ -146,12 +147,58 @@ Given(
     x: number,
     y: number
   ) {
-    await seedCropInCurrentBed(this, {
+    await seedTransplantedCropInCurrentBed(this, [transplantedAt], {
       _id: toMongoId(id),
       sownAt,
-      transplantedAt,
       position: { x, y }
     });
+  }
+);
+
+Given(
+  'a crop with id {string} sown on {string} and transplanted on the days {string} exists in the bed at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    id: string,
+    sownAt: string,
+    days: string,
+    x: number,
+    y: number
+  ) {
+    await seedTransplantedCropInCurrentBed(
+      this,
+      days.split(',').map((day) => day.trim()),
+      { _id: toMongoId(id), sownAt, position: { x, y } }
+    );
+  }
+);
+
+Then(
+  'the response crop should list its moves on the days {string}',
+  async function (this: AgroWorld, days: string) {
+    const body = (await currentResponse(this)).body as {
+      transplants?: Array<{ transplantedAt: string }>;
+    };
+    assert.deepEqual(
+      (body.transplants ?? []).map((entry) => entry.transplantedAt),
+      days.split(',').map((day) => day.trim())
+    );
+  }
+);
+
+Then(
+  'the listed crop {string} should list its moves on the days {string}',
+  async function (this: AgroWorld, id: string, days: string) {
+    const body: unknown = (await currentResponse(this)).body;
+    const crops = (
+      Array.isArray(body) ? body : (body as { data: unknown[] }).data
+    ) as Array<{ id: string; transplants?: Array<{ transplantedAt: string }> }>;
+    const crop = crops.find((item) => item.id === id);
+    assert.exists(crop, `Crop ${id} is not listed`);
+    assert.deepEqual(
+      (crop?.transplants ?? []).map((entry) => entry.transplantedAt),
+      days.split(',').map((day) => day.trim())
+    );
   }
 );
 

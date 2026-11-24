@@ -136,7 +136,7 @@ All dimensional comparisons rely on `PositiveNumber` value objects.
 
 ### 5.1.0 Crop Placement Rule per Bed Type — Implemented ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
 
-`CropSpatialService` takes a required `CropPlacementRule`, derived from the crop's bed by `placementRuleFor(bed.bedType)`. It applies on every crop write path: single and batch placement, single and batch update.
+`CropSpatialService` takes a required `CropPlacementRule`, derived from the crop's bed by `placementRuleFor(bed.bedType)`. It applies on every crop write path: single and batch placement, single and batch update, and batch transplant ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)). A transplant checks each target bed with that bed's rule, against its crops and the other items going there, and excludes every crop of the request (a crop leaving a bed does not occupy it, so two crops can swap beds).
 
 | Check                                  | `spacing` (every bed that is not a seedbed) | `onePerPosition` (`bedType: 'seedbed'`)  |
 | -------------------------------------- | ------------------------------------------- | ---------------------------------------- |
@@ -215,7 +215,7 @@ To maintain soil health, prevent nitrogen depletion, and minimize pathogen accum
   - The database layer executes an optimized **MongoDB Aggregation Pipeline** that groups historical crops in the target `Bed` over the past 36 months by botanical `familyId`, summing up their active growing days:
     $$\text{activeDays} = \sum (\min(T, \text{deletedAt}) - \text{occupiedFrom})$$
     where $T$ represents the evaluation time (now) and `deletedAt` defaults to $T$ for crops that are still active/alive.
-  - A crop occupies its bed from `transplantedAt ?? sownAt`: a crop sown in a seedbed and transplanted later counts in its final bed only from the transplant day. Crops in a seedbed are excluded from family occupancy and rotation altogether ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
+  - A crop occupies its bed from `transplantedAt ?? sownAt`: a crop sown in a seedbed and transplanted later counts in its final bed only from the transplant day. `transplantedAt` is the latest move; earlier beds and days can be derived from the crop's `transplants` history (or `PlantInstance.residences()`) if a rotation rule ever needs them ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)). Crops in a seedbed are excluded from family occupancy and rotation altogether ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
   - The `SpatialService` receives this aggregated temporal summary `[{ familyId: string, activeDays: number }]` via the context.
   - **Invariant Warning:** If any botanical family (such as Solanaceae) has occupied the bed for more than a critical threshold (e.g., more than **365 cumulative days** out of the past 36 months), the engine generates a non-blocking advisory warning suggesting restorative, nitrogen-fixing crops (like Leguminosae).
 

@@ -27,7 +27,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 10 — Microclimates            | 61–64 ⬜ (no `shadeZones`/`sunExposure`)                                                                                                                                                                                                                                                                                                                                                                                 | ⬜      |
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 12 — Cultivation Logs         | 70–73 ⬜ (no `CultivationLog`)                                                                                                                                                                                                                                                                                                                                                                                           | ⬜      |
-| 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ⬜ proposal (transplant) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                                     | 🟡      |
+| 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ✅ (transplant between beds and locations) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                   | 🟡      |
 | 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84j ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, generic GDD removed) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                                              | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
 
@@ -1799,9 +1799,11 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Treat a seedbed as a Bed with bedType seedbed (any location), keep one PlantInstance per cell, and replace plantedAt with sownAt plus optional transplantedAt, with schemas, contract and migration.
   ```
 
-## Iteration 75 (Proposal): Transplant Between Beds and Locations
+## Iteration 75: Transplant Between Beds and Locations
 
-**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [api-layer.md](spec/modules/api-layer.md), [openapi.md](spec/modules/openapi.md)
+**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [api-layer.md](spec/modules/api-layer.md), [openapi.md](spec/modules/openapi.md), [event-bus.md](spec/modules/event-bus.md), [spatial.md](spec/modules/spatial.md)
+
+- **Status**: ✅ Delivered (2026-11-24, branch `083-plant-transplant`). `POST /api/v1/plant-instances/transplant` moves up to 100 crops, all or nothing, to other beds in any of the user's locations on one required day. Each crop keeps its id, plant, `sownAt`, variety and notes, takes the target bed and position (or none), and appends a read-only entry to `transplants` (day, origin and target bed, and both beds' locations on that day); `transplantedAt` is now the day of the latest entry. Positions follow the placement rule of the target bed, crops of the request that leave a bed do not occupy it, a `seeded` crop becomes `planted` outside a seedbed, every touched bed raises its version once, and one `plant-instance.transplanted` event per crop is staged in the outbox in the same transaction. A sowing-day correction may not pass the first transplant. `PlantInstance.residences()` gives the bed and location of a crop for every day since sowing.
 
 - **Value delivered**: Seedlings move from the seedbed to their final bed, even in another location, keeping their history.
 - **Definition of Done**:
@@ -1809,9 +1811,13 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - Spatial validation on the target bed (inside bounds, spacing and collisions) as for placement.
   - Sets `bedId`, `position` and `transplantedAt`, updates the growth status, and emits a `plant-instance.transplanted` event carrying `fromBedId`, `toBedId` and the date. Seedlings not transplanted are removed with the existing flow.
   - The transplant history is queryable, so degree-day sums can tell which location's weather applies to each day (Iteration 84f).
-- **Existing domain support**: `Bed.removePlant(plantId, user, at?)` already exists (unused by any use case today) and can serve the move out of the seedbed.
+- **Roadmap Divergence Notes** (2026-11-24):
+  - `Bed.removePlant` does not exist (the only `removePlant` belongs to plant bookmarks). Since Iteration 24 crops are a standalone aggregate and a bed only raises its version when its crops change, so the move is `PlantInstance.transplantTo` and no bed method is needed.
+  - Items are `{ id, version, bedId, position? }`, as in every other crop batch, so a transplant never overwrites a crop that changed since the gardener loaded it.
+  - The transplant day is required, as `sownAt` is since Iteration 74: the server never fills in crop dates, and only the client knows the gardener's local day.
+  - A position outside the target bed answers `409`, as placement does.
 - **Dependencies**: Iteration 74.
-- **Risks**: Partial batch failures; follow the existing batch placement semantics. Hardening off (acclimatisation) is out of scope.
+- **Risks**: Partial batch failures; the request is all or nothing, as the other crop batches. Hardening off (acclimatisation) is out of scope.
 - **Prompt for /speckit.specify**:
   ```text
   TRANSPLANT BETWEEN BEDS AND LOCATIONS
@@ -2055,6 +2061,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 **Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [weather.md](spec/modules/weather.md), [bed.md](spec/modules/bed.md)
 
 - **Value delivered**: Growers see the exact physiological heat units accumulated by each living crop instance, their percentage toward harvest, and a dynamically adapting harvest date that accounts for local microclimate and near-term weather forecasts.
+- **Available from Iteration 75**: every crop carries its read-only `transplants` history, and `PlantInstance.residences()` returns the bed and location of the crop for every day since sowing (same-day fixes keep the last move). `transplantedAt` is the **latest** move, so a milestone counted "from transplant" starts at the last move; pick the first move into a non-seedbed from the history if pricking out should not count. Known limitation: a crop never transplanted has no history, so its past days are placed in its bed's current location; if that bed is later moved to another location, the earlier days count there.
 - **Definition of Done**:
   - **Standard Daily GDD Calculation**: For each day from the crop's baseline date (`sownAt`, or `transplantedAt` for a milestone counted from transplanting) up to today, GDD is calculated from the bed location's stored daily minimum and maximum temperatures in `weather_daily` using the standard agricultural horizontal cutoff method:
     `min' = max(baseTemperature, min(tmin, upperCutoff ?? tmin))`

@@ -6,6 +6,14 @@ export const coordinatesResponseSchema = z.object({
   y: z.number().min(0)
 });
 
+export const transplantRecordResponseSchema = z.strictObject({
+  transplantedAt: z.iso.date(),
+  fromBedId: z.uuid(),
+  fromLocationId: z.uuid().exactOptional(),
+  toBedId: z.uuid(),
+  toLocationId: z.uuid().exactOptional()
+});
+
 export const plantInstanceResponseSchema = z.object({
   id: z.uuid(),
   userId: z.uuid(),
@@ -16,6 +24,7 @@ export const plantInstanceResponseSchema = z.object({
   instanceStatus: z.enum(['active', 'removed']),
   sownAt: z.iso.date(),
   transplantedAt: z.iso.date().exactOptional(),
+  transplants: z.array(transplantRecordResponseSchema).min(1).exactOptional(),
   removedAt: z.iso.datetime().exactOptional(),
   variety: z.string().exactOptional(),
   notes: z.string().exactOptional(),

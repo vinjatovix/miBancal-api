@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
 
 import { createBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { assertBatchVersions } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/assertBatchVersions.js';
+import { loadOwnedBatchCrops } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/loadOwnedBatchCrops.js';
 import { validatePlantInstanceBatch } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/validatePlantInstanceBatch.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -198,5 +200,84 @@ describe('validatePlantInstanceBatch', () => {
     });
 
     await expect(validateAction).rejects.toThrow(InvalidArgumentException);
+  });
+
+  describe('loadOwnedBatchCrops', () => {
+    it('returns the owned crops and a map by id, whatever their beds', async () => {
+      const first = PlantInstanceMother.create({
+        userId: createUserId(userId)
+      });
+      const second = PlantInstanceMother.create({
+        userId: createUserId(userId)
+      });
+      plantInstanceRepository.addToStorage(first);
+      plantInstanceRepository.addToStorage(second);
+
+      const result = await loadOwnedBatchCrops({
+        items: [
+          { id: first.id, version: 0 },
+          { id: second.id, version: 0 }
+        ],
+        userId,
+        plantInstanceRepository
+      });
+
+      expect(result.foundCrops).toHaveLength(2);
+      expect(result.cropsMap.get(first.id)?.bedId).toBe(first.bedId);
+      expect(result.cropsMap.get(second.id)?.bedId).toBe(second.bedId);
+    });
+
+    it('refuses duplicate crop ids before reading', async () => {
+      const crop = PlantInstanceMother.create({ userId: createUserId(userId) });
+      plantInstanceRepository.addToStorage(crop);
+
+      await expect(
+        loadOwnedBatchCrops({
+          items: [
+            { id: crop.id, version: 0 },
+            { id: crop.id, version: 0 }
+          ],
+          userId,
+          plantInstanceRepository
+        })
+      ).rejects.toThrow(InvalidArgumentException);
+    });
+
+    it('refuses a missing or foreign crop as not found', async () => {
+      const foreign = PlantInstanceMother.create();
+      plantInstanceRepository.addToStorage(foreign);
+
+      await expect(
+        loadOwnedBatchCrops({
+          items: [{ id: foreign.id, version: 0 }],
+          userId,
+          plantInstanceRepository
+        })
+      ).rejects.toThrow(DomainNotFoundException);
+    });
+  });
+
+  describe('assertBatchVersions', () => {
+    it('accepts items that carry the crops current versions', () => {
+      const crop = PlantInstanceMother.create({ version: 3 });
+
+      expect(() =>
+        assertBatchVersions(
+          [{ id: crop.id, version: 3 }],
+          new Map([[crop.id, crop]])
+        )
+      ).not.toThrow();
+    });
+
+    it('refuses a stale version', () => {
+      const crop = PlantInstanceMother.create({ version: 3 });
+
+      expect(() =>
+        assertBatchVersions(
+          [{ id: crop.id, version: 2 }],
+          new Map([[crop.id, crop]])
+        )
+      ).toThrow(DomainStaleVersionException);
+    });
   });
 });

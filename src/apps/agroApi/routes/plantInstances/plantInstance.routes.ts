@@ -8,6 +8,7 @@ import {
   getPlantInstanceByIdRequest,
   listPlantInstancesRequest,
   placePlantInstanceRequest,
+  transplantPlantInstancesRequest,
   updatePlantInstanceRequest
 } from '../../controllers/PlantInstances/requestSchemas.js';
 import {
@@ -55,6 +56,13 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(batchRemovePlantInstancesRequest),
     plantInstanceApiInvoker('removePlantInstanceBatch')
+  );
+
+  router.post(
+    `${prefix}/transplant`,
+    auth,
+    validateRequest(transplantPlantInstancesRequest),
+    plantInstanceApiInvoker('transplantPlantInstances')
   );
 
   router.get(

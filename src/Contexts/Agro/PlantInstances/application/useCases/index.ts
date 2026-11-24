@@ -6,3 +6,4 @@ export * from './RemovePlantInstance.js';
 export * from './RemovePlantInstanceBatch.js';
 export * from './UpdatePlantInstance.js';
 export * from './UpdatePlantInstanceBatch.js';
+export * from './TransplantPlantInstances.js';

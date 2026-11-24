@@ -162,6 +162,55 @@ describe('MongoBedRepository', () => {
     });
   });
 
+  describe('findOwnedActiveByIds', () => {
+    it('returns the active beds of the owner among the ids', async () => {
+      const userId = randomUserId();
+      const first = BedFactory.create({ userId });
+      const second = BedFactory.create({ userId });
+      const unrelated = BedFactory.create({ userId });
+      for (const bed of [first, second, unrelated]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findOwnedActiveByIds(
+        [first.id, second.id],
+        userId
+      );
+
+      expect(found.map((bed) => bed.id)).toHaveLength(2);
+      expect(found.map((bed) => bed.id)).toEqual(
+        expect.arrayContaining([first.id, second.id])
+      );
+    });
+
+    it('leaves out deleted beds and beds of another user', async () => {
+      const userId = randomUserId();
+      const own = BedFactory.create({ userId });
+      const deleted = BedFactory.create({
+        userId,
+        deleted: true,
+        deletedAt: new Date()
+      });
+      const foreign = BedFactory.create();
+      for (const bed of [own, deleted, foreign]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findOwnedActiveByIds(
+        [own.id, deleted.id, foreign.id],
+        userId
+      );
+
+      expect(found.map((bed) => bed.id)).toEqual([own.id]);
+    });
+
+    it('returns an empty list when no id matches', async () => {
+      await expect(
+        repository.findOwnedActiveByIds([randomBedId()], random.uuid())
+      ).resolves.toEqual([]);
+    });
+  });
+
   describe('exists', () => {
     it('should return true if bed exists', async () => {
       const bed = BedFactory.create();
