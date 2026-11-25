@@ -1,16 +1,53 @@
 import type { Db } from 'mongodb';
 
 import { MongoRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoRepository.js';
-import type {
-  MarkBackfilledInput,
-  RegisterCellInput,
-  WeatherCellPrimitives,
-  WeatherCellRepository
+import {
+  WeatherCell,
+  type RegisterCellInput,
+  type WeatherCellPrimitives,
+  type WeatherCellRepository
 } from '../../domain/index.js';
 import type { MongoWeatherCellDocument } from './types/MongoWeatherDocuments.js';
 
 export type MongoWeatherCellRepositoryDependencies = {
   db: Db;
+};
+
+type CoverageValue = string | number | Date;
+
+type CoverageUpdate = {
+  $set: Record<string, CoverageValue>;
+  $unset?: { recapturedTo: '' };
+};
+
+const presentFields = (
+  fields: Record<string, CoverageValue | undefined>
+): Record<string, CoverageValue> =>
+  Object.fromEntries(
+    Object.entries(fields).filter(
+      (entry): entry is [string, CoverageValue] => entry[1] !== undefined
+    )
+  );
+
+const coverageUpdate = ({
+  coveredFrom,
+  coveredTo,
+  measurementSet,
+  lastBackfillAt,
+  extendedFrom,
+  recapturedTo
+}: WeatherCellPrimitives): CoverageUpdate => {
+  const $set = presentFields({
+    coveredFrom,
+    coveredTo,
+    measurementSet,
+    lastBackfillAt,
+    extendedFrom,
+    recapturedTo
+  });
+  return recapturedTo === undefined
+    ? { $set, $unset: { recapturedTo: '' } }
+    : { $set };
 };
 
 const toPrimitives = (
@@ -31,6 +68,12 @@ const toPrimitives = (
     : {}),
   ...(document.measurementSet !== undefined
     ? { measurementSet: document.measurementSet }
+    : {}),
+  ...(document.extendedFrom !== undefined
+    ? { extendedFrom: document.extendedFrom }
+    : {}),
+  ...(document.recapturedTo !== undefined
+    ? { recapturedTo: document.recapturedTo }
     : {})
 });
 
@@ -63,27 +106,21 @@ export class MongoWeatherCellRepository
     );
   }
 
-  async findAll(): Promise<WeatherCellPrimitives[]> {
+  async findAll(): Promise<WeatherCell[]> {
     const documents = await this.collection()
       .find<MongoWeatherCellDocument>({}, this.sessionOptions())
       .toArray();
 
-    return documents.map(toPrimitives);
+    return documents.map((document) =>
+      WeatherCell.fromPrimitives(toPrimitives(document))
+    );
   }
 
-  async markBackfilled({
-    cell,
-    coveredFrom,
-    coveredTo,
-    measurementSet,
-    now
-  }: MarkBackfilledInput): Promise<void> {
+  async saveCoverage(cell: WeatherCell): Promise<void> {
     await this.handleMongoError(() =>
       this.collection().updateOne(
-        { _id: cell },
-        {
-          $set: { coveredFrom, coveredTo, measurementSet, lastBackfillAt: now }
-        },
+        { _id: cell.cell },
+        coverageUpdate(cell.toPrimitives()),
         this.sessionOptions()
       )
     );

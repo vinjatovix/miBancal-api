@@ -1,6 +1,7 @@
 import type { Db } from 'mongodb';
 
 import { MongoRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoRepository.js';
+import type { DailyTemperatureSample } from '../../../shared/domain/index.js';
 import type {
   DailyWeatherRecord,
   WeatherHistoryRepository
@@ -14,6 +15,27 @@ import type { MongoDailyWeatherDocument } from './types/MongoWeatherDocuments.js
 export type MongoWeatherHistoryRepositoryDependencies = {
   db: Db;
 };
+
+type DailyTemperatureDocument = {
+  date: string;
+  temperature?: { min?: number; max?: number };
+};
+
+const TEMPERATURE_PROJECTION = {
+  _id: 0,
+  date: 1,
+  'temperature.min': 1,
+  'temperature.max': 1
+};
+
+const toSample = ({
+  date,
+  temperature
+}: DailyTemperatureDocument): DailyTemperatureSample => ({
+  date,
+  ...(temperature?.min !== undefined ? { min: temperature.min } : {}),
+  ...(temperature?.max !== undefined ? { max: temperature.max } : {})
+});
 
 export class MongoWeatherHistoryRepository
   extends MongoRepository
@@ -31,14 +53,39 @@ export class MongoWeatherHistoryRepository
     return 'weather_daily';
   }
 
-  async upsert(record: DailyWeatherRecord): Promise<void> {
-    const { _id, ...fields } = toDailyWeatherDocument(record);
+  async replaceDays(records: DailyWeatherRecord[]): Promise<void> {
+    if (records.length === 0) {
+      return;
+    }
+    const operations = records.map((record) => {
+      const { _id, ...fields } = toDailyWeatherDocument(record);
+      return {
+        replaceOne: { filter: { _id }, replacement: fields, upsert: true }
+      };
+    });
 
     await this.handleMongoError(() =>
-      this.collection().replaceOne({ _id }, fields, {
-        upsert: true,
-        ...this.sessionOptions()
-      })
+      this.collection().bulkWrite(operations, this.sessionOptions())
+    );
+  }
+
+  async addMissingDays(records: DailyWeatherRecord[]): Promise<void> {
+    if (records.length === 0) {
+      return;
+    }
+    const operations = records.map((record) => {
+      const { _id, ...fields } = toDailyWeatherDocument(record);
+      return {
+        updateOne: {
+          filter: { _id },
+          update: { $setOnInsert: fields },
+          upsert: true
+        }
+      };
+    });
+
+    await this.handleMongoError(() =>
+      this.collection().bulkWrite(operations, this.sessionOptions())
     );
   }
 
@@ -55,5 +102,24 @@ export class MongoWeatherHistoryRepository
       .toArray();
 
     return documents.map(fromDailyWeatherDocument);
+  }
+
+  async findDailyTemperatures(
+    cell: string,
+    from: string,
+    to: string
+  ): Promise<DailyTemperatureSample[]> {
+    const documents = await this.collection()
+      .find<DailyTemperatureDocument>(
+        { cell, date: { $gte: from, $lte: to } },
+        {
+          projection: TEMPERATURE_PROJECTION,
+          sort: { date: 1 },
+          ...this.sessionOptions()
+        }
+      )
+      .toArray();
+
+    return documents.map(toSample);
   }
 }

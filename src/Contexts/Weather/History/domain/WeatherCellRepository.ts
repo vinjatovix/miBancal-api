@@ -1,5 +1,5 @@
 import type { CoordinatesPrimitives } from '../../../shared/domain/spatial/index.js';
-import type { WeatherCellPrimitives } from './WeatherCell.js';
+import type { WeatherCell } from './WeatherCell.js';
 
 export type RegisterCellInput = {
   cell: string;
@@ -7,16 +7,8 @@ export type RegisterCellInput = {
   now: Date;
 };
 
-export type MarkBackfilledInput = {
-  cell: string;
-  coveredFrom: string;
-  coveredTo: string;
-  measurementSet: number;
-  now: Date;
-};
-
 export interface WeatherCellRepository {
   register(input: RegisterCellInput): Promise<void>;
-  findAll(): Promise<WeatherCellPrimitives[]>;
-  markBackfilled(input: MarkBackfilledInput): Promise<void>;
+  findAll(): Promise<WeatherCell[]>;
+  saveCoverage(cell: WeatherCell): Promise<void>;
 }

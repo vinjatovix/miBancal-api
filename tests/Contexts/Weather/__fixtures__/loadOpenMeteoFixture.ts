@@ -16,3 +16,6 @@ export const openMeteoForecastFixture = (): OpenMeteoForecastPayload =>
 
 export const openMeteoArchiveFixture = (): OpenMeteoArchivePayload =>
   loadFixture<OpenMeteoArchivePayload>('openMeteoArchiveResponse.json');
+
+export const openMeteoArchiveBaseFixture = (): OpenMeteoArchivePayload =>
+  loadFixture<OpenMeteoArchivePayload>('openMeteoArchiveBaseResponse.json');

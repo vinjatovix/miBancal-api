@@ -146,11 +146,14 @@ import type {
   GoogleIdTokenVerifierTool,
   OneTimeTokenTool
 } from '../../../Contexts/shared/plugins/index.js';
+import type { GetCellClimatology } from '../../../Contexts/Weather/Climatology/application/useCases/GetCellClimatology.js';
+import type { CellClimatologyRepository } from '../../../Contexts/Weather/Climatology/domain/index.js';
 import type { GetForecast } from '../../../Contexts/Weather/Forecast/application/useCases/GetForecast.js';
 import type { ForecastProvider } from '../../../Contexts/Weather/Forecast/domain/index.js';
 import type { QueryHistory } from '../../../Contexts/Weather/History/application/useCases/QueryHistory.js';
 import type { RegisterRequestedCell } from '../../../Contexts/Weather/History/application/useCases/RegisterRequestedCell.js';
 import type {
+  ArchiveSpendingRepository,
   WeatherCellRepository,
   WeatherHistoryRepository
 } from '../../../Contexts/Weather/History/domain/index.js';
@@ -296,6 +299,8 @@ export type ContainerCradle = {
   lunarEphemeris: LunarEphemeris;
   weatherHistoryRepository: WeatherHistoryRepository;
   weatherCellRepository: WeatherCellRepository;
+  archiveSpendingRepository: ArchiveSpendingRepository;
+  cellClimatologyRepository: CellClimatologyRepository;
 
   environmentArranger: DBEnvironmentArranger;
   encrypter: EncrypterTool;
@@ -390,6 +395,7 @@ export type ContainerCradle = {
   updatePlantRelation: UpdatePlantRelation;
   deletePlantRelation: DeletePlantRelation;
   getForecast: GetForecast;
+  getCellClimatology: GetCellClimatology;
   queryHistory: QueryHistory;
   registerRequestedCell: RegisterRequestedCell;
 

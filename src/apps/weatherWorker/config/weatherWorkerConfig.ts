@@ -1,6 +1,53 @@
 import env from 'env-var';
 
+import type { ArchiveBudgetLimits } from '../../../Contexts/Weather/History/domain/index.js';
+import { createError } from '../../../shared/errors/index.js';
 import { loadEnvFile } from '../../../shared/infrastructure/config/loadEnvFile.js';
+
+const MAX_ARCHIVE_CHUNK_DAYS = 366;
+
+const invalidConfiguration = (detail: string): Error =>
+  createError.internal(`Invalid weather worker configuration: ${detail}`);
+
+const archiveChunkDays = (): number => {
+  const days = env
+    .get('WEATHER_ARCHIVE_CHUNK_DAYS')
+    .default('90')
+    .asIntPositive();
+  if (days < 1 || days > MAX_ARCHIVE_CHUNK_DAYS) {
+    throw invalidConfiguration(
+      `WEATHER_ARCHIVE_CHUNK_DAYS must be an integer from 1 to ${MAX_ARCHIVE_CHUNK_DAYS}`
+    );
+  }
+  return days;
+};
+
+const positiveBudget = (key: string, fallback: string): number => {
+  const limit = env.get(key).default(fallback).asFloatPositive();
+  if (limit <= 0) {
+    throw invalidConfiguration(`${key} must be a positive number`);
+  }
+  return limit;
+};
+
+const archiveBudget = (): ArchiveBudgetLimits => {
+  const limits = {
+    perMinute: positiveBudget('WEATHER_ARCHIVE_BUDGET_PER_MINUTE', '300'),
+    perHour: positiveBudget('WEATHER_ARCHIVE_BUDGET_PER_HOUR', '2500'),
+    perDay: positiveBudget('WEATHER_ARCHIVE_BUDGET_PER_DAY', '5000')
+  };
+  if (limits.perMinute > limits.perHour) {
+    throw invalidConfiguration(
+      'WEATHER_ARCHIVE_BUDGET_PER_MINUTE must not exceed WEATHER_ARCHIVE_BUDGET_PER_HOUR'
+    );
+  }
+  if (limits.perHour > limits.perDay) {
+    throw invalidConfiguration(
+      'WEATHER_ARCHIVE_BUDGET_PER_HOUR must not exceed WEATHER_ARCHIVE_BUDGET_PER_DAY'
+    );
+  }
+  return limits;
+};
 
 function loadWeatherWorkerConfig() {
   loadEnvFile();
@@ -17,7 +64,9 @@ function loadWeatherWorkerConfig() {
     httpTimeoutMs: env
       .get('WEATHER_HTTP_TIMEOUT_MS')
       .default('10000')
-      .asIntPositive()
+      .asIntPositive(),
+    archiveChunkDays: archiveChunkDays(),
+    archiveBudget: archiveBudget()
   };
 }
 

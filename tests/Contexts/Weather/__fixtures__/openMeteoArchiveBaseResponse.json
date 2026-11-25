@@ -1,0 +1,19 @@
+{
+  "latitude": 40.4,
+  "longitude": -3.7,
+  "timezone": "Europe/Madrid",
+  "daily_units": {
+    "time": "iso8601",
+    "temperature_2m_max": "°C",
+    "temperature_2m_min": "°C",
+    "temperature_2m_mean": "°C",
+    "precipitation_sum": "mm"
+  },
+  "daily": {
+    "time": ["2022-03-01", "2022-03-02", "2022-03-03"],
+    "temperature_2m_max": [14.2, 15.8, 12.1],
+    "temperature_2m_min": [2.4, 3.9, 1.7],
+    "temperature_2m_mean": [8.1, 9.6, 6.8],
+    "precipitation_sum": [0, 3.4, 0.6]
+  }
+}

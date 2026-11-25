@@ -1,182 +1,556 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it } from '@jest/globals';
 
+import { ArchiveSpendingGate } from '../../../../../src/Contexts/Weather/History/application/ArchiveSpendingGate.js';
 import { BackfillDueCells } from '../../../../../src/Contexts/Weather/History/application/BackfillDueCells.js';
 import {
-  DailyWeatherRecord,
+  ARCHIVE_WORK_PRIORITY,
+  ArchiveHorizon,
   WEATHER_MEASUREMENT_SET,
-  type ArchiveDay,
-  type WeatherArchiveProvider,
-  type WeatherCellPrimitives,
-  type WeatherCellRepository,
-  type WeatherHistoryRepository
+  WeatherCell,
+  type ArchiveBudgetLimits,
+  type ArchiveSpendingEntry,
+  type DailyWeatherRecord
 } from '../../../../../src/Contexts/Weather/History/domain/index.js';
-import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
-import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasurementsMother.js';
+import {
+  addCivilDays,
+  civilDaysInclusive,
+  WeatherProviderRateLimitedError,
+  WeatherProviderUnavailableError
+} from '../../../../../src/Contexts/Weather/shared/domain/index.js';
+import {
+  fakeLogger,
+  type FakeLogger
+} from '../../../shared/infrastructure/mailer/fakeLogger.js';
+import { FakeClock } from '../__mocks__/FakeClock.js';
+import { InMemoryArchiveSpendingRepository } from '../__mocks__/InMemoryArchiveSpendingRepository.js';
+import { InMemoryWeatherCellRepository } from '../__mocks__/InMemoryWeatherCellRepository.js';
+import { InMemoryWeatherHistoryRepository } from '../__mocks__/InMemoryWeatherHistoryRepository.js';
+import { RecordingWeatherArchiveProvider } from '../__mocks__/RecordingWeatherArchiveProvider.js';
+import { DailyWeatherRecordMother } from '../domain/DailyWeatherRecordMother.js';
+import { WeatherCellMother } from '../domain/WeatherCellMother.js';
 
-const coordinates = { latitude: 40.4168, longitude: -3.7038 };
-const NOW = new Date('2026-11-20T00:00:00.000Z');
-const LATEST_FINALIZED = '2026-11-15';
-
-const cell = (
-  overrides: Partial<WeatherCellPrimitives> = {}
-): WeatherCellPrimitives => ({
-  cell: 'ezjmgt',
-  coordinates,
-  firstRequestedAt: NOW,
-  lastRequestedAt: NOW,
-  measurementSet: WEATHER_MEASUREMENT_SET,
-  ...overrides
-});
-
-const archiveDays = (dates: string[]): ArchiveDay[] =>
-  dates.map((date) => ({
-    date,
-    temperature: { max: 15, min: 5 },
-    agronomy: AgronomicMeasurementsMother.stored(),
-    timezone: 'Europe/Madrid'
-  }));
-
-const buildArchive = (days: ArchiveDay[]) => {
-  const fetchArchive = jest.fn((_req?: unknown): Promise<ArchiveDay[]> =>
-    Promise.resolve(days)
-  );
-  return { fetchArchive };
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const NOW = new Date('2026-11-25T08:00:00.000Z');
+const HORIZON = ArchiveHorizon.at(NOW);
+const L = HORIZON.latestFinalized;
+const THREE_DAYS_EARLIER = ArchiveHorizon.at(new Date(NOW.getTime() - 3 * DAY));
+const DEFAULT_LIMITS: ArchiveBudgetLimits = {
+  perMinute: 300,
+  perHour: 2_500,
+  perDay: 5_000
 };
 
-const buildHistory = () => {
-  const upsert = jest.fn((_record?: unknown): Promise<void> =>
-    Promise.resolve()
-  );
-  const findInRange = jest.fn(() => Promise.resolve([]));
-  return { upsert, findInRange };
+const day = (offset: number): string => addCivilDays(L, offset);
+
+const requestedAt = (minutes: number): Date =>
+  new Date(Date.UTC(2026, 9, 1) + minutes * MINUTE);
+
+type RunSetup = {
+  cells: InMemoryWeatherCellRepository;
+  limits?: ArchiveBudgetLimits;
+  chunkDays?: number;
+  clock?: FakeClock;
+  ledger?: InMemoryArchiveSpendingRepository;
+  history?: InMemoryWeatherHistoryRepository;
+  provider?: RecordingWeatherArchiveProvider;
 };
 
-const buildCellRepo = (cells: WeatherCellPrimitives[]) => {
-  const register = jest.fn((_cell?: unknown): Promise<void> =>
-    Promise.resolve()
-  );
-  const findAll = jest.fn((): Promise<WeatherCellPrimitives[]> =>
-    Promise.resolve(cells)
-  );
-  const markBackfilled = jest.fn((_update?: unknown): Promise<void> =>
-    Promise.resolve()
-  );
-  return { register, findAll, markBackfilled };
-};
-
-const buildUseCase = (
-  archive: WeatherArchiveProvider,
-  history: WeatherHistoryRepository,
-  cells: WeatherCellRepository
-): BackfillDueCells =>
-  new BackfillDueCells({
-    weatherArchiveProvider: archive,
+const buildRun = ({
+  cells,
+  limits = DEFAULT_LIMITS,
+  chunkDays = 90,
+  clock = new FakeClock(NOW),
+  ledger = new InMemoryArchiveSpendingRepository(),
+  history = new InMemoryWeatherHistoryRepository(),
+  provider = new RecordingWeatherArchiveProvider()
+}: RunSetup) => {
+  const logger = fakeLogger();
+  const backfill = new BackfillDueCells({
+    weatherArchiveProvider: provider,
     weatherHistoryRepository: history,
     weatherCellRepository: cells,
-    clock: () => NOW,
-    logger: fakeLogger()
+    archiveSpendingGate: new ArchiveSpendingGate({
+      archiveSpendingRepository: ledger,
+      clock: clock.now,
+      sleep: clock.sleep,
+      archiveBudgetLimits: limits
+    }),
+    archiveChunkDays: chunkDays,
+    clock: clock.now,
+    logger
   });
+  return { backfill, provider, history, cells, ledger, logger, clock };
+};
 
-describe('BackfillDueCells', () => {
-  it('fetches the window up to the finalized day and upserts each stored day', async () => {
-    const archive = buildArchive(
-      archiveDays([
-        '2026-11-11',
-        '2026-11-12',
-        '2026-11-13',
-        '2026-11-14',
-        '2026-11-15'
-      ])
-    );
-    const history = buildHistory();
-    const cellRepo = buildCellRepo([cell({ coveredTo: '2026-11-10' })]);
+const cellsOf = (...cells: WeatherCell[]): InMemoryWeatherCellRepository =>
+  new InMemoryWeatherCellRepository(cells);
 
-    await buildUseCase(archive, history, cellRepo).execute();
+const worksOf = (ledger: InMemoryArchiveSpendingRepository): string[] =>
+  ledger.entries().map(({ work }) => work);
 
-    expect(archive.fetchArchive).toHaveBeenCalledWith(
-      expect.objectContaining({ from: '2026-11-11', to: LATEST_FINALIZED })
-    );
-    expect(history.upsert).toHaveBeenCalledTimes(5);
-    expect(cellRepo.markBackfilled).toHaveBeenCalledWith(
-      expect.objectContaining({ coveredTo: LATEST_FINALIZED })
-    );
-  });
+const priorityOf = (work: string): number =>
+  ARCHIVE_WORK_PRIORITY.findIndex((candidate) => candidate === work);
 
-  it('leaves days inside the ERA5 finalization lag for a later tick', async () => {
-    const archive = buildArchive(archiveDays(['2026-11-15']));
-    const cellRepo = buildCellRepo([cell({ coveredTo: '2026-11-14' })]);
+const distinctInOrder = (values: string[]): string[] =>
+  values.filter((value, index) => value !== values[index - 1]);
 
-    await buildUseCase(archive, buildHistory(), cellRepo).execute();
-
-    const [[request]] = (archive.fetchArchive as jest.Mock).mock.calls as [
-      [{ to: string }]
-    ];
-    expect(request.to).toBe(LATEST_FINALIZED);
-    expect(request.to < '2026-11-20').toBe(true);
-  });
-
-  it('skips a cell already covered up to the finalized day', async () => {
-    const archive = buildArchive(archiveDays([]));
-    const cellRepo = buildCellRepo([cell({ coveredTo: LATEST_FINALIZED })]);
-
-    await buildUseCase(archive, buildHistory(), cellRepo).execute();
-
-    expect(archive.fetchArchive).not.toHaveBeenCalled();
-    expect(cellRepo.markBackfilled).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['absent', undefined],
-    ['older than the current set', 1]
-  ])(
-    'fully re-captures a covered cell whose measurement set is %s',
-    async (_label, measurementSet) => {
-      const archive = buildArchive(archiveDays(['2026-11-14', '2026-11-15']));
-      const { measurementSet: _current, ...legacy } = cell({
-        coveredFrom: '2026-11-01',
-        coveredTo: LATEST_FINALIZED
-      });
-      const cellRepo = buildCellRepo([
-        measurementSet === undefined ? legacy : { ...legacy, measurementSet }
-      ]);
-
-      await buildUseCase(archive, buildHistory(), cellRepo).execute();
-
-      expect(archive.fetchArchive).toHaveBeenCalledWith(
-        expect.objectContaining({ from: '2026-11-01', to: LATEST_FINALIZED })
-      );
-      expect(cellRepo.markBackfilled).toHaveBeenCalledWith(
-        expect.objectContaining({
-          coveredFrom: '2026-11-01',
-          coveredTo: LATEST_FINALIZED,
-          measurementSet: WEATHER_MEASUREMENT_SET
-        })
-      );
-    }
+const cellsServedFor = (
+  ledger: InMemoryArchiveSpendingRepository,
+  work: string
+): string[] =>
+  distinctInOrder(
+    ledger
+      .entries()
+      .filter((entry) => entry.work === work)
+      .map(({ cell }) => cell)
   );
 
-  it('fetches only the incremental window for a cell on the current measurement set', async () => {
-    const archive = buildArchive(archiveDays(['2026-11-15']));
-    const cellRepo = buildCellRepo([
-      cell({ coveredFrom: '2026-11-01', coveredTo: '2026-11-14' })
-    ]);
+const infoMessages = (logger: FakeLogger): string[] =>
+  logger.info.mock.calls.map(([message]) => message);
 
-    await buildUseCase(archive, buildHistory(), cellRepo).execute();
+const warnMessages = (logger: FakeLogger): string[] =>
+  logger.warn.mock.calls.map(([message]) => message);
 
-    expect(archive.fetchArchive).toHaveBeenCalledWith(
-      expect.objectContaining({ from: '2026-11-15', to: LATEST_FINALIZED })
-    );
+const datesRequested = (provider: RecordingWeatherArchiveProvider): string[] =>
+  provider.requests.flatMap(({ from, to }) =>
+    Array.from({ length: civilDaysInclusive(from, to) }, (_, index) =>
+      addCivilDays(from, index)
+    )
+  );
+
+const spentEarlier = (cost: number): ArchiveSpendingEntry => ({
+  at: new Date(NOW.getTime() - 2 * HOUR),
+  cost,
+  cell: 'ezjmgz',
+  work: 'newDays'
+});
+
+describe('BackfillDueCells', () => {
+  describe('order of the work', () => {
+    it('serves new days, then first years, then re-captures, then extensions', async () => {
+      const { backfill, ledger } = buildRun({
+        cells: cellsOf(
+          WeatherCellMother.registered({
+            cell: 'first',
+            firstRequestedAt: requestedAt(1)
+          }),
+          WeatherCellMother.withLegacyMeasurementSet(HORIZON, {
+            cell: 'recapture',
+            firstRequestedAt: requestedAt(2)
+          }),
+          WeatherCellMother.withFiveYearHistory(THREE_DAYS_EARLIER, {
+            cell: 'behind',
+            firstRequestedAt: requestedAt(3)
+          })
+        ),
+        limits: { perMinute: 100, perHour: 200, perDay: 400 }
+      });
+
+      await backfill.execute();
+
+      const works = worksOf(ledger);
+      expect(distinctInOrder(works)).toEqual([
+        'newDays',
+        'firstYear',
+        'recapture',
+        'extension'
+      ]);
+      expect(works.map(priorityOf)).toEqual(
+        [...works.map(priorityOf)].sort((a, b) => a - b)
+      );
+      expect(cellsServedFor(ledger, 'extension')).toEqual(['first']);
+    });
+
+    it('serves cells within a kind of work by first request, then by cell id', async () => {
+      const { backfill, ledger } = buildRun({
+        cells: cellsOf(
+          WeatherCellMother.registered({
+            cell: 'b',
+            firstRequestedAt: requestedAt(5)
+          }),
+          WeatherCellMother.registered({
+            cell: 'a',
+            firstRequestedAt: requestedAt(5)
+          }),
+          WeatherCellMother.registered({
+            cell: 'c',
+            firstRequestedAt: requestedAt(1)
+          })
+        )
+      });
+
+      await backfill.execute();
+
+      expect(cellsServedFor(ledger, 'firstYear')).toEqual(['c', 'a', 'b']);
+      expect(cellsServedFor(ledger, 'extension')).toEqual(['c', 'a', 'b']);
+    });
   });
 
-  it('stores the agronomic measurements and timezone of each captured day', async () => {
-    const archive = buildArchive(archiveDays(['2026-11-15']));
-    const history = buildHistory();
-    const cellRepo = buildCellRepo([cell({ coveredTo: '2026-11-14' })]);
+  describe('chunks', () => {
+    it('ends the first chunk of a new cell at the latest finalized day', async () => {
+      const { backfill, provider } = buildRun({
+        cells: cellsOf(WeatherCellMother.registered())
+      });
 
-    await buildUseCase(archive, history, cellRepo).execute();
+      await backfill.execute();
 
-    const [[stored]] = history.upsert.mock.calls as [[DailyWeatherRecord]];
-    expect(stored.agronomy).toEqual(AgronomicMeasurementsMother.stored());
-    expect(stored.timezone).toBe('Europe/Madrid');
+      expect(provider.requests[0]?.to).toBe(L);
+    });
+
+    it('asks the archive at the coordinates of the cell being filled', async () => {
+      const { backfill, provider } = buildRun({
+        cells: cellsOf(
+          WeatherCellMother.registered({
+            coordinates: { latitude: 37.3891, longitude: -5.9845 }
+          })
+        )
+      });
+
+      await backfill.execute();
+
+      const askedAt = new Set(
+        provider.requests.map(
+          ({ latitude, longitude }) => `${latitude},${longitude}`
+        )
+      );
+      expect(askedAt).toEqual(new Set(['37.3891,-5.9845']));
+    });
+
+    it.each([90, 30])(
+      'never asks for more than %i days in one request',
+      async (chunkDays) => {
+        const { backfill, provider } = buildRun({
+          cells: cellsOf(WeatherCellMother.registered()),
+          chunkDays
+        });
+
+        await backfill.execute();
+
+        for (const { from, to } of provider.requests) {
+          expect(civilDaysInclusive(from, to)).toBeLessThanOrEqual(chunkDays);
+        }
+      }
+    );
+
+    it('asks for base measurements on the extension and agronomic ones otherwise', async () => {
+      const { backfill, provider, ledger } = buildRun({
+        cells: cellsOf(
+          WeatherCellMother.registered(),
+          WeatherCellMother.withLegacyMeasurementSet(HORIZON, {
+            cell: 'ezjmgu'
+          })
+        )
+      });
+
+      await backfill.execute();
+
+      const scopes = provider.requests.map(({ measurements }) => measurements);
+      expect(scopes).toEqual(
+        worksOf(ledger).map((work) =>
+          work === 'extension' ? 'base' : 'agronomic'
+        )
+      );
+      expect(new Set(scopes)).toEqual(new Set(['agronomic', 'base']));
+    });
+
+    it('never overwrites a stored day with an extension day', async () => {
+      const storedDays = DailyWeatherRecordMother.between({
+        cell: 'ezjmgt',
+        from: day(-400),
+        to: day(-400),
+        temperatureOn: () => ({ min: -3, max: 30 }),
+        agronomic: true
+      });
+      const [storedDay] = storedDays;
+      const history = new InMemoryWeatherHistoryRepository(storedDays);
+      const { backfill } = buildRun({
+        cells: cellsOf(WeatherCellMother.withCompleteFirstYear(HORIZON)),
+        history
+      });
+
+      await backfill.execute();
+
+      expect(history.storedDay('ezjmgt', day(-400))).toBe(storedDay);
+      expect(history.storedDay('ezjmgt', day(-401))?.agronomy).toBeUndefined();
+      expect(history.storedDay('ezjmgt', day(-401))?.temperature).toEqual({
+        min: 5,
+        max: 15,
+        mean: 10
+      });
+    });
+
+    it('re-captures only the most recent 365 days and stamps the current measurement set', async () => {
+      const legacy = WeatherCellMother.withLegacyMeasurementSet(HORIZON);
+      const cells = cellsOf(
+        WeatherCell.fromPrimitives({
+          ...legacy.toPrimitives(),
+          coveredFrom: day(-500),
+          extendedFrom: HORIZON.fiveYearStart
+        })
+      );
+      const { backfill, provider } = buildRun({ cells });
+
+      await backfill.execute();
+
+      const recaptured = provider.requests.filter(
+        ({ measurements }) => measurements === 'agronomic'
+      );
+      expect(recaptured[0]?.from).toBe(day(-364));
+      expect(recaptured.at(-1)?.to).toBe(L);
+      expect(cells.stored('ezjmgt')?.toPrimitives()).toEqual(
+        expect.objectContaining({ measurementSet: WEATHER_MEASUREMENT_SET })
+      );
+      expect(cells.stored('ezjmgt')?.toPrimitives()).not.toHaveProperty(
+        'recapturedTo'
+      );
+    });
+  });
+
+  describe('resuming', () => {
+    it('resumes after the last completed chunk and never asks again for a stored day', async () => {
+      const clock = new FakeClock(NOW);
+      const cells = cellsOf(WeatherCellMother.registered());
+      const ledger = new InMemoryArchiveSpendingRepository();
+      const history = new InMemoryWeatherHistoryRepository();
+      const limits = { perMinute: 40, perHour: 40, perDay: 5_000 };
+      const firstRun = buildRun({ cells, clock, ledger, history, limits });
+
+      await firstRun.backfill.execute();
+      const coveredAfterFirstRun = cells.stored('ezjmgt')?.toPrimitives();
+      clock.advance(HOUR);
+      const secondRun = buildRun({ cells, clock, ledger, history, limits });
+      await secondRun.backfill.execute();
+
+      expect(firstRun.provider.requests).toHaveLength(2);
+      expect(coveredAfterFirstRun?.coveredFrom).toBe(day(-179));
+      expect(secondRun.provider.requests[0]).toEqual(
+        expect.objectContaining({ from: day(-269), to: day(-180) })
+      );
+      const askedTwice = datesRequested(secondRun.provider).filter((date) =>
+        datesRequested(firstRun.provider).includes(date)
+      );
+      expect(askedTwice).toEqual([]);
+    });
+
+    it('asks again in a later run for a chunk that failed', async () => {
+      const cells = cellsOf(WeatherCellMother.registered());
+      const failing = new RecordingWeatherArchiveProvider();
+      failing.rejectWhen(
+        ({ from }) => from === day(-179),
+        new WeatherProviderUnavailableError()
+      );
+
+      await buildRun({ cells, provider: failing }).backfill.execute();
+      const retry = buildRun({ cells });
+      await retry.backfill.execute();
+
+      expect(retry.provider.requests[0]).toEqual(
+        expect.objectContaining({ from: day(-179), to: day(-90) })
+      );
+    });
+  });
+
+  describe('budget', () => {
+    it('waits within the run when only the minute is full', async () => {
+      const cells = cellsOf(WeatherCellMother.registered());
+      const { backfill, clock } = buildRun({
+        cells,
+        limits: { perMinute: 20, perHour: 2_500, perDay: 5_000 }
+      });
+
+      await backfill.execute();
+
+      expect(clock.sleeps.length).toBeGreaterThan(0);
+      expect(cells.stored('ezjmgt')?.hasFiveYearHistory(HORIZON)).toBe(true);
+    });
+
+    it('stops sending when the hour runs out', async () => {
+      const { backfill, provider } = buildRun({
+        cells: cellsOf(WeatherCellMother.registered()),
+        limits: { perMinute: 40, perHour: 40, perDay: 5_000 }
+      });
+
+      await backfill.execute();
+
+      expect(provider.requests).toHaveLength(2);
+    });
+
+    it('stops sending when the day runs out', async () => {
+      const ledger = new InMemoryArchiveSpendingRepository();
+      await ledger.record(spentEarlier(4_990));
+      const { backfill, provider } = buildRun({
+        cells: cellsOf(WeatherCellMother.registered()),
+        ledger
+      });
+
+      await backfill.execute();
+
+      expect(provider.requests).toEqual([]);
+    });
+  });
+
+  describe('failures', () => {
+    it('ends the archive requests of the run when the provider rate-limits it and keeps the completed chunks', async () => {
+      const cells = cellsOf(
+        WeatherCellMother.registered({
+          cell: 'a',
+          firstRequestedAt: requestedAt(1)
+        }),
+        WeatherCellMother.registered({
+          cell: 'b',
+          firstRequestedAt: requestedAt(2)
+        })
+      );
+      const provider = new RecordingWeatherArchiveProvider();
+      provider.rejectWhen(
+        ({ from }) => from === day(-179),
+        new WeatherProviderRateLimitedError()
+      );
+      const { backfill, ledger, logger } = buildRun({ cells, provider });
+
+      await backfill.execute();
+
+      expect(provider.requests).toHaveLength(2);
+      expect(ledger.entries()).toHaveLength(2);
+      expect(cells.stored('a')?.toPrimitives().coveredFrom).toBe(day(-89));
+      expect(cells.stored('b')?.toPrimitives()).not.toHaveProperty('coveredTo');
+      expect(warnMessages(logger)).toContain(
+        'Weather archive rate limited by the provider; archive requests stop for this run'
+      );
+      expect(
+        infoMessages(logger).some((message) =>
+          message.startsWith('Weather backfill run spent')
+        )
+      ).toBe(true);
+    });
+
+    it('skips the rest of a cell after another failure, counts its cost and goes on with the next cell', async () => {
+      const cells = cellsOf(
+        WeatherCellMother.registered({
+          cell: 'a',
+          firstRequestedAt: requestedAt(1)
+        }),
+        WeatherCellMother.registered({
+          cell: 'b',
+          firstRequestedAt: requestedAt(2)
+        })
+      );
+      const provider = new RecordingWeatherArchiveProvider();
+      provider.rejectWhen(
+        ({ from }) => from === day(-179),
+        new WeatherProviderUnavailableError(),
+        1
+      );
+      const { backfill, ledger, logger } = buildRun({ cells, provider });
+
+      await backfill.execute();
+
+      expect(warnMessages(logger)).toContain(
+        `Weather backfill skipped for cell a (firstYear ${day(-179)}…${day(-90)})`
+      );
+      expect(cells.stored('a')?.toPrimitives().coveredFrom).toBe(day(-89));
+      expect(ledger.entries().filter(({ cell }) => cell === 'a')).toHaveLength(
+        2
+      );
+      expect(cells.stored('b')?.hasFiveYearHistory(HORIZON)).toBe(true);
+    });
+  });
+
+  describe('run logs', () => {
+    it('logs the start and a summary of the cost and the pending work', async () => {
+      const { backfill, logger } = buildRun({
+        cells: cellsOf(
+          WeatherCellMother.registered(),
+          WeatherCellMother.withFiveYearHistory(HORIZON, { cell: 'ezjmgu' })
+        )
+      });
+
+      await backfill.execute();
+
+      expect(infoMessages(logger)).toEqual(
+        expect.arrayContaining([
+          'Weather backfill run started for 2 cells',
+          'Weather backfill run spent 173.8 calls; 4826.2 left in the daily budget; pending cells: new days 0, first year 0, re-capture 0, five-year extension 0'
+        ])
+      );
+      expect(warnMessages(logger)).toEqual([]);
+    });
+
+    it('warns when the budget ran out before new days were stored', async () => {
+      const ledger = new InMemoryArchiveSpendingRepository();
+      await ledger.record(spentEarlier(4_999));
+      const { backfill, logger } = buildRun({
+        cells: cellsOf(
+          WeatherCellMother.withFiveYearHistory(THREE_DAYS_EARLIER)
+        ),
+        ledger
+      });
+
+      await backfill.execute();
+
+      expect(infoMessages(logger)).toContain(
+        'Weather backfill run spent 0.0 calls; 1.0 left in the daily budget; pending cells: new days 1, first year 0, re-capture 0, five-year extension 0'
+      );
+      expect(warnMessages(logger)).toContain(
+        'Weather backfill run ended with new days still pending for 1 cells'
+      );
+    });
+
+    it('warns about pending new days without blaming the budget when the provider fails', async () => {
+      const provider = new RecordingWeatherArchiveProvider();
+      provider.rejectWhen(() => true, new WeatherProviderUnavailableError());
+      const { backfill, logger } = buildRun({
+        cells: cellsOf(
+          WeatherCellMother.withFiveYearHistory(THREE_DAYS_EARLIER)
+        ),
+        provider
+      });
+
+      await backfill.execute();
+
+      expect(warnMessages(logger)).toContain(
+        'Weather backfill run ended with new days still pending for 1 cells'
+      );
+      expect(
+        warnMessages(logger).some((message) => message.includes('budget'))
+      ).toBe(false);
+    });
+  });
+
+  describe('a cell stored before this feature', () => {
+    const lastBackfill = new Date('2026-11-21T06:00:00.000Z');
+
+    it('gets only its five-year extension and keeps its stored days', async () => {
+      const storedDays = DailyWeatherRecordMother.between({
+        cell: 'ezdpye',
+        from: '2025-11-17',
+        to: '2026-11-16',
+        agronomic: true
+      });
+      const history = new InMemoryWeatherHistoryRepository(storedDays);
+      const cells = cellsOf(WeatherCellMother.storedBeforeThisFeature());
+      const { backfill, provider, ledger } = buildRun({
+        cells,
+        history,
+        clock: new FakeClock(lastBackfill)
+      });
+
+      await backfill.execute();
+
+      expect(new Set(worksOf(ledger))).toEqual(new Set(['extension']));
+      expect(provider.totalCost()).toBeCloseTo(104.4, 1);
+      const untouched = storedDays.filter(
+        (record: DailyWeatherRecord) =>
+          history.storedDay('ezdpye', record.date) === record
+      );
+      expect(untouched).toHaveLength(storedDays.length);
+      expect(
+        cells
+          .stored('ezdpye')
+          ?.hasFiveYearHistory(ArchiveHorizon.at(lastBackfill))
+      ).toBe(true);
+    });
   });
 });
