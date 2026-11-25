@@ -464,7 +464,7 @@ Rules:
 
 ---
 
-### 3.23 Weather Forecast & Durable History System `[DELIVERED (spec 076, Iteration 83 & Iteration 84b)]`
+### 3.23 Weather Forecast & Durable History System `[DELIVERED (spec 076, Iteration 83 & Iteration 84b; spec 084, Iteration 84k)]`
 
 ```sh
 /modules/weather.md
@@ -475,12 +475,15 @@ Rules:
 - Public, front-consumable authenticated endpoints: `GET /api/v1/weather/forecast` and `GET /api/v1/weather/history`.
 - Resilient stale degradation on third-party provider outage and in-memory cache fallback.
 - Durable daily history (`weather_daily`) and lazy asynchronous ERA5 archive backfill (`weatherWorker`).
+- Five years of daily temperature and precipitation per tracked cell (agronomic variables only for the most recent year), filled in chunks under a persisted sliding-window spending budget (`weather_archive_spending`).
+- `Climatology` module: per-cell table of 366 typical daily minimum and maximum temperatures (`weather_climatology`), refreshed yearly by the worker and read in-process through the `GetCellClimatology` port (no HTTP endpoint).
 
 Rules:
 
 - Decoupled from `Bed` and `Location` aggregates: callers resolve site coordinates and pass `(latitude, longitude)`.
 - Never stores or returns `null` for absent measurements; missing variables are omitted.
 - Read endpoints never fetch historical archive data directly; historical backfill runs asynchronously via worker.
+- The climatology read port never calls the provider, registers a cell or writes; `undefined` is a normal answer for a cell without a table.
 
 ---
 

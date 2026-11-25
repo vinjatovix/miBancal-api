@@ -1,8 +1,14 @@
-import type { Coordinates } from '../../../shared/domain/spatial/index.js';
 import type { AppLogger } from '../../../shared/plugins/index.js';
-import { WeatherProviderUnavailableError } from '../../shared/domain/index.js';
+import {
+  civilDaysInclusive,
+  WeatherProviderRateLimitedError,
+  WeatherProviderUnavailableError
+} from '../../shared/domain/index.js';
+import { OPEN_METEO_BASE_DAILY_IDENTIFIERS } from '../../shared/infrastructure/openMeteo/openMeteoAgronomy.js';
+import { openMeteoCallCost } from '../../shared/infrastructure/openMeteo/openMeteoCallCost.js';
 import type {
   ArchiveDay,
+  ArchiveMeasurements,
   ArchiveRequest,
   WeatherArchiveProvider
 } from '../domain/index.js';
@@ -19,6 +25,31 @@ type OpenMeteoArchiveProviderDeps = {
   logger: AppLogger;
   fetch?: typeof fetch;
 };
+
+type ScopeIdentifiers = {
+  daily: ReadonlyArray<string>;
+  hourly: ReadonlyArray<string>;
+};
+
+const SCOPE_IDENTIFIERS: Readonly<
+  Record<ArchiveMeasurements, ScopeIdentifiers>
+> = {
+  agronomic: {
+    daily: ARCHIVE_DAILY_IDENTIFIERS,
+    hourly: ARCHIVE_HOURLY_IDENTIFIERS
+  },
+  base: { daily: OPEN_METEO_BASE_DAILY_IDENTIFIERS, hourly: [] }
+};
+
+const HTTP_TOO_MANY_REQUESTS = 429;
+
+const variableQuery = ({
+  daily,
+  hourly
+}: ScopeIdentifiers): Record<string, string> => ({
+  daily: daily.join(','),
+  ...(hourly.length > 0 ? { hourly: hourly.join(',') } : {})
+});
 
 const isTimeout = (error: unknown): boolean =>
   error instanceof Error &&
@@ -42,13 +73,13 @@ export class OpenMeteoArchiveProvider implements WeatherArchiveProvider {
     this.fetchFn = fetch;
   }
 
-  async fetchArchive({
-    coordinates,
-    from,
-    to
-  }: ArchiveRequest): Promise<ArchiveDay[]> {
-    const response = await this.requestArchive(coordinates, from, to);
+  async fetchArchive(request: ArchiveRequest): Promise<ArchiveDay[]> {
+    const response = await this.requestArchive(request);
 
+    if (response.status === HTTP_TOO_MANY_REQUESTS) {
+      this.logger.error('Open-Meteo archive request rejected: rate limited');
+      throw new WeatherProviderRateLimitedError();
+    }
     if (!response.ok) {
       throw this.unavailable(`status ${response.status}`);
     }
@@ -63,22 +94,30 @@ export class OpenMeteoArchiveProvider implements WeatherArchiveProvider {
     return mapOpenMeteoArchive(payload);
   }
 
-  private async requestArchive(
-    coordinates: Coordinates,
-    from: string,
-    to: string
-  ): Promise<Response> {
+  callCost({ from, to, measurements }: ArchiveRequest): number {
+    const { daily, hourly } = SCOPE_IDENTIFIERS[measurements];
+    return openMeteoCallCost({
+      days: civilDaysInclusive(from, to),
+      variables: daily.length + hourly.length
+    });
+  }
+
+  private async requestArchive({
+    coordinates,
+    from,
+    to,
+    measurements
+  }: ArchiveRequest): Promise<Response> {
     const { latitude, longitude } = coordinates.toPrimitives();
     this.logger.info(
-      `Requesting weather archive from Open-Meteo for coordinates ${latitude}, ${longitude} from ${from} to ${to}`
+      `Requesting weather archive from Open-Meteo for coordinates ${latitude}, ${longitude} from ${from} to ${to} (${measurements} measurements)`
     );
     const query = new URLSearchParams({
       latitude: String(latitude),
       longitude: String(longitude),
       start_date: from,
       end_date: to,
-      daily: ARCHIVE_DAILY_IDENTIFIERS.join(','),
-      hourly: ARCHIVE_HOURLY_IDENTIFIERS.join(','),
+      ...variableQuery(SCOPE_IDENTIFIERS[measurements]),
       temperature_unit: 'celsius',
       precipitation_unit: 'mm',
       timezone: 'auto'

@@ -1,7 +1,7 @@
-# MODULE: WEATHER FORECAST & DURABLE HISTORY `[TARGET STATE (Iteration 83 / Iteration 84b / Iteration 84c / Iteration 84j)]`
+# MODULE: WEATHER FORECAST & DURABLE HISTORY `[TARGET STATE (Iteration 83 / Iteration 84b / Iteration 84c / Iteration 84j / Iteration 84k)]`
 
-version: 1.6.0
-source-spec: v1.6.0 / specs/076-weather-forecast-history, specs/077-weather-agronomic-variables, specs/080-remove-generic-gdd
+version: 1.7.0
+source-spec: v1.7.0 / specs/076-weather-forecast-history, specs/077-weather-agronomic-variables, specs/080-remove-generic-gdd, specs/084-weather-climatology
 status: stable
 
 ---
@@ -15,6 +15,7 @@ It provides authenticated growers with:
 1. Near-term daily forecasts (temperature min/max/mean and precipitation) to support irrigation and sowing decisions.
 2. Durable historical weather observations derived from Copernicus ERA5 reanalysis via Open-Meteo to support seasonal retrospectives, degree-day tracking, and microclimate auditing.
 3. Opt-in agronomic variables per day on both endpoints (see §6).
+4. A per-cell table of typical daily minimum and maximum temperatures over the last five years, offered in-process to crop thermal progress (Iteration 84f, see §7).
 
 ---
 
@@ -29,6 +30,11 @@ The Weather context does not depend on `Bed` or `Location` aggregates. Callers (
 - **Public REST Resource**: Extends the internal reminders-only framing in Iteration 83 to a public, front-consumable API under `/api/v1/weather/*` documented in OpenAPI.
 - **Durable History Layer**: Introduces a dedicated persistence collection (`weather_daily`) and lazy backfill worker (`weatherWorker`), extending the roadmap's original forecast-only scope via Iteration 84b.
 - **Agronomic Variables**: 13 opt-in variables beyond temperature and precipitation (see §6). Iteration 84c introduced them; Iteration 84j removed the generic `gdd`.
+- **Five-Year Climatology (Iteration 84k)**: four divergences from the roadmap text, all recorded in `specs/084-weather-climatology/spec.md`:
+  - the spending budget covers **every** archive request of the worker, not only the five-year extension;
+  - the four extra years carry **base measurements only** (temperature and precipitation); agronomic variables stay limited to the most recent year;
+  - a measurement-set re-capture covers only the **most recent 365 days**, not the whole stored window;
+  - the table is **smoothed** (circular ±7-day mean over a fixed 366-day calendar) instead of a raw per-date mean.
 - **Downstream Agro-Climatic Intelligence (Iterations 84d–84i)**: Downstream crop phenology (Iteration 84f), pest phenology (Iteration 84g), and disease infection risk (Iteration 84h) derive their specific metrics directly from the raw stored observations in `weather_daily`:
   - **Dynamic GDD Calculation**: The weather endpoints expose no degree-day figure. Downstream models (crop thermal progress, Iteration 84f) compute their own degree-days from the stored daily minimum and maximum temperatures, clamped with the plant or pest's specific $T_{base}$ and $T_{cutoff}$.
   - **Historical Moisture Proxy**: Because `leafWetness` is available only in the forecast, retrospective pathogen infection evaluation uses an empirical relative humidity and precipitation duration proxy on historical observations.
@@ -55,11 +61,44 @@ Coordinates are mapped into geographic cells encoded with GeoHash at precision 6
 ### 4.1 Persistence Model
 
 - **`weather_daily`**: Compound unique index `{ cell: 1, date: 1 }`. Stores civil daily records (`YYYY-MM-DD`) with temperature measurements, daily precipitation total, optional `agronomy` (provider-sourced agronomic measurements, never `precipitationProbability` or `leafWetness`) and optional `timezone` (IANA zone reported by the archive). Absent measurements are omitted (never stored or returned as `null`). A record is an immutable captured snapshot: a re-capture replaces the whole document.
-- **`weather_cells`**: Tracks requested cells with `_id = cell`, centroid coordinates, backfill progress (`coveredFrom`, `coveredTo`, `lastBackfillAt`) and `measurementSet` (version of the captured variable set; absent means `1`).
+- **`weather_cells`**: Tracks requested cells with `_id = cell`, centroid coordinates and their coverage:
+  - `coveredTo`: newest stored day;
+  - `coveredFrom`: oldest day of the **agronomic window**, captured with the full measurement set;
+  - `extendedFrom` (optional): oldest day stored by the five-year extension; absent means not started;
+  - `recapturedTo` (optional): newest day already re-captured while a measurement-set re-capture is in progress; absent otherwise;
+  - `measurementSet`: version of the agronomic window's variable set (absent means `1`; current `2`);
+  - `lastBackfillAt`: last time the worker saved progress.
+- **`weather_archive_spending`**: one document per archive request (`{ _id, at, cost, cell, work }`), recorded **before** the request is sent. TTL index `weather_archive_spending_at_ttl` on `at` (`expireAfterSeconds: 90000`, 25 h).
+- **`weather_climatology`**: one document per cell (`_id = cell`) holding `period`, `computedAt` and 366 `days` (§7). Replaced whole on each computation.
 
 ### 4.2 Lazy Asynchronous Backfill
 
-Whenever a cell is requested via forecast or history, it is registered in `weather_cells`. A standalone background worker (`weatherWorker`) periodically queries Open-Meteo's ERA5 historical archive for due cells up to the 5-day ERA5 finalization lag, advancing coverage idempotently. A covered cell whose `measurementSet` is lower than the current set (`2`) is re-captured over its whole covered window once and then stamped with the current set; afterwards only the incremental window is fetched. No migration is involved.
+Whenever a cell is requested via forecast or history, it is registered in `weather_cells`. A standalone background worker (`weatherWorker`) runs every 6 hours (`WEATHER_BACKFILL_INTERVAL_MS`). A run that is still going when the next tick fires makes that tick skip. The latest finalized day `L` is today (UTC) minus the 5-day ERA5 lag; the five-year window starts the day after the same calendar day five years before `L` (29 February → 28 February).
+
+Each run serves four kinds of work in strict priority order, and cells in order of `firstRequestedAt`, then cell id. It drains one cell's chunks of a kind before moving to the next cell:
+
+| Priority | Work                | Pending when                                                         | Direction                                               | Measurements |
+| -------- | ------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- | ------------ |
+| 1        | New days            | `coveredTo` is before `L`                                            | forward from `coveredTo + 1`                            | agronomic    |
+| 2        | First year          | never backfilled, or fewer than 365 agronomic days                   | backward from `L`, then from `coveredFrom − 1`          | agronomic    |
+| 3        | Re-capture          | `measurementSet` older than the current set                          | forward over the most recent 365 days only              | agronomic    |
+| 4        | Five-year extension | first year complete and `extendedFrom ?? coveredFrom` > window start | backward from the oldest stored day to the window start | base         |
+
+Every request covers at most `WEATHER_ARCHIVE_CHUNK_DAYS` days (default 90). Coverage is saved after each completed chunk, so a stopped run resumes at the next chunk and never asks again for a stored day. Extension days are written with `$setOnInsert` (a stored day is never overwritten); the other kinds replace whole days. Cells stored before Iteration 84k need no data migration: an absent `extendedFrom` already means the extension is pending.
+
+### 4.3 Spending Budget
+
+- **Cost rule** (provider, kept in the Open-Meteo adapter): `max(1, days / 14) × max(1, variables / 10)`, fractions kept. The agronomic scope sends 26 variables (18 daily + 8 hourly soil series, factor 2.6); the base scope sends 4 daily ones (`temperature_2m_max`, `temperature_2m_min`, `temperature_2m_mean`, `precipitation_sum`, no `hourly`). A new cell costs about 174 calls end to end; upkeep costs 2.6 per cell and day.
+- **Windows**: sliding 60 s / 60 min / 24 h against `WEATHER_ARCHIVE_BUDGET_PER_MINUTE` / `_PER_HOUR` / `_PER_DAY` (defaults 300 / 2,500 / 5,000, half of the free tier). The configuration refuses non-positive limits and limits out of increasing order.
+- **Decision before each request**: send; wait within the run when only the minute is short; end the run's archive work when the hour or the day is short, or when one request alone exceeds the minute limit.
+- **Ledger**: the spending of the last 24 h is loaded from `weather_archive_spending` when a run opens, so restarts and failed requests still count.
+- **Failures**: HTTP 429 → `WeatherProviderRateLimitedError` (a `WeatherProviderUnavailableError`), which ends the run's archive requests; any other failure skips that cell for the rest of the run and leaves the chunk for a later run. Completed chunks are always kept.
+- **Run logs** (costs rounded to one decimal): `Weather backfill run started for <n> cells`; always `Weather backfill run spent <cost> calls; <remaining> left in the daily budget; pending cells: new days <a>, first year <b>, re-capture <c>, five-year extension <d>`; a warning when new days are still pending; warnings for a rate limit and for each skipped chunk. No log line carries the provider URL or query.
+- **Free tier**: Open-Meteo's free tier is for non-commercial use. Monetising the application requires reviewing the plan and these budgets.
+
+### 4.4 Five Years of History
+
+The history endpoint serves extension days like any stored day: temperature and precipitation present, agronomic fields omitted, counted as covered. Responses within the most recent year are unchanged. The request span limit (`WEATHER_HISTORY_MAX_RANGE_DAYS`, 366) is unchanged; a range several years back is valid while its span fits.
 
 ---
 
@@ -94,3 +133,15 @@ Whenever a cell is requested via forecast or history, it is registered in `weath
 - **Moon**: computed on both endpoints by the same function (port `LunarEphemeris`, adapter over `astronomy-engine`): `phase` is the normalized synodic position at 12:00 UTC of the date (0 new, 0.5 full), so it is identical on both endpoints for the same date. Moonrise/moonset are searched within the site's local day and omitted when they do not occur, or when a history record has no captured timezone.
 - **Degree days**: not a weather variable. Iteration 84j removed the generic `gdd`; crop degree days come from each crop's thermal progress (Iteration 84f), computed with the plant's own base temperature and cut-off.
 - **No nulls**: a field is present only when it is selected, applies to the endpoint and has a value that day.
+
+---
+
+## 7. TYPICAL TEMPERATURES (CLIMATOLOGY)
+
+- **Module**: `Weather/Climatology`, parallel to `Forecast` and `History`.
+- **Table**: for each cell with five complete years, 366 entries `{ month, day, min, max }` (typical minimum and maximum, °C) over the five years ending at `L`.
+- **Calendar**: fixed 366 positions, the same in every year (1 January = 1, 29 February = 60, 31 December = 366). A year without 29 February adds nothing at position 60.
+- **Smoothing**: entry `p` averages every stored value whose position `q` has circular distance `min(|p − q|, 366 − |p − q|) ≤ 7`; minimum and maximum are averaged separately, and a day without the value is left out. Computed in one pass with per-position sums; values are stored as computed, not rounded.
+- **Completeness**: computed only when the cell has its five-year history and every entry has at least one minimum and one maximum; otherwise no table and a warning for the cell.
+- **Lifecycle**: after the archive work of each run, `RefreshDueClimatologies` computes a table for cells that have none and recomputes tables 365 days old or more, reading only the stored temperatures of the window (no provider call). A due table whose window is incomplete stays as it was.
+- **Read port**: `GetCellClimatology` (API container name `getCellClimatology`) takes `{ cell }` or `{ latitude, longitude }`, resolved with the same GeoHash rule as the forecast and the history, and returns the table or `undefined`. It reads one document by primary key, never calls the provider, never registers a cell and never writes. No HTTP endpoint exposes it.

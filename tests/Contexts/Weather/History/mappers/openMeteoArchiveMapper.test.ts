@@ -1,7 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { mapOpenMeteoArchive } from '../../../../../src/Contexts/Weather/History/mappers/openMeteoArchiveMapper.js';
-import { openMeteoArchiveFixture } from '../../__fixtures__/loadOpenMeteoFixture.js';
+import {
+  openMeteoArchiveBaseFixture,
+  openMeteoArchiveFixture
+} from '../../__fixtures__/loadOpenMeteoFixture.js';
 
 const mapFixture = () => mapOpenMeteoArchive(openMeteoArchiveFixture());
 
@@ -63,5 +66,20 @@ describe('mapOpenMeteoArchive', () => {
 
     expect(second?.agronomy).not.toHaveProperty('vpd');
     expect(JSON.stringify(mapFixture())).not.toContain('null');
+  });
+
+  it('maps a base-only payload to days with temperature, precipitation and timezone and no agronomy', () => {
+    const days = mapOpenMeteoArchive(openMeteoArchiveBaseFixture());
+
+    expect(days).toHaveLength(3);
+    expect(days[1]).toStrictEqual({
+      date: '2022-03-02',
+      temperature: { min: 3.9, max: 15.8, mean: 9.6 },
+      precipitationTotal: 3.4,
+      timezone: 'Europe/Madrid'
+    });
+    for (const day of days) {
+      expect(day).not.toHaveProperty('agronomy');
+    }
   });
 });

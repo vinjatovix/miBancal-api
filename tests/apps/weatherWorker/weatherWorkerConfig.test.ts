@@ -19,14 +19,29 @@ import {
 const WEATHER_CONFIG_KEYS = [
   'WEATHER_BACKFILL_INTERVAL_MS',
   'OPEN_METEO_ARCHIVE_URL',
-  'WEATHER_HTTP_TIMEOUT_MS'
+  'WEATHER_HTTP_TIMEOUT_MS',
+  'WEATHER_ARCHIVE_CHUNK_DAYS',
+  'WEATHER_ARCHIVE_BUDGET_PER_MINUTE',
+  'WEATHER_ARCHIVE_BUDGET_PER_HOUR',
+  'WEATHER_ARCHIVE_BUDGET_PER_DAY'
 ] as const;
+
+type WeatherConfigKey = (typeof WEATHER_CONFIG_KEYS)[number];
 
 const snapshot = new Map<string, string | undefined>();
 
 const clearWeatherConfigEnv = (): void => {
   for (const key of WEATHER_CONFIG_KEYS) {
     delete process.env[key];
+  }
+};
+
+const withEnvironment = (
+  values: Partial<Record<WeatherConfigKey, string>>
+): void => {
+  clearWeatherConfigEnv();
+  for (const [key, value] of Object.entries(values)) {
+    process.env[key] = value;
   }
 };
 
@@ -73,5 +88,78 @@ describe('weatherWorkerConfig', () => {
     expect(config.backfillIntervalMs).toBe(3_600_000);
     expect(config.archiveUrl).toBe('https://custom-archive.test/v1');
     expect(config.httpTimeoutMs).toBe(5_000);
+  });
+
+  it('applies the documented archive chunk and budget defaults', () => {
+    clearWeatherConfigEnv();
+
+    const config = getWeatherWorkerConfig();
+
+    expect(config.archiveChunkDays).toBe(90);
+    expect(config.archiveBudget).toEqual({
+      perMinute: 300,
+      perHour: 2_500,
+      perDay: 5_000
+    });
+  });
+
+  it('reads a custom archive chunk and budget', () => {
+    withEnvironment({
+      WEATHER_ARCHIVE_CHUNK_DAYS: '366',
+      WEATHER_ARCHIVE_BUDGET_PER_MINUTE: '150.5',
+      WEATHER_ARCHIVE_BUDGET_PER_HOUR: '1000',
+      WEATHER_ARCHIVE_BUDGET_PER_DAY: '1000'
+    });
+
+    const config = getWeatherWorkerConfig();
+
+    expect(config.archiveChunkDays).toBe(366);
+    expect(config.archiveBudget).toEqual({
+      perMinute: 150.5,
+      perHour: 1_000,
+      perDay: 1_000
+    });
+  });
+
+  it.each(['0', '367', '12.5', '-1', 'ninety'])(
+    'refuses an archive chunk of %s days at load',
+    (chunkDays) => {
+      withEnvironment({ WEATHER_ARCHIVE_CHUNK_DAYS: chunkDays });
+
+      expect(() => getWeatherWorkerConfig()).toThrow();
+    }
+  );
+
+  it.each([
+    ['WEATHER_ARCHIVE_BUDGET_PER_MINUTE', '0'],
+    ['WEATHER_ARCHIVE_BUDGET_PER_HOUR', '-10'],
+    ['WEATHER_ARCHIVE_BUDGET_PER_DAY', 'plenty']
+  ] as const)('refuses %s=%s at load', (key, value) => {
+    withEnvironment({ [key]: value });
+
+    expect(() => getWeatherWorkerConfig()).toThrow();
+  });
+
+  it.each([
+    [
+      'the minute above the hour',
+      {
+        WEATHER_ARCHIVE_BUDGET_PER_MINUTE: '3000',
+        WEATHER_ARCHIVE_BUDGET_PER_HOUR: '2500'
+      }
+    ],
+    [
+      'the hour above the day',
+      {
+        WEATHER_ARCHIVE_BUDGET_PER_HOUR: '6000',
+        WEATHER_ARCHIVE_BUDGET_PER_DAY: '5000'
+      }
+    ]
+  ])('refuses budgets with %s at load', (_order, values) => {
+    withEnvironment(values);
+
+    expect(() => getWeatherWorkerConfig()).toThrow(
+      /WEATHER_ARCHIVE_BUDGET_PER_/
+    );
   });
 });

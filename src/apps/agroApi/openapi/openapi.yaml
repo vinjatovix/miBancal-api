@@ -2722,7 +2722,10 @@ paths:
         fabricated. Unaffected by provider outages. Additional agronomic
         variables are opt-in via `variables`. Forecast-only variables are
         accepted and simply omitted. History soil layers (temperature and
-        moisture): bands 0–7, 7–28, 28–100 and 100–255 cm.
+        moisture): bands 0–7, 7–28, 28–100 and 100–255 cm. A tracked cell is
+        filled with up to five years of daily temperature and precipitation;
+        agronomic variables are stored from the cell's most recent year
+        onwards, so older days omit them.
       tags: [Weather]
       security:
         - bearerAuth: []

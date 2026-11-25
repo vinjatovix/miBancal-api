@@ -28,7 +28,9 @@ const recordOn = (date: string): DailyWeatherRecord =>
 const buildRepository = (
   records: DailyWeatherRecord[]
 ): WeatherHistoryRepository => ({
-  upsert: jest.fn((): Promise<void> => Promise.resolve()),
+  replaceDays: jest.fn((): Promise<void> => Promise.resolve()),
+  addMissingDays: jest.fn((): Promise<void> => Promise.resolve()),
+  findDailyTemperatures: jest.fn(() => Promise.resolve([])),
   findInRange: jest.fn((): Promise<DailyWeatherRecord[]> =>
     Promise.resolve(records)
   )

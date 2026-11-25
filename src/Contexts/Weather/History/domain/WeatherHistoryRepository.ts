@@ -1,10 +1,17 @@
+import type { DailyTemperatureSample } from '../../shared/domain/index.js';
 import type { DailyWeatherRecord } from './DailyWeatherRecord.js';
 
 export interface WeatherHistoryRepository {
-  upsert(record: DailyWeatherRecord): Promise<void>;
+  replaceDays(records: DailyWeatherRecord[]): Promise<void>;
+  addMissingDays(records: DailyWeatherRecord[]): Promise<void>;
   findInRange(
     cell: string,
     from: string,
     to: string
   ): Promise<DailyWeatherRecord[]>;
+  findDailyTemperatures(
+    cell: string,
+    from: string,
+    to: string
+  ): Promise<DailyTemperatureSample[]>;
 }

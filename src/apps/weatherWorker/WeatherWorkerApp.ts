@@ -2,6 +2,7 @@ import type { MongoClient } from 'mongodb';
 
 import type { IntervalWatchdogScheduler } from '../../Contexts/shared/infrastructure/outbox/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
+import type { RefreshDueClimatologies } from '../../Contexts/Weather/Climatology/application/RefreshDueClimatologies.js';
 import type { BackfillDueCells } from '../../Contexts/Weather/History/application/BackfillDueCells.js';
 import {
   DBClientFactory,
@@ -37,6 +38,8 @@ export class WeatherWorkerApp {
   private client?: MongoClient;
   private scheduler?: IntervalWatchdogScheduler;
   private backfillDueCells?: BackfillDueCells;
+  private refreshDueClimatologies?: RefreshDueClimatologies;
+  private running = false;
 
   constructor({
     logger,
@@ -65,6 +68,7 @@ export class WeatherWorkerApp {
       weatherWorkerConfig: this.weatherWorkerConfig
     });
     this.backfillDueCells = container.resolve('backfillDueCells');
+    this.refreshDueClimatologies = container.resolve('refreshDueClimatologies');
     this.scheduler = container.resolve('scheduler');
 
     this.logger.info(
@@ -89,10 +93,26 @@ export class WeatherWorkerApp {
   }
 
   private tick(): void {
-    void this.backfillDueCells
-      ?.execute()
-      .catch((error: unknown) =>
-        this.logger.error('Weather backfill tick failed', error)
-      );
+    if (this.running) {
+      this.logger.info('Weather worker run still in progress; tick skipped');
+      return;
+    }
+    this.running = true;
+    void this.run().finally(() => {
+      this.running = false;
+    });
+  }
+
+  private async run(): Promise<void> {
+    try {
+      await this.backfillDueCells?.execute();
+    } catch (error: unknown) {
+      this.logger.error('Weather backfill tick failed', error);
+    }
+    try {
+      await this.refreshDueClimatologies?.execute();
+    } catch (error: unknown) {
+      this.logger.error('Weather climatology refresh failed', error);
+    }
   }
 }

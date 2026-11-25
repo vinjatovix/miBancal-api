@@ -521,6 +521,40 @@ Then(
   }
 );
 
+Then(
+  'the history should report no uncovered days',
+  async function (this: AgroWorld) {
+    const body = (await currentResponse(this)).body as {
+      uncovered?: unknown[];
+    };
+    assert.deepEqual(body.uncovered, [], 'History reports uncovered days');
+  }
+);
+
+Then(
+  'the history should hold {int} days',
+  async function (this: AgroWorld, count: number) {
+    assert.lengthOf(await responseDays(this), count);
+  }
+);
+
+Then(
+  'the days from {string} to {string} should hold exactly the fields {string}',
+  async function (this: AgroWorld, from: string, to: string, fields: string) {
+    const inRange = (await responseDays(this)).filter(
+      ({ date }) => date >= from && date <= to
+    );
+    assert.isNotEmpty(inRange, `No day between ${from} and ${to}`);
+    for (const day of inRange) {
+      assert.sameMembers(
+        Object.keys(day),
+        csvFields(fields),
+        `Day ${day.date}`
+      );
+    }
+  }
+);
+
 const registeredCellCount = (
   latitude: number,
   longitude: number

@@ -39,6 +39,9 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
   let db: Db;
   let repository: WeatherHistoryRepository;
 
+  const weatherDaily = () =>
+    db.collection<MongoDailyWeatherDocument>('weather_daily');
+
   beforeAll(async () => {
     context = await createDbTestContext({
       weatherHistoryRepository: asClass(
@@ -61,9 +64,15 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
   });
 
   it('returns in-range records ascending by date', async () => {
-    await repository.upsert(record('2026-10-03', { temperature: { max: 17 } }));
-    await repository.upsert(record('2026-10-01', { temperature: { max: 15 } }));
-    await repository.upsert(record('2026-10-02', { temperature: { max: 16 } }));
+    await repository.replaceDays([
+      record('2026-10-03', { temperature: { max: 17 } })
+    ]);
+    await repository.replaceDays([
+      record('2026-10-01', { temperature: { max: 15 } })
+    ]);
+    await repository.replaceDays([
+      record('2026-10-02', { temperature: { max: 16 } })
+    ]);
 
     const found = await repository.findInRange(
       CELL,
@@ -78,9 +87,13 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
     ]);
   });
 
-  it('upserts in place for the same cell and date without duplicating', async () => {
-    await repository.upsert(record('2026-10-01', { temperature: { max: 15 } }));
-    await repository.upsert(record('2026-10-01', { temperature: { max: 20 } }));
+  it('replaces a stored day in place for the same cell and date without duplicating', async () => {
+    await repository.replaceDays([
+      record('2026-10-01', { temperature: { max: 15 } })
+    ]);
+    await repository.replaceDays([
+      record('2026-10-01', { temperature: { max: 20 } })
+    ]);
 
     const stored = await db
       .collection<MongoDailyWeatherDocument>('weather_daily')
@@ -96,7 +109,9 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
   });
 
   it('never stores a null measurement field', async () => {
-    await repository.upsert(record('2026-10-01', { temperature: { max: 16 } }));
+    await repository.replaceDays([
+      record('2026-10-01', { temperature: { max: 16 } })
+    ]);
 
     const document = await db
       .collection<MongoDailyWeatherDocument>('weather_daily')
@@ -110,13 +125,13 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
 
   it('round-trips a record with agronomic measurements and timezone', async () => {
     const agronomy = AgronomicMeasurementsMother.stored();
-    await repository.upsert(
+    await repository.replaceDays([
       record(
         '2026-10-01',
         { temperature: { max: 16 }, agronomy },
         'Europe/Madrid'
       )
-    );
+    ]);
 
     const [found] = await repository.findInRange(
       CELL,
@@ -133,7 +148,7 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
   });
 
   it('replaces the whole record so a re-capture leaves no stale fields', async () => {
-    await repository.upsert(
+    await repository.replaceDays([
       record(
         '2026-10-01',
         {
@@ -143,8 +158,10 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
         },
         'Europe/Madrid'
       )
-    );
-    await repository.upsert(record('2026-10-01', { temperature: { max: 18 } }));
+    ]);
+    await repository.replaceDays([
+      record('2026-10-01', { temperature: { max: 18 } })
+    ]);
 
     const document = await db
       .collection<MongoDailyWeatherDocument>('weather_daily')
@@ -154,5 +171,87 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
     expect(document).not.toHaveProperty('timezone');
     expect(document).not.toHaveProperty('precipitationTotal');
     expect(document?.temperature).toEqual({ max: 18 });
+  });
+
+  it('stores a whole chunk of new days at once', async () => {
+    await repository.replaceDays([
+      record('2026-10-01', { temperature: { max: 15 } }),
+      record('2026-10-02', { temperature: { max: 16 } }),
+      record('2026-10-03', { temperature: { max: 17 } })
+    ]);
+
+    const found = await repository.findInRange(
+      CELL,
+      '2026-10-01',
+      '2026-10-03'
+    );
+
+    expect(found.map((item) => item.temperature.max)).toEqual([15, 16, 17]);
+  });
+
+  it('adds missing days and never changes a stored one', async () => {
+    await repository.replaceDays([
+      record(
+        '2026-10-02',
+        {
+          temperature: { max: 16 },
+          agronomy: AgronomicMeasurementsMother.stored()
+        },
+        'Europe/Madrid'
+      )
+    ]);
+    const before = await weatherDaily().findOne({ _id: `${CELL}:2026-10-02` });
+
+    await repository.addMissingDays([
+      record('2026-10-01', { temperature: { max: 10 } }),
+      record('2026-10-02', { temperature: { max: 99 } }),
+      record('2026-10-03', { temperature: { max: 12 } })
+    ]);
+
+    const after = await weatherDaily().findOne({ _id: `${CELL}:2026-10-02` });
+    const found = await repository.findInRange(
+      CELL,
+      '2026-10-01',
+      '2026-10-03'
+    );
+    expect(after).toEqual(before);
+    expect(found.map((item) => item.temperature.max)).toEqual([10, 16, 12]);
+    expect(found[0]?.agronomy).toBeUndefined();
+  });
+
+  it('reads only the dates and temperatures of the stored days in range, by date', async () => {
+    await repository.replaceDays([
+      record(
+        '2026-10-03',
+        {
+          temperature: { min: 7, max: 17, mean: 12 },
+          precipitationTotal: 3,
+          agronomy: AgronomicMeasurementsMother.stored()
+        },
+        'Europe/Madrid'
+      ),
+      record('2026-10-01', { temperature: { min: 5, max: 15 } }),
+      record('2026-10-02', { temperature: { max: 16 }, precipitationTotal: 1 }),
+      record('2026-10-04', { temperature: { min: 8, max: 18 } })
+    ]);
+
+    const samples = await repository.findDailyTemperatures(
+      CELL,
+      '2026-10-01',
+      '2026-10-03'
+    );
+
+    expect(samples).toStrictEqual([
+      { date: '2026-10-01', min: 5, max: 15 },
+      { date: '2026-10-02', max: 16 },
+      { date: '2026-10-03', min: 7, max: 17 }
+    ]);
+  });
+
+  it('does nothing with an empty list of days', async () => {
+    await repository.replaceDays([]);
+    await repository.addMissingDays([]);
+
+    expect(await weatherDaily().countDocuments({})).toBe(0);
   });
 });

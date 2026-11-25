@@ -28,7 +28,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 12 — Cultivation Logs         | 70–73 ⬜ (no `CultivationLog`)                                                                                                                                                                                                                                                                                                                                                                                           | ⬜      |
 | 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ✅ (transplant between beds and locations) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                   | 🟡      |
-| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84j ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, generic GDD removed) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                                              | 🟡      |
+| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84j, 84k ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, generic GDD removed, five-year climatology) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                  | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
 
 **Blocking the most work:** Phase 7 (the event bus). Its async consumers (69, 76, 80–82) and GDPR deletion (91) all sit behind it. See the sequencing note at the head of Phase 7.
@@ -2209,10 +2209,16 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Drop gdd from forecast and history weather variables, schemas and contract, leaving crop degree days to the thermal progress feature.
   ```
 
-## Iteration 84k (Proposal): Five-Year Temperature Climatology per Weather Cell
+## Iteration 84k: Five-Year Temperature Climatology per Weather Cell
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md)
 
+- **Status**: ✅ Delivered (2026-11-25, branch `084-weather-climatology`, [spec](../specs/084-weather-climatology/spec.md)).
+- **Divergences recorded**:
+  - The spending budget (sliding 60 s / 60 min / 24 h, defaults 300 / 2,500 / 5,000, half the free tier) covers **every** archive request of the worker, not only the extension.
+  - The four extra years carry **base measurements only** (temperature and precipitation); agronomic variables stay limited to the most recent year.
+  - A measurement-set re-capture covers only the **most recent 365 days**, not the whole stored window.
+  - The table is **smoothed** with a circular ±7-day mean over a fixed 366-day calendar instead of raw day-of-year means.
 - **Value delivered**: Harvest projections beyond the 16-day forecast use the site's typical temperatures for each day of the year.
 - **Definition of Done**:
   - The weather worker extends each requested cell's ERA5 coverage to the last five years of daily maximum and minimum temperature (today the initial window is 365 days), in small chunks that respect Open-Meteo's free limits (600 calls/minute, 5,000/hour, 10,000/day; requests over two weeks count as several calls).
