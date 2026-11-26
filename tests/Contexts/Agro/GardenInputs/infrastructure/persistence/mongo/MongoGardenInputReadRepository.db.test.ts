@@ -209,4 +209,95 @@ describe('MongoGardenInputReadRepository', () => {
       expect(result).not.toContain('slug-c');
     });
   });
+
+  describe('findActiveSummariesBySlugs', () => {
+    it('returns the summary of each active input among the slugs', async () => {
+      const withActions = GardenInputMother.mongoBase({
+        slug: 'caldo-bordeles',
+        name: 'Caldo bordelés',
+        actions: ['fungicide']
+      });
+      const { actions: _actions, ...withoutActions } =
+        GardenInputMother.mongoBase({
+          slug: 'infusion-manzanilla',
+          name: 'Infusión de manzanilla'
+        });
+      await insertDocument(withActions);
+      await insertDocument(withoutActions);
+
+      const summaries = await repository.findActiveSummariesBySlugs([
+        'caldo-bordeles',
+        'infusion-manzanilla'
+      ]);
+
+      expect(summaries).toHaveLength(2);
+      expect(summaries).toEqual(
+        expect.arrayContaining([
+          {
+            id: fromMongoId(withActions._id),
+            slug: 'caldo-bordeles',
+            name: 'Caldo bordelés',
+            category: withActions.category,
+            actions: ['fungicide']
+          },
+          {
+            id: fromMongoId(withoutActions._id),
+            slug: 'infusion-manzanilla',
+            name: 'Infusión de manzanilla',
+            category: withoutActions.category
+          }
+        ])
+      );
+      const bare = summaries.find(
+        (summary) => summary.slug === 'infusion-manzanilla'
+      );
+      expect(bare).not.toHaveProperty('actions');
+    });
+
+    it('leaves out deleted inputs and unknown slugs', async () => {
+      await insertDocument(
+        GardenInputMother.mongoBase({ slug: 'caldo-bordeles' })
+      );
+      await insertDocument(
+        GardenInputMother.mongoBase({
+          slug: 'cola-caballo',
+          status: 'deleted',
+          deletedAt: new Date()
+        })
+      );
+
+      const summaries = await repository.findActiveSummariesBySlugs([
+        'caldo-bordeles',
+        'cola-caballo',
+        'ghost-input'
+      ]);
+
+      expect(summaries.map((summary) => summary.slug)).toEqual([
+        'caldo-bordeles'
+      ]);
+    });
+
+    it('returns one summary for a slug sent twice', async () => {
+      await insertDocument(
+        GardenInputMother.mongoBase({ slug: 'caldo-bordeles' })
+      );
+
+      const summaries = await repository.findActiveSummariesBySlugs([
+        'caldo-bordeles',
+        'caldo-bordeles'
+      ]);
+
+      expect(summaries).toHaveLength(1);
+    });
+
+    it('returns nothing without querying when no slug is given', async () => {
+      const collection = jest.spyOn(context.db, 'collection');
+
+      const summaries = await repository.findActiveSummariesBySlugs([]);
+
+      expect(summaries).toEqual([]);
+      expect(collection).not.toHaveBeenCalled();
+      collection.mockRestore();
+    });
+  });
 });

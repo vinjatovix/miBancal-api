@@ -21,6 +21,7 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'unitOfWork',
   'familySummaryReader',
   'plantSummaryReader',
+  'remedySummaryReader',
   'mailer',
   'cacheRepository',
   'cacheCatalogTtlSeconds',

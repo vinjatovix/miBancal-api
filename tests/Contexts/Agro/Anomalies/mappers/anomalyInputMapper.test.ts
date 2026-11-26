@@ -1,4 +1,5 @@
 import { anomalyInputMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyInputMapper.js';
+import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
 const USER = 'curator';
@@ -30,5 +31,36 @@ describe('anomalyInputMapper', () => {
       symptoms: ['A']
     });
     expect(changes).not.toHaveProperty('idOrSlug');
+  });
+
+  it('carries the remedies of a create DTO', () => {
+    const dto = AnomalyScenarios.createDtoBase({
+      remedies: AnomalyRemedyMother.mildiuList()
+    });
+
+    const anomaly = anomalyInputMapper.fromCreateDto(dto, USER);
+
+    expect(anomaly.remedies).toStrictEqual(AnomalyRemedyMother.mildiuList());
+  });
+
+  it.each([
+    { label: 'a list', remedies: AnomalyRemedyMother.mildiuList() },
+    { label: 'null', remedies: null }
+  ])('carries remedies sent as $label in the changes', ({ remedies }) => {
+    const changes = anomalyInputMapper.toChanges({
+      idOrSlug: 'mildiu',
+      remedies
+    });
+
+    expect(changes).toStrictEqual({ remedies });
+  });
+
+  it('has no remedies key in the changes when remedies is omitted', () => {
+    const changes = anomalyInputMapper.toChanges({
+      idOrSlug: 'mildiu',
+      name: 'Mildiu'
+    });
+
+    expect(changes).not.toHaveProperty('remedies');
   });
 });

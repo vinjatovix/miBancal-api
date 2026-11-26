@@ -1,7 +1,20 @@
-import { Given, Then } from '@cucumber/cucumber';
+import { DataTable, Given, Then } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
+import type { AnomalyReadRepository } from '../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type { CreateAnomalyDto } from '../../../../../src/Contexts/Agro/Anomalies/application/useCases/interfaces/CreateAnomalyDto.js';
+import {
+  REMEDY_PURPOSES,
+  type AnomalyCategory,
+  type AnomalyRemedyPrimitives,
+  type RemedyPurpose
+} from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/index.js';
+import {
+  catalogSlugKey,
+  type CacheRepository
+} from '../../../../../src/Contexts/shared/application/cache/index.js';
+import { fromMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import { isRecord } from '../../../../../src/shared/domain/utils/isRecord.js';
 import {
   assertDocumentUnchanged,
   currentResponse,
@@ -18,6 +31,94 @@ const IMAGE_RESOURCE = {
   type: 'image' as const,
   url: 'https://example.org/oidio.jpg',
   title: 'Powdery mildew'
+};
+
+const csvEntries = (cell: string): string[] =>
+  cell
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+
+const remedyPurposeOf = (value: string): RemedyPurpose => {
+  const purpose = REMEDY_PURPOSES.find((candidate) => candidate === value);
+  assert.exists(purpose, `Unknown remedy purpose "${value}"`);
+
+  return purpose;
+};
+
+const remediesOf = (dataTable: DataTable): AnomalyRemedyPrimitives[] =>
+  dataTable.hashes().map((row) => {
+    const purposes = csvEntries(row.purposes ?? '').map(remedyPurposeOf);
+
+    return {
+      input: (row.input ?? '').trim(),
+      ...(purposes.length > 0 ? { purposes } : {})
+    };
+  });
+
+const assertRemediesEqual = (actual: unknown, dataTable: DataTable): void => {
+  assert.isArray(actual, 'No remedies list');
+  assert.deepStrictEqual(actual, remediesOf(dataTable));
+};
+
+const seededIdOf = (world: AgroWorld, slug: string): string => {
+  const id = world.namedIds.get(slug);
+  assert.exists(id, `Nothing named "${slug}" was seeded`);
+
+  return id;
+};
+
+const activeGardenInputIdOf = async (slug: string): Promise<string> => {
+  const stored = await rawCollection('gardenInputs').findOne({
+    slug,
+    status: 'active'
+  });
+  if (stored) return fromMongoId(stored._id);
+
+  const created = await suite().seeders.gardenInput.create({ slug });
+  return created.id;
+};
+
+const expectedSummaryOf = async (
+  slug: string
+): Promise<Record<string, unknown>> => {
+  const stored = await rawCollection('gardenInputs').findOne({
+    slug,
+    status: 'active'
+  });
+  assert.exists(stored, `No active garden input ${slug}`);
+
+  return {
+    id: fromMongoId(stored._id),
+    slug: stored.slug,
+    name: stored.name,
+    category: stored.category,
+    ...(stored.actions !== undefined ? { actions: stored.actions } : {})
+  };
+};
+
+const assertEmbedsStoredInput = async (input: unknown): Promise<void> => {
+  const slug: unknown = isRecord(input) ? input.slug : undefined;
+  if (typeof slug !== 'string') {
+    assert.fail(`The remedy input ${JSON.stringify(input)} is not a summary`);
+  }
+
+  assert.deepStrictEqual(input, await expectedSummaryOf(slug));
+};
+
+type ResponseRemedy = { input?: unknown; purposes?: unknown };
+
+const responseRemedyAt = async (
+  world: AgroWorld,
+  position: number
+): Promise<ResponseRemedy> => {
+  const { remedies } = (await currentResponse(world)).body as {
+    remedies?: ResponseRemedy[];
+  };
+  const remedy = remedies?.[position - 1];
+  assert.exists(remedy, `The response has no remedy ${position}`);
+
+  return remedy;
 };
 
 const seedAnomaly = async (
@@ -120,5 +221,201 @@ Then(
 
     assert.exists(stored, `Anomaly ${slug} not found`);
     assert.notProperty(stored, field);
+  }
+);
+
+Given(
+  'active garden inputs {string} exist',
+  async function (this: AgroWorld, slugs: string) {
+    const entries = await Promise.all(
+      csvEntries(slugs).map(
+        async (slug) => [slug, await activeGardenInputIdOf(slug)] as const
+      )
+    );
+
+    for (const [slug, id] of entries) this.namedIds.set(slug, id);
+  }
+);
+
+Given(
+  'the garden input {string} is retired',
+  async function (this: AgroWorld, slug: string) {
+    await softDeleteDocument('gardenInputs', seededIdOf(this, slug), {
+      status: 'deleted',
+      deletedAt: new Date().toISOString()
+    });
+  }
+);
+
+Given(
+  'a seeded anomaly {string} with remedies:',
+  async function (this: AgroWorld, slug: string, dataTable: DataTable) {
+    const seeded = await seedAnomaly({ slug, remedies: remediesOf(dataTable) });
+    this.anomalyId = seeded.id;
+    this.anomalySlug = seeded.slug;
+    this.namedIds.set(slug, seeded.id);
+  }
+);
+
+Given(
+  'a seeded anomaly {string} in category {string} with remedies:',
+  async function (
+    this: AgroWorld,
+    slug: string,
+    category: AnomalyCategory,
+    dataTable: DataTable
+  ) {
+    const seeded = await seedAnomaly({
+      slug,
+      category,
+      remedies: remediesOf(dataTable)
+    });
+    this.anomalyId = seeded.id;
+    this.anomalySlug = seeded.slug;
+    this.namedIds.set(slug, seeded.id);
+  }
+);
+
+Given(
+  'a seeded anomaly {string} with treatment {string} and remedies:',
+  async function (
+    this: AgroWorld,
+    slug: string,
+    treatment: string,
+    dataTable: DataTable
+  ) {
+    const seeded = await seedAnomaly({
+      slug,
+      treatment: [treatment],
+      remedies: remediesOf(dataTable)
+    });
+    this.anomalyId = seeded.id;
+    this.anomalySlug = seeded.slug;
+    this.namedIds.set(slug, seeded.id);
+  }
+);
+
+Then(
+  'the response remedies should be:',
+  async function (this: AgroWorld, dataTable: DataTable) {
+    const body = (await currentResponse(this)).body as { remedies?: unknown };
+
+    assertRemediesEqual(body.remedies, dataTable);
+  }
+);
+
+Then(
+  'the stored anomaly {string} should hold remedies:',
+  async function (this: AgroWorld, slug: string, dataTable: DataTable) {
+    const stored = await rawCollection('anomalies').findOne({ slug });
+
+    assert.exists(stored, `Anomaly ${slug} not found`);
+    assertRemediesEqual(stored.remedies, dataTable);
+  }
+);
+
+const renameStoredBySlug = async (
+  collectionName: string,
+  slug: string,
+  name: string
+): Promise<void> => {
+  const result = await rawCollection(collectionName).updateOne(
+    { slug },
+    { $set: { name } }
+  );
+
+  assert.strictEqual(result.matchedCount, 1, `No ${collectionName} ${slug}`);
+};
+
+Given(
+  'the garden input {string} is renamed to {string}',
+  async function (this: AgroWorld, slug: string, name: string) {
+    await renameStoredBySlug('gardenInputs', slug, name);
+  }
+);
+
+Given(
+  'the stored anomaly {string} is renamed to {string} without going through the API',
+  async function (this: AgroWorld, slug: string, name: string) {
+    await renameStoredBySlug('anomalies', slug, name);
+  }
+);
+
+Given(
+  'the seeded anomaly {string} is soft-deleted',
+  async function (this: AgroWorld, slug: string) {
+    await softDeleteDocument('anomalies', seededIdOf(this, slug), {
+      status: 'DELETED',
+      deletedAt: new Date().toISOString()
+    });
+  }
+);
+
+Then(
+  'the response remedy {int} should embed the garden input {string}',
+  async function (this: AgroWorld, position: number, slug: string) {
+    const { input } = await responseRemedyAt(this, position);
+
+    assert.deepStrictEqual(input, await expectedSummaryOf(slug));
+  }
+);
+
+Then(
+  'the response remedy {int} should be the plain slug {string}',
+  async function (this: AgroWorld, position: number, slug: string) {
+    const { input } = await responseRemedyAt(this, position);
+
+    assert.strictEqual(input, slug);
+  }
+);
+
+Then(
+  'every remedy of every listed anomaly should embed its garden input',
+  async function (this: AgroWorld) {
+    const { data } = (await currentResponse(this)).body as {
+      data?: { remedies?: { input?: unknown }[] }[];
+    };
+    if (!Array.isArray(data)) assert.fail('The response has no data list');
+
+    const inputs = data.flatMap((item) =>
+      (item.remedies ?? []).map((remedy) => remedy.input)
+    );
+    assert.isNotEmpty(inputs, 'No listed anomaly holds remedies');
+
+    await Promise.all(inputs.map(assertEmbedsStoredInput));
+  }
+);
+
+Given(
+  'the anomaly {string} is already in the catalog cache',
+  async function (this: AgroWorld, slug: string) {
+    const { container, appContainer } = suite();
+    const view = await appContainer
+      .resolve<AnomalyReadRepository>('anomalyReadRepository')
+      .findActiveBySlug(slug);
+    assert.exists(view, `Anomaly ${slug} not found`);
+
+    await Promise.all(
+      Array.from(new Set([container, appContainer]), (current) =>
+        current
+          .resolve<CacheRepository>('cacheRepository')
+          .set(
+            catalogSlugKey('anomalies', slug),
+            view,
+            current.resolve<number>('cacheCatalogTtlSeconds')
+          )
+      )
+    );
+  }
+);
+
+Then(
+  'the response remedy {int} should have the purposes {string}',
+  async function (this: AgroWorld, position: number, purposes: string) {
+    const remedy = await responseRemedyAt(this, position);
+    const expected = csvEntries(purposes);
+
+    if (expected.length === 0) assert.notProperty(remedy, 'purposes');
+    else assert.deepStrictEqual(remedy.purposes, expected);
   }
 );

@@ -1,11 +1,12 @@
 import type { SupportResourcePrimitives } from '../../../../shared/domain/supportResource/index.js';
 import type { AnomalyCategory } from './AnomalyCategory.js';
+import type { AnomalyRemedyPrimitives } from './AnomalyRemedyPrimitives.js';
 
 /**
  * Merge-patch change set. `undefined` keeps a field, any other value replaces
- * it; optional single texts, guidance lists, `resources` and `confusedWith`
- * additionally accept `null` to clear them. `slug` is immutable after creation
- * and is not part of the set.
+ * it; optional single texts, guidance lists, `resources`, `confusedWith` and
+ * `remedies` additionally accept `null` to clear them. `slug` is immutable
+ * after creation and is not part of the set.
  */
 export type AnomalyGuidanceChanges = {
   name?: string;
@@ -21,4 +22,5 @@ export type AnomalyGuidanceChanges = {
   naturalEnemies?: string[] | null;
   resources?: SupportResourcePrimitives[] | null;
   confusedWith?: string[] | null;
+  remedies?: AnomalyRemedyPrimitives[] | null;
 };

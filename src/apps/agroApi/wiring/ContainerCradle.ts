@@ -1,7 +1,10 @@
 import type { AwilixContainer } from 'awilix';
 import type { Db, MongoClient } from 'mongodb';
 
-import type { AnomalyReadRepository } from '../../../Contexts/Agro/Anomalies/application/queries/index.js';
+import type {
+  AnomalyReadRepository,
+  RemedySummaryReader
+} from '../../../Contexts/Agro/Anomalies/application/queries/index.js';
 import type {
   CreateAnomaly,
   DeleteAnomaly,
@@ -278,6 +281,7 @@ export type ContainerCradle = {
   unitOfWork: UnitOfWork;
   familySummaryReader: FamilySummaryReader & PlantRelationFamilySummaryReader;
   plantSummaryReader: PlantSummaryReader;
+  remedySummaryReader: RemedySummaryReader;
   mailer: Mailer;
   cacheRepository: CacheRepository;
   cacheCatalogTtlSeconds: number;

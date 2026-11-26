@@ -2,13 +2,17 @@ import type { Db } from 'mongodb';
 import type { ReadOptions } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../../shared/domain/types/UnknownRecord.js';
-import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
+import {
+  fromMongoId,
+  toMongoId
+} from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoReadRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoReadRepository.js';
 import type {
   GardenInputField,
   GardenInputReadRepository,
   GardenInputReadView,
-  GardenInputSparseView
+  GardenInputSparseView,
+  GardenInputSummary
 } from '../../application/queries/index.js';
 import type { GardenInputFilter } from '../../domain/entities/types/GardenInputFilter.js';
 import {
@@ -40,9 +44,35 @@ const GARDEN_INPUT_PROJECTION = {
 
 const SLUG_PROJECTION = { slug: 1 } as const;
 
+const SUMMARY_PROJECTION = {
+  slug: 1,
+  name: 1,
+  category: 1,
+  actions: 1
+} as const;
+
 const DELETED_STATUS: GardenInputReadView['status'] = 'deleted';
 
 type StoredGardenInputSlug = Pick<StoredGardenInputDocument, 'slug'>;
+
+type StoredGardenInputSummary = Pick<
+  StoredGardenInputDocument,
+  '_id' | 'slug' | 'name' | 'category' | 'actions'
+>;
+
+const toSummary = ({
+  _id,
+  slug,
+  name,
+  category,
+  actions
+}: StoredGardenInputSummary): GardenInputSummary => ({
+  id: fromMongoId(_id),
+  slug,
+  name,
+  category,
+  ...(actions !== undefined ? { actions } : {})
+});
 
 export class MongoGardenInputReadRepository
   extends MongoReadRepository<
@@ -132,5 +162,24 @@ export class MongoGardenInputReadRepository
       .toArray();
 
     return documents.map((document) => document.slug);
+  }
+
+  async findActiveSummariesBySlugs(
+    slugs: readonly string[]
+  ): Promise<readonly GardenInputSummary[]> {
+    const unique = [...new Set(slugs)];
+    if (unique.length === 0) return [];
+
+    const filter: UnknownRecord = {
+      slug: { $in: unique },
+      ...this.activeFilter()
+    };
+    const documents = await this.collection()
+      .find<StoredGardenInputSummary>(filter, {
+        projection: SUMMARY_PROJECTION
+      })
+      .toArray();
+
+    return documents.map(toSummary);
   }
 }

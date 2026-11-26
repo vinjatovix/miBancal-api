@@ -2,6 +2,7 @@ import type { Binary, UUID } from 'mongodb';
 import type { MetadataPrimitives } from '../../../../../shared/domain/MetadataPrimitives.js';
 import type { SupportResourcePrimitives } from '../../../../shared/domain/supportResource/index.js';
 import type { AnomalyCategory } from '../../../domain/entities/types/AnomalyCategory.js';
+import type { AnomalyRemedyPrimitives } from '../../../domain/entities/types/AnomalyRemedyPrimitives.js';
 import type { AnomalyStatus } from '../../../domain/entities/types/AnomalyStatus.js';
 
 export type MongoAnomalyDocument = {
@@ -20,6 +21,7 @@ export type MongoAnomalyDocument = {
   naturalEnemies?: string[];
   resources?: SupportResourcePrimitives[];
   confusedWith?: string[];
+  remedies?: AnomalyRemedyPrimitives[];
   status: AnomalyStatus;
   // `save` stores a `Date`; the soft-delete diff (`updateWithDiff`) stores the
   // ISO string from `AnomalyPrimitives`. Hydration normalises both to a `Date`.

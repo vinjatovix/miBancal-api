@@ -47,3 +47,11 @@ export type GardenInputField = (typeof GARDEN_INPUT_FIELDS)[number];
 
 export type GardenInputSparseView = Pick<GardenInputReadView, 'id'> &
   Partial<Omit<GardenInputReadView, 'id'>>;
+
+export type GardenInputSummary = {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly category: GardenInputCategory;
+  readonly actions?: GardenInputAction[];
+};

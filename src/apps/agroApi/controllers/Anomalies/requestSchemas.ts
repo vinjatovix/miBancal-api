@@ -2,16 +2,22 @@ import { z } from 'zod';
 
 import {
   ANOMALY_FIELDS,
-  type AnomalyField
+  ANOMALY_RELATIONS,
+  type AnomalyField,
+  type AnomalyRelation
 } from '../../../../Contexts/Agro/Anomalies/application/queries/index.js';
 import type { AnomalyFilter } from '../../../../Contexts/Agro/Anomalies/domain/entities/types/AnomalyFilter.js';
-import { ANOMALY_CATEGORIES } from '../../../../Contexts/Agro/Anomalies/domain/entities/types/index.js';
+import {
+  ANOMALY_CATEGORIES,
+  REMEDY_PURPOSES
+} from '../../../../Contexts/Agro/Anomalies/domain/entities/types/index.js';
 import type { QueryOptions } from '../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
   enumField,
   exactField,
   fieldsetSchema,
+  includeSchema,
   listQuerySchema,
   readQuerySchema,
   textItem
@@ -48,6 +54,13 @@ const anomalySlugSchema = z
 
 const categorySchema = z.enum(ANOMALY_CATEGORIES);
 
+const remedySchema = z.object({
+  input: anomalySlugSchema,
+  purposes: listSchema(z.enum(REMEDY_PURPOSES)).exactOptional()
+});
+
+const remediesSchema = listSchema(remedySchema);
+
 /** List ≤ 50 of trimmed strings ≤ 2000. Blanks/dups dropped by the domain. */
 const textListSchema = listSchema(trimmedLongTextSchema);
 
@@ -76,7 +89,8 @@ const createAnomalyBody = z.object({
   treatment: textListSchema.exactOptional(),
   naturalEnemies: textListSchema.exactOptional(),
   resources: listSchema(supportResourceSchema).exactOptional(),
-  confusedWith: listSchema(anomalySlugSchema).exactOptional()
+  confusedWith: listSchema(anomalySlugSchema).exactOptional(),
+  remedies: remediesSchema.exactOptional()
 });
 
 export const createAnomalyRequest = {
@@ -100,7 +114,8 @@ const updateAnomalyBody = z.object({
   treatment: clearable(textListSchema),
   naturalEnemies: clearable(textListSchema),
   resources: clearable(listSchema(supportResourceSchema)),
-  confusedWith: clearable(listSchema(anomalySlugSchema))
+  confusedWith: clearable(listSchema(anomalySlugSchema)),
+  remedies: clearable(remediesSchema)
 });
 
 export const updateAnomalyRequest = {
@@ -115,10 +130,10 @@ export const deleteAnomalyRequest = {
   body: emptyBody
 } satisfies RequestSchemas;
 
-// JSON:API `fields[anomalies]` on every anomaly read; anomalies have no
-// relations to include.
+// JSON:API `fields[anomalies]` and `include=remedies`, on every anomaly read.
 const anomalySelection = {
-  fields: fieldsetSchema('anomalies', ANOMALY_FIELDS)
+  fields: fieldsetSchema('anomalies', ANOMALY_FIELDS),
+  include: includeSchema(ANOMALY_RELATIONS)
 };
 
 export const getAnomalyByIdOrSlugRequest = {
@@ -131,12 +146,13 @@ export const getAnomalyByIdOrSlugRequest = {
 const listAnomaliesQuery = listQuerySchema({
   filter: {
     slug: exactField(textItem),
-    category: enumField(ANOMALY_CATEGORIES)
+    category: enumField(ANOMALY_CATEGORIES),
+    remedy: exactField(anomalySlugSchema)
   },
   sortableKeys: ['name', 'slug'],
   ...anomalySelection
 }) satisfies z.ZodType<
-  Omit<QueryOptions<AnomalyFilter, AnomalyField>, 'include'>
+  QueryOptions<AnomalyFilter, AnomalyField, AnomalyRelation>
 >;
 
 export const listAnomaliesRequest = {

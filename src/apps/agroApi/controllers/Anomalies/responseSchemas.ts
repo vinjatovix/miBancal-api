@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
 import type { AnomalyField } from '../../../../Contexts/Agro/Anomalies/application/queries/index.js';
-import { ANOMALY_CATEGORIES } from '../../../../Contexts/Agro/Anomalies/domain/entities/types/index.js';
+import {
+  ANOMALY_CATEGORIES,
+  REMEDY_PURPOSES
+} from '../../../../Contexts/Agro/Anomalies/domain/entities/types/index.js';
 import { SUPPORT_RESOURCE_TYPES } from '../../../../Contexts/Agro/shared/domain/supportResource/index.js';
 import {
   listSchema,
@@ -15,6 +18,7 @@ import {
   requiredLongTextResponseSchema,
   requiredShortTextResponseSchema
 } from '../../shared/responseSchemas.js';
+import { gardenInputResponseSchema } from '../GardenInputs/responseSchemas.js';
 
 // Output check of the anomaly read path: mirrors the OpenAPI `Anomaly` schema.
 // `z.object` strips unknown keys at any depth; a missing or mistyped contract
@@ -44,6 +48,19 @@ const slugResponseSchema = z
   .max(120)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
+const remedySummaryResponseSchema = gardenInputResponseSchema.pick({
+  id: true,
+  slug: true,
+  name: true,
+  category: true,
+  actions: true
+});
+
+const anomalyRemedyResponseSchema = z.object({
+  input: z.union([slugResponseSchema, remedySummaryResponseSchema]),
+  purposes: listSchema(z.enum(REMEDY_PURPOSES)).exactOptional()
+});
+
 export const anomalyResponseSchema = z.object({
   // Stored ids are short texts, not always UUIDs.
   id: z.string().min(1).max(REQUEST_LIMITS.shortText),
@@ -62,6 +79,7 @@ export const anomalyResponseSchema = z.object({
   naturalEnemies: textListSchema.exactOptional(),
   resources: listSchema(supportResourceResponseSchema).exactOptional(),
   confusedWith: listSchema(slugResponseSchema).exactOptional(),
+  remedies: listSchema(anomalyRemedyResponseSchema).exactOptional(),
   status: z.enum(['ACTIVE', 'DELETED']),
   deletedAt: z.iso.datetime().exactOptional(),
   metadata: metadataResponseSchema

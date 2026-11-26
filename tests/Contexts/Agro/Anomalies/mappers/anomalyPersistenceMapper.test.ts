@@ -2,6 +2,7 @@ import { Anomaly } from '../../../../../src/Contexts/Agro/Anomalies/domain/entit
 import { AnomalyStatus } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyStatus.js';
 import { anomalyDomainMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
 import { anomalyPersistenceMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
+import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
 describe('anomalyPersistenceMapper', () => {
@@ -44,5 +45,39 @@ describe('anomalyPersistenceMapper', () => {
 
     expect(anomaly.deletedAt).toBeInstanceOf(Date);
     expect(anomalyDomainMapper.toPrimitives(anomaly).deletedAt).toBe(deletedAt);
+  });
+
+  it('stores remedies right after confusedWith and loads them back', () => {
+    const anomaly = AnomalyScenarios.withRemedies(
+      AnomalyRemedyMother.mildiuList(),
+      { confusedWith: ['oidio'] }
+    );
+
+    const document = anomalyPersistenceMapper.toMongoDocument(anomaly);
+    const keys = Object.keys(document);
+
+    expect(document.remedies).toStrictEqual(AnomalyRemedyMother.mildiuList());
+    expect(keys.indexOf('remedies')).toBe(keys.indexOf('confusedWith') + 1);
+    expect(
+      anomalyDomainMapper.toPrimitives(
+        anomalyPersistenceMapper.fromMongoDocument(document)
+      )
+    ).toStrictEqual(anomalyDomainMapper.toPrimitives(anomaly));
+  });
+
+  it('stores no remedies key for an anomaly without remedies', () => {
+    const document = anomalyPersistenceMapper.toMongoDocument(
+      AnomalyScenarios.domainBase()
+    );
+
+    expect(document).not.toHaveProperty('remedies');
+  });
+
+  it('loads a stored document without remedies as an anomaly without remedies', () => {
+    const anomaly = anomalyPersistenceMapper.fromMongoDocument(
+      AnomalyScenarios.mongoBase()
+    );
+
+    expect(anomaly.remedies).toBeUndefined();
   });
 });

@@ -49,10 +49,11 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `causes`: string[] (optional biological or abiotic origins)
 - `affectedCrops`: string[] (optional list of affected plants/crops)
 - `prevention`: string[] (optional cultural and physical preventive actions)
-- `treatment`: string[] (optional curative methods or organic remedy pointers)
+- `treatment`: string[] (optional free-text curative guidance; catalog remedies are linked in `remedies`)
 - `naturalEnemies`: string[] (optional beneficial biological control agents)
 - `resources`: SupportResource[] (optional support materials: image, article, video, each with absolute http/https url and optional title, source, tags; no mandatory image)
 - `confusedWith`: string[] (optional differential-diagnosis pointers to look-alike anomaly slugs; validated active at write time, absent-safe on retirement)
+- `remedies`: `{ input: string, purposes?: ('preventive' | 'curative')[] }[]` (optional links to catalog garden inputs by slug, in priority order; see the rules below)
 - `phenology`: PestPhenology (optional degree-day development model, only valid when `category === 'pest'`) `[TARGET STATE (Pending [Iteration 84g](../../roadmap.md#iteration-84g-proposal-degree-day-phenological-model-for-pests--entomological-curation))]`
   - `baseTemperature`: number (°C lower developmental threshold)
   - `upperCutoff`: optional number (°C upper developmental threshold)
@@ -77,6 +78,8 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `SupportResource` is a single shared Agro concept (`src/Contexts/Agro/shared/domain/supportResource/`), reused across Plants, Anomalies, and GardenInputs
 - `confusedWith` is **declarative and one-directional**: recording `A.confusedWith = [B]` writes nothing on `B`; no symmetry is enforced and no back-reference is kept
 - every `confusedWith` slug must name an existing (ACTIVE) anomaly at write time (non-transactional pre-check); a pointer that dangles later (target retired) never breaks the read of the referring entry
+- `remedies` links an anomaly to the garden inputs that treat it. The list order is the priority order and is kept as sent. `purposes` is a set: a repeated purpose is refused, it is always returned as `preventive, curative`, and an empty list is stored as no key. The same input twice is refused (`400`), not deduplicated as `confusedWith` is, because two entries could carry different purposes. Every input must be an active garden input at write time (non-transactional pre-check, `400`); an input retired later keeps its link stored, is returned as its plain slug when embedded, and never breaks the read. `PATCH` replaces the whole list; `null` clears it. `[]` and `null` are never stored.
+- `remedies` and `treatment` are different things: `treatment` is free text for any guidance, `remedies` points to catalog entries a client can open (`include=remedies`) or search by (`filter[remedy]`).
 - `phenology` and `infectionModel` follow JSON Merge Patch: omitted keys are preserved, `null` removes the block; MongoDB omits absent keys and never stores `null`. Zod rejects `phenology` on non-pest anomalies and `infectionModel` on non-disease anomalies (`400`).
 - **Historical Leaf Wetness Gap Resolution**: In `infectionModel` evaluation, because Copernicus ERA5 lacks stored `leafWetness`, historical observation windows use the standardized empirical proxy: wet conditions occur when `relativeHumidity.mean >= 85%` OR `relativeHumidity.max >= 90%` OR `precipitationHours >= 4`. Forecast windows use direct provider `leafWetness.probabilityMean >= leafWetnessProbabilityThreshold`.
 - public read access via `/api/v1/anomalies`, curator write access (`admin` | `collaborator`) guarded by `If-Match` OCC
@@ -200,23 +203,18 @@ All botanical classification units and taxonomical metadata are defined and mana
 
 ### 5.1 Plant ↔ Knowledge
 
-Plants reference knowledge via IDs:
+Plants reference knowledge by key, never by embedding it:
 
 ```ts
-plant.knowledgeRefs = {
-  anomalies: string[], // references to Anomaly IDs
-  inputs: string[],    // references to GardenInput IDs
-  attributes: string[]
-}
+plant.anomalies → Anomaly.slug[]  // susceptibility
+plant.identity.family → Family.id // taxonomy (embedded on read with include=family)
 ```
 
-And taxonomy:
+No embedded knowledge objects are stored.
 
-```ts
-plant.identity.family → Family.id
-```
+### 5.1b Anomaly → GardenInput
 
-No embedded knowledge objects allowed.
+`Anomaly.remedies[].input` names a `GardenInput` by slug. The dependency goes one way: Anomalies reads garden inputs through its own port, `RemedySummaryReader`, implemented by the GardenInputs read repository, and nothing in GardenInputs imports Anomalies. A garden input holds no back-reference; "which anomalies does this input treat" is the query `GET /api/v1/anomalies?filter[remedy][eq]=<slug>`, served by the `anomalies_remedies_input` index.
 
 ---
 
@@ -261,13 +259,11 @@ Allowed extensions:
 
 ## 7. CURRENT STATUS
 
-> ⚠️ **IMPORTANT NOTE ON PRODUCTION CODEBASE:**
-> Except for the **Family Taxonomy** (which is fully implemented and integrated as a domain aggregate), the components of the Knowledge System (Anomalies, GardenInputs, and the Relation Graph) are currently **mock data only** (located in the `mock_data/` directory) and are NOT yet implemented as production domain classes. They are planned for Phase 3 & Phase 4 of the system's roadmap.
-
 ### Implemented
 
 - Family taxonomy (integrated as a domain aggregate and fully operational)
-- Anomaly, GardenInput models (JSON mock datasets only)
+- Anomaly and GardenInput aggregates, with their catalog endpoints
+- Anomaly → GardenInput remedy links (`remedies`, `include=remedies`, `filter[remedy]`)
 - Plant attributes (basic concept)
 
 ### Pending
@@ -276,7 +272,6 @@ Allowed extensions:
 - consistent schema enforcement
 - separation from domain types currently leaking
 - validation layer for knowledge integrity
-- therapeutic mapping execution (`treatments` list resolution) `[TARGET STATE (Pending [Iteration 41](../../roadmap.md#iteration-41-map-therapeutic-links-in-anomaly-documents))]`
 - Organic Dilution Calculator Service implementation `[TARGET STATE (Pending [Iteration 42](../../roadmap.md#iteration-42-build-organic-dilution-calculator-service))]`
 
 ---
