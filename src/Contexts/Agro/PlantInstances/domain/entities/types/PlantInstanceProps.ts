@@ -7,6 +7,7 @@ import type { Metadata } from '../../../../../shared/domain/valueObject/Metadata
 import type { BedId } from '../../../../Beds/domain/BedId.js';
 import type { PlantId } from '../../../../Plants/domain/PlantId.js';
 import type { PlantInstanceId } from '../../PlantInstanceId.js';
+import type { BoughtSeedling } from '../../value-objects/index.js';
 import type { TransplantRecord } from '../TransplantRecord.js';
 import type { CropGrowthStatus } from './CropGrowthStatus.js';
 import type { PlantInstanceLifecycleStatus } from './PlantLifecycleStatus.js';
@@ -20,6 +21,7 @@ export type PlantInstanceProps = {
   growthStatus: CropGrowthStatus;
   instanceStatus: PlantInstanceLifecycleStatus;
   sownAt: CalendarDate;
+  boughtSeedling?: BoughtSeedling | undefined;
   transplants?: readonly TransplantRecord[] | undefined;
   removedAt?: Date | undefined;
   variety?: string | undefined;

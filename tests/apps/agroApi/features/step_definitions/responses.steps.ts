@@ -203,7 +203,7 @@ const assertExactFields = (item: unknown, expected: string[]): void => {
 const assertNotFields = (item: unknown, forbidden: string[]): void => {
   assert.isObject(item, 'Response body is not an object');
   for (const field of forbidden) {
-    assert.notProperty(
+    assert.notNestedProperty(
       item as object,
       field,
       `Expected response body NOT to have field "${field}"`

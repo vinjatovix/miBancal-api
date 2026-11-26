@@ -376,4 +376,242 @@ describe('CropThermalProgress', () => {
       ).toEqual([expect.objectContaining({ targetGdd: 1_000.3 })]);
     });
   });
+
+  describe('bought seedlings', () => {
+    const NURSERY_SOWN_AT = '2026-05-12';
+    const PLANTED_AT = '2026-06-11';
+    const FIVE_A_DAY = temperatures(10, 20);
+    const nurseryWeather = SiteWeatherMother.on(TODAY)
+      .withConstantPast(NURSERY_SOWN_AT, '2026-06-20', FIVE_A_DAY)
+      .withForecast(FIVE_A_DAY)
+      .withTypical(FIVE_A_DAY)
+      .build();
+    const sowingAndTransplant = profileWith(
+      ThermalMilestoneMother.floweringFromSowing({ targetGdd: 1_000 }),
+      ThermalMilestoneMother.harvestFromTransplant({ targetGdd: 1_000 })
+    );
+
+    const seedlingIn = (
+      bed: Bed,
+      {
+        sownAt = NURSERY_SOWN_AT,
+        plantedAt = PLANTED_AT,
+        sownAtEstimated = false
+      } = {}
+    ): PlantInstance =>
+      PlantInstanceMother.boughtSeedling(
+        { plantedAt, sownAt, sownAtEstimated },
+        { bedId: bed.id }
+      );
+
+    const trackedOf = (
+      setup: ProgressSetup
+    ): Extract<CropThermalProgressPrimitives, { status: 'tracked' }> => {
+      const progress = primitivesOf(setup);
+      if (progress.status !== 'tracked') {
+        throw new TypeError(`Progress is ${progress.status}`);
+      }
+      return progress;
+    };
+
+    it('counts sowing milestones from the sowing day and transplant ones from the planting day', () => {
+      const progress = trackedOf({
+        crop: seedlingIn(garden),
+        thermal: sowingAndTransplant,
+        beds: [garden],
+        weather: nurseryWeather
+      });
+
+      expect(progress.milestones).toEqual([
+        expect.objectContaining({
+          fromEvent: 'sowing',
+          countsFrom: NURSERY_SOWN_AT,
+          accumulatedGdd: 200
+        }),
+        expect.objectContaining({
+          fromEvent: 'transplant',
+          countsFrom: PLANTED_AT,
+          accumulatedGdd: 50
+        })
+      ]);
+      expect(progress.warnings).toEqual(['nursery']);
+      expect(progress.daysWithoutWeather).toBe(0);
+    });
+
+    it('counts transplant milestones as for a crop sown on the planting day', () => {
+      const thermal = profileWith(
+        ThermalMilestoneMother.harvestFromTransplant()
+      );
+      const ordinary = PlantInstanceMother.create({
+        bedId: garden.id,
+        sownAt: PlantInstanceMother.sownOn(PLANTED_AT)
+      });
+
+      expect(
+        milestonesOf({
+          crop: seedlingIn(garden),
+          thermal,
+          beds: [garden],
+          weather: nurseryWeather
+        })
+      ).toEqual(
+        milestonesOf({
+          crop: ordinary,
+          thermal,
+          beds: [garden],
+          weather: nurseryWeather
+        })
+      );
+    });
+
+    it('labels only the sowing milestones of an estimated sowing day', () => {
+      const [sowing, transplant] = trackedOf({
+        crop: seedlingIn(garden, { sownAtEstimated: true }),
+        thermal: sowingAndTransplant,
+        beds: [garden],
+        weather: nurseryWeather
+      }).milestones;
+
+      expect(sowing).toMatchObject({ countsFromEstimated: true });
+      expect(transplant).not.toHaveProperty('countsFromEstimated');
+    });
+
+    it('labels a reached sowing milestone of an estimated sowing day', () => {
+      const [sowing] = trackedOf({
+        crop: seedlingIn(garden, { sownAtEstimated: true }),
+        thermal: profileWith(
+          ThermalMilestoneMother.floweringFromSowing({ targetGdd: 100 })
+        ),
+        beds: [garden],
+        weather: nurseryWeather
+      }).milestones;
+
+      expect(sowing).toMatchObject({
+        state: 'reached',
+        countsFromEstimated: true
+      });
+    });
+
+    it('raises no nursery warning for a plant with only transplant milestones', () => {
+      expect(
+        trackedOf({
+          crop: seedlingIn(garden),
+          thermal: profileWith(ThermalMilestoneMother.harvestFromTransplant()),
+          beds: [garden],
+          weather: nurseryWeather
+        }).warnings
+      ).toEqual([]);
+    });
+
+    it('raises no nursery warning when sown and planted the same day', () => {
+      expect(
+        trackedOf({
+          crop: seedlingIn(garden, { sownAt: PLANTED_AT }),
+          thermal: sowingAndTransplant,
+          beds: [garden],
+          weather: nurseryWeather
+        }).warnings
+      ).toEqual([]);
+    });
+
+    it('lists the greenhouse warning before the nursery warning', () => {
+      const greenhouse = CropPlacesMother.gardenBed(site, {
+        environment: 'greenhouse'
+      });
+
+      expect(
+        trackedOf({
+          crop: seedlingIn(greenhouse),
+          thermal: sowingAndTransplant,
+          beds: [greenhouse],
+          weather: nurseryWeather
+        }).warnings
+      ).toEqual(['greenhouse', 'nursery']);
+    });
+
+    it('labels no milestone and raises no warning for a crop sown in place', () => {
+      const progress = trackedOf({
+        crop: cropIn(garden),
+        thermal: sowingAndTransplant,
+        beds: [garden]
+      });
+
+      expect(progress.warnings).toEqual([]);
+      expect(
+        progress.milestones.map(
+          (milestone) => 'countsFromEstimated' in milestone
+        )
+      ).toEqual([false, false]);
+    });
+
+    it('counts the nursery days already passed for a seedling planted in the future', () => {
+      const progress = trackedOf({
+        crop: seedlingIn(garden, {
+          sownAt: '2026-06-01',
+          plantedAt: '2026-06-26'
+        }),
+        thermal: sowingAndTransplant,
+        beds: [garden],
+        weather: nurseryWeather
+      });
+
+      expect(progress.milestones).toEqual([
+        expect.objectContaining({
+          fromEvent: 'sowing',
+          state: 'counting',
+          accumulatedGdd: 100
+        }),
+        expect.objectContaining({
+          fromEvent: 'transplant',
+          state: 'counting',
+          countsFrom: '2026-06-26',
+          accumulatedGdd: 0
+        })
+      ]);
+      expect(progress.warnings).toEqual(['nursery']);
+    });
+
+    it('counts every milestone from the future for a seedling sown and planted later', () => {
+      const progress = trackedOf({
+        crop: seedlingIn(garden, {
+          sownAt: '2026-06-25',
+          plantedAt: '2026-07-10'
+        }),
+        thermal: sowingAndTransplant,
+        beds: [garden],
+        weather: nurseryWeather
+      });
+
+      expect(progress.milestones).toEqual([
+        expect.objectContaining({
+          countsFrom: '2026-06-25',
+          accumulatedGdd: 0
+        }),
+        expect.objectContaining({ countsFrom: '2026-07-10', accumulatedGdd: 0 })
+      ]);
+      expect(progress.warnings).toEqual([]);
+    });
+
+    it('still reports a harvested bought seedling as not tracked', () => {
+      expect(
+        primitivesOf({
+          crop: PlantInstanceMother.boughtSeedling(
+            { plantedAt: PLANTED_AT, sownAt: NURSERY_SOWN_AT },
+            { bedId: garden.id, growthStatus: CropGrowthStatus.HARVESTED }
+          ),
+          beds: [garden]
+        })
+      ).toEqual({ status: 'unavailable', reason: 'harvested' });
+    });
+
+    it('still reports a bought seedling in an indoor bed as not tracked', () => {
+      const indoor = CropPlacesMother.gardenBed(site, {
+        environment: 'indoor'
+      });
+
+      expect(
+        primitivesOf({ crop: seedlingIn(indoor), beds: [indoor] })
+      ).toEqual({ status: 'unavailable', reason: 'indoor' });
+    });
+  });
 });

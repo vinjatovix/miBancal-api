@@ -21,6 +21,18 @@ const coordinatesSchema = z.object({
 
 const cropGrowthStatusSchema = z.enum(CropGrowthStatus);
 
+const boughtSeedlingPlacementSchema = z.object({
+  plantedAt: z.iso.date(),
+  sownAtEstimated: z.boolean().exactOptional()
+});
+
+const boughtSeedlingChangeSchema = z
+  .object({
+    plantedAt: z.iso.date().exactOptional(),
+    sownAtEstimated: z.boolean().exactOptional()
+  })
+  .nullable();
+
 export const placePlantInstanceBody = z.object({
   id: z.uuid(),
   bedId: z.uuid(),
@@ -28,6 +40,7 @@ export const placePlantInstanceBody = z.object({
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
   sownAt: z.iso.date(),
+  boughtSeedling: boughtSeedlingPlacementSchema.exactOptional(),
   variety: z.string().min(1).max(100).exactOptional(),
   notes: z.string().max(1000).exactOptional()
 });
@@ -41,6 +54,7 @@ export const updatePlantInstanceBody = z.object({
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
   sownAt: z.iso.date().exactOptional(),
+  boughtSeedling: boughtSeedlingChangeSchema.exactOptional(),
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });
@@ -85,6 +99,7 @@ export const batchPlacePlantInstanceItemSchema = z.object({
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
   sownAt: z.iso.date(),
+  boughtSeedling: boughtSeedlingPlacementSchema.exactOptional(),
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });
@@ -111,6 +126,7 @@ export const batchUpdatePlantInstanceItemSchema = z.object({
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
   sownAt: z.iso.date().exactOptional(),
+  boughtSeedling: boughtSeedlingChangeSchema.exactOptional(),
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });

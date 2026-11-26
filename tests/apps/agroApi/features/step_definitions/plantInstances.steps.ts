@@ -11,7 +11,8 @@ import {
   seedCropInCurrentBed,
   seedTransplantedCropInCurrentBed,
   suite,
-  type AgroWorld
+  type AgroWorld,
+  valueAtPath
 } from './utils/index.js';
 
 /**
@@ -137,6 +138,69 @@ Given(
   }
 );
 
+const boughtSeedlingFields = (
+  id: string,
+  sownAt: string,
+  plantedAt: string,
+  sownAtEstimated: boolean
+): Record<string, unknown> => ({
+  _id: toMongoId(id),
+  sownAt,
+  boughtSeedling: { plantedAt, ...(sownAtEstimated && { sownAtEstimated }) }
+});
+
+Given(
+  'a bought seedling with id {string} sown on {string} and planted on {string} exists in the bed at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    id: string,
+    sownAt: string,
+    plantedAt: string,
+    x: number,
+    y: number
+  ) {
+    await seedCropInCurrentBed(this, {
+      ...boughtSeedlingFields(id, sownAt, plantedAt, false),
+      position: { x, y }
+    });
+  }
+);
+
+Given(
+  'a bought seedling with id {string} with an estimated sowing day {string} and planted on {string} exists in the bed at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    id: string,
+    sownAt: string,
+    plantedAt: string,
+    x: number,
+    y: number
+  ) {
+    await seedCropInCurrentBed(this, {
+      ...boughtSeedlingFields(id, sownAt, plantedAt, true),
+      position: { x, y }
+    });
+  }
+);
+
+Given(
+  'a bought seedling with id {string} sown on {string}, planted on {string} and transplanted on {string} exists in the bed at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    id: string,
+    sownAt: string,
+    plantedAt: string,
+    transplantedAt: string,
+    x: number,
+    y: number
+  ) {
+    await seedTransplantedCropInCurrentBed(this, [transplantedAt], {
+      ...boughtSeedlingFields(id, sownAt, plantedAt, false),
+      position: { x, y }
+    });
+  }
+);
+
 Given(
   'a crop with id {string} sown on {string} and transplanted on {string} exists in the bed at {int}, {int}',
   async function (
@@ -212,7 +276,7 @@ const assertStoredCropField = async (
   });
   assert.exists(crop, `Crop ${cropId} not found`);
   assert.strictEqual(
-    (crop as Record<string, unknown> | null)?.[field],
+    valueAtPath(crop, field),
     expected,
     `Crop ${cropId} holds an unexpected ${field}`
   );
@@ -308,6 +372,19 @@ Then('the crop should be removed', async function (this: AgroWorld) {
   assert.exists(cropDoc?.removedAt);
 });
 
+const assertStoredCropLacks = async (
+  cropId: string,
+  fields: string
+): Promise<void> => {
+  const crop = await rawCollection('plant_instances').findOne({
+    _id: toMongoId(cropId)
+  });
+  assert.exists(crop, `Crop ${cropId} not found`);
+  for (const field of fields.split(',')) {
+    assert.notNestedProperty(crop, field.trim());
+  }
+};
+
 Then(
   'the stored crop should not have the fields {string}',
   async function (this: AgroWorld, fields: string) {
@@ -315,13 +392,14 @@ Then(
       assert.fail('cropId not set');
     }
 
-    const crop = await rawCollection('plant_instances').findOne({
-      _id: toMongoId(this.cropId)
-    });
-    assert.exists(crop, `Crop ${this.cropId} not found`);
-    for (const field of fields.split(',')) {
-      assert.notProperty(crop, field.trim());
-    }
+    await assertStoredCropLacks(this.cropId, fields);
+  }
+);
+
+Then(
+  'the stored crop with id {string} should not have the fields {string}',
+  async function (id: string, fields: string) {
+    await assertStoredCropLacks(id, fields);
   }
 );
 

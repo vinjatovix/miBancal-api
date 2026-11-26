@@ -18,12 +18,14 @@ import {
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId, type BedId } from '../../../Beds/domain/BedId.js';
 import { createPlantId, type PlantId } from '../../../Plants/domain/PlantId.js';
+import { boughtSeedlingAfter } from '../boughtSeedlingAfter.js';
 import { PlantInstanceTransplanted } from '../events/index.js';
 import { growthStatusAfterTransplant } from '../growthStatusAfterTransplant.js';
 import {
   createPlantInstanceId,
   type PlantInstanceId
 } from '../PlantInstanceId.js';
+import { BoughtSeedling } from '../value-objects/index.js';
 import {
   TransplantRecord,
   type TransplantRecordProps
@@ -42,7 +44,7 @@ import {
 type PlantInstanceState = PlantInstanceProps & { version: number };
 type PlantInstanceDetails = Pick<
   PlantInstanceProps,
-  'growthStatus' | 'variety' | 'notes' | 'sownAt'
+  'growthStatus' | 'variety' | 'notes' | 'sownAt' | 'boughtSeedling'
 >;
 type PlantInstanceMutationChanges = Partial<
   Omit<PlantInstanceProps, 'id' | 'userId' | 'plantId' | 'metadata' | 'version'>
@@ -79,12 +81,15 @@ const detailsSnapshot = ({
   growthStatus,
   variety,
   notes,
-  sownAt
-}: PlantInstanceDetails): Record<string, string | undefined> => ({
+  sownAt,
+  boughtSeedling
+}: PlantInstanceDetails): Record<string, string | boolean | undefined> => ({
   growthStatus,
   variety,
   notes,
-  sownAt: sownAt.toString()
+  sownAt: sownAt.toString(),
+  plantedAt: boughtSeedling?.plantedAt.toString(),
+  sownAtEstimated: boughtSeedling?.sownAtEstimated
 });
 
 export class PlantInstance
@@ -129,6 +134,10 @@ export class PlantInstance
 
   get sownAt(): CalendarDate {
     return this.props.sownAt;
+  }
+
+  get boughtSeedling(): BoughtSeedling | undefined {
+    return this.props.boughtSeedling;
   }
 
   get transplantedAt(): CalendarDate | undefined {
@@ -178,14 +187,18 @@ export class PlantInstance
       growthStatus: changes.growthStatus ?? this.props.growthStatus,
       variety: patchField(changes.variety, this.props.variety),
       notes: patchField(changes.notes, this.props.notes),
-      sownAt: changes.sownAt ?? this.props.sownAt
+      sownAt: changes.sownAt ?? this.props.sownAt,
+      boughtSeedling: boughtSeedlingAfter(
+        changes.boughtSeedling,
+        this.props.boughtSeedling
+      )
     };
 
     if (!hasStateChanged(detailsSnapshot(this.props), detailsSnapshot(after))) {
       return;
     }
 
-    this.assertSownNotAfterFirstTransplant(after.sownAt, this.history());
+    this.assertDayOrder(after.sownAt, after.boughtSeedling, this.history());
     this.commit(after, actingUser, at);
   }
 
@@ -198,7 +211,7 @@ export class PlantInstance
     this.assertLeavesCurrentBed(move.from);
     this.assertTargetIsAnotherBed(move.to);
     this.assertNotHarvested();
-    this.assertTransplantNotBeforeSowing(move.on);
+    this.assertTransplantNotBeforeFirstBedDay(move.on);
     this.assertTransplantNotBeforeLatest(move.on);
     this.assertCoordinatesInvariants(move.position);
 
@@ -237,8 +250,8 @@ export class PlantInstance
     const history = this.history();
     const first = history[0];
     const initial = first
-      ? residenceIn(first.fromBedId, first.fromLocationId, this.props.sownAt)
-      : residenceIn(this.props.bedId, undefined, this.props.sownAt);
+      ? residenceIn(first.fromBedId, first.fromLocationId, this.firstBedDay())
+      : residenceIn(this.props.bedId, undefined, this.firstBedDay());
     const segments = [
       initial,
       ...history.map((entry) =>
@@ -309,6 +322,9 @@ export class PlantInstance
       growthStatus: this.props.growthStatus,
       instanceStatus: this.props.instanceStatus,
       sownAt: this.props.sownAt.toString(),
+      ...(this.props.boughtSeedling !== undefined && {
+        boughtSeedling: this.props.boughtSeedling.toPrimitives()
+      }),
       metadata: this.props.metadata.toPrimitives(),
       version: this.props.version
     };
@@ -354,6 +370,9 @@ export class PlantInstance
       growthStatus: p.growthStatus,
       instanceStatus: p.instanceStatus,
       sownAt: CalendarDate.parse(p.sownAt, 'sownAt'),
+      ...(p.boughtSeedling !== undefined && {
+        boughtSeedling: BoughtSeedling.fromPrimitives(p.boughtSeedling)
+      }),
       ...(transplants.length > 0 && { transplants }),
       ...(p.removedAt !== undefined && { removedAt: new Date(p.removedAt) }),
       ...(p.variety !== undefined && { variety: p.variety }),
@@ -388,6 +407,10 @@ export class PlantInstance
 
   private latestTransplant(): TransplantRecord | undefined {
     return this.history().at(-1);
+  }
+
+  private firstBedDay(): CalendarDate {
+    return this.props.boughtSeedling?.plantedAt ?? this.props.sownAt;
   }
 
   private commit(
@@ -427,10 +450,53 @@ export class PlantInstance
   private assertTransplantHistory(props: PlantInstanceProps): void {
     const history = props.transplants ?? [];
 
-    this.assertSownNotAfterFirstTransplant(props.sownAt, history);
+    this.assertDayOrder(props.sownAt, props.boughtSeedling, history);
     this.assertTransplantsInDayOrder(history);
     this.assertTransplantsChained(history);
     this.assertHistoryEndsInBed(history, props.bedId);
+  }
+
+  private assertDayOrder(
+    sownAt: CalendarDate,
+    boughtSeedling: BoughtSeedling | undefined,
+    history: readonly TransplantRecord[]
+  ): void {
+    this.assertSownNotAfterFirstTransplant(sownAt, history);
+
+    if (boughtSeedling === undefined) return;
+
+    this.assertSownNotAfterPlanting(sownAt, boughtSeedling.plantedAt);
+    this.assertPlantedNotAfterFirstTransplant(
+      boughtSeedling.plantedAt,
+      history
+    );
+  }
+
+  private assertSownNotAfterPlanting(
+    sownAt: CalendarDate,
+    plantedAt: CalendarDate
+  ): void {
+    if (plantedAt.isBefore(sownAt)) {
+      throw new InvalidArgumentException(
+        'A bought seedling cannot be sown after it is planted',
+        { sownAt: 'must not be later than the planting day' }
+      );
+    }
+  }
+
+  private assertPlantedNotAfterFirstTransplant(
+    plantedAt: CalendarDate,
+    history: readonly TransplantRecord[]
+  ): void {
+    if (history[0]?.transplantedAt.isBefore(plantedAt)) {
+      throw new InvalidArgumentException(
+        'A bought seedling cannot be transplanted before it is planted',
+        {
+          'boughtSeedling.plantedAt':
+            'must not be later than the first transplant'
+        }
+      );
+    }
   }
 
   private assertSownNotAfterFirstTransplant(
@@ -518,13 +584,25 @@ export class PlantInstance
     }
   }
 
-  private assertTransplantNotBeforeSowing(on: CalendarDate): void {
-    if (on.isBefore(this.props.sownAt)) {
-      throw new InvalidArgumentException(
-        'A crop cannot be transplanted before it is sown',
-        { transplantedAt: 'must not be earlier than sownAt' }
-      );
+  private assertTransplantNotBeforeFirstBedDay(on: CalendarDate): void {
+    if (on.isBefore(this.firstBedDay())) {
+      const { message, detail } = this.firstBedDayBound();
+
+      throw new InvalidArgumentException(message, { transplantedAt: detail });
     }
+  }
+
+  private firstBedDayBound(): { message: string; detail: string } {
+    return this.props.boughtSeedling === undefined
+      ? {
+          message: 'A crop cannot be transplanted before it is sown',
+          detail: 'must not be earlier than sownAt'
+        }
+      : {
+          message:
+            'A bought seedling cannot be transplanted before it is planted',
+          detail: 'must not be earlier than the planting day'
+        };
   }
 
   private assertTransplantNotBeforeLatest(on: CalendarDate): void {

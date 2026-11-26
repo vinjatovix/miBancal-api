@@ -3,6 +3,7 @@ import type { Location } from '../../../../../../src/Contexts/Agro/Locations/dom
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
   CropDayLedger,
+  nurseryPeriodOf,
   type SiteWeather
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
@@ -43,7 +44,8 @@ const ledgerOf = ({
     weatherBySite: new Map(weather.map(([site, w]) => [site.id, w])),
     profile: PROFILE,
     from: day(from),
-    today: day(today)
+    today: day(today),
+    nursery: nurseryPeriodOf(crop)
   });
 
 const sownIn = (bed: Bed): PlantInstance =>
@@ -293,5 +295,174 @@ describe('CropDayLedger', () => {
     expect(ledger.sumFrom(day(TODAY))).toBe(0);
     expect(ledger.daysIndoors).toBe(0);
     expect(ledger.daysWithoutWeather).toBe(0);
+  });
+
+  describe('nursery days of a bought seedling', () => {
+    const PLANTED_AT = '2026-06-11';
+
+    const seedlingIn = (
+      bed: Bed,
+      overrides: Parameters<typeof PlantInstanceMother.create>[0] = {}
+    ): PlantInstance =>
+      PlantInstanceMother.boughtSeedling(
+        { plantedAt: PLANTED_AT, sownAt: SOWN_AT },
+        { bedId: bed.id, ...overrides }
+      );
+
+    it('counts the nursery days with the outdoor weather of the planting site', () => {
+      const bed = CropPlacesMother.gardenBed(siteA);
+
+      const ledger = ledgerOf({
+        crop: seedlingIn(bed),
+        beds: [bed],
+        sites: [siteA],
+        weather: [[siteA, coolB]]
+      });
+
+      expect(ledger.sumFrom(day(SOWN_AT))).toBe(20 * 5);
+      expect(ledger.sumFrom(day(PLANTED_AT))).toBe(10 * 5);
+      expect(ledger.daysWithoutWeather).toBe(0);
+      expect(ledger.includesNurseryDays).toBe(true);
+    });
+
+    it('uses the location recorded on the first move for the nursery days', () => {
+      const bedA = CropPlacesMother.gardenBed(siteB);
+      const bedB = CropPlacesMother.gardenBed(siteB);
+      const crop = PlantInstanceMother.boughtSeedling(
+        { plantedAt: PLANTED_AT, sownAt: SOWN_AT },
+        {
+          bedId: bedB.id,
+          transplants: [
+            TransplantRecordMother.between(bedA.id, bedB.id, '2026-06-16', {
+              withoutLocations: true,
+              fromLocationId: siteA.id,
+              toLocationId: siteB.id
+            })
+          ]
+        }
+      );
+
+      const ledger = ledgerOf({
+        crop,
+        beds: [bedA, bedB],
+        sites: [siteA, siteB],
+        weather: [
+          [siteA, warmA],
+          [siteB, coolB]
+        ]
+      });
+
+      expect(ledger.sumFrom(day(SOWN_AT))).toBe(15 * 15 + 5 * 5);
+    });
+
+    it('counts nursery days without weather at a site without coordinates', () => {
+      const nowhere = CropPlacesMother.siteWithoutCoordinates();
+      const bed = CropPlacesMother.gardenBed(nowhere);
+
+      const ledger = ledgerOf({
+        crop: seedlingIn(bed),
+        beds: [bed],
+        sites: [nowhere],
+        weather: [[nowhere, coolB]]
+      });
+
+      expect(ledger.daysWithoutWeather).toBe(20);
+    });
+
+    it('counts a nursery day without temperatures as a day without weather', () => {
+      const bed = CropPlacesMother.gardenBed(siteA);
+      const weather = SiteWeatherMother.on(TODAY)
+        .withConstantPast('2026-06-03', LAST_DAY, temperatures(10, 20))
+        .build();
+
+      const ledger = ledgerOf({
+        crop: seedlingIn(bed),
+        beds: [bed],
+        sites: [siteA],
+        weather: [[siteA, weather]]
+      });
+
+      expect(ledger.daysWithoutWeather).toBe(2);
+      expect(ledger.sumFrom(day(SOWN_AT))).toBe(18 * 5);
+    });
+
+    it('counts nursery days outdoors when the planting bed is indoors', () => {
+      const indoor = CropPlacesMother.seedbed(siteA, {
+        environment: 'indoor'
+      });
+
+      const ledger = ledgerOf({
+        crop: seedlingIn(indoor),
+        beds: [indoor],
+        sites: [siteA],
+        weather: [[siteA, coolB]]
+      });
+
+      expect(ledger.sumFrom(day(SOWN_AT))).toBe(10 * 5);
+      expect(ledger.daysIndoors).toBe(10);
+    });
+
+    it('never notes a greenhouse visit for nursery days', () => {
+      const greenhouse = CropPlacesMother.gardenBed(siteA, {
+        environment: 'greenhouse'
+      });
+
+      const ledger = ledgerOf({
+        crop: seedlingIn(greenhouse),
+        beds: [greenhouse],
+        sites: [siteA],
+        weather: [[siteA, coolB]],
+        today: PLANTED_AT
+      });
+
+      expect(ledger.visitedGreenhouse).toBe(false);
+      expect(ledger.includesNurseryDays).toBe(true);
+    });
+
+    it('includes no nursery days in a window starting on the planting day', () => {
+      const bed = CropPlacesMother.gardenBed(siteA);
+
+      const ledger = ledgerOf({
+        crop: seedlingIn(bed),
+        beds: [bed],
+        sites: [siteA],
+        weather: [[siteA, coolB]],
+        from: PLANTED_AT
+      });
+
+      expect(ledger.includesNurseryDays).toBe(false);
+      expect(ledger.sumFrom(day(PLANTED_AT))).toBe(10 * 5);
+    });
+
+    it('includes no nursery days for a crop sown in place', () => {
+      const bed = CropPlacesMother.gardenBed(siteA);
+
+      const ledger = ledgerOf({
+        crop: sownIn(bed),
+        beds: [bed],
+        sites: [siteA],
+        weather: [[siteA, coolB]]
+      });
+
+      expect(ledger.includesNurseryDays).toBe(false);
+    });
+
+    it('keeps days before the sowing day without weather even when the site recorded them', () => {
+      const bed = CropPlacesMother.gardenBed(siteA);
+      const recordedBeforeSowing = SiteWeatherMother.on(TODAY)
+        .withConstantPast('2026-05-30', LAST_DAY, temperatures(10, 20))
+        .build();
+
+      const ledger = ledgerOf({
+        crop: seedlingIn(bed),
+        beds: [bed],
+        sites: [siteA],
+        weather: [[siteA, recordedBeforeSowing]],
+        from: '2026-05-30'
+      });
+
+      expect(ledger.daysWithoutWeather).toBe(2);
+      expect(ledger.sumFrom(day('2026-05-30'))).toBe(20 * 5);
+    });
   });
 });

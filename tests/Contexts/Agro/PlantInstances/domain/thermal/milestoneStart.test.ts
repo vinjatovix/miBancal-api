@@ -106,4 +106,53 @@ describe('milestoneStart', () => {
       SOWN_AT
     );
   });
+
+  describe('a bought seedling', () => {
+    const seedling = (bed: typeof garden, sownAtEstimated: boolean) =>
+      PlantInstanceMother.boughtSeedling(
+        { plantedAt: '2026-05-10', sownAt: SOWN_AT, sownAtEstimated },
+        { bedId: bed.id }
+      );
+
+    const estimatedFlagOf = (
+      fromEvent: ThermalOriginEvent,
+      crop: ReturnType<typeof sownIn>
+    ): boolean | undefined => {
+      const start = milestoneStart(fromEvent, crop, bedsById);
+      return start.state === 'started' ? start.countsFromEstimated : undefined;
+    };
+
+    it('starts a sowing milestone on the sowing day, labelled when estimated', () => {
+      const crop = seedling(garden, true);
+
+      expect(startOf(ThermalOriginEvent.SOWING, crop)).toBe(SOWN_AT);
+      expect(estimatedFlagOf(ThermalOriginEvent.SOWING, crop)).toBe(true);
+    });
+
+    it('does not label a sowing milestone whose sowing day was recorded', () => {
+      expect(
+        estimatedFlagOf(ThermalOriginEvent.SOWING, seedling(garden, false))
+      ).toBe(false);
+    });
+
+    it('starts a transplant milestone on the planting day without a label', () => {
+      const crop = seedling(garden, true);
+
+      expect(startOf(ThermalOriginEvent.TRANSPLANT, crop)).toBe('2026-05-10');
+      expect(estimatedFlagOf(ThermalOriginEvent.TRANSPLANT, crop)).toBe(false);
+    });
+
+    it('awaits a transplant while planted in a seedbed and never moved', () => {
+      expect(
+        startOf(ThermalOriginEvent.TRANSPLANT, seedling(seedbed, false))
+      ).toBe('awaitingTransplant');
+    });
+
+    it('never labels the milestones of a crop sown in place', () => {
+      expect(estimatedFlagOf(ThermalOriginEvent.SOWING, sownIn())).toBe(false);
+      expect(estimatedFlagOf(ThermalOriginEvent.TRANSPLANT, sownIn())).toBe(
+        false
+      );
+    });
+  });
 });

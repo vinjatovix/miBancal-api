@@ -23,6 +23,10 @@ import type { PlantInstanceRepository } from '../../domain/repositories/interfac
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import {
+  type BoughtSeedlingPlacementInput,
+  parseBoughtSeedlingPlacement
+} from './parseBoughtSeedlingPlacement.js';
 
 export type PlacePlantInstanceBatchItemInput = {
   id: string;
@@ -30,6 +34,7 @@ export type PlacePlantInstanceBatchItemInput = {
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
   sownAt: string;
+  boughtSeedling?: BoughtSeedlingPlacementInput | undefined;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -72,9 +77,13 @@ export class PlacePlantInstanceBatch {
     input: PlacePlantInstanceBatchInput,
     user: UserSessionInfo
   ): Promise<PlantInstance[]> {
-    const itemsWithSowingDay = input.items.map((item, index) => ({
+    const itemsWithDays = input.items.map((item, index) => ({
       item,
-      sownAt: CalendarDate.parse(item.sownAt, `items.${index}.sownAt`)
+      sownAt: CalendarDate.parse(item.sownAt, `items.${index}.sownAt`),
+      boughtSeedling: parseBoughtSeedlingPlacement(
+        item.boughtSeedling,
+        `items.${index}.`
+      )
     }));
     const bed = ensureFound(
       await this.bedRepository.findOwnedActiveById(input.bedId, user.id),
@@ -130,7 +139,7 @@ export class PlacePlantInstanceBatch {
 
     const metadata = Metadata.create(user.username);
 
-    const instances = itemsWithSowingDay.map(({ item, sownAt }) =>
+    const instances = itemsWithDays.map(({ item, sownAt, boughtSeedling }) =>
       PlantInstance.create({
         id: createPlantInstanceId(item.id),
         userId: createUserId(user.id),
@@ -139,9 +148,12 @@ export class PlacePlantInstanceBatch {
         position: item.position
           ? new Coordinates(item.position.x, item.position.y)
           : undefined,
-        growthStatus: item.growthStatus ?? defaultGrowthStatusFor(bed.bedType),
+        growthStatus:
+          item.growthStatus ??
+          defaultGrowthStatusFor(bed.bedType, boughtSeedling),
         instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
         sownAt,
+        ...(boughtSeedling !== undefined && { boughtSeedling }),
         ...(item.variety ? { variety: item.variety } : {}),
         ...(item.notes ? { notes: item.notes } : {}),
         metadata,

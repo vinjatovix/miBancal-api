@@ -22,6 +22,10 @@ import type { PlantInstanceRepository } from '../../domain/repositories/interfac
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import {
+  type BoughtSeedlingPlacementInput,
+  parseBoughtSeedlingPlacement
+} from './parseBoughtSeedlingPlacement.js';
 
 export type PlacePlantInstanceInput = {
   id: string;
@@ -30,6 +34,7 @@ export type PlacePlantInstanceInput = {
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
   sownAt: string;
+  boughtSeedling?: BoughtSeedlingPlacementInput | undefined;
   variety?: string | undefined;
   notes?: string | undefined;
 };
@@ -68,6 +73,10 @@ export class PlacePlantInstance {
     user: UserSessionInfo
   ): Promise<PlantInstance> {
     const sownAt = CalendarDate.parse(input.sownAt, 'sownAt');
+    const boughtSeedling = parseBoughtSeedlingPlacement(
+      input.boughtSeedling,
+      ''
+    );
     const bed = ensureFound(
       await this.bedRepository.findOwnedActiveById(input.bedId, user.id),
       'Bed',
@@ -111,9 +120,12 @@ export class PlacePlantInstance {
       position: input.position
         ? new Coordinates(input.position.x, input.position.y)
         : undefined,
-      growthStatus: input.growthStatus ?? defaultGrowthStatusFor(bed.bedType),
+      growthStatus:
+        input.growthStatus ??
+        defaultGrowthStatusFor(bed.bedType, boughtSeedling),
       instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
       sownAt,
+      ...(boughtSeedling !== undefined && { boughtSeedling }),
       ...(input.variety !== undefined && { variety: input.variety }),
       ...(input.notes !== undefined && { notes: input.notes }),
       metadata,

@@ -7,6 +7,7 @@ import {
   type SiteCoordinates
 } from './CropPlaces.js';
 import { earliestCountsFrom, milestoneStartsOf } from './milestoneStart.js';
+import { nurseryPeriodOf, type NurseryPeriod } from './nurseryPeriod.js';
 import {
   thermalEligibilityOf,
   type ThermalCropContext
@@ -65,6 +66,19 @@ const pastNeedsOf = (
       : []
   );
 
+const nurseryNeedsOf = (
+  nursery: NurseryPeriod | undefined,
+  places: CropPlaces,
+  windowFrom: CalendarDate
+): SiteWeatherNeed[] =>
+  nursery !== undefined && windowFrom.isBefore(nursery.until)
+    ? needAt(
+        siteIdOfResidence(nursery.residence, places.bedsById),
+        places,
+        laterOf(nursery.from, windowFrom)
+      )
+    : [];
+
 export const mergeSiteWeatherNeeds = (
   needs: readonly SiteWeatherNeed[]
 ): SiteWeatherNeed[] => {
@@ -99,7 +113,10 @@ export const siteWeatherNeedsOf = (
   const past =
     windowFrom === undefined
       ? []
-      : pastNeedsOf(crop.residences(), places, windowFrom);
+      : [
+          ...pastNeedsOf(crop.residences(), places, windowFrom),
+          ...nurseryNeedsOf(nurseryPeriodOf(crop), places, windowFrom)
+        ];
 
   return mergeSiteWeatherNeeds([
     ...needAt(eligibility.siteId, places),

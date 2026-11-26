@@ -23,6 +23,9 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
       growthStatus: document.growthStatus,
       instanceStatus: document.instanceStatus,
       sownAt: document.sownAt,
+      ...(document.boughtSeedling !== undefined && {
+        boughtSeedling: document.boughtSeedling
+      }),
       ...(document.transplantedAt !== undefined && {
         transplantedAt: document.transplantedAt
       }),
@@ -57,6 +60,10 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
         x: instance.position.x,
         y: instance.position.y
       };
+    }
+
+    if (instance.boughtSeedling !== undefined) {
+      doc.boughtSeedling = instance.boughtSeedling.toPrimitives();
     }
 
     if (instance.transplantedAt !== undefined) {

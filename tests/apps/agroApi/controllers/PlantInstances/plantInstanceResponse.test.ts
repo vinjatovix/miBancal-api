@@ -32,6 +32,7 @@ describe('toPlantInstanceResponse', () => {
             approximate: false,
             state: 'counting',
             countsFrom: day('2026-06-01'),
+            countsFromEstimated: false,
             accumulatedGdd: 312.456,
             percent: 31,
             projection: { kind: 'forecast', expectedAt: day('2026-07-01') }

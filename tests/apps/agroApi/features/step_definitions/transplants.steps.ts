@@ -147,6 +147,25 @@ Given(
 );
 
 Given(
+  'a bought seedling {string} sown on {string} and planted on {string} grows in bed {string} at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    sownAt: string,
+    plantedAt: string,
+    bedName: string,
+    x: number,
+    y: number
+  ) {
+    await seedNamedCrop(this, cropName, bedName, {
+      sownAt,
+      boughtSeedling: { plantedAt },
+      ...positionFields(x, y)
+    });
+  }
+);
+
+Given(
   'a crop {string} sown on {string} grows in bed {string} at {int}, {int} after moves on {string}',
   async function (
     this: AgroWorld,

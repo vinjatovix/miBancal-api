@@ -168,6 +168,75 @@ describe('batchRequestSchemas', () => {
       }
     );
 
+    it('accepts items with and without a bought-seedling record', async () => {
+      const req = buildRequest({
+        body: {
+          bedId: validBedId,
+          items: [
+            { id: validCropId1, plantId: validPlantId, sownAt },
+            {
+              id: validCropId2,
+              plantId: validPlantId,
+              sownAt,
+              boughtSeedling: { plantedAt: '2026-05-10', sownAtEstimated: true }
+            }
+          ]
+        }
+      });
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(batchPlacePlantInstancesRequest, req, res)
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([{}, { sownAtEstimated: true }, { plantedAt: '2026-5-10' }])(
+      'refuses the record %o on the item planting day',
+      async (boughtSeedling) => {
+        const errors = await errorsOf(batchPlacePlantInstancesRequest, {
+          bedId: validBedId,
+          items: [
+            { id: validCropId1, plantId: validPlantId, sownAt, boughtSeedling }
+          ]
+        });
+
+        expect(errors).toHaveProperty(['items.0.boughtSeedling.plantedAt']);
+      }
+    );
+
+    it.each([
+      [{ plantedAt: '2026-05-10', sownAtEstimated: null }, 'sownAtEstimated'],
+      [{ plantedAt: '2026-05-10', nursery: 'Local' }, 'nursery']
+    ])(
+      'refuses the record %o on an item naming %s',
+      async (boughtSeedling, field) => {
+        const errors = await errorsOf(batchPlacePlantInstancesRequest, {
+          bedId: validBedId,
+          items: [
+            { id: validCropId1, plantId: validPlantId, sownAt, boughtSeedling }
+          ]
+        });
+
+        expect(errors).toHaveProperty([`items.0.boughtSeedling.${field}`]);
+      }
+    );
+
+    it('refuses a cleared record on an item', async () => {
+      const errors = await errorsOf(batchPlacePlantInstancesRequest, {
+        bedId: validBedId,
+        items: [
+          {
+            id: validCropId1,
+            plantId: validPlantId,
+            sownAt,
+            boughtSeedling: null
+          }
+        ]
+      });
+
+      expect(errors).toHaveProperty(['items.0.boughtSeedling']);
+    });
+
     it('leaves the growth status of an item unset when it is not sent', () => {
       const parsed = batchPlacePlantInstancesBody.parse({
         bedId: validBedId,
@@ -272,6 +341,39 @@ describe('batchRequestSchemas', () => {
 
       expect(errors).toHaveProperty(['items.0.sownAt']);
     });
+
+    it.each([
+      null,
+      {},
+      { plantedAt: '2026-05-10' },
+      { sownAtEstimated: false }
+    ])('accepts the bought-seedling change %o on an item', async (change) => {
+      const req = buildRequest({
+        body: {
+          items: [{ id: validCropId1, version: 0, boughtSeedling: change }]
+        }
+      });
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(batchUpdatePlantInstancesRequest, req, res)
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([
+      [{ plantedAt: '2026-5-10' }, 'plantedAt'],
+      [{ sownAtEstimated: null }, 'sownAtEstimated'],
+      [{ nursery: 'Local' }, 'nursery']
+    ])(
+      'refuses the bought-seedling change %o on an item naming %s',
+      async (change, field) => {
+        const errors = await errorsOf(batchUpdatePlantInstancesRequest, {
+          items: [{ id: validCropId1, version: 0, boughtSeedling: change }]
+        });
+
+        expect(errors).toHaveProperty([`items.0.boughtSeedling.${field}`]);
+      }
+    );
 
     it('refuses a transplant history on an item', async () => {
       const errors = await errorsOf(batchUpdatePlantInstancesRequest, {

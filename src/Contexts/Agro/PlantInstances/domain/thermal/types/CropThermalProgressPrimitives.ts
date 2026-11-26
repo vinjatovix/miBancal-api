@@ -24,6 +24,7 @@ export type MilestoneProgressPrimitives =
   | (MilestoneBasePrimitives & {
       state: 'counting';
       countsFrom: string;
+      countsFromEstimated?: true;
       accumulatedGdd: number;
       percent: number;
       projection: MilestoneProjectionPrimitives;
@@ -31,6 +32,7 @@ export type MilestoneProgressPrimitives =
   | (MilestoneBasePrimitives & {
       state: 'reached';
       countsFrom: string;
+      countsFromEstimated?: true;
       accumulatedGdd: number;
       percent: 100;
       reachedAt: string;

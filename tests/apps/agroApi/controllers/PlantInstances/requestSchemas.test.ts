@@ -164,6 +164,112 @@ describe('plant instance request schemas', () => {
     );
   });
 
+  describe('bought seedling on a single placement', () => {
+    const sowing = { ...placement, sownAt: '2026-03-25' };
+
+    it.each([
+      { plantedAt: '2026-05-10' },
+      { plantedAt: '2026-05-10', sownAtEstimated: true },
+      { plantedAt: '2026-05-10', sownAtEstimated: false }
+    ])('accepts the record %o', async (boughtSeedling) => {
+      await expect(
+        validate(placePlantInstanceRequest, {
+          body: { ...sowing, boughtSeedling }
+        })
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([{}, { sownAtEstimated: true }, { plantedAt: '2026-5-10' }])(
+      'refuses the record %o on the planting day',
+      async (boughtSeedling) => {
+        const errors = await errorsOf(placePlantInstanceRequest, {
+          body: { ...sowing, boughtSeedling }
+        });
+
+        expect(errors).toHaveProperty(['boughtSeedling.plantedAt']);
+      }
+    );
+
+    it('refuses a cleared estimated flag', async () => {
+      const errors = await errorsOf(placePlantInstanceRequest, {
+        body: {
+          ...sowing,
+          boughtSeedling: { plantedAt: '2026-05-10', sownAtEstimated: null }
+        }
+      });
+
+      expect(errors).toHaveProperty(['boughtSeedling.sownAtEstimated']);
+    });
+
+    it('refuses an unknown field inside the record', async () => {
+      const errors = await errorsOf(placePlantInstanceRequest, {
+        body: {
+          ...sowing,
+          boughtSeedling: { plantedAt: '2026-05-10', nursery: 'Local' }
+        }
+      });
+
+      expect(errors).toEqual({ 'boughtSeedling.nursery': UNKNOWN_FIELD });
+    });
+
+    it('refuses a cleared record', async () => {
+      const errors = await errorsOf(placePlantInstanceRequest, {
+        body: { ...sowing, boughtSeedling: null }
+      });
+
+      expect(errors).toHaveProperty(['boughtSeedling']);
+    });
+  });
+
+  describe('bought seedling on a single update', () => {
+    const params = { id: cropId };
+
+    it.each([
+      null,
+      {},
+      { plantedAt: '2026-05-10' },
+      { sownAtEstimated: false },
+      { plantedAt: '2026-05-10', sownAtEstimated: true }
+    ])('accepts the change %o', async (boughtSeedling) => {
+      await expect(
+        validate(updatePlantInstanceRequest, {
+          params,
+          body: { boughtSeedling }
+        })
+      ).resolves.toBeUndefined();
+    });
+
+    it('refuses a cleared estimated flag', async () => {
+      const errors = await errorsOf(updatePlantInstanceRequest, {
+        params,
+        body: { boughtSeedling: { sownAtEstimated: null } }
+      });
+
+      expect(errors).toHaveProperty(['boughtSeedling.sownAtEstimated']);
+    });
+
+    it.each(MALFORMED_DAYS)(
+      'refuses the malformed planting day %s',
+      async (plantedAt) => {
+        const errors = await errorsOf(updatePlantInstanceRequest, {
+          params,
+          body: { boughtSeedling: { plantedAt } }
+        });
+
+        expect(errors).toHaveProperty(['boughtSeedling.plantedAt']);
+      }
+    );
+
+    it('refuses an unknown field inside the change', async () => {
+      const errors = await errorsOf(updatePlantInstanceRequest, {
+        params,
+        body: { boughtSeedling: { nursery: 'Local' } }
+      });
+
+      expect(errors).toEqual({ 'boughtSeedling.nursery': UNKNOWN_FIELD });
+    });
+  });
+
   describe('listing', () => {
     it.each(['asc', 'desc'])(
       'accepts sorting by sowing day %s',

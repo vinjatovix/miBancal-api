@@ -6,15 +6,29 @@ import type { PlantInstance } from '../entities/PlantInstance.js';
 import type { CropPlaces, ThermalBed } from './CropPlaces.js';
 
 export type MilestoneStart =
-  | { readonly state: 'started'; readonly countsFrom: CalendarDate }
+  | {
+      readonly state: 'started';
+      readonly countsFrom: CalendarDate;
+      readonly countsFromEstimated: boolean;
+    }
   | { readonly state: 'awaitingTransplant' };
 
-export type StartingCrop = Pick<PlantInstance, 'sownAt' | 'residences'>;
+export type StartingCrop = Pick<
+  PlantInstance,
+  'sownAt' | 'boughtSeedling' | 'residences'
+>;
 
-const startedOn = (countsFrom: CalendarDate): MilestoneStart => ({
+const startedOn = (
+  countsFrom: CalendarDate,
+  countsFromEstimated = false
+): MilestoneStart => ({
   state: 'started',
-  countsFrom
+  countsFrom,
+  countsFromEstimated
 });
+
+const isSowingDayEstimated = (crop: StartingCrop): boolean =>
+  crop.boughtSeedling?.sownAtEstimated === true;
 
 const isSeedbed = (bed: ThermalBed | undefined): boolean =>
   bed?.isSeedbed() === true;
@@ -33,7 +47,7 @@ export const milestoneStart = (
   bedsById: CropPlaces['bedsById']
 ): MilestoneStart => {
   if (fromEvent === ThermalOriginEvent.SOWING) {
-    return startedOn(crop.sownAt);
+    return startedOn(crop.sownAt, isSowingDayEstimated(crop));
   }
 
   const countsFrom = firstDayOutsideSeedbeds(crop, bedsById);

@@ -361,6 +361,100 @@ describe('PlacePlantInstance', () => {
     });
   });
 
+  describe('bought seedling', () => {
+    const placeIn = async (
+      bedType: 'seedbed' | 'raised_bed',
+      extra: Partial<Parameters<PlacePlantInstance['execute']>[0]>
+    ): ReturnType<PlacePlantInstance['execute']> => {
+      const bed = BedFactory.fromUser(user, { bedType });
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+
+      return useCase.execute(
+        {
+          id: random.uuid(),
+          bedId: bed.id,
+          plantId: plant.id,
+          sownAt: '2026-03-25',
+          ...extra
+        },
+        user
+      );
+    };
+
+    it('stores the planting day with a recorded sowing day', async () => {
+      const crop = await placeIn('raised_bed', {
+        boughtSeedling: { plantedAt: '2026-05-10' }
+      });
+
+      const stored = plantInstanceRepository.getStored(crop.id);
+      expect(stored?.sownAt.toString()).toBe('2026-03-25');
+      expect(stored?.boughtSeedling?.plantedAt.toString()).toBe('2026-05-10');
+      expect(stored?.boughtSeedling?.sownAtEstimated).toBe(false);
+    });
+
+    it('stores an estimated sowing day', async () => {
+      const crop = await placeIn('raised_bed', {
+        boughtSeedling: { plantedAt: '2026-05-10', sownAtEstimated: true }
+      });
+
+      expect(
+        plantInstanceRepository.getStored(crop.id)?.boughtSeedling
+          ?.sownAtEstimated
+      ).toBe(true);
+    });
+
+    it('starts as planted in a seedbed when no status is sent', async () => {
+      const crop = await placeIn('seedbed', {
+        boughtSeedling: { plantedAt: '2026-05-10' }
+      });
+
+      expect(crop.growthStatus).toBe(CropGrowthStatus.PLANTED);
+    });
+
+    it('keeps a status sent by the gardener', async () => {
+      const crop = await placeIn('seedbed', {
+        growthStatus: CropGrowthStatus.SEEDED,
+        boughtSeedling: { plantedAt: '2026-05-10' }
+      });
+
+      expect(crop.growthStatus).toBe(CropGrowthStatus.SEEDED);
+    });
+
+    it('refuses a sowing day after the planting day and stores nothing', async () => {
+      const rejection = placeIn('raised_bed', {
+        sownAt: '2026-05-11',
+        boughtSeedling: { plantedAt: '2026-05-10' }
+      });
+
+      await expect(rejection).rejects.toBeInstanceOf(InvalidArgumentException);
+      await expect(rejection).rejects.toHaveProperty(['errors', 'sownAt']);
+      expect(plantInstanceRepository.saveCalls).toHaveLength(0);
+      expect(unitOfWork.runCount).toBe(0);
+    });
+
+    it('refuses a planting day that is not a real day', async () => {
+      const rejection = placeIn('raised_bed', {
+        boughtSeedling: { plantedAt: '2026-02-30' }
+      });
+
+      await expect(rejection).rejects.toHaveProperty([
+        'errors',
+        'boughtSeedling.plantedAt'
+      ]);
+      expect(unitOfWork.runCount).toBe(0);
+    });
+
+    it('places a crop sown in place without a record', async () => {
+      const crop = await placeIn('seedbed', {});
+
+      expect(crop.boughtSeedling).toBeUndefined();
+      expect(crop.growthStatus).toBe(CropGrowthStatus.SEEDED);
+      expect(crop.toPrimitives()).not.toHaveProperty('boughtSeedling');
+    });
+  });
+
   describe('placement rule of the bed', () => {
     const seedbedSize = {
       width: PositiveNumber.create(60),

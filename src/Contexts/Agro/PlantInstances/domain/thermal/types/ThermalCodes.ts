@@ -9,7 +9,8 @@ export type UnavailableReason =
   (typeof UnavailableReason)[keyof typeof UnavailableReason];
 
 export const ThermalWarning = {
-  greenhouse: 'greenhouse'
+  greenhouse: 'greenhouse',
+  nursery: 'nursery'
 } as const;
 
 export type ThermalWarning =

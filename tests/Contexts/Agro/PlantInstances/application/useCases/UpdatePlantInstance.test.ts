@@ -472,6 +472,117 @@ describe('UpdatePlantInstance', () => {
     });
   });
 
+  describe('bought seedling', () => {
+    const seedCrop = (
+      overrides: Parameters<typeof PlantInstanceMother.create>[0] = {}
+    ): {
+      bed: ReturnType<typeof BedFactory.fromUser>;
+      crop: PlantInstance;
+    } => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const crop = PlantInstanceMother.create({
+        userId: createUserId(user.id),
+        bedId: bed.id,
+        sownAt: PlantInstanceMother.sownOn('2026-05-10'),
+        ...overrides
+      });
+      plantInstanceRepository.addToStorage(crop);
+
+      return { bed, crop };
+    };
+
+    it('converts a crop alone without a unit of work and leaves the bed version', async () => {
+      const { bed, crop } = seedCrop();
+
+      await useCase.execute(
+        {
+          id: crop.id,
+          sownAt: '2026-03-25',
+          boughtSeedling: { plantedAt: '2026-05-10', sownAtEstimated: true }
+        },
+        user,
+        [crop.version]
+      );
+
+      expect(
+        plantInstanceRepository.getStored(crop.id)?.toPrimitives()
+          .boughtSeedling
+      ).toEqual({ plantedAt: '2026-05-10', sownAtEstimated: true });
+      expect(unitOfWork.runCount).toBe(0);
+      expect((await bedRepository.findById(bed.id))?.version).toBe(bed.version);
+    });
+
+    it('clears the record of a bought seedling', async () => {
+      const { crop } = seedCrop({
+        sownAt: PlantInstanceMother.sownOn('2026-03-25'),
+        boughtSeedling: PlantInstanceMother.seedlingRecord('2026-05-10')
+      });
+
+      const result = await useCase.execute(
+        { id: crop.id, boughtSeedling: null },
+        user,
+        [crop.version]
+      );
+
+      expect(result.boughtSeedling).toBeUndefined();
+      expect(result.sownAt.toString()).toBe('2026-03-25');
+    });
+
+    it('keeps the record when the change is absent', async () => {
+      const { crop } = seedCrop({
+        sownAt: PlantInstanceMother.sownOn('2026-03-25'),
+        boughtSeedling: PlantInstanceMother.seedlingRecord('2026-05-10', true)
+      });
+
+      const result = await useCase.execute(
+        { id: crop.id, notes: 'Hardened off' },
+        user,
+        [crop.version]
+      );
+
+      expect(result.toPrimitives().boughtSeedling).toEqual({
+        plantedAt: '2026-05-10',
+        sownAtEstimated: true
+      });
+    });
+
+    it('refuses a planting day that is not a real day before looking up the crop', async () => {
+      const read = jest.spyOn(plantInstanceRepository, 'findOwnedActiveById');
+
+      const rejection = useCase.execute(
+        { id: random.uuid(), boughtSeedling: { plantedAt: '2026-02-30' } },
+        user,
+        [0]
+      );
+
+      await expect(rejection).rejects.toHaveProperty([
+        'errors',
+        'boughtSeedling.plantedAt'
+      ]);
+      expect(read).not.toHaveBeenCalled();
+      read.mockRestore();
+    });
+
+    it('refuses a conversion without a planting day and saves nothing', async () => {
+      const { crop } = seedCrop();
+      const write = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+
+      const rejection = useCase.execute(
+        { id: crop.id, boughtSeedling: { sownAtEstimated: true } },
+        user,
+        [crop.version]
+      );
+
+      await expect(rejection).rejects.toHaveProperty([
+        'errors',
+        'boughtSeedling.plantedAt'
+      ]);
+      expect(write).not.toHaveBeenCalled();
+      write.mockRestore();
+    });
+  });
+
   describe('placement rule of the bed', () => {
     const seedbedSize = {
       width: PositiveNumber.create(60),

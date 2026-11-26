@@ -598,3 +598,100 @@ Feature: Thermal progress of a crop
         And response matches OpenAPI contract
         And the harvest milestone should have an approximate target
         And the flowering milestone should have a precise target
+
+    # Bought seedlings
+
+    Scenario: A sowing milestone of a bought seedling counts its nursery days with the planting site weather
+        Given a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent  |
+            | harvest   | 1000      | sowing     |
+            | flowering | 1000      | transplant |
+        And a bought seedling "Tomatera" sown 40 days ago and planted 10 days ago grows in bed "Bancal"
+        And site "Huerta" recorded 10 to 20 °C on each of the last 40 days
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the harvest milestone should count from 40 days ago
+        And the harvest milestone should have accumulated 200 degree days at 20 %
+        And the crop thermal progress should warn "nursery"
+        And the crop thermal progress should count 0 days indoors and 0 days without weather
+
+    Scenario: A transplant milestone of a bought seedling counts only the days since planting
+        Given a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent  |
+            | harvest   | 1000      | sowing     |
+            | flowering | 1000      | transplant |
+        And a bought seedling "Tomatera" sown 40 days ago and planted 10 days ago grows in bed "Bancal"
+        And site "Huerta" recorded 10 to 20 °C on each of the last 40 days
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the flowering milestone should count from 10 days ago
+        And the flowering milestone should have accumulated 50 degree days at 5 %
+        And the flowering milestone should count from a recorded day
+
+    Scenario: A bought seedling planted in a seedbed awaits its transplant
+        Given an outdoor bed "Semillero" of type seedbed in site "Huerta"
+        And a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent  |
+            | harvest   | 1000      | sowing     |
+            | flowering | 1000      | transplant |
+        And a bought seedling "Tomatera" sown 40 days ago and planted 10 days ago grows in bed "Semillero"
+        And site "Huerta" recorded 10 to 20 °C on each of the last 40 days
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the flowering milestone should be awaitingTransplant
+        And the harvest milestone should count from 40 days ago
+
+    Scenario: An estimated sowing day labels only the sowing milestones
+        Given a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent  |
+            | harvest   | 1000      | sowing     |
+            | flowering | 1000      | transplant |
+        And a bought seedling "Tomatera" with an estimated sowing day 40 days ago, planted 10 days ago, grows in bed "Bancal"
+        And site "Huerta" recorded 10 to 20 °C on each of the last 40 days
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the harvest milestone should count from an estimated sowing day
+        And the flowering milestone should count from a recorded day
+
+    Scenario: A plant with only transplant milestones raises no nursery warning
+        Given a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent  |
+            | flowering | 1000      | transplant |
+        And a bought seedling "Tomatera" sown 40 days ago and planted 10 days ago grows in bed "Bancal"
+        And site "Huerta" recorded 10 to 20 °C on each of the last 40 days
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the crop thermal progress should have no warnings
+
+    Scenario: Nursery days count outdoors when the seedling was planted in an indoor bed
+        Given an indoor bed "Cocina" of type seedbed in site "Huerta"
+        And a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent |
+            | harvest   | 1000      | sowing    |
+        And a bought seedling "Tomatera" sown 40 days ago and planted 20 days ago in bed "Cocina" was moved:
+            | to     | daysAgo |
+            | Bancal | 10      |
+        And site "Huerta" recorded 10 to 20 °C on each of the last 40 days
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the harvest milestone should have accumulated 150 degree days at 15 %
+        And the crop thermal progress should count 10 days indoors and 0 days without weather
+        And the crop thermal progress should warn "nursery"
+
+    Scenario: The progress of a crop sown in place carries no nursery label or warning
+        Given a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent |
+            | harvest   | 1000      | sowing    |
+        And a crop "Tomatera" sown 40 days ago grows in bed "Bancal"
+        And site "Huerta" recorded 10 to 20 °C on each of the last 40 days
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the harvest milestone should count from a recorded day
+        And the crop thermal progress should have no warnings

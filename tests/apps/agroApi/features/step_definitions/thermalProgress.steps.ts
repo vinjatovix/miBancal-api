@@ -343,6 +343,28 @@ Given(
   }
 );
 
+const seedMovedCrop = async (
+  world: AgroWorld,
+  cropName: string,
+  firstBedName: string,
+  table: DataTable,
+  sowingFields: Record<string, unknown>
+): Promise<void> => {
+  const moves = table.hashes().map((row) => ({
+    bedName: row.to as string,
+    daysAgo: Number(row.daysAgo)
+  }));
+  const transplants = await moveRecords(world, firstBedName, moves);
+  const last = moves.at(-1);
+  assert.exists(last, 'A moved crop needs at least one move');
+
+  await seedCrop(world, cropName, last.bedName, {
+    ...sowingFields,
+    transplantedAt: dayFromToday(-last.daysAgo),
+    transplants
+  });
+};
+
 Given(
   'a crop {string} sown {int} days ago in bed {string} was moved:',
   async function (
@@ -352,19 +374,77 @@ Given(
     firstBedName: string,
     table: DataTable
   ) {
-    const moves = table.hashes().map((row) => ({
-      bedName: row.to as string,
-      daysAgo: Number(row.daysAgo)
-    }));
-    const transplants = await moveRecords(this, firstBedName, moves);
-    const last = moves.at(-1);
-    assert.exists(last, 'A moved crop needs at least one move');
-
-    await seedCrop(this, cropName, last?.bedName ?? firstBedName, {
-      sownAt: dayFromToday(-daysAgo),
-      transplantedAt: dayFromToday(-(last?.daysAgo ?? 0)),
-      transplants
+    await seedMovedCrop(this, cropName, firstBedName, table, {
+      sownAt: dayFromToday(-daysAgo)
     });
+  }
+);
+
+const boughtSeedlingDays = (
+  sownDaysAgo: number,
+  plantedDaysAgo: number,
+  sownAtEstimated: boolean
+): Record<string, unknown> => ({
+  sownAt: dayFromToday(-sownDaysAgo),
+  boughtSeedling: {
+    plantedAt: dayFromToday(-plantedDaysAgo),
+    ...(sownAtEstimated && { sownAtEstimated })
+  }
+});
+
+Given(
+  'a bought seedling {string} sown {int} days ago and planted {int} days ago grows in bed {string}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    sownDaysAgo: number,
+    plantedDaysAgo: number,
+    bedName: string
+  ) {
+    await seedCrop(
+      this,
+      cropName,
+      bedName,
+      boughtSeedlingDays(sownDaysAgo, plantedDaysAgo, false)
+    );
+  }
+);
+
+Given(
+  'a bought seedling {string} with an estimated sowing day {int} days ago, planted {int} days ago, grows in bed {string}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    sownDaysAgo: number,
+    plantedDaysAgo: number,
+    bedName: string
+  ) {
+    await seedCrop(
+      this,
+      cropName,
+      bedName,
+      boughtSeedlingDays(sownDaysAgo, plantedDaysAgo, true)
+    );
+  }
+);
+
+Given(
+  'a bought seedling {string} sown {int} days ago and planted {int} days ago in bed {string} was moved:',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    sownDaysAgo: number,
+    plantedDaysAgo: number,
+    firstBedName: string,
+    table: DataTable
+  ) {
+    await seedMovedCrop(
+      this,
+      cropName,
+      firstBedName,
+      table,
+      boughtSeedlingDays(sownDaysAgo, plantedDaysAgo, false)
+    );
   }
 );
 
@@ -604,6 +684,26 @@ Then(
   'the crop thermal progress should warn {string}',
   async function (this: AgroWorld, warning: string) {
     assert.deepEqual((await responseProgress(this)).warnings, [warning]);
+  }
+);
+
+Then(
+  'the {word} milestone should count from an estimated sowing day',
+  async function (this: AgroWorld, name: string) {
+    assert.strictEqual(
+      (await responseMilestone(this, name)).countsFromEstimated,
+      true
+    );
+  }
+);
+
+Then(
+  'the {word} milestone should count from a recorded day',
+  async function (this: AgroWorld, name: string) {
+    assert.notProperty(
+      await responseMilestone(this, name),
+      'countsFromEstimated'
+    );
   }
 );
 

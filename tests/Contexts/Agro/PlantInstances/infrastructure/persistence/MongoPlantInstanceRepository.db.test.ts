@@ -368,6 +368,96 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  describe('bought seedlings', () => {
+    const AT = new Date('2026-06-15T15:00:00.000Z');
+    const planted = (value: string): CalendarDate =>
+      CalendarDate.parse(value, 'boughtSeedling.plantedAt');
+
+    const storedRecord = async (
+      crop: PlantInstance
+    ): Promise<Record<string, unknown>> => {
+      const doc = await db
+        .collection<MongoPlantInstanceDocument>('plant_instances')
+        .findOne({ _id: toMongoId(crop.id) });
+
+      expect(doc).not.toBeNull();
+      return doc as unknown as Record<string, unknown>;
+    };
+
+    const writeChange = async (
+      crop: PlantInstance,
+      change: Parameters<PlantInstance['updateDetails']>[0]
+    ): Promise<Record<string, unknown>> => {
+      const current = crop.toPrimitives();
+      crop.updateDetails(change, 'editor', AT);
+      await repository.updateWithDiff(current, crop.toPrimitives());
+
+      return storedRecord(crop);
+    };
+
+    it('stores the whole record when a crop becomes a bought seedling', async () => {
+      const crop = PlantInstanceMother.create({
+        sownAt: PlantInstanceMother.sownOn('2026-05-10')
+      });
+      await repository.save(crop);
+
+      const doc = await writeChange(crop, {
+        sownAt: PlantInstanceMother.sownOn('2026-03-25'),
+        boughtSeedling: { plantedAt: planted('2026-05-10') }
+      });
+
+      expect(doc.boughtSeedling).toEqual({ plantedAt: '2026-05-10' });
+      expect(doc.sownAt).toBe('2026-03-25');
+    });
+
+    it('stores a corrected planting day and keeps the flag', async () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25',
+        sownAtEstimated: true
+      });
+      await repository.save(crop);
+
+      const doc = await writeChange(crop, {
+        boughtSeedling: { plantedAt: planted('2026-05-12') }
+      });
+
+      expect(doc.boughtSeedling).toEqual({
+        plantedAt: '2026-05-12',
+        sownAtEstimated: true
+      });
+    });
+
+    it('removes the estimated flag instead of storing false', async () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25',
+        sownAtEstimated: true
+      });
+      await repository.save(crop);
+
+      const doc = await writeChange(crop, {
+        boughtSeedling: { sownAtEstimated: false }
+      });
+
+      expect(doc.boughtSeedling).toEqual({ plantedAt: '2026-05-10' });
+      expect(doc.boughtSeedling).not.toHaveProperty('sownAtEstimated');
+    });
+
+    it('removes the record instead of storing null', async () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25'
+      });
+      await repository.save(crop);
+
+      const doc = await writeChange(crop, { boughtSeedling: null });
+
+      expect(doc).not.toHaveProperty('boughtSeedling');
+      expect(doc.sownAt).toBe('2026-03-25');
+    });
+  });
+
   describe('sowing order', () => {
     // UUIDs are stored as binary, whose byte order matches the order of their
     // lowercase hex strings.
