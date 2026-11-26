@@ -3,7 +3,8 @@ import type {
   GardenInputField,
   GardenInputReadRepository,
   GardenInputReadView,
-  GardenInputSparseView
+  GardenInputSparseView,
+  GardenInputSummary
 } from '../../../../../src/Contexts/Agro/GardenInputs/application/queries/index.js';
 import type { GardenInputFilter } from '../../../../../src/Contexts/Agro/GardenInputs/domain/entities/types/GardenInputFilter.js';
 import type { PaginatedResult } from '../../../../../src/shared/domain/query/interfaces/PaginatedResult.js';
@@ -125,6 +126,20 @@ export class GardenInputReadRepositoryMock implements GardenInputReadRepository 
     );
 
     return [...new Set(slugs)].filter((slug) => active.has(slug));
+  }
+
+  async findActiveSummariesBySlugs(
+    slugs: readonly string[]
+  ): Promise<readonly GardenInputSummary[]> {
+    return [...new Set(slugs)].flatMap((slug) => {
+      const view = this.bySlug(slug);
+      if (view === undefined || view.status === 'deleted') return [];
+
+      const { id, name, category, actions } = view;
+      return [
+        { id, slug, name, category, ...(actions !== undefined && { actions }) }
+      ];
+    });
   }
 
   private bySlug(slug: string): GardenInputReadView | undefined {

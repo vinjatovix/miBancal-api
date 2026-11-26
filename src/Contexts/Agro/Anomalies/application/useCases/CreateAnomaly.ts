@@ -8,28 +8,36 @@ import { DomainConflictException } from '../../../../shared/domain/errors/index.
 import type { Anomaly } from '../../domain/entities/Anomaly.js';
 import type { AnomalyRepository } from '../../domain/repositories/interfaces/AnomalyRepository.js';
 import { anomalyInputMapper } from '../../mappers/anomalyInputMapper.js';
-import type { AnomalyReadRepository } from '../queries/index.js';
+import type {
+  AnomalyReadRepository,
+  RemedySummaryReader
+} from '../queries/index.js';
 import { ensureConfusedWithExist } from './ensureConfusedWithExist.js';
+import { ensureRemediesExist } from './ensureRemediesExist.js';
 import type { CreateAnomalyDto } from './interfaces/CreateAnomalyDto.js';
 
 export type CreateAnomalyDependencies = {
   anomalyRepository: AnomalyRepository;
   anomalyReadRepository: AnomalyReadRepository;
+  remedySummaryReader: RemedySummaryReader;
   cacheRepository: CacheRepository;
 };
 
 export class CreateAnomaly {
   private readonly anomalyRepository: AnomalyRepository;
   private readonly anomalyReadRepository: AnomalyReadRepository;
+  private readonly remedySummaryReader: RemedySummaryReader;
   private readonly cacheRepository: CacheRepository;
 
   constructor({
     anomalyRepository,
     anomalyReadRepository,
+    remedySummaryReader,
     cacheRepository
   }: CreateAnomalyDependencies) {
     this.anomalyRepository = anomalyRepository;
     this.anomalyReadRepository = anomalyReadRepository;
+    this.remedySummaryReader = remedySummaryReader;
     this.cacheRepository = cacheRepository;
   }
 
@@ -47,6 +55,8 @@ export class CreateAnomaly {
     );
 
     const anomaly = anomalyInputMapper.fromCreateDto(dto, user);
+
+    await ensureRemediesExist(this.remedySummaryReader, anomaly.remedies);
 
     await this.anomalyRepository.save(anomaly);
 

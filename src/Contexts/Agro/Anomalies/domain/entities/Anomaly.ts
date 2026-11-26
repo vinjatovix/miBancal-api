@@ -17,12 +17,14 @@ import {
   type SupportResourcePrimitives
 } from '../../../shared/domain/supportResource/index.js';
 import type { AnomalyId } from '../AnomalyId.js';
+import { normaliseRemedies } from './normaliseRemedies.js';
 import {
   ANOMALY_CATEGORIES,
   type AnomalyCategory
 } from './types/AnomalyCategory.js';
 import type { AnomalyGuidanceChanges } from './types/AnomalyGuidanceChanges.js';
 import type { AnomalyProps } from './types/AnomalyProps.js';
+import type { AnomalyRemedyPrimitives } from './types/AnomalyRemedyPrimitives.js';
 import { AnomalyStatus } from './types/AnomalyStatus.js';
 
 type AnomalyState = AnomalyProps & { status: AnomalyStatus; version: number };
@@ -46,10 +48,11 @@ type ListKey = (typeof LIST_KEYS)[number];
 
 /**
  * Every merge-patch key the aggregate owns: optional single texts, guidance
- * lists, and the two structured fields (`resources` is an object array, not a
+ * lists, and the structured fields (`resources` is an object array, not a
  * text list; `confusedWith` is a slug list with its own dedup/self-strip rule).
  */
-type NullableKey = SingleTextKey | ListKey | 'resources' | 'confusedWith';
+type NullableKey =
+  SingleTextKey | ListKey | 'resources' | 'confusedWith' | 'remedies';
 
 /** `undefined` keeps the key, `null` removes it, any other value replaces it. */
 function applyNullable<K extends NullableKey>(
@@ -176,6 +179,10 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     return this.props.confusedWith;
   }
 
+  get remedies(): AnomalyRemedyPrimitives[] | undefined {
+    return this.props.remedies;
+  }
+
   get status(): AnomalyStatus {
     return this.props.status;
   }
@@ -243,12 +250,20 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
       if (list.length > 0) guidance[key] = list;
     }
 
+    return { ...guidance, ...Anomaly.normaliseReferences(props) };
+  }
+
+  private static normaliseReferences(
+    props: AnomalyProps
+  ): Partial<AnomalyProps> {
+    const references: Partial<AnomalyProps> = {};
+
     if (props.resources !== undefined) {
       const resources = normaliseSupportResources(
         props.resources,
         'Anomaly.resources'
       );
-      if (resources.length > 0) guidance.resources = resources;
+      if (resources.length > 0) references.resources = resources;
     }
 
     if (props.confusedWith !== undefined) {
@@ -256,10 +271,15 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
         props.confusedWith,
         props.slug
       );
-      if (confusedWith.length > 0) guidance.confusedWith = confusedWith;
+      if (confusedWith.length > 0) references.confusedWith = confusedWith;
     }
 
-    return guidance;
+    if (props.remedies !== undefined) {
+      const remedies = normaliseRemedies(props.remedies);
+      if (remedies.length > 0) references.remedies = remedies;
+    }
+
+    return references;
   }
 
   /** A `deletedAt` is present exactly when the status is `DELETED`. */
@@ -300,6 +320,7 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     for (const key of LIST_KEYS) applyNullable(draft, key, changes[key]);
     applyNullable(draft, 'resources', changes.resources);
     applyNullable(draft, 'confusedWith', changes.confusedWith);
+    applyNullable(draft, 'remedies', changes.remedies);
 
     const candidate = Anomaly.normalise(draft);
 

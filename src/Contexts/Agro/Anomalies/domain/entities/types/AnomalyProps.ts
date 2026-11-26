@@ -2,6 +2,7 @@ import type { Metadata } from '../../../../../shared/domain/valueObject/Metadata
 import type { SupportResourcePrimitives } from '../../../../shared/domain/supportResource/index.js';
 import type { AnomalyId } from '../../AnomalyId.js';
 import type { AnomalyCategory } from './AnomalyCategory.js';
+import type { AnomalyRemedyPrimitives } from './AnomalyRemedyPrimitives.js';
 import type { AnomalyStatus } from './AnomalyStatus.js';
 
 export type AnomalyProps = {
@@ -20,6 +21,7 @@ export type AnomalyProps = {
   naturalEnemies?: string[];
   resources?: SupportResourcePrimitives[];
   confusedWith?: string[];
+  remedies?: AnomalyRemedyPrimitives[];
   status?: AnomalyStatus;
   deletedAt?: Date;
   metadata: Metadata;

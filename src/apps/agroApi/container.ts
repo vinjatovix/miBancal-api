@@ -97,6 +97,7 @@ export function buildExplicitRegistrations({
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
     familySummaryReader: aliasTo('familyReadRepository'),
     plantSummaryReader: aliasTo('plantReadRepository'),
+    remedySummaryReader: aliasTo('gardenInputReadRepository'),
     mailer: asValue<Mailer>(
       createMailer({
         nodeEnv: envs.NODE_ENV,

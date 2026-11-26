@@ -8,6 +8,7 @@ import type { AnomalyPrimitives } from '../../domain/entities/types/AnomalyPrimi
 import { AnomalyStatus } from '../../domain/entities/types/AnomalyStatus.js';
 import type { AnomalyRepository } from '../../domain/repositories/interfaces/AnomalyRepository.js';
 import type { AnomalyPersistenceMapper } from '../../mappers/interfaces/AnomalyPersistenceMapper.js';
+import { toAnomalyMongoFilter } from './toAnomalyMongoFilter.js';
 import type { MongoAnomalyDocument } from './types/MongoAnomalyDocument.js';
 
 export type MongoAnomalyRepositoryDependencies = {
@@ -52,6 +53,12 @@ export class MongoAnomalyRepository
 
   protected activeFilter(): UnknownRecord {
     return { status: { $ne: AnomalyStatus.DELETED } };
+  }
+
+  protected override toMongoFilter(
+    filter?: AnomalyFilter
+  ): Record<string, unknown> {
+    return toAnomalyMongoFilter(filter);
   }
 
   async findBySlug(slug: string): Promise<Nullable<Anomaly>> {

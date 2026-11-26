@@ -8,7 +8,9 @@ import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/d
 import { CacheRepositoryFake } from '../../../../shared/__mocks__/CacheRepositoryFake.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepositoryMock.js';
+import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
+import { RemedySummaryViewMother } from '../queries/RemedySummaryViewMother.js';
 
 const CATALOG_TTL = 86400;
 
@@ -21,14 +23,17 @@ const curator: UserSessionInfo = {
 
 describe('GetAnomalyBySlug', () => {
   let repository: AnomalyReadRepositoryMock;
+  let remedyReader: RemedySummaryReaderMock;
   let cache: CacheRepositoryFake;
   let useCase: GetAnomalyBySlug;
 
   beforeEach(() => {
     repository = new AnomalyReadRepositoryMock();
+    remedyReader = new RemedySummaryReaderMock();
     cache = new CacheRepositoryFake();
     useCase = new GetAnomalyBySlug({
       anomalyReadRepository: repository,
+      remedySummaryReader: remedyReader,
       cacheRepository: cache,
       cacheCatalogTtlSeconds: CATALOG_TTL
     });
@@ -154,5 +159,88 @@ describe('GetAnomalyBySlug', () => {
 
     expect(cache.getMock).not.toHaveBeenCalled();
     expect(cache.setMock).not.toHaveBeenCalled();
+  });
+
+  describe('including the remedies', () => {
+    const caldo = RemedySummaryViewMother.of('caldo-bordeles');
+
+    const storedMildiu = () => {
+      const view = AnomalyReadViewMother.withRemedies();
+      repository.addToStorage(view);
+      remedyReader.givenSummaries(caldo);
+      return view;
+    };
+
+    it('keeps include away from the repository and the cache key', async () => {
+      const view = storedMildiu();
+
+      await useCase.execute(view.slug, undefined, { include: ['remedies'] });
+
+      repository.assertFindActiveBySlugHasBeenCalledWith(view.slug, {});
+      expect(cache.setMock).toHaveBeenCalledWith(
+        catalogSlugKey('anomalies', view.slug),
+        view,
+        CATALOG_TTL
+      );
+    });
+
+    it('embeds the summaries the reader returns now on a cached anomaly', async () => {
+      const view = AnomalyReadViewMother.withRemedies();
+      cache.seed(catalogSlugKey('anomalies', view.slug), view);
+      remedyReader.givenSummaries(caldo);
+      const findActiveBySlug = jest.spyOn(repository, 'findActiveBySlug');
+
+      const result = await useCase.execute(view.slug, undefined, {
+        include: ['remedies']
+      });
+
+      expect(result.remedies?.[0]?.input).toStrictEqual(caldo);
+      expect(findActiveBySlug).not.toHaveBeenCalled();
+      remedyReader.assertFindActiveSummariesBySlugsCalledOnceWith([
+        'caldo-bordeles',
+        'cola-caballo',
+        'infusion-manzanilla'
+      ]);
+    });
+
+    it.each([
+      { label: 'a curator read', user: curator, fields: undefined },
+      {
+        label: 'a fieldset read',
+        user: undefined,
+        fields: ['remedies'] as const
+      }
+    ])('embeds on $label too', async ({ user, fields }) => {
+      const view = storedMildiu();
+
+      const result = await useCase.execute(view.slug, user, {
+        include: ['remedies'],
+        ...(fields !== undefined ? { fields } : {})
+      });
+
+      expect(result.remedies?.[0]?.input).toStrictEqual(caldo);
+    });
+
+    it('forwards the fieldset to the repository without include', async () => {
+      const view = storedMildiu();
+
+      await useCase.execute(view.slug, undefined, {
+        include: ['remedies'],
+        fields: ['slug', 'remedies']
+      });
+
+      repository.assertFindActiveBySlugHasBeenCalledWith(view.slug, {
+        fields: ['slug', 'remedies']
+      });
+    });
+
+    it('makes no lookup without include and keeps the stored slugs', async () => {
+      const view = storedMildiu();
+
+      const result = await useCase.execute(view.slug, undefined);
+
+      remedyReader.assertFindActiveSummariesBySlugsNotCalled();
+      expect(result.remedies).toStrictEqual(view.remedies);
+    });
   });
 });

@@ -1,4 +1,5 @@
 import type { SupportResourcePrimitives } from '../../shared/domain/supportResource/index.js';
+import type { AnomalyRemedyPrimitives } from '../domain/entities/types/AnomalyRemedyPrimitives.js';
 
 /** The optional guidance fields shared by every anomaly representation. */
 export type GuidanceFields = {
@@ -13,6 +14,7 @@ export type GuidanceFields = {
   naturalEnemies?: string[];
   resources?: SupportResourcePrimitives[];
   confusedWith?: string[];
+  remedies?: AnomalyRemedyPrimitives[];
 };
 
 /**
@@ -32,6 +34,7 @@ export type GuidanceSource = {
   naturalEnemies?: string[] | undefined;
   resources?: SupportResourcePrimitives[] | undefined;
   confusedWith?: string[] | undefined;
+  remedies?: AnomalyRemedyPrimitives[] | undefined;
 };
 
 const OPTIONAL_GUIDANCE_KEYS = [
@@ -45,7 +48,8 @@ const OPTIONAL_GUIDANCE_KEYS = [
   'treatment',
   'naturalEnemies',
   'resources',
-  'confusedWith'
+  'confusedWith',
+  'remedies'
 ] as const satisfies ReadonlyArray<keyof GuidanceFields>;
 
 /**

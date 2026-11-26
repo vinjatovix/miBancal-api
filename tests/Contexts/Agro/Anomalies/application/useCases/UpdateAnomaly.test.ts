@@ -6,12 +6,15 @@ import {
 } from '../../../../../../src/Contexts/shared/application/cache/index.js';
 import {
   DomainNotFoundException,
+  DomainStaleVersionException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { CacheRepositoryFake } from '../../../../shared/__mocks__/CacheRepositoryFake.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepositoryMock.js';
 import { AnomalyRepositoryMock } from '../../__mocks__/AnomalyRepositoryMock.js';
+import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
+import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
 
@@ -20,16 +23,19 @@ const USER = 'curator';
 describe('UpdateAnomaly', () => {
   let repository: AnomalyRepositoryMock;
   let readRepository: AnomalyReadRepositoryMock;
+  let remedyReader: RemedySummaryReaderMock;
   let cache: CacheRepositoryFake;
   let useCase: UpdateAnomaly;
 
   beforeEach(() => {
     repository = new AnomalyRepositoryMock();
     readRepository = new AnomalyReadRepositoryMock();
+    remedyReader = new RemedySummaryReaderMock();
     cache = new CacheRepositoryFake();
     useCase = new UpdateAnomaly({
       anomalyRepository: repository,
       anomalyReadRepository: readRepository,
+      remedySummaryReader: remedyReader,
       cacheRepository: cache
     });
   });
@@ -135,5 +141,117 @@ describe('UpdateAnomaly', () => {
       )
     ).rejects.toBeInstanceOf(InvalidArgumentException);
     repository.assertUpdateNotCalled();
+  });
+
+  describe('remedies', () => {
+    const { of: remedy } = AnomalyRemedyMother;
+
+    const storedWithRemedies = () => {
+      const anomaly = AnomalyScenarios.withRemedies();
+      repository.addToStorage(anomaly);
+      return anomaly;
+    };
+
+    it('checks a sent list once with the normalised inputs and stores it', async () => {
+      const anomaly = storedWithRemedies();
+      remedyReader.givenExistingSlugs('jabon-potasico');
+
+      const updated = await useCase.execute(
+        {
+          idOrSlug: anomaly.slug,
+          remedies: [remedy(' jabon-potasico ', ['curative'])]
+        },
+        USER,
+        [0]
+      );
+
+      remedyReader.assertFindExistingSlugsCalledOnceWith(['jabon-potasico']);
+      expect(updated.remedies).toStrictEqual([
+        remedy('jabon-potasico', ['curative'])
+      ]);
+      repository.assertUpdateCalled();
+    });
+
+    it.each([
+      { label: 'cleared with null', changes: { remedies: null } },
+      { label: 'omitted', changes: { name: 'Mildiu velloso' } }
+    ])('makes no lookup when remedies is $label', async ({ changes }) => {
+      const anomaly = storedWithRemedies();
+
+      await useCase.execute({ idOrSlug: anomaly.slug, ...changes }, USER, [0]);
+
+      remedyReader.assertFindExistingSlugsNotCalled();
+      repository.assertUpdateCalled();
+    });
+
+    it('refuses an input that is not active, writing nothing and keeping the cache', async () => {
+      const anomaly = storedWithRemedies();
+
+      await expect(
+        useCase.execute(
+          { idOrSlug: anomaly.slug, remedies: [remedy('ghost-input')] },
+          USER,
+          [0]
+        )
+      ).rejects.toBeInstanceOf(InvalidArgumentException);
+
+      repository.assertUpdateNotCalled();
+      expect(cache.deleteMock).not.toHaveBeenCalled();
+      expect(cache.bumpGenerationMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a repeated purpose without any lookup', async () => {
+      const anomaly = storedWithRemedies();
+
+      await expect(
+        useCase.execute(
+          {
+            idOrSlug: anomaly.slug,
+            remedies: [remedy('caldo-bordeles', ['curative', 'curative'])]
+          },
+          USER,
+          [0]
+        )
+      ).rejects.toBeInstanceOf(InvalidArgumentException);
+
+      remedyReader.assertFindExistingSlugsNotCalled();
+      repository.assertUpdateNotCalled();
+    });
+
+    it('still checks the stored list sent again, and keeps the version', async () => {
+      const anomaly = storedWithRemedies();
+      remedyReader.givenExistingSlugs(
+        'caldo-bordeles',
+        'cola-caballo',
+        'infusion-manzanilla'
+      );
+
+      const updated = await useCase.execute(
+        { idOrSlug: anomaly.slug, remedies: AnomalyRemedyMother.mildiuList() },
+        USER,
+        [0]
+      );
+
+      remedyReader.assertFindExistingSlugsCalledOnceWith([
+        'caldo-bordeles',
+        'cola-caballo',
+        'infusion-manzanilla'
+      ]);
+      expect(updated.version).toBe(0);
+    });
+
+    it('refuses a version mismatch before any lookup', async () => {
+      const anomaly = storedWithRemedies();
+
+      await expect(
+        useCase.execute(
+          { idOrSlug: anomaly.slug, remedies: [remedy('caldo-bordeles')] },
+          USER,
+          [7]
+        )
+      ).rejects.toBeInstanceOf(DomainStaleVersionException);
+
+      remedyReader.assertFindExistingSlugsNotCalled();
+    });
   });
 });

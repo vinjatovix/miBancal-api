@@ -2,10 +2,16 @@ import httpStatus from 'http-status';
 
 import {
   createAnomalyRequest,
+  getAnomalyByIdOrSlugRequest,
+  listAnomaliesRequest,
   updateAnomalyRequest
 } from '../../../../../src/apps/agroApi/controllers/Anomalies/requestSchemas.js';
-import type { RequestSchemas } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
+import {
+  getValidatedRequest,
+  type RequestSchemas
+} from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
+import { AnomalyRemedyMother } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyScenarios.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
@@ -158,6 +164,196 @@ describe('Anomaly requestSchemas', () => {
       });
 
       expect(errors).toHaveProperty(['resources.0.url']);
+    });
+  });
+
+  describe('remedies in the create and update bodies', () => {
+    const params = { idOrSlug: 'mildiu' };
+    const { of: remedy } = AnomalyRemedyMother;
+
+    const createWith = (remedies: unknown) => ({
+      body: { ...AnomalyScenarios.createDtoBase(), remedies }
+    });
+    const updateWith = (remedies: unknown) => ({
+      params,
+      body: { remedies }
+    });
+
+    it.each([
+      ['create', createAnomalyRequest, createWith],
+      ['update', updateAnomalyRequest, updateWith]
+    ] as const)(
+      'should accept remedies with and without purposes on %s',
+      async (_operation, schemas, partsWith) => {
+        const error = await validate(
+          schemas,
+          partsWith([
+            remedy('caldo-bordeles', ['curative', 'preventive']),
+            remedy('cola-caballo')
+          ])
+        );
+
+        expect(error).toBeUndefined();
+      }
+    );
+
+    it.each([
+      {
+        label: 'an input that is not kebab-case',
+        remedies: [remedy('Caldo bordelés')],
+        path: 'remedies.0.input'
+      },
+      {
+        label: 'a UUID-shaped input',
+        remedies: [remedy(random.uuid())],
+        path: 'remedies.0.input'
+      },
+      {
+        label: 'an unknown purpose',
+        remedies: [
+          { input: 'caldo-bordeles', purposes: ['curative', 'repellent'] }
+        ],
+        path: 'remedies.0.purposes.1'
+      },
+      {
+        label: 'null purposes',
+        remedies: [{ input: 'caldo-bordeles', purposes: null }],
+        path: 'remedies.0.purposes'
+      },
+      {
+        label: 'an unknown key in an item',
+        remedies: [{ input: 'caldo-bordeles', dosage: '10 ml' }],
+        path: 'remedies.0.dosage'
+      },
+      {
+        label: 'more than 200 remedies',
+        remedies: Array.from({ length: 201 }, (_, index) =>
+          remedy(`input-${index}`)
+        ),
+        path: 'remedies'
+      }
+    ])('should reject $label at $path', async ({ remedies, path }) => {
+      const createErrors = await errorsOf(
+        createAnomalyRequest,
+        createWith(remedies)
+      );
+      const updateErrors = await errorsOf(
+        updateAnomalyRequest,
+        updateWith(remedies)
+      );
+
+      expect(createErrors).toHaveProperty([path]);
+      expect(updateErrors).toHaveProperty([path]);
+    });
+
+    it('should accept null to clear remedies on update', async () => {
+      expect(
+        await validate(updateAnomalyRequest, updateWith(null))
+      ).toBeUndefined();
+    });
+
+    it('should reject null remedies on create', async () => {
+      const errors = await errorsOf(createAnomalyRequest, createWith(null));
+
+      expect(errors).toHaveProperty(['remedies']);
+    });
+  });
+
+  describe('include on the anomaly reads', () => {
+    const reads = [
+      {
+        read: 'detail',
+        schemas: getAnomalyByIdOrSlugRequest,
+        params: { idOrSlug: 'mildiu' }
+      },
+      { read: 'listing', schemas: listAnomaliesRequest, params: {} }
+    ];
+
+    it.each(reads)(
+      'should accept include=remedies on the $read',
+      async ({ schemas, params }) => {
+        const error = await validate(schemas, {
+          params,
+          query: { include: 'remedies' }
+        });
+
+        expect(error).toBeUndefined();
+      }
+    );
+
+    it.each(['family', '', 'remedies,family'])(
+      'should reject include=%j on both reads',
+      async (include) => {
+        for (const { schemas, params } of reads) {
+          const errors = await errorsOf(schemas, {
+            params,
+            query: { include }
+          });
+
+          expect(errors).toHaveProperty(['include']);
+        }
+      }
+    );
+  });
+
+  describe('filter[remedy] on the listing', () => {
+    const listQueryOf = async (query: NonNullable<RequestParts>['query']) => {
+      const { res } = buildResponse();
+      const error = await runWithValidation(
+        listAnomaliesRequest,
+        buildRequest({ query }),
+        res
+      );
+      expect(error).toBeUndefined();
+
+      return getValidatedRequest(res, listAnomaliesRequest).query;
+    };
+
+    it.each([
+      ['a linked input', 'caldo-bordeles'],
+      ['a well-formed slug that names no input', 'no-such-input']
+    ])('should accept eq with %s', async (_case, slug) => {
+      const query = await listQueryOf({ filter: { remedy: { eq: slug } } });
+
+      expect(query.filter?.remedy).toStrictEqual({ eq: slug });
+    });
+
+    it('should accept in with several slugs', async () => {
+      const query = await listQueryOf({
+        filter: { remedy: { in: 'caldo-bordeles,jabon-potasico' } }
+      });
+
+      expect(query.filter?.remedy).toStrictEqual({
+        in: ['caldo-bordeles', 'jabon-potasico']
+      });
+    });
+
+    it('should reject both operators together', async () => {
+      const errors = await errorsOf(listAnomaliesRequest, {
+        query: {
+          filter: {
+            remedy: { eq: 'caldo-bordeles', in: 'jabon-potasico' }
+          }
+        }
+      });
+
+      expect(errors).toHaveProperty(['filter.remedy']);
+    });
+
+    it('should reject an input name instead of a slug in eq', async () => {
+      const errors = await errorsOf(listAnomaliesRequest, {
+        query: { filter: { remedy: { eq: 'Caldo bordelés' } } }
+      });
+
+      expect(errors).toHaveProperty(['filter.remedy.eq']);
+    });
+
+    it('should reject an input name instead of a slug at its index in in', async () => {
+      const errors = await errorsOf(listAnomaliesRequest, {
+        query: { filter: { remedy: { in: 'caldo-bordeles,Jabón potásico' } } }
+      });
+
+      expect(errors).toHaveProperty(['filter.remedy.in.1']);
     });
   });
 });

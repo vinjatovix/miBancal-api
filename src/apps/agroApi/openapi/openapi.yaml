@@ -595,6 +595,7 @@ paths:
           schema:
             $ref: '#/components/schemas/ListPagination'
         - $ref: '#/components/parameters/AnomalyFields'
+        - $ref: '#/components/parameters/AnomalyInclude'
       responses:
         '200':
           description: OK
@@ -621,7 +622,8 @@ paths:
       summary: Create anomaly
       description: >
         Creates a new anomaly in the shared diagnosis catalog. Requires
-        authentication and either `admin` or `collaborator` role.
+        authentication and either `admin` or `collaborator` role. Every
+        `remedies[].input` must be an active garden input, else 400.
       security:
         - bearerAuth: []
       requestBody:
@@ -661,6 +663,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/AnomalyIdOrSlug'
         - $ref: '#/components/parameters/AnomalyFields'
+        - $ref: '#/components/parameters/AnomalyInclude'
       responses:
         '200':
           description: OK
@@ -674,7 +677,7 @@ paths:
                   - $ref: '#/components/schemas/Anomaly'
                   - $ref: '#/components/schemas/AnomalyFieldset'
         '304':
-          # Only for a read without `fields`.
+          # Only for a read without `fields` or `include`.
           $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
@@ -688,7 +691,8 @@ paths:
       summary: Update anomaly
       description: >
         Updates an existing anomaly by UUID or slug. Requires authentication,
-        mandatory `If-Match`, and either `admin` or `collaborator` role.
+        mandatory `If-Match`, and either `admin` or `collaborator` role. Every
+        `remedies[].input` must be an active garden input, else 400.
       security:
         - bearerAuth: []
       parameters:
@@ -2917,8 +2921,9 @@ components:
         JSON:API sparse fieldset. `fields[anomalies]` is a comma-separated list
         of top-level fields: `id`, `slug`, `name`, `scientificName`, `category`,
         `description`, `symptoms`, `damage`, `causes`, `affectedCrops`,
-        `prevention`, `treatment`, `naturalEnemies`, `status`, `deletedAt`,
-        `metadata`, `version`. Same rules as for plants.
+        `prevention`, `treatment`, `naturalEnemies`, `resources`,
+        `confusedWith`, `remedies`, `status`, `deletedAt`, `metadata`,
+        `version`. Same rules as for plants.
       style: deepObject
       explode: true
       schema:
@@ -2928,6 +2933,24 @@ components:
           anomalies:
             type: string
             example: slug,name
+
+    AnomalyInclude:
+      in: query
+      name: include
+      description: >
+        JSON:API include, comma-separated. `remedies` sends each
+        `remedies[].input` as a `RemedySummary`, reading every input of the
+        response at once; an input that is no longer active keeps its plain
+        slug. Skipped when `fields[anomalies]` leaves out `remedies`. Any other
+        relation or an empty list → 400. The response carries no `ETag`.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        items:
+          type: string
+          enum: [remedies]
 
     GardenInputIdOrSlug:
       name: idOrSlug
@@ -3509,6 +3532,95 @@ components:
       items:
         $ref: '#/components/schemas/AnomalySlug'
 
+    RemedyPurpose:
+      type: string
+      description: >
+        What a linked input does against this anomaly: `preventive` (keeps it
+        from appearing) or `curative` (treats it once present).
+      enum: [preventive, curative]
+
+    RemedyPurposeSet:
+      type: array
+      description: >
+        A set: no repeats. Returned as `preventive`, `curative` whatever the
+        order sent, so reordering it is not a change. An empty list is stored
+        as absent; absent means the link is not qualified. The purposes qualify
+        the link, not the input: the same input can carry other purposes in
+        another anomaly.
+      maxItems: 2
+      uniqueItems: true
+      items:
+        $ref: '#/components/schemas/RemedyPurpose'
+
+    AnomalyRemedy:
+      type: object
+      additionalProperties: false
+      required: [input]
+      description: A link from this anomaly to a garden input of the catalog that treats it.
+      properties:
+        input:
+          description: Slug of an active garden input (checked when written).
+          allOf:
+            - $ref: '#/components/schemas/AnomalySlug'
+        purposes:
+          $ref: '#/components/schemas/RemedyPurposeSet'
+
+    AnomalyRemedyList:
+      type: array
+      description: >
+        Catalog remedies of the anomaly, in the curator's priority order (a
+        reorder is a change). Each input appears at most once. Unlike
+        `treatment` (free-text guidance, including cultural practices and
+        products missing from the catalog), each entry links a garden input
+        whose recipes and dosage are at `GET /api/v1/garden-inputs/{idOrSlug}`.
+        An empty list is stored as absent.
+      maxItems: 200
+      items:
+        $ref: '#/components/schemas/AnomalyRemedy'
+
+    RemedySummary:
+      description: >
+        Embedded garden input: enough to show the remedy and open its page.
+        Sent in place of the input slug with `include=remedies`.
+      type: object
+      additionalProperties: false
+      required: [id, slug, name, category]
+      properties:
+        id:
+          type: string
+        slug:
+          $ref: '#/components/schemas/RequiredShortText'
+        name:
+          $ref: '#/components/schemas/RequiredShortText'
+        category:
+          $ref: '#/components/schemas/GardenInputCategory'
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/GardenInputAction'
+
+    AnomalyRemedyView:
+      type: object
+      additionalProperties: false
+      required: [input]
+      properties:
+        input:
+          description: >
+            The input slug; with `include=remedies`, the input summary (or the
+            slug when the input is no longer active).
+          oneOf:
+            - $ref: '#/components/schemas/AnomalySlug'
+            - $ref: '#/components/schemas/RemedySummary'
+        purposes:
+          $ref: '#/components/schemas/RemedyPurposeSet'
+
+    AnomalyRemedyViewList:
+      type: array
+      description: Same list as `AnomalyRemedyList`, as read.
+      maxItems: 200
+      items:
+        $ref: '#/components/schemas/AnomalyRemedyView'
+
     Anomaly:
       type: object
       required: [id, slug, name, category, status]
@@ -3541,13 +3653,19 @@ components:
         prevention:
           $ref: '#/components/schemas/AnomalyTextList'
         treatment:
-          $ref: '#/components/schemas/AnomalyTextList'
+          description: >
+            Free-text treatment guidance. Catalog remedies are linked in
+            `remedies`.
+          allOf:
+            - $ref: '#/components/schemas/AnomalyTextList'
         naturalEnemies:
           $ref: '#/components/schemas/AnomalyTextList'
         resources:
           $ref: '#/components/schemas/AnomalyResourceList'
         confusedWith:
           $ref: '#/components/schemas/AnomalyConfusedWith'
+        remedies:
+          $ref: '#/components/schemas/AnomalyRemedyViewList'
         status:
           $ref: '#/components/schemas/AnomalyStatus'
         deletedAt:
@@ -3595,13 +3713,19 @@ components:
         prevention:
           $ref: '#/components/schemas/AnomalyTextList'
         treatment:
-          $ref: '#/components/schemas/AnomalyTextList'
+          description: >
+            Free-text treatment guidance. Catalog remedies are linked in
+            `remedies`.
+          allOf:
+            - $ref: '#/components/schemas/AnomalyTextList'
         naturalEnemies:
           $ref: '#/components/schemas/AnomalyTextList'
         resources:
           $ref: '#/components/schemas/AnomalyResourceList'
         confusedWith:
           $ref: '#/components/schemas/AnomalyConfusedWith'
+        remedies:
+          $ref: '#/components/schemas/AnomalyRemedyViewList'
         status:
           $ref: '#/components/schemas/AnomalyStatus'
         deletedAt:
@@ -3640,6 +3764,23 @@ components:
               $ref: '#/components/schemas/AnomalyCategory'
             in:
               $ref: '#/components/schemas/FilterTextList'
+        remedy:
+          description: >
+            Exactly one operator. Anomalies holding at least one remedy whose
+            input is the slug (`eq`) or one of the slugs (`in`), whatever its
+            purposes. A slug no anomaly links, or that names no input, gives an
+            empty page. Retired inputs still match: the link stays stored.
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq:
+              $ref: '#/components/schemas/AnomalySlug'
+            in:
+              description: Each entry is a garden input slug.
+              allOf:
+                - $ref: '#/components/schemas/FilterTextList'
 
     AnomalyListSort:
       type: object
@@ -3677,20 +3818,27 @@ components:
         prevention:
           $ref: '#/components/schemas/AnomalyTextList'
         treatment:
-          $ref: '#/components/schemas/AnomalyTextList'
+          description: >
+            Free-text treatment guidance. Catalog remedies are linked in
+            `remedies`.
+          allOf:
+            - $ref: '#/components/schemas/AnomalyTextList'
         naturalEnemies:
           $ref: '#/components/schemas/AnomalyTextList'
         resources:
           $ref: '#/components/schemas/AnomalyResourceList'
         confusedWith:
           $ref: '#/components/schemas/AnomalyConfusedWith'
+        remedies:
+          $ref: '#/components/schemas/AnomalyRemedyList'
 
     UpdateAnomaly:
       description: >
         JSON Merge Patch. Every field optional; `{}` is a no-op. `id`, `slug`,
         `version`, `status` and `metadata` are not accepted (the slug is
         immutable after creation). Optional fields and guidance lists accept
-        `null` to clear them.
+        `null` to clear them. `remedies` is replaced as a whole when sent;
+        `null` clears it.
       type: object
       additionalProperties: false
       properties:
@@ -3736,6 +3884,9 @@ components:
           items:
             $ref: '#/components/schemas/RequiredLongText'
         treatment:
+          description: >
+            Free-text treatment guidance. Catalog remedies are linked in
+            `remedies`.
           type: array
           nullable: true
           items:
@@ -3757,6 +3908,12 @@ components:
           maxItems: 200
           items:
             $ref: '#/components/schemas/AnomalySlug'
+        remedies:
+          type: array
+          nullable: true
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/AnomalyRemedy'
 
     # ---------- Garden Inputs ----------
 

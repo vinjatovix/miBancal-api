@@ -294,7 +294,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 ---
 
-### 6.7 Knowledge `[TARGET STATE (Pending Iterations [39](../../roadmap.md#iteration-39-implement-anomaly-domain-and-crud-endpoints) & [40](../../roadmap.md#iteration-40-implement-gardeninput-domain-and-crud-endpoints))]`
+### 6.7 Knowledge `[DELIVERED (Iterations 39, 40 & 41)]`
 
 - anomalies (unifies pests, diseases, disorders)
   - POST /api/v1/anomalies (admin | collaborator)
@@ -302,7 +302,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
   - GET /api/v1/anomalies/:id (public)
   - PATCH /api/v1/anomalies/:id (admin | collaborator)
   - DELETE /api/v1/anomalies/:id (admin | collaborator)
-  - GET /api/v1/anomalies/:id/treatments (public)
+  - remedies: `include=remedies` on both reads embeds each linked garden input; `filter[remedy][eq|in]=<garden-input slug>` on the listing finds the anomalies that link it (replaces the planned `GET /api/v1/anomalies/:id/treatments`, [Iteration 41](../../roadmap.md#iteration-41-map-therapeutic-links-in-anomaly-documents))
 - garden-inputs (unifies remedies, treatments, repellents, organic fertilizers)
   - POST /api/v1/garden-inputs (admin | collaborator)
   - GET /api/v1/garden-inputs (public)

@@ -16,6 +16,7 @@ import {
   toAnomalySparseView,
   type StoredAnomalyDocument
 } from './anomalyReadViewMapper.js';
+import { toAnomalyMongoFilter } from './toAnomalyMongoFilter.js';
 
 export type MongoAnomalyReadRepositoryDependencies = {
   db: Db;
@@ -37,6 +38,7 @@ const ANOMALY_PROJECTION = {
   naturalEnemies: 1,
   resources: 1,
   confusedWith: 1,
+  remedies: 1,
   status: 1,
   deletedAt: 1,
   metadata: 1,
@@ -79,6 +81,12 @@ export class MongoAnomalyReadRepository
     return fields === undefined
       ? toAnomalyReadView(document)
       : toAnomalySparseView(document, fields);
+  }
+
+  protected override toMongoFilter(
+    filter?: AnomalyFilter
+  ): Record<string, unknown> {
+    return toAnomalyMongoFilter(filter);
   }
 
   /** Soft-deleted anomalies are hidden from non-privileged readers. */

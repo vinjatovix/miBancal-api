@@ -8,31 +8,47 @@ import { ensureFound } from '../../../../shared/application/utils/ensureFound.js
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
 import { UuidValidator } from '../../../../shared/domain/valueObject/index.js';
 import type { Anomaly } from '../../domain/entities/Anomaly.js';
+import type { AnomalyGuidanceChanges } from '../../domain/entities/types/AnomalyGuidanceChanges.js';
+import type { AnomalyRemedyPrimitives } from '../../domain/entities/types/AnomalyRemedyPrimitives.js';
 import type { AnomalyRepository } from '../../domain/repositories/interfaces/AnomalyRepository.js';
 import { anomalyDomainMapper } from '../../mappers/anomalyDomainMapper.js';
 import { anomalyInputMapper } from '../../mappers/anomalyInputMapper.js';
-import type { AnomalyReadRepository } from '../queries/index.js';
+import type {
+  AnomalyReadRepository,
+  RemedySummaryReader
+} from '../queries/index.js';
 import { ensureConfusedWithExist } from './ensureConfusedWithExist.js';
+import { ensureRemediesExist } from './ensureRemediesExist.js';
 import type { UpdateAnomalyInput } from './interfaces/UpdateAnomalyInput.js';
 
 export type UpdateAnomalyDependencies = {
   anomalyRepository: AnomalyRepository;
   anomalyReadRepository: AnomalyReadRepository;
+  remedySummaryReader: RemedySummaryReader;
   cacheRepository: CacheRepository;
 };
+
+const remediesToCheck = (
+  changes: AnomalyGuidanceChanges,
+  anomaly: Anomaly
+): AnomalyRemedyPrimitives[] | undefined =>
+  Array.isArray(changes.remedies) ? anomaly.remedies : undefined;
 
 export class UpdateAnomaly {
   private readonly anomalyRepository: AnomalyRepository;
   private readonly anomalyReadRepository: AnomalyReadRepository;
+  private readonly remedySummaryReader: RemedySummaryReader;
   private readonly cacheRepository: CacheRepository;
 
   constructor({
     anomalyRepository,
     anomalyReadRepository,
+    remedySummaryReader,
     cacheRepository
   }: UpdateAnomalyDependencies) {
     this.anomalyRepository = anomalyRepository;
     this.anomalyReadRepository = anomalyReadRepository;
+    this.remedySummaryReader = remedySummaryReader;
     this.cacheRepository = cacheRepository;
   }
 
@@ -61,6 +77,11 @@ export class UpdateAnomaly {
     const before = anomalyDomainMapper.toPrimitives(anomaly);
 
     anomaly.updateGuidance(changes, user);
+
+    await ensureRemediesExist(
+      this.remedySummaryReader,
+      remediesToCheck(changes, anomaly)
+    );
 
     const after = anomalyDomainMapper.toPrimitives(anomaly);
 

@@ -2,8 +2,17 @@ import type { MetadataPrimitives } from '../../../../shared/domain/MetadataPrimi
 import type { SupportResourcePrimitives } from '../../../shared/domain/supportResource/index.js';
 import type {
   AnomalyCategory,
-  AnomalyStatus
+  AnomalyStatus,
+  RemedyPurpose
 } from '../../domain/entities/types/index.js';
+import type { RemedySummaryView } from './RemedySummaryReader.js';
+
+export type RemedyInputView = string | RemedySummaryView;
+
+export type AnomalyRemedyView = {
+  readonly input: RemedyInputView;
+  readonly purposes?: RemedyPurpose[];
+};
 
 /**
  * An anomaly as the catalog read path returns it: plain stored data shaped like
@@ -31,6 +40,7 @@ export type AnomalyReadView = {
   readonly resources?: SupportResourcePrimitives[];
   /** Slugs of look-alike anomalies (differential diagnosis); omitted when none. */
   readonly confusedWith?: string[];
+  readonly remedies?: AnomalyRemedyView[];
   /** `ACTIVE` or `DELETED`. */
   readonly status: `${AnomalyStatus}`;
   /** Present only while `DELETED`; omitted for an active anomaly. */
@@ -55,6 +65,7 @@ export const ANOMALY_FIELDS = [
   'naturalEnemies',
   'resources',
   'confusedWith',
+  'remedies',
   'status',
   'deletedAt',
   'metadata',
@@ -62,6 +73,10 @@ export const ANOMALY_FIELDS = [
 ] as const satisfies readonly (keyof AnomalyReadView)[];
 
 export type AnomalyField = (typeof ANOMALY_FIELDS)[number];
+
+export const ANOMALY_RELATIONS = ['remedies'] as const;
+
+export type AnomalyRelation = (typeof ANOMALY_RELATIONS)[number];
 
 /** What a read with a fieldset returns: `id` plus any subset of the fields. */
 export type AnomalySparseView = Pick<AnomalyReadView, 'id'> &

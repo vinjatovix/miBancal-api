@@ -1,5 +1,6 @@
 import type { SupportResourcePrimitives } from '../../../../shared/domain/supportResource/index.js';
 import type { AnomalyCategory } from '../../../domain/entities/types/AnomalyCategory.js';
+import type { AnomalyRemedyPrimitives } from '../../../domain/entities/types/AnomalyRemedyPrimitives.js';
 
 export interface CreateAnomalyDto {
   id: string;
@@ -17,4 +18,5 @@ export interface CreateAnomalyDto {
   naturalEnemies?: string[];
   resources?: SupportResourcePrimitives[];
   confusedWith?: string[];
+  remedies?: AnomalyRemedyPrimitives[];
 }

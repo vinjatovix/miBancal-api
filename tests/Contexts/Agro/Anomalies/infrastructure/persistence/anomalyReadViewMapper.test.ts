@@ -2,7 +2,10 @@ import {
   toAnomalyReadView,
   toAnomalySparseView
 } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/anomalyReadViewMapper.js';
+import { anomalyDomainMapper } from '../../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
+import { anomalyPersistenceMapper } from '../../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
+import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 
 describe('anomalyReadViewMapper', () => {
@@ -58,5 +61,53 @@ describe('anomalyReadViewMapper', () => {
       'name',
       'slug'
     ]);
+  });
+
+  describe('remedies', () => {
+    const withRemedies = () =>
+      AnomalyScenarios.storedBase({
+        confusedWith: ['oidio'],
+        remedies: AnomalyRemedyMother.mildiuList()
+      });
+
+    it('reads remedies as plain slugs right after confusedWith', () => {
+      const view = toAnomalyReadView(withRemedies());
+      const keys = Object.keys(view);
+
+      expect(view.remedies).toStrictEqual(AnomalyRemedyMother.mildiuList());
+      expect(keys.indexOf('remedies')).toBe(keys.indexOf('confusedWith') + 1);
+    });
+
+    it('returns only id and remedies for a remedies fieldset', () => {
+      const document = withRemedies();
+
+      expect(toAnomalySparseView(document, ['remedies'])).toStrictEqual({
+        id: toAnomalyReadView(document).id,
+        remedies: AnomalyRemedyMother.mildiuList()
+      });
+    });
+
+    it('has no remedies key for an anomaly without remedies, full or sparse', () => {
+      const document = AnomalyScenarios.storedBase();
+
+      expect(toAnomalyReadView(document)).not.toHaveProperty('remedies');
+      expect(toAnomalySparseView(document, ['remedies'])).not.toHaveProperty(
+        'remedies'
+      );
+    });
+
+    it('reads the same remedies as the write response for the same document', () => {
+      const document = AnomalyScenarios.mongoBase({
+        remedies: AnomalyRemedyMother.mildiuList()
+      });
+
+      const response = anomalyDomainMapper.toPrimitives(
+        anomalyPersistenceMapper.fromMongoDocument(document)
+      );
+
+      expect(toAnomalyReadView(document).remedies).toStrictEqual(
+        response.remedies
+      );
+    });
   });
 });

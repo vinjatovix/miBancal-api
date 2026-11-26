@@ -13,6 +13,8 @@ import { CacheRepositoryFake } from '../../../../shared/__mocks__/CacheRepositor
 import { random } from '../../../../shared/fixtures/random.js';
 import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepositoryMock.js';
 import { AnomalyRepositoryMock } from '../../__mocks__/AnomalyRepositoryMock.js';
+import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
+import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
 
@@ -21,16 +23,19 @@ const USER = 'curator';
 describe('CreateAnomaly', () => {
   let repository: AnomalyRepositoryMock;
   let readRepository: AnomalyReadRepositoryMock;
+  let remedyReader: RemedySummaryReaderMock;
   let cache: CacheRepositoryFake;
   let useCase: CreateAnomaly;
 
   beforeEach(() => {
     repository = new AnomalyRepositoryMock();
     readRepository = new AnomalyReadRepositoryMock();
+    remedyReader = new RemedySummaryReaderMock();
     cache = new CacheRepositoryFake();
     useCase = new CreateAnomaly({
       anomalyRepository: repository,
       anomalyReadRepository: readRepository,
+      remedySummaryReader: remedyReader,
       cacheRepository: cache
     });
   });
@@ -109,5 +114,96 @@ describe('CreateAnomaly', () => {
       InvalidArgumentException
     );
     repository.assertSaveNotCalled();
+  });
+
+  describe('remedies', () => {
+    const { of: remedy } = AnomalyRemedyMother;
+
+    it('checks the normalised inputs once and saves the anomaly with them', async () => {
+      remedyReader.givenExistingSlugs('caldo-bordeles', 'cola-caballo');
+      const dto = AnomalyScenarios.createDtoBase({
+        remedies: [
+          remedy(' caldo-bordeles ', ['curative', 'preventive']),
+          remedy('cola-caballo', [])
+        ]
+      });
+
+      const anomaly = await useCase.execute(dto, USER);
+
+      remedyReader.assertFindExistingSlugsCalledOnceWith([
+        'caldo-bordeles',
+        'cola-caballo'
+      ]);
+      expect(anomaly.remedies).toStrictEqual([
+        remedy('caldo-bordeles', ['preventive', 'curative']),
+        remedy('cola-caballo')
+      ]);
+      repository.assertSaveHasBeenCalledWith(anomaly);
+    });
+
+    it.each([
+      {
+        label: 'a repeated input',
+        remedies: [remedy('caldo-bordeles'), remedy('caldo-bordeles')]
+      },
+      {
+        label: 'a repeated purpose',
+        remedies: [remedy('caldo-bordeles', ['curative', 'curative'])]
+      }
+    ])('refuses $label without any lookup or save', async ({ remedies }) => {
+      const dto = AnomalyScenarios.createDtoBase({ remedies });
+
+      await expect(useCase.execute(dto, USER)).rejects.toBeInstanceOf(
+        InvalidArgumentException
+      );
+
+      remedyReader.assertFindExistingSlugsNotCalled();
+      repository.assertSaveNotCalled();
+    });
+
+    it('refuses an input that is not active, saving nothing and keeping the cache', async () => {
+      remedyReader.givenExistingSlugs('caldo-bordeles');
+      const dto = AnomalyScenarios.createDtoBase({
+        remedies: [remedy('caldo-bordeles'), remedy('ghost-input')]
+      });
+
+      await expect(useCase.execute(dto, USER)).rejects.toBeInstanceOf(
+        InvalidArgumentException
+      );
+
+      repository.assertSaveNotCalled();
+      expect(cache.deleteMock).not.toHaveBeenCalled();
+      expect(cache.bumpGenerationMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { label: 'without remedies', overrides: {} },
+      { label: 'with an empty list', overrides: { remedies: [] } }
+    ])(
+      'makes no lookup and saves no remedies $label',
+      async ({ overrides }) => {
+        const dto = AnomalyScenarios.createDtoBase(overrides);
+
+        const anomaly = await useCase.execute(dto, USER);
+
+        remedyReader.assertFindExistingSlugsNotCalled();
+        expect(
+          repository.getStoredPrimitives(anomaly.idValue)
+        ).not.toHaveProperty('remedies');
+      }
+    );
+
+    it('refuses an unknown confusedWith slug before looking up any remedy', async () => {
+      const dto = AnomalyScenarios.createDtoBase({
+        confusedWith: ['ghost'],
+        remedies: [remedy('caldo-bordeles')]
+      });
+
+      await expect(useCase.execute(dto, USER)).rejects.toBeInstanceOf(
+        InvalidArgumentException
+      );
+
+      remedyReader.assertFindExistingSlugsNotCalled();
+    });
   });
 });

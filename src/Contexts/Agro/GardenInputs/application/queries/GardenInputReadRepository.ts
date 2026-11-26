@@ -7,7 +7,8 @@ import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { GardenInputFilter } from '../../domain/entities/types/GardenInputFilter.js';
 import type {
   GardenInputField,
-  GardenInputSparseView
+  GardenInputSparseView,
+  GardenInputSummary
 } from './GardenInputReadView.js';
 
 export interface GardenInputReadRepository {
@@ -31,4 +32,7 @@ export interface GardenInputReadRepository {
     options?: Omit<QueryOptions<GardenInputFilter, GardenInputField>, 'include'>
   ): Promise<PaginatedResult<GardenInputSparseView>>;
   findExistingSlugs(slugs: readonly string[]): Promise<readonly string[]>;
+  findActiveSummariesBySlugs(
+    slugs: readonly string[]
+  ): Promise<readonly GardenInputSummary[]>;
 }

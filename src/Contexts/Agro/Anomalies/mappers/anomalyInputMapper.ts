@@ -20,7 +20,8 @@ const CHANGE_KEYS = [
   'treatment',
   'naturalEnemies',
   'resources',
-  'confusedWith'
+  'confusedWith',
+  'remedies'
 ] as const satisfies ReadonlyArray<keyof AnomalyGuidanceChanges>;
 
 export const anomalyInputMapper: AnomalyInputMapper = {

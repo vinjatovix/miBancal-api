@@ -3,12 +3,14 @@ import { createAnomalyId } from '../../../../../../src/Contexts/Agro/Anomalies/d
 import { Anomaly } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import type { AnomalyPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyPrimitives.js';
 import type { AnomalyProps } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyProps.js';
+import type { AnomalyRemedyPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyRemedyPrimitives.js';
 import { AnomalyStatus } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyStatus.js';
 import type { StoredAnomalyDocument } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/anomalyReadViewMapper.js';
 import type { MongoAnomalyDocument } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/types/MongoAnomalyDocument.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { AnomalyRemedyMother } from './AnomalyRemedyMother.js';
 
 const USER = 'test-user';
 
@@ -35,6 +37,11 @@ export const AnomalyScenarios = {
       metadata: Metadata.create(USER),
       ...overrides
     }),
+
+  withRemedies: (
+    remedies: AnomalyRemedyPrimitives[] = AnomalyRemedyMother.mildiuList(),
+    overrides?: Partial<AnomalyProps>
+  ): Anomaly => AnomalyScenarios.domainBase({ ...overrides, remedies }),
 
   domainDeleted: (overrides?: Partial<AnomalyProps>): Anomaly =>
     Anomaly.create({

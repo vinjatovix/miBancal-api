@@ -11,27 +11,37 @@ import { UuidValidator } from '../../../../shared/domain/valueObject/index.js';
 import type {
   AnomalyField,
   AnomalyReadRepository,
-  AnomalySparseView
+  AnomalyRelation,
+  AnomalySparseView,
+  RemedySummaryReader
 } from '../queries/index.js';
 import { canSeeDeletedAnomalies } from './canSeeDeletedAnomalies.js';
+import {
+  embedRemedySummaries,
+  embedsRemedies
+} from './embedRemedySummaries.js';
 
 export type GetAnomalyBySlugDependencies = {
   anomalyReadRepository: AnomalyReadRepository;
+  remedySummaryReader: RemedySummaryReader;
   cacheRepository: CacheRepository;
   cacheCatalogTtlSeconds: number;
 };
 
 export class GetAnomalyBySlug {
   private readonly anomalyReadRepository: AnomalyReadRepository;
+  private readonly remedySummaryReader: RemedySummaryReader;
   private readonly cacheRepository: CacheRepository;
   private readonly cacheCatalogTtlSeconds: number;
 
   constructor({
     anomalyReadRepository,
+    remedySummaryReader,
     cacheRepository,
     cacheCatalogTtlSeconds
   }: GetAnomalyBySlugDependencies) {
     this.anomalyReadRepository = anomalyReadRepository;
+    this.remedySummaryReader = remedySummaryReader;
     this.cacheRepository = cacheRepository;
     this.cacheCatalogTtlSeconds = cacheCatalogTtlSeconds;
   }
@@ -39,27 +49,29 @@ export class GetAnomalyBySlug {
   async execute(
     idOrSlug: string,
     user: UserSessionInfo | undefined,
-    options: ReadOptions<AnomalyField> = {}
+    options: ReadOptions<AnomalyField, AnomalyRelation> = {}
   ): Promise<AnomalySparseView> {
+    const { include: _include, ...readOptions } = options;
     const isPrivilegedRead = canSeeDeletedAnomalies(user);
-    const isSparseFieldRead = options.fields !== undefined;
+    const isSparseFieldRead = readOptions.fields !== undefined;
     const shouldBypassCatalogCache = isPrivilegedRead || isSparseFieldRead;
     const byId = UuidValidator.isValid(idOrSlug);
 
     if (shouldBypassCatalogCache) {
-      return ensureFound(
-        await this.readFor(idOrSlug, byId, isPrivilegedRead, options),
+      const found = ensureFound(
+        await this.readFor(idOrSlug, byId, isPrivilegedRead, readOptions),
         'Anomaly',
         idOrSlug,
         byId ? undefined : 'slug'
       );
+      return this.withRemedies(found, options);
     }
 
     const key = byId
       ? catalogIdKey('anomalies', idOrSlug)
       : catalogSlugKey('anomalies', idOrSlug);
 
-    return cacheAside(
+    const cached = await cacheAside(
       this.cacheRepository,
       key,
       this.cacheCatalogTtlSeconds,
@@ -71,6 +83,21 @@ export class GetAnomalyBySlug {
           byId ? undefined : 'slug'
         )
     );
+
+    return this.withRemedies(cached, options);
+  }
+
+  private async withRemedies(
+    view: AnomalySparseView,
+    options: ReadOptions<AnomalyField, AnomalyRelation>
+  ): Promise<AnomalySparseView> {
+    if (!embedsRemedies(options)) return view;
+
+    const [embedded = view] = await embedRemedySummaries(
+      [view],
+      this.remedySummaryReader
+    );
+    return embedded;
   }
 
   private readFor(

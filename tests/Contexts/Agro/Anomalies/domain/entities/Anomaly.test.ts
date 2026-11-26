@@ -6,11 +6,17 @@ import {
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
+import { invalidArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
+import { AnomalyRemedyMother } from '../mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../mothers/AnomalyScenarios.js';
 
 const USER = 'curator';
+
+const LATER = new Date(Date.now() + 60_000);
+
+const { of: remedy } = AnomalyRemedyMother;
 
 describe('Anomaly aggregate', () => {
   describe('create', () => {
@@ -225,6 +231,155 @@ describe('Anomaly aggregate', () => {
 
       expect(anomaly.resources).toBeUndefined();
       expect(anomaly.confusedWith).toStrictEqual(['oidio']);
+    });
+  });
+
+  describe('remedies', () => {
+    it('keeps the order sent and returns purposes as preventive then curative', () => {
+      const anomaly = AnomalyScenarios.withRemedies([
+        remedy('caldo-bordeles', ['curative']),
+        remedy('cola-caballo'),
+        remedy('infusion-manzanilla', ['curative', 'preventive'])
+      ]);
+
+      expect(anomaly.remedies).toStrictEqual([
+        remedy('caldo-bordeles', ['curative']),
+        remedy('cola-caballo'),
+        remedy('infusion-manzanilla', ['preventive', 'curative'])
+      ]);
+    });
+
+    it('drops an empty remedies list and an empty purposes set', () => {
+      expect(AnomalyScenarios.withRemedies([]).remedies).toBeUndefined();
+      expect(
+        AnomalyScenarios.withRemedies([remedy('caldo-bordeles', [])]).remedies
+      ).toStrictEqual([remedy('caldo-bordeles')]);
+    });
+
+    it('has no remedies when none were given', () => {
+      expect(AnomalyScenarios.domainBase().remedies).toBeUndefined();
+    });
+
+    it.each([
+      {
+        label: 'a repeated input',
+        remedies: [remedy('caldo-bordeles'), remedy('Caldo-Bordeles')],
+        key: 'remedies.1.input'
+      },
+      {
+        label: 'a repeated purpose',
+        remedies: [remedy('caldo-bordeles', ['curative', 'curative'])],
+        key: 'remedies.0.purposes'
+      }
+    ])('refuses to load $label', ({ remedies, key }) => {
+      const errors = invalidArgumentErrorsOf(() =>
+        AnomalyScenarios.withRemedies(remedies)
+      );
+
+      expect(Object.keys(errors)).toEqual([key]);
+    });
+
+    it('replaces the whole list and refreshes the metadata', () => {
+      const anomaly = AnomalyScenarios.withRemedies();
+
+      anomaly.updateGuidance(
+        { remedies: [remedy('jabon-potasico', ['curative'])] },
+        USER,
+        LATER
+      );
+
+      expect(anomaly.remedies).toStrictEqual([
+        remedy('jabon-potasico', ['curative'])
+      ]);
+      expect(anomaly.metadata.toPrimitives().updatedAt).toEqual(LATER);
+    });
+
+    it('clears the list with null and leaves the treatment as it was', () => {
+      const anomaly = AnomalyScenarios.withRemedies();
+      const treatment = anomaly.treatment;
+
+      anomaly.updateGuidance({ remedies: null }, USER);
+
+      expect(anomaly.remedies).toBeUndefined();
+      expect(anomaly.treatment).toStrictEqual(treatment);
+    });
+
+    it.each([
+      { label: 'nothing is sent', changes: {} },
+      { label: 'another field changes', changes: { name: 'Mildiu velloso' } }
+    ])('keeps the stored list when $label', ({ changes }) => {
+      const anomaly = AnomalyScenarios.withRemedies();
+
+      anomaly.updateGuidance(changes, USER);
+
+      expect(anomaly.remedies).toStrictEqual(AnomalyRemedyMother.mildiuList());
+    });
+
+    it.each([
+      {
+        label: 'the stored list is sent again',
+        remedies: AnomalyRemedyMother.mildiuList()
+      },
+      {
+        label: 'only the purposes come in another order',
+        remedies: [
+          remedy('caldo-bordeles', ['curative']),
+          remedy('cola-caballo', ['curative']),
+          remedy('infusion-manzanilla', ['curative', 'preventive'])
+        ]
+      }
+    ])('is not a change when $label', ({ remedies }) => {
+      const anomaly = AnomalyScenarios.withRemedies();
+      const before = anomaly.metadata.toPrimitives();
+
+      anomaly.updateGuidance({ remedies }, USER, LATER);
+
+      expect(anomaly.metadata.toPrimitives()).toEqual(before);
+    });
+
+    it('is a change when the same inputs come in another order', () => {
+      const anomaly = AnomalyScenarios.withRemedies();
+      const reordered = [...AnomalyRemedyMother.mildiuList()].reverse();
+
+      anomaly.updateGuidance({ remedies: reordered }, USER, LATER);
+
+      expect(anomaly.remedies).toStrictEqual(reordered);
+      expect(anomaly.metadata.toPrimitives().updatedAt).toEqual(LATER);
+    });
+
+    it.each([
+      {
+        label: 'a repeated input',
+        remedies: [remedy('jabon-potasico'), remedy('jabon-potasico')],
+        key: 'remedies.1.input'
+      },
+      {
+        label: 'a repeated purpose',
+        remedies: [remedy('jabon-potasico', ['preventive', 'preventive'])],
+        key: 'remedies.0.purposes'
+      }
+    ])('refuses $label and stays as it was', ({ remedies, key }) => {
+      const anomaly = AnomalyScenarios.withRemedies();
+      const before = anomaly.metadata.toPrimitives();
+
+      const errors = invalidArgumentErrorsOf(() =>
+        anomaly.updateGuidance({ remedies }, USER, LATER)
+      );
+
+      expect(Object.keys(errors)).toEqual([key]);
+      expect(anomaly.remedies).toStrictEqual(AnomalyRemedyMother.mildiuList());
+      expect(anomaly.metadata.toPrimitives()).toEqual(before);
+    });
+
+    it('refuses any remedy change on a deleted anomaly before checking the list', () => {
+      const anomaly = AnomalyScenarios.domainDeleted();
+
+      expect(() =>
+        anomaly.updateGuidance(
+          { remedies: [remedy('jabon-potasico'), remedy('jabon-potasico')] },
+          USER
+        )
+      ).toThrow(DomainConflictException);
     });
   });
 });

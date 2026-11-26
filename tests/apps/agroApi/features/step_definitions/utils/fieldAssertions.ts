@@ -35,15 +35,27 @@ export type MatchRow = {
   value: string;
 };
 
+const isIndexSegment = (key: string): boolean => /^\d+$/.test(key);
+
+const segmentOf = (value: unknown, key: string): unknown => {
+  if (Array.isArray(value) && !isIndexSegment(key)) {
+    return value.map((element) => segmentOf(element, key));
+  }
+
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.hasOwn(value, key)
+  ) {
+    return (value as Record<string, unknown>)[key];
+  }
+
+  return undefined;
+};
+
 /** Value at a dot path (`a.b.c`), or `undefined` when any segment is missing. */
 export const valueAtPath = (obj: unknown, path: string): unknown =>
-  path.split('.').reduce((acc, key) => {
-    if (typeof acc === 'object' && acc !== null && Object.hasOwn(acc, key)) {
-      return (acc as Record<string, unknown>)[key];
-    }
-
-    return undefined;
-  }, obj);
+  path.split('.').reduce((value, key) => segmentOf(value, key), obj);
 
 // A comma-separated cell is a list; each item is parsed like a single value.
 function parseExpected(value: string): unknown {

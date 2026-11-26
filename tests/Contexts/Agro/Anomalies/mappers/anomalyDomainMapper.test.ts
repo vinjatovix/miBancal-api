@@ -1,5 +1,6 @@
 import { Anomaly } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import { anomalyDomainMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
+import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
 describe('anomalyDomainMapper', () => {
@@ -32,5 +33,28 @@ describe('anomalyDomainMapper', () => {
 
     expect(typeof primitives.deletedAt).toBe('string');
     expect(primitives.status).toBe('DELETED');
+  });
+
+  it('round-trips remedies, placed right after confusedWith', () => {
+    const primitives = AnomalyScenarios.primitivesBase({
+      confusedWith: ['oidio'],
+      remedies: AnomalyRemedyMother.mildiuList()
+    });
+
+    const back = anomalyDomainMapper.toPrimitives(
+      anomalyDomainMapper.fromPrimitives(primitives)
+    );
+
+    expect(back).toStrictEqual(primitives);
+    const keys = Object.keys(back);
+    expect(keys.indexOf('remedies')).toBe(keys.indexOf('confusedWith') + 1);
+  });
+
+  it('has no remedies key for an anomaly without remedies', () => {
+    const primitives = anomalyDomainMapper.toPrimitives(
+      AnomalyScenarios.domainBase()
+    );
+
+    expect(primitives).not.toHaveProperty('remedies');
   });
 });

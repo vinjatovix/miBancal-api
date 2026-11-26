@@ -6,4 +6,5 @@ export interface AnomalyFilter {
   slug?: ExactFilter<string>;
   category?: ExactFilter<AnomalyCategory>;
   status?: ExactFilter<AnomalyStatus>;
+  remedy?: ExactFilter<string>;
 }
