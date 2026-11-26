@@ -19,6 +19,7 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { planOfTheOnlyFind } from '../../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { random } from '../../../../../shared/fixtures/random.js';
 import { BedFactory } from '../../../domain/mothers/BedFactory.js';
 
@@ -208,6 +209,75 @@ describe('MongoBedRepository', () => {
       await expect(
         repository.findOwnedActiveByIds([randomBedId()], random.uuid())
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe('findOwnedByIds', () => {
+    it("returns the owner's active and deleted beds among the ids", async () => {
+      const userId = randomUserId();
+      const active = BedFactory.create({ userId });
+      const deleted = BedFactory.create({
+        userId,
+        deleted: true,
+        deletedAt: new Date()
+      });
+      const unrelated = BedFactory.create({ userId });
+      for (const bed of [active, deleted, unrelated]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findOwnedByIds(
+        [active.id, deleted.id],
+        userId
+      );
+
+      expect(found.map((bed) => bed.id)).toHaveLength(2);
+      expect(found.map((bed) => bed.id)).toEqual(
+        expect.arrayContaining([active.id, deleted.id])
+      );
+    });
+
+    it('skips unknown ids and beds of another user', async () => {
+      const userId = randomUserId();
+      const own = BedFactory.create({ userId });
+      const foreign = BedFactory.create();
+      for (const bed of [own, foreign]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findOwnedByIds(
+        [own.id, foreign.id, randomBedId()],
+        userId
+      );
+
+      expect(found.map((bed) => bed.id)).toEqual([own.id]);
+    });
+
+    it('returns an empty list for no ids', async () => {
+      await expect(
+        repository.findOwnedByIds([], random.uuid())
+      ).resolves.toEqual([]);
+    });
+
+    it('reads the beds through the primary key, never a collection scan', async () => {
+      const userId = randomUserId();
+      const beds = [
+        BedFactory.create({ userId }),
+        BedFactory.create({ userId })
+      ];
+      for (const bed of beds) {
+        await repository.save(bed);
+      }
+
+      const stages = await planOfTheOnlyFind('beds', () =>
+        repository.findOwnedByIds(
+          beds.map((bed) => bed.id),
+          userId
+        )
+      );
+
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(stages).toContainEqual({ stage: 'IXSCAN', indexName: '_id_' });
     });
   });
 

@@ -2056,10 +2056,21 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: A versioned, cited dataset of `phenology.thermal` profiles (baseTemperature, upperCutoff, milestones with targetGdd and fromEvent, sources) for 8-10 catalog species under the mid-season reference cultivar convention, validated by a no-db contract test and applied through PATCH /api/v1/plants/{id} as a catalog maintainer with If-Match (dry run by default, idempotent, never overwrites a different profile silently). No migration, no direct database writes.
   ```
 
-## Iteration 84f (Proposal): Crop Thermal Progress & Adaptive Harvest Projection
+## Iteration 84f: Crop Thermal Progress & Adaptive Harvest Projection
 
-**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [weather.md](spec/modules/weather.md), [bed.md](spec/modules/bed.md)
+**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [weather.md](spec/modules/weather.md), [bed.md](spec/modules/bed.md), [plant.md](spec/modules/plant.md)
 
+- **Status**: ✅ Delivered (2026-11-26, branch `085-crop-thermal-progress`). `GET /api/v1/plant-instances/{id}?include=thermalProgress` and `GET /api/v1/plant-instances?include=thermalProgress` return each milestone's degree days, percentage, reached day or projection, as described in [plant-instance.md §5.5](spec/modules/plant-instance.md); the weather side is the in-process temperature outlook of [weather.md §8](spec/modules/weather.md). Plant milestones accept the `approximate` flag and the curated dataset uses it.
+- **Divergences recorded** (they supersede the Definition of Done below where they differ):
+  - No `null` progress: every requested crop carries a `thermalProgress` object, `{ status: 'unavailable', reason }` or `{ status: 'tracked', … }`.
+  - Codes are camelCase like the rest of the API: `indoor` instead of `indoor_protected`, the `greenhouse` warning instead of `greenhouse_ambient_untracked`; the other reasons are `harvested`, `noThermalProfile` and `noSiteCoordinates`.
+  - A `transplant` milestone counts from the first move into a bed that is not a seedbed, not from `transplantedAt` (the latest move); a crop sown in a garden bed counts from `sownAt`, and one only ever in seedbeds is `awaitingTransplant`.
+  - Only completed days count: the sums run from the milestone's start to yesterday, with "today" in the site's time zone.
+  - `percent` is capped at 100; a reached milestone keeps adding degree days and states its `reachedAt`.
+  - A response with progress carries no `ETag` (and never answers `304`), like every other tailored read.
+  - The plant-instance listing moved to the canonical `listQuerySchema` and gained `in` on `filter[bedId]` and `filter[plantId]`; its other parameters and defaults are unchanged.
+  - The previous wording of [plant-instance.md §5.5](spec/modules/plant-instance.md) (one progress object per crop, ten-year means, layout queries) is outdated and was rewritten.
+  - The projection beyond the forecast is a range from the typical temperatures ±1.5 °C, limited to one year from its start day (`latestAfter` or `notReachedWithinYear` past it).
 - **Value delivered**: Growers see the exact physiological heat units accumulated by each living crop instance, their percentage toward harvest, and a dynamically adapting harvest date that accounts for local microclimate and near-term weather forecasts.
 - **Available from Iteration 75**: every crop carries its read-only `transplants` history, and `PlantInstance.residences()` returns the bed and location of the crop for every day since sowing (same-day fixes keep the last move). `transplantedAt` is the **latest** move, so a milestone counted "from transplant" starts at the last move; pick the first move into a non-seedbed from the history if pricking out should not count. Known limitation: a crop never transplanted has no history, so its past days are placed in its bed's current location; if that bed is later moved to another location, the earlier days count there.
 - **Definition of Done**:
@@ -2095,6 +2106,23 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   CROP THERMAL PROGRESS AND ADAPTIVE HARVEST PROJECTION
   WHY: Fixed calendar maturity days fail when temperatures fluctuate; degree-days accumulated from real site weather predict development accurately.
   WHAT: Compute per-crop accumulated GDD from sownAt or transplantedAt using stored site daily Tmin/Tmax clamped to plant base/cutoff, expose % progress and projected harvest date via forecast + historical climatological mean, gracefully omit for crops without data/location, and flag greenhouse or bypass indoor beds.
+  ```
+
+## Iteration 84l (Proposal): Record the Planting Day of Bought Seedlings
+
+**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md)
+
+- **Value delivered**: Crops started from bought seedlings get sowing milestones that start on a realistic day, instead of on the day they were planted.
+- **Definition of Done**:
+  - A crop can record that it started as a bought seedling, with the day it was planted, separate from `sownAt`.
+  - Thermal progress counts `sowing` milestones of such a crop from an estimated or recorded sowing day, and says when the start is estimated.
+- **Dependencies**: Iteration 74, Iteration 84f.
+- **Risks**: Nurseries rarely state the sowing day; an estimate per species may be needed and must be labelled as approximate.
+- **Prompt for /speckit.specify**:
+  ```text
+  PLANTING DAY OF BOUGHT SEEDLINGS
+  WHY: A bought seedling is recorded with its planting day as sownAt, so its sowing milestones start late and its thermal progress is understated.
+  WHAT: Let a crop record that it started as a bought seedling and its planting day, and let thermal progress count sowing milestones from a recorded or estimated sowing day, labelled as such.
   ```
 
 ## Iteration 84g (Proposal): Degree-Day Phenological Model for Pests & Entomological Curation

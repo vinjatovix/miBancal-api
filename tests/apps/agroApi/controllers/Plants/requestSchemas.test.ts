@@ -1245,4 +1245,38 @@ describe('Plant requestSchemas: thermal profile', () => {
       expect(errors).toHaveProperty([path]);
     });
   });
+
+  describe('approximate milestones', () => {
+    it.each([true, false])(
+      'should accept a milestone marked approximate %s on create and update',
+      async (approximate) => {
+        const thermal = milestoneWith({ approximate });
+
+        expect(
+          await validate(createPlantRequest, {
+            body: buildCreatePlantBodyWithThermal(thermal)
+          })
+        ).toBeUndefined();
+        expect(
+          await validate(updatePlantRequest, {
+            params,
+            body: buildThermalUpdateBody(thermal)
+          })
+        ).toBeUndefined();
+      }
+    );
+
+    it.each(['yes', 1, null])(
+      'should reject %p as the approximate flag',
+      async (approximate) => {
+        const errors = await errorsOf(createPlantRequest, {
+          body: buildCreatePlantBodyWithThermal(milestoneWith({ approximate }))
+        });
+
+        expect(errors).toHaveProperty([
+          'phenology.thermal.milestones.0.approximate'
+        ]);
+      }
+    );
+  });
 });

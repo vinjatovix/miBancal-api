@@ -37,6 +37,7 @@ const forecastView = (
   expiresAt: '2026-11-21T02:00:00.000Z',
   stale: false,
   timezone: 'Europe/Madrid',
+  recentDays: [{ date: '2026-11-20', min: 4, max: 12 }],
   days,
   variables,
   moonByDate: moonCalendar(

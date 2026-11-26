@@ -39,6 +39,12 @@ export const ThermalMilestoneMother = {
       fromEvent: ThermalOriginEvent.SOWING,
       ...overrides
     };
+  },
+
+  approximate(
+    milestone: PlantThermalMilestonePrimitives
+  ): PlantThermalMilestonePrimitives {
+    return { ...milestone, approximate: true };
   }
 };
 
@@ -73,6 +79,15 @@ export class PlantThermalBuilder {
     milestones: PlantThermalMilestonePrimitives[]
   ): PlantThermalBuilder {
     return this.with({ milestones });
+  }
+
+  withApproximateHarvest(): PlantThermalBuilder {
+    return this.withMilestones([
+      ThermalMilestoneMother.approximate(
+        ThermalMilestoneMother.harvestFromTransplant()
+      ),
+      ThermalMilestoneMother.floweringFromSowing({ approximate: false })
+    ]);
   }
 
   withSources(sources: string[]): PlantThermalBuilder {

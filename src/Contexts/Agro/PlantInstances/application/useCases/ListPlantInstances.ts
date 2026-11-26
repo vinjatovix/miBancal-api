@@ -1,77 +1,87 @@
 import type { PaginatedResult } from '../../../../../shared/domain/query/interfaces/PaginatedResult.js';
 import type { PaginationParams } from '../../../../../shared/domain/query/interfaces/PaginationParams.js';
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
-import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
-import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import type {
+  ListPlantInstancesParams,
+  PlantInstanceRepository
+} from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import type { ComputeThermalProgress } from './ComputeThermalProgress.js';
+import type { CropRead } from './interfaces/CropRead.js';
+
+export type PlantInstanceIdFilter = {
+  eq?: string | undefined;
+  in?: readonly string[] | undefined;
+};
 
 export type ListPlantInstancesInput = {
   filter?:
     | {
-        bedId?: { eq?: string | undefined } | undefined;
-        plantId?: { eq?: string | undefined } | undefined;
+        bedId?: PlantInstanceIdFilter | undefined;
+        plantId?: PlantInstanceIdFilter | undefined;
       }
     | undefined;
-  sort?:
-    | {
-        sownAt?: 'asc' | 'desc' | undefined;
-      }
-    | undefined;
-  pagination?:
-    | {
-        page?: number | undefined;
-        limit?: number | undefined;
-      }
-    | undefined;
+  sort?: { sownAt?: 'asc' | 'desc' | undefined } | undefined;
+  pagination: PaginationParams;
+  includeThermalProgress?: boolean | undefined;
 };
 
 export type ListPlantInstancesDependencies = {
   plantInstanceRepository: PlantInstanceRepository;
+  computeThermalProgress: ComputeThermalProgress;
 };
 
-function extractFilter(filter: ListPlantInstancesInput['filter']) {
-  if (!filter) return {};
-  return {
-    bedId: filter.bedId?.eq,
-    plantId: filter.plantId?.eq
-  };
-}
+const idsOf = (
+  filter: PlantInstanceIdFilter | undefined
+): readonly string[] | undefined => {
+  if (filter?.in !== undefined) return filter.in;
+  return filter?.eq === undefined ? undefined : [filter.eq];
+};
 
-function extractPagination(
-  pagination: ListPlantInstancesInput['pagination']
-): PaginationParams {
-  if (!pagination) return { page: 1, limit: 25 };
-  return {
-    page: pagination.page ?? 1,
-    limit: pagination.limit ?? 25
-  };
-}
-
-function extractSort(sort: ListPlantInstancesInput['sort']) {
-  if (!sort?.sownAt) return undefined;
-  return { field: 'sownAt' as const, order: sort.sownAt };
-}
+const sortOf = (
+  sort: ListPlantInstancesInput['sort']
+): ListPlantInstancesParams['sort'] =>
+  sort?.sownAt === undefined
+    ? undefined
+    : { field: 'sownAt', order: sort.sownAt };
 
 export class ListPlantInstances {
   private readonly repository: PlantInstanceRepository;
+  private readonly computeThermalProgress: ComputeThermalProgress;
 
-  constructor({ plantInstanceRepository }: ListPlantInstancesDependencies) {
+  constructor({
+    plantInstanceRepository,
+    computeThermalProgress
+  }: ListPlantInstancesDependencies) {
     this.repository = plantInstanceRepository;
+    this.computeThermalProgress = computeThermalProgress;
   }
 
   async execute(
     input: ListPlantInstancesInput,
     user: UserSessionInfo
-  ): Promise<PaginatedResult<PlantInstance>> {
-    const { bedId, plantId } = extractFilter(input.filter);
-    const pagination = extractPagination(input.pagination);
-    const sort = extractSort(input.sort);
-
-    return this.repository.listOwnedActive({
+  ): Promise<PaginatedResult<CropRead>> {
+    const page = await this.repository.listOwnedActive({
       userId: user.id,
-      bedId,
-      plantId,
-      sort,
-      pagination
+      bedIds: idsOf(input.filter?.bedId),
+      plantIds: idsOf(input.filter?.plantId),
+      sort: sortOf(input.sort),
+      pagination: input.pagination
     });
+
+    if (input.includeThermalProgress !== true) {
+      return { ...page, data: page.data.map((crop) => ({ crop })) };
+    }
+
+    const progress = await this.computeThermalProgress.execute(page.data, user);
+
+    return {
+      ...page,
+      data: page.data.map((crop) => {
+        const thermalProgress = progress.get(crop.id);
+        return thermalProgress === undefined
+          ? { crop }
+          : { crop, thermalProgress };
+      })
+    };
   }
 }

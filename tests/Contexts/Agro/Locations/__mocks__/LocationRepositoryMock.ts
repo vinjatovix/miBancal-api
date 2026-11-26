@@ -13,6 +13,7 @@ export class LocationRepositoryMock
 {
   private readonly findOwnedActiveByIdMock = jest.fn();
   private readonly findActiveByNameForOwnerMock = jest.fn();
+  private readonly findOwnedByIdsMock = jest.fn();
 
   async create(location: Location): Promise<void> {
     await this.save(location);
@@ -63,6 +64,21 @@ export class LocationRepositoryMock
     );
 
     return match ? this.toDomain(this.toPrimitives(match)) : null;
+  }
+
+  async findOwnedByIds(ids: string[], userId: string): Promise<Location[]> {
+    this.findOwnedByIdsMock(ids, userId);
+    const idSet = new Set(ids);
+
+    return Array.from(this.storage.values())
+      .filter(
+        (location) => idSet.has(location.id) && location.userId === userId
+      )
+      .map((location) => this.toDomain(this.toPrimitives(location)));
+  }
+
+  findOwnedByIdsCalls(): Array<[string[], string]> {
+    return this.findOwnedByIdsMock.mock.calls as Array<[string[], string]>;
   }
 
   async findActiveByIdsForOwner(

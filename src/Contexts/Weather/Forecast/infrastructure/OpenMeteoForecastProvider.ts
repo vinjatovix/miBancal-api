@@ -1,4 +1,3 @@
-import type { Coordinates } from '../../../shared/domain/spatial/index.js';
 import type { AppLogger } from '../../../shared/plugins/index.js';
 import { WeatherProviderUnavailableError } from '../../shared/domain/index.js';
 import type {
@@ -42,11 +41,8 @@ export class OpenMeteoForecastProvider implements ForecastProvider {
     this.fetchFn = fetch;
   }
 
-  async fetchForecast({
-    coordinates,
-    days
-  }: ForecastRequest): Promise<ProviderForecast> {
-    const response = await this.requestForecast(coordinates, days);
+  async fetchForecast(request: ForecastRequest): Promise<ProviderForecast> {
+    const response = await this.requestForecast(request);
 
     if (!response.ok) {
       throw this.unavailable(`status ${response.status}`);
@@ -59,13 +55,18 @@ export class OpenMeteoForecastProvider implements ForecastProvider {
       throw this.unavailable('unreadable response body');
     }
 
-    return mapOpenMeteoForecast(payload, coordinates.toPrimitives());
+    return mapOpenMeteoForecast(
+      payload,
+      request.coordinates.toPrimitives(),
+      request.pastDays
+    );
   }
 
-  private async requestForecast(
-    coordinates: Coordinates,
-    days: number
-  ): Promise<Response> {
+  private async requestForecast({
+    coordinates,
+    days,
+    pastDays
+  }: ForecastRequest): Promise<Response> {
     const { latitude, longitude } = coordinates.toPrimitives();
     this.logger.info(
       `Requesting weather forecast from Open-Meteo for coordinates ${latitude}, ${longitude}`
@@ -78,7 +79,8 @@ export class OpenMeteoForecastProvider implements ForecastProvider {
       temperature_unit: 'celsius',
       precipitation_unit: 'mm',
       timezone: 'auto',
-      forecast_days: String(days)
+      forecast_days: String(days),
+      past_days: String(pastDays)
     });
 
     try {

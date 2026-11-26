@@ -2,10 +2,12 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import type { CacheRepository } from '../../../../../src/Contexts/shared/application/cache/index.js';
 import { GetForecast } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/GetForecast.js';
+import { ResolveCellForecast } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/ResolveCellForecast.js';
 import type {
   ForecastProvider,
   ProviderForecast
 } from '../../../../../src/Contexts/Weather/Forecast/domain/index.js';
+import { toWeatherForecastResponse } from '../../../../../src/Contexts/Weather/Forecast/mappers/weatherForecastResponseMapper.js';
 import type { RegisterRequestedCell } from '../../../../../src/Contexts/Weather/History/application/useCases/RegisterRequestedCell.js';
 import { CoordinatesRequiredError } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
@@ -43,10 +45,18 @@ const providerDays = (): ProviderForecast['days'] =>
     ...AgronomicMeasurementsMother.forecastStyle()
   }));
 
+const recentProviderDays = (): ProviderForecast['recentDays'] =>
+  Array.from({ length: 7 }, (_, index) => ({
+    date: `2026-11-${String(13 + index).padStart(2, '0')}`,
+    min: 1,
+    max: 9
+  }));
+
 const buildProvider = () => {
   const fetchForecast = jest.fn((): Promise<ProviderForecast> =>
     Promise.resolve({
       coordinates: { latitude: 40.4, longitude: -3.7 },
+      recentDays: recentProviderDays(),
       days: providerDays()
     })
   );
@@ -59,14 +69,16 @@ const buildUseCase = (
   lunarEphemeris: LunarEphemerisFake = new LunarEphemerisFake()
 ): GetForecast =>
   new GetForecast({
-    forecastProvider: provider,
-    cacheRepository: cache,
-    registerRequestedCell: registerRequestedCell(),
-    weatherForecastTtlSeconds: 7200,
-    weatherForecastStaleGraceSeconds: 86400,
+    resolveCellForecast: new ResolveCellForecast({
+      forecastProvider: provider,
+      cacheRepository: cache,
+      registerRequestedCell: registerRequestedCell(),
+      weatherForecastTtlSeconds: 7200,
+      weatherForecastStaleGraceSeconds: 86400,
+      logger: fakeLogger()
+    }),
     weatherGeohashPrecision: 6,
-    lunarEphemeris,
-    logger: fakeLogger()
+    lunarEphemeris
   });
 
 describe('GetForecast', () => {
@@ -126,7 +138,7 @@ describe('GetForecast', () => {
     });
 
     await expect(
-      cache.get(`weather:forecast:v2:${forecast.cell}`)
+      cache.get(`weather:forecast:v3:${forecast.cell}`)
     ).resolves.not.toBeNull();
     await expect(
       cache.get(`weather:forecast:${forecast.cell}`)
@@ -191,5 +203,24 @@ describe('GetForecast', () => {
     });
 
     expect(forecast.variables.size).toBe(0);
+  });
+
+  it('starts with the first forecast day and leaves the recent past days out', async () => {
+    const getForecast = buildUseCase(buildProvider(), buildCache());
+
+    const forecast = await getForecast.execute({
+      latitude: 40.4168,
+      longitude: -3.7038,
+      days: 16
+    });
+    const response = toWeatherForecastResponse(forecast);
+    const recentDates = new Set(recentProviderDays().map(({ date }) => date));
+
+    expect(response.days[0]?.date).toBe('2026-11-20');
+    expect(response.days).toHaveLength(16);
+    expect(response.days.filter(({ date }) => recentDates.has(date))).toEqual(
+      []
+    );
+    expect(response).not.toHaveProperty('recentDays');
   });
 });

@@ -39,5 +39,5 @@ export const LocationFactory = {
       })
     ),
 
-  randomName: (): string => `Parcela ${random.uuid().slice(0, 8)}`
+  randomName: (): string => `Parcela ${random.uuid().slice(-12)}`
 };

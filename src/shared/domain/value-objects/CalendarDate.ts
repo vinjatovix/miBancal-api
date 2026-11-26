@@ -1,9 +1,13 @@
 import { InvalidArgumentException } from '../../../Contexts/shared/domain/errors/index.js';
 
 const DAY_FORMAT = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_DAY = 86_400_000;
+
+const utcMidnightOf = (value: string): number =>
+  Date.parse(`${value}T00:00:00.000Z`);
 
 const isRealDay = (value: string): boolean => {
-  const parsed = new Date(`${value}T00:00:00.000Z`);
+  const parsed = new Date(utcMidnightOf(value));
 
   return (
     !Number.isNaN(parsed.getTime()) &&
@@ -36,5 +40,17 @@ export class CalendarDate {
   // Zero-padded YYYY-MM-DD strings sort lexicographically in calendar order.
   isBefore(other: CalendarDate): boolean {
     return this.value < other.value;
+  }
+
+  addDays(days: number): CalendarDate {
+    const shifted = new Date(utcMidnightOf(this.value) + days * MS_PER_DAY);
+
+    return new CalendarDate(shifted.toISOString().slice(0, 10));
+  }
+
+  daysUntil(other: CalendarDate): number {
+    return Math.round(
+      (utcMidnightOf(other.value) - utcMidnightOf(this.value)) / MS_PER_DAY
+    );
   }
 }

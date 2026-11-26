@@ -111,7 +111,8 @@ const thermalMilestoneSchema = z.object({
   milestone: z.enum(ThermalMilestoneName),
   targetGdd: z.number().positive(),
   fromEvent: z.enum(ThermalOriginEvent),
-  description: requiredLongTextSchema.exactOptional()
+  description: requiredLongTextSchema.exactOptional(),
+  approximate: z.boolean().exactOptional()
 });
 
 const thermalMilestonesSchema = z

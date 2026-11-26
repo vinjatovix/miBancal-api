@@ -1,7 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { mapOpenMeteoForecast } from '../../../../../src/Contexts/Weather/Forecast/mappers/openMeteoForecastMapper.js';
-import { openMeteoForecastFixture } from '../../__fixtures__/loadOpenMeteoFixture.js';
+import {
+  openMeteoForecastFixture,
+  openMeteoForecastFixtureWithPastDays
+} from '../../__fixtures__/loadOpenMeteoFixture.js';
 
 const MADRID = { latitude: 40.4168, longitude: -3.7038 };
 
@@ -74,5 +77,50 @@ describe('mapOpenMeteoForecast', () => {
     const keys = JSON.stringify(mapFixture()).match(/"[^"]+":/g) ?? [];
 
     expect(keys.filter((key) => PROVIDER_IDENTIFIER.test(key))).toEqual([]);
+  });
+
+  describe('recent past days', () => {
+    it('keeps only the dates and temperatures of the requested past days', () => {
+      const forecast = mapOpenMeteoForecast(
+        openMeteoForecastFixtureWithPastDays(7),
+        MADRID,
+        7
+      );
+
+      expect(forecast.recentDays).toHaveLength(7);
+      expect(forecast.recentDays[0]).toStrictEqual({
+        date: '2026-11-14',
+        min: 10,
+        max: 13.7
+      });
+      expect(forecast.recentDays.at(-1)?.date).toBe('2026-11-20');
+      expect(forecast.days.map(({ date }) => date)).toEqual([
+        '2026-11-21',
+        '2026-11-22',
+        '2026-11-23'
+      ]);
+    });
+
+    it('yields fewer recent days without failing when the payload is shorter', () => {
+      const forecast = mapOpenMeteoForecast(
+        openMeteoForecastFixture(),
+        MADRID,
+        7
+      );
+
+      expect(forecast.recentDays).toHaveLength(3);
+      expect(forecast.days).toEqual([]);
+    });
+
+    it('keeps every entry as a forecast day when no past days are asked', () => {
+      const forecast = mapOpenMeteoForecast(
+        openMeteoForecastFixture(),
+        MADRID,
+        0
+      );
+
+      expect(forecast.recentDays).toEqual([]);
+      expect(forecast.days).toEqual(mapFixture().days);
+    });
   });
 });

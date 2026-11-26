@@ -4,32 +4,25 @@ import { assert } from 'chai';
 
 import type { CacheRepository } from '../../../../../src/Contexts/shared/application/cache/index.js';
 import {
-  Coordinates,
-  GeographicCell
-} from '../../../../../src/Contexts/shared/domain/spatial/index.js';
-import {
   InMemoryCache,
   ResilientCache
 } from '../../../../../src/Contexts/shared/infrastructure/cache/index.js';
-import type {
-  MongoDailyWeatherDocument,
-  MongoWeatherCellDocument
-} from '../../../../../src/Contexts/Weather/History/infrastructure/persistence/types/MongoWeatherDocuments.js';
-import type { StoredAgronomicMeasurements } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
+import type { MongoWeatherCellDocument } from '../../../../../src/Contexts/Weather/History/infrastructure/persistence/types/MongoWeatherDocuments.js';
 import { openMeteoForecastFixture } from '../../../../Contexts/Weather/__fixtures__/loadOpenMeteoFixture.js';
 import {
   buildForecastSnapshot,
-  type ForecastSnapshot,
   type ForecastSnapshotContents,
   type ForecastSnapshotFreshness
 } from '../../../../Contexts/Weather/Forecast/__seeders__/forecastSnapshotSeeder.js';
-import { buildWeatherDailyDocuments } from '../../../../Contexts/Weather/History/__seeders__/weatherDailySeeder.js';
 import { AgronomicMeasurementsMother } from '../../../../Contexts/Weather/shared/domain/AgronomicMeasurementsMother.js';
 import {
+  cellOf,
   currentResponse,
   prepareRequest,
   resetSuiteCache,
+  seedWeatherDaily,
   sendConcurrently,
+  storeCachedForecast,
   suite,
   type AgroWorld
 } from './utils/index.js';
@@ -54,7 +47,8 @@ type WeatherDay = Record<string, unknown> & { date: string };
 
 const weatherMock = {
   forecastCalls: 0,
-  providerAvailable: true
+  providerAvailable: true,
+  requestedPastDays: [] as number[]
 };
 
 const moonComparison: { forecastDays: WeatherDay[] } = { forecastDays: [] };
@@ -62,7 +56,6 @@ const moonComparison: { forecastDays: WeatherDay[] } = { forecastDays: [] };
 const HOURS_PER_DAY = 24;
 const FORECAST_STUB_DAYS = 16;
 const SITE_TIMEZONE = 'Europe/Madrid';
-const CACHED_FORECAST_TTL_SECONDS = 86_400;
 
 const resolveUrlString = (input: FetchInput): string => {
   if (typeof input === 'string') {
@@ -93,17 +86,24 @@ const shiftToDate = (
 
 const fixtureDayCount = (): number => forecastFixture.daily?.time?.length ?? 1;
 
-const repeatDaily = (series: Series, dates: string[]) =>
+// Today takes the fixture's first day whatever the number of past days.
+const fixtureDayOf = (position: number, pastDays: number): number => {
+  const count = fixtureDayCount();
+  return (((position - pastDays) % count) + count) % count;
+};
+
+const repeatDaily = (series: Series, dates: string[], pastDays: number) =>
   dates.map((date, index) =>
-    shiftToDate(series?.[index % fixtureDayCount()], date)
+    shiftToDate(series?.[fixtureDayOf(index, pastDays)], date)
   );
 
-const repeatHourly = (series: Series, dates: string[]) =>
+const repeatHourly = (series: Series, dates: string[], pastDays: number) =>
   dates.flatMap((_, dayIndex) =>
     Array.from(
       { length: HOURS_PER_DAY },
       (__, hour) =>
-        series?.[(dayIndex % fixtureDayCount()) * HOURS_PER_DAY + hour] ?? null
+        series?.[fixtureDayOf(dayIndex, pastDays) * HOURS_PER_DAY + hour] ??
+        null
     )
   );
 
@@ -117,9 +117,14 @@ const seriesOf = (
       .map(([identifier, series]) => [identifier, repeat(series)])
   );
 
-const mockForecastPayload = (latitude: number, longitude: number) => {
-  const dates = Array.from({ length: FORECAST_STUB_DAYS }, (_, index) =>
-    civilDayFromToday(index)
+const mockForecastPayload = (
+  latitude: number,
+  longitude: number,
+  pastDays = 0
+) => {
+  const dates = Array.from(
+    { length: pastDays + FORECAST_STUB_DAYS },
+    (_, index) => civilDayFromToday(index - pastDays)
   );
 
   return {
@@ -128,7 +133,9 @@ const mockForecastPayload = (latitude: number, longitude: number) => {
     timezone: forecastFixture.timezone,
     daily: {
       time: dates,
-      ...seriesOf(forecastFixture.daily, (series) => repeatDaily(series, dates))
+      ...seriesOf(forecastFixture.daily, (series) =>
+        repeatDaily(series, dates, pastDays)
+      )
     },
     hourly: {
       time: dates.flatMap((date) =>
@@ -138,54 +145,10 @@ const mockForecastPayload = (latitude: number, longitude: number) => {
         )
       ),
       ...seriesOf(forecastFixture.hourly, (series) =>
-        repeatHourly(series, dates)
+        repeatHourly(series, dates, pastDays)
       )
     }
   };
-};
-
-const cellOf = (latitude: number, longitude: number): string =>
-  GeographicCell.fromCoordinates(
-    Coordinates.fromPrimitives({ latitude, longitude }),
-    6
-  ).value;
-
-const seedWeatherDaily = async (
-  latitude: number,
-  longitude: number,
-  from: string,
-  to: string,
-  extra: { agronomy?: StoredAgronomicMeasurements; timezone?: string } = {}
-): Promise<void> => {
-  const docs = buildWeatherDailyDocuments({
-    cell: cellOf(latitude, longitude),
-    coordinates: { latitude, longitude },
-    from,
-    to,
-    ...extra
-  });
-
-  if (docs.length > 0) {
-    await suite()
-      .client.db()
-      .collection<MongoDailyWeatherDocument>('weather_daily')
-      .insertMany(docs);
-  }
-};
-
-const storeCachedForecast = async (
-  snapshot: ForecastSnapshot
-): Promise<void> => {
-  const { container, appContainer } = suite();
-  for (const current of new Set([container, appContainer])) {
-    await current
-      .resolve<CacheRepository>('cacheRepository')
-      .set(
-        `weather:forecast:v2:${snapshot.cell}`,
-        snapshot,
-        CACHED_FORECAST_TTL_SECONDS
-      );
-  }
 };
 
 const seedCachedForecast = (
@@ -236,6 +199,7 @@ const moonPhaseOn = (days: WeatherDay[], date: string): unknown =>
 Before(() => {
   weatherMock.forecastCalls = 0;
   weatherMock.providerAvailable = true;
+  weatherMock.requestedPastDays = [];
   moonComparison.forecastDays = [];
 
   globalThis.fetch = async (
@@ -260,7 +224,10 @@ Before(() => {
         const parsedUrl = new URL(urlString);
         const lat = Number(parsedUrl.searchParams.get('latitude') ?? 40.4168);
         const lon = Number(parsedUrl.searchParams.get('longitude') ?? -3.7038);
-        return new Response(JSON.stringify(mockForecastPayload(lat, lon)), {
+        const pastDays = Number(parsedUrl.searchParams.get('past_days') ?? 0);
+        weatherMock.requestedPastDays.push(pastDays);
+        const payload = mockForecastPayload(lat, lon, pastDays);
+        return new Response(JSON.stringify(payload), {
           status: 200,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -528,6 +495,33 @@ Then(
       uncovered?: unknown[];
     };
     assert.deepEqual(body.uncovered, [], 'History reports uncovered days');
+  }
+);
+
+Then(
+  'every upstream weather forecast request asked for {int} recent past days',
+  function (this: AgroWorld, pastDays: number) {
+    assert.isNotEmpty(weatherMock.requestedPastDays);
+    for (const requested of weatherMock.requestedPastDays) {
+      assert.strictEqual(requested, pastDays);
+    }
+  }
+);
+
+Then(
+  'the first forecast day should be today',
+  async function (this: AgroWorld) {
+    assert.strictEqual(
+      (await responseDays(this))[0]?.date,
+      civilDayFromToday(0)
+    );
+  }
+);
+
+Then(
+  'the forecast should hold {int} days',
+  async function (this: AgroWorld, count: number) {
+    assert.lengthOf(await responseDays(this), count);
   }
 );
 

@@ -1517,6 +1517,30 @@ Feature: Update a plant
     And the stored plant thermal profile should equal the response thermal profile
     And response matches OpenAPI contract
 
+  Scenario: Mark a thermal milestone as approximate
+    Given a family exists
+    And a plant with a two-milestone thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "milestones": [
+              { "milestone": "flowering", "targetGdd": 700, "fromEvent": "sowing", "approximate": false },
+              { "milestone": "harvest", "targetGdd": 1200, "fromEvent": "transplant", "approximate": true }
+            ]
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal harvest milestone should be marked approximate
+    And the response thermal flowering milestone should carry no approximate flag
+    And the stored plant thermal profile should equal the response thermal profile
+    And response matches OpenAPI contract
+
   Scenario: Remove the thermal cut-off and sources with null
     Given a family exists
     And a plant with a thermal profile exists

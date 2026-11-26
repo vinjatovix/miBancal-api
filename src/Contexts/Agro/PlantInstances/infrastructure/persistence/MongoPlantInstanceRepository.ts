@@ -150,12 +150,12 @@ export class MongoPlantInstanceRepository
       ...this.activeFilter()
     };
 
-    if (params.bedId) {
-      filter.bedId = toMongoId(params.bedId);
+    if (params.bedIds) {
+      filter.bedId = { $in: params.bedIds.map((id) => toMongoId(id)) };
     }
 
-    if (params.plantId) {
-      filter.plantId = toMongoId(params.plantId);
+    if (params.plantIds) {
+      filter.plantId = { $in: params.plantIds.map((id) => toMongoId(id)) };
     }
 
     // `_id` breaks ties: crops sown on the same day are common, and without a

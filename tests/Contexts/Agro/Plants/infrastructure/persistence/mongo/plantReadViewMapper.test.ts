@@ -75,6 +75,15 @@ describe('toPlantReadView', () => {
           })
       ],
       [
+        'a plant with an approximate milestone',
+        () =>
+          PlantFactory.tomato({
+            phenology: PlantPhenologyBuilder.withThermal(
+              PlantThermalBuilder.tomato().withApproximateHarvest().build()
+            )
+          })
+      ],
+      [
         'a plant with a minimal thermal profile',
         () =>
           PlantFactory.lettuce({

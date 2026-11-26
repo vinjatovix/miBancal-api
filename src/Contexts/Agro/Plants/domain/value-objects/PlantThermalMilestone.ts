@@ -21,6 +21,7 @@ export class PlantThermalMilestone {
   readonly targetGdd: number;
   readonly fromEvent: ThermalOriginEvent;
   readonly description?: string;
+  readonly approximate: boolean;
 
   constructor(primitives: PlantThermalMilestonePrimitives, index: number) {
     const field = `milestones.${index}`;
@@ -30,6 +31,7 @@ export class PlantThermalMilestone {
     this.milestone = primitives.milestone;
     this.targetGdd = primitives.targetGdd;
     this.fromEvent = primitives.fromEvent;
+    this.approximate = primitives.approximate === true;
     if (primitives.description !== undefined) {
       this.description = thermalText(
         primitives.description,
@@ -50,7 +52,8 @@ export class PlantThermalMilestone {
       milestone: this.milestone,
       targetGdd: this.targetGdd,
       fromEvent: this.fromEvent,
-      ...(this.description !== undefined && { description: this.description })
+      ...(this.description !== undefined && { description: this.description }),
+      ...(this.approximate && { approximate: true })
     };
   }
 

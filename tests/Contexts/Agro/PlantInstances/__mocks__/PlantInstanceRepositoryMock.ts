@@ -75,20 +75,24 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     );
   }
 
+  readonly listedWith: ListPlantInstancesParams[] = [];
+
   // eslint-disable-next-line @typescript-eslint/require-await
   async listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>> {
+    this.listedWith.push(params);
     let list = Array.from(this.storage.values()).filter(
       (c) =>
         c.userId === params.userId &&
         c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
     );
-    if (params.bedId) {
-      list = list.filter((c) => c.bedId === params.bedId);
+    const { bedIds, plantIds } = params;
+    if (bedIds) {
+      list = list.filter((c) => bedIds.includes(c.bedId));
     }
-    if (params.plantId) {
-      list = list.filter((c) => c.plantId === params.plantId);
+    if (plantIds) {
+      list = list.filter((c) => plantIds.includes(c.plantId));
     }
     return {
       data: list,

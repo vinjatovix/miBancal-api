@@ -4,7 +4,10 @@ import { Coordinates } from '../../../../../src/Contexts/shared/domain/spatial/i
 import { OpenMeteoForecastProvider } from '../../../../../src/Contexts/Weather/Forecast/infrastructure/OpenMeteoForecastProvider.js';
 import { WeatherProviderUnavailableError } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
-import { openMeteoForecastFixture } from '../../__fixtures__/loadOpenMeteoFixture.js';
+import {
+  openMeteoForecastFixture,
+  openMeteoForecastFixtureWithPastDays
+} from '../../__fixtures__/loadOpenMeteoFixture.js';
 
 const FORECAST_URL = 'https://provider.test/v1/forecast';
 
@@ -47,7 +50,8 @@ describe('OpenMeteoForecastProvider', () => {
 
     await buildProvider(fetchFn).fetchForecast({
       coordinates: madrid,
-      days: 7
+      days: 7,
+      pastDays: 0
     });
 
     expect(requestedUrl).toContain('temperature_unit=celsius');
@@ -72,7 +76,8 @@ describe('OpenMeteoForecastProvider', () => {
 
     const result = await buildProvider(fetchFn).fetchForecast({
       coordinates: madrid,
-      days: 2
+      days: 2,
+      pastDays: 0
     });
 
     expect(result.days).toHaveLength(2);
@@ -95,7 +100,7 @@ describe('OpenMeteoForecastProvider', () => {
     const provider = buildProvider(fetchFn);
 
     const error = await provider
-      .fetchForecast({ coordinates: madrid, days: 7 })
+      .fetchForecast({ coordinates: madrid, days: 7, pastDays: 0 })
       .catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(WeatherProviderUnavailableError);
@@ -110,7 +115,7 @@ describe('OpenMeteoForecastProvider', () => {
     const provider = buildProvider(fetchFn);
 
     const error = await provider
-      .fetchForecast({ coordinates: madrid, days: 7 })
+      .fetchForecast({ coordinates: madrid, days: 7, pastDays: 0 })
       .catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(WeatherProviderUnavailableError);
@@ -125,7 +130,8 @@ describe('OpenMeteoForecastProvider', () => {
 
     await buildProvider(fetchFn).fetchForecast({
       coordinates: madrid,
-      days: 7
+      days: 7,
+      pastDays: 0
     });
 
     expect(requestedUrls).toHaveLength(1);
@@ -165,5 +171,26 @@ describe('OpenMeteoForecastProvider', () => {
       'soil_temperature_54cm',
       'soil_temperature_6cm'
     ]);
+  });
+
+  it('asks for the recent past days and returns them apart from the forecast', async () => {
+    let requestedUrl = '';
+    const fetchFn = ((url: string) => {
+      requestedUrl = url;
+      return Promise.resolve(
+        jsonResponse(openMeteoForecastFixtureWithPastDays(7))
+      );
+    }) as unknown as typeof fetch;
+
+    const result = await buildProvider(fetchFn).fetchForecast({
+      coordinates: madrid,
+      days: 3,
+      pastDays: 7
+    });
+
+    expect(new URL(requestedUrl).searchParams.get('past_days')).toBe('7');
+    expect(requestedUrl).toContain('forecast_days=3');
+    expect(result.recentDays).toHaveLength(7);
+    expect(result.days[0]?.date).toBe('2026-11-21');
   });
 });

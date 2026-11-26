@@ -171,6 +171,57 @@ describe('PlantThermal', () => {
     });
   });
 
+  describe('approximate milestones', () => {
+    it('should keep a milestone marked approximate', () => {
+      const thermal = PlantThermalBuilder.tomato()
+        .withMilestones([
+          ThermalMilestoneMother.approximate(
+            ThermalMilestoneMother.harvestFromTransplant()
+          )
+        ])
+        .build();
+
+      expect(thermal.milestones[0]?.approximate).toBe(true);
+      expect(thermal.toPrimitives().milestones[0]?.approximate).toBe(true);
+    });
+
+    it.each([
+      ['without the flag', ThermalMilestoneMother.harvestFromTransplant()],
+      [
+        'with the flag set to false',
+        ThermalMilestoneMother.harvestFromTransplant({ approximate: false })
+      ]
+    ])('should treat a milestone %s as precise', (_case, milestone) => {
+      const thermal = PlantThermalBuilder.tomato()
+        .withMilestones([milestone])
+        .build();
+
+      expect(thermal.milestones[0]?.approximate).toBe(false);
+      expect(thermal.toPrimitives().milestones[0]).not.toHaveProperty(
+        'approximate'
+      );
+    });
+
+    it('should keep the flag when the milestones are replaced', () => {
+      const milestones = [
+        ThermalMilestoneMother.approximate(
+          ThermalMilestoneMother.floweringFromSowing()
+        ),
+        ThermalMilestoneMother.harvestFromTransplant()
+      ];
+
+      const after = PlantThermalBuilder.tomato()
+        .build()
+        .update({ milestones })
+        .toPrimitives();
+
+      expect(after.milestones.map((m) => m.approximate)).toEqual([
+        true,
+        undefined
+      ]);
+    });
+  });
+
   describe('milestone rejections', () => {
     it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
       'should reject a target of %p at the offending milestone',

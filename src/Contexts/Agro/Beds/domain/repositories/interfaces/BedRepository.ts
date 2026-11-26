@@ -11,6 +11,8 @@ export interface BedRepository {
   findOwnedActiveById(id: string, userId: string): Promise<Nullable<Bed>>;
   /** Active beds of the owner among `ids`; missing, deleted or foreign ones are left out. */
   findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]>;
+  /** Beds of the owner among `ids`, deleted ones included; missing or foreign ones are left out. */
+  findOwnedByIds(ids: string[], userId: string): Promise<Bed[]>;
   conditionalIncrementVersion(
     id: string,
     expectedVersion: number

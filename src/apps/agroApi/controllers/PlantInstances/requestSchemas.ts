@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 import { CropGrowthStatus } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
+import {
+  identifierField,
+  includeSchema,
+  listQuerySchema,
+  readQuerySchema
+} from '../../shared/listQuerySchema.js';
 import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
 
 export const plantInstanceIdParams = z.object({
@@ -45,9 +51,11 @@ export const updatePlantInstanceRequest = {
   body: updatePlantInstanceBody
 } satisfies RequestSchemas;
 
+export const plantInstanceIncludeSchema = includeSchema(['thermalProgress']);
+
 export const getPlantInstanceByIdRequest = {
   params: plantInstanceIdParams,
-  query: emptyQuery,
+  query: readQuerySchema({ include: plantInstanceIncludeSchema }),
   body: emptyBody
 } satisfies RequestSchemas;
 
@@ -57,32 +65,10 @@ export const deletePlantInstanceRequest = {
   body: emptyBody
 } satisfies RequestSchemas;
 
-export const listPlantInstancesQuery = z.object({
-  filter: z
-    .object({
-      bedId: z
-        .object({
-          eq: z.uuid()
-        })
-        .exactOptional(),
-      plantId: z
-        .object({
-          eq: z.uuid()
-        })
-        .exactOptional()
-    })
-    .exactOptional(),
-  sort: z
-    .object({
-      sownAt: z.enum(['asc', 'desc'])
-    })
-    .exactOptional(),
-  pagination: z
-    .object({
-      page: z.coerce.number().int().min(1).exactOptional(),
-      limit: z.coerce.number().int().min(1).max(100).exactOptional()
-    })
-    .exactOptional()
+export const listPlantInstancesQuery = listQuerySchema({
+  filter: { bedId: identifierField(), plantId: identifierField() },
+  sortableKeys: ['sownAt'],
+  include: plantInstanceIncludeSchema
 });
 
 export const listPlantInstancesRequest = {

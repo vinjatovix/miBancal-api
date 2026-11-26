@@ -24,6 +24,7 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { planOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 let context: DbTestContext;
@@ -208,7 +209,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
 
     const result = await repository.listOwnedActive({
       userId,
-      bedId,
+      bedIds: [bedId],
       pagination: { page: 1, limit: 10 }
     });
 
@@ -428,6 +429,78 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       );
     });
 
+    const sameHome = (
+      field: 'bedId' | 'plantId',
+      crop: PlantInstance
+    ): Pick<PlantInstance, 'bedId'> | Pick<PlantInstance, 'plantId'> =>
+      field === 'bedId' ? { bedId: crop.bedId } : { plantId: crop.plantId };
+
+    const homesOf = (
+      field: 'bedId' | 'plantId',
+      crops: readonly PlantInstance[]
+    ): { bedIds: string[] } | { plantIds: string[] } =>
+      field === 'bedId'
+        ? { bedIds: crops.map((crop) => crop.bedId) }
+        : { plantIds: crops.map((crop) => crop.plantId) };
+
+    it.each(['bedId', 'plantId'] as const)(
+      'lists only the active crops of the owner in a list of %s values, earliest sown first',
+      async (field) => {
+        const userId = randomUserId();
+        const first = sownCrop(userId, randomBedId(), '2026-03-05');
+        const second = sownCrop(userId, randomBedId(), '2026-03-01');
+        const elsewhere = PlantInstanceMother.create({ userId });
+        const foreign = PlantInstanceMother.create(sameHome(field, first));
+        const removed = PlantInstanceMother.create({
+          userId,
+          ...sameHome(field, second),
+          instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
+          removedAt: new Date()
+        });
+        for (const crop of [first, second, elsewhere, foreign, removed]) {
+          await repository.save(crop);
+        }
+
+        const result = await repository.listOwnedActive({
+          userId,
+          ...homesOf(field, [first, second]),
+          sort: { field: 'sownAt', order: 'asc' },
+          pagination: { page: 1, limit: 1 }
+        });
+
+        expect(result.data.map((crop) => crop.id)).toEqual([second.id]);
+        expect(result.pagination).toMatchObject({
+          totalItems: 2,
+          totalPages: 2
+        });
+      }
+    );
+
+    it('returns the same crops for a one-item list as for its single id', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const crops = ['2026-03-01', '2026-03-05'].map((day) =>
+        sownCrop(userId, bedId, day)
+      );
+      for (const crop of [
+        ...crops,
+        sownCrop(userId, randomBedId(), '2026-03-02')
+      ]) {
+        await repository.save(crop);
+      }
+
+      const result = await repository.listOwnedActive({
+        userId,
+        bedIds: [bedId],
+        sort: { field: 'sownAt', order: 'desc' },
+        pagination: { page: 1, limit: 10 }
+      });
+
+      expect(result.data.map((crop) => crop.id)).toEqual(
+        [...crops].reverse().map((crop) => crop.id)
+      );
+    });
+
     it('returns the crops of a bed earliest sown first, then by crop id', async () => {
       const userId = randomUserId();
       const bedId = randomBedId();
@@ -559,6 +632,37 @@ describe('MongoPlantInstanceRepository (integration)', () => {
           (explain.executionStats as Record<string, unknown>)
             ?.executionStages as Record<string, unknown>
         );
+
+        expect(executionStages).toContain('IXSCAN');
+        expect(executionStages).not.toContain('COLLSCAN');
+        expect(executionStages).not.toContain('SORT');
+      }
+    );
+
+    it.each([
+      ['beds', 'bedId'],
+      ['plants', 'plantId']
+    ] as const)(
+      'lists crops of several %s through the compound index, never COLLSCAN or an in-memory SORT',
+      async (_label, field) => {
+        const userId = randomUserId();
+        const crops = [
+          PlantInstanceMother.create({ userId }),
+          PlantInstanceMother.create({ userId })
+        ];
+        for (const crop of crops) {
+          await repository.save(crop);
+        }
+
+        const ids = crops.map((crop) => crop[field]);
+        const plan = await planOfTheOnlyFind('plant_instances', () =>
+          repository.listOwnedActive({
+            userId,
+            ...(field === 'bedId' ? { bedIds: ids } : { plantIds: ids }),
+            pagination: { page: 1, limit: 10 }
+          })
+        );
+        const executionStages = plan.map(({ stage }) => stage);
 
         expect(executionStages).toContain('IXSCAN');
         expect(executionStages).not.toContain('COLLSCAN');

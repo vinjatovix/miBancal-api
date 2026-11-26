@@ -106,6 +106,22 @@ export class MongoBedRepository
     return documents.map((document) => this.toDomain(document));
   }
 
+  async findOwnedByIds(ids: string[], userId: string): Promise<Bed[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoBedDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(userId)
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   async conditionalIncrementVersion(
     id: string,
     expectedVersion: number

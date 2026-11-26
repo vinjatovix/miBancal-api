@@ -2,11 +2,36 @@ import { describe, expect, it } from '@jest/globals';
 
 import {
   addCivilDays,
+  civilDayIn,
   civilDaysInclusive,
   toCivilDay
 } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 
 describe('civilDay', () => {
+  describe('civilDayIn', () => {
+    it('gives the next day in Madrid late in the UTC evening', () => {
+      expect(
+        civilDayIn(new Date('2026-06-10T22:30:00Z'), 'Europe/Madrid')
+      ).toBe('2026-06-11');
+    });
+
+    it('gives the previous day in New York early in the UTC morning', () => {
+      expect(
+        civilDayIn(new Date('2026-06-11T03:00:00Z'), 'America/New_York')
+      ).toBe('2026-06-10');
+    });
+
+    it('gives the UTC day without a time zone', () => {
+      expect(civilDayIn(new Date('2026-06-10T23:30:00Z'))).toBe('2026-06-10');
+    });
+
+    it('gives the UTC day for an unknown time zone without failing', () => {
+      expect(civilDayIn(new Date('2026-06-10T23:30:00Z'), 'Not/AZone')).toBe(
+        '2026-06-10'
+      );
+    });
+  });
+
   describe('toCivilDay', () => {
     it('returns the UTC calendar day of an instant', () => {
       expect(toCivilDay(new Date('2026-11-20T23:59:59.999Z'))).toBe(

@@ -304,6 +304,15 @@ Feature: Get Plant
       """
     And response matches OpenAPI contract
 
+  Scenario: Get a plant with an approximate thermal milestone
+    Given a family exists
+    And a plant with an approximate harvest milestone exists
+    When I get the plant
+    Then the response status code should be 200
+    And the response thermal harvest milestone should be marked approximate
+    And the response thermal flowering milestone should carry no approximate flag
+    And response matches OpenAPI contract
+
   Scenario: The phenology fieldset includes the thermal profile
     Given a family exists
     And a plant with a thermal profile exists

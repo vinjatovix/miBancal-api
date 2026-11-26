@@ -3,7 +3,10 @@ import {
   type WeatherForecast,
   type WeatherForecastDay
 } from '../../../../../src/Contexts/Weather/Forecast/domain/index.js';
-import { OPEN_METEO_FORECAST_MAX_DAYS } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
+import {
+  OPEN_METEO_FORECAST_MAX_DAYS,
+  type DailyTemperatureSample
+} from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasurementsMother.js';
 
 export type RetiredDegreeDaysForecastDay = WeatherForecastDay & {
@@ -22,6 +25,8 @@ export type ForecastSnapshotSeed = {
   freshness: ForecastSnapshotFreshness;
   withAgronomy?: boolean;
   withRetiredDegreeDays?: boolean;
+  recentDays?: DailyTemperatureSample[];
+  timezone?: string;
   now?: number;
 };
 
@@ -69,6 +74,8 @@ export const buildForecastSnapshot = ({
   freshness,
   withAgronomy = false,
   withRetiredDegreeDays = false,
+  recentDays = [],
+  timezone = SNAPSHOT_TIMEZONE,
   now = Date.now()
 }: ForecastSnapshotSeed): ForecastSnapshot => {
   const { generatedSecondsAgo, expiresInSeconds } = SNAPSHOT_WINDOWS[freshness];
@@ -79,7 +86,8 @@ export const buildForecastSnapshot = ({
     generatedAt: secondsFrom(now, -generatedSecondsAgo),
     expiresAt: secondsFrom(now, expiresInSeconds),
     stale: false,
-    timezone: SNAPSHOT_TIMEZONE,
+    timezone,
+    recentDays,
     days: Array.from({ length: OPEN_METEO_FORECAST_MAX_DAYS }, (_, offset) =>
       buildForecastSnapshotDay(civilDayFrom(now, offset), {
         withAgronomy,

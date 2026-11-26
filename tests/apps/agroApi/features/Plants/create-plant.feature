@@ -1809,6 +1809,64 @@ Feature: Create a new plant
       """
     And response matches OpenAPI contract
 
+  Scenario: Create a plant with a milestone marked approximate
+    Given a family exists
+    When a POST admin request to "/api/v1/plants" with body
+      """
+      {
+        "id": "9c2f4e1a-7b3d-4a5e-8f6c-1d2e3f4a5b6c",
+        "identity": {
+          "name": { "primary": "Pepper" },
+          "scientificName": "Capsicum approximatum",
+          "family": "<familyId>"
+        },
+        "traits": {
+          "lifecycle": "annual",
+          "size": {
+            "height": { "min": 30, "max": 90 },
+            "spread": { "min": 30, "max": 60 }
+          },
+          "spacingCm": { "min": 40, "max": 50 }
+        },
+        "phenology": {
+          "flowering": { "months": [6, 7] },
+          "harvest": { "months": [8, 9] },
+          "thermal": {
+            "baseTemperature": 10,
+            "milestones": [
+              {
+                "milestone": "harvest",
+                "targetGdd": 1100,
+                "fromEvent": "transplant",
+                "approximate": true,
+                "description": "Counted from a single-season pot trial"
+              },
+              {
+                "milestone": "flowering",
+                "targetGdd": 600,
+                "fromEvent": "sowing",
+                "approximate": false
+              }
+            ]
+          }
+        },
+        "knowledge": {
+          "resources": [{ "type": "image", "url": "https://example.org/pepper.jpg" }],
+          "rootSystem": { "type": "fibrous", "depthCm": { "min": 20, "max": 50 }, "spreadCm": { "min": 30, "max": 60 } },
+          "soil": {
+            "ph": { "min": 6, "max": 7 },
+            "availableDepthCm": { "min": 30, "max": 60 }
+          },
+          "light": { "hoursMin": 6, "type": "full_sun" },
+          "propagation": { "methods": {} }
+        }
+      }
+      """
+    Then the response status code should be 201
+    And the response thermal harvest milestone should be marked approximate
+    And the response thermal flowering milestone should carry no approximate flag
+    And response matches OpenAPI contract
+
   Scenario: Create a plant without a thermal profile
     Given a family exists
     And a POST admin request to "/api/v1/plants" with body

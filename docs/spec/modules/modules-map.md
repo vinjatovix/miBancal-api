@@ -1,7 +1,7 @@
 # MODULE: MODULES MAP
 
-version: 1.4.0
-source-spec: v1.4.0
+version: 1.5.0
+source-spec: v1.5.0
 status: stable
 
 ---
@@ -219,10 +219,12 @@ Rules:
 
 - runtime plant placement and lifecycle tracking
 - spatial linkage inside Beds
+- per-milestone thermal progress and harvest projection on read (`include=thermalProgress`, Iteration 84f)
 
 Rules:
 
 - depends on Plant and Bed
+- reads site weather only through its own `SiteWeatherReader` port (`application/queries`); the adapter `OutlookSiteWeatherReader` (`infrastructure/weather`) is the only Agro file that imports the Weather context, and Weather never imports Agro
 - interacts with Spatial System
 - managed as standalone aggregate with its own dedicated repository
 
@@ -464,7 +466,7 @@ Rules:
 
 ---
 
-### 3.23 Weather Forecast & Durable History System `[DELIVERED (spec 076, Iteration 83 & Iteration 84b; spec 084, Iteration 84k)]`
+### 3.23 Weather Forecast & Durable History System `[DELIVERED (spec 076, Iteration 83 & Iteration 84b; spec 084, Iteration 84k; spec 085, Iteration 84f)]`
 
 ```sh
 /modules/weather.md
@@ -477,6 +479,7 @@ Rules:
 - Durable daily history (`weather_daily`) and lazy asynchronous ERA5 archive backfill (`weatherWorker`).
 - Five years of daily temperature and precipitation per tracked cell (agronomic variables only for the most recent year), filled in chunks under a persisted sliding-window spending budget (`weather_archive_spending`).
 - `Climatology` module: per-cell table of 366 typical daily minimum and maximum temperatures (`weather_climatology`), refreshed yearly by the worker and read in-process through the `GetCellClimatology` port (no HTTP endpoint).
+- `Outlook` module: `GetTemperatureOutlook`, an in-process read service that joins stored, recent, forecast and typical temperatures of a site (no HTTP endpoint); consumed by Plant Instance thermal progress through the `SiteWeatherReader` port (spec 085, Iteration 84f).
 
 Rules:
 
@@ -511,6 +514,7 @@ Auth → Domain (references User, Email, UserId)
 Reminders → Domain (references User, UserId)
 Reminders → Bed (references Bed)
 Reminders → PlantInstance (references PlantInstance)
+PlantInstance → Weather (SiteWeatherReader port; OutlookSiteWeatherReader adapter calls GetTemperatureOutlook)
 Reminders → Events (re-calculates on logged Events)
 Spatial → PlantRelations (uses graph to compile reports)
 PlantRelations → Domain (references Plant, User)

@@ -1,4 +1,7 @@
-import { cleanAgronomicMeasurements } from '../../shared/domain/index.js';
+import {
+  cleanAgronomicMeasurements,
+  type DailyTemperatureSample
+} from '../../shared/domain/index.js';
 import {
   dailyAgronomyIdentifiers,
   dailyPrecipitationAt,
@@ -78,16 +81,31 @@ const buildDay = (
   };
 };
 
+const buildRecentDay = (
+  daily: OpenMeteoSeriesBlock,
+  index: number
+): DailyTemperatureSample => {
+  const { min, max } = dailyTemperatureAt(daily, index);
+
+  return {
+    date: daily.time?.[index] ?? '',
+    ...(min !== undefined && { min }),
+    ...(max !== undefined && { max })
+  };
+};
+
 const coordinateOr = (value: unknown, fallback: number): number =>
   typeof value === 'number' ? value : fallback;
 
 export const mapOpenMeteoForecast = (
   payload: OpenMeteoForecastPayload,
-  fallback: { latitude: number; longitude: number }
+  fallback: { latitude: number; longitude: number },
+  pastDays = 0
 ): ProviderForecast => {
   const daily = payload.daily ?? {};
   const soilOn = soilAgronomyByDate(FORECAST_SOIL_AGRONOMY, payload.hourly);
   const timezone = reportedTimezone(payload.timezone);
+  const positions = (daily.time ?? []).map((_, index) => index);
 
   return {
     coordinates: {
@@ -95,6 +113,11 @@ export const mapOpenMeteoForecast = (
       longitude: coordinateOr(payload.longitude, fallback.longitude)
     },
     ...(timezone !== undefined ? { timezone } : {}),
-    days: (daily.time ?? []).map((_, index) => buildDay(daily, soilOn, index))
+    recentDays: positions
+      .slice(0, pastDays)
+      .map((index) => buildRecentDay(daily, index)),
+    days: positions
+      .slice(pastDays)
+      .map((index) => buildDay(daily, soilOn, index))
   };
 };
