@@ -23,6 +23,12 @@ export const plantInstanceResponseSchema = z.object({
   growthStatus: z.enum(['seeded', 'planted', 'growing', 'harvested']),
   instanceStatus: z.enum(['active', 'removed']),
   sownAt: z.iso.date(),
+  boughtSeedling: z
+    .strictObject({
+      plantedAt: z.iso.date(),
+      sownAtEstimated: z.literal(true).exactOptional()
+    })
+    .exactOptional(),
   transplantedAt: z.iso.date().exactOptional(),
   transplants: z.array(transplantRecordResponseSchema).min(1).exactOptional(),
   removedAt: z.iso.datetime().exactOptional(),

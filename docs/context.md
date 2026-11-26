@@ -216,7 +216,8 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `position`: Coordinates object `{ x: number, y: number }` (Optional: a crop without a spot yet).
 - `growthStatus`: String (Enum: `seed`, `germinated`, `seedling`, `vegetative`, `flowering`, `fruiting`, `harvested`, `dormant`, `dead`).
 - `instanceStatus`: String (Enum: `active`, `removed`).
-- `sownAt`: String `YYYY-MM-DD` (calendar day, required).
+- `sownAt`: String `YYYY-MM-DD` (calendar day, required; for a bought seedling, the day it was sown at the nursery).
+- `boughtSeedling`: Object (Optional, only on a crop started as a bought seedling) `{ plantedAt: 'YYYY-MM-DD', sownAtEstimated?: true }`; `sownAt` ≤ `plantedAt` ≤ first transplant. Never stored as `null`, the flag never as `false`.
 - `transplantedAt`: String `YYYY-MM-DD` (Optional; copy of the latest `transplants` day, never earlier than `sownAt`).
 - `transplants`: Array (Optional, omitted when empty) of `{ transplantedAt: 'YYYY-MM-DD', fromBedId: UUID, fromLocationId?: UUID, toBedId: UUID, toLocationId?: UUID }`, oldest first.
 - `removedAt`: ISODate (Optional).

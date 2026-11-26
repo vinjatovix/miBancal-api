@@ -18,6 +18,10 @@ export type MongoPlantInstanceDocument = {
   growthStatus: CropGrowthStatus;
   instanceStatus: PlantInstanceLifecycleStatus;
   sownAt: string;
+  boughtSeedling?: {
+    plantedAt: string;
+    sownAtEstimated?: true;
+  };
   transplantedAt?: string;
   transplants?: MongoTransplantRecord[];
   removedAt?: string;

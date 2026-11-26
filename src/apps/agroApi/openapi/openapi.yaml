@@ -1616,6 +1616,17 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PlacePlantInstance'
+            examples:
+              boughtSeedling:
+                summary: A seedling bought from a nursery with a guessed sowing day
+                value:
+                  id: 6f1c2d3e-4b5a-4968-8776-5a4b3c2d1e0f
+                  bedId: 0b5d1c3e-8f1a-4c2b-9d3e-7a6b5c4d3e2f
+                  plantId: 33333333-3333-4333-8333-333333333333
+                  sownAt: '2026-03-25'
+                  boughtSeedling:
+                    plantedAt: '2026-05-10'
+                    sownAtEstimated: true
       responses:
         '201':
           description: Crop placed successfully.
@@ -1930,6 +1941,12 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdatePlantInstance'
+            examples:
+              backToSownInPlace:
+                summary: Turn a bought seedling back into a crop sown in place
+                value:
+                  boughtSeedling: null
+                  sownAt: '2026-05-10'
       responses:
         '200':
           description: Crop updated successfully.
@@ -5739,16 +5756,21 @@ components:
             - $ref: '#/components/schemas/Coordinates'
         growthStatus:
           description: >-
-            When omitted, a crop placed in a `seedbed` starts as `seeded` and
-            any other crop as `planted`. A value sent is always kept.
+            When omitted, a crop placed in a `seedbed` starts as `seeded`, and
+            a bought seedling, or any crop outside a `seedbed`, as `planted`. A
+            value sent is always kept.
           allOf:
             - $ref: '#/components/schemas/CropGrowthStatus'
         sownAt:
           description: >-
             Day the crop was sown, or is planned to be sown (future days are
-            accepted). Required; the server never fills it in.
+            accepted). Required; the server never fills it in. For a bought
+            seedling, the day it was sown at the nursery; not after
+            `boughtSeedling.plantedAt`.
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
+        boughtSeedling:
+          $ref: '#/components/schemas/BoughtSeedlingPlacement'
         variety:
           type: string
           minLength: 1
@@ -5772,9 +5794,12 @@ components:
         sownAt:
           description: >-
             Corrects the sowing day; cannot be cleared (`null` is refused). Not
-            later than the crop's first transplant (same day allowed).
+            later than the crop's first transplant nor than
+            `boughtSeedling.plantedAt` (same day allowed).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
+        boughtSeedling:
+          $ref: '#/components/schemas/BoughtSeedlingChange'
         variety:
           type: string
           nullable: true
@@ -5784,6 +5809,61 @@ components:
           type: string
           nullable: true
           maxLength: 1000
+
+    BoughtSeedling:
+      description: >
+        Present only on a crop that started as a seedling bought from a nursery.
+        `sownAt` is then the seedling's sowing day (recorded, or estimated by the
+        grower) and `plantedAt` the day it went into its first bed.
+      type: object
+      additionalProperties: false
+      required: [plantedAt]
+      properties:
+        plantedAt:
+          description: >-
+            Day the seedling was planted. Not before `sownAt` and not after the
+            crop's first transplant (same day allowed in both cases).
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        sownAtEstimated:
+          description: >-
+            Present only when the grower guessed the sowing day; absent means the
+            day was recorded.
+          type: boolean
+          enum: [true]
+      example:
+        plantedAt: '2026-05-10'
+        sownAtEstimated: true
+
+    BoughtSeedlingPlacement:
+      description: >-
+        Records the crop as a seedling bought from a nursery. Omit it for a crop
+        sown in place.
+      type: object
+      additionalProperties: false
+      required: [plantedAt]
+      properties:
+        plantedAt:
+          $ref: '#/components/schemas/CalendarDate'
+        sownAtEstimated:
+          description: '`true` when `sownAt` is a guess. Omitted means recorded.'
+          type: boolean
+
+    BoughtSeedlingChange:
+      description: >
+        `null` turns the crop back into a crop sown in place and keeps `sownAt`
+        unless the same update corrects it. An object turns a crop into a bought
+        seedling, or corrects the record field by field; `plantedAt` is required
+        when the crop is not a bought seedling yet (it is never taken from
+        `sownAt`).
+      type: object
+      nullable: true
+      additionalProperties: false
+      properties:
+        plantedAt:
+          $ref: '#/components/schemas/CalendarDate'
+        sownAtEstimated:
+          type: boolean
 
     CalendarDate:
       type: string
@@ -5848,6 +5928,8 @@ components:
           $ref: '#/components/schemas/PlantInstanceLifecycleStatus'
         sownAt:
           $ref: '#/components/schemas/CalendarDate'
+        boughtSeedling:
+          $ref: '#/components/schemas/BoughtSeedling'
         transplantedAt:
           description: >-
             Day of the crop's latest transplant. Read-only: present only once
@@ -5966,10 +6048,15 @@ components:
           description: >
             `greenhouse` when the crop grows, or spent counted days, in a
             greenhouse bed: outdoor temperatures underestimate its heat.
+            `nursery` when counted days include a bought seedling's days at the
+            nursery, taken as outdoor days at the bed it was planted in:
+            nurseries usually raise seedlings under cover, so these days are
+            likely understated. Listed in this order, `greenhouse` then
+            `nursery`.
           type: array
           items:
             type: string
-            enum: [greenhouse]
+            enum: [greenhouse, nursery]
         daysIndoors:
           description: Counted days spent in an indoor bed (they add nothing).
           type: integer
@@ -6044,6 +6131,10 @@ components:
           description: First counted day; after `asOf` for a planned sowing.
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
+        countsFromEstimated:
+          description: Present only when `countsFrom` is a sowing day the grower estimated.
+          type: boolean
+          enum: [true]
         accumulatedGdd:
           description: Degree days from `countsFrom` to the day before `asOf`, to one decimal.
           type: number
@@ -6077,6 +6168,10 @@ components:
         approximate: { type: boolean }
         state: { type: string, enum: [reached] }
         countsFrom: { $ref: '#/components/schemas/CalendarDate' }
+        countsFromEstimated:
+          description: Present only when `countsFrom` is a sowing day the grower estimated.
+          type: boolean
+          enum: [true]
         accumulatedGdd:
           description: Keeps growing after the target until the day before `asOf`.
           type: number
@@ -6172,8 +6267,9 @@ components:
         transplantedAt:
           description: >-
             Day of the transplant, as the gardener's local calendar day.
-            Required; the server never fills it in. Not earlier than any item's
-            `sownAt` or latest transplant (same day allowed).
+            Required; the server never fills it in. Not before any item's
+            `sownAt`, or its `boughtSeedling.plantedAt` for a bought seedling,
+            nor before its latest transplant (same day allowed).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         items:
@@ -6258,11 +6354,18 @@ components:
           $ref: '#/components/schemas/Coordinates'
         growthStatus:
           description: >-
-            When omitted, `seeded` in a `seedbed` and `planted` in any other bed.
+            When omitted, `seeded` in a `seedbed`, and `planted` for a bought
+            seedling or in any other bed.
           allOf:
             - $ref: '#/components/schemas/CropGrowthStatus'
         sownAt:
-          $ref: '#/components/schemas/CalendarDate'
+          description: >-
+            Day the crop was sown. For a bought seedling, the day it was sown at
+            the nursery; not after `boughtSeedling.plantedAt`.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        boughtSeedling:
+          $ref: '#/components/schemas/BoughtSeedlingPlacement'
         variety:
           type: string
           nullable: true
@@ -6305,9 +6408,12 @@ components:
         sownAt:
           description: >-
             Corrects the sowing day; cannot be cleared. Not later than the
-            crop's first transplant (same day allowed).
+            crop's first transplant nor than `boughtSeedling.plantedAt` (same
+            day allowed).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
+        boughtSeedling:
+          $ref: '#/components/schemas/BoughtSeedlingChange'
         variety:
           type: string
           nullable: true

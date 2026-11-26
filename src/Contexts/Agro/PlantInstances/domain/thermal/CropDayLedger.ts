@@ -6,6 +6,7 @@ import {
   type CropPlaces
 } from './CropPlaces.js';
 import { dailyDegreeDays, type DegreeDayProfile } from './dailyDegreeDays.js';
+import type { NurseryPeriod } from './nurseryPeriod.js';
 import type { SiteWeather } from './SiteWeather.js';
 
 export type CropDayLedgerInput = {
@@ -15,6 +16,7 @@ export type CropDayLedgerInput = {
   readonly profile: DegreeDayProfile;
   readonly from: CalendarDate;
   readonly today: CalendarDate;
+  readonly nursery?: NurseryPeriod | undefined;
 };
 
 type LedgerDay =
@@ -25,6 +27,7 @@ type LedgerDay =
 type ClassifiedDay = {
   readonly entry: LedgerDay;
   readonly inGreenhouse: boolean;
+  readonly inNursery: boolean;
 };
 
 const INDOORS: LedgerDay = { kind: 'indoors' };
@@ -60,6 +63,35 @@ const outdoorEntry = (
       };
 };
 
+const nurseryOn = (
+  nursery: NurseryPeriod | undefined,
+  day: CalendarDate
+): NurseryPeriod | undefined =>
+  nursery !== undefined &&
+  !day.isBefore(nursery.from) &&
+  day.isBefore(nursery.until)
+    ? nursery
+    : undefined;
+
+const classifyDayOutsideBeds = (
+  input: CropDayLedgerInput,
+  day: CalendarDate
+): ClassifiedDay => {
+  const nursery = nurseryOn(input.nursery, day);
+
+  if (nursery === undefined) {
+    return { entry: WITHOUT_WEATHER, inGreenhouse: false, inNursery: false };
+  }
+
+  // The nursery is not the planting bed, so that bed's environment says
+  // nothing about where the seedling was raised.
+  return {
+    entry: outdoorEntry(input, nursery.residence, day),
+    inGreenhouse: false,
+    inNursery: true
+  };
+};
+
 const classifyDay = (
   input: CropDayLedgerInput,
   day: CalendarDate
@@ -67,18 +99,19 @@ const classifyDay = (
   const residence = residenceOn(input.residences, day);
 
   if (residence === undefined) {
-    return { entry: WITHOUT_WEATHER, inGreenhouse: false };
+    return classifyDayOutsideBeds(input, day);
   }
 
   const environment = input.places.bedsById.get(residence.bedId)?.environment;
 
   if (environment === 'indoor') {
-    return { entry: INDOORS, inGreenhouse: false };
+    return { entry: INDOORS, inGreenhouse: false, inNursery: false };
   }
 
   return {
     entry: outdoorEntry(input, residence, day),
-    inGreenhouse: environment === 'greenhouse'
+    inGreenhouse: environment === 'greenhouse',
+    inNursery: false
   };
 };
 
@@ -86,7 +119,8 @@ export class CropDayLedger {
   private constructor(
     private readonly from: CalendarDate,
     private readonly entries: readonly LedgerDay[],
-    readonly visitedGreenhouse: boolean
+    readonly visitedGreenhouse: boolean,
+    readonly includesNurseryDays: boolean
   ) {}
 
   static build(input: CropDayLedgerInput): CropDayLedger {
@@ -98,7 +132,8 @@ export class CropDayLedger {
     return new CropDayLedger(
       input.from,
       days.map(({ entry }) => entry),
-      days.some(({ inGreenhouse }) => inGreenhouse)
+      days.some(({ inGreenhouse }) => inGreenhouse),
+      days.some(({ inNursery }) => inNursery)
     );
   }
 

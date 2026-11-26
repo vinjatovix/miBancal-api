@@ -544,6 +544,113 @@ describe('UpdatePlantInstanceBatch', () => {
     });
   });
 
+  describe('bought seedlings', () => {
+    const seedCrops = (): {
+      bed: ReturnType<typeof BedFactory.fromUser>;
+      first: ReturnType<typeof PlantInstanceMother.create>;
+      second: ReturnType<typeof PlantInstanceMother.create>;
+    } => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const crop = (): ReturnType<typeof PlantInstanceMother.create> =>
+        PlantInstanceMother.create({
+          bedId: bed.id,
+          userId: createUserId(user.id),
+          sownAt: PlantInstanceMother.sownOn('2026-05-10')
+        });
+      const first = crop();
+      const second = crop();
+      plantInstanceRepository.addToStorage(first);
+      plantInstanceRepository.addToStorage(second);
+
+      return { bed, first, second };
+    };
+
+    it('converts each crop with its own days and raises the bed version once', async () => {
+      const { bed, first, second } = seedCrops();
+
+      await useCase.execute(
+        {
+          items: [
+            {
+              id: first.id,
+              version: 0,
+              sownAt: '2026-03-25',
+              boughtSeedling: { plantedAt: '2026-05-10' }
+            },
+            {
+              id: second.id,
+              version: 0,
+              sownAt: '2026-04-01',
+              boughtSeedling: { plantedAt: '2026-05-12', sownAtEstimated: true }
+            }
+          ]
+        },
+        user
+      );
+
+      expect(
+        plantInstanceRepository.getStored(first.id)?.toPrimitives()
+          .boughtSeedling
+      ).toEqual({ plantedAt: '2026-05-10' });
+      expect(
+        plantInstanceRepository.getStored(second.id)?.toPrimitives()
+          .boughtSeedling
+      ).toEqual({ plantedAt: '2026-05-12', sownAtEstimated: true });
+      expect((await bedRepository.findById(bed.id))?.version).toBe(
+        bed.version + 1
+      );
+    });
+
+    it('refuses an item whose planting day is not a real day, naming the item', async () => {
+      const { first, second } = seedCrops();
+
+      const rejection = useCase.execute(
+        {
+          items: [
+            { id: first.id, version: 0 },
+            {
+              id: second.id,
+              version: 0,
+              boughtSeedling: { plantedAt: '2026-02-30' }
+            }
+          ]
+        },
+        user
+      );
+
+      await expect(rejection).rejects.toHaveProperty([
+        'errors',
+        'items.1.boughtSeedling.plantedAt'
+      ]);
+    });
+
+    it('refuses the batch when an item cannot be converted and writes nothing', async () => {
+      const { bed, first, second } = seedCrops();
+      const write = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+
+      const rejection = useCase.execute(
+        {
+          items: [
+            {
+              id: first.id,
+              version: 0,
+              sownAt: '2026-03-25',
+              boughtSeedling: { plantedAt: '2026-05-10' }
+            },
+            { id: second.id, version: 0, boughtSeedling: {} }
+          ]
+        },
+        user
+      );
+
+      await expect(rejection).rejects.toBeInstanceOf(InvalidArgumentException);
+      expect(write).not.toHaveBeenCalled();
+      expect((await bedRepository.findById(bed.id))?.version).toBe(bed.version);
+      write.mockRestore();
+    });
+  });
+
   describe('placement rule of the bed', () => {
     const seedbedSize = {
       width: PositiveNumber.create(60),

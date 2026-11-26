@@ -17,6 +17,7 @@ export type AwaitingTransplantMilestone = MilestoneBase & {
 export type CountingMilestone = MilestoneBase & {
   readonly state: 'counting';
   readonly countsFrom: CalendarDate;
+  readonly countsFromEstimated: boolean;
   readonly accumulatedGdd: number;
   readonly percent: number;
   readonly projection: MilestoneProjection;
@@ -25,6 +26,7 @@ export type CountingMilestone = MilestoneBase & {
 export type ReachedMilestone = MilestoneBase & {
   readonly state: 'reached';
   readonly countsFrom: CalendarDate;
+  readonly countsFromEstimated: boolean;
   readonly accumulatedGdd: number;
   readonly percent: 100;
   readonly reachedAt: CalendarDate;

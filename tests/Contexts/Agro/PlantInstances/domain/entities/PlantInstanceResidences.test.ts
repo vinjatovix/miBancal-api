@@ -108,4 +108,44 @@ describe('PlantInstance residences', () => {
       { ...garden, from: '2026-04-15' }
     ]);
   });
+
+  describe('a bought seedling', () => {
+    const days = { plantedAt: '2026-05-10', sownAt: '2026-03-25' };
+
+    it('places a seedling that never moved in its bed from the planting day', () => {
+      const bedId = randomBedId();
+      const crop = PlantInstanceMother.boughtSeedling(days, { bedId });
+
+      expect(readable(crop.residences())).toEqual([
+        { bedId, locationId: undefined, from: '2026-05-10' }
+      ]);
+    });
+
+    it('starts its first bed on the planting day when it moved later', () => {
+      const seedbed = site();
+      const garden = site();
+      const crop = PlantInstanceMother.boughtSeedling(days, {
+        bedId: garden.bedId,
+        transplants: [move(seedbed, garden, '2026-06-01')]
+      });
+
+      expect(readable(crop.residences())).toEqual([
+        { ...seedbed, from: '2026-05-10' },
+        { ...garden, from: '2026-06-01' }
+      ]);
+    });
+
+    it('starts in the target bed when it moved on its planting day', () => {
+      const seedbed = site();
+      const garden = site();
+      const crop = PlantInstanceMother.boughtSeedling(days, {
+        bedId: garden.bedId,
+        transplants: [move(seedbed, garden, '2026-05-10')]
+      });
+
+      expect(readable(crop.residences())).toEqual([
+        { ...garden, from: '2026-05-10' }
+      ]);
+    });
+  });
 });

@@ -20,12 +20,17 @@ import type { PlantInstanceRepository } from '../../domain/repositories/interfac
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import {
+  type BoughtSeedlingChangeInput,
+  parseBoughtSeedlingChange
+} from './parseBoughtSeedlingChange.js';
 
 export type UpdatePlantInstanceInput = {
   id: string;
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
   sownAt?: string | undefined;
+  boughtSeedling?: BoughtSeedlingChangeInput;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -48,7 +53,8 @@ function extractDetailChanges(
     sownAt:
       input.sownAt === undefined
         ? undefined
-        : CalendarDate.parse(input.sownAt, 'sownAt')
+        : CalendarDate.parse(input.sownAt, 'sownAt'),
+    boughtSeedling: parseBoughtSeedlingChange(input.boughtSeedling, '')
   };
 }
 

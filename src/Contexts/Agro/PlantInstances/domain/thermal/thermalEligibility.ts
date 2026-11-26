@@ -6,7 +6,7 @@ import { UnavailableReason } from './types/index.js';
 
 export type ThermalCrop = Pick<
   PlantInstance,
-  'bedId' | 'growthStatus' | 'sownAt' | 'residences'
+  'bedId' | 'growthStatus' | 'sownAt' | 'boughtSeedling' | 'residences'
 >;
 
 export type ThermalCropContext = {

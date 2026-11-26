@@ -18,6 +18,10 @@ import type { PlantInstanceRepository } from '../../domain/repositories/interfac
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import {
+  type BoughtSeedlingChangeInput,
+  parseBoughtSeedlingChange
+} from './parseBoughtSeedlingChange.js';
 import { validatePlantInstanceBatch } from './validatePlantInstanceBatch.js';
 
 export type UpdatePlantInstanceBatchItemInput = {
@@ -26,6 +30,7 @@ export type UpdatePlantInstanceBatchItemInput = {
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
   sownAt?: string | undefined;
+  boughtSeedling?: BoughtSeedlingChangeInput;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -91,6 +96,9 @@ export class UpdatePlantInstanceBatch {
   ): Promise<PlantInstance[]> {
     const sowingDays = input.items.map((item, index) =>
       parseSowingDay(item.sownAt, index)
+    );
+    const seedlingChanges = input.items.map((item, index) =>
+      parseBoughtSeedlingChange(item.boughtSeedling, `items.${index}.`)
     );
     const { bed, foundCrops, cropsMap } = await validatePlantInstanceBatch({
       items: input.items,
@@ -169,7 +177,8 @@ export class UpdatePlantInstanceBatch {
           growthStatus: item.growthStatus,
           variety: item.variety,
           notes: item.notes,
-          sownAt: sowingDays[index]
+          sownAt: sowingDays[index],
+          boughtSeedling: seedlingChanges[index]
         },
         user.username,
         at

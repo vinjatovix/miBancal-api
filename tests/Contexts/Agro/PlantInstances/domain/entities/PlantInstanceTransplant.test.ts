@@ -19,6 +19,7 @@ import {
   CalendarDate,
   Coordinates
 } from '../../../../../../src/shared/domain/value-objects/index.js';
+import { domainErrorFields } from '../../../../../shared/domain/errors/domainErrorFields.js';
 import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
 
 const AT = new Date('2026-04-15T10:00:00.000Z');
@@ -310,6 +311,40 @@ describe('PlantInstance transplantTo', () => {
       expect(
         refusalOf(crop, moveOf(crop, { on: day('2026-04-01') }))
       ).toBeInstanceOf(DomainConflictException);
+    });
+  });
+
+  describe('a bought seedling', () => {
+    const seedling = (): PlantInstance =>
+      PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-04-15',
+        sownAt: '2026-03-01'
+      });
+
+    it('refuses a move before the planting day, naming the day', () => {
+      const crop = seedling();
+      const before = crop.toPrimitives();
+
+      expect(
+        domainErrorFields(() =>
+          crop.transplantTo(
+            moveOf(crop, { on: day('2026-04-14') }),
+            'gardener',
+            AT
+          )
+        )
+      ).toEqual(['transplantedAt']);
+      expect(crop.toPrimitives()).toEqual(before);
+    });
+
+    it('accepts a move on the planting day', () => {
+      const crop = seedling();
+      const move = moveOf(crop, { on: day('2026-04-15') });
+
+      crop.transplantTo(move, 'gardener', AT);
+
+      expect(crop.bedId).toBe(move.to.bedId);
+      expect(crop.transplantedAt?.toString()).toBe('2026-04-15');
     });
   });
 });

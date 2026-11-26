@@ -28,7 +28,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 12 — Cultivation Logs         | 70–73 ⬜ (no `CultivationLog`)                                                                                                                                                                                                                                                                                                                                                                                           | ⬜      |
 | 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ✅ (transplant between beds and locations) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                   | 🟡      |
-| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84j, 84k ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, generic GDD removed, five-year climatology) · 87–90 ✅ (companions, id filter, genus, slug)                                                                                                                                  | 🟡      |
+| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84f, 84j, 84k, 84l ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, crop thermal progress, generic GDD removed, five-year climatology, bought seedlings) · 87–90 ✅ (companions, id filter, genus, slug)                                                                               | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
 
 **Blocking the most work:** Phase 7 (the event bus). Its async consumers (69, 76, 80–82) and GDPR deletion (91) all sit behind it. See the sequencing note at the head of Phase 7.
@@ -2108,10 +2108,17 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Compute per-crop accumulated GDD from sownAt or transplantedAt using stored site daily Tmin/Tmax clamped to plant base/cutoff, expose % progress and projected harvest date via forecast + historical climatological mean, gracefully omit for crops without data/location, and flag greenhouse or bypass indoor beds.
   ```
 
-## Iteration 84l (Proposal): Record the Planting Day of Bought Seedlings
+## Iteration 84l: Record the Planting Day of Bought Seedlings
 
 **Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md)
 
+- **Status**: ✅ Delivered (2026-11-26, branch `086-bought-seedling-planting`). A crop can carry an optional `boughtSeedling: { plantedAt, sownAtEstimated? }` record on placement, update and every read; `sowing` milestones count from `sownAt` through the nursery days and `transplant` milestones from `plantedAt`, as described in [plant-instance.md §5.1, §5.2, §5.3 and §5.5](spec/modules/plant-instance.md).
+- **Divergences recorded** (they supersede the Definition of Done below where they differ):
+  - `sownAt` keeps its meaning and stays required: for a bought seedling it is the day the seedling was sown at the nursery, recorded or estimated by the grower. No migration; existing crops read exactly as before.
+  - The record is one nested `boughtSeedling` object, not a top-level `plantedAt`, which stays retired since Iteration 74. Its presence is the origin; `null` on update clears it and keeps `sownAt`; `plantedAt` is required to turn a crop into a bought seedling and is never taken from `sownAt`.
+  - The estimate is the grower's `sownAtEstimated` flag, stored and returned only when true. An estimate of the sowing day per species stays a later proposal.
+  - Nursery days (from `sownAt` to the day before `plantedAt`) are counted as outdoor days with the weather of the site where the seedling was planted, whatever that bed's environment, and are never greenhouse days.
+  - `sowing` milestones that count from an estimated day carry `countsFromEstimated: true`. The new warning code is `nursery`, raised only when nursery days were actually counted (after `greenhouse` when both apply).
 - **Value delivered**: Crops started from bought seedlings get sowing milestones that start on a realistic day, instead of on the day they were planted.
 - **Definition of Done**:
   - A crop can record that it started as a bought seedling, with the day it was planted, separate from `sownAt`.
@@ -2123,6 +2130,23 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   PLANTING DAY OF BOUGHT SEEDLINGS
   WHY: A bought seedling is recorded with its planting day as sownAt, so its sowing milestones start late and its thermal progress is understated.
   WHAT: Let a crop record that it started as a bought seedling and its planting day, and let thermal progress count sowing milestones from a recorded or estimated sowing day, labelled as such.
+  ```
+
+## Iteration 84m (Proposal, unscheduled): Name the Batch Item in Crop Rule Errors
+
+**Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [api-layer.md](spec/modules/api-layer.md)
+
+- **Value delivered**: When a crop rule refuses a batch, the grower sees which crop broke it. Today, a rule checked by the crop itself (a sowing day after the planting day, a conversion into a bought seedling without a planting day, a sowing day after the first transplant) names the field without the item: `sownAt` or `boughtSeedling.plantedAt` instead of `items.1.sownAt`. Shape and day-format errors already name the item.
+- **Definition of Done**:
+  - Batch placement and batch update report every crop rule error under `items.<index>.<field>`, for every rule the crop checks; single requests are unchanged.
+  - Acceptance scenarios cover one placement rule and one update rule in a batch of at least two items.
+- **Dependencies**: Iteration 84l.
+- **Risks**: It changes the error paths a client may already read for batch requests; to be checked against the front end before scheduling.
+- **Prompt for /speckit.specify**:
+  ```text
+  NAME THE BATCH ITEM IN CROP RULE ERRORS
+  WHY: A batch refused by a crop rule names the field but not the crop, so the grower cannot tell which item to fix.
+  WHAT: Report crop rule errors of batch placement and batch update under items.<index>.<field>, as shape errors already are.
   ```
 
 ## Iteration 84g (Proposal): Degree-Day Phenological Model for Pests & Entomological Curation

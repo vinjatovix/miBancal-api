@@ -6,6 +6,7 @@ import {
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceProps } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantInstanceProps.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { BoughtSeedling } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/value-objects/index.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
@@ -15,6 +16,12 @@ import {
   Coordinates
 } from '../../../../../../src/shared/domain/value-objects/index.js';
 import { TransplantRecordMother } from './TransplantRecordMother.js';
+
+type BoughtSeedlingDays = {
+  plantedAt: string;
+  sownAt: string;
+  sownAtEstimated?: boolean;
+};
 
 export class PlantInstanceMother {
   static readonly DEFAULT_SOWN_AT = '2026-03-01';
@@ -35,6 +42,30 @@ export class PlantInstanceMother {
       sownAt: CalendarDate.parse(PlantInstanceMother.DEFAULT_SOWN_AT, 'sownAt'),
       metadata: Metadata.create('test-user'),
       version: 0,
+      ...overrides
+    });
+  }
+
+  static seedlingRecord(
+    plantedAt: string,
+    sownAtEstimated = false
+  ): BoughtSeedling {
+    return BoughtSeedling.create({
+      plantedAt: CalendarDate.parse(plantedAt, 'boughtSeedling.plantedAt'),
+      sownAtEstimated
+    });
+  }
+
+  static boughtSeedling(
+    { plantedAt, sownAt, sownAtEstimated = false }: BoughtSeedlingDays,
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    return this.create({
+      sownAt: PlantInstanceMother.sownOn(sownAt),
+      boughtSeedling: PlantInstanceMother.seedlingRecord(
+        plantedAt,
+        sownAtEstimated
+      ),
       ...overrides
     });
   }

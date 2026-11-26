@@ -8,6 +8,7 @@ import {
   milestoneStartsOf,
   type MilestoneWithStart
 } from './milestoneStart.js';
+import { nurseryPeriodOf } from './nurseryPeriod.js';
 import type { SiteWeather } from './SiteWeather.js';
 import {
   thermalEligibilityOf,
@@ -71,9 +72,14 @@ const baseOf = (milestone: PlantThermalMilestone): MilestoneBase => ({
   approximate: milestone.approximate
 });
 
+type CountingStart = {
+  readonly countsFrom: CalendarDate;
+  readonly countsFromEstimated: boolean;
+};
+
 const startedProgress = (
   base: MilestoneBase,
-  countsFrom: CalendarDate,
+  { countsFrom, countsFromEstimated }: CountingStart,
   { ledger, weather, thermal }: TrackingContext
 ): MilestoneProgress => {
   const accumulatedGdd = ledger.sumFrom(countsFrom);
@@ -87,6 +93,7 @@ const startedProgress = (
       ...base,
       state: 'reached',
       countsFrom,
+      countsFromEstimated,
       accumulatedGdd,
       percent: 100,
       reachedAt
@@ -97,6 +104,7 @@ const startedProgress = (
     ...base,
     state: 'counting',
     countsFrom,
+    countsFromEstimated,
     accumulatedGdd,
     percent: percentOf(accumulatedGdd, base.targetGdd),
     projection: MilestoneProjector.project({
@@ -116,7 +124,7 @@ const milestoneProgressOf = (
 
   return start.state === 'awaitingTransplant'
     ? { ...base, state: 'awaitingTransplant' }
-    : startedProgress(base, start.countsFrom, context);
+    : startedProgress(base, start, context);
 };
 
 const warningsOf = (
@@ -126,9 +134,12 @@ const warningsOf = (
   const inGreenhouseNow =
     input.places.bedsById.get(input.crop.bedId)?.environment === 'greenhouse';
 
-  return inGreenhouseNow || ledger.visitedGreenhouse
-    ? [ThermalWarning.greenhouse]
-    : [];
+  return [
+    ...(inGreenhouseNow || ledger.visitedGreenhouse
+      ? [ThermalWarning.greenhouse]
+      : []),
+    ...(ledger.includesNurseryDays ? [ThermalWarning.nursery] : [])
+  ];
 };
 
 const trackedProgress = (
@@ -143,7 +154,8 @@ const trackedProgress = (
     weatherBySite: input.weatherBySite,
     profile: thermal,
     from: earliestCountsFrom(starts) ?? weather.today,
-    today: weather.today
+    today: weather.today,
+    nursery: nurseryPeriodOf(input.crop)
   });
   const context = { ledger, weather, thermal };
 
@@ -196,6 +208,13 @@ const projectionToPrimitives = (
   }
 };
 
+const estimatedStartOf = ({
+  countsFromEstimated
+}: {
+  readonly countsFromEstimated: boolean;
+}): { countsFromEstimated?: true } =>
+  countsFromEstimated ? { countsFromEstimated: true } : {};
+
 const milestoneToPrimitives = (
   progress: MilestoneProgress
 ): MilestoneProgressPrimitives => {
@@ -214,6 +233,7 @@ const milestoneToPrimitives = (
         ...base,
         state: 'counting',
         countsFrom: progress.countsFrom.toString(),
+        ...estimatedStartOf(progress),
         accumulatedGdd: oneDecimal(progress.accumulatedGdd),
         percent: progress.percent,
         projection: projectionToPrimitives(progress.projection)
@@ -223,6 +243,7 @@ const milestoneToPrimitives = (
         ...base,
         state: 'reached',
         countsFrom: progress.countsFrom.toString(),
+        ...estimatedStartOf(progress),
         accumulatedGdd: oneDecimal(progress.accumulatedGdd),
         percent: 100,
         reachedAt: progress.reachedAt.toString()

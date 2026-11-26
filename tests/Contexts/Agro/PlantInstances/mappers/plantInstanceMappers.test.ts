@@ -209,6 +209,56 @@ describe('PlantInstance Mappers', () => {
     });
   });
 
+  describe('bought seedlings in storage', () => {
+    it('stores the planting day and the estimated flag and reads them back', () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25',
+        sownAtEstimated: true
+      });
+
+      const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
+      const restored = plantInstancePersistenceMapper.fromMongoDocument(doc);
+
+      expect(doc.boughtSeedling).toEqual({
+        plantedAt: '2026-05-10',
+        sownAtEstimated: true
+      });
+      expect(restored.toPrimitives()).toEqual(crop.toPrimitives());
+    });
+
+    it('stores no estimated flag for a recorded sowing day', () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25'
+      });
+
+      const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
+
+      expect(doc.boughtSeedling).toEqual({ plantedAt: '2026-05-10' });
+      expect(doc.boughtSeedling).not.toHaveProperty('sownAtEstimated');
+    });
+
+    it('stores no bought-seedling key for a crop sown in place', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      expect(doc).not.toHaveProperty('boughtSeedling');
+    });
+
+    it('loads a document without the key as a crop sown in place', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      const restored = plantInstancePersistenceMapper.fromMongoDocument(doc);
+
+      expect(restored.boughtSeedling).toBeUndefined();
+      expect(restored.toPrimitives()).not.toHaveProperty('boughtSeedling');
+    });
+  });
+
   describe('plantInstanceDomainMapper', () => {
     it('maps PlantInstance to primitives', () => {
       const plant = PlantInstanceMother.create({

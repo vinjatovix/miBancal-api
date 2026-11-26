@@ -357,6 +357,107 @@ describe('PlacePlantInstanceBatch', () => {
     });
   });
 
+  describe('bought seedlings', () => {
+    const setUp = (): { bedId: string; plantId: string } => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+
+      return { bedId: bed.id, plantId: plant.id };
+    };
+
+    it('keeps the origin and days of each item', async () => {
+      const { bedId, plantId } = setUp();
+      const ordinaryId = random.uuid();
+      const earlyId = random.uuid();
+      const lateId = random.uuid();
+
+      await useCase.execute(
+        {
+          bedId,
+          items: [
+            { id: ordinaryId, plantId, sownAt: '2026-05-10' },
+            {
+              id: earlyId,
+              plantId,
+              sownAt: '2026-03-25',
+              boughtSeedling: { plantedAt: '2026-05-01' }
+            },
+            {
+              id: lateId,
+              plantId,
+              sownAt: '2026-04-01',
+              boughtSeedling: { plantedAt: '2026-05-10', sownAtEstimated: true }
+            }
+          ]
+        },
+        user
+      );
+
+      expect(
+        plantInstanceRepository.getStored(ordinaryId)?.boughtSeedling
+      ).toBeUndefined();
+      expect(
+        plantInstanceRepository.getStored(earlyId)?.toPrimitives()
+          .boughtSeedling
+      ).toEqual({ plantedAt: '2026-05-01' });
+      expect(
+        plantInstanceRepository.getStored(lateId)?.toPrimitives().boughtSeedling
+      ).toEqual({ plantedAt: '2026-05-10', sownAtEstimated: true });
+    });
+
+    it('refuses an item whose planting day is not a real day, naming the item', async () => {
+      const { bedId, plantId } = setUp();
+
+      const rejection = useCase.execute(
+        {
+          bedId,
+          items: [
+            { id: random.uuid(), plantId, sownAt: SOWN_AT },
+            {
+              id: random.uuid(),
+              plantId,
+              sownAt: SOWN_AT,
+              boughtSeedling: { plantedAt: '2026-02-30' }
+            }
+          ]
+        },
+        user
+      );
+
+      await expect(rejection).rejects.toHaveProperty([
+        'errors',
+        'items.1.boughtSeedling.plantedAt'
+      ]);
+      expect(plantInstanceRepository.saveManyCalls).toHaveLength(0);
+    });
+
+    it('refuses the whole batch when an item is sown after it is planted', async () => {
+      const { bedId, plantId } = setUp();
+
+      const rejection = useCase.execute(
+        {
+          bedId,
+          items: [
+            { id: random.uuid(), plantId, sownAt: SOWN_AT },
+            {
+              id: random.uuid(),
+              plantId,
+              sownAt: '2026-05-11',
+              boughtSeedling: { plantedAt: '2026-05-10' }
+            }
+          ]
+        },
+        user
+      );
+
+      await expect(rejection).rejects.toBeInstanceOf(InvalidArgumentException);
+      expect(plantInstanceRepository.saveManyCalls).toHaveLength(0);
+      expect(unitOfWork.runCount).toBe(0);
+    });
+  });
+
   describe('placement rule of the bed', () => {
     const seedbedSize = {
       width: PositiveNumber.create(60),
