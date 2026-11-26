@@ -137,6 +137,19 @@ export class MongoLocationRepository
     return documents.map((document) => this.toDomain(document));
   }
 
+  async findOwnedByIds(ids: string[], userId: string): Promise<Location[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoLocationDocument>({
+        _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+        userId: toMongoId(userId)
+      })
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   // Equality under the `es`/strength-1 collation (case/accent-insensitive),
   // never a regex: served by the partial unique index on { userId, name }.
   async findActiveByNameForOwner(

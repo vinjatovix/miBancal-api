@@ -133,38 +133,62 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 
 ---
 
-## 5.5 Crop Thermal Progress & Milestone Projection `[TARGET STATE (Pending [Iteration 84f](../../roadmap.md#iteration-84f-proposal-crop-thermal-progress--adaptive-harvest-projection))]`
+## 5.5 Crop Thermal Progress & Milestone Projection ([Iteration 84f](../../roadmap.md#iteration-84f-crop-thermal-progress--adaptive-harvest-projection))
 
 **Residence timeline (delivered in [Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)).** `PlantInstance.residences()` returns `{ bedId, locationId?, from }` segments in day order: the first starts on `sownAt` in the first entry's origin bed (or the current bed, without `locationId`, when never transplanted), then one per entry starting on its day. On a day with several entries only the last is kept, and an entry on `sownAt` replaces the initial segment. Each segment ends the day before the next starts; the last is open. Known limitation: a crop never transplanted is placed in its bed's current location for every past day, so if that bed is later moved to another location the earlier days count there.
 
-On the read side (`GET /api/v1/plant-instances/{id}` and bed layout queries), each crop instance whose underlying `Plant` definition specifies `phenology.thermal` exposes its physiological heat accumulation and harvest projection under `thermalProgress`:
+**Exposure.** `GET /api/v1/plant-instances/{id}?include=thermalProgress` and `GET /api/v1/plant-instances?include=thermalProgress` add a `thermalProgress` object to each crop, computed on every read and never stored. Any other `include` value is a `400`. Without `include` both reads answer exactly as before, `ETag` included; with it the response carries no `ETag` and never answers `304` (a tailored body, like every other `include`). The bed reads (`include=plantInstances`) and the location layout never carry progress. The listing takes the canonical listing query: `filter[bedId]` and `filter[plantId]` with `eq` or `in`, `sort[sownAt]`, `pagination[page|limit]` (page 1, 25 per page by default).
+
+**Shape** (no `null` anywhere; the tags say which keys exist):
 
 ```ts
-type CropThermalProgress = {
-  accumulatedGdd: number; // accumulated °C·day from transplantedAt ?? sownAt to today
-  targetGdd: number; // species milestone GDD target
-  percentage: number; // min(100, round((accumulatedGdd / targetGdd) * 100))
-  projectedHarvestDate?: string; // ISODate string
-  environmentWarning?: 'greenhouse_ambient_untracked';
-};
+type CropThermalProgress =
+  | {
+      status: 'unavailable';
+      reason: 'harvested' | 'noThermalProfile' | 'indoor' | 'noSiteCoordinates';
+    }
+  | {
+      status: 'tracked';
+      asOf: string; // the site's current day
+      milestones: MilestoneProgress[]; // in the plant profile's order
+      warnings: 'greenhouse'[]; // [] when none
+      daysIndoors: number;
+      daysWithoutWeather: number;
+    };
+
+type MilestoneProgress = {
+  milestone;
+  fromEvent;
+  targetGdd;
+  approximate: boolean;
+} & (
+  | { state: 'awaitingTransplant' }
+  | { state: 'counting'; countsFrom; accumulatedGdd; percent; projection }
+  | { state: 'reached'; countsFrom; accumulatedGdd; percent: 100; reachedAt }
+);
+
+type MilestoneProjection =
+  | { kind: 'forecast'; expectedAt }
+  | { kind: 'typicalRange'; earliestAt; latestAt } // or latestAfter instead of latestAt
+  | {
+      kind: 'unavailable';
+      reason: 'typicalTemperaturesUnavailable' | 'notReachedWithinYear';
+    };
 ```
+
+`accumulatedGdd` and `targetGdd` are reported to one decimal and `percent` as `min(100, round(accumulated / target × 100))`, so a milestone at 99.5 % or more shows 100 while it is still `counting`. Comparisons use the unrounded sums.
 
 ### Calculation Rules & Environmental Boundaries
 
-1. **Specific GDD Calculation**: For each civil day from `transplantedAt ?? sownAt` (the day the crop reached its current bed) up to the current date, daily GDD is derived from the bed's location cell daily minimum and maximum temperatures stored in `weather_daily` using the horizontal cutoff method:
-   $$\text{min}' = \max(T_{base}, \min(T_{min}, T_{cutoff}))$$
-   $$\text{max}' = \max(T_{base}, \min(T_{max}, T_{cutoff}))$$
-   $$\text{GDD}_{day} = \max\left(0, \frac{\text{min}' + \text{max}'}{2} - T_{base}\right)$$
-   The weather module exposes no degree-day figure; this calculation is the only source of crop degree days.
-2. **Adaptive Milestone Projection**:
-   If $\text{accumulatedGdd} < \text{targetGdd}$, the remaining degree-days are projected day-by-day:
-   - First, across the 16-day forecast from `/api/v1/weather/forecast`.
-   - Then, if the target is still unmet, across historical daily 10-year ERA5 climatological means for that location cell until the target sum is satisfied, yielding `projectedHarvestDate`.
-3. **Resilience & Missing Context**:
-   - If the `Plant` lacks `phenology.thermal`, or the parent `Bed` lacks `locationId`, or the Location lacks geographic coordinates: `thermalProgress` is omitted (or `null`), and the request completes successfully (`200`).
-4. **Protected Environment Bypass (Iteration 86 Coherence)**:
-   - Beds with `environment: 'indoor'` completely bypass thermal tracking (`thermalProgress: null`), as indoor room temperatures do not track outdoor ERA5 reanalysis.
-   - Beds with `environment: 'greenhouse'` calculate outdoor GDD but flag `environmentWarning: 'greenhouse_ambient_untracked'`, informing the user that passive solar gain in a greenhouse typically accelerates development beyond outdoor weather models.
+1. **Degree days of a day** (horizontal cut-off): $\text{min}' = \max(T_{base}, \min(T_{min}, T_{cutoff}))$, $\text{max}' = \max(T_{base}, \min(T_{max}, T_{cutoff}))$, $\text{GDD} = \max(0, (\text{min}' + \text{max}')/2 - T_{base})$; without cut-off the temperatures are only raised to the base. The weather module exposes no degree-day figure; this is the only source of crop degree days.
+2. **Start of each milestone.** A `sowing` milestone counts from `sownAt`. A `transplant` milestone counts from the start of the crop's first residence in a bed that is not a seedbed (each bed's current `bedType` decides): a crop sown in a garden bed counts from `sownAt`; seedbed → seedbed → garden starts on the move into the garden; a later move between garden beds does not reset it. While the crop has only been in seedbeds the milestone is `awaitingTransplant` and holds only its name, event, target and flag. A planned sowing (`sownAt` after today) is `counting` with `accumulatedGdd: 0` and a future `countsFrom`.
+3. **Completed days only.** "Today" is the current day in the site's time zone, taken from its forecast (the UTC day when no forecast can be served). Each milestone sums its days from `countsFrom` to yesterday. A reached milestone keeps adding: `accumulatedGdd` still grows, `percent` is 100 and `reachedAt` is the first day the running sum reached the target.
+4. **The site of each day** is the residence's recorded location, else its bed's current location; beds and locations deleted since still count. Each day uses its own site's weather: the stored day first, then the recent past days the forecast request returns (7 days, so the days after the last stored one are covered). A day found in neither, or at a site without location or coordinates, adds nothing and is counted in `daysWithoutWeather`. A day in an `indoor` bed adds nothing and is counted in `daysIndoors`. A bed without `environment` counts as outdoors. The counters cover the days from the earliest started milestone to yesterday.
+5. **Projection** of a `counting` milestone, from the later of today and `countsFrom`, with the current site's weather: the forecast days first (`forecast` with the day the target is reached); beyond them the site's typical temperatures ([Iteration 84k](../../roadmap.md#iteration-84k-five-year-temperature-climatology-per-weather-cell)) raised and lowered by 1.5 °C give `earliestAt` and `latestAt`, with the forecast days counted the same in both runs. The runs stop one year (365 days) after the start day: a cool run that does not reach the target by then gives `latestAfter` on that day; a warm run that does not gives `notReachedWithinYear`; no typical table yet gives `typicalTemperaturesUnavailable`.
+6. **Reasons, first match wins:** `harvested` → `noThermalProfile` → `indoor` (current bed) → `noSiteCoordinates` (current bed not found, without location, or its location without coordinates). Missing data or an unavailable weather provider never change the status of the read: it is always `200`.
+7. **Greenhouse.** A crop in a `greenhouse` bed is tracked with outdoor weather and `warnings: ['greenhouse']`, also when it now grows outdoors but spent counted days in a greenhouse: passive solar gain usually accelerates development beyond the outdoor model.
+8. **Cost.** Per read (or listing page), plants, beds and locations are read once each and each distinct site's weather once, through the `SiteWeatherReader` port (Agro → Weather, see modules-map.md). A site's forecast is served from the shared cache like a forecast request, and the cell is registered for backfill the same way.
+9. **Known limitation.** A bought seedling is recorded with the day it was planted as `sownAt`, so its sowing milestones start late (roadmap proposal: record the planting day of bought seedlings).
 
 ---
 
@@ -223,6 +247,7 @@ Spatial validation is delegated to SpatialService.
 - linkage to Plant and Bed identifiers
 - place, move and remove are atomic with the bed version raise (one transaction; Sec. 4.1)
 - batch transplant between beds and locations with a read-only transplant history and `residences()` (Sec. 5.3, 5.5)
+- per-milestone thermal progress and harvest projection on the single read and the listing with `include=thermalProgress` (Sec. 5.5)
 
 ---
 

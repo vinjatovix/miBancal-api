@@ -13,6 +13,7 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { planOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
 
 let context: DbTestContext;
@@ -209,7 +210,92 @@ describe('MongoLocationRepository', () => {
     });
   });
 
+  describe('findOwnedByIds', () => {
+    it("returns the owner's active and deleted locations among the ids", async () => {
+      const userId = randomUserId();
+      const active = LocationFactory.domainBase({
+        userId,
+        name: LocationFactory.randomName()
+      });
+      const deleted = LocationFactory.deleted({
+        userId,
+        name: LocationFactory.randomName()
+      });
+      const unrelated = LocationFactory.domainBase({
+        userId,
+        name: LocationFactory.randomName()
+      });
+      for (const location of [active, deleted, unrelated]) {
+        await repository.create(location);
+      }
+
+      const found = await repository.findOwnedByIds(
+        [active.id, deleted.id],
+        userId
+      );
+
+      expect(found.map((location) => location.id)).toHaveLength(2);
+      expect(found.map((location) => location.id)).toEqual(
+        expect.arrayContaining([active.id, deleted.id])
+      );
+    });
+
+    it('skips unknown ids and locations of another user', async () => {
+      const userId = randomUserId();
+      const own = LocationFactory.domainBase({
+        userId,
+        name: LocationFactory.randomName()
+      });
+      const foreign = LocationFactory.domainBase({});
+      for (const location of [own, foreign]) {
+        await repository.create(location);
+      }
+
+      const found = await repository.findOwnedByIds(
+        [own.id, foreign.id, LocationFactory.domainBase({}).id],
+        userId
+      );
+
+      expect(found.map((location) => location.id)).toEqual([own.id]);
+    });
+
+    it('returns an empty list for no ids', async () => {
+      await expect(
+        repository.findOwnedByIds([], randomUserId())
+      ).resolves.toEqual([]);
+    });
+  });
+
   describe('query index execution analysis', () => {
+    it('reads locations by id through an index, never COLLSCAN', async () => {
+      const userId = randomUserId();
+      const locations = [
+        LocationFactory.domainBase({
+          userId,
+          name: LocationFactory.randomName()
+        }),
+        LocationFactory.domainBase({
+          userId,
+          name: LocationFactory.randomName()
+        })
+      ];
+      for (const location of locations) {
+        await repository.create(location);
+      }
+
+      const stages = await planOfTheOnlyFind('locations', () =>
+        repository.findOwnedByIds(
+          locations.map((location) => location.id),
+          userId
+        )
+      );
+
+      const stageNames = stages.map(({ stage }) => stage);
+
+      expect(stageNames).toContain('IXSCAN');
+      expect(stageNames).not.toContain('COLLSCAN');
+    });
+
     it('uses the owner/status index for owner listing, never COLLSCAN', async () => {
       const location = LocationFactory.domainBase({});
       await repository.create(location);

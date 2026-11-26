@@ -1,7 +1,7 @@
-# MODULE: WEATHER FORECAST & DURABLE HISTORY `[TARGET STATE (Iteration 83 / Iteration 84b / Iteration 84c / Iteration 84j / Iteration 84k)]`
+# MODULE: WEATHER FORECAST & DURABLE HISTORY `[TARGET STATE (Iteration 83 / Iteration 84b / Iteration 84c / Iteration 84j / Iteration 84k / Iteration 84f)]`
 
-version: 1.7.0
-source-spec: v1.7.0 / specs/076-weather-forecast-history, specs/077-weather-agronomic-variables, specs/080-remove-generic-gdd, specs/084-weather-climatology
+version: 1.8.0
+source-spec: v1.8.0 / specs/076-weather-forecast-history, specs/077-weather-agronomic-variables, specs/080-remove-generic-gdd, specs/084-weather-climatology, specs/085-crop-thermal-progress
 status: stable
 
 ---
@@ -16,6 +16,7 @@ It provides authenticated growers with:
 2. Durable historical weather observations derived from Copernicus ERA5 reanalysis via Open-Meteo to support seasonal retrospectives, degree-day tracking, and microclimate auditing.
 3. Opt-in agronomic variables per day on both endpoints (see §6).
 4. A per-cell table of typical daily minimum and maximum temperatures over the last five years, offered in-process to crop thermal progress (Iteration 84f, see §7).
+5. An in-process temperature outlook per site (past, forecast and typical days in one read) that crop thermal progress consumes (Iteration 84f, see §8).
 
 ---
 
@@ -49,7 +50,9 @@ Coordinates are mapped into geographic cells encoded with GeoHash at precision 6
 
 ### 3.2 Cache-Aside & Promise Deduplication
 
-- **Cache key**: `weather:forecast:v2:{cell}`. The provider is always asked for the full variable superset, so one cached snapshot per cell serves every selection; selections only filter at response time.
+- **Cache key**: `weather:forecast:v3:{cell}`. The provider is always asked for the full variable superset, so one cached snapshot per cell serves every selection; selections only filter at response time.
+- **Recent past days**: every forecast request also asks for the 7 days before today (`past_days`, `FORECAST_RECENT_PAST_DAYS` = `ERA5_FINALIZATION_LAG_DAYS` + 2, so the days not yet in the archive are covered). The snapshot stores them as `recentDays` (date, min and max only); the forecast response is unchanged and never includes them.
+- **Resolution**: `ResolveCellForecast` (cache read, coalesced provider fetch, stale fallback, cell registration for backfill) is shared by `GetForecast` and the temperature outlook (§8), so both use the same snapshot and the same budget of provider calls.
 - **Physical TTL**: 2 hours fresh + 24 hours stale grace window.
 - **Promise Coalescing**: In-flight deduplication guarantees that concurrent requests for the same cold cell result in exactly one upstream HTTP call.
 - **Degradation Policy**: If Open-Meteo is unavailable, cached entries within the grace window are served with `cache.stale = true`. If nothing is servable, a clean 503 `ServiceUnavailableError` is returned without leaking provider URLs or internal details.
@@ -145,3 +148,16 @@ The history endpoint serves extension days like any stored day: temperature and 
 - **Completeness**: computed only when the cell has its five-year history and every entry has at least one minimum and one maximum; otherwise no table and a warning for the cell.
 - **Lifecycle**: after the archive work of each run, `RefreshDueClimatologies` computes a table for cells that have none and recomputes tables 365 days old or more, reading only the stored temperatures of the window (no provider call). A due table whose window is incomplete stays as it was.
 - **Read port**: `GetCellClimatology` (API container name `getCellClimatology`) takes `{ cell }` or `{ latitude, longitude }`, resolved with the same GeoHash rule as the forecast and the history, and returns the table or `undefined`. It reads one document by primary key, never calls the provider, never registers a cell and never writes. No HTTP endpoint exposes it.
+
+---
+
+## 8. TEMPERATURE OUTLOOK (IN-PROCESS)
+
+- **Module**: `Weather/Outlook`. Read service `GetTemperatureOutlook` (API container name `getTemperatureOutlook`); no HTTP endpoint exposes it. Its consumer is crop thermal progress, through the Agro port `SiteWeatherReader` (see modules-map.md).
+- **Input**: `{ latitude, longitude, from? }`, resolved to a cell with the same GeoHash rule as the forecast. Invalid coordinates are an `InvalidArgumentException`.
+- **Output**: `{ cell, today, past, forecast, typical? }`.
+  - `today` is the site's current day, in the forecast's time zone (the UTC day when no forecast can be served or its zone is invalid).
+  - `past` covers `from` to the day before `today`, ascending, one entry per day, gaps left out. A stored `weather_daily` day wins; a missing day is filled from the snapshot's `recentDays`, then from forecast days dated before `today` (a snapshot cached before midnight).
+  - `forecast` holds the provider days from `today` on (up to 16); `[]` when the provider is unavailable and nothing is cached. A provider failure is logged as a warning and never makes the read fail.
+  - `typical` is the cell's climatology (§7), absent until it exists.
+- **Cost**: with a cached forecast, one cache read, one registration upsert, one indexed `weather_daily` range read and one climatology read by primary key. It never requests the archive and writes nothing beyond the cell registration a forecast request already makes.

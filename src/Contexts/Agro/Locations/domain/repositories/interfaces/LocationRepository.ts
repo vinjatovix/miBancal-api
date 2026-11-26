@@ -16,6 +16,8 @@ export interface LocationRepository {
   ): Promise<void>;
   /** Batch resolution for multiple location IDs owned by the user. */
   findActiveByIdsForOwner(ids: string[], userId: string): Promise<Location[]>;
+  /** Locations of the owner among `ids`, deleted ones included; missing or foreign ones are left out. */
+  findOwnedByIds(ids: string[], userId: string): Promise<Location[]>;
   /** Case/accent-insensitive equality under the `es`/strength-1 collation. */
   findActiveByNameForOwner(
     userId: string,

@@ -2,6 +2,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import type { CacheRepository } from '../../../../../src/Contexts/shared/application/cache/index.js';
 import { GetForecast } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/GetForecast.js';
+import { ResolveCellForecast } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/ResolveCellForecast.js';
 import type {
   ForecastProvider,
   WeatherForecast
@@ -12,7 +13,7 @@ import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js'
 import { LunarEphemerisFake } from '../../__mocks__/LunarEphemerisFake.js';
 import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasurementsMother.js';
 
-const CELL_KEY = 'weather:forecast:v2:ezjmgt';
+const CELL_KEY = 'weather:forecast:v3:ezjmgt';
 const coordinates = { latitude: 40.4168, longitude: -3.7038 };
 
 const seededForecast = (expiresAt: string): WeatherForecast => ({
@@ -22,6 +23,7 @@ const seededForecast = (expiresAt: string): WeatherForecast => ({
   generatedAt: '2026-11-20T00:00:00.000Z',
   expiresAt,
   stale: false,
+  recentDays: [],
   days: Array.from({ length: 16 }, (_, index) => ({
     date: `2026-11-${String(20 + index).padStart(2, '0')}`,
     temperature: { min: 5, max: 15 },
@@ -64,14 +66,16 @@ const buildUseCase = (
   provider: ForecastProvider
 ): GetForecast =>
   new GetForecast({
-    forecastProvider: provider,
-    cacheRepository: cache,
-    registerRequestedCell: registerRequestedCell(),
-    weatherForecastTtlSeconds: 7200,
-    weatherForecastStaleGraceSeconds: 86400,
+    resolveCellForecast: new ResolveCellForecast({
+      forecastProvider: provider,
+      cacheRepository: cache,
+      registerRequestedCell: registerRequestedCell(),
+      weatherForecastTtlSeconds: 7200,
+      weatherForecastStaleGraceSeconds: 86400,
+      logger: fakeLogger()
+    }),
     weatherGeohashPrecision: 6,
-    lunarEphemeris: new LunarEphemerisFake(),
-    logger: fakeLogger()
+    lunarEphemeris: new LunarEphemerisFake()
   });
 
 describe('GetForecast stale policy', () => {

@@ -6,6 +6,7 @@ export type PlantThermalMilestonePrimitives = {
   targetGdd: number;
   fromEvent: ThermalOriginEvent;
   description?: string;
+  approximate?: boolean;
 };
 
 export type PlantThermalPrimitives = {

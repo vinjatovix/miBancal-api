@@ -52,6 +52,21 @@ describe('PlantPersistenceMapper', () => {
       );
     });
 
+    it('should store the approximate flag only on the approximate milestone', () => {
+      const plant = PlantFactory.tomato({
+        phenology: PlantPhenologyBuilder.withThermal(
+          PlantThermalBuilder.tomato().withApproximateHarvest().build()
+        )
+      });
+
+      const [approximate, precise] =
+        plantPersistenceMapper.toMongoDocument(plant).phenology.thermal
+          ?.milestones ?? [];
+
+      expect(approximate).toHaveProperty('approximate', true);
+      expect(precise).not.toHaveProperty('approximate');
+    });
+
     it('should store no thermal key for a plant without a profile', () => {
       const doc = plantPersistenceMapper.toMongoDocument(PlantFactory.tomato());
 

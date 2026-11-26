@@ -43,7 +43,8 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'weatherHttpTimeoutMs',
   'weatherHistoryMaxRangeDays',
   'forecastProvider',
-  'lunarEphemeris'
+  'lunarEphemeris',
+  'siteWeatherReader'
 ]);
 
 export function getCradlePropertyNames(cradleFilePath: string): string[] {

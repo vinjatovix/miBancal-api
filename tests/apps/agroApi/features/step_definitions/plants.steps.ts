@@ -468,6 +468,16 @@ Given(
 );
 
 Given(
+  'a plant with an approximate harvest milestone exists',
+  async function (this: AgroWorld) {
+    await seedThermalPlant(
+      this,
+      PlantThermalBuilder.tomato().withApproximateHarvest()
+    );
+  }
+);
+
+Given(
   'a plant without a thermal profile exists',
   async function (this: AgroWorld) {
     const plant = await suite().seeders.plant.create({
@@ -501,6 +511,38 @@ Then(
     const phenology = await responsePhenology(this);
 
     assert.deepStrictEqual(phenology['thermal'], JSON.parse(docString));
+  }
+);
+
+const responseThermalMilestone = async (
+  world: AgroWorld,
+  name: string
+): Promise<Record<string, unknown>> => {
+  const thermal = (await responsePhenology(world))['thermal'] as
+    { milestones?: Array<Record<string, unknown>> } | undefined;
+  const milestone = thermal?.milestones?.find(
+    (item) => item['milestone'] === name
+  );
+  assert.exists(milestone, `Response thermal profile has no ${name} milestone`);
+
+  return milestone;
+};
+
+Then(
+  'the response thermal {word} milestone should be marked approximate',
+  async function (this: AgroWorld, name: string) {
+    const milestone = await responseThermalMilestone(this, name);
+
+    assert.strictEqual(milestone['approximate'], true);
+  }
+);
+
+Then(
+  'the response thermal {word} milestone should carry no approximate flag',
+  async function (this: AgroWorld, name: string) {
+    const milestone = await responseThermalMilestone(this, name);
+
+    assert.notProperty(milestone, 'approximate');
   }
 );
 

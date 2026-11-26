@@ -1,9 +1,13 @@
 import {
+  getPlantInstanceByIdRequest,
   listPlantInstancesRequest,
   placePlantInstanceRequest,
   updatePlantInstanceRequest
 } from '../../../../../src/apps/agroApi/controllers/PlantInstances/requestSchemas.js';
-import type { RequestSchemas } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
+import {
+  getValidatedRequest,
+  type RequestSchemas
+} from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import {
   buildRequest,
@@ -34,7 +38,24 @@ const errorsOf = async (
   return (error as HttpError).errors ?? {};
 };
 
+const parsedQuery = async <S extends RequestSchemas>(
+  schemas: S,
+  parts: RequestParts
+): Promise<unknown> => {
+  const { res } = buildResponse();
+
+  await expect(
+    runWithValidation(schemas, buildRequest(parts), res)
+  ).resolves.toBeUndefined();
+
+  const validated: Record<string, unknown> = getValidatedRequest(res, schemas);
+
+  return validated.query;
+};
+
 const UNKNOWN_FIELD = 'Unknown field';
+const CROP_ID = '0b5d1c3e-8f1a-4c2b-9d3e-7a6b5c4d3e2f';
+const OTHER_ID = '6f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f';
 const MALFORMED_DAYS = ['2026-03-01T08:00:00Z', '2026-02-30', '2026-3-1'];
 
 describe('plant instance request schemas', () => {
@@ -161,6 +182,95 @@ describe('plant instance request schemas', () => {
       });
 
       expect(errors).toHaveProperty(['sort.plantedAt'], UNKNOWN_FIELD);
+    });
+
+    it('parses the same parameters as before', async () => {
+      await expect(
+        parsedQuery(listPlantInstancesRequest, {
+          query: {
+            filter: { bedId: { eq: CROP_ID }, plantId: { eq: OTHER_ID } },
+            sort: { sownAt: 'asc' },
+            pagination: { page: '2', limit: '50' }
+          }
+        })
+      ).resolves.toEqual({
+        filter: { bedId: { eq: CROP_ID }, plantId: { eq: OTHER_ID } },
+        sort: { sownAt: 'asc' },
+        pagination: { page: 2, limit: 50 }
+      });
+    });
+
+    it.each(['bedId', 'plantId'])(
+      'parses a list of ids on %s',
+      async (field) => {
+        await expect(
+          parsedQuery(listPlantInstancesRequest, {
+            query: { filter: { [field]: { in: `${CROP_ID},${OTHER_ID}` } } }
+          })
+        ).resolves.toMatchObject({
+          filter: { [field]: { in: [CROP_ID, OTHER_ID] } }
+        });
+      }
+    );
+
+    it('pages from the first page with 25 crops by default', async () => {
+      await expect(
+        parsedQuery(listPlantInstancesRequest, { query: {} })
+      ).resolves.toEqual({ pagination: { page: 1, limit: 25 } });
+    });
+
+    it('accepts the thermal progress inclusion next to the other parameters', async () => {
+      await expect(
+        parsedQuery(listPlantInstancesRequest, {
+          query: {
+            filter: { bedId: { eq: CROP_ID } },
+            include: 'thermalProgress'
+          }
+        })
+      ).resolves.toMatchObject({ include: ['thermalProgress'] });
+    });
+
+    it.each([
+      ['an unknown inclusion', { include: 'weather' }],
+      ['an unknown filter field', { filter: { variety: { eq: 'x' } } }],
+      ['an unknown operator', { filter: { bedId: { contains: CROP_ID } } }],
+      [
+        'two operators on one field',
+        { filter: { bedId: { eq: CROP_ID, in: CROP_ID } } }
+      ],
+      ['an id that is not a uuid', { filter: { plantId: { eq: 'tomato' } } }],
+      ['more than 100 per page', { pagination: { limit: '101' } }],
+      ['sorting by the planting date', { sort: { plantedAt: 'asc' } }]
+    ])('refuses %s', async (_case, query) => {
+      const errors = await errorsOf(listPlantInstancesRequest, { query });
+
+      expect(Object.keys(errors)).not.toHaveLength(0);
+    });
+  });
+
+  describe('single read', () => {
+    it('parses the thermal progress inclusion', async () => {
+      await expect(
+        parsedQuery(getPlantInstanceByIdRequest, {
+          params: { id: CROP_ID },
+          query: { include: 'thermalProgress' }
+        })
+      ).resolves.toEqual({ include: ['thermalProgress'] });
+    });
+
+    it('leaves the inclusion out when it is not asked', async () => {
+      await expect(
+        parsedQuery(getPlantInstanceByIdRequest, { params: { id: CROP_ID } })
+      ).resolves.toEqual({});
+    });
+
+    it('refuses an unknown inclusion', async () => {
+      const errors = await errorsOf(getPlantInstanceByIdRequest, {
+        params: { id: CROP_ID },
+        query: { include: 'weather' }
+      });
+
+      expect(errors).toHaveProperty('include');
     });
   });
 });

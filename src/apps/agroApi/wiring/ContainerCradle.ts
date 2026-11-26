@@ -59,7 +59,9 @@ import type {
 } from '../../../Contexts/Agro/Locations/application/useCases/index.js';
 import type { MongoLocationRepository } from '../../../Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
 import type { LocationPersistenceMapper } from '../../../Contexts/Agro/Locations/mappers/interfaces/LocationPersistenceMapper.js';
+import type { SiteWeatherReader } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
 import type {
+  ComputeThermalProgress,
   GetPlantInstanceById,
   ListPlantInstances,
   PlacePlantInstance,
@@ -149,6 +151,7 @@ import type {
 import type { GetCellClimatology } from '../../../Contexts/Weather/Climatology/application/useCases/GetCellClimatology.js';
 import type { CellClimatologyRepository } from '../../../Contexts/Weather/Climatology/domain/index.js';
 import type { GetForecast } from '../../../Contexts/Weather/Forecast/application/useCases/GetForecast.js';
+import type { ResolveCellForecast } from '../../../Contexts/Weather/Forecast/application/useCases/ResolveCellForecast.js';
 import type { ForecastProvider } from '../../../Contexts/Weather/Forecast/domain/index.js';
 import type { QueryHistory } from '../../../Contexts/Weather/History/application/useCases/QueryHistory.js';
 import type { RegisterRequestedCell } from '../../../Contexts/Weather/History/application/useCases/RegisterRequestedCell.js';
@@ -157,6 +160,7 @@ import type {
   WeatherCellRepository,
   WeatherHistoryRepository
 } from '../../../Contexts/Weather/History/domain/index.js';
+import type { GetTemperatureOutlook } from '../../../Contexts/Weather/Outlook/application/useCases/GetTemperatureOutlook.js';
 import type { LunarEphemeris } from '../../../Contexts/Weather/shared/domain/index.js';
 import type { DBEnvironmentArranger } from '../../../shared/infrastructure/persistence/index.js';
 import type {
@@ -297,6 +301,7 @@ export type ContainerCradle = {
   weatherHistoryMaxRangeDays: number;
   forecastProvider: ForecastProvider;
   lunarEphemeris: LunarEphemeris;
+  siteWeatherReader: SiteWeatherReader;
   weatherHistoryRepository: WeatherHistoryRepository;
   weatherCellRepository: WeatherCellRepository;
   archiveSpendingRepository: ArchiveSpendingRepository;
@@ -375,6 +380,7 @@ export type ContainerCradle = {
   deleteBed: DeleteBed;
   placePlantInstance: PlacePlantInstance;
   placePlantInstanceBatch: PlacePlantInstanceBatch;
+  computeThermalProgress: ComputeThermalProgress;
   getPlantInstanceById: GetPlantInstanceById;
   listPlantInstances: ListPlantInstances;
   updatePlantInstance: UpdatePlantInstance;
@@ -395,6 +401,8 @@ export type ContainerCradle = {
   updatePlantRelation: UpdatePlantRelation;
   deletePlantRelation: DeletePlantRelation;
   getForecast: GetForecast;
+  resolveCellForecast: ResolveCellForecast;
+  getTemperatureOutlook: GetTemperatureOutlook;
   getCellClimatology: GetCellClimatology;
   queryHistory: QueryHistory;
   registerRequestedCell: RegisterRequestedCell;

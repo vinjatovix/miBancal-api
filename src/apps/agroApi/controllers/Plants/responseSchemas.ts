@@ -84,7 +84,8 @@ const thermalSchema = z.object({
         milestone: z.enum(ThermalMilestoneName),
         targetGdd: z.number().positive(),
         fromEvent: z.enum(ThermalOriginEvent),
-        description: requiredLongTextResponseSchema.exactOptional()
+        description: requiredLongTextResponseSchema.exactOptional(),
+        approximate: z.literal(true).exactOptional()
       })
     )
     .min(1)

@@ -24,6 +24,15 @@ Feature: Weather forecast for a growing site
     Then the response status code should be 200
     And exactly 1 upstream weather forecast call was made
 
+  Scenario: The recent past days the provider returns never reach the forecast
+    Given upstream weather forecast provider is monitored
+    When I send a GET user request to "/api/v1/weather/forecast?latitude=40.4168&longitude=-3.7038&days=5"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And every upstream weather forecast request asked for 7 recent past days
+    And the first forecast day should be today
+    And the forecast should hold 5 days
+
   Scenario: Request without coordinates returns 422
     When I send a GET user request to "/api/v1/weather/forecast"
     Then the response status code should be 422

@@ -78,4 +78,45 @@ describe('CalendarDate', () => {
       ).toBe(false);
     });
   });
+
+  describe('addDays', () => {
+    it.each([
+      ['2026-01-31', 1, '2026-02-01'],
+      ['2026-12-31', 1, '2027-01-01'],
+      ['2028-02-28', 1, '2028-02-29'],
+      ['2028-02-29', 1, '2028-03-01'],
+      ['2027-02-28', 1, '2027-03-01'],
+      ['2026-03-01', -1, '2026-02-28'],
+      ['2027-01-01', -1, '2026-12-31'],
+      ['2026-06-10', 365, '2027-06-10'],
+      ['2026-06-10', 0, '2026-06-10']
+    ])('moves %s by %i days to %s', (day, days, expected) => {
+      expect(CalendarDate.parse(day, 'day').addDays(days).toString()).toBe(
+        expected
+      );
+    });
+
+    it('leaves the original day unchanged', () => {
+      const day = CalendarDate.parse('2026-06-10', 'day');
+
+      const later = day.addDays(3);
+
+      expect(day.toString()).toBe('2026-06-10');
+      expect(later).not.toBe(day);
+    });
+  });
+
+  describe('daysUntil', () => {
+    it.each([
+      ['2026-06-10', '2026-06-30', 20],
+      ['2026-12-31', '2027-01-01', 1],
+      ['2028-02-28', '2028-03-01', 2],
+      ['2026-06-10', '2026-06-10', 0],
+      ['2026-06-10', '2026-06-01', -9]
+    ])('counts from %s to %s as %i days', (from, to, expected) => {
+      expect(
+        CalendarDate.parse(from, 'a').daysUntil(CalendarDate.parse(to, 'b'))
+      ).toBe(expected);
+    });
+  });
 });

@@ -15,6 +15,7 @@ export class BedRepositoryMock
 {
   private readonly findOwnedActiveByIdMock = jest.fn();
   private readonly findOwnedActiveByIdsMock = jest.fn();
+  private readonly findOwnedByIdsMock = jest.fn();
 
   async findOwnedActiveById(
     id: string,
@@ -40,6 +41,19 @@ export class BedRepositoryMock
           bed !== undefined && this.isActive(bed) && bed.userId === userId
       )
       .map((bed) => this.toDomain(this.toPrimitives(bed)));
+  }
+
+  async findOwnedByIds(ids: string[], userId: string): Promise<Bed[]> {
+    this.findOwnedByIdsMock(ids, userId);
+
+    return [...new Set(ids)]
+      .map((id) => this.storage.get(id))
+      .filter((bed): bed is Bed => bed !== undefined && bed.userId === userId)
+      .map((bed) => this.toDomain(this.toPrimitives(bed)));
+  }
+
+  findOwnedByIdsCalls(): Array<[string[], string]> {
+    return this.findOwnedByIdsMock.mock.calls as Array<[string[], string]>;
   }
 
   async conditionalIncrementVersion(

@@ -18,6 +18,7 @@ import { familyPersistenceMapper } from '../../Contexts/Agro/Families/mappers/fa
 import { gardenInputPersistenceMapper } from '../../Contexts/Agro/GardenInputs/mappers/gardenInputPersistenceMapperImpl.js';
 import { locationPersistenceMapper } from '../../Contexts/Agro/Locations/mappers/locationPersistenceMapper.js';
 import { CropSpatialService } from '../../Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
+import { OutlookSiteWeatherReader } from '../../Contexts/Agro/PlantInstances/infrastructure/weather/OutlookSiteWeatherReader.js';
 import { plantInstancePersistenceMapper } from '../../Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import { plantLikePersistenceMapper } from '../../Contexts/Agro/PlantLikes/mappers/plantLikePersistenceMapper.js';
 import { CompanionEvaluationService } from '../../Contexts/Agro/PlantRelations/domain/services/CompanionEvaluationService.js';
@@ -154,7 +155,8 @@ export function buildExplicitRegistrations({
           logger: appLogger
         })
     ).singleton(),
-    lunarEphemeris: asClass(AstronomyEngineLunarEphemeris).singleton()
+    lunarEphemeris: asClass(AstronomyEngineLunarEphemeris).singleton(),
+    siteWeatherReader: asClass(OutlookSiteWeatherReader).scoped()
   };
 }
 

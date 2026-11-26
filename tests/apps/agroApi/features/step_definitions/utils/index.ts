@@ -14,3 +14,4 @@ export * from './stagedEvents.js';
 export * from './suite.js';
 export * from './tokens.js';
 export * from './world.js';
+export * from './weatherFixtures.js';

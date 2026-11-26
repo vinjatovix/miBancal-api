@@ -1,4 +1,7 @@
-import type { AgronomicMeasurements } from '../../shared/domain/index.js';
+import type {
+  AgronomicMeasurements,
+  DailyTemperatureSample
+} from '../../shared/domain/index.js';
 
 export type WeatherTemperature = {
   min?: number;
@@ -23,5 +26,6 @@ export type WeatherForecast = {
   expiresAt: string;
   stale: boolean;
   timezone?: string;
+  recentDays: DailyTemperatureSample[];
   days: WeatherForecastDay[];
 };

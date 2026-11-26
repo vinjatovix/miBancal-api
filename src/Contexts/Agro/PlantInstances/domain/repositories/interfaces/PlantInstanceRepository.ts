@@ -7,8 +7,8 @@ import type { PlantInstancePrimitives } from '../../entities/types/PlantInstance
 
 export type ListPlantInstancesParams = {
   userId: string;
-  bedId?: string | undefined;
-  plantId?: string | undefined;
+  bedIds?: readonly string[] | undefined;
+  plantIds?: readonly string[] | undefined;
   sort?:
     | {
         field: 'sownAt';
