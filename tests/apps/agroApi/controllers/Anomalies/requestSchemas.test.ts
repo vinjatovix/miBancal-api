@@ -13,6 +13,7 @@ import {
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import { AnomalyRemedyMother } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyScenarios.js';
+import { SupportResourceBuilder } from '../../../../Contexts/Agro/shared/domain/supportResource/SupportResourceBuilder.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
   buildRequest,
@@ -198,6 +199,26 @@ describe('Anomaly requestSchemas', () => {
     );
 
     it.each([
+      ['create', createAnomalyRequest, createWith],
+      ['update', updateAnomalyRequest, updateWith]
+    ] as const)(
+      'should accept a remedy with its resources on %s',
+      async (_operation, schemas, partsWith) => {
+        const error = await validate(
+          schemas,
+          partsWith([
+            AnomalyRemedyMother.withResources('caolin', [
+              SupportResourceBuilder.article(),
+              SupportResourceBuilder.bare('video')
+            ])
+          ])
+        );
+
+        expect(error).toBeUndefined();
+      }
+    );
+
+    it.each([
       {
         label: 'an input that is not kebab-case',
         remedies: [remedy('Caldo bordelés')],
@@ -219,6 +240,16 @@ describe('Anomaly requestSchemas', () => {
         label: 'null purposes',
         remedies: [{ input: 'caldo-bordeles', purposes: null }],
         path: 'remedies.0.purposes'
+      },
+      {
+        label: 'a resource without a url',
+        remedies: [{ input: 'caolin', resources: [{ type: 'article' }] }],
+        path: 'remedies.0.resources.0.url'
+      },
+      {
+        label: 'null resources',
+        remedies: [{ input: 'caolin', resources: null }],
+        path: 'remedies.0.resources'
       },
       {
         label: 'an unknown key in an item',

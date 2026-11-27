@@ -58,7 +58,8 @@ const remedySummaryResponseSchema = gardenInputResponseSchema.pick({
 
 const anomalyRemedyResponseSchema = z.object({
   input: z.union([slugResponseSchema, remedySummaryResponseSchema]),
-  purposes: listSchema(z.enum(REMEDY_PURPOSES)).exactOptional()
+  purposes: listSchema(z.enum(REMEDY_PURPOSES)).exactOptional(),
+  resources: listSchema(supportResourceResponseSchema).exactOptional()
 });
 
 export const anomalyResponseSchema = z.object({

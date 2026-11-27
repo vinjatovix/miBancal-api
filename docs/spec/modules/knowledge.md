@@ -53,7 +53,7 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `naturalEnemies`: string[] (optional beneficial biological control agents)
 - `resources`: SupportResource[] (optional support materials: image, article, video, each with absolute http/https url and optional title, source, tags; no mandatory image)
 - `confusedWith`: string[] (optional differential-diagnosis pointers to look-alike anomaly slugs; validated active at write time, absent-safe on retirement)
-- `remedies`: `{ input: string, purposes?: ('preventive' | 'curative')[] }[]` (optional links to catalog garden inputs by slug, in priority order; see the rules below)
+- `remedies`: `{ input: string, purposes?: ('preventive' | 'curative')[], resources?: SupportResource[] }[]` (optional links to catalog garden inputs by slug, in priority order; see the rules below)
 - `phenology`: PestPhenology (optional degree-day development model, only valid when `category === 'pest'`) `[TARGET STATE (Pending [Iteration 84g](../../roadmap.md#iteration-84g-proposal-degree-day-phenological-model-for-pests--entomological-curation))]`
   - `baseTemperature`: number (°C lower developmental threshold)
   - `upperCutoff`: optional number (°C upper developmental threshold)
@@ -78,8 +78,9 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `SupportResource` is a single shared Agro concept (`src/Contexts/Agro/shared/domain/supportResource/`), reused across Plants, Anomalies, and GardenInputs
 - `confusedWith` is **declarative and one-directional**: recording `A.confusedWith = [B]` writes nothing on `B`; no symmetry is enforced and no back-reference is kept
 - every `confusedWith` slug must name an existing (ACTIVE) anomaly at write time (non-transactional pre-check); a pointer that dangles later (target retired) never breaks the read of the referring entry
-- `remedies` links an anomaly to the garden inputs that treat it. The list order is the priority order and is kept as sent. `purposes` is a set: a repeated purpose is refused, it is always returned as `preventive, curative`, and an empty list is stored as no key. The same input twice is refused (`400`), not deduplicated as `confusedWith` is, because two entries could carry different purposes. Every input must be an active garden input at write time (non-transactional pre-check, `400`); an input retired later keeps its link stored, is returned as its plain slug when embedded, and never breaks the read. `PATCH` replaces the whole list; `null` clears it. `[]` and `null` are never stored.
+- `remedies` links an anomaly to the garden inputs that treat it. The list order is the priority order and is kept as sent. `purposes` is a set: a repeated purpose is refused, it is always returned as `preventive, curative`, and an empty list is stored as no key. The same input twice is refused (`400`), not deduplicated as `confusedWith` is, because two entries could carry different purposes. Every input must be an active garden input at write time (non-transactional pre-check, `400`); an input retired later keeps its link stored, is returned as its plain slug when embedded, and never breaks the read. `PATCH` replaces the whole list; `null` clears it. `[]` and `null` are never stored. A link's `resources` cite the sources that back that link, what they say about the input against this anomaly; a source about the input itself, wherever it is used, belongs to the garden input's `resources` instead: the shared `SupportResource` shape, normalised like the anomaly's `resources`, an empty list stored as absent, a malformed resource refused at `remedies.<n>.resources`.
 - `remedies` and `treatment` are different things: `treatment` is free text for any guidance, `remedies` points to catalog entries a client can open (`include=remedies`) or search by (`filter[remedy]`).
+- The links of the existing catalog are curated in the [anomaly remedies runbook](../../runbooks/anomaly-remedies/README.md) (Iteration 41b) and applied through `PATCH /api/v1/anomalies/{idOrSlug}`, with the version precondition and the usual audit.
 - `phenology` and `infectionModel` follow JSON Merge Patch: omitted keys are preserved, `null` removes the block; MongoDB omits absent keys and never stores `null`. Zod rejects `phenology` on non-pest anomalies and `infectionModel` on non-disease anomalies (`400`).
 - **Historical Leaf Wetness Gap Resolution**: In `infectionModel` evaluation, because Copernicus ERA5 lacks stored `leafWetness`, historical observation windows use the standardized empirical proxy: wet conditions occur when `relativeHumidity.mean >= 85%` OR `relativeHumidity.max >= 90%` OR `precipitationHours >= 4`. Forecast windows use direct provider `leafWetness.probabilityMean >= leafWetnessProbabilityThreshold`.
 - public read access via `/api/v1/anomalies`, curator write access (`admin` | `collaborator`) guarded by `If-Match` OCC
@@ -264,6 +265,7 @@ Allowed extensions:
 - Family taxonomy (integrated as a domain aggregate and fully operational)
 - Anomaly and GardenInput aggregates, with their catalog endpoints
 - Anomaly → GardenInput remedy links (`remedies`, `include=remedies`, `filter[remedy]`)
+- Curated remedy links for the anomaly catalog (runbook dataset and apply script), including 16 garden inputs admitted in EU organic production that the anomaly texts named and the catalog lacked
 - Plant attributes (basic concept)
 
 ### Pending

@@ -56,7 +56,8 @@ const categorySchema = z.enum(ANOMALY_CATEGORIES);
 
 const remedySchema = z.object({
   input: anomalySlugSchema,
-  purposes: listSchema(z.enum(REMEDY_PURPOSES)).exactOptional()
+  purposes: listSchema(z.enum(REMEDY_PURPOSES)).exactOptional(),
+  resources: listSchema(supportResourceSchema).exactOptional()
 });
 
 const remediesSchema = listSchema(remedySchema);

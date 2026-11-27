@@ -33,6 +33,41 @@ Feature: Curators link an anomaly to its catalog remedies
       | infusion-manzanilla | preventive, curative |
     And response matches OpenAPI contract
 
+  Scenario: Each remedy link keeps the sources that back it
+    Given active garden inputs "caolin,jabon-potasico" exist
+    When I send a POST admin request to "/api/v1/anomalies" with body
+      """
+      {
+        "id": "0b7e2c4d-5a6f-4b8c-9d1e-3f2a4b6c8d0e",
+        "slug": "mosca-del-olivo",
+        "name": "Mosca del olivo",
+        "category": "pest",
+        "remedies": [
+          {
+            "input": "caolin",
+            "purposes": ["preventive"],
+            "resources": [
+              { "type": "article", "url": "https://eur-lex.europa.eu/eli/reg_impl/2021/1165/oj", "title": "  Reglamento (UE) 2021/1165, anexo I " },
+              { "type": "article", "url": "https://edis.ifas.ufl.edu/publication/IN1187" }
+            ]
+          },
+          { "input": "jabon-potasico" }
+        ]
+      }
+      """
+    Then the response status code should be 201
+    And the response remedy 1 should cite:
+      | type    | url                                                  | title                                |
+      | article | https://eur-lex.europa.eu/eli/reg_impl/2021/1165/oj  | Reglamento (UE) 2021/1165, anexo I   |
+      | article | https://edis.ifas.ufl.edu/publication/IN1187         |                                      |
+    And the stored anomaly "mosca-del-olivo" remedy 1 should cite:
+      | type    | url                                                  | title                                |
+      | article | https://eur-lex.europa.eu/eli/reg_impl/2021/1165/oj  | Reglamento (UE) 2021/1165, anexo I   |
+      | article | https://edis.ifas.ufl.edu/publication/IN1187         |                                      |
+    And the response remedy 2 should be the plain slug "jabon-potasico"
+    And the response remedy 2 should have the purposes ""
+    And response matches OpenAPI contract
+
   Scenario: Sending another list replaces the whole list
     Given active garden inputs "caldo-bordeles,jabon-potasico" exist
     And a seeded anomaly "mildiu" with remedies:

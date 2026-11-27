@@ -1,5 +1,6 @@
 import { normaliseRemedies } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/normaliseRemedies.js';
 import { invalidArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
+import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
 import { AnomalyRemedyMother } from '../mothers/AnomalyRemedyMother.js';
 
 const refusedKeysOf = (values: unknown): string[] =>
@@ -93,5 +94,49 @@ describe('normaliseRemedies', () => {
         AnomalyRemedyMother.of('caldo-bordeles', ['preventive', 'preventive'])
       ])
     ).toEqual(['remedies.0.purposes']);
+  });
+
+  it('keeps the resources of a link with their labels trimmed', () => {
+    const article = SupportResourceBuilder.article();
+
+    const [remedy] = normaliseRemedies([
+      AnomalyRemedyMother.withResources('caolin', [
+        { ...article, title: `  ${article.title ?? ''} ` }
+      ])
+    ]);
+
+    expect(remedy).toStrictEqual(
+      AnomalyRemedyMother.withResources('caolin', [article])
+    );
+  });
+
+  it('drops an empty resources list', () => {
+    const [remedy] = normaliseRemedies([
+      AnomalyRemedyMother.withResources('caolin', [])
+    ]);
+
+    expect(remedy).toStrictEqual(AnomalyRemedyMother.of('caolin'));
+  });
+
+  it.each([{ resources: 'https://example.org' }, { resources: null }])(
+    'refuses resources that are not a list ($resources)',
+    ({ resources }) => {
+      expect(refusedKeysOf([{ input: 'caolin', resources }])).toEqual([
+        'remedies.0.resources'
+      ]);
+    }
+  );
+
+  it.each([
+    { label: 'a resource without a url', resource: { type: 'article' } },
+    { label: 'a null resource', resource: null },
+    { label: 'a resource that is a text', resource: 'https://example.org' }
+  ])('refuses $label, at the resources of its link', ({ resource }) => {
+    expect(
+      refusedKeysOf([
+        AnomalyRemedyMother.of('cola-caballo'),
+        { input: 'caolin', resources: [resource] }
+      ])
+    ).toEqual(['remedies.1.resources']);
   });
 });
