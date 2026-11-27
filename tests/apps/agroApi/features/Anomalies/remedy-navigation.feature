@@ -21,6 +21,19 @@ Feature: Growers move between anomalies and their catalog remedies
     And the response should not have an ETag
     And response matches OpenAPI contract
 
+  Scenario: An embedded remedy keeps the sources of its link
+    Given active garden inputs "caolin" exist
+    And a seeded anomaly "mosca-del-olivo" with remedy "caolin" citing:
+      | type    | url                                                 | title                              |
+      | article | https://eur-lex.europa.eu/eli/reg_impl/2021/1165/oj | Reglamento (UE) 2021/1165, anexo I |
+    When I send a GET request to "/api/v1/anomalies/mosca-del-olivo" with query string "include=remedies"
+    Then the response status code should be 200
+    And the response remedy 1 should embed the garden input "caolin"
+    And the response remedy 1 should cite:
+      | type    | url                                                 | title                              |
+      | article | https://eur-lex.europa.eu/eli/reg_impl/2021/1165/oj | Reglamento (UE) 2021/1165, anexo I |
+    And response matches OpenAPI contract
+
   Scenario: A read without include returns the stored plain slugs with an ETag
     Given active garden inputs "caldo-bordeles,cola-caballo" exist
     And a seeded anomaly "mildiu" with remedies:

@@ -1,9 +1,13 @@
 import { isRecord } from '../../../../../shared/domain/utils/isRecord.js';
 import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
+import {
+  normaliseSupportResources,
+  type SupportResourcePrimitives
+} from '../../../shared/domain/supportResource/index.js';
 import type { AnomalyRemedyPrimitives } from './types/AnomalyRemedyPrimitives.js';
 import { REMEDY_PURPOSES, type RemedyPurpose } from './types/RemedyPurpose.js';
 
-type RawRemedy = { input: string; purposes: unknown };
+type RawRemedy = { input: string; purposes: unknown; resources: unknown };
 
 const invalidRemedies = (
   path: string,
@@ -27,7 +31,11 @@ const rawRemedyOf = (value: unknown, path: string): RawRemedy => {
     throw invalidRemedies(`${path}.input`, 'Is required');
   }
 
-  return { input: value.input.trim(), purposes: value.purposes };
+  return {
+    input: value.input.trim(),
+    purposes: value.purposes,
+    resources: value.resources
+  };
 };
 
 const normalisePurposes = (value: unknown, path: string): RemedyPurpose[] => {
@@ -49,13 +57,39 @@ const normalisePurposes = (value: unknown, path: string): RemedyPurpose[] => {
   return REMEDY_PURPOSES.filter((purpose) => purposes.has(purpose));
 };
 
+// Only the object shape is checked here; normaliseSupportResources checks the fields.
+const isResourceRecord = (item: unknown): item is SupportResourcePrimitives =>
+  isRecord(item);
+
+const normaliseLinkResources = (
+  value: unknown,
+  path: string
+): SupportResourcePrimitives[] => {
+  if (!Array.isArray(value)) throw invalidRemedies(path, 'Must be a list');
+  const items: unknown[] = value;
+  if (!items.every(isResourceRecord)) {
+    throw invalidRemedies(path, 'Must hold resource objects');
+  }
+
+  try {
+    return normaliseSupportResources(items, path);
+  } catch (error) {
+    if (!(error instanceof InvalidArgumentException)) throw error;
+    throw invalidRemedies(path, error.message);
+  }
+};
+
 const normaliseRemedy = (
   value: unknown,
   index: number,
   seen: Set<string>
 ): AnomalyRemedyPrimitives => {
   const path = `remedies.${index}`;
-  const { input, purposes: rawPurposes } = rawRemedyOf(value, path);
+  const {
+    input,
+    purposes: rawPurposes,
+    resources: rawResources
+  } = rawRemedyOf(value, path);
   const key = input.toLowerCase();
 
   if (seen.has(key)) throw invalidRemedies(`${path}.input`, 'Repeats an input');
@@ -66,7 +100,16 @@ const normaliseRemedy = (
       ? []
       : normalisePurposes(rawPurposes, `${path}.purposes`);
 
-  return { input, ...(purposes.length > 0 ? { purposes } : {}) };
+  const resources =
+    rawResources === undefined
+      ? []
+      : normaliseLinkResources(rawResources, `${path}.resources`);
+
+  return {
+    input,
+    ...(purposes.length > 0 ? { purposes } : {}),
+    ...(resources.length > 0 ? { resources } : {})
+  };
 };
 
 export const normaliseRemedies = (

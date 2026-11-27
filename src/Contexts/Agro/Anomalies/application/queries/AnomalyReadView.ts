@@ -12,6 +12,7 @@ export type RemedyInputView = string | RemedySummaryView;
 export type AnomalyRemedyView = {
   readonly input: RemedyInputView;
   readonly purposes?: RemedyPurpose[];
+  readonly resources?: SupportResourcePrimitives[];
 };
 
 /**

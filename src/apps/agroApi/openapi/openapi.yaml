@@ -3564,6 +3564,18 @@ components:
             - $ref: '#/components/schemas/AnomalySlug'
         purposes:
           $ref: '#/components/schemas/RemedyPurposeSet'
+        resources:
+          $ref: '#/components/schemas/AnomalyRemedyResourceList'
+
+    AnomalyRemedyResourceList:
+      type: array
+      description: >
+        Sources that back this link (the regulation, extension guide or study
+        that supports using the input against the anomaly), for the client to
+        cite next to the remedy. An empty list is stored as absent.
+      maxItems: 200
+      items:
+        $ref: '#/components/schemas/SupportResource'
 
     AnomalyRemedyList:
       type: array
@@ -3613,6 +3625,8 @@ components:
             - $ref: '#/components/schemas/RemedySummary'
         purposes:
           $ref: '#/components/schemas/RemedyPurposeSet'
+        resources:
+          $ref: '#/components/schemas/AnomalyRemedyResourceList'
 
     AnomalyRemedyViewList:
       type: array

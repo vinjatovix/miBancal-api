@@ -10,6 +10,11 @@ import {
   type RemedyPurpose
 } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/index.js';
 import {
+  SUPPORT_RESOURCE_TYPES,
+  type SupportResourcePrimitives,
+  type SupportResourceType
+} from '../../../../../src/Contexts/Agro/shared/domain/supportResource/index.js';
+import {
   catalogSlugKey,
   type CacheRepository
 } from '../../../../../src/Contexts/shared/application/cache/index.js';
@@ -53,6 +58,24 @@ const remediesOf = (dataTable: DataTable): AnomalyRemedyPrimitives[] =>
     return {
       input: (row.input ?? '').trim(),
       ...(purposes.length > 0 ? { purposes } : {})
+    };
+  });
+
+const resourceTypeOf = (value: string): SupportResourceType => {
+  const type = SUPPORT_RESOURCE_TYPES.find((candidate) => candidate === value);
+  assert.exists(type, `Unknown resource type "${value}"`);
+
+  return type;
+};
+
+const resourcesOf = (dataTable: DataTable): SupportResourcePrimitives[] =>
+  dataTable.hashes().map((row) => {
+    const title = (row.title ?? '').trim();
+
+    return {
+      type: resourceTypeOf((row.type ?? '').trim()),
+      url: (row.url ?? '').trim(),
+      ...(title.length > 0 ? { title } : {})
     };
   });
 
@@ -106,7 +129,11 @@ const assertEmbedsStoredInput = async (input: unknown): Promise<void> => {
   assert.deepStrictEqual(input, await expectedSummaryOf(slug));
 };
 
-type ResponseRemedy = { input?: unknown; purposes?: unknown };
+type ResponseRemedy = {
+  input?: unknown;
+  purposes?: unknown;
+  resources?: unknown;
+};
 
 const responseRemedyAt = async (
   world: AgroWorld,
@@ -117,6 +144,24 @@ const responseRemedyAt = async (
   };
   const remedy = remedies?.[position - 1];
   assert.exists(remedy, `The response has no remedy ${position}`);
+
+  return remedy;
+};
+
+const storedRemedyAt = async (
+  slug: string,
+  position: number
+): Promise<ResponseRemedy> => {
+  const stored = await rawCollection('anomalies').findOne({ slug });
+  assert.exists(stored, `Anomaly ${slug} not found`);
+
+  const remedies: unknown = stored.remedies;
+  const remedy: unknown = Array.isArray(remedies)
+    ? remedies[position - 1]
+    : undefined;
+  if (!isRecord(remedy)) {
+    assert.fail(`Stored ${slug} has no remedy ${position}`);
+  }
 
   return remedy;
 };
@@ -292,6 +337,47 @@ Given(
     this.anomalyId = seeded.id;
     this.anomalySlug = seeded.slug;
     this.namedIds.set(slug, seeded.id);
+  }
+);
+
+Given(
+  'a seeded anomaly {string} with remedy {string} citing:',
+  async function (
+    this: AgroWorld,
+    slug: string,
+    input: string,
+    dataTable: DataTable
+  ) {
+    const seeded = await seedAnomaly({
+      slug,
+      remedies: [{ input, resources: resourcesOf(dataTable) }]
+    });
+    this.anomalyId = seeded.id;
+    this.anomalySlug = seeded.slug;
+    this.namedIds.set(slug, seeded.id);
+  }
+);
+
+Then(
+  'the response remedy {int} should cite:',
+  async function (this: AgroWorld, position: number, dataTable: DataTable) {
+    const remedy = await responseRemedyAt(this, position);
+
+    assert.deepStrictEqual(remedy.resources, resourcesOf(dataTable));
+  }
+);
+
+Then(
+  'the stored anomaly {string} remedy {int} should cite:',
+  async function (
+    this: AgroWorld,
+    slug: string,
+    position: number,
+    dataTable: DataTable
+  ) {
+    const remedy = await storedRemedyAt(slug, position);
+
+    assert.deepStrictEqual(remedy.resources, resourcesOf(dataTable));
   }
 );
 
