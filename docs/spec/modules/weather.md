@@ -36,9 +36,9 @@ The Weather context does not depend on `Bed` or `Location` aggregates. Callers (
   - the four extra years carry **base measurements only** (temperature and precipitation); agronomic variables stay limited to the most recent year;
   - a measurement-set re-capture covers only the **most recent 365 days**, not the whole stored window;
   - the table is **smoothed** (circular ±7-day mean over a fixed 366-day calendar) instead of a raw per-date mean.
-- **Downstream Agro-Climatic Intelligence (Iterations 84d–84i)**: Downstream crop phenology (Iteration 84f), pest phenology (Iteration 84g), and disease infection risk (Iteration 84h) derive their specific metrics directly from the raw stored observations in `weather_daily`:
+- **Downstream Agro-Climatic Intelligence (Iterations 84d–84i)**: Downstream crop phenology (Iteration 84f), spring pest emergence windows (Iteration 84g), and favourable conditions for diseases and year-round pests (Iteration 84h) derive their specific metrics directly from the raw stored observations in `weather_daily`:
   - **Dynamic GDD Calculation**: The weather endpoints expose no degree-day figure. Downstream models (crop thermal progress, Iteration 84f) compute their own degree-days from the stored daily minimum and maximum temperatures, clamped with the plant or pest's specific $T_{base}$ and $T_{cutoff}$.
-  - **Historical Moisture Proxy**: Because `leafWetness` is available only in the forecast, retrospective pathogen infection evaluation uses an empirical relative humidity and precipitation duration proxy on historical observations.
+  - **Historical Moisture Proxy**: Because `leafWetness` is available only in the forecast, retrospective evaluation of favourable conditions that need wet leaves uses an empirical relative humidity and precipitation duration proxy on historical observations.
 
 ---
 
@@ -153,10 +153,10 @@ The history endpoint serves extension days like any stored day: temperature and 
 
 ## 8. TEMPERATURE OUTLOOK (IN-PROCESS)
 
-- **Module**: `Weather/Outlook`. Read service `GetTemperatureOutlook` (API container name `getTemperatureOutlook`); no HTTP endpoint exposes it. Its consumer is crop thermal progress, through the Agro port `SiteWeatherReader` (see modules-map.md).
+- **Module**: `Weather/Outlook`. Read service `GetTemperatureOutlook` (API container name `getTemperatureOutlook`); no HTTP endpoint exposes it. Its consumers are crop thermal progress and the location anomaly outlook (Iteration 84g, [location.md §3.1](location.md)), both through the Agro port `SiteWeatherReader` (see modules-map.md).
 - **Input**: `{ latitude, longitude, from? }`, resolved to a cell with the same GeoHash rule as the forecast. Invalid coordinates are an `InvalidArgumentException`.
 - **Output**: `{ cell, today, past, forecast, typical? }`.
-  - `today` is the site's current day, in the forecast's time zone (the UTC day when no forecast can be served or its zone is invalid).
+  - `today` is the site's current day, in the forecast's time zone (the UTC day when no forecast can be served or its zone is invalid). The instant comes from the API's injected `clock`.
   - `past` covers `from` to the day before `today`, ascending, one entry per day, gaps left out. A stored `weather_daily` day wins; a missing day is filled from the snapshot's `recentDays`, then from forecast days dated before `today` (a snapshot cached before midnight).
   - `forecast` holds the provider days from `today` on (up to 16); `[]` when the provider is unavailable and nothing is cached. A provider failure is logged as a warning and never makes the read fail.
   - `typical` is the cell's climatology (§7), absent until it exists.

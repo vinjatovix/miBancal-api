@@ -1,16 +1,19 @@
 import { asClass } from 'awilix';
 import { up as createAnomaliesRemediesIndex } from '../../../../../../migrations/scripts/20261126120000-create-anomalies-remedies-index.js';
 import type { AnomalyReadRepository } from '../../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
+import type { Anomaly } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import type { AnomalyFilter } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyFilter.js';
 import { AnomalyStatus } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyStatus.js';
 import type { AnomalyRepository } from '../../../../../../src/Contexts/Agro/Anomalies/domain/repositories/interfaces/AnomalyRepository.js';
 import { MongoAnomalyReadRepository } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/MongoAnomalyReadRepository.js';
 import { MongoAnomalyRepository } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/MongoAnomalyRepository.js';
+import type { MongoAnomalyDocument } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/types/MongoAnomalyDocument.js';
 import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { planOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
+import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 
@@ -61,28 +64,28 @@ const listedSlugs = async (filter: AnomalyFilter): Promise<string[]> => {
   return page.data.map((view) => String(view.slug)).sort(bySlug);
 };
 
-describe('MongoAnomalyReadRepository filtering by remedy', () => {
-  beforeAll(async () => {
-    context = await createDbTestContext({
-      anomalyReadRepository: asClass(MongoAnomalyReadRepository).singleton(),
-      anomalyRepository: asClass(MongoAnomalyRepository).singleton()
-    });
-    readRepository = context.container.resolve<AnomalyReadRepository>(
-      'anomalyReadRepository'
-    );
-    writeRepository =
-      context.container.resolve<MongoAnomalyRepository>('anomalyRepository');
-    anomalyRepository = writeRepository;
-    await createAnomaliesRemediesIndex(context.db);
+beforeAll(async () => {
+  context = await createDbTestContext({
+    anomalyReadRepository: asClass(MongoAnomalyReadRepository).singleton(),
+    anomalyRepository: asClass(MongoAnomalyRepository).singleton()
   });
+  readRepository = context.container.resolve<AnomalyReadRepository>(
+    'anomalyReadRepository'
+  );
+  writeRepository =
+    context.container.resolve<MongoAnomalyRepository>('anomalyRepository');
+  anomalyRepository = writeRepository;
+  await createAnomaliesRemediesIndex(context.db);
+});
 
+afterAll(async () => {
+  await context.close();
+});
+
+describe('MongoAnomalyReadRepository filtering by remedy', () => {
   beforeEach(async () => {
     await context.reset();
     await seedCatalog();
-  });
-
-  afterAll(async () => {
-    await context.close();
   });
 
   it('lists exactly the anomalies linking the input, whatever its purposes', async () => {
@@ -142,5 +145,72 @@ describe('MongoAnomalyReadRepository filtering by remedy', () => {
     expect(page.data.map((anomaly) => anomaly.slug).sort(bySlug)).toStrictEqual(
       await listedSlugs(filter)
     );
+  });
+});
+
+describe('MongoAnomalyReadRepository reading emergence models', () => {
+  const emergence = PestEmergenceMother.withAllPoints();
+
+  const pestWithoutScientificName = (): Anomaly => {
+    const anomaly = AnomalyScenarios.withEmergence(
+      PestEmergenceMother.complete(),
+      { slug: 'gorgojo', name: 'Gorgojo' }
+    );
+    anomaly.updateGuidance({ scientificName: null }, 'curator');
+
+    return anomaly;
+  };
+
+  beforeEach(async () => {
+    await context.reset();
+    const anomalies = [
+      AnomalyScenarios.withEmergence(emergence, {
+        slug: 'mosca-de-la-zanahoria',
+        name: 'Mosca de la zanahoria',
+        scientificName: 'Psila rosae'
+      }),
+      pestWithoutScientificName(),
+      AnomalyScenarios.domainBase({ slug: 'pulgon' }),
+      AnomalyScenarios.domainDeleted({ slug: 'carpocapsa', emergence })
+    ];
+    for (const anomaly of anomalies) {
+      await anomalyRepository.save(anomaly);
+    }
+    await context.db.collection<MongoAnomalyDocument>('anomalies').insertOne(
+      AnomalyScenarios.mongoBase({
+        slug: 'mildiu',
+        category: 'disease',
+        emergence
+      })
+    );
+  });
+
+  it('reads the model of one anomaly, whole or selected', async () => {
+    await expect(
+      readRepository.findActiveBySlug('mosca-de-la-zanahoria')
+    ).resolves.toMatchObject({ emergence });
+    await expect(
+      readRepository.findActiveBySlug('mosca-de-la-zanahoria', {
+        fields: ['emergence']
+      })
+    ).resolves.toHaveProperty('emergence', emergence);
+  });
+
+  it('lists only the active pests holding a model, by slug, with their model', async () => {
+    await expect(
+      readRepository.listActivePestEmergences()
+    ).resolves.toStrictEqual([
+      {
+        slug: 'gorgojo',
+        name: 'Gorgojo',
+        emergence: PestEmergenceMother.complete()
+      },
+      {
+        slug: 'mosca-de-la-zanahoria',
+        name: 'Mosca de la zanahoria',
+        scientificName: 'Psila rosae',
+        emergence
+      }
+    ]);
   });
 });

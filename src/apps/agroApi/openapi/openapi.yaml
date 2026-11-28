@@ -1530,6 +1530,43 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/locations/{id}/anomaly-outlook:
+    get:
+      tags:
+        - Locations
+      summary: Spring emergence windows of pests at a location
+      description: >
+        For the location's owner. Lists every active pest whose sheet holds an
+        emergence model, with the degree days accumulated at the site since the
+        model's count-from day in the current season and, for each threshold,
+        the day it was reached or when it is expected. Computed on each read
+        from the site's outdoor weather (stored days, the 16-day forecast, then
+        the site's typical temperatures ±1.5 °C, up to one year); it reads no
+        bed or crop. Orientative: present dates as "start watching". A location
+        without coordinates answers `unavailable`. Never carries an ETag: its
+        content changes with the weather while the location's version does not.
+        The first read for a site whose forecast is not cached takes as long as
+        a forecast request.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+      responses:
+        '200':
+          description: Outlook of the location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnomalyOutlook'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/locations/{id}/beds-layout:
     patch:
       tags: [Locations]
@@ -2922,8 +2959,8 @@ components:
         of top-level fields: `id`, `slug`, `name`, `scientificName`, `category`,
         `description`, `symptoms`, `damage`, `causes`, `affectedCrops`,
         `prevention`, `treatment`, `naturalEnemies`, `resources`,
-        `confusedWith`, `remedies`, `status`, `deletedAt`, `metadata`,
-        `version`. Same rules as for plants.
+        `confusedWith`, `remedies`, `emergence`, `status`, `deletedAt`,
+        `metadata`, `version`. Same rules as for plants.
       style: deepObject
       explode: true
       schema:
@@ -3635,6 +3672,92 @@ components:
       items:
         $ref: '#/components/schemas/AnomalyRemedyView'
 
+    PestEmergence:
+      type: object
+      description: >-
+        Spring emergence model of a pest that overwinters in one stage and
+        emerges together in spring: degree days above `baseTemperature` (daily
+        minimum and maximum clamped to the base and to `upperCutoff`, then
+        averaged, minus the base) counted from `countFrom`, and the degree days
+        at which the first spring generation reaches each point. Only on pests.
+        `upperCutoff`, `sources` and each threshold's `approximate` and
+        `description` are omitted when not set (never null or empty).
+        Orientative: calibrated where its source was, it shifts in other
+        climates.
+      required: [baseTemperature, countFrom, thresholds]
+      additionalProperties: false
+      properties:
+        baseTemperature:
+          $ref: '#/components/schemas/ThermalBaseTemperature'
+        upperCutoff:
+          $ref: '#/components/schemas/ThermalUpperCutoff'
+        countFrom:
+          $ref: '#/components/schemas/EmergenceCountFrom'
+        thresholds:
+          $ref: '#/components/schemas/EmergenceThresholds'
+        sources:
+          $ref: '#/components/schemas/ThermalSources'
+
+    EmergenceCountFrom:
+      type: object
+      description: >-
+        Calendar day the source counts degree days from, for the northern
+        hemisphere (a southern site counts from six months later). It must
+        exist every year: 29 February and days beyond a month's length are
+        refused.
+      required: [month, day]
+      additionalProperties: false
+      properties:
+        month:
+          type: integer
+          minimum: 1
+          maximum: 12
+          example: 1
+        day:
+          type: integer
+          minimum: 1
+          maximum: 31
+          example: 1
+
+    EmergenceThresholds:
+      type: array
+      description: >-
+        Points of the first spring generation, in the order start, peak, end;
+        `start` is required, no point repeats, and degree days increase
+        strictly.
+      minItems: 1
+      maxItems: 3
+      items:
+        $ref: '#/components/schemas/EmergenceThreshold'
+
+    EmergenceThreshold:
+      type: object
+      required: [point, degreeDays]
+      additionalProperties: false
+      properties:
+        point:
+          type: string
+          description: >-
+            `start` = first adults, `peak`, `end` of the first spring flight.
+          enum: [start, peak, end]
+        degreeDays:
+          type: number
+          description: >-
+            Degree days (°C·day) from `countFrom` at which the point is
+            reached.
+          exclusiveMinimum: true
+          minimum: 0
+          example: 260
+        approximate:
+          type: boolean
+          description: >-
+            The figure was converted (from °F or from another daily
+            calculation) or stands for a group of species. Reads return it only
+            when true; `false` is stored as absent.
+        description:
+          allOf:
+            - $ref: '#/components/schemas/RequiredLongText'
+
     Anomaly:
       type: object
       required: [id, slug, name, category, status]
@@ -3680,6 +3803,8 @@ components:
           $ref: '#/components/schemas/AnomalyConfusedWith'
         remedies:
           $ref: '#/components/schemas/AnomalyRemedyViewList'
+        emergence:
+          $ref: '#/components/schemas/PestEmergence'
         status:
           $ref: '#/components/schemas/AnomalyStatus'
         deletedAt:
@@ -3740,6 +3865,8 @@ components:
           $ref: '#/components/schemas/AnomalyConfusedWith'
         remedies:
           $ref: '#/components/schemas/AnomalyRemedyViewList'
+        emergence:
+          $ref: '#/components/schemas/PestEmergence'
         status:
           $ref: '#/components/schemas/AnomalyStatus'
         deletedAt:
@@ -3845,6 +3972,11 @@ components:
           $ref: '#/components/schemas/AnomalyConfusedWith'
         remedies:
           $ref: '#/components/schemas/AnomalyRemedyList'
+        emergence:
+          description: >-
+            Only when `category` is `pest`, otherwise 400 at `emergence`.
+          allOf:
+            - $ref: '#/components/schemas/PestEmergence'
 
     UpdateAnomaly:
       description: >
@@ -3928,6 +4060,41 @@ components:
           maxItems: 200
           items:
             $ref: '#/components/schemas/AnomalyRemedy'
+        emergence:
+          type: object
+          nullable: true
+          additionalProperties: false
+          description: >-
+            `emergence: null` removes the model (no-op when there is none). An
+            absent key keeps the stored value. When the anomaly already has a
+            model the object is merged into it: `baseTemperature` replaces the
+            stored value, `upperCutoff: null` and `sources: null` (or `[]`)
+            remove those fields, and `countFrom` / `thresholds` replace the
+            stored ones whole. When it has none the object must include
+            `baseTemperature`, `countFrom` and `thresholds`, otherwise 400
+            (`{}` included); with a model, `{}` changes nothing. Rules are
+            checked on the resulting model. Only on pests, judged on the
+            resulting anomaly: a model sent to a disease or disorder is refused
+            at `emergence` even without `category` in the request, and changing
+            the category of an anomaly that has a model is refused at
+            `category` unless the same request sends `emergence: null`.
+          properties:
+            baseTemperature:
+              $ref: '#/components/schemas/ThermalBaseTemperature'
+            upperCutoff:
+              type: number
+              nullable: true
+              maximum: 50
+            countFrom:
+              $ref: '#/components/schemas/EmergenceCountFrom'
+            thresholds:
+              $ref: '#/components/schemas/EmergenceThresholds'
+            sources:
+              type: array
+              nullable: true
+              maxItems: 200
+              items:
+                $ref: '#/components/schemas/RequiredLongText'
 
     # ---------- Garden Inputs ----------
 
@@ -6354,6 +6521,205 @@ components:
           description: First day on which the running sum reached the target.
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
+
+    AnomalyOutlook:
+      oneOf:
+        - $ref: '#/components/schemas/AnomalyOutlookUnavailable'
+        - $ref: '#/components/schemas/AnomalyOutlookAvailable'
+      discriminator:
+        propertyName: status
+        mapping:
+          unavailable: '#/components/schemas/AnomalyOutlookUnavailable'
+          available: '#/components/schemas/AnomalyOutlookAvailable'
+
+    AnomalyOutlookUnavailable:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status:
+          type: string
+          enum: [unavailable]
+        reason:
+          type: string
+          description: >-
+            `noSiteCoordinates`: the location has no latitude and longitude.
+          enum: [noSiteCoordinates]
+
+    AnomalyOutlookAvailable:
+      type: object
+      additionalProperties: false
+      required: [status, asOf, hemisphere, emergenceWindows]
+      properties:
+        status:
+          type: string
+          enum: [available]
+        asOf:
+          description: >-
+            The site's current day; accumulated figures cover the completed
+            days before it.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        hemisphere:
+          type: string
+          description: >-
+            From the sign of the latitude (zero counts as north). In the south
+            the season runs from 1 July to 30 June and count-from days are
+            shifted six months.
+          enum: [north, south]
+        emergenceWindows:
+          type: array
+          description: One per active pest with an emergence model, by slug.
+          items:
+            $ref: '#/components/schemas/EmergenceWindow'
+
+    EmergenceWindow:
+      type: object
+      additionalProperties: false
+      required:
+        - slug
+        - name
+        - countFrom
+        - started
+        - accumulatedDegreeDays
+        - daysWithoutWeather
+        - approximate
+        - thresholds
+      properties:
+        slug:
+          $ref: '#/components/schemas/AnomalySlug'
+        name:
+          $ref: '#/components/schemas/RequiredShortText'
+        scientificName:
+          description: Omitted when the sheet has none.
+          allOf:
+            - $ref: '#/components/schemas/RequiredShortText'
+        countFrom:
+          description: >-
+            The model's count-from day in the current season (shifted in the
+            south).
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        started:
+          type: boolean
+          description: >-
+            `false` while `countFrom` is after `asOf`: nothing accumulated,
+            thresholds projected from `countFrom`.
+        accumulatedDegreeDays:
+          type: number
+          description: >-
+            Degree days from `countFrom` to the day before `asOf`, to one
+            decimal.
+          minimum: 0
+        daysWithoutWeather:
+          type: integer
+          description: >-
+            Counted days with no stored weather (they add nothing). Above 7,
+            the thresholds not reached yet give no date.
+          minimum: 0
+        approximate:
+          type: boolean
+          description: >-
+            `true` at a southern site, where the count-from day was shifted.
+        thresholds:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/EmergenceThresholdOutlook'
+
+    EmergenceThresholdOutlook:
+      oneOf:
+        - $ref: '#/components/schemas/EmergenceThresholdReached'
+        - $ref: '#/components/schemas/EmergenceThresholdExpected'
+      discriminator:
+        propertyName: state
+        mapping:
+          reached: '#/components/schemas/EmergenceThresholdReached'
+          expected: '#/components/schemas/EmergenceThresholdExpected'
+
+    EmergenceThresholdReached:
+      type: object
+      additionalProperties: false
+      required: [point, degreeDays, approximate, state, reachedAt]
+      properties:
+        point:
+          type: string
+          enum: [start, peak, end]
+        degreeDays:
+          type: number
+          description: >-
+            The model's threshold to one decimal, so a threshold below 0.05
+            reads 0.
+          minimum: 0
+        approximate:
+          type: boolean
+        state:
+          type: string
+          enum: [reached]
+        reachedAt:
+          description: >-
+            First completed day on which the running sum reached the threshold.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+
+    EmergenceThresholdExpected:
+      type: object
+      additionalProperties: false
+      required: [point, degreeDays, approximate, state, projection]
+      properties:
+        point:
+          type: string
+          enum: [start, peak, end]
+        degreeDays:
+          type: number
+          description: >-
+            The model's threshold to one decimal, so a threshold below 0.05
+            reads 0.
+          minimum: 0
+        approximate:
+          type: boolean
+        state:
+          type: string
+          enum: [expected]
+        projection:
+          $ref: '#/components/schemas/EmergenceProjection'
+
+    EmergenceProjection:
+      description: >-
+        Projected from the later of `asOf` and `countFrom`; a later threshold
+        is never expected before an earlier one.
+      oneOf:
+        - $ref: '#/components/schemas/ProjectionForecast'
+        - $ref: '#/components/schemas/ProjectionTypicalRange'
+        - $ref: '#/components/schemas/EmergenceProjectionUnavailable'
+      discriminator:
+        propertyName: kind
+        mapping:
+          forecast: '#/components/schemas/ProjectionForecast'
+          typicalRange: '#/components/schemas/ProjectionTypicalRange'
+          unavailable: '#/components/schemas/EmergenceProjectionUnavailable'
+
+    EmergenceProjectionUnavailable:
+      type: object
+      additionalProperties: false
+      required: [kind, reason]
+      properties:
+        kind:
+          type: string
+          enum: [unavailable]
+        reason:
+          type: string
+          description: >-
+            `weatherHistoryIncomplete`: more than 7 counted days have no stored
+            weather. `typicalTemperaturesUnavailable`: the site's typical table
+            is not built yet. `notReachedWithinYear`: even 1.5 °C warmer than
+            typical, the threshold is not reached within a year of the
+            projection start.
+          enum:
+            - weatherHistoryIncomplete
+            - typicalTemperaturesUnavailable
+            - notReachedWithinYear
 
     MilestoneProjection:
       oneOf:

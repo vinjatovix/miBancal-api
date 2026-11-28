@@ -377,4 +377,21 @@ describe('Location aggregate', () => {
       expect(location.version).toBe(0);
     });
   });
+
+  describe('hemisphere', () => {
+    it.each([
+      [40.4168, 'north'],
+      [0, 'north'],
+      [-0.1, 'south'],
+      [-34.6, 'south']
+    ])('places latitude %d in the %s', (latitude, hemisphere) => {
+      const location = LocationFactory.domainBase({ latitude, longitude: 0 });
+
+      expect(location.hemisphere).toBe(hemisphere);
+    });
+
+    it('is unknown without coordinates', () => {
+      expect(LocationFactory.withoutCoordinates().hemisphere).toBeUndefined();
+    });
+  });
 });

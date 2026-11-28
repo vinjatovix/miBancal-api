@@ -11,6 +11,7 @@ import {
   type RequestSchemas
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
+import { PestEmergenceMother } from '../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyScenarios.js';
 import { SupportResourceBuilder } from '../../../../Contexts/Agro/shared/domain/supportResource/SupportResourceBuilder.js';
@@ -385,6 +386,129 @@ describe('Anomaly requestSchemas', () => {
       });
 
       expect(errors).toHaveProperty(['filter.remedy.in.1']);
+    });
+  });
+
+  describe('emergence in the create and update bodies', () => {
+    const { complete, startAt } = PestEmergenceMother;
+
+    const createErrors = (emergence: unknown) =>
+      errorsOf(createAnomalyRequest, {
+        body: { ...AnomalyScenarios.createDtoBase(), emergence }
+      });
+
+    const updateParts = (emergence: unknown): RequestParts => ({
+      params: { idOrSlug: 'mosca' },
+      body: { emergence }
+    });
+
+    const updateErrors = (emergence: unknown) =>
+      errorsOf(updateAnomalyRequest, updateParts(emergence));
+
+    it('should accept a complete model on create', async () => {
+      const body = AnomalyScenarios.createDtoBase({
+        emergence: PestEmergenceMother.withAllPoints()
+      });
+
+      const error = await validate(createAnomalyRequest, { body });
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject null on create', async () => {
+      expect(await createErrors(null)).toHaveProperty(['emergence']);
+    });
+
+    it('should reject an unknown key inside the model', async () => {
+      const errors = await createErrors({ ...complete(), halfLife: 3 });
+
+      expect(Object.keys(errors).join()).toContain('emergence');
+    });
+
+    it.each(['baseTemperature', 'countFrom', 'thresholds'] as const)(
+      'should require %s on create',
+      async (field) => {
+        const { [field]: _omitted, ...incomplete } = complete();
+
+        expect(await createErrors(incomplete)).toHaveProperty([
+          `emergence.${field}`
+        ]);
+      }
+    );
+
+    it.each([
+      ['a null model', null],
+      ['a null cut-off', { upperCutoff: null }],
+      ['null sources', { sources: null }],
+      ['an empty object', {}],
+      ['only thresholds', { thresholds: [startAt()] }]
+    ])('should accept %s on update', async (_case, emergence) => {
+      const error = await validate(
+        updateAnomalyRequest,
+        updateParts(emergence)
+      );
+
+      expect(error).toBeUndefined();
+    });
+
+    it.each(['baseTemperature', 'countFrom', 'thresholds'])(
+      'should reject null %s on update',
+      async (field) => {
+        expect(await updateErrors({ [field]: null })).toHaveProperty([
+          `emergence.${field}`
+        ]);
+      }
+    );
+
+    it('should reject an unknown key inside the update', async () => {
+      const errors = await updateErrors({ halfLife: 3 });
+
+      expect(Object.keys(errors).join()).toContain('emergence');
+    });
+
+    it.each([
+      [{ month: 0, day: 1 }, 'month'],
+      [{ month: 13, day: 1 }, 'month'],
+      [{ month: 1.5, day: 1 }, 'month'],
+      [{ month: 1, day: 0 }, 'day'],
+      [{ month: 1, day: 32 }, 'day'],
+      [{ month: 1, day: 1.5 }, 'day']
+    ])('should reject the count-from day %p', async (countFrom, key) => {
+      expect(await updateErrors({ countFrom })).toHaveProperty([
+        `emergence.countFrom.${key}`
+      ]);
+    });
+
+    it.each([
+      ['no threshold', []],
+      ['four thresholds', [startAt(), startAt(), startAt(), startAt()]]
+    ])('should reject %s', async (_case, thresholds) => {
+      expect(await updateErrors({ thresholds })).toHaveProperty([
+        'emergence.thresholds'
+      ]);
+    });
+
+    it.each([
+      ['point', { point: 'middle' }],
+      ['degreeDays', { degreeDays: 0 }],
+      ['degreeDays', { degreeDays: '260' }],
+      ['approximate', { approximate: 'yes' }],
+      ['description', { description: '  ' }],
+      ['description', { description: 'a'.repeat(2001) }]
+    ])('should reject a threshold with a wrong %s', async (key, override) => {
+      const thresholds = [{ ...startAt(), ...override }];
+
+      expect(await updateErrors({ thresholds })).toHaveProperty([
+        `emergence.thresholds.0.${key}`
+      ]);
+    });
+
+    it('should accept emergence among the selected fields', async () => {
+      const error = await validate(listAnomaliesRequest, {
+        query: { fields: { anomalies: 'emergence' } }
+      });
+
+      expect(error).toBeUndefined();
     });
   });
 });

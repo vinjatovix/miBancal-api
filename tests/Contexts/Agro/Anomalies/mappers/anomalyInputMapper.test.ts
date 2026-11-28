@@ -1,4 +1,5 @@
 import { anomalyInputMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyInputMapper.js';
+import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
@@ -62,5 +63,35 @@ describe('anomalyInputMapper', () => {
     });
 
     expect(changes).not.toHaveProperty('remedies');
+  });
+
+  it('carries the emergence model of a create DTO', () => {
+    const emergence = PestEmergenceMother.complete();
+    const dto = AnomalyScenarios.createDtoBase({ emergence });
+
+    const anomaly = anomalyInputMapper.fromCreateDto(dto, USER);
+
+    expect(anomaly.emergence).toStrictEqual(emergence);
+  });
+
+  it.each([
+    { label: 'an object', emergence: PestEmergenceMother.clearingSources() },
+    { label: 'null', emergence: null }
+  ])('carries emergence sent as $label in the changes', ({ emergence }) => {
+    const changes = anomalyInputMapper.toChanges({
+      idOrSlug: 'mosca',
+      emergence
+    });
+
+    expect(changes).toStrictEqual({ emergence });
+  });
+
+  it('has no emergence key in the changes when emergence is omitted', () => {
+    const changes = anomalyInputMapper.toChanges({
+      idOrSlug: 'mosca',
+      name: 'Mosca'
+    });
+
+    expect(changes).not.toHaveProperty('emergence');
   });
 });

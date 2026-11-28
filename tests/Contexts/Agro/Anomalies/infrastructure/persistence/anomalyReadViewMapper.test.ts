@@ -5,6 +5,7 @@ import {
 import { anomalyDomainMapper } from '../../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
 import { anomalyPersistenceMapper } from '../../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
+import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 
@@ -107,6 +108,51 @@ describe('anomalyReadViewMapper', () => {
 
       expect(toAnomalyReadView(document).remedies).toStrictEqual(
         response.remedies
+      );
+    });
+  });
+
+  describe('emergence', () => {
+    const emergence = PestEmergenceMother.withAllPoints();
+
+    it('reads the stored model', () => {
+      const view = toAnomalyReadView(
+        AnomalyScenarios.storedBase({ emergence })
+      );
+
+      expect(view.emergence).toStrictEqual(emergence);
+    });
+
+    it('returns only id and emergence for an emergence fieldset', () => {
+      const sparse = toAnomalySparseView(
+        AnomalyScenarios.storedBase({ emergence }),
+        ['emergence']
+      );
+
+      expect(Object.keys(sparse).sort((a, b) => a.localeCompare(b))).toEqual([
+        'emergence',
+        'id'
+      ]);
+    });
+
+    it('has no emergence key for a document without a model, full or sparse', () => {
+      const document = AnomalyScenarios.storedBase();
+
+      expect(toAnomalyReadView(document)).not.toHaveProperty('emergence');
+      expect(toAnomalySparseView(document, ['emergence'])).not.toHaveProperty(
+        'emergence'
+      );
+    });
+
+    it('reads the same model as the write response for the same document', () => {
+      const document = anomalyPersistenceMapper.toMongoDocument(
+        AnomalyScenarios.withEmergence(emergence)
+      );
+
+      expect(toAnomalyReadView(document).emergence).toStrictEqual(
+        anomalyDomainMapper.toPrimitives(
+          anomalyPersistenceMapper.fromMongoDocument(document)
+        ).emergence
       );
     });
   });

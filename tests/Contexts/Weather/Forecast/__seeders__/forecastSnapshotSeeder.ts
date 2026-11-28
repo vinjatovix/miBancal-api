@@ -27,7 +27,8 @@ export type ForecastSnapshotSeed = {
   withRetiredDegreeDays?: boolean;
   recentDays?: DailyTemperatureSample[];
   timezone?: string;
-  now?: number;
+  dayAnchor?: number;
+  stampedAt?: number;
 };
 
 export type ForecastSnapshotContents = Pick<
@@ -48,11 +49,11 @@ const SNAPSHOT_WINDOWS: Record<
   expiredWithinGrace: { generatedSecondsAgo: 10_000, expiresInSeconds: -1_000 }
 };
 
-const secondsFrom = (now: number, seconds: number): string =>
-  new Date(now + seconds * MILLISECONDS_PER_SECOND).toISOString();
+const secondsFrom = (instant: number, seconds: number): string =>
+  new Date(instant + seconds * MILLISECONDS_PER_SECOND).toISOString();
 
-const civilDayFrom = (now: number, offset: number): string =>
-  new Date(now + offset * MILLISECONDS_PER_DAY).toISOString().slice(0, 10);
+const civilDayFrom = (instant: number, offset: number): string =>
+  new Date(instant + offset * MILLISECONDS_PER_DAY).toISOString().slice(0, 10);
 
 export const buildForecastSnapshotDay = (
   date: string,
@@ -76,20 +77,21 @@ export const buildForecastSnapshot = ({
   withRetiredDegreeDays = false,
   recentDays = [],
   timezone = SNAPSHOT_TIMEZONE,
-  now = Date.now()
+  dayAnchor = Date.now(),
+  stampedAt = Date.now()
 }: ForecastSnapshotSeed): ForecastSnapshot => {
   const { generatedSecondsAgo, expiresInSeconds } = SNAPSHOT_WINDOWS[freshness];
   return {
     cell,
     coordinates,
     source: FORECAST_SOURCE,
-    generatedAt: secondsFrom(now, -generatedSecondsAgo),
-    expiresAt: secondsFrom(now, expiresInSeconds),
+    generatedAt: secondsFrom(stampedAt, -generatedSecondsAgo),
+    expiresAt: secondsFrom(stampedAt, expiresInSeconds),
     stale: false,
     timezone,
     recentDays,
     days: Array.from({ length: OPEN_METEO_FORECAST_MAX_DAYS }, (_, offset) =>
-      buildForecastSnapshotDay(civilDayFrom(now, offset), {
+      buildForecastSnapshotDay(civilDayFrom(dayAnchor, offset), {
         withAgronomy,
         withRetiredDegreeDays
       })

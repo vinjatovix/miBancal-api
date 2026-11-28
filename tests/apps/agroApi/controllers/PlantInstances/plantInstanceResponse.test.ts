@@ -4,7 +4,7 @@ import { plantInstanceDomainMapper } from '../../../../../src/Contexts/Agro/Plan
 import { ThermalMilestoneName } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/ThermalMilestoneName.js';
 import { ThermalOriginEvent } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/ThermalOriginEvent.js';
 import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
-import { day } from '../../../../Contexts/Agro/PlantInstances/domain/thermal/SiteWeatherMother.js';
+import { day } from '../../../../Contexts/Agro/shared/domain/degreeDays/SiteWeatherMother.js';
 
 describe('toPlantInstanceResponse', () => {
   const crop = PlantInstanceMother.create();

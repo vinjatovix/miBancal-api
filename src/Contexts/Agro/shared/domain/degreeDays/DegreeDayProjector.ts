@@ -1,14 +1,14 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
 import { dailyDegreeDays, type DegreeDayProfile } from './dailyDegreeDays.js';
+import {
+  ProjectionUnavailableReason,
+  type DegreeDayProjection
+} from './DegreeDayProjection.js';
 import type {
   DayTemperatures,
   SiteWeather,
   TypicalTemperatures
 } from './SiteWeather.js';
-import {
-  ProjectionUnavailableReason,
-  type MilestoneProjection
-} from './types/index.js';
 
 export const PROJECTION_HORIZON_DAYS = 365;
 export const TYPICAL_TEMPERATURE_SHIFT = 1.5;
@@ -77,9 +77,9 @@ const runTypical = (
 
 const unavailable = (
   reason: ProjectionUnavailableReason
-): MilestoneProjection => ({ kind: 'unavailable', reason });
+): DegreeDayProjection => ({ kind: 'unavailable', reason });
 
-const typicalRange = (run: TypicalRun): MilestoneProjection => {
+const typicalRange = (run: TypicalRun): DegreeDayProjection => {
   const earliestAt = runTypical(run, TYPICAL_TEMPERATURE_SHIFT);
 
   if (earliestAt === undefined) {
@@ -93,8 +93,8 @@ const typicalRange = (run: TypicalRun): MilestoneProjection => {
     : { kind: 'typicalRange', earliestAt, latestAt };
 };
 
-export const MilestoneProjector = {
-  project(input: ProjectionInput): MilestoneProjection {
+export const DegreeDayProjector = {
+  project(input: ProjectionInput): DegreeDayProjection {
     const limit = input.startDay.addDays(PROJECTION_HORIZON_DAYS);
     const forecast = runForecast(input, limit);
 

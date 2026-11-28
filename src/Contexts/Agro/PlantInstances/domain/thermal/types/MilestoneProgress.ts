@@ -1,7 +1,7 @@
 import type { CalendarDate } from '../../../../../../shared/domain/value-objects/index.js';
 import type { ThermalMilestoneName } from '../../../../Plants/domain/entities/types/ThermalMilestoneName.js';
 import type { ThermalOriginEvent } from '../../../../Plants/domain/entities/types/ThermalOriginEvent.js';
-import type { MilestoneProjection } from './MilestoneProjection.js';
+import type { DegreeDayProjection } from '../../../../shared/domain/degreeDays/index.js';
 
 export type MilestoneBase = {
   readonly milestone: ThermalMilestoneName;
@@ -20,7 +20,7 @@ export type CountingMilestone = MilestoneBase & {
   readonly countsFromEstimated: boolean;
   readonly accumulatedGdd: number;
   readonly percent: number;
-  readonly projection: MilestoneProjection;
+  readonly projection: DegreeDayProjection;
 };
 
 export type ReachedMilestone = MilestoneBase & {

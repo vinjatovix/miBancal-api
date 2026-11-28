@@ -224,7 +224,8 @@ Rules:
 Rules:
 
 - depends on Plant and Bed
-- reads site weather only through its own `SiteWeatherReader` port (`application/queries`); the adapter `OutlookSiteWeatherReader` (`infrastructure/weather`) is the only Agro file that imports the Weather context, and Weather never imports Agro
+- reads site weather only through the `SiteWeatherReader` port of `Agro/shared/application/weather`, also used by the location anomaly outlook (Iteration 84g); the adapter `OutlookSiteWeatherReader` (`Agro/shared/infrastructure/weather`) is the only Agro file that imports the Weather context, and Weather never imports Agro
+- the degree-day rule, the site weather shape and the projector live in `Agro/shared/domain/degreeDays`, shared with pest emergence so neither module depends on the other
 - interacts with Spatial System
 - managed as standalone aggregate with its own dedicated repository
 
@@ -454,7 +455,7 @@ Rules:
 /modules/location.md
 ```
 
-- Per-user `Location` aggregate (collection `locations`): owner-scoped CRUD, optional geography (`postalCode`, `country`, `timezone`, `hemisphere`), spatial configuration (`northAngle`, `canvasDimensions`), soft delete.
+- Per-user `Location` aggregate (collection `locations`): owner-scoped CRUD, optional geography (`latitude`, `longitude`), spatial configuration (`northAngle`, `canvasDimensions`), soft delete.
 - Single source of truth for geography and site canvas; `User` carries none.
 - Source of the immutable geographic snapshot copied into a `Bed` via `locationId` (see §5.9).
 - Site layout engine: `GET /locations/:id/layout` (canvas, placed beds, projected plants, cross-bed companion graph) and `PATCH /locations/:id/beds-layout` (batch position/rotation update with OBB/SAT collision detection).
@@ -479,7 +480,7 @@ Rules:
 - Durable daily history (`weather_daily`) and lazy asynchronous ERA5 archive backfill (`weatherWorker`).
 - Five years of daily temperature and precipitation per tracked cell (agronomic variables only for the most recent year), filled in chunks under a persisted sliding-window spending budget (`weather_archive_spending`).
 - `Climatology` module: per-cell table of 366 typical daily minimum and maximum temperatures (`weather_climatology`), refreshed yearly by the worker and read in-process through the `GetCellClimatology` port (no HTTP endpoint).
-- `Outlook` module: `GetTemperatureOutlook`, an in-process read service that joins stored, recent, forecast and typical temperatures of a site (no HTTP endpoint); consumed by Plant Instance thermal progress through the `SiteWeatherReader` port (spec 085, Iteration 84f).
+- `Outlook` module: `GetTemperatureOutlook`, an in-process read service that joins stored, recent, forecast and typical temperatures of a site (no HTTP endpoint); consumed by Plant Instance thermal progress and the location anomaly outlook through the `SiteWeatherReader` port (spec 085, Iteration 84f; Iteration 84g).
 
 Rules:
 
@@ -514,7 +515,9 @@ Auth → Domain (references User, Email, UserId)
 Reminders → Domain (references User, UserId)
 Reminders → Bed (references Bed)
 Reminders → PlantInstance (references PlantInstance)
-PlantInstance → Weather (SiteWeatherReader port; OutlookSiteWeatherReader adapter calls GetTemperatureOutlook)
+PlantInstance → Weather (Agro shared SiteWeatherReader port; OutlookSiteWeatherReader adapter calls GetTemperatureOutlook)
+Locations → Weather (the same port, for the anomaly outlook)
+Locations → Anomalies (reads the emergence models; computation in Anomalies/domain/emergence)
 Reminders → Events (re-calculates on logged Events)
 Spatial → PlantRelations (uses graph to compile reports)
 PlantRelations → Domain (references Plant, User)
@@ -606,7 +609,7 @@ No mutation allowed
 
 ### 5.9 Bed ↔ Location (Geographic Snapshot & Spatial Layout)
 
-- A Bed optionally references a `Location` (owned by the same user) at creation/update time; the location's provided geographic fields (`postalCode`, `country`, `timezone`, `hemisphere`) are copied into the Bed as a static, immutable snapshot. The `User` aggregate carries no geography.
+- A Bed optionally references a `Location` (owned by the same user) at creation/update time; the location's `latitude` and `longitude`, when set, are copied into the Bed as a static, immutable snapshot. The `User` aggregate carries no geography.
 - Beds placed within a `Location` canvas have 2D offsets (`position: { x, y }`) and rotational orientation (`rotation: 0–359`).
 - The Location coordinates spatial arrangement, validating bed bounds and avoiding overlaps via `BedCollisionDetector` (OBB/SAT).
 - Plants within placed beds are projected into global canvas space by `SpatialProjectionService`, enabling `CrossBedCompanionService` to calculate botanical relationships across neighboring beds.

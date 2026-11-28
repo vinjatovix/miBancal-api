@@ -14,6 +14,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepositoryMock.js';
 import { AnomalyRepositoryMock } from '../../__mocks__/AnomalyRepositoryMock.js';
 import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
+import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
@@ -252,6 +253,38 @@ describe('UpdateAnomaly', () => {
       ).rejects.toBeInstanceOf(DomainStaleVersionException);
 
       remedyReader.assertFindExistingSlugsNotCalled();
+    });
+  });
+
+  describe('emergence', () => {
+    it('lets an update holding only the model reach the aggregate', async () => {
+      const anomaly = AnomalyScenarios.domainBase();
+      repository.addToStorage(anomaly);
+      const emergence = PestEmergenceMother.complete();
+
+      const updated = await useCase.execute(
+        { idOrSlug: anomaly.slug, emergence },
+        USER,
+        [0]
+      );
+
+      expect(updated.emergence).toStrictEqual(emergence);
+      repository.assertUpdateCalled();
+    });
+
+    it('forwards a category change together with the removal of the model', async () => {
+      const anomaly = AnomalyScenarios.withEmergence();
+      repository.addToStorage(anomaly);
+
+      const updated = await useCase.execute(
+        { idOrSlug: anomaly.slug, category: 'disease', emergence: null },
+        USER,
+        [0]
+      );
+
+      expect(updated.category).toBe('disease');
+      expect(updated.emergence).toBeUndefined();
+      repository.assertUpdateCalled();
     });
   });
 });

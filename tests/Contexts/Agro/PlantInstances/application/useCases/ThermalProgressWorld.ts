@@ -4,9 +4,9 @@ import type { Location } from '../../../../../../src/Contexts/Agro/Locations/dom
 import { ComputeThermalProgress } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/ComputeThermalProgress.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import type { PlantInstanceProps } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantInstanceProps.js';
-import type { SiteWeather } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import type { PlantThermal } from '../../../../../../src/Contexts/Agro/Plants/domain/value-objects/PlantThermal.js';
+import type { SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { random } from '../../../../shared/fixtures/random.js';
@@ -18,8 +18,8 @@ import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMo
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantPhenologyBuilder } from '../../../Plants/domain/mothers/PlantPhenologyBuilder.js';
 import { PlantThermalBuilder } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
+import { SiteWeatherReaderFake } from '../../../shared/__mocks__/SiteWeatherReaderFake.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
-import { SiteWeatherReaderFake } from '../../__mocks__/SiteWeatherReaderFake.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 import { TransplantRecordMother } from '../../domain/mothers/TransplantRecordMother.js';
 

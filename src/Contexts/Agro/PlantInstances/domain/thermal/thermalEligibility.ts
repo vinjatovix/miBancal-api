@@ -1,7 +1,8 @@
 import type { PlantThermal } from '../../../Plants/domain/value-objects/PlantThermal.js';
+import { coordinatesOf } from '../../../shared/domain/degreeDays/index.js';
 import type { PlantInstance } from '../entities/PlantInstance.js';
 import { CropGrowthStatus } from '../entities/types/index.js';
-import { coordinatesOf, siteIdOfBed, type CropPlaces } from './CropPlaces.js';
+import { siteIdOfBed, type CropPlaces } from './CropPlaces.js';
 import { UnavailableReason } from './types/index.js';
 
 export type ThermalCrop = Pick<

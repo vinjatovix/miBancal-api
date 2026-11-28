@@ -13,6 +13,7 @@ import {
 import { buildForecastSnapshot } from '../../Forecast/__seeders__/forecastSnapshotSeeder.js';
 import { DailyWeatherRecordMother } from '../../History/domain/DailyWeatherRecordMother.js';
 import {
+  clockAt,
   OUTLOOK_PRECISION,
   temperatureOutlookFixture as fixture
 } from '../__mocks__/temperatureOutlookFixture.js';
@@ -22,10 +23,6 @@ const CELL = GeographicCell.fromCoordinates(
   Coordinates.fromPrimitives(MADRID),
   OUTLOOK_PRECISION
 ).value;
-
-const pinNow = (instant: string): void => {
-  jest.spyOn(Date, 'now').mockReturnValue(Date.parse(instant));
-};
 
 const providerAt = (
   options: ForecastProviderFakeOptions
@@ -37,9 +34,9 @@ describe('GetTemperatureOutlook', () => {
   });
 
   it("takes today from the forecast's time zone after UTC midnight", async () => {
-    pinNow('2026-06-10T22:30:00Z');
     const { outlook } = fixture(
-      providerAt({ firstDay: '2026-06-11', timezone: 'Europe/Madrid' })
+      providerAt({ firstDay: '2026-06-11', timezone: 'Europe/Madrid' }),
+      clockAt('2026-06-10T22:30:00Z')
     );
 
     const result = await outlook.execute(MADRID);
@@ -49,19 +46,18 @@ describe('GetTemperatureOutlook', () => {
   });
 
   it('counts the days of a forecast cached before midnight as past days', async () => {
-    pinNow('2026-06-12T08:00:00Z');
-    const { cache, outlook } = fixture();
+    const { cache, outlook } = fixture(
+      undefined,
+      clockAt('2026-06-12T08:00:00Z')
+    );
     const snapshot = buildForecastSnapshot({
       cell: CELL,
       coordinates: MADRID,
       freshness: 'fresh',
       timezone: 'UTC',
-      now: Date.parse('2026-06-11T08:00:00Z')
+      dayAnchor: Date.parse('2026-06-11T08:00:00Z')
     });
-    cache.seed(`weather:forecast:v3:${CELL}`, {
-      ...snapshot,
-      expiresAt: '2026-06-12T09:00:00.000Z'
-    });
+    cache.seed(`weather:forecast:v3:${CELL}`, snapshot);
 
     const result = await outlook.execute({ ...MADRID, from: '2026-06-09' });
 
@@ -71,8 +67,10 @@ describe('GetTemperatureOutlook', () => {
   });
 
   it('reads stored days only when a past day is asked', async () => {
-    pinNow('2026-06-10T08:00:00Z');
-    const { history, outlook } = fixture(providerAt({ timezone: 'UTC' }));
+    const { history, outlook } = fixture(
+      providerAt({ timezone: 'UTC' }),
+      clockAt('2026-06-10T08:00:00Z')
+    );
     const read = jest.spyOn(history, 'findDailyTemperatures');
 
     await outlook.execute(MADRID);
@@ -82,7 +80,6 @@ describe('GetTemperatureOutlook', () => {
   });
 
   it('merges stored days with the recent past days of the forecast', async () => {
-    pinNow('2026-06-10T08:00:00Z');
     const { history, outlook } = fixture(
       providerAt({
         timezone: 'UTC',
@@ -90,7 +87,8 @@ describe('GetTemperatureOutlook', () => {
           { date: '2026-06-08', min: 1, max: 2 },
           { date: '2026-06-09', min: 3, max: 4 }
         ]
-      })
+      }),
+      clockAt('2026-06-10T08:00:00Z')
     );
     await history.replaceDays(
       DailyWeatherRecordMother.between({
@@ -111,8 +109,10 @@ describe('GetTemperatureOutlook', () => {
   });
 
   it('holds the provider days from today on as the forecast', async () => {
-    pinNow('2026-06-10T08:00:00Z');
-    const { outlook } = fixture(providerAt({ timezone: 'UTC' }));
+    const { outlook } = fixture(
+      providerAt({ timezone: 'UTC' }),
+      clockAt('2026-06-10T08:00:00Z')
+    );
 
     const result = await outlook.execute(MADRID);
 
@@ -123,9 +123,9 @@ describe('GetTemperatureOutlook', () => {
   });
 
   it('continues without a forecast when the provider is down and nothing is cached', async () => {
-    pinNow('2026-06-10T23:30:00Z');
     const { history, logger, outlook } = fixture(
-      new ForecastProviderFake().becomeUnavailable()
+      new ForecastProviderFake().becomeUnavailable(),
+      clockAt('2026-06-10T23:30:00Z')
     );
     await history.replaceDays(
       DailyWeatherRecordMother.between({
@@ -148,8 +148,10 @@ describe('GetTemperatureOutlook', () => {
   });
 
   it('adds the typical temperatures once the cell has a climatology', async () => {
-    pinNow('2026-06-10T08:00:00Z');
-    const { climatologies, outlook } = fixture();
+    const { climatologies, outlook } = fixture(
+      undefined,
+      clockAt('2026-06-10T08:00:00Z')
+    );
 
     const before = await outlook.execute(MADRID);
     await climatologies.save(CellClimatologyMother.computed({ cell: CELL }));
@@ -171,8 +173,10 @@ describe('GetTemperatureOutlook', () => {
   });
 
   it('registers the cell as a forecast request does', async () => {
-    pinNow('2026-06-10T08:00:00Z');
-    const { registration, outlook } = fixture();
+    const { registration, outlook } = fixture(
+      undefined,
+      clockAt('2026-06-10T08:00:00Z')
+    );
 
     await outlook.execute(MADRID);
 

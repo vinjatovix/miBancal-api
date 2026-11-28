@@ -2,12 +2,12 @@ import {
   PlantThermalBuilder,
   ThermalMilestoneMother
 } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
-import { SITE_WEATHER_FAKE_TODAY } from '../../__mocks__/SiteWeatherReaderFake.js';
-import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
+import { SITE_WEATHER_FAKE_TODAY } from '../../../shared/__mocks__/SiteWeatherReaderFake.js';
 import {
   SiteWeatherMother,
   temperatures
-} from '../../domain/thermal/SiteWeatherMother.js';
+} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
+import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 import { ThermalProgressWorld, WORLD_SOWN_AT } from './ThermalProgressWorld.js';
 
 const fromSowing = PlantThermalBuilder.tomato()

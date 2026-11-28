@@ -1,4 +1,9 @@
 import { patchField } from '../../../../../shared/domain/utils/patchField.js';
+import {
+  checkBaseTemperature,
+  checkUpperCutoff,
+  normaliseCitations
+} from '../../../shared/domain/degreeDays/index.js';
 import type { PlantThermalChanges } from '../entities/types/PlantPhenologyChanges.js';
 import type {
   PlantThermalMilestonePrimitives,
@@ -8,11 +13,7 @@ import { ThermalMilestoneName } from '../entities/types/ThermalMilestoneName.js'
 import { PlantThermalMilestone } from './PlantThermalMilestone.js';
 import { rejectThermalField, thermalText } from './thermalRejection.js';
 
-const BASE_TEMPERATURE_MIN = -5;
-const BASE_TEMPERATURE_MAX = 35;
-const UPPER_CUTOFF_MAX = 50;
 const MILESTONES_MAX = Object.keys(ThermalMilestoneName).length;
-const SOURCES_MAX = 200;
 
 /**
  * The heat a species needs to develop, for a standard mid-season reference
@@ -26,17 +27,22 @@ export class PlantThermal {
   readonly sources?: string[];
 
   constructor(primitives: PlantThermalPrimitives) {
-    PlantThermal.checkBaseTemperature(primitives.baseTemperature);
+    checkBaseTemperature(primitives.baseTemperature, rejectThermalField);
     this.baseTemperature = primitives.baseTemperature;
     if (primitives.upperCutoff !== undefined) {
-      PlantThermal.checkUpperCutoff(
+      checkUpperCutoff(
         primitives.upperCutoff,
-        primitives.baseTemperature
+        primitives.baseTemperature,
+        rejectThermalField
       );
       this.upperCutoff = primitives.upperCutoff;
     }
     this.milestones = PlantThermal.buildMilestones(primitives.milestones);
-    const sources = PlantThermal.buildSources(primitives.sources ?? []);
+    const sources = normaliseCitations(
+      primitives.sources ?? [],
+      thermalText,
+      rejectThermalField
+    );
     if (sources.length > 0) this.sources = sources;
   }
 
@@ -86,34 +92,6 @@ export class PlantThermal {
     return this.milestones.map((milestone) => milestone.toPrimitives());
   }
 
-  private static checkBaseTemperature(value: number): void {
-    if (
-      !Number.isFinite(value) ||
-      value < BASE_TEMPERATURE_MIN ||
-      value > BASE_TEMPERATURE_MAX
-    ) {
-      rejectThermalField(
-        'baseTemperature',
-        `must be between ${BASE_TEMPERATURE_MIN} and ${BASE_TEMPERATURE_MAX} °C`
-      );
-    }
-  }
-
-  private static checkUpperCutoff(value: number, base: number): void {
-    if (!Number.isFinite(value) || value > UPPER_CUTOFF_MAX) {
-      rejectThermalField(
-        'upperCutoff',
-        `must be a number not above ${UPPER_CUTOFF_MAX} °C`
-      );
-    }
-    if (value <= base) {
-      rejectThermalField(
-        'upperCutoff',
-        'must be greater than the base temperature'
-      );
-    }
-  }
-
   private static buildMilestones(
     milestones: readonly PlantThermalMilestonePrimitives[]
   ): PlantThermalMilestone[] {
@@ -131,19 +109,5 @@ export class PlantThermal {
       rejectThermalField('milestones', 'cannot repeat a milestone');
     }
     return built;
-  }
-
-  private static buildSources(sources: readonly string[]): string[] {
-    if (sources.length > SOURCES_MAX) {
-      rejectThermalField('sources', `cannot exceed ${SOURCES_MAX} citations`);
-    }
-    const trimmed = sources.map((source, index) =>
-      thermalText(source, `sources.${index}`)
-    );
-    const keys = new Set(trimmed.map((source) => source.toLowerCase()));
-    if (keys.size !== trimmed.length) {
-      rejectThermalField('sources', 'cannot repeat a citation');
-    }
-    return trimmed;
   }
 }

@@ -40,6 +40,7 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'openMeteoForecastUrl',
   'weatherForecastTtlSeconds',
   'weatherForecastStaleGraceSeconds',
+  'clock',
   'weatherGeohashPrecision',
   'weatherHttpTimeoutMs',
   'weatherHistoryMaxRangeDays',

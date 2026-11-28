@@ -1,7 +1,7 @@
 import type {
   SiteWeather,
   SiteWeatherNeed
-} from '../../domain/thermal/index.js';
+} from '../../domain/degreeDays/index.js';
 
 export type SiteWeatherRequest = SiteWeatherNeed;
 

@@ -1,6 +1,7 @@
 import type { Metadata } from '../../../../../shared/domain/valueObject/Metadata.js';
 import type { SupportResourcePrimitives } from '../../../../shared/domain/supportResource/index.js';
 import type { AnomalyId } from '../../AnomalyId.js';
+import type { PestEmergencePrimitives } from '../../emergence/index.js';
 import type { AnomalyCategory } from './AnomalyCategory.js';
 import type { AnomalyRemedyPrimitives } from './AnomalyRemedyPrimitives.js';
 import type { AnomalyStatus } from './AnomalyStatus.js';
@@ -22,6 +23,7 @@ export type AnomalyProps = {
   resources?: SupportResourcePrimitives[];
   confusedWith?: string[];
   remedies?: AnomalyRemedyPrimitives[];
+  emergence?: PestEmergencePrimitives;
   status?: AnomalyStatus;
   deletedAt?: Date;
   metadata: Metadata;

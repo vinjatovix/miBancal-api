@@ -30,6 +30,7 @@ import {
   PlantSeeder,
   UserSeeder
 } from '../../shared/seeders/index.js';
+import { SuiteClock } from './suiteClock.js';
 
 export type SuiteRole = 'admin' | 'user' | 'anotherUser' | 'collaborator';
 
@@ -40,6 +41,7 @@ export interface SuiteResources {
   readonly container: AppContainer;
   readonly appContainer: AppContainer;
   readonly environmentArranger: EnvironmentArranger;
+  readonly clock: SuiteClock;
   readonly tokens: Readonly<Record<SuiteRole, string>>;
   readonly ids: Readonly<Record<SuiteRole, string>>;
   readonly usernames: Readonly<Record<SuiteRole, string>>;
@@ -94,7 +96,9 @@ const buildSuite = async (): Promise<SuiteResources> => {
     DBConfigFactory.createConfig()
   );
 
+  const clock = new SuiteClock();
   const overrides: NameAndRegistrationPair<ContainerCradle> = {
+    clock: asValue(clock.now),
     googleIdTokenVerifier: asValue(new FakeGoogleIdTokenVerifier()),
     githubIdentityProvider: asValue(new FakeGithubIdentityProvider())
   };
@@ -155,6 +159,7 @@ const buildSuite = async (): Promise<SuiteResources> => {
     container,
     appContainer,
     environmentArranger,
+    clock,
     tokens,
     ids,
     usernames,
@@ -251,6 +256,8 @@ const holder = new SuiteHolder();
 export const startSuite = (): Promise<void> => holder.start();
 
 export const suite = (): Readonly<SuiteResources> => holder.get();
+
+export const suiteNow = (): Date => suite().clock.now();
 
 export const stopSuite = (): Promise<void> => holder.stop();
 

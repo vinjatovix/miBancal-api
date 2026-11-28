@@ -1,5 +1,6 @@
 import { asClass } from 'awilix';
 import type { Binary } from 'mongodb';
+import type { PestEmergenceChanges } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
 import type { Anomaly } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import type { AnomalyRemedyPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyRemedyPrimitives.js';
 import type { AnomalyRepository } from '../../../../../../src/Contexts/Agro/Anomalies/domain/repositories/interfaces/AnomalyRepository.js';
@@ -11,6 +12,7 @@ import {
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
+import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 
@@ -158,6 +160,80 @@ describe('Anomaly persistence of resources, confusedWith and remedies', () => {
       const stored = await readStored(anomaly.idValue);
       expect(stored?.version).toBe(0);
       expect(stored?.remedies).toStrictEqual(AnomalyRemedyMother.mildiuList());
+    });
+  });
+
+  describe('emergence', () => {
+    const updateAndWrite = async (
+      anomaly: Anomaly,
+      emergence: PestEmergenceChanges | null
+    ): Promise<void> => {
+      const before = anomalyDomainMapper.toPrimitives(anomaly);
+      anomaly.updateGuidance({ emergence }, USER);
+      const after = anomalyDomainMapper.toPrimitives(anomaly);
+
+      anomaly.syncVersion(await repository.updateWithDiff(before, after));
+    };
+
+    it('stores a model and loads it back', async () => {
+      const emergence = PestEmergenceMother.withAllPoints();
+      const anomaly = AnomalyScenarios.withEmergence(emergence);
+
+      await repository.save(anomaly);
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.emergence).toStrictEqual(emergence);
+      const loaded = await repository.findById(anomaly.idValue);
+      expect(loaded?.emergence).toStrictEqual(emergence);
+    });
+
+    it('rewrites the model when only its thresholds are replaced', async () => {
+      const anomaly = AnomalyScenarios.withEmergence(
+        PestEmergenceMother.withAllPoints()
+      );
+      await repository.save(anomaly);
+      const thresholds = [PestEmergenceMother.startAt(100)];
+
+      await updateAndWrite(anomaly, { thresholds });
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.emergence).toStrictEqual(
+        PestEmergenceMother.complete({ thresholds })
+      );
+      expect(stored?.version).toBe(1);
+    });
+
+    it('removes the key when cleared', async () => {
+      const anomaly = AnomalyScenarios.withEmergence();
+      await repository.save(anomaly);
+
+      await updateAndWrite(anomaly, null);
+
+      expect(await readStored(anomaly.idValue)).not.toHaveProperty('emergence');
+    });
+
+    it('removes a cleared cut-off and sources without storing null or []', async () => {
+      const anomaly = AnomalyScenarios.withEmergence(
+        PestEmergenceMother.withUpperCutoff()
+      );
+      await repository.save(anomaly);
+
+      await updateAndWrite(anomaly, { upperCutoff: null, sources: [] });
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.emergence).toStrictEqual({
+        baseTemperature: 5,
+        countFrom: { month: 1, day: 1 },
+        thresholds: [PestEmergenceMother.startAt()]
+      });
+    });
+
+    it('stores no emergence key for an anomaly without a model', async () => {
+      const anomaly = AnomalyScenarios.domainBase();
+
+      await repository.save(anomaly);
+
+      expect(await readStored(anomaly.idValue)).not.toHaveProperty('emergence');
     });
   });
 });

@@ -1,17 +1,48 @@
+import { assert } from 'chai';
+
 import type { CacheRepository } from '../../../../../../src/Contexts/shared/application/cache/index.js';
 import {
   Coordinates,
   GeographicCell
 } from '../../../../../../src/Contexts/shared/domain/spatial/index.js';
+import type { MongoClimatologyDocument } from '../../../../../../src/Contexts/Weather/Climatology/infrastructure/persistence/types/MongoClimatologyDocument.js';
+import { toCellClimatologyDocument } from '../../../../../../src/Contexts/Weather/Climatology/mappers/cellClimatologyDocument.js';
 import type { MongoDailyWeatherDocument } from '../../../../../../src/Contexts/Weather/History/infrastructure/persistence/types/MongoWeatherDocuments.js';
 import type { StoredAgronomicMeasurements } from '../../../../../../src/Contexts/Weather/shared/domain/index.js';
+import { CellClimatologyMother } from '../../../../../Contexts/Weather/Climatology/domain/CellClimatologyMother.js';
 import type { ForecastSnapshot } from '../../../../../Contexts/Weather/Forecast/__seeders__/forecastSnapshotSeeder.js';
 import { buildWeatherDailyDocuments } from '../../../../../Contexts/Weather/History/__seeders__/weatherDailySeeder.js';
 import { suite } from './suite.js';
+import type { AgroWorld } from './world.js';
 
 const CACHED_FORECAST_TTL_SECONDS = 86_400;
 
 export type DailyTemperatures = { min: number; max: number };
+
+export type SiteCoordinates = { latitude: number; longitude: number };
+
+const sitesOf = new WeakMap<AgroWorld, Map<string, SiteCoordinates>>();
+
+export const rememberSiteCoordinates = (
+  world: AgroWorld,
+  siteName: string,
+  coordinates: SiteCoordinates
+): void => {
+  const sites = sitesOf.get(world) ?? new Map<string, SiteCoordinates>();
+  sites.set(siteName, coordinates);
+  sitesOf.set(world, sites);
+};
+
+export const siteCoordinatesOf = (
+  world: AgroWorld,
+  siteName: string
+): SiteCoordinates => {
+  const coordinates = sitesOf.get(world)?.get(siteName);
+  if (coordinates === undefined) {
+    assert.fail(`Site ${siteName} has no coordinates`);
+  }
+  return coordinates;
+};
 
 export const cellOf = (latitude: number, longitude: number): string =>
   GeographicCell.fromCoordinates(
@@ -78,4 +109,20 @@ export const storeCachedForecast = async (
         )
     )
   );
+};
+
+export const storeTypicalTemperatures = async (
+  { latitude, longitude }: SiteCoordinates,
+  { min, max }: DailyTemperatures
+): Promise<void> => {
+  const climatology = CellClimatologyMother.computed({
+    cell: cellOf(latitude, longitude),
+    min,
+    max
+  });
+
+  await suite()
+    .client.db()
+    .collection<MongoClimatologyDocument>('weather_climatology')
+    .insertOne(toCellClimatologyDocument(climatology));
 };

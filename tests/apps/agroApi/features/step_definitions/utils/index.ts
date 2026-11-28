@@ -12,6 +12,7 @@ export * from './seedCrop.js';
 export * from './seedMockGardenInputs.js';
 export * from './stagedEvents.js';
 export * from './suite.js';
+export * from './suiteClock.js';
 export * from './tokens.js';
 export * from './world.js';
 export * from './weatherFixtures.js';

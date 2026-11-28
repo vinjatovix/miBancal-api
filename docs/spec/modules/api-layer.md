@@ -293,6 +293,7 @@ Refer strictly to **Module: Validation (validation.md) Section 4 and 5** for the
 - Precedence: `401/403 → 428 → 400 (If-Match) → 400 (body/params) → 404 → 412 → 409 → success`.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /beds/{id}/layout` joins this list with the same rules.
 - The version-tag helpers live in `apps/agroApi/shared/versionTags.ts` (`setVersionETag`, `ifMatchSchema`, `getExpectedVersions`), so controllers do not import from a middleware.
+- Computed reads have no stored version of their own and carry no `ETag`: the weather forecast and history, and a location's anomaly outlook (`GET /locations/{id}/anomaly-outlook`, [location.md §3.1](location.md)), as constitution 1.9.2 states. A tag borrowed from a related resource's version would let a client keep stale content.
 - CORS exposes `ETag` (`Access-Control-Expose-Headers`) and reflects requested headers, so browsers can send `If-Match`.
 - A matching `If-None-Match` on a single-resource `GET` returns `304` with no body. This is accepted framework behavior; no caching headers are added.
 

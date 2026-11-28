@@ -60,9 +60,11 @@ defineParameterType({
 
 defineParameterType({
   name: 'resource',
-  regexp: /bed|plant|family/,
+  regexp: /anomaly|bed|plant|family/,
   transformer: (value: string): Resource => {
-    if (value === 'plant' || value === 'family') return value;
+    if (value === 'anomaly' || value === 'plant' || value === 'family') {
+      return value;
+    }
     return 'bed';
   }
 });

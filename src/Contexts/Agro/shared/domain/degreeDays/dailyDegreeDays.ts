@@ -1,10 +1,9 @@
-import type { PlantThermal } from '../../../Plants/domain/value-objects/PlantThermal.js';
 import type { DayTemperatures } from './SiteWeather.js';
 
-export type DegreeDayProfile = Pick<
-  PlantThermal,
-  'baseTemperature' | 'upperCutoff'
->;
+export type DegreeDayProfile = {
+  readonly baseTemperature: number;
+  readonly upperCutoff?: number | undefined;
+};
 
 const clampedTemperature = (
   temperature: number,

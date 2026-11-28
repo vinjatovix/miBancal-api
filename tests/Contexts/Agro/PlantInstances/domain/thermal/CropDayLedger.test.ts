@@ -3,15 +3,19 @@ import type { Location } from '../../../../../../src/Contexts/Agro/Locations/dom
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
   CropDayLedger,
-  nurseryPeriodOf,
-  type SiteWeather
+  nurseryPeriodOf
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
+import { type SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 import { PlantThermalBuilder } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
+import {
+  day,
+  SiteWeatherMother,
+  temperatures
+} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
 import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
 import { TransplantRecordMother } from '../mothers/TransplantRecordMother.js';
 import { CropPlacesMother } from './CropPlacesMother.js';
-import { day, SiteWeatherMother, temperatures } from './SiteWeatherMother.js';
 
 const SOWN_AT = '2026-06-01';
 const TODAY = '2026-06-21';

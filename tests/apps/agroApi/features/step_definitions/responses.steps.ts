@@ -30,11 +30,15 @@ const expectedObject = (
   >;
 
 async function getResponseData(world: AgroWorld): Promise<unknown[]> {
-  const body = (await currentResponse(world)).body as { data?: unknown };
+  const body = (await currentResponse(world)).body as {
+    data?: unknown;
+    emergenceWindows?: unknown;
+  };
+  const items = body.data ?? body.emergenceWindows;
 
-  assert.isArray(body.data);
+  assert.isArray(items);
 
-  return body.data as unknown[];
+  return items as unknown[];
 }
 
 const listedValues = async (
@@ -140,6 +144,8 @@ Then(
     }));
 
     const items = await getResponseData(this);
+
+    assert.isNotEmpty(items, 'The list has no items to check');
 
     for (const item of items) {
       for (const row of rows) {

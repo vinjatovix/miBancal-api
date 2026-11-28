@@ -24,6 +24,7 @@ import {
   sendConcurrently,
   storeCachedForecast,
   suite,
+  suiteNow,
   type AgroWorld
 } from './utils/index.js';
 
@@ -74,7 +75,9 @@ type Series = ReadonlyArray<SeriesValue> | undefined;
 const forecastFixture = openMeteoForecastFixture();
 
 const civilDayFromToday = (offset: number): string =>
-  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  new Date(suiteNow().getTime() + offset * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 
 const shiftToDate = (
   value: SeriesValue | undefined,
@@ -162,6 +165,7 @@ const seedCachedForecast = (
       cell: cellOf(latitude, longitude),
       coordinates: { latitude, longitude },
       freshness,
+      dayAnchor: suiteNow().getTime(),
       ...contents
     })
   );

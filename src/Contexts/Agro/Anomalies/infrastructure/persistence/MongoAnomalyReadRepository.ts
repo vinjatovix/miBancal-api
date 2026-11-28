@@ -8,7 +8,8 @@ import type {
   AnomalyField,
   AnomalyReadRepository,
   AnomalyReadView,
-  AnomalySparseView
+  AnomalySparseView,
+  PestEmergenceView
 } from '../../application/queries/index.js';
 import type { AnomalyFilter } from '../../domain/entities/types/AnomalyFilter.js';
 import {
@@ -39,17 +40,28 @@ const ANOMALY_PROJECTION = {
   resources: 1,
   confusedWith: 1,
   remedies: 1,
+  emergence: 1,
   status: 1,
   deletedAt: 1,
   metadata: 1,
   version: 1
-} as const;
+} as const satisfies Record<Exclude<AnomalyField, 'id'>, 1>;
 
 const SLUG_PROJECTION = { slug: 1 } as const;
 
-// Same value as `AnomalyStatus.DELETED`; a type-only import keeps the read side
-// free of domain values.
+const PEST_EMERGENCE_PROJECTION = {
+  _id: 0,
+  slug: 1,
+  name: 1,
+  scientificName: 1,
+  emergence: 1
+} as const;
+
+// Same values as `AnomalyStatus` and `AnomalyCategory`; a type-only import keeps
+// the read side free of domain values.
+const ACTIVE_STATUS: AnomalyReadView['status'] = 'ACTIVE';
 const DELETED_STATUS: AnomalyReadView['status'] = 'DELETED';
+const PEST_CATEGORY: AnomalyReadView['category'] = 'pest';
 
 type StoredAnomalySlug = Pick<StoredAnomalyDocument, 'slug'>;
 
@@ -133,5 +145,19 @@ export class MongoAnomalyReadRepository
       .toArray();
 
     return documents.map((document) => document.slug);
+  }
+
+  async listActivePestEmergences(): Promise<PestEmergenceView[]> {
+    return this.collection()
+      .find<PestEmergenceView>(
+        {
+          status: ACTIVE_STATUS,
+          category: PEST_CATEGORY,
+          emergence: { $exists: true }
+        },
+        { projection: PEST_EMERGENCE_PROJECTION }
+      )
+      .sort({ slug: 1 })
+      .toArray();
   }
 }

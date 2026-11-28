@@ -54,6 +54,7 @@ import type { GardenInputPersistenceMapper } from '../../../Contexts/Agro/Garden
 import type {
   CreateLocation,
   DeleteLocation,
+  GetLocationAnomalyOutlook,
   GetLocationById,
   GetLocationLayout,
   ListUserLocations,
@@ -62,7 +63,6 @@ import type {
 } from '../../../Contexts/Agro/Locations/application/useCases/index.js';
 import type { MongoLocationRepository } from '../../../Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
 import type { LocationPersistenceMapper } from '../../../Contexts/Agro/Locations/mappers/interfaces/LocationPersistenceMapper.js';
-import type { SiteWeatherReader } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
 import type {
   ComputeThermalProgress,
   GetPlantInstanceById,
@@ -116,6 +116,7 @@ import type { PlantQueryMapper } from '../../../Contexts/Agro/Plants/infrastruct
 import type { MongoPlantLikesCounterRepository } from '../../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import type { MongoPlantRepository } from '../../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import type { PlantPersistenceMapper } from '../../../Contexts/Agro/Plants/mappers/interfaces/PlantPersistenceMapper.js';
+import type { SiteWeatherReader } from '../../../Contexts/Agro/shared/application/weather/index.js';
 import type { AccountNotifier } from '../../../Contexts/Auth/application/notifications/index.js';
 import type {
   ProviderUserResolver,
@@ -214,6 +215,7 @@ import type { HealthController } from '../controllers/health/HealthController.js
 import type {
   CreateLocationController,
   DeleteLocationController,
+  GetLocationAnomalyOutlookController,
   GetLocationByIdController,
   GetUserLocationsController,
   LocationBedsLayoutPatchController,
@@ -300,6 +302,7 @@ export type ContainerCradle = {
   openMeteoForecastUrl: string;
   weatherForecastTtlSeconds: number;
   weatherForecastStaleGraceSeconds: number;
+  clock: () => Date;
   weatherGeohashPrecision: number;
   weatherHttpTimeoutMs: number;
   weatherHistoryMaxRangeDays: number;
@@ -369,6 +372,7 @@ export type ContainerCradle = {
   listUserLocations: ListUserLocations;
   getLocationById: GetLocationById;
   getLocationLayout: GetLocationLayout;
+  getLocationAnomalyOutlook: GetLocationAnomalyOutlook;
   updateLocation: UpdateLocation;
   updateLocationBedsLayout: UpdateLocationBedsLayout;
   deleteLocation: DeleteLocation;
@@ -443,6 +447,7 @@ export type ContainerCradle = {
   getUserLocationsController: GetUserLocationsController;
   getLocationByIdController: GetLocationByIdController;
   locationLayoutGetController: LocationLayoutGetController;
+  getLocationAnomalyOutlookController: GetLocationAnomalyOutlookController;
   updateLocationController: UpdateLocationController;
   locationBedsLayoutPatchController: LocationBedsLayoutPatchController;
   deleteLocationController: DeleteLocationController;

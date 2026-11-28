@@ -6,6 +6,7 @@ import {
   type AnomalyField,
   type AnomalyRelation
 } from '../../../../Contexts/Agro/Anomalies/application/queries/index.js';
+import { EMERGENCE_POINTS } from '../../../../Contexts/Agro/Anomalies/domain/emergence/index.js';
 import type { AnomalyFilter } from '../../../../Contexts/Agro/Anomalies/domain/entities/types/AnomalyFilter.js';
 import {
   ANOMALY_CATEGORIES,
@@ -23,6 +24,9 @@ import {
   textItem
 } from '../../shared/listQuerySchema.js';
 import {
+  degreeDayBaseTemperatureSchema,
+  degreeDaySourcesSchema,
+  degreeDayUpperCutoffSchema,
   emptyBody,
   emptyQuery,
   listSchema,
@@ -70,6 +74,41 @@ const textListSchema = listSchema(trimmedLongTextSchema);
 const clearable = <T extends z.ZodType>(schema: T) =>
   schema.nullable().exactOptional();
 
+const countFromSchema = z.object({
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31)
+});
+
+// Order, increase and the mandatory first adults belong to the domain
+// `PestEmergence`: it sees the resulting model, not only the submitted fragment.
+const thresholdSchema = z.object({
+  point: z.enum(EMERGENCE_POINTS),
+  degreeDays: z.number().positive(),
+  approximate: z.boolean().exactOptional(),
+  description: requiredLongTextSchema.exactOptional()
+});
+
+const thresholdsSchema = z
+  .array(thresholdSchema)
+  .min(1)
+  .max(EMERGENCE_POINTS.length);
+
+const createEmergenceSchema = z.object({
+  baseTemperature: degreeDayBaseTemperatureSchema,
+  upperCutoff: degreeDayUpperCutoffSchema.exactOptional(),
+  countFrom: countFromSchema,
+  thresholds: thresholdsSchema,
+  sources: degreeDaySourcesSchema.exactOptional()
+});
+
+const updateEmergenceSchema = z.object({
+  baseTemperature: degreeDayBaseTemperatureSchema.exactOptional(),
+  upperCutoff: clearable(degreeDayUpperCutoffSchema),
+  countFrom: countFromSchema.exactOptional(),
+  thresholds: thresholdsSchema.exactOptional(),
+  sources: clearable(degreeDaySourcesSchema)
+});
+
 /** A UUID is looked up by id; anything else by slug. Trimmed, `1..200`. */
 const anomalyIdOrSlugParams = z.object({
   idOrSlug: requiredShortTextSchema
@@ -91,7 +130,8 @@ const createAnomalyBody = z.object({
   naturalEnemies: textListSchema.exactOptional(),
   resources: listSchema(supportResourceSchema).exactOptional(),
   confusedWith: listSchema(anomalySlugSchema).exactOptional(),
-  remedies: remediesSchema.exactOptional()
+  remedies: remediesSchema.exactOptional(),
+  emergence: createEmergenceSchema.exactOptional()
 });
 
 export const createAnomalyRequest = {
@@ -116,7 +156,8 @@ const updateAnomalyBody = z.object({
   naturalEnemies: clearable(textListSchema),
   resources: clearable(listSchema(supportResourceSchema)),
   confusedWith: clearable(listSchema(anomalySlugSchema)),
-  remedies: clearable(remediesSchema)
+  remedies: clearable(remediesSchema),
+  emergence: clearable(updateEmergenceSchema)
 });
 
 export const updateAnomalyRequest = {

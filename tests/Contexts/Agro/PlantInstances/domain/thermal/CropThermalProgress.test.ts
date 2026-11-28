@@ -7,19 +7,22 @@ import {
   thermalProgressToPrimitives,
   type CropThermalProgress,
   type CropThermalProgressPrimitives,
-  type MilestoneProgressPrimitives,
-  type SiteWeather
+  type MilestoneProgressPrimitives
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
 import type { PlantThermalMilestonePrimitives } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantThermalPrimitives.js';
 import type { PlantThermal } from '../../../../../../src/Contexts/Agro/Plants/domain/value-objects/PlantThermal.js';
+import { type SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
 import {
   PlantThermalBuilder,
   ThermalMilestoneMother
 } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
+import {
+  SiteWeatherMother,
+  temperatures
+} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
 import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
 import { TransplantRecordMother } from '../mothers/TransplantRecordMother.js';
 import { CropPlacesMother } from './CropPlacesMother.js';
-import { SiteWeatherMother, temperatures } from './SiteWeatherMother.js';
 
 const SOWN_AT = '2026-06-01';
 const TODAY = '2026-06-21';

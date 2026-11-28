@@ -224,15 +224,17 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 - PATCH /api/v1/locations/:id
 - DELETE /api/v1/locations/:id
 - GET /api/v1/locations/:id/layout
+- GET /api/v1/locations/:id/anomaly-outlook (Iteration 84g)
 - PATCH /api/v1/locations/:id/beds-layout
 
 #### Schemas
 
 - `Location` (response; includes `name`, geographic attributes, `northAngle`, `canvasDimensions`)
-- `CreateLocation`: `name` (`RequiredShortText`), optional geographic fields (`postalCode`, `country`, `timezone`, `hemisphere`), `northAngle` (0–359), `canvasDimensions` (`{ width, height }`); `additionalProperties: false`
+- `CreateLocation`: `name` (`RequiredShortText`), optional `latitude` and `longitude` (both or neither), `northAngle` (0–359), `canvasDimensions` (`{ width, height }`); `additionalProperties: false`
 - `UpdateLocation`: JSON Merge Patch; fields `null` unsets, omitted leaves unchanged; accepts `northAngle` and `canvasDimensions`; `additionalProperties: false`
 - `LocationSummary`: lightweight projection for embedding in related resources
 - `LocationLayoutResponse`: full site layout with canvas dimensions, placed beds array, projected plant instance coordinates, and cross-bed companion relationships. `PlacedBedSummary` and `UnplacedBedSummary` carry an optional `bedType` only when the bed states one; crops in a `seedbed` never take part in `companionGraph` ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
+- `AnomalyOutlook`: tagged union on `status` (`unavailable` | `available`) with one `EmergenceWindow` per pest model; no `ETag`
 - `BedLayoutPlacementInput`: element schema for `PATCH /api/v1/locations/:id/beds-layout` array (`bedId`, `position: { x, y }`, `rotation`)
 
 ---

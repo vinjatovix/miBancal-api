@@ -6,22 +6,10 @@ export type ThermalBed = Pick<Bed, 'environment' | 'locationId' | 'isSeedbed'>;
 
 export type ThermalSite = Pick<Location, 'latitude' | 'longitude'>;
 
-export type SiteCoordinates = {
-  readonly latitude: number;
-  readonly longitude: number;
-};
-
 export type CropPlaces = {
   readonly bedsById: ReadonlyMap<string, ThermalBed>;
   readonly sitesById: ReadonlyMap<string, ThermalSite>;
 };
-
-export const coordinatesOf = (
-  site: ThermalSite | undefined
-): SiteCoordinates | undefined =>
-  site?.latitude === undefined || site.longitude === undefined
-    ? undefined
-    : { latitude: site.latitude, longitude: site.longitude };
 
 export const siteIdOfResidence = (
   residence: CropResidence,

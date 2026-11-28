@@ -1,5 +1,6 @@
 import { Anomaly } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import { anomalyDomainMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
+import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
@@ -56,5 +57,25 @@ describe('anomalyDomainMapper', () => {
     );
 
     expect(primitives).not.toHaveProperty('remedies');
+  });
+
+  it('round-trips an emergence model', () => {
+    const emergence = PestEmergenceMother.withAllPoints();
+    const primitives = anomalyDomainMapper.toPrimitives(
+      AnomalyScenarios.withEmergence(emergence)
+    );
+
+    const rebuilt = anomalyDomainMapper.fromPrimitives(primitives);
+
+    expect(primitives.emergence).toStrictEqual(emergence);
+    expect(anomalyDomainMapper.toPrimitives(rebuilt)).toStrictEqual(primitives);
+  });
+
+  it('has no emergence key for an anomaly without a model', () => {
+    const primitives = anomalyDomainMapper.toPrimitives(
+      AnomalyScenarios.domainBase()
+    );
+
+    expect(primitives).not.toHaveProperty('emergence');
   });
 });

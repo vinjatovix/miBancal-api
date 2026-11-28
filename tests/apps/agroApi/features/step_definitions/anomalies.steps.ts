@@ -3,6 +3,7 @@ import { assert } from 'chai';
 
 import type { AnomalyReadRepository } from '../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type { CreateAnomalyDto } from '../../../../../src/Contexts/Agro/Anomalies/application/useCases/interfaces/CreateAnomalyDto.js';
+import type { PestEmergencePrimitives } from '../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
 import {
   REMEDY_PURPOSES,
   type AnomalyCategory,
@@ -20,11 +21,11 @@ import {
 } from '../../../../../src/Contexts/shared/application/cache/index.js';
 import { fromMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { isRecord } from '../../../../../src/shared/domain/utils/isRecord.js';
+import { PestEmergenceMother } from '../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
 import {
   assertDocumentUnchanged,
   currentResponse,
   rawCollection,
-  recordDocument,
   softDeleteDocument,
   suite,
   type AgroWorld
@@ -238,10 +239,6 @@ Given(
     });
   }
 );
-
-Given('I record the current anomaly', async function (this: AgroWorld) {
-  await recordDocument(this, 'anomalies', this.anomalyId);
-});
 
 Then('the anomaly should be unchanged', async function (this: AgroWorld) {
   await assertDocumentUnchanged(this, 'anomalies', this.anomalyId);
@@ -503,5 +500,72 @@ Then(
 
     if (expected.length === 0) assert.notProperty(remedy, 'purposes');
     else assert.deepStrictEqual(remedy.purposes, expected);
+  }
+);
+
+const holdSeededAnomaly = (world: AgroWorld, seeded: SeededAnomaly): void => {
+  world.anomalyId = seeded.id;
+  world.anomalySlug = seeded.slug;
+  world.namedIds.set(seeded.slug, seeded.id);
+};
+
+const seedPestWithEmergence = async (
+  world: AgroWorld,
+  slug: string,
+  emergence: PestEmergencePrimitives
+): Promise<void> => {
+  const anomaly = await suite().seeders.anomaly.withEmergence(slug, emergence);
+  holdSeededAnomaly(world, { id: anomaly.id, slug: anomaly.slug });
+};
+
+Given(
+  'a seeded pest {string} with an emergence model',
+  async function (this: AgroWorld, slug: string) {
+    await seedPestWithEmergence(this, slug, PestEmergenceMother.complete());
+  }
+);
+
+Given(
+  'a seeded pest {string} with an emergence model that has a cut-off',
+  async function (this: AgroWorld, slug: string) {
+    await seedPestWithEmergence(
+      this,
+      slug,
+      PestEmergenceMother.withUpperCutoff()
+    );
+  }
+);
+
+Given(
+  'a seeded anomaly {string} in category {string} without an emergence model',
+  async function (this: AgroWorld, slug: string, category: AnomalyCategory) {
+    holdSeededAnomaly(this, await seedAnomaly({ slug, category }));
+  }
+);
+
+const storedAnomalyBySlug = async (
+  slug: string
+): Promise<Record<string, unknown>> => {
+  const stored = await rawCollection('anomalies').findOne({ slug });
+  assert.exists(stored, `Anomaly ${slug} not found`);
+
+  return stored;
+};
+
+Then(
+  'the response emergence should be',
+  async function (this: AgroWorld, docString: string) {
+    const body = (await currentResponse(this)).body as { emergence?: unknown };
+
+    assert.deepStrictEqual(body.emergence, JSON.parse(docString));
+  }
+);
+
+Then(
+  'the stored anomaly {string} should hold the emergence',
+  async function (slug: string, docString: string) {
+    const stored = await storedAnomalyBySlug(slug);
+
+    assert.deepStrictEqual(stored.emergence, JSON.parse(docString));
   }
 );

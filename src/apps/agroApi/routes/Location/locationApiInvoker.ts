@@ -2,6 +2,7 @@ import { makeInvoker } from 'awilix-express';
 
 import type { CreateLocationController } from '../../controllers/Locations/CreateLocationController.js';
 import type { DeleteLocationController } from '../../controllers/Locations/DeleteLocationController.js';
+import type { GetLocationAnomalyOutlookController } from '../../controllers/Locations/GetLocationAnomalyOutlookController.js';
 import type { GetLocationByIdController } from '../../controllers/Locations/GetLocationByIdController.js';
 import type { GetUserLocationsController } from '../../controllers/Locations/GetUserLocationsController.js';
 import type { LocationBedsLayoutPatchController } from '../../controllers/Locations/LocationBedsLayoutPatchController.js';
@@ -15,7 +16,8 @@ const api = ({
   updateLocationController,
   deleteLocationController,
   locationBedsLayoutPatchController,
-  locationLayoutGetController
+  locationLayoutGetController,
+  getLocationAnomalyOutlookController
 }: {
   createLocationController: CreateLocationController;
   getUserLocationsController: GetUserLocationsController;
@@ -24,6 +26,7 @@ const api = ({
   deleteLocationController: DeleteLocationController;
   locationBedsLayoutPatchController: LocationBedsLayoutPatchController;
   locationLayoutGetController: LocationLayoutGetController;
+  getLocationAnomalyOutlookController: GetLocationAnomalyOutlookController;
 }) => ({
   createLocation: createLocationController.run,
   listUserLocations: getUserLocationsController.run,
@@ -31,7 +34,8 @@ const api = ({
   updateLocation: updateLocationController.run,
   deleteLocation: deleteLocationController.run,
   updateBedsLayout: locationBedsLayoutPatchController.run,
-  getLocationLayout: locationLayoutGetController.run
+  getLocationLayout: locationLayoutGetController.run,
+  getLocationAnomalyOutlook: getLocationAnomalyOutlookController.run
 });
 
 export const locationApiInvoker = makeInvoker(api);

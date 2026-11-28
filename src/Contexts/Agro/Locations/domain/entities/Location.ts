@@ -13,6 +13,7 @@ import type { LocationId } from '../LocationId.js';
 import { Latitude } from '../value-objects/Latitude.js';
 import { Longitude } from '../value-objects/Longitude.js';
 import { NorthAngle } from '../valueObjects/NorthAngle.js';
+import type { Hemisphere } from './types/Hemisphere.js';
 import type { LocationProps } from './types/LocationProps.js';
 import type { LocationStatus } from './types/LocationStatus.js';
 
@@ -88,6 +89,13 @@ export class Location extends AggregateRoot<LocationId> {
 
   get longitude(): number | undefined {
     return this.props.longitude;
+  }
+
+  get hemisphere(): Hemisphere | undefined {
+    const { latitude } = this.props;
+    if (latitude === undefined) return undefined;
+
+    return latitude < 0 ? 'south' : 'north';
   }
 
   get northAngle(): number | undefined {

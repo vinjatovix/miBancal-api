@@ -1,5 +1,6 @@
 import type { CreateAnomalyDto } from '../../../../../../src/Contexts/Agro/Anomalies/application/useCases/interfaces/CreateAnomalyDto.js';
 import { createAnomalyId } from '../../../../../../src/Contexts/Agro/Anomalies/domain/AnomalyId.js';
+import type { PestEmergencePrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
 import { Anomaly } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import type { AnomalyPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyPrimitives.js';
 import type { AnomalyProps } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyProps.js';
@@ -10,6 +11,7 @@ import type { MongoAnomalyDocument } from '../../../../../../src/Contexts/Agro/A
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { PestEmergenceMother } from '../emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from './AnomalyRemedyMother.js';
 
 const USER = 'test-user';
@@ -42,6 +44,11 @@ export const AnomalyScenarios = {
     remedies: AnomalyRemedyPrimitives[] = AnomalyRemedyMother.mildiuList(),
     overrides?: Partial<AnomalyProps>
   ): Anomaly => AnomalyScenarios.domainBase({ ...overrides, remedies }),
+
+  withEmergence: (
+    emergence: PestEmergencePrimitives = PestEmergenceMother.complete(),
+    overrides?: Partial<AnomalyProps>
+  ): Anomaly => AnomalyScenarios.domainBase({ ...overrides, emergence }),
 
   domainDeleted: (overrides?: Partial<AnomalyProps>): Anomaly =>
     Anomaly.create({

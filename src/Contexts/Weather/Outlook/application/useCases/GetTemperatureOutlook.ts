@@ -32,6 +32,7 @@ export type GetTemperatureOutlookDependencies = {
   getCellClimatology: GetCellClimatology;
   weatherGeohashPrecision: number;
   logger: AppLogger;
+  clock: () => Date;
 };
 
 export class GetTemperatureOutlook {
@@ -40,19 +41,22 @@ export class GetTemperatureOutlook {
   private readonly getCellClimatology: GetCellClimatology;
   private readonly precision: number;
   private readonly logger: AppLogger;
+  private readonly clock: () => Date;
 
   constructor({
     resolveCellForecast,
     weatherHistoryRepository,
     getCellClimatology,
     weatherGeohashPrecision,
-    logger
+    logger,
+    clock
   }: GetTemperatureOutlookDependencies) {
     this.resolveCellForecast = resolveCellForecast;
     this.weatherHistoryRepository = weatherHistoryRepository;
     this.getCellClimatology = getCellClimatology;
     this.precision = weatherGeohashPrecision;
     this.logger = logger;
+    this.clock = clock;
   }
 
   async execute(
@@ -66,7 +70,7 @@ export class GetTemperatureOutlook {
       this.precision
     );
     const forecast = await this.forecastOf(cell);
-    const today = civilDayIn(new Date(Date.now()), forecast?.timezone);
+    const today = civilDayIn(this.clock(), forecast?.timezone);
     const provider =
       forecast === undefined ? [] : providerTemperatures(forecast);
     const [past, typical] = await Promise.all([

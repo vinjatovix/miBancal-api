@@ -15,11 +15,3 @@ export const ThermalWarning = {
 
 export type ThermalWarning =
   (typeof ThermalWarning)[keyof typeof ThermalWarning];
-
-export const ProjectionUnavailableReason = {
-  typicalTemperaturesUnavailable: 'typicalTemperaturesUnavailable',
-  notReachedWithinYear: 'notReachedWithinYear'
-} as const;
-
-export type ProjectionUnavailableReason =
-  (typeof ProjectionUnavailableReason)[keyof typeof ProjectionUnavailableReason];

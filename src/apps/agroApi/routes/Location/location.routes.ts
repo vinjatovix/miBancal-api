@@ -3,6 +3,7 @@ import type { Router } from 'express';
 import {
   createLocationRequest,
   deleteLocationRequest,
+  getLocationAnomalyOutlookRequest,
   getLocationByIdRequest,
   getLocationLayoutRequest,
   listLocationsRequest,
@@ -40,6 +41,13 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(getLocationLayoutRequest),
     locationApiInvoker('getLocationLayout')
+  );
+
+  router.get(
+    `${prefix}/:id/anomaly-outlook`,
+    auth,
+    validateRequest(getLocationAnomalyOutlookRequest),
+    locationApiInvoker('getLocationAnomalyOutlook')
   );
 
   router.get(

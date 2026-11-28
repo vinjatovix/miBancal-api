@@ -1,11 +1,11 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
-import type { CropResidence } from '../entities/types/index.js';
 import {
   coordinatesOf,
-  siteIdOfResidence,
-  type CropPlaces,
-  type SiteCoordinates
-} from './CropPlaces.js';
+  mergeSiteWeatherNeeds,
+  type SiteWeatherNeed
+} from '../../../shared/domain/degreeDays/index.js';
+import type { CropResidence } from '../entities/types/index.js';
+import { siteIdOfResidence, type CropPlaces } from './CropPlaces.js';
 import { earliestCountsFrom, milestoneStartsOf } from './milestoneStart.js';
 import { nurseryPeriodOf, type NurseryPeriod } from './nurseryPeriod.js';
 import {
@@ -13,23 +13,8 @@ import {
   type ThermalCropContext
 } from './thermalEligibility.js';
 
-export type SiteWeatherNeed = {
-  readonly siteId: string;
-  readonly coordinates: SiteCoordinates;
-  readonly pastFrom?: CalendarDate;
-};
-
 const laterOf = (a: CalendarDate, b: CalendarDate): CalendarDate =>
   a.isBefore(b) ? b : a;
-
-const earlierOf = (
-  a: CalendarDate | undefined,
-  b: CalendarDate | undefined
-): CalendarDate | undefined => {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return a.isBefore(b) ? a : b;
-};
 
 const needAt = (
   siteId: string | undefined,
@@ -78,26 +63,6 @@ const nurseryNeedsOf = (
         laterOf(nursery.from, windowFrom)
       )
     : [];
-
-export const mergeSiteWeatherNeeds = (
-  needs: readonly SiteWeatherNeed[]
-): SiteWeatherNeed[] => {
-  const bySite = new Map<string, SiteWeatherNeed>();
-
-  for (const need of needs) {
-    const pastFrom = earlierOf(
-      bySite.get(need.siteId)?.pastFrom,
-      need.pastFrom
-    );
-    bySite.set(need.siteId, {
-      siteId: need.siteId,
-      coordinates: need.coordinates,
-      ...(pastFrom !== undefined && { pastFrom })
-    });
-  }
-
-  return [...bySite.values()];
-};
 
 export const siteWeatherNeedsOf = (
   context: ThermalCropContext
