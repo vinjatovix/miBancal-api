@@ -54,17 +54,18 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `resources`: SupportResource[] (optional support materials: image, article, video, each with absolute http/https url and optional title, source, tags; no mandatory image)
 - `confusedWith`: string[] (optional differential-diagnosis pointers to look-alike anomaly slugs; validated active at write time, absent-safe on retirement)
 - `remedies`: `{ input: string, purposes?: ('preventive' | 'curative')[], resources?: SupportResource[] }[]` (optional links to catalog garden inputs by slug, in priority order; see the rules below)
-- `phenology`: PestPhenology (optional degree-day development model, only valid when `category === 'pest'`) `[TARGET STATE (Pending [Iteration 84g](../../roadmap.md#iteration-84g-proposal-degree-day-phenological-model-for-pests--entomological-curation))]`
+- `emergence`: spring emergence model (optional, only valid on pests that overwinter in one stage and emerge together in spring) (Iteration 84g)
   - `baseTemperature`: number (°C lower developmental threshold)
-  - `upperCutoff`: optional number (°C upper developmental threshold)
-  - `biofix`: `{ type: 'calendar_date' | 'accumulated_thermal_threshold', rule: string }`
-  - `stages`: `{ stage: 'biofix' | 'egg_hatch' | 'larval_emergence' | 'adult_flight' | 'peak_generation', cumulativeGdd: number, riskLevel: 'low' | 'moderate' | 'high' | 'critical', description: string }[]`
-  - `sources`: string[] (traceable bibliographic citations, e.g. UC Davis IPM)
-- `infectionModel`: DiseaseInfectionModel (optional microclimatic infection conditions, only valid when `category === 'disease'`) `[TARGET STATE (Pending [Iteration 84h](../../roadmap.md#iteration-84h-proposal-infection-conditions-model-for-plant-pathogens--epidemiological-curation))]`
-  - `temperature`: `{ min: number, max: number, optimalMin?: number, optimalMax?: number }` (°C infection range)
-  - `moisture`: `{ minHoursHighHumidity?: number, relativeHumidityThreshold?: number, minPrecipitationMm?: number, leafWetnessProbabilityThreshold?: number }`
-  - `favorableConsecutiveDays`: optional integer (e.g. 2 days required for sporulation / outbreak)
-  - `sources`: string[] (traceable epidemiological citations)
+  - `upperCutoff`: optional number (°C upper developmental threshold, above the base)
+  - `countFrom`: `{ month, day }` (calendar day the source counts degree days from, for the northern hemisphere; six months later in the southern hemisphere)
+  - `thresholds`: `{ point: 'start' | 'peak' | 'end', degreeDays: number, approximate?: boolean, description?: string }[]` (first spring generation; `start` required, in that order, degree days strictly increasing)
+  - `sources`: optional string[] (traceable citations; trimmed, no citation repeated ignoring case)
+- `favourableConditions`: weather that favours the anomaly (optional, only valid on diseases and on pests that breed all year) `[TARGET STATE (Pending [Iteration 84h](../../roadmap.md#iteration-84h-proposal-favourable-weather-conditions-for-diseases-and-year-round-pests))]`
+  - `temperature`: `{ min, max }` (°C range of the daily mean)
+  - `humidity`: optional `{ min?, max? }` (% range of the daily mean relative humidity)
+  - `wetLeaves`: optional (needs wet foliage, judged with a cited daily proxy)
+  - `consecutiveDays`: integer (favourable days in a row needed)
+  - `approximate`: optional boolean; `sources`: string[] (traceable citations)
 - `status`: `active` | `deleted` (soft deletion)
 - `deletedAt`: Date (optional ISO timestamp)
 - `version`: integer (optimistic concurrency version, integer >= 0)
@@ -81,8 +82,11 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `remedies` links an anomaly to the garden inputs that treat it. The list order is the priority order and is kept as sent. `purposes` is a set: a repeated purpose is refused, it is always returned as `preventive, curative`, and an empty list is stored as no key. The same input twice is refused (`400`), not deduplicated as `confusedWith` is, because two entries could carry different purposes. Every input must be an active garden input at write time (non-transactional pre-check, `400`); an input retired later keeps its link stored, is returned as its plain slug when embedded, and never breaks the read. `PATCH` replaces the whole list; `null` clears it. `[]` and `null` are never stored. A link's `resources` cite the sources that back that link, what they say about the input against this anomaly; a source about the input itself, wherever it is used, belongs to the garden input's `resources` instead: the shared `SupportResource` shape, normalised like the anomaly's `resources`, an empty list stored as absent, a malformed resource refused at `remedies.<n>.resources`.
 - `remedies` and `treatment` are different things: `treatment` is free text for any guidance, `remedies` points to catalog entries a client can open (`include=remedies`) or search by (`filter[remedy]`).
 - The links of the existing catalog are curated in the [anomaly remedies runbook](../../runbooks/anomaly-remedies/README.md) (Iteration 41b) and applied through `PATCH /api/v1/anomalies/{idOrSlug}`, with the version precondition and the usual audit.
-- `phenology` and `infectionModel` follow JSON Merge Patch: omitted keys are preserved, `null` removes the block; MongoDB omits absent keys and never stores `null`. Zod rejects `phenology` on non-pest anomalies and `infectionModel` on non-disease anomalies (`400`).
-- **Historical Leaf Wetness Gap Resolution**: In `infectionModel` evaluation, because Copernicus ERA5 lacks stored `leafWetness`, historical observation windows use the standardized empirical proxy: wet conditions occur when `relativeHumidity.mean >= 85%` OR `relativeHumidity.max >= 90%` OR `precipitationHours >= 4`. Forecast windows use direct provider `leafWetness.probabilityMean >= leafWetnessProbabilityThreshold`.
+- `emergence` follows JSON Merge Patch: omitted keys are preserved, `null` removes the model, `upperCutoff` or `sources`; `countFrom` and `thresholds` are replaced whole; a new model needs `baseTemperature`, `countFrom` and `thresholds`; the resulting model is checked whole. Base and cut-off follow the bounds of plant thermal profiles (−5..35 °C; cut-off above the base, not above 50 °C), and the count-from day must exist every year. MongoDB omits absent keys and never stores `null` or `[]`; `approximate: false` is stored as absent. Every anomaly read returns the model, also as a sparse field, and a sheet without one reads as before.
+- `emergence` is accepted only on pests. It is a domain rule on the anomaly that results from the request, not a request-schema check, because a `PATCH` that sends only the model carries no category: a model sent to a disease or disorder is refused at `emergence`, and a category change that would leave a model is refused at `category` unless the same request sends `emergence: null` (`400`).
+- The models of the first cohort are curated in the [pest emergence runbook](../../runbooks/pest-emergence/README.md) (carrot fly, cabbage root fly and codling moth; onion fly and cabbage white are pending) and applied through the same `PATCH`. The same runbook creates three pest sheets: `mosca-de-la-col`, `mosca-de-la-cebolla` and `carpocapsa`. The location outlook that reads the models is described in [location.md](location.md).
+- `favourableConditions` follows the same JSON Merge Patch and storage rules, and the same kind of domain category rule (diseases and pests). `[TARGET STATE (Pending Iteration 84h)]`
+- **Historical Leaf Wetness Gap**: the stored daily records hold no `leafWetness` (forecast only), so `wetLeaves` is judged on stored days with a cited empirical proxy on relative humidity and precipitation hours (candidate: `relativeHumidity.mean >= 85%` OR `relativeHumidity.max >= 90%` OR `precipitationHours >= 4`), and on forecast days also with the provider's leaf wetness probability. `[TARGET STATE (Pending Iteration 84h)]`
 - public read access via `/api/v1/anomalies`, curator write access (`admin` | `collaborator`) guarded by `If-Match` OCC
 
 ---

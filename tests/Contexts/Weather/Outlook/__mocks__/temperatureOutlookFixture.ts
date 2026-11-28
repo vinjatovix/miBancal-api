@@ -23,8 +23,13 @@ export type TemperatureOutlookFixture = {
   outlook: GetTemperatureOutlook;
 };
 
+export const clockAt = (instant: string): (() => Date) => {
+  return () => new Date(instant);
+};
+
 export const temperatureOutlookFixture = (
-  provider = new ForecastProviderFake()
+  provider = new ForecastProviderFake(),
+  clock: () => Date = () => new Date()
 ): TemperatureOutlookFixture => {
   const cache = new CacheRepositoryFake();
   const history = new InMemoryWeatherHistoryRepository();
@@ -55,7 +60,8 @@ export const temperatureOutlookFixture = (
         weatherGeohashPrecision: OUTLOOK_PRECISION
       }),
       weatherGeohashPrecision: OUTLOOK_PRECISION,
-      logger
+      logger,
+      clock
     })
   };
 };

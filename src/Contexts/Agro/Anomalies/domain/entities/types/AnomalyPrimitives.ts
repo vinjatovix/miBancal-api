@@ -1,5 +1,6 @@
 import type { MetadataPrimitives } from '../../../../../shared/domain/MetadataPrimitives.js';
 import type { SupportResourcePrimitives } from '../../../../shared/domain/supportResource/index.js';
+import type { PestEmergencePrimitives } from '../../emergence/index.js';
 import type { AnomalyCategory } from './AnomalyCategory.js';
 import type { AnomalyRemedyPrimitives } from './AnomalyRemedyPrimitives.js';
 import type { AnomalyStatus } from './AnomalyStatus.js';
@@ -21,6 +22,7 @@ export type AnomalyPrimitives = {
   resources?: SupportResourcePrimitives[];
   confusedWith?: string[];
   remedies?: AnomalyRemedyPrimitives[];
+  emergence?: PestEmergencePrimitives;
   status: AnomalyStatus;
   /** ISO string; present only while `DELETED`, never persisted/returned as `null`. */
   deletedAt?: string;

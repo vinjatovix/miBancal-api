@@ -17,6 +17,12 @@ import {
   type SupportResourcePrimitives
 } from '../../../shared/domain/supportResource/index.js';
 import type { AnomalyId } from '../AnomalyId.js';
+import type { PestEmergencePrimitives } from '../emergence/index.js';
+import {
+  applyEmergenceChange,
+  assertEmergenceFitsCategory,
+  normalisedEmergence
+} from './anomalyEmergence.js';
 import { normaliseRemedies } from './normaliseRemedies.js';
 import {
   ANOMALY_CATEGORIES,
@@ -183,6 +189,10 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     return this.props.remedies;
   }
 
+  get emergence(): PestEmergencePrimitives | undefined {
+    return this.props.emergence;
+  }
+
   get status(): AnomalyStatus {
     return this.props.status;
   }
@@ -223,13 +233,18 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
 
     Anomaly.assertSoftDeleteConsistency(props);
 
+    const slug = anomalyText(props.slug, 'slug');
+    const name = anomalyText(props.name, 'name');
+    const category = anomalyCategory(props.category);
+
     return {
       id: props.id,
-      slug: anomalyText(props.slug, 'slug'),
-      name: anomalyText(props.name, 'name'),
-      category: anomalyCategory(props.category),
+      slug,
+      name,
+      category,
       metadata: props.metadata,
       ...Anomaly.normaliseGuidance(props),
+      ...normalisedEmergence(category, props.emergence),
       ...(props.deletedAt !== undefined ? { deletedAt: props.deletedAt } : {})
     };
   }
@@ -309,6 +324,7 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     at: Date = new Date()
   ): void {
     this.assertActive();
+    assertEmergenceFitsCategory(changes, this.props);
 
     const draft: AnomalyProps = { ...this.props };
 
@@ -321,6 +337,7 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     applyNullable(draft, 'resources', changes.resources);
     applyNullable(draft, 'confusedWith', changes.confusedWith);
     applyNullable(draft, 'remedies', changes.remedies);
+    applyEmergenceChange(draft, changes.emergence);
 
     const candidate = Anomaly.normalise(draft);
 

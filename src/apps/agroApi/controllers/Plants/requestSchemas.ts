@@ -32,6 +32,9 @@ import {
 } from '../../shared/listQuerySchema.js';
 import {
   boundedRecordSchema,
+  degreeDayBaseTemperatureSchema,
+  degreeDaySourcesSchema,
+  degreeDayUpperCutoffSchema,
   emptyBody,
   emptyQuery,
   listSchema,
@@ -102,10 +105,6 @@ const harvestDescriptionSchema = z
 // Cross-field rules (cut-off above base, unique names and citations, complete
 // new profile) belong to the domain `PlantThermal`: it sees the resulting
 // profile, not only the submitted fragment.
-const thermalBaseTemperatureSchema = z.number().min(-5).max(35);
-
-const thermalUpperCutoffSchema = z.number().max(50);
-
 // A milestone is always sent whole: its description is omitted, never `null`.
 const thermalMilestoneSchema = z.object({
   milestone: z.enum(ThermalMilestoneName),
@@ -120,13 +119,11 @@ const thermalMilestonesSchema = z
   .min(1)
   .max(Object.keys(ThermalMilestoneName).length);
 
-const thermalSourcesSchema = listSchema(requiredLongTextSchema);
-
 const createThermalSchema = z.object({
-  baseTemperature: thermalBaseTemperatureSchema,
-  upperCutoff: thermalUpperCutoffSchema.exactOptional(),
+  baseTemperature: degreeDayBaseTemperatureSchema,
+  upperCutoff: degreeDayUpperCutoffSchema.exactOptional(),
   milestones: thermalMilestonesSchema,
-  sources: thermalSourcesSchema.exactOptional()
+  sources: degreeDaySourcesSchema.exactOptional()
 });
 
 const pruningItemSchema = z.object({
@@ -356,10 +353,10 @@ const updatePlantBody = z.object({
       // exists, so they reject `null`.
       thermal: clearable(
         z.object({
-          baseTemperature: thermalBaseTemperatureSchema.exactOptional(),
-          upperCutoff: clearable(thermalUpperCutoffSchema),
+          baseTemperature: degreeDayBaseTemperatureSchema.exactOptional(),
+          upperCutoff: clearable(degreeDayUpperCutoffSchema),
           milestones: thermalMilestonesSchema.exactOptional(),
-          sources: clearable(thermalSourcesSchema)
+          sources: clearable(degreeDaySourcesSchema)
         })
       )
     })

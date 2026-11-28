@@ -1,6 +1,8 @@
 import { createAnomalyId } from '../../../../../../src/Contexts/Agro/Anomalies/domain/AnomalyId.js';
 import { Anomaly } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
+import type { AnomalyGuidanceChanges } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyGuidanceChanges.js';
 import { AnomalyStatus } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyStatus.js';
+import { anomalyDomainMapper } from '../../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
 import {
   DomainConflictException,
   InvalidArgumentException
@@ -9,6 +11,7 @@ import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObje
 import { invalidArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
+import { PestEmergenceMother } from '../emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../mothers/AnomalyScenarios.js';
 
@@ -380,6 +383,185 @@ describe('Anomaly aggregate', () => {
           USER
         )
       ).toThrow(DomainConflictException);
+    });
+  });
+
+  describe('emergence model', () => {
+    const { complete } = PestEmergenceMother;
+    const NON_PESTS = ['disease', 'disorder'] as const;
+
+    const pestWithModel = (): Anomaly => AnomalyScenarios.withEmergence();
+    const sheetOf = (category: 'pest' | 'disease' | 'disorder'): Anomaly =>
+      AnomalyScenarios.domainBase({ category });
+
+    const refusedPaths = (
+      anomaly: Anomaly,
+      changes: AnomalyGuidanceChanges
+    ): string[] =>
+      Object.keys(
+        invalidArgumentErrorsOf(() =>
+          anomaly.updateGuidance(changes, 'other-curator', LATER)
+        )
+      );
+
+    const assertUntouched = (
+      anomaly: Anomaly,
+      changes: AnomalyGuidanceChanges
+    ): void => {
+      const before = anomalyDomainMapper.toPrimitives(anomaly);
+
+      anomaly.updateGuidance(changes, 'other-curator', LATER);
+
+      expect(anomalyDomainMapper.toPrimitives(anomaly)).toStrictEqual(before);
+    };
+
+    it('is accepted on a new pest', () => {
+      expect(pestWithModel().emergence).toStrictEqual(complete());
+    });
+
+    it.each(NON_PESTS)('is refused on a new %s', (category) => {
+      const errors = invalidArgumentErrorsOf(() =>
+        AnomalyScenarios.withEmergence(complete(), { category })
+      );
+
+      expect(Object.keys(errors)).toEqual(['emergence']);
+    });
+
+    it('is refused on a loaded non-pest', () => {
+      const primitives = AnomalyScenarios.primitivesBase({
+        category: 'disease',
+        emergence: complete()
+      });
+
+      const errors = invalidArgumentErrorsOf(() =>
+        anomalyDomainMapper.fromPrimitives(primitives)
+      );
+
+      expect(Object.keys(errors)).toEqual(['emergence']);
+    });
+
+    it('refuses to load an invalid model', () => {
+      const errors = invalidArgumentErrorsOf(() =>
+        AnomalyScenarios.withEmergence(complete({ baseTemperature: 99 }))
+      );
+
+      expect(Object.keys(errors)).toEqual(['emergence.baseTemperature']);
+    });
+
+    it('is added to a pest without one and records the editor', () => {
+      const anomaly = sheetOf('pest');
+
+      anomaly.updateGuidance({ emergence: complete() }, 'other-curator', LATER);
+
+      expect(anomaly.emergence).toStrictEqual(complete());
+      expect(anomaly.metadata.toPrimitives().updatedBy).toBe('other-curator');
+    });
+
+    it('is merged into the stored model of a pest', () => {
+      const anomaly = pestWithModel();
+
+      anomaly.updateGuidance(
+        { emergence: { baseTemperature: 6 } },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.emergence).toStrictEqual(complete({ baseTemperature: 6 }));
+      expect(anomaly.metadata.toPrimitives().updatedBy).toBe('other-curator');
+    });
+
+    it('is kept when an update omits it', () => {
+      const anomaly = pestWithModel();
+
+      anomaly.updateGuidance({ name: 'Mosca' }, 'other-curator', LATER);
+
+      expect(anomaly.emergence).toStrictEqual(complete());
+    });
+
+    it('is removed with null', () => {
+      const anomaly = pestWithModel();
+
+      anomaly.updateGuidance({ emergence: null }, 'other-curator', LATER);
+
+      expect(anomaly.emergence).toBeUndefined();
+      expect(anomalyDomainMapper.toPrimitives(anomaly)).not.toHaveProperty(
+        'emergence'
+      );
+    });
+
+    it.each(NON_PESTS)(
+      'is refused on a %s even when no category is sent',
+      (category) => {
+        expect(
+          refusedPaths(sheetOf(category), { emergence: complete() })
+        ).toEqual(['emergence']);
+      }
+    );
+
+    it.each(NON_PESTS)(
+      'is refused when it comes with a change to %s',
+      (category) => {
+        expect(
+          refusedPaths(pestWithModel(), { category, emergence: complete() })
+        ).toEqual(['emergence']);
+      }
+    );
+
+    it('is refused as not allowed before its completeness is judged', () => {
+      expect(
+        refusedPaths(sheetOf('disease'), { emergence: { baseTemperature: 5 } })
+      ).toEqual(['emergence']);
+    });
+
+    it('is refused on a disease even as an empty object', () => {
+      expect(refusedPaths(sheetOf('disease'), { emergence: {} })).toEqual([
+        'emergence'
+      ]);
+    });
+
+    it('blocks a category change that would keep it', () => {
+      const anomaly = pestWithModel();
+
+      expect(refusedPaths(anomaly, { category: 'disease' })).toEqual([
+        'category'
+      ]);
+      expect(anomaly.category).toBe('pest');
+    });
+
+    it.each([
+      ['with a stored model', pestWithModel],
+      ['without a stored model', (): Anomaly => sheetOf('pest')]
+    ])('lets the category change with null %s', (_case, build) => {
+      const anomaly = build();
+
+      anomaly.updateGuidance(
+        { category: 'disease', emergence: null },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.category).toBe('disease');
+      expect(anomaly.emergence).toBeUndefined();
+    });
+
+    it('lets a pest without one become a disease', () => {
+      const anomaly = sheetOf('pest');
+
+      anomaly.updateGuidance({ category: 'disease' }, 'other-curator', LATER);
+
+      expect(anomaly.category).toBe('disease');
+    });
+
+    it('changes nothing when null clears an absent model', () => {
+      assertUntouched(sheetOf('pest'), { emergence: null });
+    });
+
+    it('changes nothing for an empty object over a stored model', () => {
+      assertUntouched(pestWithModel(), { emergence: {} });
+    });
+
+    it('changes nothing when the stored model is sent again', () => {
+      assertUntouched(pestWithModel(), { emergence: complete() });
     });
   });
 });

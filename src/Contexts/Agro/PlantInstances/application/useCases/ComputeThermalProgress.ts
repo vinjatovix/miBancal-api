@@ -5,17 +5,19 @@ import type { Location } from '../../../Locations/domain/entities/Location.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
 import type { PlantThermal } from '../../../Plants/domain/value-objects/PlantThermal.js';
+import type { SiteWeatherReader } from '../../../shared/application/weather/index.js';
+import {
+  mergeSiteWeatherNeeds,
+  type SiteWeather
+} from '../../../shared/domain/degreeDays/index.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import {
   assessCropThermalProgress,
-  mergeSiteWeatherNeeds,
   siteWeatherNeedsOf,
   type CropPlaces,
   type CropThermalProgress,
-  type SiteWeather,
   type ThermalCropContext
 } from '../../domain/thermal/index.js';
-import type { SiteWeatherReader } from '../queries/index.js';
 
 type CropContext = ThermalCropContext & { readonly crop: PlantInstance };
 

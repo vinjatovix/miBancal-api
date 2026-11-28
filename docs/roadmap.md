@@ -28,7 +28,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                        | 🟡      |
 | 12 — Cultivation Logs         | 70–73 ⬜ (no `CultivationLog`)                                                                                                                                                                                                                                                                                                                                                                                           | ⬜      |
 | 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ✅ (transplant between beds and locations) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                   | 🟡      |
-| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84f, 84j, 84k, 84l ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, crop thermal progress, generic GDD removed, five-year climatology, bought seedlings) · 87–90 ✅ (companions, id filter, genus, slug)                                                                               | 🟡      |
+| 14 — Reminders Engine         | 79–86 ⬜ (no `Reminder`), except 83, 84, 84b, 84c, 84d, 84e, 84f, 84g, 84j, 84k, 84l ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, crop thermal progress, generic GDD removed, five-year climatology, bought seedlings, spring emergence windows for pests) · 87–90 ✅ (companions, id filter, genus, slug)                                      | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜      |
 
 **Blocking the most work:** Phase 7 (the event bus). Its async consumers (69, 76, 80–82) and GDPR deletion (91) all sit behind it. See the sequencing note at the head of Phase 7.
@@ -2164,83 +2164,103 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Report crop rule errors of batch placement and batch update under items.<index>.<field>, as shape errors already are.
   ```
 
-## Iteration 84g (Proposal): Degree-Day Phenological Model for Pests & Entomological Curation
+## Iteration 84g: Spring Emergence Windows for Pests
 
-**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [location.md](spec/modules/location.md), [weather.md](spec/modules/weather.md)
 
-- **Value delivered**: Equips the Anomaly catalog with insect physiological development models based on degree-days and biofix rules, enabling predictive alerts before pest outbreaks cause visible crop damage.
+- **Status**: ✅ Delivered (2026-11-27, branch `089-pest-degree-day-phenology`). Pest sheets accept the `emergence` model and `GET /api/v1/locations/{id}/anomaly-outlook` returns the spring windows of a site, as described in [knowledge.md](spec/modules/knowledge.md) and [location.md §3.1](spec/modules/location.md). The datasets, scripts and curation log are in the [pest emergence runbook](runbooks/pest-emergence/README.md); no environment has been loaded yet.
+- **Divergences recorded** (they supersede the Definition of Done below where they differ):
+  - The season is the calendar year (1 July to 30 June in the south), not "the latest count-from day not after today": a pest counted from a later day shows as not started, projected from that day.
+  - The path is `GET /api/v1/locations/{id}/anomaly-outlook`; its list is `emergenceWindows`, so Iteration 84h can add its own key. No `ETag`.
+  - Within the forecast a threshold is expected on a single day; beyond it, on a range.
+  - With more than 7 counted days without weather, thresholds not reached yet answer `weatherHistoryIncomplete` instead of a date, because a late date is the harmful direction for a pest.
+  - The crop-independent degree-day code moved to `Agro/shared` (`MilestoneProjector` became `DegreeDayProjector`), and the API gained an injected `clock`.
+  - The hemisphere is derived from the latitude's sign; [location.md](spec/modules/location.md) was corrected (it listed a time zone and a hemisphere the location never stored).
+  - The remedy links of the new sheets are entries of the Iteration 41b dataset.
+  - **Cohort outcome**: models for carrot fly (NIBIO VIPS: base 5 °C from 1 March), cabbage root fly (UW–Madison: base 6.1 °C from 1 January, with a caveat in the curation log) and codling moth (Jones et al. 2008: base 10 °C from 1 January). Onion fly and cabbage white are pending: no readable source gave their first-adult figure with a count-from day.
+- **Rewritten 2026-11-27** (replaces the degree-day stage model first proposed here): a degree-day count from a fixed calendar day predicts something a gardener can see only for pests that overwinter in one stage and emerge together in spring (carrot fly, cabbage root fly, onion fly, codling moth). The first cohort (aphids, whitefly, _Tuta absoluta_) breeds all year with overlapping generations; their published degree-day models count generations from a trap catch, mostly in greenhouses, so "egg hatch at 120 GDD after 1 January" matches nothing observable. Those pests move to the favourable-conditions model of [Iteration 84h](#iteration-84h-proposal-favourable-weather-conditions-for-diseases-and-year-round-pests). The earlier draft also had a free-text biofix that no engine could evaluate, a stage list that did not fit its own figures, a risk level per stage that no source gives, figures in °F read as °C (codling moth egg hatch "250 GDD" is 250 °F·day, about 139 °C·day), a Zod-only category check that a `PATCH` without `category` bypasses, a data migration the constitution forbids, and no output anyone could see before Iteration 84i.
+- **Value delivered**: For each of their locations, a gardener sees when the first adults of each spring pest are expected this season, as a date range marked approximate, so they can put up insect netting or traps, or start inspecting, in time. Orientative, not scientific precision.
 - **Definition of Done**:
-  - **Phenological Model Extension for Pests**: Extend `Anomaly` aggregate with an optional `phenology?: PestPhenology` block applicable when `category === 'pest'`:
-    - `baseTemperature`: Lower developmental threshold in °C.
-    - `upperCutoff`: Optional upper developmental threshold in °C.
-    - `biofix`: Structured biological starting point `{ type: 'calendar_date' | 'accumulated_thermal_threshold', rule: string }` (e.g. standard regional biofix: January 1 in Northern Hemisphere, July 1 in Southern Hemisphere; or first 3 consecutive days with mean temperature above base).
-    - `stages`: Array of developmental milestones `{ stage: 'biofix' | 'egg_hatch' | 'larval_emergence' | 'adult_flight' | 'peak_generation', cumulativeGdd: number, riskLevel: 'low' | 'moderate' | 'high' | 'critical', description: string }`.
-    - `sources`: Array of bibliographic citation strings.
-  - **PATCH Semantics & Persistence**: `undefined` ignored, `null` removes `phenology`. Mongo omits absent keys (no nulls stored). Zod validation rejects `phenology` on non-pest categories (`400`).
-  - **Entomological Curation**: Research and curate a first cohort of 5–6 high-impact agricultural pests already present or common in urban gardens:
-    1. Tomato leafminer / Tuta absoluta (_Tuta absoluta_): base 8.0 °C, egg hatch ~120 GDD.
-    2. Green peach aphid (_Myzus persicae_): base 4.0 °C, nymph development ~115 GDD.
-    3. Whitefly (_Trialeurodes vaporariorum_): base 8.3 °C, egg-to-adult ~380 GDD.
-    4. Codling moth (_Cydia pomonella_): base 10.0 °C, first flight ~150 GDD, egg hatch ~250 GDD.
-    5. Onion fly (_Delia antiqua_): base 4.0 °C, spring emergence ~210 GDD.
-  - **Traceable Sources**: Citations included for each curated entry (e.g. UC Davis Statewide IPM Program, FAO Pest Phenology Guidelines, EPPO Global Database).
-  - Forward-only `migrate-mongo` migration script with test.
-  - **Flag (from Iteration 84e, not yet rewritten)**: this migration contradicts the constitution's "Migration Data Seeding" rule (migrations stay purely DDL). The specify step should reuse Iteration 84e's pattern instead: a versioned, cited dataset checked by a `no-db` contract test and applied through the maintainer API with `If-Match`.
-- **Dependencies**: Iteration 84d. (Iteration 41 was dropped on 2026-11-26: the pest model does not use remedy links; Iteration 84i does.)
-- **Risks**: Biofix calibration without on-site pheromone trap data; mitigated by using standard hemispheric calendar biofixes and cumulative thermal threshold rules.
+  - **Emergence model on pest anomalies**: optional `emergence` block on `Anomaly`:
+    - `baseTemperature` (°C) and optional `upperCutoff` (°C), with the bounds and the cut-off-above-base rule of `PlantThermal` ([Iteration 84d](#iteration-84d-optional-thermal-phenology-block-on-plant-aggregate)).
+    - `countFrom`: the calendar day `{ month, day }` the source counts from (1 January, 1 February, 1 March…), given for the northern hemisphere. A southern-hemisphere location counts from six months later, and its outlook is marked approximate.
+    - `thresholds`: 1–3 points of the first spring generation, in this order: `start` (first adults, required), `peak` and `end` (optional). Each is `{ point, degreeDays, approximate?, description? }`, with degree days strictly increasing.
+    - `sources`: citations; a repeated citation is refused, as in Iteration 84d.
+    - Only on pests: a domain rule evaluated on the anomaly that results from the request, because a `PATCH` with only `emergence` carries no category. Changing the category of an anomaly that has the block is refused unless the same request clears it. Every rejection names its field path.
+    - JSON Merge Patch: omitted keys are kept, `null` removes the block, MongoDB never stores `null`. Accepted on create and update, returned by every anomaly read (single, listing, sparse fields).
+    - Degree days use the daily calculation of crop thermal progress ([Iteration 84f](#iteration-84f-crop-thermal-progress--adaptive-harvest-projection): daily minimum and maximum clamped to base and cut-off, then averaged). A source that uses another method (single sine) or °F is converted, and its threshold is marked `approximate`.
+    - Air temperature only. Models that need soil temperature (diapausing _Helicoverpa armigera_ pupae, the AHDB cabbage root fly forecast) or start at an observed first sighting or trap catch (Colorado potato beetle) stay out and are logged as pending. Soil temperature is stored for the last year and in the forecast, but the five-year climatology that projects months ahead holds air temperature only.
+  - **Season outlook per location**: a read for one location (same access as the location read; path settled in specify) that lists every active pest with an `emergence` block. For the current season it gives the degree days accumulated since the count-from day, and each threshold either reached (with its day) or expected as a date range, projected with the machinery of Iteration 84f (16-day forecast, then the cell's five-year climatology ±1.5 °C, capped at one year). The season starts on the latest count-from day not after today, in the site's time zone. A location without coordinates gets an unavailable reason, never an error. The outlook is the outdoor one: it reads no bed environment (a greenhouse may see pests earlier; Iteration 84i works per bed), and it is not filtered by crop (Iterations 84n and 84i).
+  - **Curation** (pattern of Iterations 84e and 41b): a versioned dataset under `docs/runbooks/`, keyed by anomaly slug, with one `PATCH` body per pest that holds only `emergence`. Every figure is read in the full text of its source, and base, cut-off, count-from day and thresholds come from the same model. A `no-db` contract test checks every entry against the update request schema and the domain rules, at least one source each, unique slugs and stored form. An apply script sends the entries as a maintainer with `If-Match`: dry run by default, with a per-pest report (applied, unchanged, conflict, missing, rejected). The PR carries a local dry-run report. Rollback: `emergence: null`. No migration, no direct database writes.
+  - **Cohort** (decided 2026-11-27): from the catalog, carrot fly (`mosca-de-la-zanahoria`) and cabbage white (`oruga-de-la-col`, if a first-flight figure is found). Three new pest sheets are created through `POST /api/v1/anomalies` with description, symptoms, damage, affected crops, prevention, treatment, sources and, where a catalog input applies, remedy links under the Iteration 41b rules: cabbage root fly (_Delia radicum_), onion fly (_Delia antiqua_) and codling moth (_Cydia pomonella_). Leads found on 2026-11-27, not yet read in full:
+    - NIBIO VIPS carrot fly model: air temperature, base 5 °C, flight from 260 °C·day.
+    - WSU codling moth model without biofix, counted from 1 January: first adults at 175 °F·day.
+    - UW–Madison and UC IPM cabbage maggot: base 43 °F from 1 January, first adults at 300 °F·day.
+    - Michigan onion maggot study: first adults at 399 °C·day above 4.4 °C; count-from day to confirm.
+    - UW–Madison imported cabbageworm: base 50 °F from 1 January; threshold to find.
+- **Dependencies**: Iteration 41b, Iteration 84d, Iteration 84f, Iteration 84k.
+- **Out of scope** (proposals, not scheduled): counting from a first sighting the gardener records (Colorado potato beetle, trap-based models); later generations of the season; soil temperature models.
+- **Risks**: Models calibrated in Canada, the UK, Washington or Michigan shift in a Mediterranean climate, and Canadian trials found carrot fly models that did not transfer between provinces. Mitigated by marking thresholds approximate, showing ranges and wording the outlook as "start watching", not "the pest will appear".
 - **Prompt for /speckit.specify**:
   ```text
-  DEGREE-DAY PHENOLOGICAL MODEL FOR PESTS AND ENTOMOLOGICAL CURATION
-  WHY: Insect pests develop in direct response to thermal accumulation; predicting emergence windows allows targeted organic interventions before irreversible crop damage.
-  WHAT: Add optional `phenology` to Anomaly aggregate for category `pest` with baseTemperature, upperCutoff, biofix rule, and cumulative GDD stages; curate an initial cohort of 5-6 common agricultural pests with traceable citations and load via migrate-mongo migration.
+  SPRING EMERGENCE WINDOWS FOR PESTS
+  WHY: Pests that overwinter in one stage emerge together in spring after a predictable heat sum; showing a gardener when the first adults are expected at their location lets them net, trap or inspect in time. Orientative, not scientific precision.
+  WHAT: Optional `emergence` block on pest anomalies (base, optional cut-off, count-from calendar day, start/peak/end degree-day thresholds, sources), valid only on pests as a domain rule; a per-location season outlook reusing the crop thermal progress calculation and projection; a cited dataset for carrot fly, cabbage white and three new sheets (cabbage root fly, onion fly, codling moth), checked by a no-db contract test and applied through the maintainer API with If-Match.
   ```
 
-## Iteration 84h (Proposal): Infection Conditions Model for Plant Pathogens & Epidemiological Curation
+## Iteration 84h (Proposal): Favourable Weather Conditions for Diseases and Year-Round Pests
 
-**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [weather.md](spec/modules/weather.md)
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [location.md](spec/modules/location.md), [weather.md](spec/modules/weather.md)
 
-- **Value delivered**: Models the microclimatic temperature and moisture conditions that trigger fungal and bacterial plant infections, resolving the historical absence of leaf wetness data with validated agro-climatic proxies.
+- **Rewritten 2026-11-27** (replaces the disease-only infection model first proposed here): fungal and bacterial diseases and the pests that breed all year (aphids, whitefly, _Tuta absoluta_, spider mite, thrips) both respond to the weather of the days around now, not to a seasonal heat sum, so one model serves both. The earlier draft also asked for hours of high humidity, which the stored daily records do not hold, relied on a Zod-only category check, and loaded its data with a migration the constitution forbids. Its disease figures were never checked against their sources.
+- **Value delivered**: For each of their locations, a gardener sees which diseases and year-round pests have favourable weather in the last days and in the coming forecast, so they inspect or apply a preventive treatment before damage shows.
 - **Definition of Done**:
-  - **Infection Model Extension for Diseases**: Extend `Anomaly` aggregate with an optional `infectionModel?: DiseaseInfectionModel` applicable when `category === 'disease'`:
-    - `temperature`: `{ min: number, max: number, optimalMin?: number, optimalMax?: number }` (°C range for spore germination and infection).
-    - `moisture`: `{ minHoursHighHumidity?: number, relativeHumidityThreshold?: number, minPrecipitationMm?: number, leafWetnessProbabilityThreshold?: number }`.
-    - `favorableConsecutiveDays`: Optional integer (consecutive favorable days required to trigger epidemic outbreak, e.g. 2).
-    - `sources`: Array of bibliographic citation strings.
-  - **PATCH Semantics & Persistence**: `undefined` ignored, `null` removes `infectionModel`. Zod validation rejects `infectionModel` on non-disease anomalies (`400`).
-  - **Resolution of Historical `leafWetness` Gap (Architectural Decision)**:
-    - Because Copernicus ERA5 in `weather_daily` does NOT provide `leafWetness` (which is forecast-only), the disease risk engine implements a standardized, cited empirical agro-climatic proxy for historical daily records:
-      - Proxy Leaf Wetness Hours: A day is marked as having wetting conditions if `relativeHumidity.mean >= 85%` OR `relativeHumidity.max >= 90%` OR `precipitationHours >= 4` (following Sentelhas et al. / FAO empirical leaf-wetness duration standards).
-      - In the forecast window (days 0–16): Direct provider `leafWetness.probabilityMean >= leafWetnessProbabilityThreshold` is combined with forecasted precipitation probability and relative humidity.
-  - **Epidemiological Curation**: Research and curate a first cohort of 5–6 critical fungal and bacterial diseases:
-    1. Tomato Late Blight (_Phytophthora infestans_): Mills/Wallin rules (10–24 °C, relative humidity >= 90% for >= 10 h or rain >= 0.2 mm).
-    2. Cucurbit Downy Mildew (_Pseudoperonospora cubensis_): 15–25 °C, leaf wetness / relative humidity >= 85% for >= 6 h.
-    3. Powdery Mildew (_Podosphaera xanthii_ / _Leveillula taurica_): 18–28 °C, high relative humidity (70–90%) without requiring heavy rainfall (free rain inhibits conidia).
-    4. Grey Mould / Botrytis (_Botrytis cinerea_): 15–22 °C, prolonged wetness (relative humidity >= 90% or wet leaves for >= 8 h).
-    5. Early Blight (_Alternaria solani_): 20–30 °C, alternating wet and dry periods with relative humidity >= 85%.
-  - Forward-only `migrate-mongo` migration script with test.
-  - **Flag (from Iteration 84e, not yet rewritten)**: this migration contradicts the constitution's "Migration Data Seeding" rule (migrations stay purely DDL). The specify step should reuse Iteration 84e's pattern instead: a versioned, cited dataset checked by a `no-db` contract test and applied through the maintainer API with `If-Match`.
-- **Dependencies**: Iteration 84c. (Iteration 41 was dropped on 2026-11-26: the infection model does not use remedy links; Iteration 84i does.)
-- **Risks**: Empirical relative humidity proxy can slightly over-predict in dry windy microclimates; mitigated by requiring both humidity threshold and temperature window match.
+  - **Favourable-conditions block**: optional `favourableConditions` on anomalies whose resulting category is `disease` or `pest` (a domain rule like Iteration 84g's), with:
+    - `temperature`: the range `{ min, max }` of the daily mean, in °C.
+    - optional `humidity`: the range `{ min?, max? }` of the daily mean relative humidity, in % (humid for fungi, dry for spider mite).
+    - optional `wetLeaves`: set when the anomaly needs wet foliage. A stored day counts as wet with a cited empirical proxy (candidate: `relativeHumidity.mean ≥ 85 %`, `relativeHumidity.max ≥ 90 %` or `precipitationHours ≥ 4`, to be read in Sentelhas et al. or the source finally chosen). A forecast day also counts as wet when the provider's leaf wetness probability reaches a threshold settled in specify.
+    - `consecutiveDays`: how many favourable days in a row are needed.
+    - `approximate?` and `sources`.
+    - Hourly rules from the literature (Mills, Wallin, hours of leaf wetness) are translated into these daily conditions and marked approximate.
+    - Merge Patch and storage rules as in Iteration 84g.
+  - **In the location outlook** of Iteration 84g: for each anomaly with the block, the favourable days over the last 7 days and the 16-day forecast, and whether a run of `consecutiveDays` is under way or expected, and from which day. No long-range projection, because the climatology holds no humidity beyond one year.
+  - **Curation** (same pattern as Iteration 84g): 5–6 catalog diseases (leads: `mildiu`, `oidio`, `botrytis`, `alternaria`) and 2–3 year-round pests (`pulgones`, `mosca-blanca`, `arana-roja`). A sheet that groups several species (`mildiu`, `oidio`, `pulgones`, `mosca-blanca`) is modelled on the species most common in gardens, says which one, and is marked approximate.
+- **Dependencies**: Iteration 84c, Iteration 84g.
+- **Risks**: The daily wetness proxy over-predicts in dry, windy places and misses short wet spells. Mitigated by requiring the temperature range as well, marking the result approximate and wording it as "favourable conditions", not "infection".
 - **Prompt for /speckit.specify**:
   ```text
-  INFECTION CONDITIONS MODEL FOR PLANT PATHOGENS AND EPIDEMIOLOGICAL CURATION
-  WHY: Fungal and bacterial pathogens require specific simultaneous thermal and moisture conditions to germinate and infect crop tissue; predicting infection windows enables proactive preventive organic treatment.
-  WHAT: Add optional `infectionModel` to Anomaly for category `disease` with temperature ranges and moisture thresholds; resolve ERA5 historical absence of leaf wetness via standardized empirical RH/precipitation proxy; curate 5-6 common plant diseases with traceable citations and load via migrate-mongo migration.
+  FAVOURABLE WEATHER CONDITIONS FOR DISEASES AND YEAR-ROUND PESTS
+  WHY: Fungal and bacterial diseases and pests that breed all year multiply when the weather of the coming days suits them; telling a gardener when that happens at their location lets them inspect or treat preventively in time.
+  WHAT: Optional `favourableConditions` block on disease and pest anomalies (daily mean temperature range, optional humidity range, optional wet-leaves requirement through a cited daily proxy, consecutive days, sources), valid as a domain rule; added to the Iteration 84g location outlook over the last 7 days and the 16-day forecast; a cited dataset for 5-6 diseases and 2-3 year-round pests, checked by a no-db contract test and applied through the maintainer API with If-Match.
   ```
+
+## Iteration 84n (Proposal): Curate Which Anomalies Affect Each Catalog Plant
+
+**Spec Module(s)**: [plant.md](spec/modules/plant.md), [knowledge.md](spec/modules/knowledge.md)
+
+- **Value delivered**: Each common crop in the catalog lists the pests, diseases and disorders that affect it, so its sheet can show them and Iteration 84i can warn only about the crops a gardener actually grows.
+- **Why**: Plants declare susceptibility in `Plant.anomalies` (anomaly slugs), but as of 2026-11-27 no active plant in the local catalog declares any.
+- **Definition of Done**:
+  - A versioned dataset under `docs/runbooks/`, keyed by plant `scientificName`, holding each `anomalies` list. It is applied through `PATCH /api/v1/plants/{id}` with `If-Match` by an apply script with the behaviour of Iteration 84e's, checked by a `no-db` contract test, and its PR carries a local dry-run report.
+  - Candidates come from each anomaly's `affectedCrops` text and from one extension or integrated pest management sheet per crop. Only links that a reliable source backs are kept, and the curation log says where each came from.
+  - First cohort: the plants with a thermal profile (Iteration 84e) and the hosts of the Iteration 84g and 84h cohorts (apple, pear and walnut for codling moth; onion, leek and garlic for onion fly; brassicas for cabbage root fly and cabbage white…).
+  - The current write rules of `Plant.anomalies` (whether each slug must name an active anomaly) are checked in specify and recorded in [plant.md](spec/modules/plant.md).
+- **Dependencies**: Iteration 41b, Iteration 84g (its new sheets), Iteration 84h.
 
 ## Iteration 84i (Proposal): Crop-Level Weather-Driven Phytosanitary Risk & Care Reminders
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [plant-instance.md](spec/modules/plant-instance.md), [knowledge.md](spec/modules/knowledge.md)
 
+- **Updated 2026-11-27**: the risk inputs are now the spring emergence windows of [Iteration 84g](#iteration-84g-spring-emergence-windows-for-pests) and the favourable conditions of [Iteration 84h](#iteration-84h-proposal-favourable-weather-conditions-for-diseases-and-year-round-pests), both already shown per location. This iteration narrows them to the crops of each bed through `Plant.anomalies` ([Iteration 84n](#iteration-84n-proposal-curate-which-anomalies-affect-each-catalog-plant)) and turns them into reminders. The risk levels, the response shape and the reminder trigger below predate that change and are derived again from the windows and favourable runs when this iteration is specified.
 - **Value delivered**: Protects user crops by cross-referencing planted crop instances with their susceptible anomalies and local weather, generating timely phytosanitary risk warnings and preventative care tasks in the daily reminders calendar.
 - **Definition of Done**:
   - **Pure Domain Risk Evaluation Service (`CropPhytosanitaryRiskService`)**:
     - For a given Bed and its active `PlantInstance`s:
-      1. Resolves associated `Plant` definitions and their declared `Plant.anomalies` (susceptible anomaly slugs).
+      1. Resolves associated `Plant` definitions and their declared `Plant.anomalies` (susceptible anomaly slugs, curated in Iteration 84n).
       2. If Bed has `environment: 'indoor'`, bypasses outdoor meteorological risk checks.
       3. Retrieves Location's ERA5 historical observations (`weather_daily`) and 16-day forecast from weather cache.
-      4. For each susceptible pest: evaluates accumulated GDD from biofix against pest phenology milestones to determine current developmental stage and risk (`low`, `moderate`, `high`, `critical`).
-      5. For each susceptible pathogen: evaluates recent and forecasted microclimate against infection conditions (temperature window + leaf wetness proxy or forecast leaf wetness) to determine infection risk (`none`, `favorable`, `high`).
+      4. For each susceptible spring pest (Iteration 84g): whether its emergence window has opened or is expected to open in the coming days at the bed's location.
+      5. For each susceptible disease or year-round pest (Iteration 84h): whether a favourable run is under way or forecast.
   - **REST API Endpoint**:
     - `GET /api/v1/beds/{id}/phytosanitary-risks` returns structured active risks grouped by crop instance and bed: `{ plantInstanceId, anomaly: { id, slug, name, category }, riskLevel, stageOrCondition, recommendedAction, targetGardenInputSlugs }`.
   - **Integration with Reminders Engine (Phase 14)**:
@@ -2251,13 +2271,13 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
       - `notes`: names the anomaly and links recommended organic inputs, taken from the anomaly's `remedies` ([Iteration 41](#iteration-41-map-therapeutic-links-in-anomaly-documents)), preferring links whose `purposes` include `preventive`. Not from `GardenInput.targets`, which is free text holding display names, not anomaly slugs.
     - If weather conditions improve before the scheduled date (e.g. cold snap or dry spell drops infection risk), the reminder status is updated or dismissed with reason `"risk_subsided"`.
     - Logging a `recovery` event cancels subsequent treatment reminders (coherence with Iteration 80).
-- **Dependencies**: Iteration 41, Iteration 41b, Iteration 79, Iteration 80, Iteration 84f, Iteration 84g, Iteration 84h, Iteration 86.
+- **Dependencies**: Iteration 41, Iteration 41b, Iteration 79, Iteration 80, Iteration 84f, Iteration 84g, Iteration 84h, Iteration 84n, Iteration 86.
 - **Risks**: Alert fatigue if too many low-confidence alerts fire; mitigated by only auto-scheduling Reminders for `high` and `critical` risk thresholds.
 - **Prompt for /speckit.specify**:
   ```text
   CROP-LEVEL WEATHER-DRIVEN PHYTOSANITARY RISK AND CARE REMINDERS
   WHY: Gardeners struggle to connect weather forecasts with specific crop vulnerabilities, missing the narrow preventive treatment window before visible infection or pest outbreaks.
-  WHAT: Cross-reference living crop instances and their susceptible anomalies against local weather (GDD for pests, infection conditions for diseases) via CropPhytosanitaryRiskService, expose GET /api/v1/beds/{id}/phytosanitary-risks, and automatically schedule high/critical preventive treatment Reminders linking organic GardenInputs.
+  WHAT: Cross-reference living crop instances and their susceptible anomalies against local weather (spring emergence windows for seasonal pests, favourable conditions for diseases and year-round pests) via CropPhytosanitaryRiskService, expose GET /api/v1/beds/{id}/phytosanitary-risks, and automatically schedule high/critical preventive treatment Reminders linking organic GardenInputs.
   ```
 
 ## Iteration 84j: Remove the Generic GDD from Weather Variables

@@ -5,7 +5,11 @@ import type {
 } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { AnomalyFilter } from '../../domain/entities/types/AnomalyFilter.js';
-import type { AnomalyField, AnomalySparseView } from './AnomalyReadView.js';
+import type {
+  AnomalyField,
+  AnomalySparseView,
+  PestEmergenceView
+} from './AnomalyReadView.js';
 
 /**
  * Read port of the anomaly catalog. Filters, sort keys and paging behave
@@ -43,4 +47,5 @@ export interface AnomalyReadRepository {
    * Unknown slugs are simply missing from the result.
    */
   findExistingSlugs(slugs: readonly string[]): Promise<readonly string[]>;
+  listActivePestEmergences(): Promise<PestEmergenceView[]>;
 }

@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import {
+  BASE_TEMPERATURE_RANGE,
+  UPPER_CUTOFF_MAX
+} from '../../../Contexts/Agro/shared/domain/degreeDays/index.js';
 import { SUPPORT_RESOURCE_TYPES } from '../../../Contexts/Agro/shared/domain/supportResource/index.js';
 
 // Declared as `query` on routes that take no query string: the validation step
@@ -61,6 +65,15 @@ export const requiredLongTextSchema = trimmedLongTextSchema.min(1);
 /** A bounded list of `item`. */
 export const listSchema = <T extends z.ZodType>(item: T) =>
   z.array(item).max(REQUEST_LIMITS.listItems);
+
+export const degreeDayBaseTemperatureSchema = z
+  .number()
+  .min(BASE_TEMPERATURE_RANGE.min)
+  .max(BASE_TEMPERATURE_RANGE.max);
+
+export const degreeDayUpperCutoffSchema = z.number().max(UPPER_CUTOFF_MAX);
+
+export const degreeDaySourcesSchema = listSchema(requiredLongTextSchema);
 
 /** An absolute `http(s)` URL; other schemes (`javascript:`…) are rejected. */
 export const httpUrlSchema = z

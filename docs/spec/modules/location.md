@@ -1,6 +1,6 @@
 # Module: Location
 
-**Status**: Currently implemented ([Iteration 29](../../roadmap.md#iteration-29-user-locations-aggregate-and-bed-climate-snapshot) & [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
+**Status**: Currently implemented ([Iteration 29](../../roadmap.md#iteration-29-user-locations-aggregate-and-bed-climate-snapshot), [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md) & [Iteration 84g](../../roadmap.md#iteration-84g-spring-emergence-windows-for-pests)).
 
 ## 1. PURPOSE
 
@@ -19,16 +19,18 @@ Collection `locations`, one document per site, owned by exactly one user.
 | `id`               | UUID                                | yes      | Client-suppliable, like `Bed`.                                                                                                        |
 | `userId`           | UUID                                | yes      | Owner, resolved from the session; never from the body.                                                                                |
 | `name`             | string                              | yes      | Trimmed, 1–100 chars. Unique among the owner's **active** locations, compared case/accent-insensitively (`es` collation, strength 1). |
-| `postalCode`       | string                              | no       | Trimmed, 1–20 chars.                                                                                                                  |
-| `country`          | string                              | no       | Trimmed, 1–100 chars.                                                                                                                 |
-| `timezone`         | string                              | no       | Valid IANA id or `"UTC"`.                                                                                                             |
-| `hemisphere`       | `'north' \| 'south'`                | no       |                                                                                                                                       |
+| `latitude`         | number (−90–90)                     | no       | Together with `longitude`: both or neither.                                                                                           |
+| `longitude`        | number (−180–180)                   | no       | Together with `latitude`: both or neither.                                                                                            |
 | `northAngle`       | number (0–359)                      | no       | Geographic orientation: 0° = North along positive Y-axis, measured clockwise in degrees.                                              |
 | `canvasDimensions` | `{ width: number, height: number }` | no       | Physical dimensions of the site/parcel in centimeters (positive integers).                                                            |
 | `status`           | `'active' \| 'deleted'`             | yes      | Soft-delete marker.                                                                                                                   |
 | `deletedAt`        | Date                                | no       | Present iff `status === 'deleted'`.                                                                                                   |
 | `metadata`         | audit                               | yes      | `createdAt/By`, `updatedAt/By`.                                                                                                       |
 | `version`          | number                              | yes      | Optimistic concurrency.                                                                                                               |
+
+The location stores no time zone and no hemisphere: the site's current day comes
+from the weather forecast's time zone, and the hemisphere is derived from the
+sign of the latitude (zero counts as north; unknown without coordinates).
 
 Absent optional fields are omitted — never stored as `null`. Soft-deleting
 frees the name for reuse (the uniqueness index is partial: `status: 'active'`).
@@ -38,15 +40,39 @@ frees the name for reuse (the uniqueness index is partial: `status: 'active'`).
 Every route is auth-guarded and owner-scoped; cross-owner access answers
 `404` without disclosure.
 
-| Method   | Path                                 | Notes                                                                                                                                                                         |
-| -------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST`   | `/api/v1/locations`                  | Creates location; accepts name, optional geographic fields, `northAngle`, and `canvasDimensions`. Duplicate active name → `409`.                                              |
-| `GET`    | `/api/v1/locations`                  | Paginated `{ data, pagination }`; sortable by `name`, `createdAt`.                                                                                                            |
-| `GET`    | `/api/v1/locations/{id}`             | Strong ETag. Returns location details including spatial attributes.                                                                                                           |
-| `PATCH`  | `/api/v1/locations/{id}`             | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`. |
-| `DELETE` | `/api/v1/locations/{id}`             | Soft delete (`204`). Requires `If-Match`.                                                                                                                                     |
-| `GET`    | `/api/v1/locations/{id}/layout`      | Returns site canvas dimensions, placed beds with relative coordinates/rotation, projected plant coordinates, and cross-bed companion relationships. Strong ETag.              |
-| `PATCH`  | `/api/v1/locations/{id}/beds-layout` | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.       |
+| Method   | Path                                     | Notes                                                                                                                                                                         |
+| -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/locations`                      | Creates location; accepts name, optional geographic fields, `northAngle`, and `canvasDimensions`. Duplicate active name → `409`.                                              |
+| `GET`    | `/api/v1/locations`                      | Paginated `{ data, pagination }`; sortable by `name`, `createdAt`.                                                                                                            |
+| `GET`    | `/api/v1/locations/{id}`                 | Strong ETag. Returns location details including spatial attributes.                                                                                                           |
+| `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`. |
+| `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                     |
+| `GET`    | `/api/v1/locations/{id}/layout`          | Returns site canvas dimensions, placed beds with relative coordinates/rotation, projected plant coordinates, and cross-bed companion relationships. Strong ETag.              |
+| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Spring emergence windows of pests at the site (§3.1). No ETag.                                                                                                                |
+| `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.       |
+
+### 3.1 Anomaly outlook (Iteration 84g)
+
+`GET /api/v1/locations/{id}/anomaly-outlook` tells the owner when the first spring
+generation of each pest is due at the site. It is computed on each read, never
+stored, and carries **no `ETag`**: its content changes with the weather while the
+location's version does not. A foreign, deleted or unknown location answers `404`.
+
+- Without coordinates: `{ status: 'unavailable', reason: 'noSiteCoordinates' }`.
+- Otherwise: `{ status: 'available', asOf, hemisphere, emergenceWindows }`, one window
+  per active pest with an [emergence model](knowledge.md), by slug. It reads no bed
+  or crop.
+- **Season**: the calendar year in the north; 1 July to 30 June in the south, where
+  the model's count-from day moves six months later (to the month's last day when
+  shorter) and every window is marked `approximate`.
+- **Window**: `countFrom`, `started`, the degree days accumulated over the completed
+  days since `countFrom` (the daily rule of crop thermal progress), the days without
+  weather, and each threshold either `reached` with its day or `expected` with a
+  projection: a forecast day, a range from the typical temperatures ±1.5 °C, or
+  `unavailable` (`weatherHistoryIncomplete` when more than 7 counted days have no
+  weather, `typicalTemperaturesUnavailable`, `notReachedWithinYear`).
+- The site's weather is read once per outlook, through the Agro port
+  `SiteWeatherReader` ([weather.md §8](weather.md)).
 
 ## 4. RELATIONSHIPS
 

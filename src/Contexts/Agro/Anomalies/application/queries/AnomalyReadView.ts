@@ -1,11 +1,14 @@
 import type { MetadataPrimitives } from '../../../../shared/domain/MetadataPrimitives.js';
 import type { SupportResourcePrimitives } from '../../../shared/domain/supportResource/index.js';
+import type { PestEmergencePrimitives } from '../../domain/emergence/index.js';
 import type {
   AnomalyCategory,
   AnomalyStatus,
   RemedyPurpose
 } from '../../domain/entities/types/index.js';
 import type { RemedySummaryView } from './RemedySummaryReader.js';
+
+export type { PestEmergenceView } from '../../domain/emergence/index.js';
 
 export type RemedyInputView = string | RemedySummaryView;
 
@@ -42,6 +45,7 @@ export type AnomalyReadView = {
   /** Slugs of look-alike anomalies (differential diagnosis); omitted when none. */
   readonly confusedWith?: string[];
   readonly remedies?: AnomalyRemedyView[];
+  readonly emergence?: PestEmergencePrimitives;
   /** `ACTIVE` or `DELETED`. */
   readonly status: `${AnomalyStatus}`;
   /** Present only while `DELETED`; omitted for an active anomaly. */
@@ -67,6 +71,7 @@ export const ANOMALY_FIELDS = [
   'resources',
   'confusedWith',
   'remedies',
+  'emergence',
   'status',
   'deletedAt',
   'metadata',

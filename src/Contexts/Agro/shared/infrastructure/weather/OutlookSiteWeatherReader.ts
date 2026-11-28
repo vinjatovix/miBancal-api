@@ -6,14 +6,14 @@ import type { DailyTemperatureSample } from '../../../../Weather/shared/domain/i
 import type {
   SiteWeatherReader,
   SiteWeatherRequest
-} from '../../application/queries/index.js';
+} from '../../application/weather/index.js';
 import {
   mergeSiteWeatherNeeds,
   type DayTemperatures,
   type ForecastDayTemperatures,
   type SiteWeather,
   type TypicalTemperatures
-} from '../../domain/thermal/index.js';
+} from '../../domain/degreeDays/index.js';
 
 export type OutlookSiteWeatherReaderDependencies = {
   getTemperatureOutlook: GetTemperatureOutlook;

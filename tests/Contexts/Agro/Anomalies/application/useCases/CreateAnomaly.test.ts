@@ -14,6 +14,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepositoryMock.js';
 import { AnomalyRepositoryMock } from '../../__mocks__/AnomalyRepositoryMock.js';
 import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
+import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
@@ -205,5 +206,17 @@ describe('CreateAnomaly', () => {
 
       remedyReader.assertFindExistingSlugsNotCalled();
     });
+  });
+
+  it('stores the emergence model of a pest', async () => {
+    const emergence = PestEmergenceMother.complete();
+    const dto = AnomalyScenarios.createDtoBase({ emergence });
+
+    const anomaly = await useCase.execute(dto, USER);
+
+    expect(anomaly.emergence).toStrictEqual(emergence);
+    expect(
+      repository.getStoredPrimitives(anomaly.idValue)?.emergence
+    ).toStrictEqual(emergence);
   });
 });

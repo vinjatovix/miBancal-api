@@ -1,15 +1,19 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
 import type { PlantThermal } from '../../../Plants/domain/value-objects/PlantThermal.js';
 import type { PlantThermalMilestone } from '../../../Plants/domain/value-objects/PlantThermalMilestone.js';
+import {
+  DegreeDayProjector,
+  oneDecimal,
+  projectionToPrimitives,
+  type SiteWeather
+} from '../../../shared/domain/degreeDays/index.js';
 import { CropDayLedger } from './CropDayLedger.js';
-import { MilestoneProjector } from './MilestoneProjector.js';
 import {
   earliestCountsFrom,
   milestoneStartsOf,
   type MilestoneWithStart
 } from './milestoneStart.js';
 import { nurseryPeriodOf } from './nurseryPeriod.js';
-import type { SiteWeather } from './SiteWeather.js';
 import {
   thermalEligibilityOf,
   type ThermalCropContext
@@ -20,9 +24,7 @@ import {
   type CropThermalProgressPrimitives,
   type MilestoneBase,
   type MilestoneProgress,
-  type MilestoneProgressPrimitives,
-  type MilestoneProjection,
-  type MilestoneProjectionPrimitives
+  type MilestoneProgressPrimitives
 } from './types/index.js';
 
 export type UnavailableThermalProgress = {
@@ -62,8 +64,6 @@ const laterOf = (a: CalendarDate, b: CalendarDate): CalendarDate =>
 
 const percentOf = (accumulatedGdd: number, targetGdd: number): number =>
   Math.min(100, Math.round((accumulatedGdd / targetGdd) * 100));
-
-const oneDecimal = (value: number): number => Math.round(value * 10) / 10;
 
 const baseOf = (milestone: PlantThermalMilestone): MilestoneBase => ({
   milestone: milestone.milestone,
@@ -107,7 +107,7 @@ const startedProgress = (
     countsFromEstimated,
     accumulatedGdd,
     percent: percentOf(accumulatedGdd, base.targetGdd),
-    projection: MilestoneProjector.project({
+    projection: DegreeDayProjector.project({
       startDay: laterOf(weather.today, countsFrom),
       remainingGdd: base.targetGdd - accumulatedGdd,
       weather,
@@ -183,29 +183,6 @@ export const assessCropThermalProgress = (
   return weather === undefined
     ? unavailable(UnavailableReason.noSiteCoordinates)
     : trackedProgress(input, eligibility.thermal, weather);
-};
-
-const projectionToPrimitives = (
-  projection: MilestoneProjection
-): MilestoneProjectionPrimitives => {
-  switch (projection.kind) {
-    case 'forecast':
-      return { kind: 'forecast', expectedAt: projection.expectedAt.toString() };
-    case 'unavailable':
-      return { kind: 'unavailable', reason: projection.reason };
-    case 'typicalRange':
-      return 'latestAt' in projection
-        ? {
-            kind: 'typicalRange',
-            earliestAt: projection.earliestAt.toString(),
-            latestAt: projection.latestAt.toString()
-          }
-        : {
-            kind: 'typicalRange',
-            earliestAt: projection.earliestAt.toString(),
-            latestAfter: projection.latestAfter.toString()
-          };
-  }
 };
 
 const estimatedStartOf = ({

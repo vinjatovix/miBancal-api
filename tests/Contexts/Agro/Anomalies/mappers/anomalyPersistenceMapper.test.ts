@@ -2,6 +2,7 @@ import { Anomaly } from '../../../../../src/Contexts/Agro/Anomalies/domain/entit
 import { AnomalyStatus } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyStatus.js';
 import { anomalyDomainMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
 import { anomalyPersistenceMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
+import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
@@ -79,5 +80,26 @@ describe('anomalyPersistenceMapper', () => {
     );
 
     expect(anomaly.remedies).toBeUndefined();
+  });
+
+  it('stores an emergence model and loads it back', () => {
+    const emergence = PestEmergenceMother.withAllPoints();
+
+    const document = anomalyPersistenceMapper.toMongoDocument(
+      AnomalyScenarios.withEmergence(emergence)
+    );
+
+    expect(document.emergence).toStrictEqual(emergence);
+    expect(
+      anomalyPersistenceMapper.fromMongoDocument(document).emergence
+    ).toStrictEqual(emergence);
+  });
+
+  it('stores no emergence key for an anomaly without a model', () => {
+    const document = anomalyPersistenceMapper.toMongoDocument(
+      AnomalyScenarios.domainBase()
+    );
+
+    expect(document).not.toHaveProperty('emergence');
   });
 });

@@ -14,27 +14,27 @@ import type { PlantThermalMilestonePrimitives } from '../../../../../src/Context
 import type { ThermalMilestoneName } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/ThermalMilestoneName.js';
 import type { ThermalOriginEvent } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/ThermalOriginEvent.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
-import type { MongoClimatologyDocument } from '../../../../../src/Contexts/Weather/Climatology/infrastructure/persistence/types/MongoClimatologyDocument.js';
-import { toCellClimatologyDocument } from '../../../../../src/Contexts/Weather/Climatology/mappers/cellClimatologyDocument.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
-import { CellClimatologyMother } from '../../../../Contexts/Weather/Climatology/domain/CellClimatologyMother.js';
 import { buildForecastSnapshot } from '../../../../Contexts/Weather/Forecast/__seeders__/forecastSnapshotSeeder.js';
 import { BedSeeder } from '../shared/seeders/index.js';
 import {
   cellOf,
   currentResponse,
   rawCollection,
+  rememberSiteCoordinates,
   seedCropInCurrentBed,
   seedWeatherDaily,
+  siteCoordinatesOf,
   storeCachedForecast,
   storedBed,
+  storeTypicalTemperatures,
   suite,
+  suiteNow,
   tokenFor,
   type AgroWorld,
-  type DailyTemperatures
+  type DailyTemperatures,
+  type SiteCoordinates
 } from './utils/index.js';
-
-type SiteCoordinates = { latitude: number; longitude: number };
 
 type MilestoneBody = Record<string, unknown> & {
   milestone: string;
@@ -54,10 +54,10 @@ type RecentDays = DailyTemperatures & { count: number };
 
 const NO_RECENT_DAYS: RecentDays = { count: 0, min: 0, max: 0 };
 
-const sitesOf = new WeakMap<AgroWorld, Map<string, SiteCoordinates>>();
-
 const dayFromToday = (offset: number): string =>
-  new Date(Date.now() + offset * MS_PER_DAY).toISOString().slice(0, 10);
+  new Date(suiteNow().getTime() + offset * MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
 
 const named = (world: AgroWorld, name: string): string => {
   const id = world.namedIds.get(name);
@@ -65,14 +65,6 @@ const named = (world: AgroWorld, name: string): string => {
     assert.fail(`Nothing named ${name} was seeded`);
   }
   return id;
-};
-
-const coordinatesOf = (world: AgroWorld, siteName: string): SiteCoordinates => {
-  const coordinates = sitesOf.get(world)?.get(siteName);
-  if (coordinates === undefined) {
-    assert.fail(`Site ${siteName} has no coordinates`);
-  }
-  return coordinates;
 };
 
 const createSite = async (
@@ -88,9 +80,7 @@ const createSite = async (
 
   world.namedIds.set(name, (response.body as { id: string }).id);
   if (coordinates !== undefined) {
-    const sites = sitesOf.get(world) ?? new Map<string, SiteCoordinates>();
-    sites.set(name, coordinates);
-    sitesOf.set(world, sites);
+    rememberSiteCoordinates(world, name, coordinates);
   }
 };
 
@@ -185,12 +175,13 @@ const forecastAt = async (
   temperaturesOn: (offset: number) => DailyTemperatures,
   recentDays: RecentDays = NO_RECENT_DAYS
 ): Promise<void> => {
-  const coordinates = coordinatesOf(world, siteName);
+  const coordinates = siteCoordinatesOf(world, siteName);
   const snapshot = buildForecastSnapshot({
     cell: cellOf(coordinates.latitude, coordinates.longitude),
     coordinates,
     freshness: 'fresh',
     timezone: 'UTC',
+    dayAnchor: suiteNow().getTime(),
     recentDays: Array.from({ length: recentDays.count }, (_, index) => ({
       date: dayFromToday(index - recentDays.count),
       min: recentDays.min,
@@ -457,7 +448,7 @@ Given(
     max: number,
     days: number
   ) {
-    const { latitude, longitude } = coordinatesOf(this, siteName);
+    const { latitude, longitude } = siteCoordinatesOf(this, siteName);
     await seedWeatherDaily(
       latitude,
       longitude,
@@ -478,7 +469,7 @@ Given(
     fromDaysAgo: number,
     toDaysAgo: number
   ) {
-    const { latitude, longitude } = coordinatesOf(this, siteName);
+    const { latitude, longitude } = siteCoordinatesOf(this, siteName);
     await seedWeatherDaily(
       latitude,
       longitude,
@@ -518,17 +509,10 @@ Given(
 Given(
   'site {string} has typical temperatures of {float} to {float} °C',
   async function (this: AgroWorld, siteName: string, min: number, max: number) {
-    const { latitude, longitude } = coordinatesOf(this, siteName);
-    const climatology = CellClimatologyMother.computed({
-      cell: cellOf(latitude, longitude),
+    await storeTypicalTemperatures(siteCoordinatesOf(this, siteName), {
       min,
       max
     });
-
-    await suite()
-      .client.db()
-      .collection<MongoClimatologyDocument>('weather_climatology')
-      .insertOne(toCellClimatologyDocument(climatology));
   }
 );
 

@@ -1,16 +1,7 @@
 import type { ThermalMilestoneName } from '../../../../Plants/domain/entities/types/ThermalMilestoneName.js';
 import type { ThermalOriginEvent } from '../../../../Plants/domain/entities/types/ThermalOriginEvent.js';
-import type {
-  ProjectionUnavailableReason,
-  ThermalWarning,
-  UnavailableReason
-} from './ThermalCodes.js';
-
-export type MilestoneProjectionPrimitives =
-  | { kind: 'forecast'; expectedAt: string }
-  | { kind: 'typicalRange'; earliestAt: string; latestAt: string }
-  | { kind: 'typicalRange'; earliestAt: string; latestAfter: string }
-  | { kind: 'unavailable'; reason: ProjectionUnavailableReason };
+import type { DegreeDayProjectionPrimitives } from '../../../../shared/domain/degreeDays/index.js';
+import type { ThermalWarning, UnavailableReason } from './ThermalCodes.js';
 
 type MilestoneBasePrimitives = {
   milestone: ThermalMilestoneName;
@@ -27,7 +18,7 @@ export type MilestoneProgressPrimitives =
       countsFromEstimated?: true;
       accumulatedGdd: number;
       percent: number;
-      projection: MilestoneProjectionPrimitives;
+      projection: DegreeDayProjectionPrimitives;
     })
   | (MilestoneBasePrimitives & {
       state: 'reached';

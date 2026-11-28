@@ -4,6 +4,7 @@ import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import { listQuerySchema } from '../../shared/listQuerySchema.js';
 import {
   emptyBody,
+  emptyQuery,
   requiredShortTextSchema
 } from '../../shared/requestSchemas.js';
 
@@ -84,6 +85,12 @@ export const getLocationByIdRequest = {
 
 export const getLocationLayoutRequest = {
   params: locationIdParams,
+  body: emptyBody
+} satisfies RequestSchemas;
+
+export const getLocationAnomalyOutlookRequest = {
+  params: locationIdParams,
+  query: emptyQuery,
   body: emptyBody
 } satisfies RequestSchemas;
 

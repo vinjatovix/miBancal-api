@@ -3,7 +3,8 @@ import type {
   AnomalyField,
   AnomalyReadRepository,
   AnomalyReadView,
-  AnomalySparseView
+  AnomalySparseView,
+  PestEmergenceView
 } from '../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type { AnomalyFilter } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyFilter.js';
 import type { PaginatedResult } from '../../../../../src/shared/domain/query/interfaces/PaginatedResult.js';
@@ -25,6 +26,8 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
   private readonly findActiveBySlugMock = jest.fn();
   private readonly findAllMock = jest.fn();
   private readonly findExistingSlugsMock = jest.fn();
+  private readonly listActivePestEmergencesMock = jest.fn();
+  private pestEmergences: PestEmergenceView[] = [];
   private readonly storage = new Map<string, AnomalyReadView>();
 
   async findById(
@@ -107,6 +110,12 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
     return [...new Set(slugs)].filter((slug) => active.has(slug));
   }
 
+  async listActivePestEmergences(): Promise<PestEmergenceView[]> {
+    this.listActivePestEmergencesMock();
+
+    return [...this.pestEmergences];
+  }
+
   private bySlug(slug: string): AnomalyReadView | undefined {
     return [...this.storage.values()].find((view) => view.slug === slug);
   }
@@ -135,7 +144,15 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
     this.storage.set(view.id, view);
   }
 
+  givenPestEmergences(...pests: PestEmergenceView[]): void {
+    this.pestEmergences = pests;
+  }
+
   /* ---------- assertions ---------- */
+
+  get pestEmergenceReads(): number {
+    return this.listActivePestEmergencesMock.mock.calls.length;
+  }
 
   assertFindBySlugHasBeenCalledWith(slug: string, options: unknown = {}): void {
     expect(this.findBySlugMock).toHaveBeenCalledWith(slug, options);

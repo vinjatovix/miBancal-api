@@ -1,8 +1,8 @@
 import {
-  MilestoneProjector,
-  type MilestoneProjection,
+  DegreeDayProjector,
+  type DegreeDayProjection,
   type SiteWeather
-} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
+} from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
 import { PlantThermalBuilder } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
 import { day, SiteWeatherMother, temperatures } from './SiteWeatherMother.js';
 
@@ -17,20 +17,20 @@ const project = (
   weather: SiteWeather,
   remainingGdd: number,
   startDay = weather.today.toString()
-): MilestoneProjection =>
-  MilestoneProjector.project({
+): DegreeDayProjection =>
+  DegreeDayProjector.project({
     startDay: day(startDay),
     remainingGdd,
     weather,
     profile: PROFILE
   });
 
-const datesOf = (projection: MilestoneProjection): Record<string, string> =>
+const datesOf = (projection: DegreeDayProjection): Record<string, string> =>
   Object.fromEntries(
     Object.entries(projection).map(([key, value]) => [key, String(value)])
   );
 
-describe('MilestoneProjector', () => {
+describe('DegreeDayProjector', () => {
   const sixteenDays = SiteWeatherMother.on(TODAY).withForecast(FIFTEEN_A_DAY);
 
   it('gives the forecast day on which the target is reached', () => {

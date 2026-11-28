@@ -1,4 +1,4 @@
-import { dailyDegreeDays } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
+import { dailyDegreeDays } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
 import { PlantThermalBuilder } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
 import { temperatures } from './SiteWeatherMother.js';
 

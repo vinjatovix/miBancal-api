@@ -1,11 +1,19 @@
 import type { Server } from 'node:http';
 import request from 'supertest';
 import type { CreateAnomalyDto } from '../../../../../../src/Contexts/Agro/Anomalies/application/useCases/interfaces/CreateAnomalyDto.js';
+import type { PestEmergencePrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
 import type { AnomalyPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyPrimitives.js';
+import { PestEmergenceMother } from '../../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
 import { random } from '../../../../../Contexts/shared/fixtures/random.js';
 
 export const AnomalySeeder = (httpServer: Server, token: string) => {
   return {
+    async withEmergence(
+      slug: string,
+      emergence: PestEmergencePrimitives = PestEmergenceMother.complete()
+    ): Promise<AnomalyPrimitives> {
+      return this.create({ slug, category: 'pest', emergence });
+    },
     async create(
       overrides: Partial<CreateAnomalyDto> = {}
     ): Promise<AnomalyPrimitives> {

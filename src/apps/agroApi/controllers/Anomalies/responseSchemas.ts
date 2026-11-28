@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { AnomalyField } from '../../../../Contexts/Agro/Anomalies/application/queries/index.js';
+import { EMERGENCE_POINTS } from '../../../../Contexts/Agro/Anomalies/domain/emergence/index.js';
 import {
   ANOMALY_CATEGORIES,
   REMEDY_PURPOSES
@@ -62,6 +63,27 @@ const anomalyRemedyResponseSchema = z.object({
   resources: listSchema(supportResourceResponseSchema).exactOptional()
 });
 
+const emergenceThresholdResponseSchema = z.object({
+  point: z.enum(EMERGENCE_POINTS),
+  degreeDays: z.number().positive(),
+  approximate: z.boolean().exactOptional(),
+  description: requiredLongTextResponseSchema.exactOptional()
+});
+
+const emergenceResponseSchema = z.object({
+  baseTemperature: z.number(),
+  upperCutoff: z.number().exactOptional(),
+  countFrom: z.object({
+    month: z.number().int().min(1).max(12),
+    day: z.number().int().min(1).max(31)
+  }),
+  thresholds: z
+    .array(emergenceThresholdResponseSchema)
+    .min(1)
+    .max(EMERGENCE_POINTS.length),
+  sources: listSchema(requiredLongTextResponseSchema).exactOptional()
+});
+
 export const anomalyResponseSchema = z.object({
   // Stored ids are short texts, not always UUIDs.
   id: z.string().min(1).max(REQUEST_LIMITS.shortText),
@@ -81,6 +103,7 @@ export const anomalyResponseSchema = z.object({
   resources: listSchema(supportResourceResponseSchema).exactOptional(),
   confusedWith: listSchema(slugResponseSchema).exactOptional(),
   remedies: listSchema(anomalyRemedyResponseSchema).exactOptional(),
+  emergence: emergenceResponseSchema.exactOptional(),
   status: z.enum(['ACTIVE', 'DELETED']),
   deletedAt: z.iso.datetime().exactOptional(),
   metadata: metadataResponseSchema

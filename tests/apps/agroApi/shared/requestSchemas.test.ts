@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import {
   boundedRecordSchema,
+  degreeDayBaseTemperatureSchema,
+  degreeDaySourcesSchema,
+  degreeDayUpperCutoffSchema,
   httpUrlSchema,
   listSchema,
   partialRangeSchema,
@@ -118,6 +121,51 @@ describe('shared requestSchemas', () => {
       [`https://example.com/${'x'.repeat(REQUEST_LIMITS.url)}`]
     ])('should reject %s', (url) => {
       expect(httpUrlSchema.safeParse(url).success).toBe(false);
+    });
+  });
+
+  describe('degreeDayBaseTemperatureSchema', () => {
+    it.each([-5, 0, 35])('should accept %d', (value) => {
+      expect(degreeDayBaseTemperatureSchema.safeParse(value).success).toBe(
+        true
+      );
+    });
+
+    it.each([-5.1, 35.1, '10', null])('should reject %p', (value) => {
+      expect(degreeDayBaseTemperatureSchema.safeParse(value).success).toBe(
+        false
+      );
+    });
+  });
+
+  describe('degreeDayUpperCutoffSchema', () => {
+    it('should accept the highest cut-off', () => {
+      expect(degreeDayUpperCutoffSchema.safeParse(50).success).toBe(true);
+    });
+
+    it.each([50.1, '30', null])('should reject %p', (value) => {
+      expect(degreeDayUpperCutoffSchema.safeParse(value).success).toBe(false);
+    });
+  });
+
+  describe('degreeDaySourcesSchema', () => {
+    it('should trim every citation', () => {
+      expect(degreeDaySourcesSchema.parse(['  A source  '])).toEqual([
+        'A source'
+      ]);
+    });
+
+    it('should reject a blank citation', () => {
+      expect(degreeDaySourcesSchema.safeParse(['   ']).success).toBe(false);
+    });
+
+    it('should reject a list over the limit', () => {
+      const sources = Array.from(
+        { length: REQUEST_LIMITS.listItems + 1 },
+        (_value, index) => `Source ${index}`
+      );
+
+      expect(degreeDaySourcesSchema.safeParse(sources).success).toBe(false);
     });
   });
 

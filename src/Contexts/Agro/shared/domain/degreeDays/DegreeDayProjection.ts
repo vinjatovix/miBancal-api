@@ -1,5 +1,12 @@
-import type { CalendarDate } from '../../../../../../shared/domain/value-objects/index.js';
-import type { ProjectionUnavailableReason } from './ThermalCodes.js';
+import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
+
+export const ProjectionUnavailableReason = {
+  typicalTemperaturesUnavailable: 'typicalTemperaturesUnavailable',
+  notReachedWithinYear: 'notReachedWithinYear'
+} as const;
+
+export type ProjectionUnavailableReason =
+  (typeof ProjectionUnavailableReason)[keyof typeof ProjectionUnavailableReason];
 
 export type ForecastProjection = {
   readonly kind: 'forecast';
@@ -23,5 +30,5 @@ export type UnavailableProjection = {
   readonly reason: ProjectionUnavailableReason;
 };
 
-export type MilestoneProjection =
+export type DegreeDayProjection =
   ForecastProjection | TypicalRangeProjection | UnavailableProjection;

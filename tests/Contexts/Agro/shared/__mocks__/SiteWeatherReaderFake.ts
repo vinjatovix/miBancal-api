@@ -1,9 +1,9 @@
 import type {
   SiteWeatherReader,
   SiteWeatherRequest
-} from '../../../../../src/Contexts/Agro/PlantInstances/application/queries/index.js';
-import type { SiteWeather } from '../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
-import { SiteWeatherMother } from '../domain/thermal/SiteWeatherMother.js';
+} from '../../../../../src/Contexts/Agro/shared/application/weather/index.js';
+import type { SiteWeather } from '../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
+import { SiteWeatherMother } from '../domain/degreeDays/SiteWeatherMother.js';
 
 export const SITE_WEATHER_FAKE_TODAY = '2026-06-21';
 

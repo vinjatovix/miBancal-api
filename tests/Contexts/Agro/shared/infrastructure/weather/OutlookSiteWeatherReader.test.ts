@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
-import { OutlookSiteWeatherReader } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/weather/OutlookSiteWeatherReader.js';
+import { OutlookSiteWeatherReader } from '../../../../../../src/Contexts/Agro/shared/infrastructure/weather/OutlookSiteWeatherReader.js';
 import {
   Coordinates,
   GeographicCell
@@ -10,10 +10,11 @@ import { CellClimatologyMother } from '../../../../Weather/Climatology/domain/Ce
 import { ForecastProviderFake } from '../../../../Weather/Forecast/__mocks__/ForecastProviderFake.js';
 import { DailyWeatherRecordMother } from '../../../../Weather/History/domain/DailyWeatherRecordMother.js';
 import {
+  clockAt,
   OUTLOOK_PRECISION,
   temperatureOutlookFixture
 } from '../../../../Weather/Outlook/__mocks__/temperatureOutlookFixture.js';
-import { day } from '../../domain/thermal/SiteWeatherMother.js';
+import { day } from '../../domain/degreeDays/SiteWeatherMother.js';
 
 const MADRID = { latitude: 40.4168, longitude: -3.7038 };
 const MADRID_NEARBY = { latitude: 40.4171, longitude: -3.7035 };
@@ -24,9 +25,10 @@ const cellOf = (coordinates: { latitude: number; longitude: number }) =>
     OUTLOOK_PRECISION
   ).value;
 
-const readerFixture = () => {
+const readerFixture = (clock?: () => Date) => {
   const weather = temperatureOutlookFixture(
-    new ForecastProviderFake({ timezone: 'UTC' })
+    new ForecastProviderFake({ timezone: 'UTC' }),
+    clock
   );
 
   return {
@@ -94,8 +96,7 @@ describe('OutlookSiteWeatherReader', () => {
   });
 
   it('turns the days into calendar days and drops days without both values', async () => {
-    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-10T08:00:00Z'));
-    const { history, reader } = readerFixture();
+    const { history, reader } = readerFixture(clockAt('2026-06-10T08:00:00Z'));
     await history.replaceDays([
       ...DailyWeatherRecordMother.between({
         cell: cellOf(MADRID),

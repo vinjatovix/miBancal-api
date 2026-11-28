@@ -1,13 +1,13 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
-import type { CropResidence } from '../entities/types/index.js';
 import {
   coordinatesOf,
-  siteIdOfResidence,
-  type CropPlaces
-} from './CropPlaces.js';
-import { dailyDegreeDays, type DegreeDayProfile } from './dailyDegreeDays.js';
+  dailyDegreeDays,
+  type DegreeDayProfile,
+  type SiteWeather
+} from '../../../shared/domain/degreeDays/index.js';
+import type { CropResidence } from '../entities/types/index.js';
+import { siteIdOfResidence, type CropPlaces } from './CropPlaces.js';
 import type { NurseryPeriod } from './nurseryPeriod.js';
-import type { SiteWeather } from './SiteWeather.js';
 
 export type CropDayLedgerInput = {
   readonly residences: readonly CropResidence[];

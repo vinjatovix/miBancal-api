@@ -15,6 +15,9 @@ const isRealDay = (value: string): boolean => {
   );
 };
 
+const padded = (part: number, length: number): string =>
+  String(part).padStart(length, '0');
+
 export class CalendarDate {
   private constructor(private readonly value: string) {}
 
@@ -27,6 +30,30 @@ export class CalendarDate {
     }
 
     return new CalendarDate(value);
+  }
+
+  static of(
+    year: number,
+    month: number,
+    day: number,
+    field: string
+  ): CalendarDate {
+    return CalendarDate.parse(
+      `${padded(year, 4)}-${padded(month, 2)}-${padded(day, 2)}`,
+      field
+    );
+  }
+
+  static utcDayOf(instant: Date): CalendarDate {
+    return new CalendarDate(instant.toISOString().slice(0, 10));
+  }
+
+  get year(): number {
+    return Number(this.value.slice(0, 4));
+  }
+
+  get month(): number {
+    return Number(this.value.slice(5, 7));
   }
 
   toString(): string {

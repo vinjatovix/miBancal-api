@@ -3,7 +3,7 @@ import type {
   ForecastDayTemperatures,
   SiteWeather,
   TypicalTemperatures
-} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
+} from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/index.js';
 
 type TypicalSource = DayTemperatures | ((day: CalendarDate) => DayTemperatures);
