@@ -2,7 +2,7 @@ import {
   countFromIn,
   seasonContaining
 } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
-import { day } from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
+import { day } from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
 
 const boundsOf = (
   on: string,

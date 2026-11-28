@@ -11,7 +11,7 @@ import {
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
 import type { PlantThermalMilestonePrimitives } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantThermalPrimitives.js';
 import type { PlantThermal } from '../../../../../../src/Contexts/Agro/Plants/domain/value-objects/PlantThermal.js';
-import { type SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
+import type { SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/siteWeather/index.js';
 import {
   PlantThermalBuilder,
   ThermalMilestoneMother
@@ -19,7 +19,7 @@ import {
 import {
   SiteWeatherMother,
   temperatures
-} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
+} from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
 import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
 import { TransplantRecordMother } from '../mothers/TransplantRecordMother.js';
 import { CropPlacesMother } from './CropPlacesMother.js';

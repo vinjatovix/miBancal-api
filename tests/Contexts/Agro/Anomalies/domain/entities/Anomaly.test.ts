@@ -12,6 +12,7 @@ import { invalidArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgu
 import { random } from '../../../../shared/fixtures/random.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
 import { PestEmergenceMother } from '../emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../mothers/AnomalyScenarios.js';
 
@@ -20,6 +21,30 @@ const USER = 'curator';
 const LATER = new Date(Date.now() + 60_000);
 
 const { of: remedy } = AnomalyRemedyMother;
+
+const sheetOf = (category: 'pest' | 'disease' | 'disorder'): Anomaly =>
+  AnomalyScenarios.domainBase({ category });
+
+const refusedPaths = (
+  anomaly: Anomaly,
+  changes: AnomalyGuidanceChanges
+): string[] =>
+  Object.keys(
+    invalidArgumentErrorsOf(() =>
+      anomaly.updateGuidance(changes, 'other-curator', LATER)
+    )
+  );
+
+const assertUntouched = (
+  anomaly: Anomaly,
+  changes: AnomalyGuidanceChanges
+): void => {
+  const before = anomalyDomainMapper.toPrimitives(anomaly);
+
+  anomaly.updateGuidance(changes, 'other-curator', LATER);
+
+  expect(anomalyDomainMapper.toPrimitives(anomaly)).toStrictEqual(before);
+};
 
 describe('Anomaly aggregate', () => {
   describe('create', () => {
@@ -391,29 +416,6 @@ describe('Anomaly aggregate', () => {
     const NON_PESTS = ['disease', 'disorder'] as const;
 
     const pestWithModel = (): Anomaly => AnomalyScenarios.withEmergence();
-    const sheetOf = (category: 'pest' | 'disease' | 'disorder'): Anomaly =>
-      AnomalyScenarios.domainBase({ category });
-
-    const refusedPaths = (
-      anomaly: Anomaly,
-      changes: AnomalyGuidanceChanges
-    ): string[] =>
-      Object.keys(
-        invalidArgumentErrorsOf(() =>
-          anomaly.updateGuidance(changes, 'other-curator', LATER)
-        )
-      );
-
-    const assertUntouched = (
-      anomaly: Anomaly,
-      changes: AnomalyGuidanceChanges
-    ): void => {
-      const before = anomalyDomainMapper.toPrimitives(anomaly);
-
-      anomaly.updateGuidance(changes, 'other-curator', LATER);
-
-      expect(anomalyDomainMapper.toPrimitives(anomaly)).toStrictEqual(before);
-    };
 
     it('is accepted on a new pest', () => {
       expect(pestWithModel().emergence).toStrictEqual(complete());
@@ -562,6 +564,224 @@ describe('Anomaly aggregate', () => {
 
     it('changes nothing when the stored model is sent again', () => {
       assertUntouched(pestWithModel(), { emergence: complete() });
+    });
+  });
+
+  describe('favourable conditions', () => {
+    const { complete: conditions } = FavourableConditionsMother;
+    const ALLOWED = ['disease', 'pest'] as const;
+
+    const diseaseWithConditions = (): Anomaly =>
+      AnomalyScenarios.diseaseWithFavourableConditions();
+    const pestWithBoth = (): Anomaly =>
+      AnomalyScenarios.pestWithEmergenceAndFavourableConditions();
+
+    it.each(ALLOWED)('are accepted on a new %s', (category) => {
+      expect(
+        AnomalyScenarios.diseaseWithFavourableConditions(conditions(), {
+          category
+        }).favourableConditions
+      ).toStrictEqual(conditions());
+    });
+
+    it('are refused on a new disorder', () => {
+      const errors = invalidArgumentErrorsOf(() =>
+        AnomalyScenarios.diseaseWithFavourableConditions(conditions(), {
+          category: 'disorder'
+        })
+      );
+
+      expect(Object.keys(errors)).toEqual(['favourableConditions']);
+    });
+
+    it('are refused on a loaded disorder', () => {
+      const primitives = AnomalyScenarios.primitivesBase({
+        category: 'disorder',
+        favourableConditions: conditions()
+      });
+
+      expect(
+        Object.keys(
+          invalidArgumentErrorsOf(() =>
+            anomalyDomainMapper.fromPrimitives(primitives)
+          )
+        )
+      ).toEqual(['favourableConditions']);
+    });
+
+    it.each([
+      ['without a category', {}],
+      ['with the disorder category', { category: 'disorder' as const }]
+    ])('are refused on a disorder sent %s', (_case, category) => {
+      expect(
+        refusedPaths(sheetOf('disorder'), {
+          ...category,
+          favourableConditions: conditions()
+        })
+      ).toEqual(['favourableConditions']);
+    });
+
+    it('are refused on a disorder even as an empty object', () => {
+      expect(
+        refusedPaths(sheetOf('disorder'), { favourableConditions: {} })
+      ).toEqual(['favourableConditions']);
+    });
+
+    it('are refused when they come with a change to disorder', () => {
+      expect(
+        refusedPaths(sheetOf('pest'), {
+          category: 'disorder',
+          favourableConditions: conditions()
+        })
+      ).toEqual(['favourableConditions']);
+    });
+
+    it('are kept when a disease becomes a pest', () => {
+      const anomaly = diseaseWithConditions();
+
+      anomaly.updateGuidance({ category: 'pest' }, 'other-curator', LATER);
+
+      expect(anomaly.category).toBe('pest');
+      expect(anomaly.favourableConditions).toStrictEqual(conditions());
+    });
+
+    it('block a change to disorder that would keep them', () => {
+      const anomaly = diseaseWithConditions();
+
+      expect(refusedPaths(anomaly, { category: 'disorder' })).toEqual([
+        'category'
+      ]);
+      expect(anomaly.category).toBe('disease');
+    });
+
+    it('let the category change to disorder with null', () => {
+      const anomaly = diseaseWithConditions();
+
+      anomaly.updateGuidance(
+        { category: 'disorder', favourableConditions: null },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.category).toBe('disorder');
+      expect(anomaly.favourableConditions).toBeUndefined();
+    });
+
+    it('let a disorder without them be sent null for them', () => {
+      const anomaly = sheetOf('disorder');
+
+      anomaly.updateGuidance(
+        { category: 'disorder', favourableConditions: null },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.category).toBe('disorder');
+      expect(anomaly.version).toBe(0);
+    });
+
+    it('leave the emergence rule to refuse a pest with a model becoming a disease', () => {
+      const anomaly = pestWithBoth();
+
+      expect(refusedPaths(anomaly, { category: 'disease' })).toEqual([
+        'category'
+      ]);
+      expect(anomaly.category).toBe('pest');
+      expect(anomaly.emergence).toStrictEqual(PestEmergenceMother.complete());
+      expect(anomaly.favourableConditions).toStrictEqual(conditions());
+    });
+
+    it('are refused at the missing field, not at the category, on a pest', () => {
+      expect(
+        refusedPaths(sheetOf('pest'), {
+          favourableConditions: FavourableConditionsMother.withoutTemperature()
+        })
+      ).toEqual(['favourableConditions.temperature']);
+    });
+
+    it('are added to a pest without them and record the editor', () => {
+      const anomaly = sheetOf('pest');
+
+      anomaly.updateGuidance(
+        { favourableConditions: conditions() },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.favourableConditions).toStrictEqual(conditions());
+      expect(anomaly.metadata.toPrimitives().updatedBy).toBe('other-curator');
+    });
+
+    it('are added to a pest with an emergence model and both are kept', () => {
+      const anomaly = AnomalyScenarios.withEmergence();
+
+      anomaly.updateGuidance(
+        { favourableConditions: conditions() },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.emergence).toStrictEqual(PestEmergenceMother.complete());
+      expect(anomaly.favourableConditions).toStrictEqual(conditions());
+    });
+
+    it('are merged into the stored conditions', () => {
+      const anomaly = diseaseWithConditions();
+
+      anomaly.updateGuidance(
+        { favourableConditions: FavourableConditionsMother.humidityOnly() },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.favourableConditions).toStrictEqual({
+        ...conditions(),
+        humidity: { min: 85 }
+      });
+    });
+
+    it('are removed with null', () => {
+      const anomaly = diseaseWithConditions();
+
+      anomaly.updateGuidance(
+        { favourableConditions: null },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomalyDomainMapper.toPrimitives(anomaly)).not.toHaveProperty(
+        'favourableConditions'
+      );
+    });
+
+    it('record the editor and the time of a real change', () => {
+      const anomaly = diseaseWithConditions();
+
+      anomaly.updateGuidance(
+        { favourableConditions: { consecutiveDays: 3 } },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.favourableConditions?.consecutiveDays).toBe(3);
+      expect(anomaly.metadata.toPrimitives()).toMatchObject({
+        updatedBy: 'other-curator',
+        updatedAt: LATER
+      });
+    });
+
+    it('change nothing when null clears absent conditions', () => {
+      assertUntouched(sheetOf('disease'), { favourableConditions: null });
+    });
+
+    it('change nothing for an empty object over stored conditions', () => {
+      assertUntouched(diseaseWithConditions(), { favourableConditions: {} });
+    });
+
+    it('change nothing when the stored conditions are sent again', () => {
+      assertUntouched(diseaseWithConditions(), {
+        favourableConditions: conditions()
+      });
     });
   });
 });

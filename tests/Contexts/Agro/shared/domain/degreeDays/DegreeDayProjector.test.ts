@@ -1,10 +1,14 @@
 import {
   DegreeDayProjector,
-  type DegreeDayProjection,
-  type SiteWeather
+  type DegreeDayProjection
 } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
+import type { SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/siteWeather/index.js';
 import { PlantThermalBuilder } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
-import { day, SiteWeatherMother, temperatures } from './SiteWeatherMother.js';
+import {
+  day,
+  SiteWeatherMother,
+  temperatures
+} from '../siteWeather/SiteWeatherMother.js';
 
 const TODAY = '2026-06-10';
 const PROFILE = PlantThermalBuilder.tomato()

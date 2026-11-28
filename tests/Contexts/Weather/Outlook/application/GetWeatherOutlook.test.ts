@@ -15,8 +15,8 @@ import { DailyWeatherRecordMother } from '../../History/domain/DailyWeatherRecor
 import {
   clockAt,
   OUTLOOK_PRECISION,
-  temperatureOutlookFixture as fixture
-} from '../__mocks__/temperatureOutlookFixture.js';
+  weatherOutlookFixture as fixture
+} from '../__mocks__/weatherOutlookFixture.js';
 
 const MADRID = { latitude: 40.4168, longitude: -3.7038 };
 const CELL = GeographicCell.fromCoordinates(
@@ -28,7 +28,7 @@ const providerAt = (
   options: ForecastProviderFakeOptions
 ): ForecastProviderFake => new ForecastProviderFake(options);
 
-describe('GetTemperatureOutlook', () => {
+describe('GetWeatherOutlook', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -57,7 +57,7 @@ describe('GetTemperatureOutlook', () => {
       timezone: 'UTC',
       dayAnchor: Date.parse('2026-06-11T08:00:00Z')
     });
-    cache.seed(`weather:forecast:v3:${CELL}`, snapshot);
+    cache.seed(`weather:forecast:v4:${CELL}`, snapshot);
 
     const result = await outlook.execute({ ...MADRID, from: '2026-06-09' });
 
@@ -71,7 +71,7 @@ describe('GetTemperatureOutlook', () => {
       providerAt({ timezone: 'UTC' }),
       clockAt('2026-06-10T08:00:00Z')
     );
-    const read = jest.spyOn(history, 'findDailyTemperatures');
+    const read = jest.spyOn(history, 'findDailyWeather');
 
     await outlook.execute(MADRID);
     await outlook.execute({ ...MADRID, from: '2026-06-10' });
@@ -101,11 +101,110 @@ describe('GetTemperatureOutlook', () => {
     const result = await outlook.execute({ ...MADRID, from: '2026-06-06' });
 
     expect(result.past).toEqual([
-      { date: '2026-06-06', min: 8, max: 18 },
-      { date: '2026-06-07', min: 8, max: 18 },
-      { date: '2026-06-08', min: 8, max: 18 },
+      { date: '2026-06-06', min: 8, max: 18, mean: 13 },
+      { date: '2026-06-07', min: 8, max: 18, mean: 13 },
+      { date: '2026-06-08', min: 8, max: 18, mean: 13 },
       { date: '2026-06-09', min: 3, max: 4 }
     ]);
+  });
+
+  it('reads stored days with their weather and never only their temperatures', async () => {
+    const { history, outlook } = fixture(
+      providerAt({ timezone: 'UTC' }),
+      clockAt('2026-06-10T08:00:00Z')
+    );
+    const temperaturesOnly = jest.spyOn(history, 'findDailyTemperatures');
+    const weather = jest.spyOn(history, 'findDailyWeather');
+
+    await outlook.execute({ ...MADRID, from: '2026-06-06' });
+
+    expect(weather).toHaveBeenCalledWith(CELL, '2026-06-06', '2026-06-09');
+    expect(temperaturesOnly).not.toHaveBeenCalled();
+  });
+
+  it("gives past days their stored temperature and humidity and the provider's leaf wetness", async () => {
+    const { history, outlook } = fixture(
+      providerAt({
+        timezone: 'UTC',
+        recentDays: [
+          {
+            date: '2026-06-08',
+            min: 1,
+            max: 2,
+            mean: 1.5,
+            relativeHumidityMean: 40,
+            leafWetnessProbabilityMean: 35
+          },
+          {
+            date: '2026-06-09',
+            min: 3,
+            max: 4,
+            mean: 3.5,
+            relativeHumidityMean: 60,
+            leafWetnessProbabilityMean: 25
+          }
+        ]
+      }),
+      clockAt('2026-06-10T08:00:00Z')
+    );
+    await history.replaceDays(
+      DailyWeatherRecordMother.between({
+        cell: CELL,
+        from: '2026-06-08',
+        to: '2026-06-08',
+        agronomic: true
+      })
+    );
+
+    const result = await outlook.execute({ ...MADRID, from: '2026-06-08' });
+
+    expect(result.past).toEqual([
+      {
+        date: '2026-06-08',
+        min: 8,
+        max: 18,
+        mean: 13,
+        relativeHumidityMean: 58,
+        leafWetnessProbabilityMean: 35
+      },
+      {
+        date: '2026-06-09',
+        min: 3,
+        max: 4,
+        mean: 3.5,
+        relativeHumidityMean: 60,
+        leafWetnessProbabilityMean: 25
+      }
+    ]);
+  });
+
+  it('gives forecast days their temperatures, humidity and leaf wetness', async () => {
+    const { cache, outlook } = fixture(
+      undefined,
+      clockAt('2026-06-11T08:00:00Z')
+    );
+    cache.seed(
+      `weather:forecast:v4:${CELL}`,
+      buildForecastSnapshot({
+        cell: CELL,
+        coordinates: MADRID,
+        freshness: 'fresh',
+        timezone: 'UTC',
+        withAgronomy: true,
+        dayAnchor: Date.parse('2026-06-11T08:00:00Z')
+      })
+    );
+
+    const result = await outlook.execute(MADRID);
+
+    expect(result.forecast[0]).toEqual({
+      date: '2026-06-11',
+      min: 10,
+      max: 20,
+      mean: 15,
+      relativeHumidityMean: 58,
+      leafWetnessProbabilityMean: 27
+    });
   });
 
   it('holds the provider days from today on as the forecast', async () => {
@@ -143,6 +242,9 @@ describe('GetTemperatureOutlook', () => {
       '2026-06-08',
       '2026-06-09'
     ]);
+    expect(
+      result.past.filter((day) => 'leafWetnessProbabilityMean' in day)
+    ).toEqual([]);
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(CELL));
   });

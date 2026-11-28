@@ -1,6 +1,6 @@
 import { dailyDegreeDays } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
 import { PlantThermalBuilder } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
-import { temperatures } from './SiteWeatherMother.js';
+import { temperatures } from '../siteWeather/SiteWeatherMother.js';
 
 describe('dailyDegreeDays', () => {
   const withCutoff = PlantThermalBuilder.tomato()

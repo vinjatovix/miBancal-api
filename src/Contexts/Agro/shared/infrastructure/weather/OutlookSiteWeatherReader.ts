@@ -1,8 +1,8 @@
 import { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
 import type { CellClimatology } from '../../../../Weather/Climatology/domain/index.js';
-import type { GetTemperatureOutlook } from '../../../../Weather/Outlook/application/useCases/GetTemperatureOutlook.js';
-import type { TemperatureOutlook } from '../../../../Weather/Outlook/domain/index.js';
-import type { DailyTemperatureSample } from '../../../../Weather/shared/domain/index.js';
+import type { GetWeatherOutlook } from '../../../../Weather/Outlook/application/useCases/GetWeatherOutlook.js';
+import type { WeatherOutlook } from '../../../../Weather/Outlook/domain/index.js';
+import type { DailyWeatherSample } from '../../../../Weather/shared/domain/index.js';
 import type {
   SiteWeatherReader,
   SiteWeatherRequest
@@ -10,13 +10,14 @@ import type {
 import {
   mergeSiteWeatherNeeds,
   type DayTemperatures,
+  type DayWeather,
   type ForecastDayTemperatures,
   type SiteWeather,
   type TypicalTemperatures
-} from '../../domain/degreeDays/index.js';
+} from '../../domain/siteWeather/index.js';
 
 export type OutlookSiteWeatherReaderDependencies = {
-  getTemperatureOutlook: GetTemperatureOutlook;
+  getWeatherOutlook: GetWeatherOutlook;
 };
 
 const dayOf = (value: string): CalendarDate => CalendarDate.parse(value, 'day');
@@ -24,11 +25,11 @@ const dayOf = (value: string): CalendarDate => CalendarDate.parse(value, 'day');
 const temperaturesOf = ({
   min,
   max
-}: DailyTemperatureSample): DayTemperatures | undefined =>
+}: DailyWeatherSample): DayTemperatures | undefined =>
   min === undefined || max === undefined ? undefined : { min, max };
 
 const pastByDay = (
-  samples: readonly DailyTemperatureSample[]
+  samples: readonly DailyWeatherSample[]
 ): ReadonlyMap<string, DayTemperatures> =>
   new Map(
     samples.flatMap((sample) => {
@@ -38,7 +39,7 @@ const pastByDay = (
   );
 
 const forecastDays = (
-  samples: readonly DailyTemperatureSample[]
+  samples: readonly DailyWeatherSample[]
 ): ForecastDayTemperatures[] =>
   samples.flatMap((sample) => {
     const temperatures = temperaturesOf(sample);
@@ -54,8 +55,22 @@ const typicalOf = (climatology: CellClimatology): TypicalTemperatures => ({
   }
 });
 
-const siteWeatherOf = (outlook: TemperatureOutlook): SiteWeather => {
+const weatherByDay = (
+  samples: readonly DailyWeatherSample[]
+): ReadonlyMap<string, DayWeather> =>
+  new Map(samples.map(({ date, ...weather }) => [date, weather]));
+
+const lastDayOf = (
+  samples: readonly DailyWeatherSample[]
+): CalendarDate | undefined => {
+  const last = samples.at(-1);
+  return last === undefined ? undefined : dayOf(last.date);
+};
+
+const siteWeatherOf = (outlook: WeatherOutlook): SiteWeather => {
   const past = pastByDay(outlook.past);
+  const weather = weatherByDay([...outlook.past, ...outlook.forecast]);
+  const lastForecastDay = lastDayOf(outlook.forecast);
 
   return {
     today: dayOf(outlook.today),
@@ -63,16 +78,19 @@ const siteWeatherOf = (outlook: TemperatureOutlook): SiteWeather => {
     ...(outlook.typical !== undefined && {
       typical: typicalOf(outlook.typical)
     }),
+    ...(lastForecastDay !== undefined && { lastForecastDay }),
     pastOn: (day: CalendarDate): DayTemperatures | undefined =>
-      past.get(day.toString())
+      past.get(day.toString()),
+    weatherOn: (day: CalendarDate): DayWeather | undefined =>
+      weather.get(day.toString())
   };
 };
 
 export class OutlookSiteWeatherReader implements SiteWeatherReader {
-  private readonly getTemperatureOutlook: GetTemperatureOutlook;
+  private readonly getWeatherOutlook: GetWeatherOutlook;
 
-  constructor({ getTemperatureOutlook }: OutlookSiteWeatherReaderDependencies) {
-    this.getTemperatureOutlook = getTemperatureOutlook;
+  constructor({ getWeatherOutlook }: OutlookSiteWeatherReaderDependencies) {
+    this.getWeatherOutlook = getWeatherOutlook;
   }
 
   async read(
@@ -81,7 +99,7 @@ export class OutlookSiteWeatherReader implements SiteWeatherReader {
     const entries = await Promise.all(
       mergeSiteWeatherNeeds(requests).map(
         async ({ siteId, coordinates, pastFrom }) => {
-          const outlook = await this.getTemperatureOutlook.execute({
+          const outlook = await this.getWeatherOutlook.execute({
             ...coordinates,
             ...(pastFrom !== undefined && { from: pastFrom.toString() })
           });

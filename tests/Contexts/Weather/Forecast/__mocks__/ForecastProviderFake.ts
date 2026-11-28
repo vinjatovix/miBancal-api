@@ -6,7 +6,7 @@ import type {
 import {
   addCivilDays,
   WeatherProviderUnavailableError,
-  type DailyTemperatureSample
+  type DailyWeatherSample
 } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 
 type ProviderBehaviour = 'answers' | 'unavailable';
@@ -15,7 +15,7 @@ export type ForecastProviderFakeOptions = {
   firstDay?: string;
   timezone?: string;
   temperatures?: { min: number; max: number };
-  recentDays?: DailyTemperatureSample[];
+  recentDays?: DailyWeatherSample[];
 };
 
 export class ForecastProviderFake implements ForecastProvider {

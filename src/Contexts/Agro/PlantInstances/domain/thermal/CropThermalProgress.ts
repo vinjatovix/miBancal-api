@@ -4,9 +4,9 @@ import type { PlantThermalMilestone } from '../../../Plants/domain/value-objects
 import {
   DegreeDayProjector,
   oneDecimal,
-  projectionToPrimitives,
-  type SiteWeather
+  projectionToPrimitives
 } from '../../../shared/domain/degreeDays/index.js';
+import type { SiteWeather } from '../../../shared/domain/siteWeather/index.js';
 import { CropDayLedger } from './CropDayLedger.js';
 import {
   earliestCountsFrom,

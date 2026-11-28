@@ -3,6 +3,7 @@ import { AnomalyStatus } from '../../../../../src/Contexts/Agro/Anomalies/domain
 import { anomalyDomainMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
 import { anomalyPersistenceMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
 import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
@@ -66,14 +67,6 @@ describe('anomalyPersistenceMapper', () => {
     ).toStrictEqual(anomalyDomainMapper.toPrimitives(anomaly));
   });
 
-  it('stores no remedies key for an anomaly without remedies', () => {
-    const document = anomalyPersistenceMapper.toMongoDocument(
-      AnomalyScenarios.domainBase()
-    );
-
-    expect(document).not.toHaveProperty('remedies');
-  });
-
   it('loads a stored document without remedies as an anomaly without remedies', () => {
     const anomaly = anomalyPersistenceMapper.fromMongoDocument(
       AnomalyScenarios.mongoBase()
@@ -95,11 +88,27 @@ describe('anomalyPersistenceMapper', () => {
     ).toStrictEqual(emergence);
   });
 
-  it('stores no emergence key for an anomaly without a model', () => {
+  it('stores favourable conditions and loads them back', () => {
+    const favourableConditions = FavourableConditionsMother.fullyStated();
+
     const document = anomalyPersistenceMapper.toMongoDocument(
-      AnomalyScenarios.domainBase()
+      AnomalyScenarios.diseaseWithFavourableConditions(favourableConditions)
     );
 
-    expect(document).not.toHaveProperty('emergence');
+    expect(document.favourableConditions).toStrictEqual(favourableConditions);
+    expect(
+      anomalyPersistenceMapper.fromMongoDocument(document).favourableConditions
+    ).toStrictEqual(favourableConditions);
   });
+
+  it.each(['remedies', 'emergence', 'favourableConditions'])(
+    'stores no %s key for an anomaly without it',
+    (key) => {
+      const document = anomalyPersistenceMapper.toMongoDocument(
+        AnomalyScenarios.domainBase()
+      );
+
+      expect(document).not.toHaveProperty(key);
+    }
+  );
 });

@@ -12,9 +12,9 @@ import { DailyWeatherRecordMother } from '../../../../Weather/History/domain/Dai
 import {
   clockAt,
   OUTLOOK_PRECISION,
-  temperatureOutlookFixture
-} from '../../../../Weather/Outlook/__mocks__/temperatureOutlookFixture.js';
-import { day } from '../../domain/degreeDays/SiteWeatherMother.js';
+  weatherOutlookFixture
+} from '../../../../Weather/Outlook/__mocks__/weatherOutlookFixture.js';
+import { day } from '../../domain/siteWeather/SiteWeatherMother.js';
 
 const MADRID = { latitude: 40.4168, longitude: -3.7038 };
 const MADRID_NEARBY = { latitude: 40.4171, longitude: -3.7035 };
@@ -26,7 +26,7 @@ const cellOf = (coordinates: { latitude: number; longitude: number }) =>
   ).value;
 
 const readerFixture = (clock?: () => Date) => {
-  const weather = temperatureOutlookFixture(
+  const weather = weatherOutlookFixture(
     new ForecastProviderFake({ timezone: 'UTC' }),
     clock
   );
@@ -34,7 +34,7 @@ const readerFixture = (clock?: () => Date) => {
   return {
     ...weather,
     reader: new OutlookSiteWeatherReader({
-      getTemperatureOutlook: weather.outlook
+      getWeatherOutlook: weather.outlook
     })
   };
 };
@@ -123,6 +123,60 @@ describe('OutlookSiteWeatherReader', () => {
     expect(site?.forecast[0]?.day.toString()).toBe('2026-06-10');
   });
 
+  it('gives the weather of a past or forecast day and nothing for another day', async () => {
+    const { history, reader } = readerFixture(clockAt('2026-06-10T08:00:00Z'));
+    await history.replaceDays(
+      DailyWeatherRecordMother.between({
+        cell: cellOf(MADRID),
+        from: '2026-06-01',
+        to: '2026-06-01',
+        agronomic: true
+      })
+    );
+
+    const site = (
+      await reader.read([
+        { siteId: 'a', coordinates: MADRID, pastFrom: day('2026-06-01') }
+      ])
+    ).get('a');
+
+    expect(site?.weatherOn(day('2026-06-01'))).toEqual({
+      min: 8,
+      max: 18,
+      mean: 13,
+      relativeHumidityMean: 58
+    });
+    expect(site?.weatherOn(day('2026-06-10'))).toEqual({ min: 12, max: 24 });
+    expect(site?.weatherOn(day('2026-05-31'))).toBeUndefined();
+  });
+
+  it('names the last day the forecast holds', async () => {
+    const { reader } = readerFixture(clockAt('2026-06-10T08:00:00Z'));
+
+    const site = (
+      await reader.read([{ siteId: 'a', coordinates: MADRID }])
+    ).get('a');
+
+    expect(site?.lastForecastDay?.toString()).toBe('2026-06-25');
+  });
+
+  it('names no last forecast day when no forecast could be obtained', async () => {
+    const weather = weatherOutlookFixture(
+      new ForecastProviderFake().becomeUnavailable(),
+      clockAt('2026-06-10T08:00:00Z')
+    );
+    const reader = new OutlookSiteWeatherReader({
+      getWeatherOutlook: weather.outlook
+    });
+
+    const site = (
+      await reader.read([{ siteId: 'a', coordinates: MADRID }])
+    ).get('a');
+
+    expect(site?.forecast).toEqual([]);
+    expect(site?.lastForecastDay).toBeUndefined();
+  });
+
   it("reads the typical temperatures from the cell's climatology, 29 February included", async () => {
     const { climatologies, reader } = readerFixture();
     await climatologies.save(
@@ -149,7 +203,7 @@ describe('OutlookSiteWeatherReader', () => {
   it('lets a storage error through', async () => {
     const { history, reader } = readerFixture();
     jest
-      .spyOn(history, 'findDailyTemperatures')
+      .spyOn(history, 'findDailyWeather')
       .mockRejectedValue(new TestError('storage down'));
 
     await expect(

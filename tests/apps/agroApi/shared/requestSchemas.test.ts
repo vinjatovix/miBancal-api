@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 import {
   boundedRecordSchema,
+  citationSourcesSchema,
   degreeDayBaseTemperatureSchema,
-  degreeDaySourcesSchema,
   degreeDayUpperCutoffSchema,
   httpUrlSchema,
   listSchema,
@@ -148,15 +148,15 @@ describe('shared requestSchemas', () => {
     });
   });
 
-  describe('degreeDaySourcesSchema', () => {
+  describe('citationSourcesSchema', () => {
     it('should trim every citation', () => {
-      expect(degreeDaySourcesSchema.parse(['  A source  '])).toEqual([
+      expect(citationSourcesSchema.parse(['  A source  '])).toEqual([
         'A source'
       ]);
     });
 
     it('should reject a blank citation', () => {
-      expect(degreeDaySourcesSchema.safeParse(['   ']).success).toBe(false);
+      expect(citationSourcesSchema.safeParse(['   ']).success).toBe(false);
     });
 
     it('should reject a list over the limit', () => {
@@ -165,7 +165,7 @@ describe('shared requestSchemas', () => {
         (_value, index) => `Source ${index}`
       );
 
-      expect(degreeDaySourcesSchema.safeParse(sources).success).toBe(false);
+      expect(citationSourcesSchema.safeParse(sources).success).toBe(false);
     });
   });
 

@@ -3,6 +3,7 @@ import type { Binary } from 'mongodb';
 import type { PestEmergenceChanges } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
 import type { Anomaly } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import type { AnomalyRemedyPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyRemedyPrimitives.js';
+import type { FavourableConditionsChanges } from '../../../../../../src/Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
 import type { AnomalyRepository } from '../../../../../../src/Contexts/Agro/Anomalies/domain/repositories/interfaces/AnomalyRepository.js';
 import { MongoAnomalyRepository } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/MongoAnomalyRepository.js';
 import { anomalyDomainMapper } from '../../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
@@ -13,6 +14,7 @@ import {
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 
@@ -234,6 +236,130 @@ describe('Anomaly persistence of resources, confusedWith and remedies', () => {
       await repository.save(anomaly);
 
       expect(await readStored(anomaly.idValue)).not.toHaveProperty('emergence');
+    });
+  });
+
+  describe('favourable conditions', () => {
+    const updateAndWrite = async (
+      anomaly: Anomaly,
+      favourableConditions: FavourableConditionsChanges | null
+    ): Promise<void> => {
+      const before = anomalyDomainMapper.toPrimitives(anomaly);
+      anomaly.updateGuidance({ favourableConditions }, USER);
+      const after = anomalyDomainMapper.toPrimitives(anomaly);
+
+      anomaly.syncVersion(await repository.updateWithDiff(before, after));
+    };
+
+    const holdsNoNullOrEmptyList = (value: unknown): boolean => {
+      if (value === null) return false;
+      if (Array.isArray(value)) {
+        return value.length > 0 && value.every(holdsNoNullOrEmptyList);
+      }
+      if (typeof value === 'object') {
+        return Object.values(value).every(holdsNoNullOrEmptyList);
+      }
+      return true;
+    };
+
+    const REWRITTEN_KEYS = new Set([
+      'favourableConditions',
+      'metadata',
+      'version'
+    ]);
+
+    const withoutRewrittenKeys = (
+      document: StoredAnomaly | null
+    ): Record<string, unknown> =>
+      Object.fromEntries(
+        Object.entries(document ?? {}).filter(
+          ([key]) => !REWRITTEN_KEYS.has(key)
+        )
+      );
+
+    const storedWithConditions = async (): Promise<Anomaly> => {
+      const anomaly = AnomalyScenarios.diseaseWithFavourableConditions(
+        FavourableConditionsMother.fullyStated()
+      );
+      await repository.save(anomaly);
+      return anomaly;
+    };
+
+    it('stores the conditions and loads them back', async () => {
+      const anomaly = await storedWithConditions();
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.favourableConditions).toStrictEqual(
+        FavourableConditionsMother.fullyStated()
+      );
+      const loaded = await repository.findById(anomaly.idValue);
+      expect(loaded?.favourableConditions).toStrictEqual(
+        FavourableConditionsMother.fullyStated()
+      );
+    });
+
+    it('rewrites only the conditions when their humidity range is replaced', async () => {
+      const anomaly = await storedWithConditions();
+      const before = await readStored(anomaly.idValue);
+
+      await updateAndWrite(
+        anomaly,
+        FavourableConditionsMother.humidityOnly({ max: 90 })
+      );
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.favourableConditions).toStrictEqual({
+        ...FavourableConditionsMother.fullyStated(),
+        humidity: { max: 90 }
+      });
+      expect(stored?.version).toBe(1);
+      expect(withoutRewrittenKeys(stored)).toStrictEqual(
+        withoutRewrittenKeys(before)
+      );
+    });
+
+    it('removes the key when the conditions are cleared', async () => {
+      const anomaly = await storedWithConditions();
+
+      await updateAndWrite(anomaly, null);
+
+      expect(await readStored(anomaly.idValue)).not.toHaveProperty(
+        'favourableConditions'
+      );
+    });
+
+    it.each([
+      ['humidity', FavourableConditionsMother.clearingHumidity()],
+      ['wetLeaves', FavourableConditionsMother.clearingWetLeaves()]
+    ])('removes only %s when it is cleared', async (key, changes) => {
+      const anomaly = await storedWithConditions();
+
+      await updateAndWrite(anomaly, changes);
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.favourableConditions).not.toHaveProperty(key);
+      expect(stored?.favourableConditions).toMatchObject({
+        temperature: { min: 15, max: 25 },
+        consecutiveDays: 2
+      });
+    });
+
+    it('leaves no null or empty list anywhere in the document', async () => {
+      const anomaly = await storedWithConditions();
+
+      await updateAndWrite(anomaly, {
+        humidity: null,
+        wetLeaves: null,
+        approximate: false,
+        sources: []
+      });
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.favourableConditions).toStrictEqual({
+        temperature: { min: 15, max: 25 },
+        consecutiveDays: 2
+      });
+      expect(holdsNoNullOrEmptyList(stored)).toBe(true);
     });
   });
 });

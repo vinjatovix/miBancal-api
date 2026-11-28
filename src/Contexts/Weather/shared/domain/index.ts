@@ -1,6 +1,7 @@
 export * from './AgronomicMeasurements.js';
 export * from './civilDay.js';
 export * from './DailyTemperatureSample.js';
+export * from './DailyWeatherSample.js';
 export * from './DateRange.js';
 export * from './ForecastHorizon.js';
 export * from './LunarEphemeris.js';

@@ -1,4 +1,4 @@
-import { mergeSiteWeatherNeeds } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
+import { mergeSiteWeatherNeeds } from '../../../../../../src/Contexts/Agro/shared/domain/siteWeather/index.js';
 import { day } from './SiteWeatherMother.js';
 
 describe('mergeSiteWeatherNeeds', () => {

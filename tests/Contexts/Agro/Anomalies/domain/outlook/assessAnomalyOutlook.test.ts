@@ -1,13 +1,17 @@
-import type { PestEmergenceView } from '../../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
+import type {
+  FavourableConditionsView,
+  PestEmergenceView
+} from '../../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import {
   anomalyOutlookToPrimitives,
   assessAnomalyOutlook
-} from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
+} from '../../../../../../src/Contexts/Agro/Anomalies/domain/outlook/index.js';
 import {
   SiteWeatherMother,
   temperatures
-} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
-import { PestEmergenceViewMother } from './PestEmergenceViewMother.js';
+} from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
+import { PestEmergenceViewMother } from '../emergence/PestEmergenceViewMother.js';
+import { FavourableConditionsViewMother } from '../favourableConditions/FavourableConditionsViewMother.js';
 
 const weather = SiteWeatherMother.on('2026-03-10')
   .withForecast(temperatures(10, 20))
@@ -15,8 +19,10 @@ const weather = SiteWeatherMother.on('2026-03-10')
   .build();
 const FROM_MARCH = { countFrom: { month: 3, day: 1 } };
 
-const outlookOf = (pests: PestEmergenceView[]) =>
-  assessAnomalyOutlook({ hemisphere: 'north', weather, pests });
+const outlookOf = (
+  pests: PestEmergenceView[],
+  sheets: FavourableConditionsView[] = []
+) => assessAnomalyOutlook({ hemisphere: 'north', weather, pests, sheets });
 
 describe('anomaly outlook', () => {
   it("is available as of the site's today with one window per pest in read order", () => {
@@ -42,7 +48,8 @@ describe('anomaly outlook', () => {
       status: 'available',
       asOf: '2026-03-10',
       hemisphere: 'north',
-      emergenceWindows: []
+      emergenceWindows: [],
+      favourableConditions: []
     });
   });
 
@@ -86,7 +93,8 @@ describe('anomaly outlook', () => {
             }
           ]
         }
-      ]
+      ],
+      favourableConditions: []
     });
   });
 
@@ -125,5 +133,69 @@ describe('anomaly outlook', () => {
         }
       ]
     });
+  });
+
+  it('lists one favourable-conditions entry per sheet, in read order, over the same days', () => {
+    const outlook = outlookOf(
+      [PestEmergenceViewMother.base()],
+      [
+        FavourableConditionsViewMother.base({ slug: 'a-first' }),
+        FavourableConditionsViewMother.pest({ slug: 'b-second' })
+      ]
+    );
+
+    expect(outlook.emergenceWindows).toHaveLength(1);
+    expect(outlook.favourableConditions.map(({ slug }) => slug)).toEqual([
+      'a-first',
+      'b-second'
+    ]);
+    expect(outlook.favourableConditions.map(({ days }) => days.length)).toEqual(
+      [23, 23]
+    );
+    expect(outlook.favourableConditions[0]?.days[7]?.date).toEqual(
+      outlook.asOf
+    );
+  });
+
+  it('lists a pest with a model and conditions in both lists', () => {
+    const primitives = anomalyOutlookToPrimitives(
+      outlookOf(
+        [PestEmergenceViewMother.base({ slug: 'mosca' })],
+        [FavourableConditionsViewMother.pest({ slug: 'mosca' })]
+      )
+    );
+
+    expect(primitives).toMatchObject({
+      emergenceWindows: [{ slug: 'mosca' }],
+      favourableConditions: [{ slug: 'mosca', category: 'pest' }]
+    });
+  });
+
+  it('gives a southern site the same favourable-conditions entries, with no approximate mark for the hemisphere', () => {
+    const sheets = [FavourableConditionsViewMother.base()];
+    const north = assessAnomalyOutlook({
+      hemisphere: 'north',
+      weather,
+      pests: [],
+      sheets
+    });
+    const south = assessAnomalyOutlook({
+      hemisphere: 'south',
+      weather,
+      pests: [],
+      sheets
+    });
+
+    expect(south.favourableConditions).toEqual(north.favourableConditions);
+    expect(south.favourableConditions[0]?.approximate).toBe(false);
+  });
+
+  it('keeps the unavailable outlook to its status and reason', () => {
+    expect(
+      anomalyOutlookToPrimitives({
+        status: 'unavailable',
+        reason: 'noSiteCoordinates'
+      })
+    ).toStrictEqual({ status: 'unavailable', reason: 'noSiteCoordinates' });
   });
 });

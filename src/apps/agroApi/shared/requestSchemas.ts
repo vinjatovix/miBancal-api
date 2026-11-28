@@ -73,7 +73,7 @@ export const degreeDayBaseTemperatureSchema = z
 
 export const degreeDayUpperCutoffSchema = z.number().max(UPPER_CUTOFF_MAX);
 
-export const degreeDaySourcesSchema = listSchema(requiredLongTextSchema);
+export const citationSourcesSchema = listSchema(requiredLongTextSchema);
 
 /** An absolute `http(s)` URL; other schemes (`javascript:`…) are rejected. */
 export const httpUrlSchema = z

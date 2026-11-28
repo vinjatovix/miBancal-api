@@ -1,9 +1,7 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
 import type { Hemisphere } from '../../../Locations/domain/entities/types/Hemisphere.js';
-import {
-  DegreeDayProjector,
-  type SiteWeather
-} from '../../../shared/domain/degreeDays/index.js';
+import { DegreeDayProjector } from '../../../shared/domain/degreeDays/index.js';
+import type { SiteWeather } from '../../../shared/domain/siteWeather/index.js';
 import { countFromIn, seasonContaining } from './EmergenceSeason.js';
 import { SeasonDegreeDays } from './SeasonDegreeDays.js';
 import type {

@@ -28,7 +28,7 @@ const CELL = GeographicCell.fromCoordinates(
   Coordinates.fromPrimitives({ latitude: 40.4168, longitude: -3.7038 }),
   6
 );
-const CACHE_KEY = `weather:forecast:v3:${CELL.value}`;
+const CACHE_KEY = `weather:forecast:v4:${CELL.value}`;
 
 type Fixture = {
   provider: ForecastProviderFake;
@@ -75,6 +75,22 @@ const seedCached = (
 };
 
 describe('ResolveCellForecast', () => {
+  it('ignores a snapshot cached under the previous key and asks the provider', async () => {
+    const { provider, cache, resolve } = fixture();
+    cache.seed(
+      `weather:forecast:v3:${CELL.value}`,
+      buildForecastSnapshot({
+        cell: CELL.value,
+        coordinates: CELL.coordinates.toPrimitives(),
+        freshness: 'fresh'
+      })
+    );
+
+    await resolve.execute(CELL);
+
+    expect(provider.calls).toBe(1);
+  });
+
   it('returns a fresh cached forecast without asking the provider', async () => {
     const { provider, cache, resolve } = fixture();
     const cached = seedCached(cache, 'fresh');

@@ -3,7 +3,7 @@ import {
   projectionToPrimitives,
   ProjectionUnavailableReason
 } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
-import { day } from './SiteWeatherMother.js';
+import { day } from '../siteWeather/SiteWeatherMother.js';
 
 describe('degree day primitives', () => {
   describe('projectionToPrimitives', () => {

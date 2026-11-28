@@ -9,6 +9,7 @@ import type {
   AnomalyReadRepository,
   AnomalyReadView,
   AnomalySparseView,
+  FavourableConditionsView,
   PestEmergenceView
 } from '../../application/queries/index.js';
 import type { AnomalyFilter } from '../../domain/entities/types/AnomalyFilter.js';
@@ -41,6 +42,7 @@ const ANOMALY_PROJECTION = {
   confusedWith: 1,
   remedies: 1,
   emergence: 1,
+  favourableConditions: 1,
   status: 1,
   deletedAt: 1,
   metadata: 1,
@@ -48,6 +50,15 @@ const ANOMALY_PROJECTION = {
 } as const satisfies Record<Exclude<AnomalyField, 'id'>, 1>;
 
 const SLUG_PROJECTION = { slug: 1 } as const;
+
+const FAVOURABLE_CONDITIONS_PROJECTION = {
+  _id: 0,
+  slug: 1,
+  name: 1,
+  category: 1,
+  scientificName: 1,
+  favourableConditions: 1
+} as const;
 
 const PEST_EMERGENCE_PROJECTION = {
   _id: 0,
@@ -62,6 +73,7 @@ const PEST_EMERGENCE_PROJECTION = {
 const ACTIVE_STATUS: AnomalyReadView['status'] = 'ACTIVE';
 const DELETED_STATUS: AnomalyReadView['status'] = 'DELETED';
 const PEST_CATEGORY: AnomalyReadView['category'] = 'pest';
+const DISEASE_CATEGORY: AnomalyReadView['category'] = 'disease';
 
 type StoredAnomalySlug = Pick<StoredAnomalyDocument, 'slug'>;
 
@@ -156,6 +168,20 @@ export class MongoAnomalyReadRepository
           emergence: { $exists: true }
         },
         { projection: PEST_EMERGENCE_PROJECTION }
+      )
+      .sort({ slug: 1 })
+      .toArray();
+  }
+
+  async listActiveFavourableConditions(): Promise<FavourableConditionsView[]> {
+    return this.collection()
+      .find<FavourableConditionsView>(
+        {
+          status: ACTIVE_STATUS,
+          category: { $in: [DISEASE_CATEGORY, PEST_CATEGORY] },
+          favourableConditions: { $exists: true }
+        },
+        { projection: FAVOURABLE_CONDITIONS_PROJECTION }
       )
       .sort({ slug: 1 })
       .toArray();

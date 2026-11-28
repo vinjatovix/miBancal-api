@@ -48,10 +48,10 @@ Every route is auth-guarded and owner-scoped; cross-owner access answers
 | `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`. |
 | `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                     |
 | `GET`    | `/api/v1/locations/{id}/layout`          | Returns site canvas dimensions, placed beds with relative coordinates/rotation, projected plant coordinates, and cross-bed companion relationships. Strong ETag.              |
-| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Spring emergence windows of pests at the site (§3.1). No ETag.                                                                                                                |
+| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Spring emergence windows of pests and favourable weather for diseases and pests at the site (§3.1). No ETag.                                                                  |
 | `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.       |
 
-### 3.1 Anomaly outlook (Iteration 84g)
+### 3.1 Anomaly outlook (Iterations 84g and 84h)
 
 `GET /api/v1/locations/{id}/anomaly-outlook` tells the owner when the first spring
 generation of each pest is due at the site. It is computed on each read, never
@@ -59,9 +59,10 @@ stored, and carries **no `ETag`**: its content changes with the weather while th
 location's version does not. A foreign, deleted or unknown location answers `404`.
 
 - Without coordinates: `{ status: 'unavailable', reason: 'noSiteCoordinates' }`.
-- Otherwise: `{ status: 'available', asOf, hemisphere, emergenceWindows }`, one window
-  per active pest with an [emergence model](knowledge.md), by slug. It reads no bed
-  or crop.
+- Otherwise: `{ status: 'available', asOf, hemisphere, emergenceWindows,
+favourableConditions }`: one window per active pest with an
+  [emergence model](knowledge.md), and one entry per active disease or pest with
+  [favourable conditions](knowledge.md), both by slug. It reads no bed or crop.
 - **Season**: the calendar year in the north; 1 July to 30 June in the south, where
   the model's count-from day moves six months later (to the month's last day when
   shorter) and every window is marked `approximate`.
@@ -71,8 +72,22 @@ location's version does not. A foreign, deleted or unknown location answers `404
   projection: a forecast day, a range from the typical temperatures ±1.5 °C, or
   `unavailable` (`weatherHistoryIncomplete` when more than 7 counted days have no
   weather, `typicalTemperaturesUnavailable`, `notReachedWithinYear`).
+- **Favourable conditions** (Iteration 84h): each entry lists the 7 completed days
+  before `asOf`, then the forecast days from `asOf` (up to 16; the 16 days from
+  `asOf` without weather when no forecast can be obtained), each marked
+  `favourable`, `notFavourable` or `withoutWeather`. A day is favourable when its
+  mean temperature (the midpoint of min and max when no mean is known) lies in the
+  range, its mean humidity meets the humidity range when there is one, and its
+  expected hours of wet leaves reach `wetLeaves.minHours` when the conditions need
+  them; any criterion failed makes it not favourable, otherwise any measurement
+  missing makes it without weather. Each run of at least `consecutiveDays`
+  favourable days is a stretch with `firstDay`, `requirementMetOn`, `lastDay` and
+  a `timing` of `ended`, `underWay` or `expected`; a day without weather ends a
+  run. The entry carries `daysWithoutWeather` and is `approximate` when the
+  conditions are or need wet leaves. The hemisphere changes nothing. Present it
+  as "favourable conditions: inspect or protect", never as infection.
 - The site's weather is read once per outlook, through the Agro port
-  `SiteWeatherReader` ([weather.md §8](weather.md)).
+  `SiteWeatherReader` ([weather.md §8](weather.md)), for both lists.
 
 ## 4. RELATIONSHIPS
 

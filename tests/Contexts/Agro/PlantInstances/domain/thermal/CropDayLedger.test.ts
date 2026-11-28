@@ -5,14 +5,14 @@ import {
   CropDayLedger,
   nurseryPeriodOf
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
-import { type SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
+import type { SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/siteWeather/index.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 import { PlantThermalBuilder } from '../../../Plants/domain/mothers/PlantThermalBuilder.js';
 import {
   day,
   SiteWeatherMother,
   temperatures
-} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
+} from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
 import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
 import { TransplantRecordMother } from '../mothers/TransplantRecordMother.js';
 import { CropPlacesMother } from './CropPlacesMother.js';

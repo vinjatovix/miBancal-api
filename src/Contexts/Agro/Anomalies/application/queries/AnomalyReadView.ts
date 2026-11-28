@@ -6,9 +6,11 @@ import type {
   AnomalyStatus,
   RemedyPurpose
 } from '../../domain/entities/types/index.js';
+import type { FavourableConditionsPrimitives } from '../../domain/favourableConditions/index.js';
 import type { RemedySummaryView } from './RemedySummaryReader.js';
 
 export type { PestEmergenceView } from '../../domain/emergence/index.js';
+export type { FavourableConditionsView } from '../../domain/favourableConditions/index.js';
 
 export type RemedyInputView = string | RemedySummaryView;
 
@@ -46,6 +48,7 @@ export type AnomalyReadView = {
   readonly confusedWith?: string[];
   readonly remedies?: AnomalyRemedyView[];
   readonly emergence?: PestEmergencePrimitives;
+  readonly favourableConditions?: FavourableConditionsPrimitives;
   /** `ACTIVE` or `DELETED`. */
   readonly status: `${AnomalyStatus}`;
   /** Present only while `DELETED`; omitted for an active anomaly. */
@@ -72,6 +75,7 @@ export const ANOMALY_FIELDS = [
   'confusedWith',
   'remedies',
   'emergence',
+  'favourableConditions',
   'status',
   'deletedAt',
   'metadata',

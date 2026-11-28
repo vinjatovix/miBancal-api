@@ -164,7 +164,7 @@ import type {
   WeatherCellRepository,
   WeatherHistoryRepository
 } from '../../../Contexts/Weather/History/domain/index.js';
-import type { GetTemperatureOutlook } from '../../../Contexts/Weather/Outlook/application/useCases/GetTemperatureOutlook.js';
+import type { GetWeatherOutlook } from '../../../Contexts/Weather/Outlook/application/useCases/GetWeatherOutlook.js';
 import type { LunarEphemeris } from '../../../Contexts/Weather/shared/domain/index.js';
 import type { DBEnvironmentArranger } from '../../../shared/infrastructure/persistence/index.js';
 import type {
@@ -410,7 +410,7 @@ export type ContainerCradle = {
   deletePlantRelation: DeletePlantRelation;
   getForecast: GetForecast;
   resolveCellForecast: ResolveCellForecast;
-  getTemperatureOutlook: GetTemperatureOutlook;
+  getWeatherOutlook: GetWeatherOutlook;
   getCellClimatology: GetCellClimatology;
   queryHistory: QueryHistory;
   registerRequestedCell: RegisterRequestedCell;

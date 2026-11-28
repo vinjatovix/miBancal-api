@@ -1,41 +1,15 @@
-import type { Hemisphere } from '../../../Locations/domain/entities/types/Hemisphere.js';
 import {
   oneDecimal,
-  projectionToPrimitives,
-  type SiteWeather
+  projectionToPrimitives
 } from '../../../shared/domain/degreeDays/index.js';
-import { assessEmergenceWindow } from './assessEmergenceWindow.js';
 import type {
-  AnomalyOutlook,
-  AnomalyOutlookPrimitives,
-  AvailableAnomalyOutlook,
   EmergenceProjection,
   EmergenceProjectionPrimitives,
   EmergenceThresholdOutlook,
   EmergenceThresholdOutlookPrimitives,
   EmergenceWindow,
-  EmergenceWindowPrimitives,
-  PestEmergenceView
+  EmergenceWindowPrimitives
 } from './types/index.js';
-
-export type AnomalyOutlookInput = {
-  readonly hemisphere: Hemisphere;
-  readonly weather: SiteWeather;
-  readonly pests: readonly PestEmergenceView[];
-};
-
-export const assessAnomalyOutlook = ({
-  hemisphere,
-  weather,
-  pests
-}: AnomalyOutlookInput): AvailableAnomalyOutlook => ({
-  status: 'available',
-  asOf: weather.today,
-  hemisphere,
-  emergenceWindows: pests.map((pest) =>
-    assessEmergenceWindow({ pest, weather, hemisphere })
-  )
-});
 
 const emergenceProjectionToPrimitives = (
   projection: EmergenceProjection
@@ -74,7 +48,7 @@ const thresholdToPrimitives = (
   }
 };
 
-const windowToPrimitives = (
+export const emergenceWindowToPrimitives = (
   window: EmergenceWindow
 ): EmergenceWindowPrimitives => ({
   slug: window.slug,
@@ -89,15 +63,3 @@ const windowToPrimitives = (
   approximate: window.approximate,
   thresholds: window.thresholds.map(thresholdToPrimitives)
 });
-
-export const anomalyOutlookToPrimitives = (
-  outlook: AnomalyOutlook
-): AnomalyOutlookPrimitives =>
-  outlook.status === 'unavailable'
-    ? { status: 'unavailable', reason: outlook.reason }
-    : {
-        status: 'available',
-        asOf: outlook.asOf.toString(),
-        hemisphere: outlook.hemisphere,
-        emergenceWindows: outlook.emergenceWindows.map(windowToPrimitives)
-      };

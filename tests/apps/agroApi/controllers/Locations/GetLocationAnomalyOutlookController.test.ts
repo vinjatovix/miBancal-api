@@ -71,7 +71,8 @@ describe('GetLocationAnomalyOutlookController', () => {
       status: 'available',
       asOf: '2026-06-21',
       hemisphere: 'north',
-      emergenceWindows: []
+      emergenceWindows: [],
+      favourableConditions: []
     });
   });
 

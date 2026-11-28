@@ -3,7 +3,7 @@ import {
   day,
   SiteWeatherMother,
   temperatures
-} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
+} from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
 
 const TODAY = '2026-03-10';
 const BASE_FIVE = { baseTemperature: 5 };

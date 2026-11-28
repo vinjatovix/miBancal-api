@@ -2,7 +2,11 @@ import type {
   DailyWeatherRecord,
   WeatherHistoryRepository
 } from '../../../../../src/Contexts/Weather/History/domain/index.js';
-import type { DailyTemperatureSample } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
+import {
+  dailyWeatherSample,
+  type DailyTemperatureSample,
+  type DailyWeatherSample
+} from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 
 const sampleOf = ({
   date,
@@ -12,6 +16,18 @@ const sampleOf = ({
   ...(min !== undefined ? { min } : {}),
   ...(max !== undefined ? { max } : {})
 });
+
+const weatherSampleOf = ({
+  date,
+  temperature: { min, max, mean },
+  agronomy
+}: DailyWeatherRecord): DailyWeatherSample =>
+  dailyWeatherSample(date, {
+    min,
+    max,
+    mean,
+    relativeHumidityMean: agronomy?.relativeHumidity?.mean
+  });
 
 const byDate = (a: DailyWeatherRecord, b: DailyWeatherRecord): number =>
   a.date.localeCompare(b.date);
@@ -59,6 +75,14 @@ export class InMemoryWeatherHistoryRepository implements WeatherHistoryRepositor
     to: string
   ): Promise<DailyTemperatureSample[]> {
     return Promise.resolve(this.inRange(cell, from, to).map(sampleOf));
+  }
+
+  findDailyWeather(
+    cell: string,
+    from: string,
+    to: string
+  ): Promise<DailyWeatherSample[]> {
+    return Promise.resolve(this.inRange(cell, from, to).map(weatherSampleOf));
   }
 
   storedDay(cell: string, date: string): DailyWeatherRecord | undefined {

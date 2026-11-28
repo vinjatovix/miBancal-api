@@ -1,6 +1,6 @@
 import { GetCellClimatology } from '../../../../../src/Contexts/Weather/Climatology/application/useCases/GetCellClimatology.js';
 import { ResolveCellForecast } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/ResolveCellForecast.js';
-import { GetTemperatureOutlook } from '../../../../../src/Contexts/Weather/Outlook/application/useCases/GetTemperatureOutlook.js';
+import { GetWeatherOutlook } from '../../../../../src/Contexts/Weather/Outlook/application/useCases/GetWeatherOutlook.js';
 import { CacheRepositoryFake } from '../../../shared/__mocks__/CacheRepositoryFake.js';
 import {
   fakeLogger,
@@ -13,24 +13,24 @@ import { InMemoryWeatherHistoryRepository } from '../../History/__mocks__/InMemo
 
 export const OUTLOOK_PRECISION = 6;
 
-export type TemperatureOutlookFixture = {
+export type WeatherOutlookFixture = {
   provider: ForecastProviderFake;
   cache: CacheRepositoryFake;
   history: InMemoryWeatherHistoryRepository;
   climatologies: InMemoryCellClimatologyRepository;
   registration: RegisterRequestedCellFake;
   logger: FakeLogger;
-  outlook: GetTemperatureOutlook;
+  outlook: GetWeatherOutlook;
 };
 
 export const clockAt = (instant: string): (() => Date) => {
   return () => new Date(instant);
 };
 
-export const temperatureOutlookFixture = (
+export const weatherOutlookFixture = (
   provider = new ForecastProviderFake(),
   clock: () => Date = () => new Date()
-): TemperatureOutlookFixture => {
+): WeatherOutlookFixture => {
   const cache = new CacheRepositoryFake();
   const history = new InMemoryWeatherHistoryRepository();
   const climatologies = new InMemoryCellClimatologyRepository();
@@ -52,7 +52,7 @@ export const temperatureOutlookFixture = (
     climatologies,
     registration,
     logger,
-    outlook: new GetTemperatureOutlook({
+    outlook: new GetWeatherOutlook({
       resolveCellForecast,
       weatherHistoryRepository: history,
       getCellClimatology: new GetCellClimatology({

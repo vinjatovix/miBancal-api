@@ -1,4 +1,7 @@
-import type { DailyTemperatureSample } from '../../shared/domain/index.js';
+import type {
+  DailyTemperatureSample,
+  DailyWeatherSample
+} from '../../shared/domain/index.js';
 import type { DailyWeatherRecord } from './DailyWeatherRecord.js';
 
 export interface WeatherHistoryRepository {
@@ -14,4 +17,9 @@ export interface WeatherHistoryRepository {
     from: string,
     to: string
   ): Promise<DailyTemperatureSample[]>;
+  findDailyWeather(
+    cell: string,
+    from: string,
+    to: string
+  ): Promise<DailyWeatherSample[]>;
 }

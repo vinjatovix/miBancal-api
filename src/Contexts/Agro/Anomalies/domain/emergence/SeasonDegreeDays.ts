@@ -1,9 +1,9 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
 import {
   dailyDegreeDays,
-  type DegreeDayProfile,
-  type SiteWeather
+  type DegreeDayProfile
 } from '../../../shared/domain/degreeDays/index.js';
+import type { SiteWeather } from '../../../shared/domain/siteWeather/index.js';
 
 export type SeasonDegreeDaysInput = {
   readonly weather: SiteWeather;

@@ -1,7 +1,11 @@
 import type { Db } from 'mongodb';
 
 import { MongoRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoRepository.js';
-import type { DailyTemperatureSample } from '../../../shared/domain/index.js';
+import {
+  dailyWeatherSample,
+  type DailyTemperatureSample,
+  type DailyWeatherSample
+} from '../../../shared/domain/index.js';
 import type {
   DailyWeatherRecord,
   WeatherHistoryRepository
@@ -36,6 +40,30 @@ const toSample = ({
   ...(temperature?.min !== undefined ? { min: temperature.min } : {}),
   ...(temperature?.max !== undefined ? { max: temperature.max } : {})
 });
+
+type DailyWeatherDocument = {
+  date: string;
+  temperature?: { min?: number; max?: number; mean?: number };
+  agronomy?: { relativeHumidity?: { mean?: number } };
+};
+
+const WEATHER_PROJECTION = {
+  ...TEMPERATURE_PROJECTION,
+  'temperature.mean': 1,
+  'agronomy.relativeHumidity.mean': 1
+};
+
+const toWeatherSample = ({
+  date,
+  temperature,
+  agronomy
+}: DailyWeatherDocument): DailyWeatherSample =>
+  dailyWeatherSample(date, {
+    min: temperature?.min,
+    max: temperature?.max,
+    mean: temperature?.mean,
+    relativeHumidityMean: agronomy?.relativeHumidity?.mean
+  });
 
 export class MongoWeatherHistoryRepository
   extends MongoRepository
@@ -121,5 +149,24 @@ export class MongoWeatherHistoryRepository
       .toArray();
 
     return documents.map(toSample);
+  }
+
+  async findDailyWeather(
+    cell: string,
+    from: string,
+    to: string
+  ): Promise<DailyWeatherSample[]> {
+    const documents = await this.collection()
+      .find<DailyWeatherDocument>(
+        { cell, date: { $gte: from, $lte: to } },
+        {
+          projection: WEATHER_PROJECTION,
+          sort: { date: 1 },
+          ...this.sessionOptions()
+        }
+      )
+      .toArray();
+
+    return documents.map(toWeatherSample);
   }
 }

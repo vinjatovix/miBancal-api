@@ -1546,7 +1546,14 @@ paths:
         without coordinates answers `unavailable`. Never carries an ETag: its
         content changes with the weather while the location's version does not.
         The first read for a site whose forecast is not cached takes as long as
-        a forecast request.
+        a forecast request. It also lists every active disease and pest whose
+        sheet holds favourable conditions, with each day of the 7 completed
+        days before `asOf` and of the forecast from `asOf` (up to 16 days)
+        marked favourable, not favourable or without weather, and the stretches
+        of favourable days long enough to matter. Past days use the stored
+        weather and the forecast service's past days; leaf wetness always comes
+        from the forecast service. Present stretches as "favourable conditions:
+        inspect or protect", never as infection.
       security:
         - bearerAuth: []
       parameters:
@@ -2959,8 +2966,8 @@ components:
         of top-level fields: `id`, `slug`, `name`, `scientificName`, `category`,
         `description`, `symptoms`, `damage`, `causes`, `affectedCrops`,
         `prevention`, `treatment`, `naturalEnemies`, `resources`,
-        `confusedWith`, `remedies`, `emergence`, `status`, `deletedAt`,
-        `metadata`, `version`. Same rules as for plants.
+        `confusedWith`, `remedies`, `emergence`, `favourableConditions`,
+        `status`, `deletedAt`, `metadata`, `version`. Same rules as for plants.
       style: deepObject
       explode: true
       schema:
@@ -3758,6 +3765,96 @@ components:
           allOf:
             - $ref: '#/components/schemas/RequiredLongText'
 
+    FavourableConditions:
+      type: object
+      description: >-
+        Weather that favours a disease or a pest that breeds all year, judged on
+        each day's mean temperature, optional mean relative humidity and optional
+        expected hours of wet leaves (the provider's mean leaf-wetness probability
+        × 24 / 100). A day meets the conditions when every set criterion holds
+        (bounds included); `consecutiveDays` such days in a row form a favourable
+        stretch. Only on diseases and pests. `humidity`, `wetLeaves`, `approximate`
+        and `sources` are omitted when not set (never null or empty). Orientative:
+        favourable conditions, not infection.
+      required: [temperature, consecutiveDays]
+      additionalProperties: false
+      properties:
+        temperature:
+          $ref: '#/components/schemas/FavourableTemperatureRange'
+        humidity:
+          $ref: '#/components/schemas/FavourableHumidityRange'
+        wetLeaves:
+          $ref: '#/components/schemas/FavourableWetLeaves'
+        consecutiveDays:
+          $ref: '#/components/schemas/FavourableConsecutiveDays'
+        approximate:
+          type: boolean
+          description: >-
+            The figures were translated from an hourly rule, or stand for the most
+            common species of a sheet that groups several. Reads return it only
+            when true; `false` is stored as absent.
+        sources:
+          $ref: '#/components/schemas/ThermalSources'
+
+    FavourableTemperatureRange:
+      type: object
+      description: Range of the daily mean temperature in °C; `min` must be below `max`.
+      required: [min, max]
+      additionalProperties: false
+      properties:
+        min:
+          type: number
+          minimum: -5
+          maximum: 50
+          example: 10
+        max:
+          type: number
+          minimum: -5
+          maximum: 50
+          example: 25
+
+    FavourableHumidityRange:
+      type: object
+      description: >-
+        Range of the daily mean relative humidity in %. At least one bound; when
+        both are set, `min` must be below `max`. A minimum alone suits humid
+        weather (fungi), a maximum alone dry weather (spider mite).
+      additionalProperties: false
+      properties:
+        min:
+          type: number
+          minimum: 0
+          maximum: 100
+          example: 80
+        max:
+          type: number
+          minimum: 0
+          maximum: 100
+          example: 50
+
+    FavourableWetLeaves:
+      type: object
+      description: >-
+        Fewest expected hours of wet leaves per day. A day's expected hours are
+        its mean leaf-wetness probability (%) × 24 / 100, an estimate of the
+        weather provider, not a sensor reading.
+      required: [minHours]
+      additionalProperties: false
+      properties:
+        minHours:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 24
+          example: 6
+
+    FavourableConsecutiveDays:
+      type: integer
+      description: Favourable days in a row needed; at most 7, the past days the outlook shows.
+      minimum: 1
+      maximum: 7
+      example: 2
+
     Anomaly:
       type: object
       required: [id, slug, name, category, status]
@@ -3805,6 +3902,8 @@ components:
           $ref: '#/components/schemas/AnomalyRemedyViewList'
         emergence:
           $ref: '#/components/schemas/PestEmergence'
+        favourableConditions:
+          $ref: '#/components/schemas/FavourableConditions'
         status:
           $ref: '#/components/schemas/AnomalyStatus'
         deletedAt:
@@ -3867,6 +3966,8 @@ components:
           $ref: '#/components/schemas/AnomalyRemedyViewList'
         emergence:
           $ref: '#/components/schemas/PestEmergence'
+        favourableConditions:
+          $ref: '#/components/schemas/FavourableConditions'
         status:
           $ref: '#/components/schemas/AnomalyStatus'
         deletedAt:
@@ -3977,6 +4078,12 @@ components:
             Only when `category` is `pest`, otherwise 400 at `emergence`.
           allOf:
             - $ref: '#/components/schemas/PestEmergence'
+        favourableConditions:
+          description: >-
+            Only when `category` is `disease` or `pest`, otherwise 400 at
+            `favourableConditions`.
+          allOf:
+            - $ref: '#/components/schemas/FavourableConditions'
 
     UpdateAnomaly:
       description: >
@@ -4089,6 +4196,66 @@ components:
               $ref: '#/components/schemas/EmergenceCountFrom'
             thresholds:
               $ref: '#/components/schemas/EmergenceThresholds'
+            sources:
+              type: array
+              nullable: true
+              maxItems: 200
+              items:
+                $ref: '#/components/schemas/RequiredLongText'
+        favourableConditions:
+          type: object
+          nullable: true
+          additionalProperties: false
+          description: >-
+            `favourableConditions: null` removes the conditions (no-op when there
+            are none). An absent key keeps the stored value. When the sheet
+            already has conditions the object is merged into them:
+            `consecutiveDays` replaces the stored value; `temperature`,
+            `humidity` and `wetLeaves` replace the stored ones whole; `null` for
+            `humidity`, `wetLeaves`, `approximate` or `sources` removes them
+            (`approximate: false` and `sources: []` too). When it has none the
+            object must include `temperature` and `consecutiveDays`, otherwise
+            400 (`{}` included); with conditions, `{}` changes nothing. Rules are
+            checked on the resulting conditions. Only on diseases and pests,
+            judged on the resulting sheet: conditions sent to a disorder are
+            refused at `favourableConditions` even without `category` in the
+            request, and a change to `disorder` of a sheet with conditions is
+            refused at `category` unless the same request sends
+            `favourableConditions: null`.
+          properties:
+            temperature:
+              $ref: '#/components/schemas/FavourableTemperatureRange'
+            humidity:
+              type: object
+              nullable: true
+              additionalProperties: false
+              description: Replaces the stored range whole; `null` removes it. At least one bound.
+              properties:
+                min:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+                max:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+            wetLeaves:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [minHours]
+              description: Replaces the stored requirement; `null` removes it.
+              properties:
+                minHours:
+                  type: number
+                  exclusiveMinimum: true
+                  minimum: 0
+                  maximum: 24
+            consecutiveDays:
+              $ref: '#/components/schemas/FavourableConsecutiveDays'
+            approximate:
+              type: boolean
+              nullable: true
             sources:
               type: array
               nullable: true
@@ -6549,7 +6716,8 @@ components:
     AnomalyOutlookAvailable:
       type: object
       additionalProperties: false
-      required: [status, asOf, hemisphere, emergenceWindows]
+      required:
+        [status, asOf, hemisphere, emergenceWindows, favourableConditions]
       properties:
         status:
           type: string
@@ -6572,6 +6740,108 @@ components:
           description: One per active pest with an emergence model, by slug.
           items:
             $ref: '#/components/schemas/EmergenceWindow'
+        favourableConditions:
+          type: array
+          description: >-
+            One per active disease or pest with favourable conditions, by slug.
+            The same for every bed and crop of the location.
+          items:
+            $ref: '#/components/schemas/FavourableConditionsEntry'
+
+    FavourableConditionsEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - slug
+        - name
+        - category
+        - consecutiveDays
+        - approximate
+        - daysWithoutWeather
+        - days
+        - stretches
+      properties:
+        slug:
+          $ref: '#/components/schemas/AnomalySlug'
+        name:
+          $ref: '#/components/schemas/RequiredShortText'
+        category:
+          type: string
+          enum: [disease, pest]
+        scientificName:
+          description: Omitted when the sheet has none.
+          allOf:
+            - $ref: '#/components/schemas/RequiredShortText'
+        consecutiveDays:
+          $ref: '#/components/schemas/FavourableConsecutiveDays'
+        approximate:
+          type: boolean
+          description: >-
+            `true` when the conditions are marked approximate or need wet
+            leaves (an estimate of the provider).
+        daysWithoutWeather:
+          type: integer
+          minimum: 0
+          description: Days of `days` marked `withoutWeather`.
+        days:
+          type: array
+          description: >-
+            The 7 completed days before `asOf`, then the forecast days from
+            `asOf`, in calendar order. When no forecast could be obtained, the
+            16 days from `asOf` are listed without weather; a shorter forecast
+            lists only the days it holds.
+          maxItems: 23
+          items:
+            $ref: '#/components/schemas/FavourableDay'
+        stretches:
+          type: array
+          description: >-
+            Runs of at least `consecutiveDays` favourable days, in calendar
+            order. A day without weather ends a run.
+          items:
+            $ref: '#/components/schemas/FavourableStretch'
+
+    FavourableDay:
+      type: object
+      additionalProperties: false
+      required: [date, state]
+      properties:
+        date:
+          $ref: '#/components/schemas/CalendarDate'
+        state:
+          type: string
+          description: >-
+            `withoutWeather`: a measurement the conditions need is missing and
+            no present one already rules the day out.
+          enum: [favourable, notFavourable, withoutWeather]
+
+    FavourableStretch:
+      type: object
+      additionalProperties: false
+      required: [firstDay, requirementMetOn, lastDay, timing]
+      properties:
+        firstDay:
+          description: >-
+            First favourable day of the run; when it is the first day listed,
+            the run may have started earlier.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        requirementMetOn:
+          description: '`firstDay` + `consecutiveDays` − 1.'
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        lastDay:
+          description: >-
+            Last favourable day of the run; when it is the last day listed, the
+            run may go on.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        timing:
+          type: string
+          description: >-
+            `ended`: `lastDay` before `asOf`. `expected`: `firstDay` after
+            `asOf`. `underWay`: otherwise.
+          enum: [ended, underWay, expected]
 
     EmergenceWindow:
       type: object

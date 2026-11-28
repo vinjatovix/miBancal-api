@@ -14,6 +14,7 @@ import {
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { planOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 
@@ -210,6 +211,103 @@ describe('MongoAnomalyReadRepository reading emergence models', () => {
         name: 'Mosca de la zanahoria',
         scientificName: 'Psila rosae',
         emergence
+      }
+    ]);
+  });
+});
+
+describe('MongoAnomalyReadRepository listing favourable conditions', () => {
+  const humid = FavourableConditionsMother.humid();
+  const dry = FavourableConditionsMother.dry();
+
+  const diseaseWithoutScientificName = (): Anomaly => {
+    const anomaly = AnomalyScenarios.diseaseWithFavourableConditions(humid, {
+      slug: 'botrytis',
+      name: 'Botritis'
+    });
+    anomaly.updateGuidance({ scientificName: null }, 'curator');
+
+    return anomaly;
+  };
+
+  beforeEach(async () => {
+    await context.reset();
+    const anomalies = [
+      AnomalyScenarios.diseaseWithFavourableConditions(humid, {
+        slug: 'mildiu',
+        name: 'Mildiu',
+        scientificName: 'Phytophthora infestans'
+      }),
+      diseaseWithoutScientificName(),
+      AnomalyScenarios.domainBase({
+        slug: 'arana-roja',
+        name: 'Araña roja',
+        scientificName: 'Tetranychus urticae',
+        favourableConditions: dry
+      }),
+      AnomalyScenarios.domainBase({ slug: 'pulgon' }),
+      AnomalyScenarios.domainDeleted({
+        slug: 'oidio',
+        category: 'disease',
+        favourableConditions: humid
+      })
+    ];
+    for (const anomaly of anomalies) {
+      await anomalyRepository.save(anomaly);
+    }
+    await context.db.collection<MongoAnomalyDocument>('anomalies').insertOne(
+      AnomalyScenarios.mongoBase({
+        slug: 'clorosis',
+        category: 'disorder',
+        favourableConditions: humid
+      })
+    );
+  });
+
+  it('lists only the active diseases and pests holding conditions, by slug, with their conditions', async () => {
+    await expect(
+      readRepository.listActiveFavourableConditions()
+    ).resolves.toStrictEqual([
+      {
+        slug: 'arana-roja',
+        name: 'Araña roja',
+        category: 'pest',
+        scientificName: 'Tetranychus urticae',
+        favourableConditions: dry
+      },
+      {
+        slug: 'botrytis',
+        name: 'Botritis',
+        category: 'disease',
+        favourableConditions: humid
+      },
+      {
+        slug: 'mildiu',
+        name: 'Mildiu',
+        category: 'disease',
+        scientificName: 'Phytophthora infestans',
+        favourableConditions: humid
+      }
+    ]);
+  });
+
+  it('keeps the sheets holding only conditions out of the emergence models', async () => {
+    await anomalyRepository.save(
+      AnomalyScenarios.pestWithEmergenceAndFavourableConditions({
+        slug: 'mosca-de-la-zanahoria',
+        name: 'Mosca de la zanahoria',
+        scientificName: 'Psila rosae'
+      })
+    );
+
+    await expect(
+      readRepository.listActivePestEmergences()
+    ).resolves.toStrictEqual([
+      {
+        slug: 'mosca-de-la-zanahoria',
+        name: 'Mosca de la zanahoria',
+        scientificName: 'Psila rosae',
+        emergence: PestEmergenceMother.complete()
       }
     ]);
   });

@@ -1,5 +1,5 @@
 import type { PlantThermal } from '../../../Plants/domain/value-objects/PlantThermal.js';
-import { coordinatesOf } from '../../../shared/domain/degreeDays/index.js';
+import { coordinatesOf } from '../../../shared/domain/siteWeather/index.js';
 import type { PlantInstance } from '../entities/PlantInstance.js';
 import { CropGrowthStatus } from '../entities/types/index.js';
 import { siteIdOfBed, type CropPlaces } from './CropPlaces.js';

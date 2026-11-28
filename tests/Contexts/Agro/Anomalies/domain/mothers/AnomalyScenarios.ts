@@ -6,12 +6,14 @@ import type { AnomalyPrimitives } from '../../../../../../src/Contexts/Agro/Anom
 import type { AnomalyProps } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyProps.js';
 import type { AnomalyRemedyPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyRemedyPrimitives.js';
 import { AnomalyStatus } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyStatus.js';
+import type { FavourableConditionsPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
 import type { StoredAnomalyDocument } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/anomalyReadViewMapper.js';
 import type { MongoAnomalyDocument } from '../../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/types/MongoAnomalyDocument.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { PestEmergenceMother } from '../emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from './AnomalyRemedyMother.js';
 
 const USER = 'test-user';
@@ -49,6 +51,25 @@ export const AnomalyScenarios = {
     emergence: PestEmergencePrimitives = PestEmergenceMother.complete(),
     overrides?: Partial<AnomalyProps>
   ): Anomaly => AnomalyScenarios.domainBase({ ...overrides, emergence }),
+
+  diseaseWithFavourableConditions: (
+    favourableConditions: FavourableConditionsPrimitives = FavourableConditionsMother.complete(),
+    overrides?: Partial<AnomalyProps>
+  ): Anomaly =>
+    AnomalyScenarios.domainBase({
+      category: 'disease',
+      ...overrides,
+      favourableConditions
+    }),
+
+  pestWithEmergenceAndFavourableConditions: (
+    overrides?: Partial<AnomalyProps>
+  ): Anomaly =>
+    AnomalyScenarios.domainBase({
+      ...overrides,
+      emergence: PestEmergenceMother.complete(),
+      favourableConditions: FavourableConditionsMother.complete()
+    }),
 
   domainDeleted: (overrides?: Partial<AnomalyProps>): Anomaly =>
     Anomaly.create({

@@ -12,6 +12,12 @@ import {
   ANOMALY_CATEGORIES,
   REMEDY_PURPOSES
 } from '../../../../Contexts/Agro/Anomalies/domain/entities/types/index.js';
+import {
+  CONSECUTIVE_DAYS_MAX,
+  HUMIDITY_RANGE,
+  TEMPERATURE_RANGE,
+  WET_LEAVES_MAX_HOURS
+} from '../../../../Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
 import type { QueryOptions } from '../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
@@ -24,8 +30,8 @@ import {
   textItem
 } from '../../shared/listQuerySchema.js';
 import {
+  citationSourcesSchema,
   degreeDayBaseTemperatureSchema,
-  degreeDaySourcesSchema,
   degreeDayUpperCutoffSchema,
   emptyBody,
   emptyQuery,
@@ -98,7 +104,7 @@ const createEmergenceSchema = z.object({
   upperCutoff: degreeDayUpperCutoffSchema.exactOptional(),
   countFrom: countFromSchema,
   thresholds: thresholdsSchema,
-  sources: degreeDaySourcesSchema.exactOptional()
+  sources: citationSourcesSchema.exactOptional()
 });
 
 const updateEmergenceSchema = z.object({
@@ -106,7 +112,57 @@ const updateEmergenceSchema = z.object({
   upperCutoff: clearable(degreeDayUpperCutoffSchema),
   countFrom: countFromSchema.exactOptional(),
   thresholds: thresholdsSchema.exactOptional(),
-  sources: clearable(degreeDaySourcesSchema)
+  sources: clearable(citationSourcesSchema)
+});
+
+// Minimum below maximum and a humidity bound present belong to the domain
+// `FavourableConditions`: it sees the resulting conditions, not the fragment.
+const favourableTemperatureSchema = z
+  .number()
+  .min(TEMPERATURE_RANGE.min)
+  .max(TEMPERATURE_RANGE.max);
+
+const favourableHumidityBoundSchema = z
+  .number()
+  .min(HUMIDITY_RANGE.min)
+  .max(HUMIDITY_RANGE.max);
+
+const favourableTemperatureRangeSchema = z.object({
+  min: favourableTemperatureSchema,
+  max: favourableTemperatureSchema
+});
+
+const favourableHumidityRangeSchema = z.object({
+  min: favourableHumidityBoundSchema.exactOptional(),
+  max: favourableHumidityBoundSchema.exactOptional()
+});
+
+const favourableWetLeavesSchema = z.object({
+  minHours: z.number().gt(0).max(WET_LEAVES_MAX_HOURS)
+});
+
+const favourableConsecutiveDaysSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(CONSECUTIVE_DAYS_MAX);
+
+const createFavourableConditionsSchema = z.object({
+  temperature: favourableTemperatureRangeSchema,
+  humidity: favourableHumidityRangeSchema.exactOptional(),
+  wetLeaves: favourableWetLeavesSchema.exactOptional(),
+  consecutiveDays: favourableConsecutiveDaysSchema,
+  approximate: z.boolean().exactOptional(),
+  sources: citationSourcesSchema.exactOptional()
+});
+
+const updateFavourableConditionsSchema = z.object({
+  temperature: favourableTemperatureRangeSchema.exactOptional(),
+  humidity: clearable(favourableHumidityRangeSchema),
+  wetLeaves: clearable(favourableWetLeavesSchema),
+  consecutiveDays: favourableConsecutiveDaysSchema.exactOptional(),
+  approximate: clearable(z.boolean()),
+  sources: clearable(citationSourcesSchema)
 });
 
 /** A UUID is looked up by id; anything else by slug. Trimmed, `1..200`. */
@@ -131,7 +187,8 @@ const createAnomalyBody = z.object({
   resources: listSchema(supportResourceSchema).exactOptional(),
   confusedWith: listSchema(anomalySlugSchema).exactOptional(),
   remedies: remediesSchema.exactOptional(),
-  emergence: createEmergenceSchema.exactOptional()
+  emergence: createEmergenceSchema.exactOptional(),
+  favourableConditions: createFavourableConditionsSchema.exactOptional()
 });
 
 export const createAnomalyRequest = {
@@ -157,7 +214,8 @@ const updateAnomalyBody = z.object({
   resources: clearable(listSchema(supportResourceSchema)),
   confusedWith: clearable(listSchema(anomalySlugSchema)),
   remedies: clearable(remediesSchema),
-  emergence: clearable(updateEmergenceSchema)
+  emergence: clearable(updateEmergenceSchema),
+  favourableConditions: clearable(updateFavourableConditionsSchema)
 });
 
 export const updateAnomalyRequest = {

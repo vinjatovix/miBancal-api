@@ -15,6 +15,7 @@ import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepository
 import { AnomalyRepositoryMock } from '../../__mocks__/AnomalyRepositoryMock.js';
 import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
@@ -284,6 +285,42 @@ describe('UpdateAnomaly', () => {
 
       expect(updated.category).toBe('disease');
       expect(updated.emergence).toBeUndefined();
+      repository.assertUpdateCalled();
+    });
+  });
+
+  describe('favourable conditions', () => {
+    it('lets an update holding only the conditions reach the aggregate', async () => {
+      const anomaly = AnomalyScenarios.domainBase();
+      repository.addToStorage(anomaly);
+      const favourableConditions = FavourableConditionsMother.complete();
+
+      const updated = await useCase.execute(
+        { idOrSlug: anomaly.slug, favourableConditions },
+        USER,
+        [0]
+      );
+
+      expect(updated.favourableConditions).toStrictEqual(favourableConditions);
+      repository.assertUpdateCalled();
+    });
+
+    it('forwards a change to disorder together with the removal of the conditions', async () => {
+      const anomaly = AnomalyScenarios.diseaseWithFavourableConditions();
+      repository.addToStorage(anomaly);
+
+      const updated = await useCase.execute(
+        {
+          idOrSlug: anomaly.slug,
+          category: 'disorder',
+          favourableConditions: null
+        },
+        USER,
+        [0]
+      );
+
+      expect(updated.category).toBe('disorder');
+      expect(updated.favourableConditions).toBeUndefined();
       repository.assertUpdateCalled();
     });
   });

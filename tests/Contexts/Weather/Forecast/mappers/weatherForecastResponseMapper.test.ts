@@ -113,4 +113,26 @@ describe('toWeatherForecastResponse', () => {
       expect(day).toHaveProperty('moon');
     }
   });
+
+  it('answers the same whatever measurements the past days carry', () => {
+    const view = forecastView(EMPTY_WEATHER_VARIABLE_SELECTION);
+    const withMeasuredPastDays: ForecastView = {
+      ...view,
+      recentDays: [
+        {
+          date: '2026-11-20',
+          min: 4,
+          max: 12,
+          mean: 8,
+          relativeHumidityMean: 90,
+          leafWetnessProbabilityMean: 40
+        }
+      ]
+    };
+
+    const response = toWeatherForecastResponse(withMeasuredPastDays);
+
+    expect(response).toStrictEqual(toWeatherForecastResponse(view));
+    expect(response).not.toHaveProperty('recentDays');
+  });
 });

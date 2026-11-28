@@ -2,6 +2,7 @@ import type { SupportResourcePrimitives } from '../../../../shared/domain/suppor
 import type { PestEmergencePrimitives } from '../../../domain/emergence/index.js';
 import type { AnomalyCategory } from '../../../domain/entities/types/AnomalyCategory.js';
 import type { AnomalyRemedyPrimitives } from '../../../domain/entities/types/AnomalyRemedyPrimitives.js';
+import type { FavourableConditionsPrimitives } from '../../../domain/favourableConditions/index.js';
 
 export interface CreateAnomalyDto {
   id: string;
@@ -21,4 +22,5 @@ export interface CreateAnomalyDto {
   confusedWith?: string[];
   remedies?: AnomalyRemedyPrimitives[];
   emergence?: PestEmergencePrimitives;
+  favourableConditions?: FavourableConditionsPrimitives;
 }
