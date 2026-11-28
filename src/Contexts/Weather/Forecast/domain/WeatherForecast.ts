@@ -1,6 +1,6 @@
 import type {
   AgronomicMeasurements,
-  DailyTemperatureSample
+  DailyWeatherSample
 } from '../../shared/domain/index.js';
 
 export type WeatherTemperature = {
@@ -26,6 +26,6 @@ export type WeatherForecast = {
   expiresAt: string;
   stale: boolean;
   timezone?: string;
-  recentDays: DailyTemperatureSample[];
+  recentDays: DailyWeatherSample[];
   days: WeatherForecastDay[];
 };

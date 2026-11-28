@@ -1,6 +1,7 @@
 import { Anomaly } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import { anomalyDomainMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
 import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
@@ -51,14 +52,6 @@ describe('anomalyDomainMapper', () => {
     expect(keys.indexOf('remedies')).toBe(keys.indexOf('confusedWith') + 1);
   });
 
-  it('has no remedies key for an anomaly without remedies', () => {
-    const primitives = anomalyDomainMapper.toPrimitives(
-      AnomalyScenarios.domainBase()
-    );
-
-    expect(primitives).not.toHaveProperty('remedies');
-  });
-
   it('round-trips an emergence model', () => {
     const emergence = PestEmergenceMother.withAllPoints();
     const primitives = anomalyDomainMapper.toPrimitives(
@@ -71,11 +64,26 @@ describe('anomalyDomainMapper', () => {
     expect(anomalyDomainMapper.toPrimitives(rebuilt)).toStrictEqual(primitives);
   });
 
-  it('has no emergence key for an anomaly without a model', () => {
+  it('round-trips favourable conditions', () => {
+    const favourableConditions = FavourableConditionsMother.fullyStated();
     const primitives = anomalyDomainMapper.toPrimitives(
-      AnomalyScenarios.domainBase()
+      AnomalyScenarios.diseaseWithFavourableConditions(favourableConditions)
     );
 
-    expect(primitives).not.toHaveProperty('emergence');
+    const rebuilt = anomalyDomainMapper.fromPrimitives(primitives);
+
+    expect(primitives.favourableConditions).toStrictEqual(favourableConditions);
+    expect(anomalyDomainMapper.toPrimitives(rebuilt)).toStrictEqual(primitives);
   });
+
+  it.each(['remedies', 'emergence', 'favourableConditions'])(
+    'has no %s key for an anomaly without it',
+    (key) => {
+      const primitives = anomalyDomainMapper.toPrimitives(
+        AnomalyScenarios.domainBase()
+      );
+
+      expect(primitives).not.toHaveProperty(key);
+    }
+  );
 });

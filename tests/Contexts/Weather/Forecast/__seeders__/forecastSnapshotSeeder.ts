@@ -5,7 +5,7 @@ import {
 } from '../../../../../src/Contexts/Weather/Forecast/domain/index.js';
 import {
   OPEN_METEO_FORECAST_MAX_DAYS,
-  type DailyTemperatureSample
+  type DailyWeatherSample
 } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasurementsMother.js';
 
@@ -25,7 +25,7 @@ export type ForecastSnapshotSeed = {
   freshness: ForecastSnapshotFreshness;
   withAgronomy?: boolean;
   withRetiredDegreeDays?: boolean;
-  recentDays?: DailyTemperatureSample[];
+  recentDays?: DailyWeatherSample[];
   timezone?: string;
   dayAnchor?: number;
   stampedAt?: number;

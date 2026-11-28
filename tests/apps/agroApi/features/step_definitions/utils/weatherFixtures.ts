@@ -7,12 +7,20 @@ import {
 } from '../../../../../../src/Contexts/shared/domain/spatial/index.js';
 import type { MongoClimatologyDocument } from '../../../../../../src/Contexts/Weather/Climatology/infrastructure/persistence/types/MongoClimatologyDocument.js';
 import { toCellClimatologyDocument } from '../../../../../../src/Contexts/Weather/Climatology/mappers/cellClimatologyDocument.js';
+import type { WeatherForecastDay } from '../../../../../../src/Contexts/Weather/Forecast/domain/index.js';
 import type { MongoDailyWeatherDocument } from '../../../../../../src/Contexts/Weather/History/infrastructure/persistence/types/MongoWeatherDocuments.js';
-import type { StoredAgronomicMeasurements } from '../../../../../../src/Contexts/Weather/shared/domain/index.js';
+import {
+  dailyWeatherSample,
+  type DailyWeatherSample,
+  type StoredAgronomicMeasurements
+} from '../../../../../../src/Contexts/Weather/shared/domain/index.js';
 import { CellClimatologyMother } from '../../../../../Contexts/Weather/Climatology/domain/CellClimatologyMother.js';
-import type { ForecastSnapshot } from '../../../../../Contexts/Weather/Forecast/__seeders__/forecastSnapshotSeeder.js';
+import {
+  buildForecastSnapshot,
+  type ForecastSnapshot
+} from '../../../../../Contexts/Weather/Forecast/__seeders__/forecastSnapshotSeeder.js';
 import { buildWeatherDailyDocuments } from '../../../../../Contexts/Weather/History/__seeders__/weatherDailySeeder.js';
-import { suite } from './suite.js';
+import { suite, suiteNow } from './suite.js';
 import type { AgroWorld } from './world.js';
 
 const CACHED_FORECAST_TTL_SECONDS = 86_400;
@@ -103,7 +111,7 @@ export const storeCachedForecast = async (
       current
         .resolve<CacheRepository>('cacheRepository')
         .set(
-          `weather:forecast:v3:${snapshot.cell}`,
+          `weather:forecast:v4:${snapshot.cell}`,
           snapshot,
           CACHED_FORECAST_TTL_SECONDS
         )
@@ -125,4 +133,100 @@ export const storeTypicalTemperatures = async (
     .client.db()
     .collection<MongoClimatologyDocument>('weather_climatology')
     .insertOne(toCellClimatologyDocument(climatology));
+};
+
+export type DayMeasurements = {
+  date: string;
+  mean?: number;
+  relativeHumidityMean?: number;
+  leafWetnessProbabilityMean?: number;
+};
+
+export type StoredDayMeasurements = DayMeasurements & { mean: number };
+
+const DAILY_SPREAD = 5;
+
+const temperatureAround = (
+  mean: number | undefined
+): { min: number; max: number; mean: number } | undefined =>
+  mean === undefined
+    ? undefined
+    : { min: mean - DAILY_SPREAD, max: mean + DAILY_SPREAD, mean };
+
+export const storeDailyWeather = async (
+  coordinates: SiteCoordinates,
+  days: readonly StoredDayMeasurements[]
+): Promise<void> => {
+  const cell = cellOf(coordinates.latitude, coordinates.longitude);
+
+  await storeWeatherDailyDocuments(
+    days.flatMap(({ date, mean, relativeHumidityMean }) =>
+      buildWeatherDailyDocuments({
+        cell,
+        coordinates,
+        from: date,
+        to: date
+      }).map((document) => ({
+        ...document,
+        temperature: {
+          min: mean - DAILY_SPREAD,
+          max: mean + DAILY_SPREAD,
+          mean
+        },
+        ...(relativeHumidityMean !== undefined && {
+          agronomy: { relativeHumidity: { mean: relativeHumidityMean } }
+        })
+      }))
+    )
+  );
+};
+
+const recentSample = ({
+  date,
+  mean,
+  relativeHumidityMean,
+  leafWetnessProbabilityMean
+}: DayMeasurements): DailyWeatherSample =>
+  dailyWeatherSample(date, {
+    ...temperatureAround(mean),
+    relativeHumidityMean,
+    leafWetnessProbabilityMean
+  });
+
+const forecastDay = ({
+  date,
+  mean,
+  relativeHumidityMean,
+  leafWetnessProbabilityMean
+}: DayMeasurements): WeatherForecastDay => ({
+  date,
+  temperature: temperatureAround(mean) ?? {},
+  ...(relativeHumidityMean !== undefined && {
+    relativeHumidity: { mean: relativeHumidityMean }
+  }),
+  ...(leafWetnessProbabilityMean !== undefined && {
+    leafWetness: { probabilityMean: leafWetnessProbabilityMean }
+  })
+});
+
+export const storeForecastWeather = async (
+  coordinates: SiteCoordinates,
+  {
+    recentDays,
+    days
+  }: {
+    recentDays: readonly DayMeasurements[];
+    days: readonly DayMeasurements[];
+  }
+): Promise<void> => {
+  const snapshot = buildForecastSnapshot({
+    cell: cellOf(coordinates.latitude, coordinates.longitude),
+    coordinates,
+    freshness: 'fresh',
+    timezone: 'UTC',
+    dayAnchor: suiteNow().getTime(),
+    recentDays: recentDays.map(recentSample)
+  });
+
+  await storeCachedForecast({ ...snapshot, days: days.map(forecastDay) });
 };

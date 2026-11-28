@@ -1,6 +1,4 @@
-import type { Hemisphere } from '../../../../Locations/domain/entities/types/Hemisphere.js';
 import type { DegreeDayProjectionPrimitives } from '../../../../shared/domain/degreeDays/index.js';
-import type { UnavailableAnomalyOutlook } from './AnomalyOutlook.js';
 import type { EmergencePoint } from './EmergencePoint.js';
 
 export type EmergenceProjectionPrimitives =
@@ -34,12 +32,3 @@ export type EmergenceWindowPrimitives = {
   approximate: boolean;
   thresholds: EmergenceThresholdOutlookPrimitives[];
 };
-
-export type AnomalyOutlookPrimitives =
-  | UnavailableAnomalyOutlook
-  | {
-      status: 'available';
-      asOf: string;
-      hemisphere: Hemisphere;
-      emergenceWindows: EmergenceWindowPrimitives[];
-    };

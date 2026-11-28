@@ -6,7 +6,7 @@ import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantIns
 import type { PlantInstanceProps } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantInstanceProps.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import type { PlantThermal } from '../../../../../../src/Contexts/Agro/Plants/domain/value-objects/PlantThermal.js';
-import type { SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
+import type { SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/siteWeather/index.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { random } from '../../../../shared/fixtures/random.js';

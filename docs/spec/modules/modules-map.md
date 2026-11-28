@@ -225,7 +225,7 @@ Rules:
 
 - depends on Plant and Bed
 - reads site weather only through the `SiteWeatherReader` port of `Agro/shared/application/weather`, also used by the location anomaly outlook (Iteration 84g); the adapter `OutlookSiteWeatherReader` (`Agro/shared/infrastructure/weather`) is the only Agro file that imports the Weather context, and Weather never imports Agro
-- the degree-day rule, the site weather shape and the projector live in `Agro/shared/domain/degreeDays`, shared with pest emergence so neither module depends on the other
+- the degree-day rule and the projector live in `Agro/shared/domain/degreeDays`, the site weather shape (`SiteWeather`, `DayWeather`, `SiteWeatherNeed`) in `Agro/shared/domain/siteWeather`, and the citation rule (`normaliseCitations`) in `Agro/shared/domain/citations`, shared with the anomaly blocks so no module depends on another (Iteration 84h moved the last two out of `degreeDays`)
 - interacts with Spatial System
 - managed as standalone aggregate with its own dedicated repository
 
@@ -480,7 +480,7 @@ Rules:
 - Durable daily history (`weather_daily`) and lazy asynchronous ERA5 archive backfill (`weatherWorker`).
 - Five years of daily temperature and precipitation per tracked cell (agronomic variables only for the most recent year), filled in chunks under a persisted sliding-window spending budget (`weather_archive_spending`).
 - `Climatology` module: per-cell table of 366 typical daily minimum and maximum temperatures (`weather_climatology`), refreshed yearly by the worker and read in-process through the `GetCellClimatology` port (no HTTP endpoint).
-- `Outlook` module: `GetTemperatureOutlook`, an in-process read service that joins stored, recent, forecast and typical temperatures of a site (no HTTP endpoint); consumed by Plant Instance thermal progress and the location anomaly outlook through the `SiteWeatherReader` port (spec 085, Iteration 84f; Iteration 84g).
+- `Outlook` module: `GetWeatherOutlook` (`GetTemperatureOutlook` until Iteration 84h), an in-process read service that joins the stored, recent, forecast and typical weather of a site (temperatures, mean humidity and leaf-wetness probability; no HTTP endpoint); consumed by Plant Instance thermal progress and the location anomaly outlook through the `SiteWeatherReader` port (spec 085, Iteration 84f; Iterations 84g and 84h).
 
 Rules:
 
@@ -515,9 +515,9 @@ Auth → Domain (references User, Email, UserId)
 Reminders → Domain (references User, UserId)
 Reminders → Bed (references Bed)
 Reminders → PlantInstance (references PlantInstance)
-PlantInstance → Weather (Agro shared SiteWeatherReader port; OutlookSiteWeatherReader adapter calls GetTemperatureOutlook)
-Locations → Weather (the same port, for the anomaly outlook)
-Locations → Anomalies (reads the emergence models; computation in Anomalies/domain/emergence)
+PlantInstance → Weather (Agro shared SiteWeatherReader port; OutlookSiteWeatherReader adapter calls GetWeatherOutlook)
+Locations → Weather (the same port, for the anomaly outlook: emergence windows and favourable conditions)
+Locations → Anomalies (reads the emergence models and the favourable conditions; the outlook is assembled in Anomalies/domain/outlook from Anomalies/domain/emergence and Anomalies/domain/favourableConditions)
 Reminders → Events (re-calculates on logged Events)
 Spatial → PlantRelations (uses graph to compile reports)
 PlantRelations → Domain (references Plant, User)

@@ -3,7 +3,7 @@ import {
   coordinatesOf,
   mergeSiteWeatherNeeds,
   type SiteWeatherNeed
-} from '../../../shared/domain/degreeDays/index.js';
+} from '../../../shared/domain/siteWeather/index.js';
 import type { CropResidence } from '../entities/types/index.js';
 import { siteIdOfResidence, type CropPlaces } from './CropPlaces.js';
 import { earliestCountsFrom, milestoneStartsOf } from './milestoneStart.js';

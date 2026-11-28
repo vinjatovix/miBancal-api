@@ -4,11 +4,11 @@ import {
   type EmergenceThresholdOutlook,
   type EmergenceWindow
 } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
-import type { SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
+import type { SiteWeather } from '../../../../../../src/Contexts/Agro/shared/domain/siteWeather/index.js';
 import {
   SiteWeatherMother,
   temperatures
-} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
+} from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
 import { PestEmergenceViewMother } from './PestEmergenceViewMother.js';
 
 const TODAY = '2026-03-10';

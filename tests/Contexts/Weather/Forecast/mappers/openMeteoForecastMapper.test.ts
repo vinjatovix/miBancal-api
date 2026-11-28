@@ -80,7 +80,7 @@ describe('mapOpenMeteoForecast', () => {
   });
 
   describe('recent past days', () => {
-    it('keeps only the dates and temperatures of the requested past days', () => {
+    it('keeps the temperatures, mean humidity and mean leaf wetness of the requested past days', () => {
       const forecast = mapOpenMeteoForecast(
         openMeteoForecastFixtureWithPastDays(7),
         MADRID,
@@ -91,13 +91,47 @@ describe('mapOpenMeteoForecast', () => {
       expect(forecast.recentDays[0]).toStrictEqual({
         date: '2026-11-14',
         min: 10,
-        max: 13.7
+        max: 13.7,
+        mean: 11.6,
+        relativeHumidityMean: 81,
+        leafWetnessProbabilityMean: 50
       });
       expect(forecast.recentDays.at(-1)?.date).toBe('2026-11-20');
       expect(forecast.days.map(({ date }) => date)).toEqual([
         '2026-11-21',
         '2026-11-22',
         '2026-11-23'
+      ]);
+    });
+
+    it('omits a past-day measurement the provider leaves out', () => {
+      const payload = openMeteoForecastFixtureWithPastDays(1);
+      const daily = payload.daily ?? {};
+      const forecast = mapOpenMeteoForecast(
+        {
+          ...payload,
+          daily: {
+            ...daily,
+            temperature_2m_mean: [
+              null,
+              ...(daily.temperature_2m_mean ?? []).slice(1)
+            ],
+            relative_humidity_2m_mean: [
+              null,
+              ...(daily.relative_humidity_2m_mean ?? []).slice(1)
+            ],
+            leaf_wetness_probability_mean: [
+              null,
+              ...(daily.leaf_wetness_probability_mean ?? []).slice(1)
+            ]
+          }
+        },
+        MADRID,
+        1
+      );
+
+      expect(forecast.recentDays).toStrictEqual([
+        { date: '2026-11-20', min: 10, max: 13.7 }
       ]);
     });
 

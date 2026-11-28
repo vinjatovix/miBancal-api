@@ -6,6 +6,7 @@ import { anomalyDomainMapper } from '../../../../../../src/Contexts/Agro/Anomali
 import { anomalyPersistenceMapper } from '../../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 
@@ -153,6 +154,56 @@ describe('anomalyReadViewMapper', () => {
         anomalyDomainMapper.toPrimitives(
           anomalyPersistenceMapper.fromMongoDocument(document)
         ).emergence
+      );
+    });
+  });
+
+  describe('favourable conditions', () => {
+    const favourableConditions = FavourableConditionsMother.fullyStated();
+
+    it('reads the stored conditions', () => {
+      const view = toAnomalyReadView(
+        AnomalyScenarios.storedBase({
+          category: 'disease',
+          favourableConditions
+        })
+      );
+
+      expect(view.favourableConditions).toStrictEqual(favourableConditions);
+    });
+
+    it('returns only id and the conditions for a conditions fieldset', () => {
+      const sparse = toAnomalySparseView(
+        AnomalyScenarios.storedBase({ favourableConditions }),
+        ['favourableConditions']
+      );
+
+      expect(Object.keys(sparse).sort((a, b) => a.localeCompare(b))).toEqual([
+        'favourableConditions',
+        'id'
+      ]);
+    });
+
+    it('has no favourableConditions key for a document without conditions, full or sparse', () => {
+      const document = AnomalyScenarios.storedBase();
+
+      expect(toAnomalyReadView(document)).not.toHaveProperty(
+        'favourableConditions'
+      );
+      expect(
+        toAnomalySparseView(document, ['favourableConditions'])
+      ).not.toHaveProperty('favourableConditions');
+    });
+
+    it('reads the same conditions as the write response for the same document', () => {
+      const document = anomalyPersistenceMapper.toMongoDocument(
+        AnomalyScenarios.diseaseWithFavourableConditions(favourableConditions)
+      );
+
+      expect(toAnomalyReadView(document).favourableConditions).toStrictEqual(
+        anomalyDomainMapper.toPrimitives(
+          anomalyPersistenceMapper.fromMongoDocument(document)
+        ).favourableConditions
       );
     });
   });

@@ -1,9 +1,10 @@
 import type {
   DayTemperatures,
+  DayWeather,
   ForecastDayTemperatures,
   SiteWeather,
   TypicalTemperatures
-} from '../../../../../../src/Contexts/Agro/shared/domain/degreeDays/index.js';
+} from '../../../../../../src/Contexts/Agro/shared/domain/siteWeather/index.js';
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/index.js';
 
 type TypicalSource = DayTemperatures | ((day: CalendarDate) => DayTemperatures);
@@ -13,6 +14,8 @@ type SiteWeatherState = {
   readonly past: ReadonlyMap<string, DayTemperatures>;
   readonly forecast: readonly ForecastDayTemperatures[];
   readonly typical?: TypicalTemperatures;
+  readonly weather: ReadonlyMap<string, DayWeather>;
+  readonly lastForecastDay?: CalendarDate;
 };
 
 const isList = (
@@ -34,7 +37,8 @@ export class SiteWeatherMother {
     return new SiteWeatherMother({
       today: day(today),
       past: new Map(),
-      forecast: []
+      forecast: [],
+      weather: new Map()
     });
   }
 
@@ -85,6 +89,14 @@ export class SiteWeatherMother {
     });
   }
 
+  withDayWeather(days: ReadonlyMap<string, DayWeather>): SiteWeatherMother {
+    return this.with({ weather: new Map([...this.state.weather, ...days]) });
+  }
+
+  withLastForecastDay(value: string): SiteWeatherMother {
+    return this.with({ lastForecastDay: day(value) });
+  }
+
   withTypical(source: TypicalSource): SiteWeatherMother {
     return this.with({
       typical: {
@@ -95,14 +107,26 @@ export class SiteWeatherMother {
   }
 
   build(): SiteWeather {
-    const { today, past, forecast, typical } = this.state;
+    const { today, past, forecast, typical, weather } = this.state;
+    const lastForecastDay = this.state.lastForecastDay ?? forecast.at(-1)?.day;
+    const temperaturesOn = (date: CalendarDate): DayWeather | undefined => {
+      const found =
+        past.get(date.toString()) ??
+        forecast.find(({ day: forecastDay }) => forecastDay.equals(date));
+      return found === undefined
+        ? undefined
+        : { min: found.min, max: found.max };
+    };
 
     return {
       today,
       forecast,
       ...(typical !== undefined && { typical }),
+      ...(lastForecastDay !== undefined && { lastForecastDay }),
       pastOn: (date: CalendarDate): DayTemperatures | undefined =>
-        past.get(date.toString())
+        past.get(date.toString()),
+      weatherOn: (date: CalendarDate): DayWeather | undefined =>
+        weather.get(date.toString()) ?? temperaturesOn(date)
     };
   }
 

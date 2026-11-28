@@ -31,6 +31,7 @@ const buildRepository = (
   replaceDays: jest.fn((): Promise<void> => Promise.resolve()),
   addMissingDays: jest.fn((): Promise<void> => Promise.resolve()),
   findDailyTemperatures: jest.fn(() => Promise.resolve([])),
+  findDailyWeather: jest.fn(() => Promise.resolve([])),
   findInRange: jest.fn((): Promise<DailyWeatherRecord[]> =>
     Promise.resolve(records)
   )

@@ -4,6 +4,7 @@ import type {
   AnomalyReadRepository,
   AnomalyReadView,
   AnomalySparseView,
+  FavourableConditionsView,
   PestEmergenceView
 } from '../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type { AnomalyFilter } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyFilter.js';
@@ -28,6 +29,8 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
   private readonly findExistingSlugsMock = jest.fn();
   private readonly listActivePestEmergencesMock = jest.fn();
   private pestEmergences: PestEmergenceView[] = [];
+  private readonly listActiveFavourableConditionsMock = jest.fn();
+  private favourableConditions: FavourableConditionsView[] = [];
   private readonly storage = new Map<string, AnomalyReadView>();
 
   async findById(
@@ -116,6 +119,12 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
     return [...this.pestEmergences];
   }
 
+  async listActiveFavourableConditions(): Promise<FavourableConditionsView[]> {
+    this.listActiveFavourableConditionsMock();
+
+    return [...this.favourableConditions];
+  }
+
   private bySlug(slug: string): AnomalyReadView | undefined {
     return [...this.storage.values()].find((view) => view.slug === slug);
   }
@@ -148,10 +157,18 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
     this.pestEmergences = pests;
   }
 
+  givenFavourableConditions(...sheets: FavourableConditionsView[]): void {
+    this.favourableConditions = sheets;
+  }
+
   /* ---------- assertions ---------- */
 
   get pestEmergenceReads(): number {
     return this.listActivePestEmergencesMock.mock.calls.length;
+  }
+
+  get favourableConditionsReads(): number {
+    return this.listActiveFavourableConditionsMock.mock.calls.length;
   }
 
   assertFindBySlugHasBeenCalledWith(slug: string, options: unknown = {}): void {

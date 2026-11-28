@@ -1,6 +1,7 @@
 import {
   cleanAgronomicMeasurements,
-  type DailyTemperatureSample
+  dailyWeatherSample,
+  type DailyWeatherSample
 } from '../../shared/domain/index.js';
 import {
   dailyAgronomyIdentifiers,
@@ -84,14 +85,19 @@ const buildDay = (
 const buildRecentDay = (
   daily: OpenMeteoSeriesBlock,
   index: number
-): DailyTemperatureSample => {
-  const { min, max } = dailyTemperatureAt(daily, index);
+): DailyWeatherSample => {
+  const { min, max, mean } = dailyTemperatureAt(daily, index);
+  const agronomy = cleanAgronomicMeasurements(
+    readDailyAgronomy(FORECAST_DAILY_AGRONOMY, daily, index)
+  );
 
-  return {
-    date: daily.time?.[index] ?? '',
-    ...(min !== undefined && { min }),
-    ...(max !== undefined && { max })
-  };
+  return dailyWeatherSample(daily.time?.[index] ?? '', {
+    min,
+    max,
+    mean,
+    relativeHumidityMean: agronomy?.relativeHumidity?.mean,
+    leafWetnessProbabilityMean: agronomy?.leafWetness?.probabilityMean
+  });
 };
 
 const coordinateOr = (value: unknown, fallback: number): number =>

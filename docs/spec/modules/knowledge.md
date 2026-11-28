@@ -60,12 +60,12 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
   - `countFrom`: `{ month, day }` (calendar day the source counts degree days from, for the northern hemisphere; six months later in the southern hemisphere)
   - `thresholds`: `{ point: 'start' | 'peak' | 'end', degreeDays: number, approximate?: boolean, description?: string }[]` (first spring generation; `start` required, in that order, degree days strictly increasing)
   - `sources`: optional string[] (traceable citations; trimmed, no citation repeated ignoring case)
-- `favourableConditions`: weather that favours the anomaly (optional, only valid on diseases and on pests that breed all year) `[TARGET STATE (Pending [Iteration 84h](../../roadmap.md#iteration-84h-proposal-favourable-weather-conditions-for-diseases-and-year-round-pests))]`
-  - `temperature`: `{ min, max }` (°C range of the daily mean)
-  - `humidity`: optional `{ min?, max? }` (% range of the daily mean relative humidity)
-  - `wetLeaves`: optional (needs wet foliage, judged with a cited daily proxy)
-  - `consecutiveDays`: integer (favourable days in a row needed)
-  - `approximate`: optional boolean; `sources`: string[] (traceable citations)
+- `favourableConditions`: weather that favours the anomaly (optional, only valid on diseases and pests) (Iteration 84h)
+  - `temperature`: `{ min, max }` (°C range of the daily mean, −5..50, minimum below maximum)
+  - `humidity`: optional `{ min?, max? }` (% range of the daily mean relative humidity, 0..100, at least one bound)
+  - `wetLeaves`: optional `{ minHours }` (expected hours of wet leaves a day needs, above 0 and at most 24)
+  - `consecutiveDays`: integer 1..7 (favourable days in a row needed)
+  - `approximate`: optional, stored only as `true`; `sources`: optional string[] (traceable citations; trimmed, no citation repeated ignoring case)
 - `status`: `active` | `deleted` (soft deletion)
 - `deletedAt`: Date (optional ISO timestamp)
 - `version`: integer (optimistic concurrency version, integer >= 0)
@@ -85,8 +85,10 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 - `emergence` follows JSON Merge Patch: omitted keys are preserved, `null` removes the model, `upperCutoff` or `sources`; `countFrom` and `thresholds` are replaced whole; a new model needs `baseTemperature`, `countFrom` and `thresholds`; the resulting model is checked whole. Base and cut-off follow the bounds of plant thermal profiles (−5..35 °C; cut-off above the base, not above 50 °C), and the count-from day must exist every year. MongoDB omits absent keys and never stores `null` or `[]`; `approximate: false` is stored as absent. Every anomaly read returns the model, also as a sparse field, and a sheet without one reads as before.
 - `emergence` is accepted only on pests. It is a domain rule on the anomaly that results from the request, not a request-schema check, because a `PATCH` that sends only the model carries no category: a model sent to a disease or disorder is refused at `emergence`, and a category change that would leave a model is refused at `category` unless the same request sends `emergence: null` (`400`).
 - The models of the first cohort are curated in the [pest emergence runbook](../../runbooks/pest-emergence/README.md) (carrot fly, cabbage root fly and codling moth; onion fly and cabbage white are pending) and applied through the same `PATCH`. The same runbook creates three pest sheets: `mosca-de-la-col`, `mosca-de-la-cebolla` and `carpocapsa`. The location outlook that reads the models is described in [location.md](location.md).
-- `favourableConditions` follows the same JSON Merge Patch and storage rules, and the same kind of domain category rule (diseases and pests). `[TARGET STATE (Pending Iteration 84h)]`
-- **Historical Leaf Wetness Gap**: the stored daily records hold no `leafWetness` (forecast only), so `wetLeaves` is judged on stored days with a cited empirical proxy on relative humidity and precipitation hours (candidate: `relativeHumidity.mean >= 85%` OR `relativeHumidity.max >= 90%` OR `precipitationHours >= 4`), and on forecast days also with the provider's leaf wetness probability. `[TARGET STATE (Pending Iteration 84h)]`
+- `favourableConditions` follows the same JSON Merge Patch and storage rules: omitted keys are preserved; `temperature`, `humidity` and `wetLeaves` are replaced whole; `null` removes the block, `humidity`, `wetLeaves`, `approximate` or `sources`; `approximate: false` and `sources: []` are stored as absent; new conditions need `temperature` and `consecutiveDays`; the resulting conditions are checked whole. Every anomaly read returns them, also as a sparse field (`fields[anomalies]=favourableConditions`), and a sheet without them reads as before.
+- `favourableConditions` is accepted only on diseases and pests, by the same domain rule on the resulting anomaly as `emergence` (one rule for both blocks): conditions sent to a disorder are refused at `favourableConditions`, and a category change to `disorder` that would leave them is refused at `category` unless the same request sends `favourableConditions: null` (`400`). A pest can hold both an emergence model and favourable conditions.
+- **Leaf wetness**: stored daily records hold no leaf wetness, so every day of the outlook, past and forecast, takes it from the forecast service: its daily mean leaf-wetness probability × 24 / 100 is read as the expected hours of wet leaves and compared with `wetLeaves.minHours`. It is a model estimate, so an entry whose conditions need wet leaves is always marked approximate. A day without that figure cannot be judged on wet leaves.
+- The conditions of the first cohort are curated in the [favourable conditions runbook](../../runbooks/favourable-conditions/README.md) and applied through the same `PATCH`. The location outlook that reads them is described in [location.md](location.md).
 - public read access via `/api/v1/anomalies`, curator write access (`admin` | `collaborator`) guarded by `If-Match` OCC
 
 ---

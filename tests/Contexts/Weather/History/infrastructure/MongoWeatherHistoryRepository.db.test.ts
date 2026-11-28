@@ -248,6 +248,41 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
     ]);
   });
 
+  it('reads the dates, temperatures and mean humidity of the stored days in range, by date', async () => {
+    await repository.replaceDays([
+      record(
+        '2026-10-03',
+        {
+          temperature: { min: 7, max: 17, mean: 12 },
+          precipitationTotal: 3,
+          agronomy: AgronomicMeasurementsMother.stored()
+        },
+        'Europe/Madrid'
+      ),
+      record('2026-10-01', { temperature: { min: 5, max: 15, mean: 10 } }),
+      record('2026-10-02', { temperature: { max: 16 }, precipitationTotal: 1 }),
+      record('2026-10-04', { temperature: { min: 8, max: 18, mean: 13 } })
+    ]);
+
+    const samples = await repository.findDailyWeather(
+      CELL,
+      '2026-10-01',
+      '2026-10-03'
+    );
+
+    expect(samples).toStrictEqual([
+      { date: '2026-10-01', min: 5, max: 15, mean: 10 },
+      { date: '2026-10-02', max: 16 },
+      {
+        date: '2026-10-03',
+        min: 7,
+        max: 17,
+        mean: 12,
+        relativeHumidityMean: 58
+      }
+    ]);
+  });
+
   it('does nothing with an empty list of days', async () => {
     await repository.replaceDays([]);
     await repository.addMissingDays([]);

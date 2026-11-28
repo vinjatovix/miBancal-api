@@ -32,8 +32,8 @@ import {
 } from '../../shared/listQuerySchema.js';
 import {
   boundedRecordSchema,
+  citationSourcesSchema,
   degreeDayBaseTemperatureSchema,
-  degreeDaySourcesSchema,
   degreeDayUpperCutoffSchema,
   emptyBody,
   emptyQuery,
@@ -123,7 +123,7 @@ const createThermalSchema = z.object({
   baseTemperature: degreeDayBaseTemperatureSchema,
   upperCutoff: degreeDayUpperCutoffSchema.exactOptional(),
   milestones: thermalMilestonesSchema,
-  sources: degreeDaySourcesSchema.exactOptional()
+  sources: citationSourcesSchema.exactOptional()
 });
 
 const pruningItemSchema = z.object({
@@ -356,7 +356,7 @@ const updatePlantBody = z.object({
           baseTemperature: degreeDayBaseTemperatureSchema.exactOptional(),
           upperCutoff: clearable(degreeDayUpperCutoffSchema),
           milestones: thermalMilestonesSchema.exactOptional(),
-          sources: clearable(degreeDaySourcesSchema)
+          sources: clearable(citationSourcesSchema)
         })
       )
     })

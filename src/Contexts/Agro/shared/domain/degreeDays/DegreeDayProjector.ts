@@ -1,14 +1,14 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
+import type {
+  DayTemperatures,
+  SiteWeather,
+  TypicalTemperatures
+} from '../siteWeather/index.js';
 import { dailyDegreeDays, type DegreeDayProfile } from './dailyDegreeDays.js';
 import {
   ProjectionUnavailableReason,
   type DegreeDayProjection
 } from './DegreeDayProjection.js';
-import type {
-  DayTemperatures,
-  SiteWeather,
-  TypicalTemperatures
-} from './SiteWeather.js';
 
 export const PROJECTION_HORIZON_DAYS = 365;
 export const TYPICAL_TEMPERATURE_SHIFT = 1.5;

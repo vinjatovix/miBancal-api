@@ -1,14 +1,16 @@
 import type { SupportResourcePrimitives } from '../../../../shared/domain/supportResource/index.js';
 import type { PestEmergenceChanges } from '../../emergence/index.js';
+import type { FavourableConditionsChanges } from '../../favourableConditions/index.js';
 import type { AnomalyCategory } from './AnomalyCategory.js';
 import type { AnomalyRemedyPrimitives } from './AnomalyRemedyPrimitives.js';
 
 /**
  * Merge-patch change set. `undefined` keeps a field, any other value replaces
  * it; optional single texts, guidance lists, `resources`, `confusedWith`,
- * `remedies` and `emergence` additionally accept `null` to clear them.
- * `emergence` is merged into the stored model. `slug` is immutable after
- * creation and is not part of the set.
+ * `remedies`, `emergence` and `favourableConditions` additionally accept
+ * `null` to clear them. `emergence` and `favourableConditions` are merged into
+ * the stored block. `slug` is immutable after creation and is not part of the
+ * set.
  */
 export type AnomalyGuidanceChanges = {
   name?: string;
@@ -26,4 +28,5 @@ export type AnomalyGuidanceChanges = {
   confusedWith?: string[] | null;
   remedies?: AnomalyRemedyPrimitives[] | null;
   emergence?: PestEmergenceChanges | null;
+  favourableConditions?: FavourableConditionsChanges | null;
 };

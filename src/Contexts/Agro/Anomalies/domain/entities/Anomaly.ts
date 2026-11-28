@@ -18,11 +18,17 @@ import {
 } from '../../../shared/domain/supportResource/index.js';
 import type { AnomalyId } from '../AnomalyId.js';
 import type { PestEmergencePrimitives } from '../emergence/index.js';
+import type { FavourableConditionsPrimitives } from '../favourableConditions/index.js';
 import {
   applyEmergenceChange,
   assertEmergenceFitsCategory,
   normalisedEmergence
 } from './anomalyEmergence.js';
+import {
+  applyFavourableConditionsChange,
+  assertFavourableConditionsFitCategory,
+  normalisedFavourableConditions
+} from './anomalyFavourableConditions.js';
 import { normaliseRemedies } from './normaliseRemedies.js';
 import {
   ANOMALY_CATEGORIES,
@@ -193,6 +199,10 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     return this.props.emergence;
   }
 
+  get favourableConditions(): FavourableConditionsPrimitives | undefined {
+    return this.props.favourableConditions;
+  }
+
   get status(): AnomalyStatus {
     return this.props.status;
   }
@@ -245,6 +255,7 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
       metadata: props.metadata,
       ...Anomaly.normaliseGuidance(props),
       ...normalisedEmergence(category, props.emergence),
+      ...normalisedFavourableConditions(category, props.favourableConditions),
       ...(props.deletedAt !== undefined ? { deletedAt: props.deletedAt } : {})
     };
   }
@@ -325,6 +336,7 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
   ): void {
     this.assertActive();
     assertEmergenceFitsCategory(changes, this.props);
+    assertFavourableConditionsFitCategory(changes, this.props);
 
     const draft: AnomalyProps = { ...this.props };
 
@@ -338,6 +350,7 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     applyNullable(draft, 'confusedWith', changes.confusedWith);
     applyNullable(draft, 'remedies', changes.remedies);
     applyEmergenceChange(draft, changes.emergence);
+    applyFavourableConditionsChange(draft, changes.favourableConditions);
 
     const candidate = Anomaly.normalise(draft);
 

@@ -1,5 +1,6 @@
 import { anomalyInputMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyInputMapper.js';
 import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
 
@@ -93,5 +94,44 @@ describe('anomalyInputMapper', () => {
     });
 
     expect(changes).not.toHaveProperty('emergence');
+  });
+
+  it('carries the favourable conditions of a create DTO', () => {
+    const favourableConditions = FavourableConditionsMother.fullyStated();
+    const dto = AnomalyScenarios.createDtoBase({
+      category: 'disease',
+      favourableConditions
+    });
+
+    const anomaly = anomalyInputMapper.fromCreateDto(dto, USER);
+
+    expect(anomaly.favourableConditions).toStrictEqual(favourableConditions);
+  });
+
+  it.each([
+    {
+      label: 'an object',
+      favourableConditions: FavourableConditionsMother.clearingHumidity()
+    },
+    { label: 'null', favourableConditions: null }
+  ])(
+    'carries favourable conditions sent as $label in the changes',
+    ({ favourableConditions }) => {
+      const changes = anomalyInputMapper.toChanges({
+        idOrSlug: 'mildiu',
+        favourableConditions
+      });
+
+      expect(changes).toStrictEqual({ favourableConditions });
+    }
+  );
+
+  it('has no favourable conditions key in the changes when they are omitted', () => {
+    const changes = anomalyInputMapper.toChanges({
+      idOrSlug: 'mildiu',
+      name: 'Mildiu'
+    });
+
+    expect(changes).not.toHaveProperty('favourableConditions');
   });
 });

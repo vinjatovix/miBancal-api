@@ -10,6 +10,7 @@ import {
   type AnomalyRemedyPrimitives,
   type RemedyPurpose
 } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/index.js';
+import type { FavourableConditionsPrimitives } from '../../../../../src/Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
 import {
   SUPPORT_RESOURCE_TYPES,
   type SupportResourcePrimitives,
@@ -22,6 +23,7 @@ import {
 import { fromMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { isRecord } from '../../../../../src/shared/domain/utils/isRecord.js';
 import { PestEmergenceMother } from '../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../../../../Contexts/Agro/Anomalies/domain/favourableConditions/FavourableConditionsMother.js';
 import {
   assertDocumentUnchanged,
   currentResponse,
@@ -567,5 +569,90 @@ Then(
     const stored = await storedAnomalyBySlug(slug);
 
     assert.deepStrictEqual(stored.emergence, JSON.parse(docString));
+  }
+);
+
+type ConditionsCategory = 'disease' | 'pest';
+
+const seedSheetWithConditions = async (
+  world: AgroWorld,
+  slug: string,
+  category: ConditionsCategory,
+  favourableConditions: FavourableConditionsPrimitives
+): Promise<void> => {
+  const anomaly = await suite().seeders.anomaly.withFavourableConditions(
+    slug,
+    category,
+    favourableConditions
+  );
+  holdSeededAnomaly(world, { id: anomaly.id, slug: anomaly.slug });
+};
+
+Given(
+  'a seeded {word} {string} with favourable conditions',
+  async function (this: AgroWorld, category: ConditionsCategory, slug: string) {
+    await seedSheetWithConditions(
+      this,
+      slug,
+      category,
+      FavourableConditionsMother.complete()
+    );
+  }
+);
+
+Given(
+  'a seeded {word} {string} with the favourable conditions',
+  async function (
+    this: AgroWorld,
+    category: ConditionsCategory,
+    slug: string,
+    docString: string
+  ) {
+    await seedSheetWithConditions(
+      this,
+      slug,
+      category,
+      JSON.parse(docString) as FavourableConditionsPrimitives
+    );
+  }
+);
+
+Given(
+  'a seeded pest {string} with an emergence model and favourable conditions',
+  async function (this: AgroWorld, slug: string) {
+    const anomaly = await suite().seeders.anomaly.withFavourableConditions(
+      slug,
+      'pest',
+      FavourableConditionsMother.complete(),
+      { emergence: PestEmergenceMother.complete() }
+    );
+    holdSeededAnomaly(this, { id: anomaly.id, slug: anomaly.slug });
+  }
+);
+
+Given(
+  'a seeded anomaly {string} in category {string} without favourable conditions',
+  async function (this: AgroWorld, slug: string, category: AnomalyCategory) {
+    holdSeededAnomaly(this, await seedAnomaly({ slug, category }));
+  }
+);
+
+Then(
+  'the response favourable conditions should be',
+  async function (this: AgroWorld, docString: string) {
+    const body = (await currentResponse(this)).body as {
+      favourableConditions?: unknown;
+    };
+
+    assert.deepStrictEqual(body.favourableConditions, JSON.parse(docString));
+  }
+);
+
+Then(
+  'the stored anomaly {string} should hold the favourable conditions',
+  async function (slug: string, docString: string) {
+    const stored = await storedAnomalyBySlug(slug);
+
+    assert.deepStrictEqual(stored.favourableConditions, JSON.parse(docString));
   }
 );

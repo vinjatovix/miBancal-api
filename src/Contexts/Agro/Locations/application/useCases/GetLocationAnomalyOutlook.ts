@@ -3,22 +3,26 @@ import { createError } from '../../../../../shared/errors/index.js';
 import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import type {
   AnomalyReadRepository,
+  FavourableConditionsView,
   PestEmergenceView
 } from '../../../Anomalies/application/queries/index.js';
 import {
+  countFromIn,
+  seasonContaining
+} from '../../../Anomalies/domain/emergence/index.js';
+import { PAST_DAYS_SHOWN } from '../../../Anomalies/domain/favourableConditions/index.js';
+import {
   anomalyOutlookToPrimitives,
   assessAnomalyOutlook,
-  countFromIn,
-  seasonContaining,
   type AnomalyOutlookPrimitives
-} from '../../../Anomalies/domain/emergence/index.js';
+} from '../../../Anomalies/domain/outlook/index.js';
 import type { SiteWeatherReader } from '../../../shared/application/weather/index.js';
 import {
   coordinatesOf,
   earlierOf,
   type SiteWeather,
   type SiteWeatherNeed
-} from '../../../shared/domain/degreeDays/index.js';
+} from '../../../shared/domain/siteWeather/index.js';
 import type { Hemisphere } from '../../domain/entities/types/Hemisphere.js';
 import type { LocationRepository } from '../../domain/repositories/interfaces/LocationRepository.js';
 
@@ -66,8 +70,11 @@ export class GetLocationAnomalyOutlook {
       });
     }
 
-    const pests = await this.anomalyReadRepository.listActivePestEmergences();
-    const pastFrom = this.firstPastDayNeeded(pests, hemisphere);
+    const [pests, sheets] = await Promise.all([
+      this.anomalyReadRepository.listActivePestEmergences(),
+      this.anomalyReadRepository.listActiveFavourableConditions()
+    ]);
+    const pastFrom = this.firstPastDayNeeded(pests, sheets, hemisphere);
     const weather = await this.weatherAt({
       siteId: location.id,
       coordinates,
@@ -75,7 +82,7 @@ export class GetLocationAnomalyOutlook {
     });
 
     return anomalyOutlookToPrimitives(
-      assessAnomalyOutlook({ hemisphere, weather, pests })
+      assessAnomalyOutlook({ hemisphere, weather, pests, sheets })
     );
   }
 
@@ -83,18 +90,24 @@ export class GetLocationAnomalyOutlook {
   // yesterday in UTC, so no count-from day it needs can be earlier than these.
   private firstPastDayNeeded(
     pests: readonly PestEmergenceView[],
+    sheets: readonly FavourableConditionsView[],
     hemisphere: Hemisphere
   ): CalendarDate | undefined {
-    const season = seasonContaining(
-      CalendarDate.utcDayOf(this.clock()).addDays(-1),
-      hemisphere
-    );
+    const earliestSiteToday = CalendarDate.utcDayOf(this.clock()).addDays(-1);
+    const season = seasonContaining(earliestSiteToday, hemisphere);
+    const conditionsFrom =
+      sheets.length > 0
+        ? earliestSiteToday.addDays(-PAST_DAYS_SHOWN)
+        : undefined;
 
     return pests
       .map(({ emergence }) =>
         countFromIn(season, emergence.countFrom, hemisphere)
       )
-      .reduce<CalendarDate | undefined>(earlierOf, undefined);
+      .reduce<CalendarDate | undefined>(
+        (earliest, day) => earlierOf(earliest, day),
+        conditionsFrom
+      );
   }
 
   private async weatherAt(need: SiteWeatherNeed): Promise<SiteWeather> {

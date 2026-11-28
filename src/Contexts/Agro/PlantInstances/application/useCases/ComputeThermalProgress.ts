@@ -9,7 +9,7 @@ import type { SiteWeatherReader } from '../../../shared/application/weather/inde
 import {
   mergeSiteWeatherNeeds,
   type SiteWeather
-} from '../../../shared/domain/degreeDays/index.js';
+} from '../../../shared/domain/siteWeather/index.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import {
   assessCropThermalProgress,

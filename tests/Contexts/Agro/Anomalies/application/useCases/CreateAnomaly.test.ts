@@ -15,6 +15,7 @@ import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepository
 import { AnomalyRepositoryMock } from '../../__mocks__/AnomalyRepositoryMock.js';
 import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
@@ -218,5 +219,19 @@ describe('CreateAnomaly', () => {
     expect(
       repository.getStoredPrimitives(anomaly.idValue)?.emergence
     ).toStrictEqual(emergence);
+  });
+
+  it('stores the favourable conditions of a disease', async () => {
+    const favourableConditions = FavourableConditionsMother.fullyStated();
+    const dto = AnomalyScenarios.createDtoBase({
+      category: 'disease',
+      favourableConditions
+    });
+
+    const anomaly = await useCase.execute(dto, USER);
+
+    expect(
+      repository.getStoredPrimitives(anomaly.idValue)?.favourableConditions
+    ).toStrictEqual(favourableConditions);
   });
 });

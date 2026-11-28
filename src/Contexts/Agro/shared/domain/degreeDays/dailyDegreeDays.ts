@@ -1,4 +1,4 @@
-import type { DayTemperatures } from './SiteWeather.js';
+import type { DayTemperatures } from '../siteWeather/index.js';
 
 export type DegreeDayProfile = {
   readonly baseTemperature: number;

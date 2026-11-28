@@ -1,8 +1,8 @@
 import { patchField } from '../../../../../shared/domain/utils/patchField.js';
+import { normaliseCitations } from '../../../shared/domain/citations/index.js';
 import {
   checkBaseTemperature,
-  checkUpperCutoff,
-  normaliseCitations
+  checkUpperCutoff
 } from '../../../shared/domain/degreeDays/index.js';
 import type { PlantThermalChanges } from '../entities/types/PlantPhenologyChanges.js';
 import type {

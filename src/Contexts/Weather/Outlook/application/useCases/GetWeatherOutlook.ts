@@ -11,22 +11,22 @@ import {
   addCivilDays,
   civilDayIn,
   WeatherProviderUnavailableError,
-  type DailyTemperatureSample
+  type DailyWeatherSample
 } from '../../../shared/domain/index.js';
 import {
   forecastFrom,
   mergePastDays,
-  providerTemperatures,
-  type TemperatureOutlook
+  providerSamples,
+  type WeatherOutlook
 } from '../../domain/index.js';
 
-export type GetTemperatureOutlookInput = {
+export type GetWeatherOutlookInput = {
   latitude: number;
   longitude: number;
   from?: string;
 };
 
-export type GetTemperatureOutlookDependencies = {
+export type GetWeatherOutlookDependencies = {
   resolveCellForecast: ResolveCellForecast;
   weatherHistoryRepository: WeatherHistoryRepository;
   getCellClimatology: GetCellClimatology;
@@ -35,7 +35,7 @@ export type GetTemperatureOutlookDependencies = {
   clock: () => Date;
 };
 
-export class GetTemperatureOutlook {
+export class GetWeatherOutlook {
   private readonly resolveCellForecast: ResolveCellForecast;
   private readonly weatherHistoryRepository: WeatherHistoryRepository;
   private readonly getCellClimatology: GetCellClimatology;
@@ -50,7 +50,7 @@ export class GetTemperatureOutlook {
     weatherGeohashPrecision,
     logger,
     clock
-  }: GetTemperatureOutlookDependencies) {
+  }: GetWeatherOutlookDependencies) {
     this.resolveCellForecast = resolveCellForecast;
     this.weatherHistoryRepository = weatherHistoryRepository;
     this.getCellClimatology = getCellClimatology;
@@ -59,9 +59,7 @@ export class GetTemperatureOutlook {
     this.clock = clock;
   }
 
-  async execute(
-    input: GetTemperatureOutlookInput
-  ): Promise<TemperatureOutlook> {
+  async execute(input: GetWeatherOutlookInput): Promise<WeatherOutlook> {
     const cell = GeographicCell.fromCoordinates(
       Coordinates.fromPrimitives({
         latitude: input.latitude,
@@ -71,8 +69,7 @@ export class GetTemperatureOutlook {
     );
     const forecast = await this.forecastOf(cell);
     const today = civilDayIn(this.clock(), forecast?.timezone);
-    const provider =
-      forecast === undefined ? [] : providerTemperatures(forecast);
+    const provider = forecast === undefined ? [] : providerSamples(forecast);
     const [past, typical] = await Promise.all([
       this.pastDays(cell.value, input.from, today, provider),
       this.getCellClimatology.execute({ cell: cell.value })
@@ -95,7 +92,7 @@ export class GetTemperatureOutlook {
     } catch (error) {
       if (error instanceof WeatherProviderUnavailableError) {
         this.logger.warn(
-          `Temperature outlook for cell ${cell.value} continues without a forecast`
+          `Weather outlook for cell ${cell.value} continues without a forecast`
         );
         return undefined;
       }
@@ -107,11 +104,11 @@ export class GetTemperatureOutlook {
     cell: string,
     from: string | undefined,
     today: string,
-    provider: readonly DailyTemperatureSample[]
-  ): Promise<DailyTemperatureSample[]> {
+    provider: readonly DailyWeatherSample[]
+  ): Promise<DailyWeatherSample[]> {
     if (from === undefined || from >= today) return [];
 
-    const stored = await this.weatherHistoryRepository.findDailyTemperatures(
+    const stored = await this.weatherHistoryRepository.findDailyWeather(
       cell,
       from,
       addCivilDays(today, -1)

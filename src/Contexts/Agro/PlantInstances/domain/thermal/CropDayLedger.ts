@@ -1,10 +1,12 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
 import {
-  coordinatesOf,
   dailyDegreeDays,
-  type DegreeDayProfile,
-  type SiteWeather
+  type DegreeDayProfile
 } from '../../../shared/domain/degreeDays/index.js';
+import {
+  coordinatesOf,
+  type SiteWeather
+} from '../../../shared/domain/siteWeather/index.js';
 import type { CropResidence } from '../entities/types/index.js';
 import { siteIdOfResidence, type CropPlaces } from './CropPlaces.js';
 import type { NurseryPeriod } from './nurseryPeriod.js';

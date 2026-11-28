@@ -6,7 +6,7 @@ import { SITE_WEATHER_FAKE_TODAY } from '../../../shared/__mocks__/SiteWeatherRe
 import {
   SiteWeatherMother,
   temperatures
-} from '../../../shared/domain/degreeDays/SiteWeatherMother.js';
+} from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 import { ThermalProgressWorld, WORLD_SOWN_AT } from './ThermalProgressWorld.js';
 

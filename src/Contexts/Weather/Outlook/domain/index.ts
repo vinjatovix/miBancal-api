@@ -1,1 +1,1 @@
-export * from './TemperatureOutlook.js';
+export * from './WeatherOutlook.js';

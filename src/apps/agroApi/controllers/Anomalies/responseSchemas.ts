@@ -84,6 +84,20 @@ const emergenceResponseSchema = z.object({
   sources: listSchema(requiredLongTextResponseSchema).exactOptional()
 });
 
+const favourableConditionsResponseSchema = z.object({
+  temperature: z.object({ min: z.number(), max: z.number() }),
+  humidity: z
+    .object({
+      min: z.number().exactOptional(),
+      max: z.number().exactOptional()
+    })
+    .exactOptional(),
+  wetLeaves: z.object({ minHours: z.number() }).exactOptional(),
+  consecutiveDays: z.number().int().min(1),
+  approximate: z.boolean().exactOptional(),
+  sources: listSchema(requiredLongTextResponseSchema).exactOptional()
+});
+
 export const anomalyResponseSchema = z.object({
   // Stored ids are short texts, not always UUIDs.
   id: z.string().min(1).max(REQUEST_LIMITS.shortText),
@@ -104,6 +118,7 @@ export const anomalyResponseSchema = z.object({
   confusedWith: listSchema(slugResponseSchema).exactOptional(),
   remedies: listSchema(anomalyRemedyResponseSchema).exactOptional(),
   emergence: emergenceResponseSchema.exactOptional(),
+  favourableConditions: favourableConditionsResponseSchema.exactOptional(),
   status: z.enum(['ACTIVE', 'DELETED']),
   deletedAt: z.iso.datetime().exactOptional(),
   metadata: metadataResponseSchema
