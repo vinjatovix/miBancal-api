@@ -91,6 +91,8 @@ const config: Config = {
     '!src/**/*.d.ts',
     '!src/index.ts',
     '!src/apps/outboxWorker/index.ts',
+    '!src/apps/weatherWorker/runOnce.ts',
+    '!src/apps/weatherWorker/crashGuards.ts',
 
     '!src/**/interfaces/**',
     '!src/**/types/**',

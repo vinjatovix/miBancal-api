@@ -1,4 +1,5 @@
 import { buildLogger } from '../../Contexts/shared/plugins/index.js';
+import { installCrashGuards } from './crashGuards.js';
 import { WeatherWorkerApp } from './WeatherWorkerApp.js';
 
 const logger = buildLogger('weatherWorker');
@@ -23,21 +24,7 @@ async function shutdown(signal: string): Promise<void> {
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 process.on('SIGINT', () => void shutdown('SIGINT'));
 
-process.on('uncaughtException', (err: Error) => {
-  console.error(`Uncaught Exception: ${err.message}, ${err.stack}`);
-  process.exit(1);
-});
-
-process.on('unhandledRejection', (reason: unknown) => {
-  if (reason instanceof Error) {
-    console.error(
-      `Unhandled Rejection: ${reason.name} - ${reason.message}, ${reason.stack}`
-    );
-  } else {
-    console.error(`Unhandled Rejection: ${JSON.stringify(reason)}`);
-  }
-  process.exit(1);
-});
+installCrashGuards();
 
 try {
   await app.start();

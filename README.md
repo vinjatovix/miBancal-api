@@ -77,8 +77,11 @@ Or you can run each process independently in separate terminals:
 npm run dev           # HTTP API
 npm run worker:dev    # Outbox Worker (tails outbox collection change stream)
 npm run consumer:dev  # Consumer Worker (Kafka consumer)
-npm run weather:dev   # Weather Worker (ERA5 history backfill and climatology, every 6 h; run exactly 1 replica)
+npm run weather:dev   # Weather Worker, long-running mode for local development (ERA5 history backfill and climatology, every 6 h; only one weather execution at a time per database)
+npm run weather:once  # One weather run (backfill, then climatology) that ends and returns the terminal
 ```
+
+The deployed weather worker is a Railway cron service that runs `npm run start:weather:once` (the built one-shot run) every 6 h. See [the runbook](docs/runbooks/weather-worker-one-shot.md).
 
 #### Run the build
 

@@ -23,7 +23,8 @@ const WEATHER_CONFIG_KEYS = [
   'WEATHER_ARCHIVE_CHUNK_DAYS',
   'WEATHER_ARCHIVE_BUDGET_PER_MINUTE',
   'WEATHER_ARCHIVE_BUDGET_PER_HOUR',
-  'WEATHER_ARCHIVE_BUDGET_PER_DAY'
+  'WEATHER_ARCHIVE_BUDGET_PER_DAY',
+  'WEATHER_RUN_MAX_DURATION_MS'
 ] as const;
 
 type WeatherConfigKey = (typeof WEATHER_CONFIG_KEYS)[number];
@@ -162,4 +163,31 @@ describe('weatherWorkerConfig', () => {
       /WEATHER_ARCHIVE_BUDGET_PER_/
     );
   });
+
+  it('uses five hours as the default maximum run duration', () => {
+    clearWeatherConfigEnv();
+
+    const config = getWeatherWorkerConfig();
+
+    expect(config.runMaxDurationMs).toBe(18_000_000);
+  });
+
+  it('reads a custom maximum run duration', () => {
+    withEnvironment({ WEATHER_RUN_MAX_DURATION_MS: '60000' });
+
+    const config = getWeatherWorkerConfig();
+
+    expect(config.runMaxDurationMs).toBe(60_000);
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '2147483648'])(
+    'rejects a maximum run duration of %s at load',
+    (maxDuration) => {
+      withEnvironment({ WEATHER_RUN_MAX_DURATION_MS: maxDuration });
+
+      expect(() => getWeatherWorkerConfig()).toThrow(
+        /WEATHER_RUN_MAX_DURATION_MS/
+      );
+    }
+  );
 });

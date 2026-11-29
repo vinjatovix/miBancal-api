@@ -76,7 +76,12 @@ Coordinates are mapped into geographic cells encoded with GeoHash at precision 6
 
 ### 4.2 Lazy Asynchronous Backfill
 
-Whenever a cell is requested via forecast or history, it is registered in `weather_cells`. A standalone background worker (`weatherWorker`) runs every 6 hours (`WEATHER_BACKFILL_INTERVAL_MS`). A run that is still going when the next tick fires makes that tick skip. The latest finalized day `L` is today (UTC) minus the 5-day ERA5 lag; the five-year window starts the day after the same calendar day five years before `L` (29 February → 28 February).
+Whenever a cell is requested via forecast or history, it is registered in `weather_cells`. A standalone background worker (`weatherWorker`) runs the backfill and then the climatology refresh (§7). It has two run modes:
+
+- **Deployed: one-shot run** (`npm run start:weather:once`, Iteration 84o). A Railway cron service starts a process every 6 h (`0 */6 * * *`, UTC, restart policy Never). The process connects, runs the backfill then the climatology refresh once (the refresh runs even if the backfill failed), closes the connection and exits `0`, or `1` on invalid configuration, connection failure, a failed step, a failed close, a signal or the maximum run duration. Nothing is paid between runs.
+- **Local: long-running** (`npm run weather:dev`, `npm run start:weather`, `npm run dev:services`). One run at start-up, then every `WEATHER_BACKFILL_INTERVAL_MS` (6 h). A run that is still going when the next tick fires makes that tick skip. `npm run weather:once` runs the one-shot mode locally.
+
+A one-shot run ends at `WEATHER_RUN_MAX_DURATION_MS` (default 5 h, integer from 1 to 2147483647 ms, Node's timer limit, kept below the 6 h schedule), because Railway skips an execution while the previous one runs and does not kill a hung one. On that limit or on `SIGTERM`/`SIGINT` the run closes the connection at once without waiting for the step in progress: the chunk in flight is discarded and fetched again later, stored chunks and recorded spending are kept. The budget (§4.3) holds across separate runs because each run reads the last 24 h of `weather_archive_spending` before its first archive request. Only one weather execution may run at a time per database (operational rule, no lock). Operating guide: [weather-worker-one-shot runbook](../../runbooks/weather-worker-one-shot.md). The latest finalized day `L` is today (UTC) minus the 5-day ERA5 lag; the five-year window starts the day after the same calendar day five years before `L` (29 February → 28 February).
 
 Each run serves four kinds of work in strict priority order, and cells in order of `firstRequestedAt`, then cell id. It drains one cell's chunks of a kind before moving to the next cell:
 
