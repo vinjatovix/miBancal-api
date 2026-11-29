@@ -271,7 +271,7 @@ Allowed extensions:
 - Family taxonomy (integrated as a domain aggregate and fully operational)
 - Anomaly and GardenInput aggregates, with their catalog endpoints
 - Anomaly → GardenInput remedy links (`remedies`, `include=remedies`, `filter[remedy]`)
-- Curated remedy links for the anomaly catalog (runbook dataset and apply script), including 16 garden inputs admitted in EU organic production that the anomaly texts named and the catalog lacked
+- Curated remedy links for the anomaly catalog (runbook dataset and apply script), including 18 garden inputs admitted in EU organic production that the anomaly texts named and the catalog lacked
 - Plant attributes (basic concept)
 
 ### Pending
