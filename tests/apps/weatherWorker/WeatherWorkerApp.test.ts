@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import type { MongoClient } from 'mongodb';
 
 import type {
@@ -20,8 +20,11 @@ const DEFAULT_CONFIG = {
   archiveUrl: 'https://archive-api.open-meteo.com/v1/archive',
   httpTimeoutMs: 10_000,
   archiveChunkDays: 90,
-  archiveBudget: { perMinute: 300, perHour: 2_500, perDay: 5_000 }
+  archiveBudget: { perMinute: 300, perHour: 2_500, perDay: 5_000 },
+  runMaxDurationMs: 18_000_000
 };
+
+const SHORT_RUN_LIMIT_MS = 60_000;
 
 const flushPromises = (): Promise<void> =>
   new Promise((resolve) => setImmediate(resolve));
@@ -34,8 +37,28 @@ const pendingRun = () => {
   return { promise, finish: () => finish() };
 };
 
+const failingLater = () => {
+  let fail: (error: Error) => void = (_error: Error) => undefined;
+  const promise = new Promise<void>((_resolve, reject) => {
+    fail = reject;
+  });
+  return { promise, fail: (error: Error) => fail(error) };
+};
+
+const deferredConnection = () => {
+  let deliver: (client: MongoClient) => void = (_client: MongoClient) =>
+    undefined;
+  const promise = new Promise<MongoClient>((resolve) => {
+    deliver = resolve;
+  });
+  return { promise, deliver: (client: MongoClient) => deliver(client) };
+};
+
+const neverSettles = (): Promise<void> => new Promise<void>(() => undefined);
+
 const buildHarness = (
-  runBackfill: () => Promise<void> = () => Promise.resolve()
+  runBackfill: () => Promise<void> = () => Promise.resolve(),
+  runMaxDurationMs: number = DEFAULT_CONFIG.runMaxDurationMs
 ) => {
   let tickCallback: (() => void) | undefined;
 
@@ -66,20 +89,20 @@ const buildHarness = (
 
   const connect = jest.fn((): Promise<MongoClient> => Promise.resolve(client));
 
+  const resolve = jest.fn((name: string) => {
+    if (name === 'backfillDueCells') return backfillDueCells;
+    if (name === 'refreshDueClimatologies') {
+      return refreshDueClimatologies;
+    }
+    if (name === 'scheduler') return scheduler;
+    return undefined;
+  });
+
   const containerDeps: CreateWeatherWorkerContainerDeps[] = [];
   const buildContainer = jest.fn(
     (deps: CreateWeatherWorkerContainerDeps): WeatherWorkerContainer => {
       containerDeps.push(deps);
-      return {
-        resolve: jest.fn((name: string) => {
-          if (name === 'backfillDueCells') return backfillDueCells;
-          if (name === 'refreshDueClimatologies') {
-            return refreshDueClimatologies;
-          }
-          if (name === 'scheduler') return scheduler;
-          return undefined;
-        })
-      } as unknown as WeatherWorkerContainer;
+      return { resolve } as unknown as WeatherWorkerContainer;
     }
   );
 
@@ -88,7 +111,7 @@ const buildHarness = (
     logger,
     connect,
     buildContainer,
-    weatherWorkerConfig: DEFAULT_CONFIG
+    weatherWorkerConfig: { ...DEFAULT_CONFIG, runMaxDurationMs }
   });
 
   return {
@@ -102,6 +125,7 @@ const buildHarness = (
     connect,
     buildContainer,
     containerDeps,
+    resolve,
     logger,
     invokeTick: () => tickCallback?.()
   };
@@ -234,5 +258,237 @@ describe('WeatherWorkerApp', () => {
     invokeTick();
 
     expect(backfillDueCells.execute).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('WeatherWorkerApp one-shot run', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('runs the backfill then the climatology refresh once and closes the connection, reporting success', async () => {
+    const { app, order, close } = buildHarness();
+
+    const outcome = await app.runOnce();
+
+    expect(order).toEqual(['backfill', 'refresh']);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe('succeeded');
+  });
+
+  it('still refreshes the climatologies and closes the connection when the backfill fails, reporting failure', async () => {
+    const backfillFailure = new Error('Archive API offline');
+    const { app, refreshDueClimatologies, close, logger } = buildHarness(() =>
+      Promise.reject(backfillFailure)
+    );
+
+    const outcome = await app.runOnce();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Weather backfill tick failed',
+      backfillFailure
+    );
+    expect(refreshDueClimatologies.execute).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe('failed');
+  });
+
+  it('closes the connection and reports failure when the climatology refresh fails', async () => {
+    const refreshFailure = new Error('Climatology store offline');
+    const { app, refreshDueClimatologies, close, logger } = buildHarness();
+    refreshDueClimatologies.execute.mockImplementationOnce(() =>
+      Promise.reject(refreshFailure)
+    );
+
+    const outcome = await app.runOnce();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Weather climatology refresh failed',
+      refreshFailure
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe('failed');
+  });
+
+  it('runs no step and reports failure when the database cannot be reached', async () => {
+    const connectionFailure = new Error('Mongo unreachable');
+    const {
+      app,
+      connect,
+      buildContainer,
+      backfillDueCells,
+      refreshDueClimatologies,
+      close,
+      logger
+    } = buildHarness();
+    connect.mockImplementationOnce(() => Promise.reject(connectionFailure));
+
+    const outcome = await app.runOnce();
+
+    expect(buildContainer).not.toHaveBeenCalled();
+    expect(backfillDueCells.execute).not.toHaveBeenCalled();
+    expect(refreshDueClimatologies.execute).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('could not connect'),
+      connectionFailure
+    );
+    expect(outcome).toBe('failed');
+  });
+
+  it('closes the connection and reports failure when building the run components fails', async () => {
+    const buildFailure = new Error('Container wiring broken');
+    const { app, buildContainer, backfillDueCells, close, logger } =
+      buildHarness();
+    buildContainer.mockImplementationOnce(() => {
+      throw buildFailure;
+    });
+
+    const outcome = await app.runOnce();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('failed unexpectedly'),
+      buildFailure
+    );
+    expect(backfillDueCells.execute).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe('failed');
+  });
+
+  it('never starts the periodic schedule', async () => {
+    const { app, resolve, scheduler } = buildHarness();
+
+    await app.runOnce();
+
+    expect(resolve).not.toHaveBeenCalledWith('scheduler');
+    expect(scheduler.start).not.toHaveBeenCalled();
+  });
+
+  it('reports failure when closing the connection fails', async () => {
+    const closeFailure = new Error('Socket already gone');
+    const { app, close, logger } = buildHarness();
+    close.mockImplementationOnce(() => Promise.reject(closeFailure));
+
+    const outcome = await app.runOnce();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('could not close'),
+      closeFailure
+    );
+    expect(outcome).toBe('failed');
+  });
+
+  it('logs the start and a successful end with its duration', async () => {
+    const { app, logger } = buildHarness();
+
+    await app.runOnce();
+
+    expect(logger.info).toHaveBeenCalledWith('Weather one-shot run started');
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringMatching(/ended: succeeded in [\d.]+ s/)
+    );
+  });
+
+  it('logs a failed end at error level', async () => {
+    const { app, logger } = buildHarness(() =>
+      Promise.reject(new Error('Archive API offline'))
+    );
+
+    await app.runOnce();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringMatching(/ended: failed in [\d.]+ s/)
+    );
+  });
+
+  it('stops at the maximum run duration, closes the connection at once and reports failure', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const { app, close, refreshDueClimatologies, logger } = buildHarness(
+      neverSettles,
+      SHORT_RUN_LIMIT_MS
+    );
+
+    const run = app.runOnce();
+    await jest.advanceTimersByTimeAsync(SHORT_RUN_LIMIT_MS);
+    const outcome = await run;
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('maximum run duration')
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(refreshDueClimatologies.execute).not.toHaveBeenCalled();
+    expect(outcome).toBe('failed');
+  });
+
+  it('clears the maximum duration timer when the run ends normally', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const { app } = buildHarness(undefined, SHORT_RUN_LIMIT_MS);
+
+    await app.runOnce();
+
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('starts no further step when the step in progress fails after the run was stopped', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const backfill = failingLater();
+    const { app, refreshDueClimatologies } = buildHarness(
+      () => backfill.promise,
+      SHORT_RUN_LIMIT_MS
+    );
+
+    const run = app.runOnce();
+    await jest.advanceTimersByTimeAsync(SHORT_RUN_LIMIT_MS);
+    await run;
+    backfill.fail(new Error('Connection closed'));
+    await flushPromises();
+
+    expect(refreshDueClimatologies.execute).not.toHaveBeenCalled();
+  });
+
+  it('stops on interrupt without waiting for the step in progress', async () => {
+    const { app, close, logger } = buildHarness(neverSettles);
+
+    const run = app.runOnce();
+    await flushPromises();
+    app.interrupt('SIGTERM');
+    const outcome = await run;
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('SIGTERM')
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe('failed');
+  });
+
+  it('closes the connection only once on repeated interrupts', async () => {
+    const { app, close, logger } = buildHarness(neverSettles);
+
+    const run = app.runOnce();
+    await flushPromises();
+    app.interrupt('SIGTERM');
+    app.interrupt('SIGINT');
+    await run;
+
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(logger.warn).mock.calls).toEqual([
+      [expect.stringContaining('SIGTERM')]
+    ]);
+  });
+
+  it('closes a connection that arrives after an interrupt', async () => {
+    const connection = deferredConnection();
+    const { app, connect, client, close, buildContainer } = buildHarness();
+    connect.mockImplementationOnce(() => connection.promise);
+
+    const run = app.runOnce();
+    app.interrupt('SIGTERM');
+    const outcome = await run;
+    connection.deliver(client);
+    await flushPromises();
+
+    expect(buildContainer).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe('failed');
   });
 });

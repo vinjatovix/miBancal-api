@@ -5,6 +5,8 @@ import { createError } from '../../../shared/errors/index.js';
 import { loadEnvFile } from '../../../shared/infrastructure/config/loadEnvFile.js';
 
 const MAX_ARCHIVE_CHUNK_DAYS = 366;
+// Node fires any setTimeout longer than this after 1 ms instead.
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 const invalidConfiguration = (detail: string): Error =>
   createError.internal(`Invalid weather worker configuration: ${detail}`);
@@ -49,6 +51,19 @@ const archiveBudget = (): ArchiveBudgetLimits => {
   return limits;
 };
 
+const runMaxDurationMs = (): number => {
+  const duration = env
+    .get('WEATHER_RUN_MAX_DURATION_MS')
+    .default('18000000')
+    .asIntPositive();
+  if (duration < 1 || duration > MAX_TIMER_DELAY_MS) {
+    throw invalidConfiguration(
+      `WEATHER_RUN_MAX_DURATION_MS must be an integer from 1 to ${MAX_TIMER_DELAY_MS}`
+    );
+  }
+  return duration;
+};
+
 function loadWeatherWorkerConfig() {
   loadEnvFile();
 
@@ -66,7 +81,8 @@ function loadWeatherWorkerConfig() {
       .default('10000')
       .asIntPositive(),
     archiveChunkDays: archiveChunkDays(),
-    archiveBudget: archiveBudget()
+    archiveBudget: archiveBudget(),
+    runMaxDurationMs: runMaxDurationMs()
   };
 }
 

@@ -27,6 +27,25 @@ export type WeatherWorkerAppDependencies = {
   weatherWorkerConfig?: WeatherWorkerConfig;
 };
 
+export type WeatherRunOutcome = 'succeeded' | 'failed';
+
+type WeatherRunStep = 'backfill' | 'climatologyRefresh';
+
+type OneShotSettlement =
+  { kind: 'completed'; healthy: boolean } | { kind: 'stopped'; reason: string };
+
+const WEATHER_RUN_STEPS: readonly WeatherRunStep[] = [
+  'backfill',
+  'climatologyRefresh'
+];
+
+const STEP_FAILURE_MESSAGES: Record<WeatherRunStep, string> = {
+  backfill: 'Weather backfill tick failed',
+  climatologyRefresh: 'Weather climatology refresh failed'
+};
+
+const MS_PER_SECOND = 1000;
+
 export class WeatherWorkerApp {
   private readonly logger: AppLogger;
   private readonly connect: () => Promise<MongoClient>;
@@ -35,11 +54,16 @@ export class WeatherWorkerApp {
   ) => WeatherWorkerContainer;
   private readonly weatherWorkerConfig: WeatherWorkerConfig;
 
-  private client?: MongoClient;
+  private client?: MongoClient | undefined;
   private scheduler?: IntervalWatchdogScheduler;
   private backfillDueCells?: BackfillDueCells;
   private refreshDueClimatologies?: RefreshDueClimatologies;
   private running = false;
+  private stopReason?: string;
+  private settleStop: (reason: string) => void = () => undefined;
+  private readonly stopped = new Promise<string>((resolve) => {
+    this.settleStop = resolve;
+  });
 
   constructor({
     logger,
@@ -92,27 +116,170 @@ export class WeatherWorkerApp {
     }
   }
 
+  public async runOnce(): Promise<WeatherRunOutcome> {
+    this.logger.info('Weather one-shot run started');
+    const startedAt = Date.now();
+    const maxDurationTimer = this.armMaxDurationTimer();
+
+    const outcome = await this.runUntilDoneOrStopped();
+
+    clearTimeout(maxDurationTimer);
+    this.logRunEnd(outcome, startedAt);
+    return outcome;
+  }
+
+  public interrupt(reason: string): void {
+    this.requestStop(`received ${reason}`);
+  }
+
+  private requestStop(reason: string): void {
+    if (this.stopReason !== undefined) return;
+    this.stopReason = reason;
+    this.settleStop(reason);
+  }
+
+  private armMaxDurationTimer(): NodeJS.Timeout {
+    const { runMaxDurationMs } = this.weatherWorkerConfig;
+    return setTimeout(() => {
+      this.requestStop(
+        `reached the maximum run duration of ${runMaxDurationMs} ms`
+      );
+    }, runMaxDurationMs);
+  }
+
+  private async runUntilDoneOrStopped(): Promise<WeatherRunOutcome> {
+    const work = this.connectAndRunSteps().then(
+      (healthy): OneShotSettlement => ({ kind: 'completed', healthy })
+    );
+    const stop = this.stopped.then((reason): OneShotSettlement => ({
+      kind: 'stopped',
+      reason
+    }));
+
+    const settlement = await Promise.race([work, stop]);
+
+    if (settlement.kind === 'stopped') {
+      this.logger.warn(`Weather one-shot run stopped: ${settlement.reason}`);
+      await this.closeOneShotConnection();
+      return 'failed';
+    }
+
+    const closed = await this.closeOneShotConnection();
+    return settlement.healthy && closed ? 'succeeded' : 'failed';
+  }
+
+  private async connectAndRunSteps(): Promise<boolean> {
+    try {
+      const client = await this.connectForOneShot();
+      if (!client) return false;
+      if (this.stopReason !== undefined) {
+        await this.closeClient(client);
+        return false;
+      }
+      this.prepareOneShotUseCases(client);
+      const failedSteps = await this.runSteps();
+      return failedSteps.length === 0;
+    } catch (error: unknown) {
+      this.logger.error('Weather one-shot run failed unexpectedly', error);
+      return false;
+    }
+  }
+
+  private async connectForOneShot(): Promise<MongoClient | undefined> {
+    try {
+      return await this.connect();
+    } catch (error: unknown) {
+      this.logger.error(
+        'Weather one-shot run could not connect to the database',
+        error
+      );
+      return undefined;
+    }
+  }
+
+  private prepareOneShotUseCases(client: MongoClient): void {
+    this.client = client;
+    const container = this.buildContainer({
+      db: client.db(),
+      client,
+      logger: this.logger,
+      weatherWorkerConfig: this.weatherWorkerConfig
+    });
+    this.backfillDueCells = container.resolve('backfillDueCells');
+    this.refreshDueClimatologies = container.resolve('refreshDueClimatologies');
+  }
+
+  private async closeOneShotConnection(): Promise<boolean> {
+    const client = this.client;
+    this.client = undefined;
+    if (!client) return true;
+    return this.closeClient(client);
+  }
+
+  private async closeClient(client: MongoClient): Promise<boolean> {
+    try {
+      await client.close();
+      return true;
+    } catch (error: unknown) {
+      this.logger.error(
+        'Weather one-shot run could not close the database connection',
+        error
+      );
+      return false;
+    }
+  }
+
+  private logRunEnd(outcome: WeatherRunOutcome, startedAt: number): void {
+    const seconds = ((Date.now() - startedAt) / MS_PER_SECOND).toFixed(1);
+    const message = `Weather one-shot run ended: ${outcome} in ${seconds} s`;
+    if (outcome === 'succeeded') {
+      this.logger.info(message);
+    } else {
+      this.logger.error(message);
+    }
+  }
+
   private tick(): void {
     if (this.running) {
       this.logger.info('Weather worker run still in progress; tick skipped');
       return;
     }
     this.running = true;
-    void this.run().finally(() => {
+    void this.runSteps().finally(() => {
       this.running = false;
     });
   }
 
-  private async run(): Promise<void> {
-    try {
-      await this.backfillDueCells?.execute();
-    } catch (error: unknown) {
-      this.logger.error('Weather backfill tick failed', error);
+  private async runSteps(): Promise<WeatherRunStep[]> {
+    const failedSteps: WeatherRunStep[] = [];
+    for (const step of WEATHER_RUN_STEPS) {
+      if (this.stopReason !== undefined) break;
+      const succeeded = await this.runStep(step);
+      if (!succeeded) failedSteps.push(step);
     }
+    return failedSteps;
+  }
+
+  private async runStep(step: WeatherRunStep): Promise<boolean> {
     try {
-      await this.refreshDueClimatologies?.execute();
+      await this.useCaseFor(step)?.execute();
+      return true;
     } catch (error: unknown) {
-      this.logger.error('Weather climatology refresh failed', error);
+      this.logger.error(STEP_FAILURE_MESSAGES[step], error);
+      return false;
     }
+  }
+
+  private useCaseFor(
+    step: WeatherRunStep
+  ): BackfillDueCells | RefreshDueClimatologies | undefined {
+    const useCases: Record<
+      WeatherRunStep,
+      BackfillDueCells | RefreshDueClimatologies | undefined
+    > = {
+      backfill: this.backfillDueCells,
+      climatologyRefresh: this.refreshDueClimatologies
+    };
+    return useCases[step];
   }
 }
