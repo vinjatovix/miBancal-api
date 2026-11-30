@@ -14,7 +14,8 @@ export class BedDeleted extends DomainEvent<BedDeletedPayload> {
     super({
       aggregateId: payload.bedId,
       eventName: BedDeleted.EVENT_NAME,
-      payload
+      payload,
+      occurredAt: new Date(payload.occurredAt)
     });
   }
 }
