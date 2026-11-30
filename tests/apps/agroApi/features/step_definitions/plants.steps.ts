@@ -39,6 +39,19 @@ Given('a plant exists', async function (this: AgroWorld) {
 });
 
 Given(
+  'a plant exists with scientific name {string}',
+  async function (this: AgroWorld, scientificName: string) {
+    const plant = await suite().seeders.plant.create({
+      'identity.family': this.familyId,
+      'identity.scientificName': scientificName
+    });
+    assert.exists(plant.id, 'PlantSeeder created no plant');
+
+    this.plantId = plant.id;
+  }
+);
+
+Given(
   'a plant exists with an extra stored field {string}',
   async function (this: AgroWorld, field: string) {
     await createPlants(this);
