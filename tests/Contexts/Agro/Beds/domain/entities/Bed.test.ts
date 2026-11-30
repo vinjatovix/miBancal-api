@@ -315,6 +315,17 @@ describe('Bed (unit)', () => {
       });
     });
 
+    it('stamps the BedDeleted fact with the deletion instant, not a later clock read', () => {
+      const target = BedFactory.random();
+      const at = new Date('2026-11-14T10:00:00.000Z');
+
+      target.markAsDeleted('deleter', at);
+
+      const [event] = target.pullDomainEvents();
+      expect(event?.occurredAt).toEqual(at);
+      expect(event?.occurredAt).toEqual(target.deletedAt);
+    });
+
     it('records no fact when deletion is rejected on an already deleted bed', () => {
       const target = BedFactory.randomDeleted();
 
