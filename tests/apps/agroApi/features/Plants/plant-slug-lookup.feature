@@ -19,6 +19,22 @@ Feature: Look up a plant by slug
       """
     And response matches OpenAPI contract
 
+  Scenario Outline: Get a plant by the slug derived from a name with a rank or hybrid sign
+    Given a family exists
+    And a plant exists with scientific name "<scientificName>"
+    When I send a GET request to "/api/v1/plants/<slug>"
+    Then the response status code should be 200
+    And the response body should contain
+      """
+      { "slug": "<slug>" }
+      """
+    And response matches OpenAPI contract
+
+    Examples:
+      | scientificName                 | slug                          |
+      | Brassica oleracea var. italica | brassica-oleracea-var-italica |
+      | Citrus × limonia               | citrus-limonia                |
+
   Scenario: An unknown slug returns 404
     Given a family exists
     When I send a GET request to "/api/v1/plants/this-slug-does-not-exist"

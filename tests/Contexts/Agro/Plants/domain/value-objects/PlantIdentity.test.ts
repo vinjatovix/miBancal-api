@@ -193,6 +193,18 @@ describe('PlantIdentity', () => {
       expect(identity.slug).toBe('brassicoraphanus');
     });
 
+    it.each([
+      ['Brassica oleracea var. italica', 'brassica-oleracea-var-italica'],
+      ['Brassica rapa subsp. pekinensis', 'brassica-rapa-subsp-pekinensis'],
+      ['Citrus × limonia', 'citrus-limonia']
+    ])(
+      'should drop rank dots and an inner hybrid sign from %p',
+      (scientificName, slug) => {
+        const identity = new PlantIdentity(tomato({ scientificName }));
+        expect(identity.slug).toBe(slug);
+      }
+    );
+
     it('should expose slug as a property but keep it out of identity primitives', () => {
       const identity = new PlantIdentity(
         tomato({ scientificName: 'solanum lycopersicum' })

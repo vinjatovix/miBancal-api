@@ -118,12 +118,8 @@ describe('toPlantReadView', () => {
       const document = stored(build());
 
       const read = readView(document);
-      const expected = {
-        ...(domainRoundTrip(document) as Record<string, unknown>),
-        slug: document.slug
-      };
 
-      expect(read).toEqual(expected);
+      expect(read).toEqual(domainRoundTrip(document));
     });
 
     it('when the stored version is missing (read as 0)', () => {

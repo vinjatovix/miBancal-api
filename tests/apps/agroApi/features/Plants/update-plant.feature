@@ -31,6 +31,32 @@ Feature: Update a plant
       """
     And response matches OpenAPI contract
 
+  Scenario Outline: Updating a plant whose name has a rank or hybrid sign keeps its derived slug
+    Given a family exists
+    And a plant exists with scientific name "<scientificName>"
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "identity": {
+          "name": {
+            "primary": "Renamed plant"
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response body should contain
+      """
+      { "slug": "<slug>" }
+      """
+    And response matches OpenAPI contract
+
+    Examples:
+      | scientificName                 | slug                          |
+      | Brassica oleracea var. italica | brassica-oleracea-var-italica |
+      | Citrus × limonia               | citrus-limonia                |
+
   Scenario: Collaborator updates a plant with If-Match
     Given a family exists
     And a plant exists

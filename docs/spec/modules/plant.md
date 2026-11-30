@@ -72,6 +72,14 @@ Rules:
 - enforced by the `PlantIdentity` value object (decided 2026-10-02): its constructor trims `name.primary`, `scientificName` and `family`, rejects them blank (`InvalidArgumentException`, `400`) and drops empty aliases, on create, load and update alike
 - family links to taxonomy layer (external bounded context)
 
+#### Slug `[CURRENT STATE (Done in [Iteration 90b](../../roadmap.md#iteration-90b-recompute-legacy-plant-slugs))]`
+
+- `PlantIdentity` derives the `slug` from `scientificName` with the shared slug rule: lower-case, whitespace runs become `-`, every character outside `[A-Za-z0-9_-]` is dropped (dots of `var.`/`subsp.`/`spp.`, the hybrid sign `×`, apostrophes, accented letters), hyphen runs collapse and leading/trailing hyphens go. _Brassica oleracea_ var. _italica_ → `brassica-oleracea-var-italica`; _Citrus_ × _limonia_ → `citrus-limonia`.
+- Output only: the API never reads a slug from input; it is recomputed whenever the scientific name changes.
+- Unique across all plants (`plants_slug_unique`, [persistence.md](./persistence.md)), soft-deleted ones included, so a soft-deleted plant keeps its slug reserved.
+- `GET /plants/{idOrSlug}` resolves anything that is not a UUID by slug. An old slug is not redirected (`404`); links by id keep working.
+- The read view returns the stored slug, which must equal the derived one (read-view parity); the `20261130120000-recompute-plant-slugs` migration brought legacy slugs in line.
+
 ---
 
 ### 4.2 Traits (Biological constraints)
