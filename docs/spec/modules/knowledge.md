@@ -73,7 +73,7 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 
 #### Rules
 
-- can affect multiple plants; plants declare susceptibility via `Plant.anomalies = string[]` (array of anomaly slugs)
+- can affect multiple plants; a plant may declare its susceptibility via `Plant.anomalies = string[]` (array of anomaly slugs). Only the curated cohort of [Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant) holds a list today (122 plants in the local catalog); most of the catalog has none yet. Write rules and known limits: [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility)
 - symptoms and guidance lists are descriptive arrays of plain text
 - no behavioral domain logic outside invariants
 - `SupportResource` is a single shared Agro concept (`src/Contexts/Agro/shared/domain/supportResource/`), reused across Plants, Anomalies, and GardenInputs
@@ -218,7 +218,7 @@ plant.anomalies → Anomaly.slug[]  // susceptibility
 plant.identity.family → Family.id // taxonomy (embedded on read with include=family)
 ```
 
-No embedded knowledge objects are stored.
+No embedded knowledge objects are stored. `plant.anomalies` is optional and is curated plant by plant ([Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant): 122 plants of the local catalog); its write rules are in [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility).
 
 ### 5.1b Anomaly → GardenInput
 
