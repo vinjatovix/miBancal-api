@@ -407,6 +407,25 @@ No bidirectional coupling.
 
 ---
 
+### 7.5 Plant → Anomalies (susceptibility)
+
+A plant declares the pests, diseases and disorders that affect it in `anomalies`: a list of anomaly slugs ([knowledge.md](./knowledge.md)). The link is one-directional: the anomaly keeps no list of plants.
+
+Write rules (checked in the plant create and update on 2026-11-30):
+
+1. **Shape**: a list of at most 200 slugs, each kebab-case and 1 to 120 characters long. A `PATCH` that sends the list replaces it whole; `null` clears it; leaving it out keeps it.
+2. **Normalisation**: entries are trimmed, blanks are dropped and repeats are removed without regard to case, keeping the first occurrence and the order sent. An empty list is stored as no field.
+3. **Reference check**: every slug must name an **active** anomaly at the moment of the write; one unknown or retired slug rejects the whole write (`400`). The check runs before the write but outside it, as for `confusedWith` on anomalies.
+4. **Only when sent**: a `PATCH` that does not send `anomalies` does not check them, so a plant keeps working if one of its slugs names a sheet retired later.
+5. **Retirement leaves links behind**: retiring an anomaly does not check or clean the plants that name it. The plant read returns the slug as stored, and the next `PATCH` that resends that list is refused until the retired slug is removed or replaced.
+6. **No reverse query**: plants cannot be filtered by anomaly; "which plants does this anomaly affect" is not available through the API.
+
+Rules 5 and 6 are known limits, proposed for change in [Iteration 84q](../../roadmap.md#iteration-84q-proposal-keep-plant-anomaly-links-consistent-and-list-plants-by-anomaly).
+
+`[CURRENT STATE (Done in [Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant))]`: in the local catalog, the 122 plants of the curated cohort hold a list backed by a reliable source per link: the crops with a thermal profile and the hosts of the sheets that carry an emergence window or favourable conditions, plus the onion fly and the cabbage white. Three cohort plants stay without a list (mastuerzo and lágrimas de la virgen, with no crop sheet; mijo común, with no source naming any sheet), and the other ~1,760 plants of the catalog have none yet. The sources and passages behind each link live only in the local curation log of the round, not in the repository. Dev and production take the lists from a dump of the local database.
+
+---
+
 ## 8. SERIALIZATION CONTRACT
 
 Plant is not self-serializable.
