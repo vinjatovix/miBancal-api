@@ -735,7 +735,11 @@ paths:
       description: >
         Soft-deletes an anomaly by UUID or slug (no longer publicly readable).
         Requires authentication, mandatory `If-Match`, and either `admin` or
-        `collaborator` role.
+        `collaborator` role. Refused with `409` while at least one active plant
+        names the anomaly in `anomalies`; the message gives how many and points
+        to `GET /api/v1/plants?filter[anomaly][eq]=<slug>` to list them.
+        Soft-deleted plants do not block it and are not changed. Checked after
+        the anomaly is found and after the `If-Match` precondition.
       security:
         - bearerAuth: []
       parameters:
@@ -750,6 +754,8 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
         '428':
@@ -4634,6 +4640,29 @@ components:
               type: string
               example: Allium
             in: { $ref: '#/components/schemas/FilterTextList' }
+        anomaly:
+          description: >
+            Exactly one operator. Plants whose `anomalies` list contains the
+            slug (`eq`) or at least one of the slugs (`in`), each plant once.
+            The anomaly catalog is not checked: the slug is matched as plants
+            store it, so a slug no plant names gives an empty page and a plant
+            still naming a retired anomaly is listed. Soft-deleted plants
+            follow the usual visibility rule.
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq:
+              type: string
+              minLength: 1
+              maxLength: 120
+              pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+              example: pulgones
+            in:
+              description: Each entry is an anomaly slug.
+              allOf:
+                - $ref: '#/components/schemas/FilterTextList'
         family:
           description: Family id.
           type: object

@@ -10,20 +10,26 @@ import { UuidValidator } from '../../../../shared/domain/valueObject/index.js';
 import type { Anomaly } from '../../domain/entities/Anomaly.js';
 import type { AnomalyRepository } from '../../domain/repositories/interfaces/AnomalyRepository.js';
 import { anomalyDomainMapper } from '../../mappers/anomalyDomainMapper.js';
+import type { AffectedPlantsReader } from '../queries/index.js';
+import { ensureNoActivePlantNames } from './ensureNoActivePlantNames.js';
 
 export type DeleteAnomalyDependencies = {
+  affectedPlantsReader: AffectedPlantsReader;
   anomalyRepository: AnomalyRepository;
   cacheRepository: CacheRepository;
 };
 
 export class DeleteAnomaly {
+  private readonly affectedPlantsReader: AffectedPlantsReader;
   private readonly anomalyRepository: AnomalyRepository;
   private readonly cacheRepository: CacheRepository;
 
   constructor({
+    affectedPlantsReader,
     anomalyRepository,
     cacheRepository
   }: DeleteAnomalyDependencies) {
+    this.affectedPlantsReader = affectedPlantsReader;
     this.anomalyRepository = anomalyRepository;
     this.cacheRepository = cacheRepository;
   }
@@ -41,6 +47,7 @@ export class DeleteAnomaly {
       'Anomaly',
       anomaly.idValue
     );
+    await ensureNoActivePlantNames(this.affectedPlantsReader, anomaly.slug);
 
     const current = anomalyDomainMapper.toPrimitives(anomaly);
     anomaly.markAsDeleted(user);

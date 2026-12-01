@@ -2,6 +2,7 @@ import type { AwilixContainer } from 'awilix';
 import type { Db, MongoClient } from 'mongodb';
 
 import type {
+  AffectedPlantsReader,
   AnomalyReadRepository,
   RemedySummaryReader
 } from '../../../Contexts/Agro/Anomalies/application/queries/index.js';
@@ -281,6 +282,7 @@ export type ContainerCradle = {
   cropSpatialService: CropSpatialService;
   companionEvaluationService: CompanionEvaluationService;
   unitOfWork: UnitOfWork;
+  affectedPlantsReader: AffectedPlantsReader;
   familySummaryReader: FamilySummaryReader & PlantRelationFamilySummaryReader;
   plantSummaryReader: PlantSummaryReader;
   remedySummaryReader: RemedySummaryReader;

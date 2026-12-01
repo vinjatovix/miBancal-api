@@ -11,6 +11,7 @@ export interface PlantFilter {
   identity?: StringFilter;
   family?: ExactFilter<string>;
   genus?: ExactFilter<string>;
+  anomaly?: ExactFilter<string>;
   lifeCycle?: ExactFilter<PlantLifecycleValue>;
   spacingCm?: RangeFilter;
   sowingMonths?: ArrayFilter<number>;

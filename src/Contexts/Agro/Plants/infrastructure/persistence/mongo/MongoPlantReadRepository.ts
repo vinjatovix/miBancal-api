@@ -152,6 +152,14 @@ export class MongoPlantReadRepository
     return this.findOneView({ slug, ...this.activeFilter() }, options);
   }
 
+  /** Reads the collection, never the catalog cache: it guards a write. */
+  async countActiveNaming(anomalySlug: string): Promise<number> {
+    return this.collection().countDocuments(
+      { anomalies: anomalySlug, ...this.activeFilter() },
+      { collation: this.getCollation() }
+    );
+  }
+
   async findSummariesByIds(
     ids: readonly string[]
   ): Promise<readonly PlantSummary[]> {

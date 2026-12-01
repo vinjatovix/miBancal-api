@@ -73,7 +73,9 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 
 #### Rules
 
-- can affect multiple plants; a plant may declare its susceptibility via `Plant.anomalies = string[]` (array of anomaly slugs). Only the curated cohort of [Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant) holds a list today (122 plants in the local catalog); most of the catalog has none yet. Write rules and known limits: [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility)
+- can affect multiple plants; a plant may declare its susceptibility via `Plant.anomalies = string[]` (array of anomaly slugs). Only the curated cohort of [Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant) holds a list today (122 plants in the local catalog); most of the catalog has none yet. Write rules: [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility)
+- retiring an anomaly is refused (`409`) while at least one active plant names it, checked after the anomaly is found (`404`) and after `If-Match` (`412`/`428`); the message gives how many plants and points to `GET /api/v1/plants?filter[anomaly][eq]=<slug>` to list them. Soft-deleted plants neither block it nor change
+- "which plants does this anomaly affect" is the plant query `GET /api/v1/plants?filter[anomaly][eq|in]=<slug>`; the link stays one-directional, so the anomaly read holds no list or count of plants
 - symptoms and guidance lists are descriptive arrays of plain text
 - no behavioral domain logic outside invariants
 - `SupportResource` is a single shared Agro concept (`src/Contexts/Agro/shared/domain/supportResource/`), reused across Plants, Anomalies, and GardenInputs
@@ -218,7 +220,7 @@ plant.anomalies → Anomaly.slug[]  // susceptibility
 plant.identity.family → Family.id // taxonomy (embedded on read with include=family)
 ```
 
-No embedded knowledge objects are stored. `plant.anomalies` is optional and is curated plant by plant ([Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant): 122 plants of the local catalog); its write rules are in [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility).
+No embedded knowledge objects are stored. `plant.anomalies` is optional and is curated plant by plant ([Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant): 122 plants of the local catalog); its write rules are in [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility). Anomalies counts the active plants naming a slug, to refuse a retirement, through its own port `AffectedPlantsReader`, implemented by the Plants read repository; nothing in Plants imports Anomalies for it. The reverse query is `GET /api/v1/plants?filter[anomaly][eq|in]=<slug>`, served by the `plants_anomalies_idx` index.
 
 ### 5.1b Anomaly → GardenInput
 

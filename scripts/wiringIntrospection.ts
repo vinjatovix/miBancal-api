@@ -19,6 +19,7 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'cropSpatialService',
   'companionEvaluationService',
   'unitOfWork',
+  'affectedPlantsReader',
   'familySummaryReader',
   'plantSummaryReader',
   'remedySummaryReader',

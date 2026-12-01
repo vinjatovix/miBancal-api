@@ -364,6 +364,38 @@ describe('PlantQueryMapper', () => {
     });
   });
 
+  describe('anomaly filter', () => {
+    it('matches the plants whose anomalies list holds the slug', () => {
+      const filter: PlantFilter = { anomaly: { eq: 'pulgones' } };
+
+      expect(plantQueryMapper.toMongo(filter)).toEqual({
+        anomalies: 'pulgones'
+      });
+    });
+
+    it('matches the plants whose anomalies list holds any of the slugs', () => {
+      const filter: PlantFilter = {
+        anomaly: { in: ['pulgones', 'fusarium'] }
+      };
+
+      expect(plantQueryMapper.toMongo(filter)).toEqual({
+        anomalies: { $in: ['pulgones', 'fusarium'] }
+      });
+    });
+
+    it('combines with another filter so both must hold', () => {
+      const filter: PlantFilter = {
+        anomaly: { eq: 'pulgones' },
+        edible: { eq: true }
+      };
+
+      expect(plantQueryMapper.toMongo(filter)).toEqual({
+        anomalies: 'pulgones',
+        'traits.ecological.edible': true
+      });
+    });
+  });
+
   it('should keep both $or clauses when identity and sowingMethod in are combined', () => {
     const filter: PlantFilter = {
       identity: { startsWith: 'Tom' },
