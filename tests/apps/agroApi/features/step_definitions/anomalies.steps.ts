@@ -656,3 +656,13 @@ Then(
     assert.deepStrictEqual(stored.favourableConditions, JSON.parse(docString));
   }
 );
+
+Then(
+  'the stored anomaly {string} has status {string}',
+  async function (this: AgroWorld, slug: string, status: string) {
+    const stored = await rawCollection('anomalies').findOne({ slug });
+
+    assert.exists(stored, `Anomaly ${slug} not found`);
+    assert.strictEqual(stored.status, status);
+  }
+);

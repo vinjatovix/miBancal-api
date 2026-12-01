@@ -1023,6 +1023,56 @@ describe('Plant requestSchemas', () => {
       });
     });
 
+    describe('filter by anomaly', () => {
+      it.each([
+        ['a kebab-case slug', { eq: 'pulgones' }, { eq: 'pulgones' }],
+        [
+          'a UUID-shaped slug',
+          { eq: '0a1b2c3d-1111-4222-8333-444455556666' },
+          { eq: '0a1b2c3d-1111-4222-8333-444455556666' }
+        ],
+        [
+          'a comma-separated list, trimmed and without blanks',
+          { in: ' pulgones , ,mosca-blanca' },
+          { in: ['pulgones', 'mosca-blanca'] }
+        ],
+        [
+          'a repeated key',
+          { in: ['pulgones', 'fusarium'] },
+          { in: ['pulgones', 'fusarium'] }
+        ]
+      ])('accepts %s', async (_case, anomaly, expected) => {
+        const query = await listQueryOf({ filter: { anomaly } });
+
+        expect(query.filter).toEqual({ anomaly: expected });
+      });
+
+      it.each([
+        ['a value that is not a slug', { eq: 'Not A Slug' }],
+        ['an uppercase slug', { eq: 'PULGONES' }],
+        ['a blank value', { eq: '' }],
+        [
+          'more slugs than allowed',
+          {
+            in: Array.from(
+              { length: REQUEST_LIMITS.listItems + 1 },
+              (_, index) => `anomaly-${index}`
+            ).join(',')
+          }
+        ],
+        ['two operators at once', { eq: 'pulgones', in: 'fusarium' }],
+        ['an unknown operator', { ne: 'pulgones' }]
+      ])('rejects %s at the anomaly filter', async (_case, anomaly) => {
+        const errors = await listErrorsOf({ filter: { anomaly } });
+        const paths = Object.keys(errors);
+
+        expect(paths).not.toHaveLength(0);
+        for (const path of paths) {
+          expect(path).toMatch(/^filter\.anomaly(\.|$)/);
+        }
+      });
+    });
+
     it.each(['name', 'scientificName'])('should sort by %s', async (key) => {
       const query = await listQueryOf({ sort: { [key]: 'asc' } });
 

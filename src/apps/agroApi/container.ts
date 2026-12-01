@@ -95,6 +95,7 @@ export function buildExplicitRegistrations({
     cropSpatialService: asClass(CropSpatialService).singleton(),
     companionEvaluationService: asClass(CompanionEvaluationService).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
+    affectedPlantsReader: aliasTo('plantReadRepository'),
     familySummaryReader: aliasTo('familyReadRepository'),
     plantSummaryReader: aliasTo('plantReadRepository'),
     remedySummaryReader: aliasTo('gardenInputReadRepository'),

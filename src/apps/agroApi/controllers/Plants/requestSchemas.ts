@@ -439,6 +439,7 @@ const listPlantsQuery = listQuerySchema({
     identity: textField(),
     family: identifierField(),
     genus: exactField(textItem),
+    anomaly: exactField(anomalySlugSchema),
     lifeCycle: enumField(LIFECYCLES),
     sowingMethod: enumField(['direct', 'starter']),
     lightType: textField(),

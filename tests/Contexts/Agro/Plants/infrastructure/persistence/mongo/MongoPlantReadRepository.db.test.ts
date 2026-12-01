@@ -6,6 +6,7 @@ import {
   type MongoClient,
   type UpdateFilter
 } from 'mongodb';
+import type { AffectedPlantsReader } from '../../../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type {
   PlantField,
   PlantReadRepository
@@ -57,6 +58,9 @@ const deleted = (plant: Plant): Plant => {
 
   return plant;
 };
+
+const naming = (...anomalies: string[]): Plant =>
+  PlantFactory.random({ anomalies });
 
 const named = (primary: string, scientificName: string): Plant =>
   PlantFactory.random({
@@ -562,6 +566,79 @@ describe('MongoPlantReadRepository', () => {
 
       expect(planStr).toContain('IXSCAN');
       expect(planStr).not.toContain('COLLSCAN');
+    });
+  });
+
+  describe('countActiveNaming', () => {
+    let affectedPlantsReader: AffectedPlantsReader;
+
+    beforeAll(() => {
+      affectedPlantsReader = context.container.resolve<AffectedPlantsReader>(
+        'plantReadRepository'
+      );
+    });
+
+    beforeEach(async () => {
+      await saveAll([
+        naming('pulgones'),
+        naming('pulgones', 'fusarium'),
+        naming('fusarium'),
+        deleted(naming('pulgones'))
+      ]);
+    });
+
+    it('counts only the active plants naming the anomaly', async () => {
+      await expect(
+        affectedPlantsReader.countActiveNaming('pulgones')
+      ).resolves.toBe(2);
+    });
+
+    it('counts zero for an anomaly no plant names', async () => {
+      await expect(
+        affectedPlantsReader.countActiveNaming('mosca-blanca')
+      ).resolves.toBe(0);
+    });
+  });
+
+  describe('findAll by anomaly', () => {
+    const sortedIds = (plants: Array<{ id: string }>): string[] =>
+      plants.map(({ id }) => id).sort((a, b) => a.localeCompare(b));
+
+    let aphids: Plant;
+    let aphidsAndWilt: Plant;
+    let wilt: Plant;
+
+    beforeEach(async () => {
+      aphids = naming('pulgones');
+      aphidsAndWilt = naming('pulgones', 'fusarium');
+      wilt = naming('fusarium');
+      await saveAll([aphids, aphidsAndWilt, wilt, PlantFactory.random()]);
+    });
+
+    it('returns only the plants naming the anomaly (eq)', async () => {
+      const { data } = await readRepository.findAll({
+        filter: { anomaly: { eq: 'pulgones' } }
+      });
+
+      expect(sortedIds(data)).toEqual(sortedIds([aphids, aphidsAndWilt]));
+    });
+
+    it('returns each plant naming any of the anomalies once (in)', async () => {
+      const { data, pagination } = await readRepository.findAll({
+        filter: { anomaly: { in: ['pulgones', 'fusarium'] } }
+      });
+
+      expect(sortedIds(data)).toEqual(sortedIds([aphids, aphidsAndWilt, wilt]));
+      expect(pagination.totalItems).toBe(3);
+    });
+
+    it('returns an empty page for an anomaly no plant names', async () => {
+      const { data, pagination } = await readRepository.findAll({
+        filter: { anomaly: { eq: 'mosca-blanca' } }
+      });
+
+      expect(data).toEqual([]);
+      expect(pagination.totalItems).toBe(0);
     });
   });
 });

@@ -173,6 +173,14 @@ export class PlantQueryMapper {
       } else if (filter.genus?.in !== undefined) {
         query['identity.genus'] = { $in: filter.genus.in };
       }
+    },
+
+    (filter, { query }) => {
+      if (filter.anomaly?.eq !== undefined) {
+        query.anomalies = filter.anomaly.eq;
+      } else if (filter.anomaly?.in !== undefined) {
+        query.anomalies = { $in: filter.anomaly.in };
+      }
     }
   ];
 

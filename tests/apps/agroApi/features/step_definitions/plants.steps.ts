@@ -170,6 +170,26 @@ Given(
 );
 
 Given(
+  'a plant naming the anomaly {string} exists',
+  async function (this: AgroWorld, slug: string) {
+    const plant = await suite().seeders.plant.create({
+      'identity.family': this.familyId,
+      anomalies: [slug]
+    });
+    assert.exists(plant.id, 'PlantSeeder created no plant');
+
+    this.plantId = plant.id;
+  }
+);
+
+Given(
+  'a soft-deleted plant naming the anomaly {string} exists',
+  async function (this: AgroWorld, slug: string) {
+    await createSoftDeletedPlant(this, { anomalies: [slug] });
+  }
+);
+
+Given(
   'a legacy plant without genus exists with scientific name {string}',
   async function (this: AgroWorld, scientificName: string) {
     const [plant] = await suite().seeders.plant.createMany(1, {
@@ -635,5 +655,18 @@ Then(
     data.forEach((plant, index) => {
       assert.deepStrictEqual(plant.phenology?.['thermal'], stored[index]);
     });
+  }
+);
+
+Then(
+  'the stored plant still names the anomaly {string}',
+  async function (this: AgroWorld, slug: string) {
+    assert.exists(this.plantId, 'plantId not set');
+    const stored = await rawCollection('plants').findOne({
+      _id: toMongoId(this.plantId)
+    });
+
+    assert.exists(stored, `Plant ${this.plantId} not found`);
+    assert.include(stored.anomalies as string[], slug);
   }
 );
