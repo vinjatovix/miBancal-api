@@ -51,3 +51,50 @@ export const mergeSiteWeatherNeeds = (
 
   return [...bySite.values()];
 };
+
+export type SiteWeatherCellGroup = {
+  readonly cell: string;
+  readonly coordinates: SiteCoordinates;
+  readonly pastFrom?: CalendarDate;
+  readonly siteIds: readonly string[];
+};
+
+const joinCellGroup = (
+  group: SiteWeatherCellGroup,
+  need: SiteWeatherNeed
+): SiteWeatherCellGroup => {
+  const pastFrom = earlierOf(group.pastFrom, need.pastFrom);
+
+  return {
+    cell: group.cell,
+    coordinates: group.coordinates,
+    ...(pastFrom !== undefined && { pastFrom }),
+    siteIds: [...group.siteIds, need.siteId]
+  };
+};
+
+export const groupSiteWeatherNeedsByCell = (
+  needs: readonly SiteWeatherNeed[],
+  cellOf: (coordinates: SiteCoordinates) => string
+): SiteWeatherCellGroup[] => {
+  const byCell = new Map<string, SiteWeatherCellGroup>();
+
+  for (const need of mergeSiteWeatherNeeds(needs)) {
+    const cell = cellOf(need.coordinates);
+    const group = byCell.get(cell);
+
+    byCell.set(
+      cell,
+      group === undefined
+        ? {
+            cell,
+            coordinates: need.coordinates,
+            ...(need.pastFrom !== undefined && { pastFrom: need.pastFrom }),
+            siteIds: [need.siteId]
+          }
+        : joinCellGroup(group, need)
+    );
+  }
+
+  return [...byCell.values()];
+};

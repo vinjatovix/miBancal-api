@@ -23,6 +23,7 @@ export interface LocationRepository {
     userId: string,
     name: string
   ): Promise<Nullable<Location>>;
+  /** Active locations of the owner, ordered by name under the `es`/strength-1 collation, then by id. */
   findByUserId(userId: string): Promise<Location[]>;
   findAll(
     options?: QueryOptions<LocationFilter>

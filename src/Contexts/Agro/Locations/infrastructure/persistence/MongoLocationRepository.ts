@@ -171,6 +171,7 @@ export class MongoLocationRepository
         ...this.activeFilter()
       })
       .collation(NAME_COLLATION)
+      .sort({ name: 1, _id: 1 })
       .toArray();
 
     return documents.map((document) => this.toDomain(document));

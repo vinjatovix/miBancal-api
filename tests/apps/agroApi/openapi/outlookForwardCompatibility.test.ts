@@ -20,7 +20,7 @@ const contractSchema = z.object({
     schemas: z.object({
       OutlookAttention: describedSchema,
       OutlookCropWarning: describedSchema,
-      AnomalyOutlookUnavailable: reasonOf,
+      AnomalyOutlookUnavailableReason: describedSchema,
       ThermalProgressUnavailable: reasonOf
     })
   })
@@ -34,8 +34,8 @@ const publishedDescriptions = (): Record<string, string> => {
   return {
     OutlookAttention: schemas.OutlookAttention.description,
     OutlookCropWarning: schemas.OutlookCropWarning.description,
-    'AnomalyOutlookUnavailable.reason':
-      schemas.AnomalyOutlookUnavailable.properties.reason.description,
+    AnomalyOutlookUnavailableReason:
+      schemas.AnomalyOutlookUnavailableReason.description,
     'ThermalProgressUnavailable.reason':
       schemas.ThermalProgressUnavailable.properties.reason.description
   };

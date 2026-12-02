@@ -55,6 +55,7 @@ import type { GardenInputPersistenceMapper } from '../../../Contexts/Agro/Garden
 import type {
   CreateLocation,
   DeleteLocation,
+  GetAnomalyAlertSummary,
   GetLocationAnomalyOutlook,
   GetLocationById,
   GetLocationLayout,
@@ -186,6 +187,7 @@ import type {
   GetAnomalyBySlugController,
   UpdateAnomalyController
 } from '../controllers/Anomalies/index.js';
+import type { GetAnomalyAlertSummaryController } from '../controllers/AnomalyAlerts/index.js';
 import type {
   ActivateAccountController,
   AuthenticateWithGithubController,
@@ -396,6 +398,7 @@ export type ContainerCradle = {
   getLocationById: GetLocationById;
   getLocationLayout: GetLocationLayout;
   getLocationAnomalyOutlook: GetLocationAnomalyOutlook;
+  getAnomalyAlertSummary: GetAnomalyAlertSummary;
   updateLocation: UpdateLocation;
   updateLocationBedsLayout: UpdateLocationBedsLayout;
   deleteLocation: DeleteLocation;
@@ -477,6 +480,7 @@ export type ContainerCradle = {
   getLocationByIdController: GetLocationByIdController;
   locationLayoutGetController: LocationLayoutGetController;
   getLocationAnomalyOutlookController: GetLocationAnomalyOutlookController;
+  getAnomalyAlertSummaryController: GetAnomalyAlertSummaryController;
   updateLocationController: UpdateLocationController;
   locationBedsLayoutPatchController: LocationBedsLayoutPatchController;
   deleteLocationController: DeleteLocationController;
