@@ -34,7 +34,8 @@ const readerFixture = (clock?: () => Date) => {
   return {
     ...weather,
     reader: new OutlookSiteWeatherReader({
-      getWeatherOutlook: weather.outlook
+      getWeatherOutlook: weather.outlook,
+      weatherGeohashPrecision: OUTLOOK_PRECISION
     })
   };
 };
@@ -70,6 +71,51 @@ describe('OutlookSiteWeatherReader', () => {
     ]);
 
     expect(provider.calls).toBe(1);
+  });
+
+  it('reads one outlook for the sites of one weather cell, from their earliest past day, and gives it to each', async () => {
+    const { outlook, reader } = readerFixture();
+    const execute = jest.spyOn(outlook, 'execute');
+
+    const sites = await reader.read([
+      { siteId: 'a', coordinates: MADRID, pastFrom: day('2026-06-15') },
+      { siteId: 'b', coordinates: MADRID_NEARBY, pastFrom: day('2026-06-01') }
+    ]);
+
+    expect(execute.mock.calls).toEqual([[{ ...MADRID, from: '2026-06-01' }]]);
+    expect(sites.size).toBe(2);
+    expect(sites.get('a')).toBe(sites.get('b'));
+  });
+
+  it('starts the outlooks of different weather cells together', async () => {
+    const { outlook, reader } = readerFixture();
+    const read = outlook.execute.bind(outlook);
+    const started: string[] = [];
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    jest.spyOn(outlook, 'execute').mockImplementation(async (input) => {
+      started.push(cellOf(input));
+      await released;
+
+      return read(input);
+    });
+
+    const reading = reader.read([
+      { siteId: 'a', coordinates: MADRID },
+      { siteId: 'b', coordinates: VIGO },
+      { siteId: 'c', coordinates: MADRID_NEARBY }
+    ]);
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    const startedBeforeRelease = [...started];
+    release();
+    const sites = await reading;
+
+    expect(startedBeforeRelease).toEqual([cellOf(MADRID), cellOf(VIGO)]);
+    expect([...sites.keys()]).toEqual(['a', 'c', 'b']);
   });
 
   it('sends the earliest past day as the start of the outlook', async () => {
@@ -166,7 +212,8 @@ describe('OutlookSiteWeatherReader', () => {
       clockAt('2026-06-10T08:00:00Z')
     );
     const reader = new OutlookSiteWeatherReader({
-      getWeatherOutlook: weather.outlook
+      getWeatherOutlook: weather.outlook,
+      weatherGeohashPrecision: OUTLOOK_PRECISION
     });
 
     const site = (

@@ -4,6 +4,7 @@ export const API_PREFIXES = {
   testError: '/api/v1/error',
   families: '/api/v1/families',
   anomalies: '/api/v1/anomalies',
+  anomalyAlerts: '/api/v1/anomaly-alerts',
   gardenInputs: '/api/v1/garden-inputs',
   plants: '/api/v1/plants',
   beds: '/api/v1/beds',

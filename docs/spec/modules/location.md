@@ -49,6 +49,7 @@ Every route is auth-guarded and owner-scoped; cross-owner access answers
 | `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                     |
 | `GET`    | `/api/v1/locations/{id}/layout`          | Returns site canvas dimensions, placed beds with relative coordinates/rotation, projected plant coordinates, and cross-bed companion relationships. Strong ETag.              |
 | `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and favourable weather at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                   |
+| `GET`    | `/api/v1/anomaly-alerts`                 | For the user: how many distinct anomalies threaten crops `now` and `soon`, per active location and in total (§3.2). One object, no pagination, no ETag.                       |
 | `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.       |
 
 ### 3.1 Anomaly outlook (Iterations 84g, 84h and 84i)
@@ -157,6 +158,42 @@ warnings }`. It is not the sheet's free-text `affectedCrops`.
 3. In parallel: the site's weather, read once for both lists through the Agro port
    `SiteWeatherReader` ([weather.md §8](weather.md)), and the names of every
    linked active garden input, in one read skipped when no anomaly links one.
+
+### 3.2 Anomaly alert summary (Iteration 84s)
+
+`GET /api/v1/anomaly-alerts` answers the in-app badge in one request: for each
+active location of the user, how many distinct anomalies of its anomaly outlook
+(§3.1) threaten a living crop `now` and how many `soon`, plus the totals.
+
+- **Counting rule**: only outlook entries (emergence windows and
+  favourable-conditions entries) whose `affectedCrops` is not empty count. Entries
+  are grouped by anomaly `slug`; each anomaly counts once, at the most urgent
+  `attention` among its entries with crops. `watch` and `none` add nothing.
+- **Parity with the outlook**: the summary runs the same assessment as the
+  outlook for each location, with the same living crops, indoor exclusion,
+  greenhouse inclusion and attention rule, and reduces its result. A use-case test
+  builds both over the same data and pins that they agree. Remedy names are not
+  read: they never change `affectedCrops` or `attention`.
+- **Locations**: every active location of the user, including those with nothing
+  to report, ordered by name under the `es`/strength-1 collation (case and
+  accents ignored), then by id. A location without coordinates is
+  `{ status: 'unavailable', reason }` with the outlook's reason, carries no counts
+  and adds nothing to the totals: never "no risk". Clients treat an unknown
+  `status` or `reason` as unavailable.
+- **Shape**: `{ totals: { now, soon }, locations: [{ locationId, status, now, soon }
+| { locationId, status, reason }] }`. It is a computed read of the user's
+  workspace, bounded by their few locations, not a listing of a stored resource,
+  so it takes no `filter`, `sort` or `pagination` and answers one object; any
+  query parameter or body answers `400`. No ETag: the content changes with the
+  weather.
+- **Reads per request**: the user's locations once; when any has coordinates,
+  both anomaly catalogs once, the living crops of each such location
+  concurrently, and the weather in one `SiteWeatherReader` call, which reads one
+  weather outlook per weather cell ([weather.md §8](weather.md)). Without any
+  location with coordinates, nothing else is read.
+- **Failure**: as the outlook. A cold cell waits for its forecast; a provider
+  failure does not fail the request, each location counts with the weather that
+  is available; any other error fails the whole request.
 
 ## 4. RELATIONSHIPS
 

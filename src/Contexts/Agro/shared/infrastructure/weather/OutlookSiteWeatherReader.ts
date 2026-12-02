@@ -1,4 +1,8 @@
 import { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
+import {
+  Coordinates,
+  GeographicCell
+} from '../../../../shared/domain/spatial/index.js';
 import type { CellClimatology } from '../../../../Weather/Climatology/domain/index.js';
 import type { GetWeatherOutlook } from '../../../../Weather/Outlook/application/useCases/GetWeatherOutlook.js';
 import type { WeatherOutlook } from '../../../../Weather/Outlook/domain/index.js';
@@ -8,16 +12,18 @@ import type {
   SiteWeatherRequest
 } from '../../application/weather/index.js';
 import {
-  mergeSiteWeatherNeeds,
+  groupSiteWeatherNeedsByCell,
   type DayTemperatures,
   type DayWeather,
   type ForecastDayTemperatures,
+  type SiteCoordinates,
   type SiteWeather,
   type TypicalTemperatures
 } from '../../domain/siteWeather/index.js';
 
 export type OutlookSiteWeatherReaderDependencies = {
   getWeatherOutlook: GetWeatherOutlook;
+  weatherGeohashPrecision: number;
 };
 
 const dayOf = (value: string): CalendarDate => CalendarDate.parse(value, 'day');
@@ -88,26 +94,41 @@ const siteWeatherOf = (outlook: WeatherOutlook): SiteWeather => {
 
 export class OutlookSiteWeatherReader implements SiteWeatherReader {
   private readonly getWeatherOutlook: GetWeatherOutlook;
+  private readonly precision: number;
 
-  constructor({ getWeatherOutlook }: OutlookSiteWeatherReaderDependencies) {
+  constructor({
+    getWeatherOutlook,
+    weatherGeohashPrecision
+  }: OutlookSiteWeatherReaderDependencies) {
     this.getWeatherOutlook = getWeatherOutlook;
+    this.precision = weatherGeohashPrecision;
   }
 
   async read(
     requests: readonly SiteWeatherRequest[]
   ): Promise<ReadonlyMap<string, SiteWeather>> {
+    const groups = groupSiteWeatherNeedsByCell(requests, (coordinates) =>
+      this.cellOf(coordinates)
+    );
     const entries = await Promise.all(
-      mergeSiteWeatherNeeds(requests).map(
-        async ({ siteId, coordinates, pastFrom }) => {
-          const outlook = await this.getWeatherOutlook.execute({
-            ...coordinates,
-            ...(pastFrom !== undefined && { from: pastFrom.toString() })
-          });
-          return [siteId, siteWeatherOf(outlook)] as const;
-        }
-      )
+      groups.map(async ({ coordinates, pastFrom, siteIds }) => {
+        const outlook = await this.getWeatherOutlook.execute({
+          ...coordinates,
+          ...(pastFrom !== undefined && { from: pastFrom.toString() })
+        });
+        const weather = siteWeatherOf(outlook);
+
+        return siteIds.map((siteId) => [siteId, weather] as const);
+      })
     );
 
-    return new Map(entries);
+    return new Map(entries.flat());
+  }
+
+  private cellOf(coordinates: SiteCoordinates): string {
+    return GeographicCell.fromCoordinates(
+      Coordinates.fromPrimitives(coordinates),
+      this.precision
+    ).value;
   }
 }

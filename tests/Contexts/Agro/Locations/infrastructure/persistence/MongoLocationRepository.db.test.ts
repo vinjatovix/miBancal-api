@@ -208,6 +208,29 @@ describe('MongoLocationRepository', () => {
 
       expect(found.map((location) => location.id)).toEqual([mine.id]);
     });
+
+    it('findByUserId orders the owner active locations by name, ignoring case and accents', async () => {
+      const userId = randomUserId();
+      const named = (name: string) =>
+        LocationFactory.domainBase({ userId, name });
+      const zanja = named('zanja');
+      const huerta = named('Huerta');
+      const ebano = named('ébano');
+      for (const location of [zanja, huerta, ebano]) {
+        await repository.create(location);
+      }
+      await repository.create(
+        LocationFactory.deleted({ userId, name: 'acequia' })
+      );
+
+      const found = await repository.findByUserId(userId);
+
+      expect(found.map(({ name }) => name)).toEqual([
+        'ébano',
+        'Huerta',
+        'zanja'
+      ]);
+    });
   });
 
   describe('findOwnedByIds', () => {

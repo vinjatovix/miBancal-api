@@ -1587,6 +1587,53 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/anomaly-alerts:
+    get:
+      tags:
+        - Locations
+      summary: How many pests and diseases threaten the user's crops now or soon, per location
+      description: >
+        For the authenticated user. Lists every location of the user that is
+        not deleted, ordered by name (case and accents ignored), then by id,
+        including locations with nothing to report. For each location with
+        coordinates it gives how many distinct anomalies of its anomaly
+        outlook (`GET /api/v1/locations/{id}/anomaly-outlook`) have attention
+        `now` and how many `soon`, counting only outlook entries whose
+        `affectedCrops` is not empty. An anomaly that appears both as an
+        emergence window and as a favourable-conditions entry counts once, at
+        the most urgent level among its entries with affected crops. The
+        counts are computed with the same rules and data as the outlook read
+        at the same moment, so they always agree; the detail (which
+        anomalies, which crops, which remedies) is in each location's
+        outlook. A location without coordinates is `unavailable` with the
+        outlook's reason and adds nothing to the totals: never present it as
+        "no risk". Clients treat an unknown `status` or `reason` as
+        unavailable; these lists may grow without a new version.
+        This is a computed read of the user's workspace, bounded by their
+        few locations, not a listing of a stored resource: it takes no
+        `filter`, `sort` or `pagination` and answers one object, not
+        `{ data, pagination }`. Never carries an ETag: its content changes
+        with the weather. Locations in the same weather cell share one
+        weather read. The first read for a cell whose forecast is not cached
+        takes as long as a forecast request; a weather provider failure does
+        not fail the request, each location then counts with the weather
+        that is available, as its outlook would.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Alert counts of the user's locations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnomalyAlertSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/locations/{id}/beds-layout:
     patch:
       tags: [Locations]
@@ -6960,12 +7007,90 @@ components:
           type: string
           enum: [unavailable]
         reason:
+          $ref: '#/components/schemas/AnomalyOutlookUnavailableReason'
+
+    AnomalyOutlookUnavailableReason:
+      type: string
+      description: >-
+        `noSiteCoordinates`: the location has no latitude and longitude.
+        Clients treat an unknown value as unavailable; this list may grow
+        without a new version.
+      enum: [noSiteCoordinates]
+
+    AnomalyAlertSummary:
+      type: object
+      additionalProperties: false
+      required: [totals, locations]
+      properties:
+        totals:
+          description: Sums of the counts of the available locations.
+          allOf:
+            - $ref: '#/components/schemas/AnomalyAlertCounts'
+        locations:
+          type: array
+          description: >
+            Every location of the user that is not deleted, ordered by name
+            (case and accents ignored), then by id.
+          items:
+            $ref: '#/components/schemas/AnomalyAlertLocation'
+
+    AnomalyAlertCounts:
+      type: object
+      additionalProperties: false
+      required: [now, soon]
+      properties:
+        now:
+          type: integer
+          minimum: 0
+          description: Distinct anomalies whose most urgent entry with affected crops has attention `now`.
+        soon:
+          type: integer
+          minimum: 0
+          description: Distinct anomalies whose most urgent entry with affected crops has attention `soon`.
+
+    AnomalyAlertLocation:
+      oneOf:
+        - $ref: '#/components/schemas/AnomalyAlertLocationAvailable'
+        - $ref: '#/components/schemas/AnomalyAlertLocationUnavailable'
+      discriminator:
+        propertyName: status
+        mapping:
+          available: '#/components/schemas/AnomalyAlertLocationAvailable'
+          unavailable: '#/components/schemas/AnomalyAlertLocationUnavailable'
+
+    AnomalyAlertLocationAvailable:
+      type: object
+      additionalProperties: false
+      required: [locationId, status, now, soon]
+      properties:
+        locationId:
           type: string
-          description: >-
-            `noSiteCoordinates`: the location has no latitude and longitude.
-            Clients treat an unknown value as unavailable; this list may grow
-            without a new version.
-          enum: [noSiteCoordinates]
+          format: uuid
+        status:
+          type: string
+          enum: [available]
+        now:
+          type: integer
+          minimum: 0
+          description: Distinct anomalies whose most urgent entry with affected crops has attention `now`.
+        soon:
+          type: integer
+          minimum: 0
+          description: Distinct anomalies whose most urgent entry with affected crops has attention `soon`.
+
+    AnomalyAlertLocationUnavailable:
+      type: object
+      additionalProperties: false
+      required: [locationId, status, reason]
+      properties:
+        locationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [unavailable]
+        reason:
+          $ref: '#/components/schemas/AnomalyOutlookUnavailableReason'
 
     AnomalyOutlookAvailable:
       type: object
