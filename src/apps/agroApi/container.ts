@@ -23,6 +23,7 @@ import { plantLikePersistenceMapper } from '../../Contexts/Agro/PlantLikes/mappe
 import { CompanionEvaluationService } from '../../Contexts/Agro/PlantRelations/domain/services/CompanionEvaluationService.js';
 import { plantRelationPersistenceMapper } from '../../Contexts/Agro/PlantRelations/mappers/plantRelationPersistenceMapper.js';
 import { plantPersistenceMapper } from '../../Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
+import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { OutlookSiteWeatherReader } from '../../Contexts/Agro/shared/infrastructure/weather/OutlookSiteWeatherReader.js';
 import { MailerAccountNotifier } from '../../Contexts/Auth/application/notifications/index.js';
 import {
@@ -92,6 +93,7 @@ export function buildExplicitRegistrations({
     userBookmarksPersistenceMapper: asValue(userBookmarksPersistenceMapper),
     plantLikePersistenceMapper: asValue(plantLikePersistenceMapper),
     plantRelationPersistenceMapper: asValue(plantRelationPersistenceMapper),
+    reminderPersistenceMapper: asValue(reminderPersistenceMapper),
     cropSpatialService: asClass(CropSpatialService).singleton(),
     companionEvaluationService: asClass(CompanionEvaluationService).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),

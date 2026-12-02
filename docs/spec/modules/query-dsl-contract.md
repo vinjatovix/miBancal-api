@@ -123,7 +123,7 @@ Semantics:
 - eq: Represents the exact available environmental or physical value (e.g., soil pH, sunlight hours, available spacing). The domain-specific query mappers translate this single value under the hood to find plants whose biological optimal range covers it (exact-match-to-interval queries).
 
 Note on traditional comparison operators (gt, gte, lt, lte):
-These traditional range operators are supported by `MongoQueryTranslator` as generic technical features for future modules (e.g., metric logging or telemetry). No resource declares them today, so a request using them answers `400`; biological catalog queries adhere strictly to suitability-interval rules.
+These traditional range operators are supported by `MongoQueryTranslator` as generic technical features. Only `gte` and `lte` are declared today, and only on a day-range field (the reminders' `scheduledDate`, see §4.4); `gt` and `lt` answer `400` everywhere. Biological catalog queries adhere strictly to suitability-interval rules.
 
 ---
 
@@ -131,16 +131,17 @@ These traditional range operators are supported by `MongoQueryTranslator` as gen
 
 Each resource declares its filter fields and their type; a field accepts the operators of its type and nothing else (see the per-resource capabilities in `specs/018-migrate-beds-query-zod/data-model.md` §2.4 and the OpenAPI `PlantListFilter` / `FamilyListFilter`).
 
-| Type       | Operators                                        | Value                          |
-| :--------- | :----------------------------------------------- | :----------------------------- |
-| text       | `eq`, `in`, `contains`, `startsWith`, `endsWith` | trimmed text, 1–200 characters |
-| identifier | `eq`, `in`                                       | UUID                           |
-| enumerated | `eq`, `in`                                       | one of the declared values     |
-| list       | `has`, `hasAny`                                  | the item type of the list      |
-| range      | `eq`                                             | finite decimal number          |
-| boolean    | `eq`                                             | `true` or `false`              |
+| Type       | Operators                                        | Value                            |
+| :--------- | :----------------------------------------------- | :------------------------------- |
+| text       | `eq`, `in`, `contains`, `startsWith`, `endsWith` | trimmed text, 1–200 characters   |
+| identifier | `eq`, `in`                                       | UUID                             |
+| enumerated | `eq`, `in`                                       | one of the declared values       |
+| list       | `has`, `hasAny`                                  | the item type of the list        |
+| range      | `eq`                                             | finite decimal number            |
+| boolean    | `eq`                                             | `true` or `false`                |
+| day range  | `gte`, `lte` or both                             | a real calendar day `YYYY-MM-DD` |
 
-- **One operator per field**: a field with no operator or with more than one operator answers `400` (`"Use one operator per field"` at `filter.<field>`).
+- **One operator per field**: a field with no operator or with more than one operator answers `400` (`"Use one operator per field"` at `filter.<field>`). The day-range field is the one exception: it takes `gte`, `lte` or both, both bounds included; with no bound it answers `400` (`"Use 'gte', 'lte' or both"` at `filter.<field>`). A start after the end is not an error: it matches nothing.
 - **Hints**: `has`/`hasAny` on a text, identifier or enumerated field answers `"Use 'in' to match any of several values"`; `in` on a list field answers `"Use 'hasAny' to match any of several values"`; a comma in `eq` or `has` gives the same hints.
 - **List values** (`in`, `hasAny`): a comma-separated string or a repeated key; entries trimmed, blanks dropped, 1–50 entries left; an invalid entry is reported at its index (`filter.lifeCycle.in.1`).
 
@@ -293,7 +294,7 @@ Enforced by the Zod listing schema (`listQuerySchema`) through `validateRequest`
 - undeclared fields and operators → `400 "Unknown field"` at their path
 - values are decoded by the field's type, never guessed from the text; a value outside the type → `400`
 - blank values (`filter[name][contains]=`) → `400`; nested objects (`eq[$ne]=x`) and repeated keys on single-value operators → `400`
-- one operator per field
+- one operator per field (a day-range field: `gte`, `lte` or both)
 - pagination enforces the numeric constraints of §6.1
 
 ---

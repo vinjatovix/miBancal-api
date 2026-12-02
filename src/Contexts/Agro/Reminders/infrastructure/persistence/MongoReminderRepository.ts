@@ -1,0 +1,92 @@
+import type { Db } from 'mongodb';
+
+import type { PaginatedResult } from '../../../../../shared/domain/query/interfaces/PaginatedResult.js';
+import type { QueryOptions } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
+import type { SortOptions } from '../../../../../shared/domain/query/interfaces/SortOptions.js';
+import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
+import { MongoCrudRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoCrudRepository.js';
+import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
+import type { Reminder } from '../../domain/entities/Reminder.js';
+import type { ReminderFilter } from '../../domain/entities/types/ReminderFilter.js';
+import type { ReminderPrimitives } from '../../domain/entities/types/ReminderPrimitives.js';
+import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
+import type { ReminderPersistenceMapper } from '../../mappers/interfaces/ReminderPersistenceMapper.js';
+import type { MongoReminderDocument } from './types/MongoReminderDocument.js';
+
+export type MongoReminderRepositoryDependencies = {
+  db: Db;
+  reminderPersistenceMapper: ReminderPersistenceMapper;
+};
+
+// Reminders due on the same day keep a stable order across pages: `_id`
+// breaks ties in the direction of the due-day sort, so the listing indexes
+// serve the whole sort.
+const withDayOrder = (sort: SortOptions | undefined): SortOptions => {
+  const direction = sort?.scheduledDate ?? 'asc';
+
+  return { scheduledDate: direction, _id: direction };
+};
+
+export class MongoReminderRepository
+  extends MongoCrudRepository<
+    Reminder,
+    ReminderPrimitives,
+    MongoReminderDocument,
+    ReminderFilter
+  >
+  implements ReminderRepository
+{
+  private readonly reminderPersistenceMapper: ReminderPersistenceMapper;
+
+  constructor({
+    db,
+    reminderPersistenceMapper
+  }: MongoReminderRepositoryDependencies) {
+    super(db);
+    this.reminderPersistenceMapper = reminderPersistenceMapper;
+  }
+
+  protected entityName(): string {
+    return 'Reminder';
+  }
+
+  protected collectionName(): string {
+    return 'reminders';
+  }
+
+  protected toDomain(document: MongoReminderDocument): Reminder {
+    return this.reminderPersistenceMapper.fromMongoDocument(document);
+  }
+
+  protected toMongoDocument(entity: Reminder): MongoReminderDocument {
+    return this.reminderPersistenceMapper.toMongoDocument(entity);
+  }
+
+  async create(reminder: Reminder): Promise<void> {
+    const document = this.toMongoDocument(reminder);
+
+    await this.handleMongoError(() =>
+      this.collection().insertOne(document, this.sessionOptions())
+    );
+  }
+
+  async findOwnedById(id: string, userId: string): Promise<Nullable<Reminder>> {
+    return this.findOneDomain({
+      _id: toMongoId(id),
+      userId: toMongoId(userId)
+    });
+  }
+
+  async listOwned(
+    options: QueryOptions<ReminderFilter>
+  ): Promise<PaginatedResult<Reminder>> {
+    return this.findAll({ ...options, sort: withDayOrder(options.sort) });
+  }
+
+  public override async delete(
+    id: string,
+    expectedVersion: number
+  ): Promise<boolean> {
+    return super.delete(id, expectedVersion);
+  }
+}
