@@ -31,10 +31,11 @@ import {
   type TransplantRecordProps
 } from './TransplantRecord.js';
 import {
-  CropGrowthStatus,
+  type CropGrowthStatus,
   type CropResidence,
   type CropSite,
   type CropTransplant,
+  isTerminalGrowthStatus,
   PlantInstanceLifecycleStatus,
   type PlantInstanceDetailChanges,
   type PlantInstancePrimitives,
@@ -168,6 +169,13 @@ export class PlantInstance
     return this.props.version;
   }
 
+  isLiving(): boolean {
+    return (
+      this.props.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE &&
+      !isTerminalGrowthStatus(this.props.growthStatus)
+    );
+  }
+
   /** PATCH semantics: `undefined` keeps a field, `null` clears it. */
   updateDetails(
     changes: PlantInstanceDetailChanges,
@@ -210,7 +218,7 @@ export class PlantInstance
     this.assertActive('Cannot transplant a removed plant instance');
     this.assertLeavesCurrentBed(move.from);
     this.assertTargetIsAnotherBed(move.to);
-    this.assertNotHarvested();
+    this.assertStillGrowing();
     this.assertTransplantNotBeforeFirstBedDay(move.on);
     this.assertTransplantNotBeforeLatest(move.on);
     this.assertCoordinatesInvariants(move.position);
@@ -576,10 +584,10 @@ export class PlantInstance
     }
   }
 
-  private assertNotHarvested(): void {
-    if (this.props.growthStatus === CropGrowthStatus.HARVESTED) {
+  private assertStillGrowing(): void {
+    if (isTerminalGrowthStatus(this.props.growthStatus)) {
       throw new DomainConflictException(
-        'A harvested crop cannot be transplanted'
+        `A ${this.props.growthStatus} crop cannot be transplanted`
       );
     }
   }

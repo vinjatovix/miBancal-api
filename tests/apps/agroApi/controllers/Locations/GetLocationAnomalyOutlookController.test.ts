@@ -9,8 +9,10 @@ import type { UserSessionInfo } from '../../../../../src/Contexts/Auth/applicati
 import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainNotFoundException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import { AnomalyReadRepositoryMock } from '../../../../Contexts/Agro/Anomalies/__mocks__/AnomalyReadRepositoryMock.js';
+import { RemedySummaryReaderMock } from '../../../../Contexts/Agro/Anomalies/__mocks__/RemedySummaryReaderMock.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
+import { LivingCropsSetup } from '../../../../Contexts/Agro/PlantInstances/application/useCases/LivingCropsSetup.js';
 import { SiteWeatherReaderFake } from '../../../../Contexts/Agro/shared/__mocks__/SiteWeatherReaderFake.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
@@ -38,6 +40,10 @@ describe('GetLocationAnomalyOutlookController', () => {
         locationRepository: locations,
         anomalyReadRepository: new AnomalyReadRepositoryMock(),
         siteWeatherReader: new SiteWeatherReaderFake(),
+        remedySummaryReader: new RemedySummaryReaderMock(),
+        listLocationLivingCrops: new LivingCropsSetup(
+          createUserId(sessionUser.id)
+        ).useCase(),
         clock: () => new Date('2026-06-21T12:00:00.000Z')
       })
     });
@@ -72,7 +78,8 @@ describe('GetLocationAnomalyOutlookController', () => {
       asOf: '2026-06-21',
       hemisphere: 'north',
       emergenceWindows: [],
-      favourableConditions: []
+      favourableConditions: [],
+      cropsWithoutAnomalyList: []
     });
   });
 

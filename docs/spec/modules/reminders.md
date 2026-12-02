@@ -105,18 +105,17 @@ All technical specifications of these caching mechanisms (such as TTLs, serializ
 - **Protected Environment Bypass `[TARGET STATE (Pending [Iteration 86](../../roadmap.md#iteration-86-bypass-rain-delays-for-indoorgreenhouse-beds))]`:** This meteorological check is strictly **bypassed** under the centralized **Protected Environment Bypass Rule (spatial.md Sec. 5.4.1)** for `'indoor'` or `'greenhouse'` Bed environments. These protected crops are isolated from external precipitation and must never have their watering schedules silenced.
 - **Resilient Fallback:** If Open-Meteo or Redis is unreachable, the system silently falls back to the standard static calendar schedule, ensuring continuous operation.
 
-### 7.4 Phytosanitary Meteorological Risk Integration `[TARGET STATE (Pending [Iteration 84i](../../roadmap.md#iteration-84i-proposal-crop-level-weather-driven-phytosanitary-risk--care-reminders))]`
+### 7.4 Phytosanitary Meteorological Risk Integration `[TARGET STATE (Pending [Iteration 84r](../../roadmap.md#iteration-84r-proposal-weather-driven-treatment-reminders))]`
 
-The Reminders Engine integrates with `CropPhytosanitaryRiskService` to translate agro-climatic conditions into actionable, preventative crop-care tasks:
+The Reminders Engine turns the crop risks of the location's anomaly outlook ([location.md §3.1](location.md), Iteration 84i) into preventive crop-care tasks. It reads the outlook's per-entry `attention`, `affectedCrops` and `remedies`; it computes no risk of its own.
 
-- **Trigger Conditions**: When a living crop's susceptible pest (accumulated GDD reaching egg-hatch or emergence) or disease pathogen (forecasted temperature and leaf wetness meeting infection criteria) reaches `high` or `critical` risk:
-  - Generates a preventative `Reminder` of type `'treatment'`.
-  - Sets `scope` to `'instance'` (if a single crop is vulnerable) or `'bed'` (if multiple crops share susceptibility).
-  - Anchors `scheduledDate` to the local morning of the predicted emergence or infection window.
-  - Links recommended organic treatments by resolving `GardenInput` documents where `targets` contains the anomaly's slug.
-- **Protected Environment Boundary**: Crops in beds with `environment: 'indoor'` bypass outdoor phytosanitary risk evaluations.
+- **Trigger Conditions**: when an entry's `attention` reaches the top level settled in specify for a living crop:
+  - Generates a preventive `Reminder` of type `'treatment'` that refers to the risk by anomaly slug and `plantInstanceId`.
+  - Sets `scope` to `'instance'` (one crop affected) or `'bed'` (several crops of the bed affected).
+  - Its notes name the anomaly and its `remedies`, preventive first. Never from `GardenInput.targets`, which holds display names, not anomaly slugs.
+- **Protected Environment Boundary**: crops in `indoor` beds never appear in `affectedCrops`, so they get no treatment reminder.
 - **Lifecycle & Dismissal**:
-  - If weather conditions subside before execution (e.g. cold front halts pest development or dry wind ends infection risk), the pending reminder is dismissed with reason `"risk_subsided"`.
+  - If the attention drops before the scheduled day, the pending reminder is dismissed with reason `riskSubsided`.
   - Logging an anomaly `recovery` event cancels pending treatment reminders in cascade (Iteration 80).
 
 ---

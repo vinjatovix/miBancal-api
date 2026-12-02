@@ -22,6 +22,38 @@ Feature: Update Plant Instance (Crop)
         And the response should have ETag '"1"'
         And the bed stored version should be 0
 
+    Scenario: A crop that died is marked dead
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop exists in the bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            {
+                "growthStatus": "dead"
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored crop should hold "dead" as "growthStatus"
+
+    Scenario: A crop marked dead by mistake grows again
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a dead crop exists in the bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            {
+                "growthStatus": "growing"
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored crop should hold "growing" as "growthStatus"
+
     Scenario: Sending null clears variety and notes
         Given a family exists
         And a plant exists

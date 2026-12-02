@@ -259,6 +259,15 @@ Feature: Transplant crops between beds and locations
         And the beds "Tray,Raised" should be stored at version 0
         And exactly 0 "plant-instance.transplanted" outbox records should be staged
 
+    Scenario: A dead crop cannot be transplanted
+        Given a dead crop "c1" sown on "2026-03-01" grows in bed "Tray" at 5, 5
+        When I transplant the crops "c1" on "2026-04-15" to bed "Raised" in a row from 50, 50 every 10 cm
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the stored crops "c1" should still be in bed "Tray" at version 0
+        And the beds "Tray,Raised" should be stored at version 0
+        And exactly 0 "plant-instance.transplanted" outbox records should be staged
+
     Scenario: The crop current bed is refused as target
         Given a seeded crop "c1" sown on "2026-03-01" grows in bed "Tray" at 5, 5
         When I transplant the crops "c1" on "2026-04-15" to bed "Tray" in a row from 30, 30 every 10 cm

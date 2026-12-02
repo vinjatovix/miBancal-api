@@ -57,7 +57,8 @@ const FAVOURABLE_CONDITIONS_PROJECTION = {
   name: 1,
   category: 1,
   scientificName: 1,
-  favourableConditions: 1
+  favourableConditions: 1,
+  remedies: 1
 } as const;
 
 const PEST_EMERGENCE_PROJECTION = {
@@ -65,7 +66,8 @@ const PEST_EMERGENCE_PROJECTION = {
   slug: 1,
   name: 1,
   scientificName: 1,
-  emergence: 1
+  emergence: 1,
+  remedies: 1
 } as const;
 
 // Same values as `AnomalyStatus` and `AnomalyCategory`; a type-only import keeps

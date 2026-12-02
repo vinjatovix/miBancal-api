@@ -118,6 +118,25 @@ describe('CropThermalProgress', () => {
       });
     });
 
+    it('reports a dead crop as not tracked', () => {
+      const garden = CropPlacesMother.gardenBed(site);
+      const crop = cropIn(garden, { growthStatus: CropGrowthStatus.DEAD });
+
+      expect(primitivesOf({ crop, beds: [garden] })).toEqual({
+        status: 'unavailable',
+        reason: 'dead'
+      });
+    });
+
+    it('reports a dead crop before a missing profile and an indoor bed', () => {
+      const crop = cropIn(indoor, { growthStatus: CropGrowthStatus.DEAD });
+
+      expect(primitivesOf({ crop, thermal: 'none', beds: [indoor] })).toEqual({
+        status: 'unavailable',
+        reason: 'dead'
+      });
+    });
+
     it('reports a plant without thermal profile before an indoor bed', () => {
       expect(
         primitivesOf({ crop: cropIn(indoor), thermal: 'none', beds: [indoor] })

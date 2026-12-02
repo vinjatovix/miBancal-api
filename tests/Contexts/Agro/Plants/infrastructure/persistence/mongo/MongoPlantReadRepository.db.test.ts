@@ -8,6 +8,10 @@ import {
 } from 'mongodb';
 import type { AffectedPlantsReader } from '../../../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type {
+  PlantAnomalyList,
+  PlantAnomalyListReader
+} from '../../../../../../../src/Contexts/Agro/PlantInstances/application/queries/index.js';
+import type {
   PlantField,
   PlantReadRepository
 } from '../../../../../../../src/Contexts/Agro/Plants/application/queries/index.js';
@@ -639,6 +643,99 @@ describe('MongoPlantReadRepository', () => {
 
       expect(data).toEqual([]);
       expect(pagination.totalItems).toBe(0);
+    });
+  });
+  describe('findAnomalyListsByIds', () => {
+    let plantAnomalyListReader: PlantAnomalyListReader;
+
+    beforeAll(() => {
+      plantAnomalyListReader =
+        context.container.resolve<PlantAnomalyListReader>(
+          'plantReadRepository'
+        );
+    });
+
+    const byId = (
+      lists: readonly PlantAnomalyList[]
+    ): Map<string, PlantAnomalyList> =>
+      new Map(lists.map((list) => [list.id, list]));
+
+    it('returns the stored slug and list, and no list key for a plant without one', async () => {
+      const curated = naming('mosca-de-la-zanahoria', 'pulgones');
+      const uncurated = PlantFactory.random();
+      await saveAll([curated, uncurated]);
+
+      const lists = byId(
+        await plantAnomalyListReader.findAnomalyListsByIds([
+          curated.id,
+          uncurated.id
+        ])
+      );
+
+      expect(lists.get(curated.id)).toStrictEqual({
+        id: curated.id,
+        slug: curated.identity.slug,
+        anomalies: ['mosca-de-la-zanahoria', 'pulgones']
+      });
+      expect(lists.get(uncurated.id)).toStrictEqual({
+        id: uncurated.id,
+        slug: uncurated.identity.slug
+      });
+    });
+
+    it('returns a plant retired from the catalog too', async () => {
+      const retired = deleted(naming('pulgones'));
+      await saveAll([retired]);
+
+      await expect(
+        plantAnomalyListReader.findAnomalyListsByIds([retired.id])
+      ).resolves.toStrictEqual([
+        { id: retired.id, slug: retired.identity.slug, anomalies: ['pulgones'] }
+      ]);
+    });
+
+    it('leaves out unknown ids and ids that are not UUIDs', async () => {
+      const plant = naming('pulgones');
+      await saveAll([plant]);
+
+      const lists = await plantAnomalyListReader.findAnomalyListsByIds([
+        plant.id,
+        random.uuid(),
+        'not-a-uuid'
+      ]);
+
+      expect(lists.map(({ id }) => id)).toEqual([plant.id]);
+    });
+
+    it('answers an empty list without ids', async () => {
+      await expect(
+        plantAnomalyListReader.findAnomalyListsByIds([])
+      ).resolves.toEqual([]);
+    });
+
+    it('answers one item for a repeated id', async () => {
+      const plant = naming('pulgones');
+      await saveAll([plant]);
+
+      const lists = await plantAnomalyListReader.findAnomalyListsByIds([
+        plant.id,
+        plant.id
+      ]);
+
+      expect(lists).toHaveLength(1);
+    });
+
+    it('reads no other stored field', async () => {
+      const plant = PlantFactory.full({ anomalies: ['pulgones'] });
+      await saveAll([plant]);
+
+      const [list] = await plantAnomalyListReader.findAnomalyListsByIds([
+        plant.id
+      ]);
+
+      expect(
+        Object.keys(list ?? {}).sort((a, b) => a.localeCompare(b))
+      ).toEqual(['anomalies', 'id', 'slug']);
     });
   });
 });

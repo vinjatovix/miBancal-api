@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CropGrowthStatus } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { metadataResponseSchema } from '../../shared/responseSchemas.js';
 
 export const coordinatesResponseSchema = z.object({
@@ -20,7 +21,7 @@ export const plantInstanceResponseSchema = z.object({
   bedId: z.uuid(),
   plantId: z.uuid(),
   position: coordinatesResponseSchema.exactOptional(),
-  growthStatus: z.enum(['seeded', 'planted', 'growing', 'harvested']),
+  growthStatus: z.enum(CropGrowthStatus),
   instanceStatus: z.enum(['active', 'removed']),
   sownAt: z.iso.date(),
   boughtSeedling: z

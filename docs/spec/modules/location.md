@@ -48,21 +48,25 @@ Every route is auth-guarded and owner-scoped; cross-owner access answers
 | `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`. |
 | `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                     |
 | `GET`    | `/api/v1/locations/{id}/layout`          | Returns site canvas dimensions, placed beds with relative coordinates/rotation, projected plant coordinates, and cross-bed companion relationships. Strong ETag.              |
-| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Spring emergence windows of pests and favourable weather for diseases and pests at the site (§3.1). No ETag.                                                                  |
+| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and favourable weather at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                   |
 | `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.       |
 
-### 3.1 Anomaly outlook (Iterations 84g and 84h)
+### 3.1 Anomaly outlook (Iterations 84g, 84h and 84i)
 
 `GET /api/v1/locations/{id}/anomaly-outlook` tells the owner when the first spring
-generation of each pest is due at the site. It is computed on each read, never
-stored, and carries **no `ETag`**: its content changes with the weather while the
-location's version does not. A foreign, deleted or unknown location answers `404`.
+generation of each pest is due at the site, when the weather favours each disease
+and pest, and which of the location's crops each one threatens. It is computed on
+each read, never stored, and carries **no `ETag`**: its content changes with the
+weather and the crops while the location's version does not. A foreign, deleted or
+unknown location answers `404`.
 
-- Without coordinates: `{ status: 'unavailable', reason: 'noSiteCoordinates' }`.
+- Without coordinates: `{ status: 'unavailable', reason: 'noSiteCoordinates' }`,
+  with no other read.
 - Otherwise: `{ status: 'available', asOf, hemisphere, emergenceWindows,
-favourableConditions }`: one window per active pest with an
-  [emergence model](knowledge.md), and one entry per active disease or pest with
-  [favourable conditions](knowledge.md), both by slug. It reads no bed or crop.
+favourableConditions, cropsWithoutAnomalyList }`: one window per active pest with
+  an [emergence model](knowledge.md), and one entry per active disease or pest with
+  [favourable conditions](knowledge.md), both by slug. Every modelled anomaly is
+  listed, even when it threatens no crop.
 - **Season**: the calendar year in the north; 1 July to 30 June in the south, where
   the model's count-from day moves six months later (to the month's last day when
   shorter) and every window is marked `approximate`.
@@ -86,8 +90,73 @@ favourableConditions }`: one window per active pest with an
   run. The entry carries `daysWithoutWeather` and is `approximate` when the
   conditions are or need wet leaves. The hemisphere changes nothing. Present it
   as "favourable conditions: inspect or protect", never as infection.
-- The site's weather is read once per outlook, through the Agro port
-  `SiteWeatherReader` ([weather.md §8](weather.md)), for both lists.
+
+#### Crop risk (Iteration 84i)
+
+Every window and every favourable-conditions entry also carries `affectedCrops`,
+`remedies` and `attention`.
+
+- **Living crops read**: the location's beds that are not deleted, their active
+  crops that are neither `harvested` nor `dead` (`PlantInstance.isLiving()`, the
+  same rule as the layout's companion graph), and, for their plants, the stored
+  slug and anomaly list, whatever the plant's status: a crop of a plant retired
+  from the catalog keeps its slug and list. Every read is scoped to the owner.
+- **Indoor and greenhouse**: crops in an `indoor` bed are never listed (the outdoor
+  weather does not apply to them). A crop in a `greenhouse` bed is listed with the
+  warning `greenhouse` (the same code crop thermal progress uses); a bed without an
+  environment counts as outdoor.
+- **`affectedCrops`**: the living, non-indoor crops whose plant's anomaly list names
+  the entry's slug, each as `{ plantInstanceId, bedId, plantId, plantSlug,
+warnings }`. It is not the sheet's free-text `affectedCrops`.
+- **`cropsWithoutAnomalyList`**: listed once, at the top level, the living,
+  non-indoor crops whose plant declares no anomaly list (absent or empty): no risk
+  can be shown for them because the plant is not curated, not because it is safe.
+  A crop whose plant names only anomalies without a weather model is in neither
+  list.
+- Every crop list is ordered by `bedId`, then `plantInstanceId`.
+- **`remedies`**: the anomaly's remedy links whose garden input is active, as
+  `{ slug, name, purposes }` (`purposes` empty when the link states none). Links
+  whose purposes include `preventive` come first, then the rest, each group in the
+  stored order. A link to a retired garden input is left out, unlike the anomaly
+  sheet's `include=remedies` embed, which shows it as its plain slug. The names
+  are read once per outlook.
+- **`attention`** depends on the weather only, never on the crops: two locations
+  with the same weather get the same levels. From most to least urgent: `now`,
+  `soon`, `watch`, `none`.
+
+  Pest window, by the state of its first-adults threshold (`start`) and its end
+  threshold (`end`, when the model has one); the `peak` threshold is ignored:
+
+  | First adults (`start`)                        | End threshold    | Attention                                    |
+  | --------------------------------------------- | ---------------- | -------------------------------------------- |
+  | expected on a forecast day                    | any              | `soon`                                       |
+  | expected within a typical-temperature range   | any              | `watch`                                      |
+  | expected, no date: incomplete weather history | any              | `watch`                                      |
+  | expected, no date: no typical temperatures    | any              | `watch`                                      |
+  | expected, not reached within a year           | any              | `none`                                       |
+  | reached                                       | expected         | `now`                                        |
+  | reached                                       | reached          | `none`                                       |
+  | reached on day _r_                            | not in the model | `now` from _r_ to _r_ + 7 days, then `watch` |
+
+  A new season starts with first adults expected again.
+
+  Favourable-conditions entry: the most urgent of its stretches, where an
+  `underWay` stretch is `now`, an `expected` one is `soon` and an `ended` one is
+  `watch`; `none` without stretches.
+
+  Clients treat an unknown `attention`, unavailable `reason` or crop warning value
+  as unavailable: these lists may grow without a new version.
+
+#### Read sequence
+
+1. The owned, active location (otherwise `404`); without coordinates, the
+   unavailable outlook, with no other read.
+2. In parallel: the active pests with an emergence model, the active sheets with
+   favourable conditions (both projecting their remedy links), and the living
+   crops (beds, then crops, then one read of their plants' lists).
+3. In parallel: the site's weather, read once for both lists through the Agro port
+   `SiteWeatherReader` ([weather.md §8](weather.md)), and the names of every
+   linked active garden input, in one read skipped when no anomaly links one.
 
 ## 4. RELATIONSHIPS
 

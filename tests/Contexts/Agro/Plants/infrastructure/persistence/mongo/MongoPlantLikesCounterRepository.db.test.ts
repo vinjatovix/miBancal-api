@@ -32,8 +32,13 @@ describe('MongoPlantLikesCounterRepository (integration)', () => {
     id: string,
     likesCount?: number
   ): Promise<void> => {
-    const document: { _id: string | Binary; likesCount?: number } = {
-      _id: toMongoId(id)
+    const document: {
+      _id: string | Binary;
+      slug: string;
+      likesCount?: number;
+    } = {
+      _id: toMongoId(id),
+      slug: `plant-${id}`
     };
     if (likesCount !== undefined) {
       document.likesCount = likesCount;

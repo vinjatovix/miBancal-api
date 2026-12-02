@@ -428,6 +428,17 @@ Feature: Thermal progress of a crop
         And response matches OpenAPI contract
         And the crop thermal progress should be unavailable because "harvested"
 
+    Scenario: A dead crop has no milestones
+        Given a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent |
+            | harvest   | 1000      | sowing    |
+        And a crop "Tomatera" sown 20 days ago grows in bed "Bancal"
+        And the crop "Tomatera" died
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the crop thermal progress should be unavailable because "dead"
+
     Scenario: Gaps in the stored days add nothing and are counted
         Given a plant with base 10 °C and cut-off 30 °C has the milestones:
             | milestone | targetGdd | fromEvent |

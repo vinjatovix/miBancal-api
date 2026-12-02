@@ -38,7 +38,10 @@ Feature: When are spring pests due at my site
             "state": "expected",
             "projection": { "kind": "forecast", "expectedAt": "2026-03-25" }
           }
-        ]
+        ],
+        "affectedCrops": [],
+        "remedies": [],
+        "attention": "soon"
       }
       """
 
@@ -50,6 +53,7 @@ Feature: When are spring pests due at my site
     Then the response status code should be 200
     And response matches OpenAPI contract
     And the start threshold of "mosca-de-la-zanahoria" should have been reached on "2026-01-20"
+    And the outlook attention of "mosca-de-la-zanahoria" should be "watch"
 
   Scenario: A threshold reached within the forecast gives that single day
     Given a seeded pest "mosca-de-la-zanahoria" with base 5 °C counted from month 1 day 1 has the thresholds:
@@ -59,6 +63,7 @@ Feature: When are spring pests due at my site
     Then the response status code should be 200
     And response matches OpenAPI contract
     And the start threshold of "mosca-de-la-zanahoria" should be expected on "2026-03-15"
+    And the outlook attention of "mosca-de-la-zanahoria" should be "soon"
 
   Scenario: A threshold beyond the forecast gives a range from typical temperatures
     Given a seeded pest "mosca-de-la-zanahoria" with base 5 °C counted from month 1 day 1 has the thresholds:
@@ -68,6 +73,7 @@ Feature: When are spring pests due at my site
     Then the response status code should be 200
     And response matches OpenAPI contract
     And the start threshold of "mosca-de-la-zanahoria" should be expected between "2026-04-15" and "2026-04-22"
+    And the outlook attention of "mosca-de-la-zanahoria" should be "watch"
 
   Scenario: Each point of the first flight is reached or projected on its own, in order
     Given a seeded pest "mosca-de-la-zanahoria" with base 5 °C counted from month 1 day 1 has the thresholds:
@@ -82,6 +88,7 @@ Feature: When are spring pests due at my site
     And the start threshold of "mosca-de-la-zanahoria" should have been reached on "2026-01-20"
     And the peak threshold of "mosca-de-la-zanahoria" should be expected on "2026-03-15"
     And the end threshold of "mosca-de-la-zanahoria" should be expected between "2026-04-15" and "2026-04-22"
+    And the outlook attention of "mosca-de-la-zanahoria" should be "now"
 
   Scenario: A pest counted from a later day has not started and is projected from that day
     Given today is "2026-02-10"
@@ -130,7 +137,7 @@ Feature: When are spring pests due at my site
       | daysWithoutWeather | eq       | 0          |
       | approximate        | eq       | false      |
 
-  Scenario: The beds and crops of the location do not change the outlook
+  Scenario: The beds and crops of the location do not change the list of pests
     Given a family exists
     And an outdoor garden bed "Bancal" in site "Huerta"
     And a greenhouse bed "Invernadero" of type in_ground in site "Huerta"
@@ -148,6 +155,8 @@ Feature: When are spring pests due at my site
     And the outlook should list exactly the pests "mosca-de-la-zanahoria"
     And the outlook window of "mosca-de-la-zanahoria" should have accumulated 102 degree days from "2026-01-01"
     And the start threshold of "mosca-de-la-zanahoria" should be expected on "2026-03-15"
+    And the outlook window of "mosca-de-la-zanahoria" should affect exactly the crops ""
+    And the outlook should list exactly the crops without an anomaly list "Tomatera"
 
   Scenario: Another user's location is not found
     When I send a GET admin request to "/api/v1/locations/<Huerta>/anomaly-outlook"

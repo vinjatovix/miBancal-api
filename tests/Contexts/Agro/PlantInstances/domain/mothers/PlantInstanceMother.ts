@@ -46,6 +46,23 @@ export class PlantInstanceMother {
     });
   }
 
+  static withGrowthStatus(
+    growthStatus: CropGrowthStatus,
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    return this.create({ growthStatus, ...overrides });
+  }
+
+  static removed(
+    growthStatus: CropGrowthStatus = CropGrowthStatus.PLANTED
+  ): PlantInstance {
+    return this.create({
+      growthStatus,
+      instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
+      removedAt: new Date('2026-06-01T00:00:00.000Z')
+    });
+  }
+
   static seedlingRecord(
     plantedAt: string,
     sownAtEstimated = false

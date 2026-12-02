@@ -274,6 +274,47 @@ describe('PlantInstance', () => {
     expect(restored.toPrimitives()).toEqual(primitives);
   });
 
+  describe('living crop', () => {
+    it.each([
+      CropGrowthStatus.SEEDED,
+      CropGrowthStatus.PLANTED,
+      CropGrowthStatus.GROWING
+    ])('counts an active %s crop as living', (growthStatus) => {
+      expect(
+        PlantInstanceMother.withGrowthStatus(growthStatus).isLiving()
+      ).toBe(true);
+    });
+
+    it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
+      'does not count an active %s crop as living',
+      (growthStatus) => {
+        expect(
+          PlantInstanceMother.withGrowthStatus(growthStatus).isLiving()
+        ).toBe(false);
+      }
+    );
+
+    it.each(Object.values(CropGrowthStatus))(
+      'does not count a removed %s crop as living',
+      (growthStatus) => {
+        expect(PlantInstanceMother.removed(growthStatus).isLiving()).toBe(
+          false
+        );
+      }
+    );
+
+    it('counts a dead crop set back to growing as living again', () => {
+      const crop = PlantInstanceMother.withGrowthStatus(CropGrowthStatus.DEAD);
+
+      crop.updateDetails(
+        { growthStatus: CropGrowthStatus.GROWING },
+        'gardener'
+      );
+
+      expect(crop.isLiving()).toBe(true);
+    });
+  });
+
   describe('sowing and transplant days', () => {
     const day = (value: string): CalendarDate =>
       CalendarDate.parse(value, 'sownAt');

@@ -72,6 +72,17 @@ const PLANT_PROJECTION: ReadProjection = {
   likesCount: 1
 };
 
+type PlantAnomalyList = {
+  readonly id: string;
+  readonly slug: string;
+  readonly anomalies?: readonly string[];
+};
+
+type StoredPlantAnomalyList = Pick<
+  StoredPlantDocument,
+  '_id' | 'slug' | 'anomalies'
+>;
+
 // Same value as `PlantStatus.DELETED`; a type-only import keeps the read side
 // free of domain values.
 const DELETED_STATUS: PlantReadView['status'] = 'DELETED';
@@ -150,6 +161,26 @@ export class MongoPlantReadRepository
     options: ReadOptions<PlantField> = {}
   ): Promise<Nullable<PlantSparseView>> {
     return this.findOneView({ slug, ...this.activeFilter() }, options);
+  }
+
+  async findAnomalyListsByIds(
+    ids: readonly string[]
+  ): Promise<readonly PlantAnomalyList[]> {
+    const mongoIds = [...new Set(ids)].filter(validateUuid).map(toMongoId);
+    if (mongoIds.length === 0) return [];
+
+    const filter: UnknownRecord = { _id: { $in: mongoIds } };
+    const documents = await this.collection()
+      .find<StoredPlantAnomalyList>(filter, {
+        projection: { _id: 1, slug: 1, anomalies: 1 }
+      })
+      .toArray();
+
+    return documents.map(({ _id, slug, anomalies }) => ({
+      id: fromMongoId(_id),
+      slug: slug ?? '',
+      ...(anomalies !== undefined && anomalies.length > 0 && { anomalies })
+    }));
   }
 
   /** Reads the collection, never the catalog cache: it guards a write. */

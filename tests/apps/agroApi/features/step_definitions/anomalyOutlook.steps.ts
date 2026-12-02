@@ -118,8 +118,12 @@ Given(
 Then(
   'the anomaly outlook should be available as of {string} in the {word} hemisphere',
   async function (this: AgroWorld, asOf: string, hemisphere: string) {
-    const { emergenceWindows, favourableConditions, ...outlook } =
-      await responseOutlook(this);
+    const {
+      emergenceWindows,
+      favourableConditions,
+      cropsWithoutAnomalyList,
+      ...outlook
+    } = await responseOutlook(this);
 
     assert.deepStrictEqual(outlook, {
       status: 'available',
@@ -128,6 +132,7 @@ Then(
     });
     assert.isArray(emergenceWindows);
     assert.isArray(favourableConditions);
+    assert.isArray(cropsWithoutAnomalyList);
   }
 );
 

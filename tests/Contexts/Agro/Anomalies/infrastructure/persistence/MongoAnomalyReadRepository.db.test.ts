@@ -214,6 +214,26 @@ describe('MongoAnomalyReadRepository reading emergence models', () => {
       }
     ]);
   });
+
+  it('lists the stored remedy links of a pest that has them, in stored order', async () => {
+    await anomalyRepository.save(
+      AnomalyScenarios.withEmergence(emergence, {
+        slug: 'arana-roja',
+        name: 'Araña roja',
+        remedies: AnomalyRemedyMother.mildiuList()
+      })
+    );
+
+    const pests = await readRepository.listActivePestEmergences();
+
+    expect(pests.find(({ slug }) => slug === 'arana-roja')).toStrictEqual({
+      slug: 'arana-roja',
+      name: 'Araña roja',
+      scientificName: 'Aphidoidea',
+      emergence,
+      remedies: AnomalyRemedyMother.mildiuList()
+    });
+  });
 });
 
 describe('MongoAnomalyReadRepository listing favourable conditions', () => {
@@ -289,6 +309,28 @@ describe('MongoAnomalyReadRepository listing favourable conditions', () => {
         favourableConditions: humid
       }
     ]);
+  });
+
+  it('lists the stored remedy links of a sheet that has them, in stored order', async () => {
+    await anomalyRepository.save(
+      AnomalyScenarios.diseaseWithFavourableConditions(humid, {
+        slug: 'alternaria',
+        name: 'Alternaria',
+        scientificName: 'Alternaria solani',
+        remedies: AnomalyRemedyMother.mildiuList()
+      })
+    );
+
+    const sheets = await readRepository.listActiveFavourableConditions();
+
+    expect(sheets.find(({ slug }) => slug === 'alternaria')).toStrictEqual({
+      slug: 'alternaria',
+      name: 'Alternaria',
+      category: 'disease',
+      scientificName: 'Alternaria solani',
+      favourableConditions: humid,
+      remedies: AnomalyRemedyMother.mildiuList()
+    });
   });
 
   it('keeps the sheets holding only conditions out of the emergence models', async () => {

@@ -1,6 +1,9 @@
 import type { Collection, Db } from 'mongodb';
 
-import { up as createPlantSlugUniqueIndex } from '../../migrations/scripts/20261031140000-plant-slug-unique.js';
+import {
+  up as createPlantSlugUniqueIndex,
+  down as dropPlantSlugUniqueIndex
+} from '../../migrations/scripts/20261031140000-plant-slug-unique.js';
 import {
   recomputePlantSlugs,
   type SlugRecomputeCache,
@@ -101,7 +104,10 @@ describe('recomputing legacy plant slugs on MongoDB (db)', () => {
     await createPlantSlugUniqueIndex(db);
   });
 
+  // The test database is shared by every db suite, which seed plants without a
+  // slug; a unique slug index left behind would make them collide.
   afterAll(async () => {
+    await dropPlantSlugUniqueIndex(db);
     await context.close();
   });
 
