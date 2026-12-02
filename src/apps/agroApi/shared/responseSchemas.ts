@@ -16,7 +16,7 @@ export const requiredLongTextResponseSchema = z
   .max(REQUEST_LIMITS.longText)
   .regex(NOT_BLANK);
 
-const dateResponseSchema = z
+export const dateResponseSchema = z
   .date()
   .or(z.iso.datetime().transform((value) => new Date(value)));
 

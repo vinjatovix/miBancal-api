@@ -48,10 +48,11 @@ All semantic rules, matching behaviors, and operator definitions are defined exc
 | `enumField(values)` | `eq`, `in` (declared values)                     | `ExactFilter<Union>`  |
 | `listField(item)`   | `has` (one value), `hasAny`                      | `ArrayFilter<Item>`   |
 | `rangeField()`      | `eq` (decimal number)                            | `RangeFilter`         |
+| `dayRangeField()`   | `gte`, `lte` or both (calendar days)             | `{ gte?, lte? }`      |
 
-Item decoders: `textItem` (trimmed, 1–200 characters), `uuidItem`, `enumItem(values)`, `decimalItem` (`^-?\d+(\.\d+)?$`), `monthItem` (whole number 1–12).
+Item decoders: `textItem` (trimmed, 1–200 characters), `uuidItem`, `enumItem(values)`, `decimalItem` (`^-?\d+(\.\d+)?$`), `monthItem` (whole number 1–12), `dayItem` (a real calendar day `YYYY-MM-DD`).
 
-Each field takes exactly one operator (none or several → `400`). Operators of the wrong kind answer a hint (`Use 'in' …` / `Use 'hasAny' …`); any other undeclared operator is an unknown field.
+Each field takes exactly one operator (none or several → `400`), except a day-range field, which takes `gte`, `lte` or both (none → `400 "Use 'gte', 'lte' or both"`). Operators of the wrong kind answer a hint (`Use 'in' …` / `Use 'hasAny' …`); any other undeclared operator is an unknown field.
 
 ### 3.3 Sort and pagination
 

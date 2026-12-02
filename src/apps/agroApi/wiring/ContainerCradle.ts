@@ -119,6 +119,15 @@ import type { PlantQueryMapper } from '../../../Contexts/Agro/Plants/infrastruct
 import type { MongoPlantLikesCounterRepository } from '../../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import type { MongoPlantRepository } from '../../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import type { PlantPersistenceMapper } from '../../../Contexts/Agro/Plants/mappers/interfaces/PlantPersistenceMapper.js';
+import type {
+  CreateReminder,
+  DeleteReminder,
+  GetReminderById,
+  ListUserReminders,
+  UpdateReminder
+} from '../../../Contexts/Agro/Reminders/application/useCases/index.js';
+import type { MongoReminderRepository } from '../../../Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
+import type { ReminderPersistenceMapper } from '../../../Contexts/Agro/Reminders/mappers/interfaces/ReminderPersistenceMapper.js';
 import type { SiteWeatherReader } from '../../../Contexts/Agro/shared/application/weather/index.js';
 import type { AccountNotifier } from '../../../Contexts/Auth/application/notifications/index.js';
 import type {
@@ -256,6 +265,13 @@ import type {
   UpdatePlantController
 } from '../controllers/Plants/index.js';
 import type {
+  CreateReminderController,
+  DeleteReminderController,
+  GetReminderByIdController,
+  ListRemindersController,
+  UpdateReminderController
+} from '../controllers/Reminders/index.js';
+import type {
   ChangeUserRolesController,
   GetUserProfileController,
   LookupUserController,
@@ -281,6 +297,7 @@ export type ContainerCradle = {
   userBookmarksPersistenceMapper: UserBookmarksPersistenceMapper;
   plantLikePersistenceMapper: PlantLikePersistenceMapper;
   plantRelationPersistenceMapper: PlantRelationPersistenceMapper;
+  reminderPersistenceMapper: ReminderPersistenceMapper;
   cropSpatialService: CropSpatialService;
   companionEvaluationService: CompanionEvaluationService;
   unitOfWork: UnitOfWork;
@@ -340,6 +357,7 @@ export type ContainerCradle = {
   plantLikeRepository: MongoPlantLikeRepository;
   plantLikesCounterRepository: MongoPlantLikesCounterRepository;
   plantRelationRepository: MongoPlantRelationRepository;
+  reminderRepository: MongoReminderRepository;
   plantRelationReadRepository: PlantRelationReadRepository;
   plantRelationQueryMapper: PlantRelationQueryMapper;
   plantQueryMapper: PlantQueryMapper;
@@ -381,6 +399,11 @@ export type ContainerCradle = {
   updateLocation: UpdateLocation;
   updateLocationBedsLayout: UpdateLocationBedsLayout;
   deleteLocation: DeleteLocation;
+  createReminder: CreateReminder;
+  getReminderById: GetReminderById;
+  listUserReminders: ListUserReminders;
+  updateReminder: UpdateReminder;
+  deleteReminder: DeleteReminder;
   createPlant: CreatePlant;
   getPlant: GetPlant;
   listPlants: ListPlants;
@@ -457,6 +480,11 @@ export type ContainerCradle = {
   updateLocationController: UpdateLocationController;
   locationBedsLayoutPatchController: LocationBedsLayoutPatchController;
   deleteLocationController: DeleteLocationController;
+  createReminderController: CreateReminderController;
+  getReminderByIdController: GetReminderByIdController;
+  listRemindersController: ListRemindersController;
+  updateReminderController: UpdateReminderController;
+  deleteReminderController: DeleteReminderController;
   createPlantController: CreatePlantController;
   getAllPlantsController: GetAllPlantsController;
   getPlantByIdController: GetPlantByIdController;

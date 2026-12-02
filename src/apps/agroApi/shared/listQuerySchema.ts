@@ -16,6 +16,7 @@ export const LIST_LIMITS = {
 const USE_IN = "Use 'in' to match any of several values";
 const USE_HAS_ANY = "Use 'hasAny' to match any of several values";
 const ONE_OPERATOR = 'Use one operator per field';
+const DAY_RANGE = "Use 'gte', 'lte' or both";
 
 /** Decodes one query-string entry into a typed value. */
 type ItemSchema<T> = z.ZodType<T, string>;
@@ -49,6 +50,8 @@ export const monthItem = trimmed(
     })
     .transform(Number)
 );
+
+export const dayItem = trimmed(z.iso.date());
 
 /** A boolean: exactly `true` or `false`. */
 export const booleanItem = trimmed(
@@ -172,6 +175,18 @@ export const booleanField = () =>
       eq: single(booleanItem).exactOptional()
     })
   );
+
+export const dayRangeField = () =>
+  z
+    .object({
+      gte: single(dayItem).exactOptional(),
+      lte: single(dayItem).exactOptional()
+    })
+    .refine((value) => Object.keys(value).length > 0, {
+      message: DAY_RANGE,
+      when: (payload) => payload.issues.length === 0
+    })
+    .exactOptional();
 
 const sortDirectionSchema = z.enum(['asc', 'desc']);
 

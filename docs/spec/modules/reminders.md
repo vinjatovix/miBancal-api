@@ -1,16 +1,16 @@
-# MODULE: REMINDERS SYSTEM `[TARGET STATE (Pending [Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud))]`
+# MODULE: REMINDERS SYSTEM
 
-version: 1.4.0
-source-spec: v1.4.0
+version: 1.5.0
+source-spec: v1.5.0
 status: evolving
 
 ---
 
-## 1. PURPOSE `[TARGET STATE (Pending [Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud))]`
+## 1. PURPOSE
 
-This module defines the explicit, stateful, and persisted care task recommendation engine of MiBancal.
+This module defines the explicit, stateful and persisted care tasks of MiBancal.
 
-It is responsible for automatically generating, scheduling, and updating task actions (such as watering, fertilization, or crop rotations) to guide the gardener's daily activities.
+A gardener plans care tasks (watering, fertilization, pruning, crop rotations…) for a bed or for one living crop, marks them as done or dismissed, and reads them back as an agenda. The aggregate and its CRUD are delivered ([Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud)). Generating, rescheduling and cancelling reminders automatically from events, weather and risks is still target state (§5–§7).
 
 ---
 
@@ -20,7 +20,7 @@ Unlike on-the-fly calculated warnings, a **Reminder** is a concrete, stateful, a
 
 ### 2.1 Performance Rationale
 
-Persisting explicit reminder records (with statuses: `pending`, `completed`, `dismissed`) guarantees O(1) performance when rendering user dashboards and agenda views, completely avoiding heavy, real-time recalculation of agronomic schedules over hundreds of crop instances.
+Persisting explicit reminder records (with statuses: `pending`, `completed`, `dismissed`) guarantees O(1) performance when rendering user dashboards and agenda views, completely avoiding heavy, real-time recalculation of agronomic schedules over hundreds of crop instances. The agenda is read from stored documents through indexed queries (§3.6); nothing is recomputed on read.
 
 ---
 
@@ -28,19 +28,70 @@ Persisting explicit reminder records (with statuses: `pending`, `completed`, `di
 
 ### 3.1 Reminder (Aggregate Root)
 
-Each Reminder is scoped to an owning user and linked to a physical growing space.
+Each Reminder is owned by one user and anchored to one of their beds, or to one crop in that bed.
 
-- `id`: UUID (value object)
-- `userId`: UUID (ownership reference)
-- `bedId`: UUID (anchored location reference)
-- `plantInstanceId`: UUID (optional, mandatory if scope === 'instance')
-- `scope`: enum (`'bed'` | `'instance'`)
-- `type`: enum (`'watering'` | `'fertilization'` | `'pruning'` | `'treatment'` | `'rotation'` | `'harvest'` | `'transplant'`)
-- `scheduledDate`: ISODate
-- `status`: enum (`'pending'` | `'completed'` | `'dismissed'`)
-- `dismissedReason`: string (optional, e.g., "precipitation threshold exceeded")
-- `notes`: string (optional details)
-- `metadata`: Audit metadata
+- `id`: UUID, sent by the client on creation; a reused id → `409`.
+- `userId`: UUID, the owner. Set from the authenticated user, never from the body.
+- `scope`: `'bed'` | `'instance'` (§4).
+- `bedId`: UUID of the anchoring bed.
+- `plantInstanceId`: UUID of the crop. Present exactly when `scope` is `'instance'`; a bed reminder has no such field at all.
+- `type`: `'watering'` | `'fertilization'` | `'pruning'` | `'treatment'` | `'rotation'` | `'harvest'` | `'transplant'`.
+- `scheduledDate`: the calendar day the task is due (`YYYY-MM-DD`), with no time of day. A day already past is accepted.
+- `status`: `'pending'` | `'completed'` | `'dismissed'`.
+- `resolvedAt`: instant the reminder was completed or dismissed, stamped by the server. Present exactly when `status` is not `'pending'`.
+- `dismissedReason`: free text, trimmed, 1–200 characters. Present only when `status` is `'dismissed'`, and optional then.
+- `notes`: free text, trimmed, 1–1000 characters, optional.
+- `metadata`: audit metadata (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`).
+- `version`: optimistic-concurrency version, exposed as a strong `ETag`.
+
+No field is ever stored or answered as `null`: an optional field without a value is left out. The scope, bed and crop never change after creation.
+
+### 3.2 Creation rules
+
+- The bed must be one of the owner's active beds; otherwise `404` (missing, foreign or soft-deleted). Seedbeds and indoor beds are accepted.
+- For a crop reminder, the crop must be one of the owner's active crops (`404` when missing, foreign or removed), it must live in the named bed (`400`) and it must still grow (`409` when harvested or dead).
+- These checks run at creation only. A reminder whose crop is later removed, or whose bed is later soft-deleted, can still be read, resolved, reopened and deleted.
+- A new reminder is `pending`, at version `0`.
+
+### 3.3 State changes and edits
+
+One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carries both state changes (`status`, `dismissedReason`) and edits (`scheduledDate`, `type`, `notes`). It is applied in a fixed order: reopen, details, resolve, reason.
+
+| From                      | To              | Effect                                                        |
+| :------------------------ | :-------------- | :------------------------------------------------------------ |
+| `pending`                 | `completed`     | `resolvedAt` stamped                                          |
+| `pending`                 | `dismissed`     | `resolvedAt` stamped; a reason may be set in the same request |
+| `completed`               | `dismissed`     | `resolvedAt` stamped again                                    |
+| `dismissed`               | `completed`     | `resolvedAt` stamped again; the reason is removed             |
+| `completed` / `dismissed` | `pending`       | reopened: `resolvedAt` and the reason are removed             |
+| any                       | the same status | nothing changes (same `resolvedAt`, same version)             |
+
+- **Reason**: a string sets or replaces it, `null` removes it; neither touches `resolvedAt`. A string reason is accepted with `status: dismissed` or on a reminder already dismissed: with another `status` in the body → `400`; on a reminder that is not dismissed → `409`.
+- **Details**: `scheduledDate`, `type` and `notes` (`null` removes the notes) change only while the reminder is pending, or in the same request that reopens or resolves it; otherwise `409`.
+- **Immutable fields**: `scope`, `bedId`, `plantInstanceId`, `userId`, `resolvedAt` and `version` in the body → `400`.
+- A request that changes nothing keeps the version.
+
+### 3.4 Deletion
+
+`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays.
+
+### 3.5 Agenda
+
+`GET /api/v1/reminders` lists the owner's reminders, paginated, with no `ETag`:
+
+- filters `status`, `type` (`eq`/`in`), `bedId`, `plantInstanceId` (`eq`/`in`) and the due-day range `filter[scheduledDate][gte|lte]`, both bounds included, one bound or both ([query-dsl-contract.md §4.4](query-dsl-contract.md)); a start after the end gives an empty page;
+- sorted by `scheduledDate` (ascending when no `sort` is given, `desc` on request), with `_id` breaking ties in the same direction, so reminders due on the same day keep a stable order across pages.
+
+A reminder of another user answers `404` everywhere and never says whether it exists.
+
+### 3.6 Collection `reminders`
+
+Created by the DDL-only migration `20261202120000-create-reminders-collection.js` (no seed data; `up` safe to rerun, `down` drops the indexes and keeps the collection).
+
+- **Document**: `_id`, `userId`, `bedId` and, for a crop reminder, `plantInstanceId` as UUID binaries; `scope`, `type`, `status` and `scheduledDate` (`YYYY-MM-DD`) as strings; `resolvedAt` as a BSON date; optional `dismissedReason` and `notes`; `metadata`; `version`. Absent values are left out, never stored as `null`.
+- **`reminders_userId_status_scheduledDate`** `{ userId: 1, status: 1, scheduledDate: 1, _id: 1 }`: serves the agenda filtered by state ("pending this week"), with its sort.
+- **`reminders_userId_scheduledDate`** `{ userId: 1, scheduledDate: 1, _id: 1 }`: serves the agenda with no state filter, with its sort.
+- The by-crop and by-bed lookups that the cascades of Iterations 81–82 need are not indexed yet.
 
 ---
 
@@ -49,14 +100,16 @@ Each Reminder is scoped to an owning user and linked to a physical growing space
 To maintain clear domain interfaces, every Reminder features an explicit `scope` field:
 
 1. **Instance Scope (`scope === 'instance'`):**
-   - Target: A specific physical crop.
+   - Target: A specific physical crop, living in the reminder's bed when the reminder is planned.
    - `plantInstanceId` is mandatory.
    - Focuses on individual life cycles (e.g., pruning or localized pest treatments).
 
 2. **Bed Scope (`scope === 'bed'`):**
    - Target: The physical Bed container as a whole.
-   - `plantInstanceId` is null.
+   - `plantInstanceId` is absent (never `null`); sending one → `400`.
    - Focuses on overall container care (e.g., general weeding, soil preparation, or bio-stimulant spraying).
+
+System dismissal reasons written by later iterations are camelCase: `instanceRemoved` (Iteration 81) and `riskSubsided` (Iteration 84r).
 
 ---
 
@@ -75,7 +128,7 @@ Reminders are never generated in isolation. They are passively managed through a
 To protect data consistency and avoid ghost alerts, the system enforces automatic, database-level cascades:
 
 1. **PlantInstance Soft-Deletion `[TARGET STATE (Pending [Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion))]`:**
-   - When a `PlantInstance` is marked as deleted (`status = 'removed'`), any pending `Reminder` with `scope === 'instance'` targeting its ID is immediately updated to `'dismissed'` with the reason `"instance_removed"`.
+   - When a `PlantInstance` is marked as deleted (`status = 'removed'`), any pending `Reminder` with `scope === 'instance'` targeting its ID is immediately updated to `'dismissed'` with the reason `instanceRemoved`.
 
 2. **Bed Deletion or Empty Bed `[TARGET STATE (Pending [Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion))]`:**
    - When a `Bed` is deleted, all pending Reminders linked to its `bedId` are automatically dismissed.

@@ -39,6 +39,8 @@ tags:
     description: Endpoints for querying and managing directed companion plant relations.
   - name: Weather
     description: Authenticated weather forecast and durable daily history for a coordinate.
+  - name: Reminders
+    description: A gardener's care tasks for a bed or a crop, with their due day and state.
 
 paths:
   /api/v1/health:
@@ -2740,6 +2742,197 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/reminders:
+    get:
+      tags: [Reminders]
+      summary: List the owner's reminders
+      description: >
+        Owner-scoped and paginated. Read from storage; nothing is computed on
+        read. Without `sort`, reminders come by `scheduledDate` ascending.
+        Reminders due on the same day keep a stable order across pages.
+        `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]` bound the
+        due day, both bounds included; a start after the end returns an empty
+        page.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: filter
+          description: >
+            Declared fields only, one operator per field except the due-day
+            range, which takes `gte`, `lte` or both. Unknown fields, operators
+            or values of the wrong type → 400.
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/ReminderListFilter'
+        - in: query
+          name: sort
+          description: Declared sort keys only, `asc` or `desc`.
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/ReminderListSort'
+        - in: query
+          name: pagination
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/ListPagination'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Reminder'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      tags: [Reminders]
+      summary: Plan a reminder
+      description: >
+        Owner-scoped. The bed must be one of the owner's active beds and, for a
+        crop reminder, the crop must be one of the owner's active crops, living
+        in that bed and still growing. A bed or crop that is missing, foreign,
+        soft-deleted or removed → 404; a crop in another bed → 400; a harvested
+        or dead crop or a reused id → 409.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReminder'
+      responses:
+        '201':
+          description: Reminder planned
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reminder'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/reminders/{id}:
+    get:
+      tags: [Reminders]
+      summary: Get a reminder by id
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+      responses:
+        '200':
+          description: Reminder
+          headers:
+            ETag:
+              $ref: '#/components/headers/ReadETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reminder'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    patch:
+      tags: [Reminders]
+      summary: Resolve, reopen or edit a reminder
+      description: 'Check order: authentication, If-Match, then request validation.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReminder'
+      responses:
+        '200':
+          description: Updated reminder
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reminder'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags: [Reminders]
+      summary: Delete a reminder
+      description: >
+        Removes the reminder permanently, whatever its state. Check order:
+        authentication, If-Match, then request validation. No query, no body.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/weather/forecast:
     get:
       operationId: getWeatherForecast
@@ -3050,6 +3243,15 @@ components:
       in: path
       required: true
       description: Location identifier (UUID).
+      schema:
+        type: string
+        format: uuid
+
+    ReminderId:
+      name: id
+      in: path
+      required: true
+      description: Reminder identifier (UUID).
       schema:
         type: string
         format: uuid
@@ -8351,6 +8553,181 @@ components:
             properties:
               from: { type: string, format: date }
               to: { type: string, format: date }
+
+    # ---------- reminders ----------
+
+    ReminderScope:
+      type: string
+      enum: [bed, instance]
+
+    ReminderType:
+      type: string
+      enum:
+        [
+          watering,
+          fertilization,
+          pruning,
+          treatment,
+          rotation,
+          harvest,
+          transplant
+        ]
+
+    ReminderStatus:
+      type: string
+      enum: [pending, completed, dismissed]
+
+    ReminderNotes:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      description: Trimmed before it is checked and stored; blank text is rejected.
+
+    ReminderDismissedReason:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Trimmed before it is checked and stored; blank text is rejected.
+
+    Reminder:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          userId,
+          scope,
+          bedId,
+          type,
+          scheduledDate,
+          status,
+          metadata,
+          version
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        scope: { $ref: '#/components/schemas/ReminderScope' }
+        bedId: { type: string, format: uuid }
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        type: { $ref: '#/components/schemas/ReminderType' }
+        scheduledDate:
+          type: string
+          format: date
+          description: The calendar day the task is due, with no time of day.
+        status: { $ref: '#/components/schemas/ReminderStatus' }
+        resolvedAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: >
+            When the reminder was completed or dismissed. Present exactly when
+            `status` is not `pending`; set by the server.
+        dismissedReason:
+          allOf: [{ $ref: '#/components/schemas/ReminderDismissedReason' }]
+          description: Present only when `status` is `dismissed`.
+        notes: { $ref: '#/components/schemas/ReminderNotes' }
+        metadata: { $ref: '#/components/schemas/Metadata' }
+        version: { type: integer, minimum: 0, readOnly: true }
+
+    CreateReminder:
+      type: object
+      additionalProperties: false
+      required: [id, scope, bedId, type, scheduledDate]
+      properties:
+        id: { type: string, format: uuid }
+        scope: { $ref: '#/components/schemas/ReminderScope' }
+        bedId: { type: string, format: uuid }
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required when `scope` is `instance`; rejected when `scope` is `bed`.
+        type: { $ref: '#/components/schemas/ReminderType' }
+        scheduledDate: { type: string, format: date }
+        notes: { $ref: '#/components/schemas/ReminderNotes' }
+
+    UpdateReminder:
+      type: object
+      additionalProperties: false
+      description: >
+        JSON Merge Patch. An omitted field is left unchanged and `null` clears an
+        optional field. `{}` is a no-op. The scope, bed and crop never change.
+        `scheduledDate`, `type` and `notes` change only while the reminder is
+        pending, or in the same request that reopens or resolves it. A string
+        `dismissedReason` is accepted only with `status: dismissed` or on a
+        reminder that is already dismissed. Asking for the current status again
+        changes nothing.
+      properties:
+        status: { $ref: '#/components/schemas/ReminderStatus' }
+        dismissedReason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          nullable: true
+          description: A string sets or replaces the reason; `null` removes it.
+        scheduledDate: { type: string, format: date }
+        type: { $ref: '#/components/schemas/ReminderType' }
+        notes:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          nullable: true
+          description: A string replaces the notes; `null` removes them.
+
+    ReminderListFilter:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq: { $ref: '#/components/schemas/ReminderStatus' }
+            in: { $ref: '#/components/schemas/FilterTextList' }
+        type:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq: { $ref: '#/components/schemas/ReminderType' }
+            in: { $ref: '#/components/schemas/FilterTextList' }
+        bedId:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq: { type: string, format: uuid }
+            in: { $ref: '#/components/schemas/FilterTextList' }
+        plantInstanceId:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq: { type: string, format: uuid }
+            in: { $ref: '#/components/schemas/FilterTextList' }
+        scheduledDate:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 2
+          description: Due-day range, both bounds included. One or both bounds.
+          properties:
+            gte: { type: string, format: date }
+            lte: { type: string, format: date }
+
+    ReminderListSort:
+      type: object
+      additionalProperties: false
+      properties:
+        scheduledDate: { $ref: '#/components/schemas/SortDirection' }
 
   responses:
     UnprocessableEntityError:
