@@ -3,12 +3,32 @@ import {
   toMongoId
 } from '../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { Reminder } from '../domain/entities/Reminder.js';
-import type { MongoReminderDocument } from '../infrastructure/persistence/types/MongoReminderDocument.js';
+import type { ReminderCausePrimitives } from '../domain/value-objects/ReminderCause.js';
+import type {
+  MongoReminderCause,
+  MongoReminderDocument
+} from '../infrastructure/persistence/types/MongoReminderDocument.js';
 import type { ReminderPersistenceMapper } from './interfaces/ReminderPersistenceMapper.js';
+
+const causeFromMongo = (cause: MongoReminderCause): ReminderCausePrimitives =>
+  cause.kind === 'followUp'
+    ? {
+        kind: 'followUp',
+        previousReminderId: fromMongoId(cause.previousReminderId)
+      }
+    : cause;
+
+const causeToMongo = (cause: ReminderCausePrimitives): MongoReminderCause =>
+  cause.kind === 'followUp'
+    ? {
+        kind: 'followUp',
+        previousReminderId: toMongoId(cause.previousReminderId)
+      }
+    : cause;
 
 export const reminderPersistenceMapper: ReminderPersistenceMapper = {
   fromMongoDocument(document: MongoReminderDocument): Reminder {
-    const { _id, userId, bedId, plantInstanceId, ...fields } = document;
+    const { _id, userId, bedId, plantInstanceId, cause, ...fields } = document;
 
     return Reminder.fromPrimitives({
       ...fields,
@@ -17,12 +37,13 @@ export const reminderPersistenceMapper: ReminderPersistenceMapper = {
       bedId: fromMongoId(bedId),
       ...(plantInstanceId !== undefined && {
         plantInstanceId: fromMongoId(plantInstanceId)
-      })
+      }),
+      ...(cause !== undefined && { cause: causeFromMongo(cause) })
     });
   },
 
   toMongoDocument(reminder: Reminder): MongoReminderDocument {
-    const { id, userId, bedId, plantInstanceId, ...fields } =
+    const { id, userId, bedId, plantInstanceId, cause, ...fields } =
       reminder.toPrimitives();
 
     return {
@@ -32,6 +53,7 @@ export const reminderPersistenceMapper: ReminderPersistenceMapper = {
       ...(plantInstanceId !== undefined && {
         plantInstanceId: toMongoId(plantInstanceId)
       }),
+      ...(cause !== undefined && { cause: causeToMongo(cause) }),
       ...fields
     };
   }

@@ -10,4 +10,5 @@ export type CreateReminderInput = {
   type: ReminderType;
   scheduledDate: string;
   notes?: string;
+  anomalySlug?: string;
 };

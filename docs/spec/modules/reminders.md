@@ -1,6 +1,6 @@
 # MODULE: REMINDERS SYSTEM
 
-version: 1.5.0
+version: 1.7.0
 source-spec: v1.5.0
 status: evolving
 
@@ -10,7 +10,7 @@ status: evolving
 
 This module defines the explicit, stateful and persisted care tasks of MiBancal.
 
-A gardener plans care tasks (watering, fertilization, pruning, crop rotations…) for a bed or for one living crop, marks them as done or dismissed, and reads them back as an agenda. The aggregate and its CRUD are delivered ([Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud)). Generating, rescheduling and cancelling reminders automatically from events, weather and risks is still target state (§5–§7).
+A gardener plans care tasks (watering, fertilization, pruning, crop rotations…) for a bed or for one living crop, marks them as done or dismissed, and reads them back as an agenda. The aggregate and its CRUD are delivered ([Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud)). Its final shape, which lets the system say that it made, moved or closed a reminder and why, and links a treatment to the anomaly it fights (§3.7), is delivered as an amendment of the same iteration. Generating, rescheduling and cancelling reminders automatically from events, weather and risks is still target state (§5–§7).
 
 ---
 
@@ -41,6 +41,11 @@ Each Reminder is owned by one user and anchored to one of their beds, or to one 
 - `resolvedAt`: instant the reminder was completed or dismissed, stamped by the server. Present exactly when `status` is not `'pending'`.
 - `dismissedReason`: free text, trimmed, 1–200 characters. Present only when `status` is `'dismissed'`, and optional then.
 - `notes`: free text, trimmed, 1–1000 characters, optional.
+- `origin`: `'user'` | `'system'`, who made the reminder. Always present (§3.7).
+- `anomalySlug`: slug of the anomaly a `treatment` fights. Optional; never changes (§3.7).
+- `cause`: why the system made the reminder. Present exactly when `origin` is `'system'` (§3.7).
+- `deferral`: `{ originalDate, reason }`, present only when the system moved `scheduledDate` (§3.7).
+- `resolutionCode`: present only when the system completed or dismissed the reminder (§3.7).
 - `metadata`: audit metadata (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`).
 - `version`: optimistic-concurrency version, exposed as a strong `ETag`.
 
@@ -51,7 +56,8 @@ No field is ever stored or answered as `null`: an optional field without a value
 - The bed must be one of the owner's active beds; otherwise `404` (missing, foreign or soft-deleted). Seedbeds and indoor beds are accepted.
 - For a crop reminder, the crop must be one of the owner's active crops (`404` when missing, foreign or removed), it must live in the named bed (`400`) and it must still grow (`409` when harvested or dead).
 - These checks run at creation only. A reminder whose crop is later removed, or whose bed is later soft-deleted, can still be read, resolved, reopened and deleted.
-- A new reminder is `pending`, at version `0`.
+- A new reminder is `pending`, at version `0`, with `origin: 'user'`.
+- `anomalySlug` is accepted only with `type: 'treatment'` and must name an active anomaly (`400` otherwise). The bed and crop checks run first, so a foreign bed still answers `404`.
 
 ### 3.3 State changes and edits
 
@@ -68,7 +74,9 @@ One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carri
 
 - **Reason**: a string sets or replaces it, `null` removes it; neither touches `resolvedAt`. A string reason is accepted with `status: dismissed` or on a reminder already dismissed: with another `status` in the body → `400`; on a reminder that is not dismissed → `409`.
 - **Details**: `scheduledDate`, `type` and `notes` (`null` removes the notes) change only while the reminder is pending, or in the same request that reopens or resolves it; otherwise `409`.
-- **Immutable fields**: `scope`, `bedId`, `plantInstanceId`, `userId`, `resolvedAt` and `version` in the body → `400`.
+- **Type lock**: changing `type` to another value on a reminder that is system-made or carries an `anomalySlug` → `409`; sending its current type changes nothing. A reminder that is not pending answers `409` first, as for every detail.
+- **System traces**: moving `scheduledDate` to another day removes `deferral`; the same day keeps it. A real status change (complete, dismiss, reopen) removes `resolutionCode`; the current status again keeps it. Changing only the reason keeps it.
+- **Immutable fields**: `scope`, `bedId`, `plantInstanceId`, `userId`, `resolvedAt`, `version`, `origin`, `anomalySlug`, `cause`, `deferral` and `resolutionCode` in the body → `400`.
 - A request that changes nothing keeps the version.
 
 ### 3.4 Deletion
@@ -79,7 +87,7 @@ One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carri
 
 `GET /api/v1/reminders` lists the owner's reminders, paginated, with no `ETag`:
 
-- filters `status`, `type` (`eq`/`in`), `bedId`, `plantInstanceId` (`eq`/`in`) and the due-day range `filter[scheduledDate][gte|lte]`, both bounds included, one bound or both ([query-dsl-contract.md §4.4](query-dsl-contract.md)); a start after the end gives an empty page;
+- filters `status`, `type` (`eq`/`in`), `bedId`, `plantInstanceId`, `anomaly` (`eq`/`in`) and the due-day range `filter[scheduledDate][gte|lte]`, both bounds included, one bound or both ([query-dsl-contract.md §4.4](query-dsl-contract.md)); a start after the end gives an empty page;
 - sorted by `scheduledDate` (ascending when no `sort` is given, `desc` on request), with `_id` breaking ties in the same direction, so reminders due on the same day keep a stable order across pages.
 
 A reminder of another user answers `404` everywhere and never says whether it exists.
@@ -88,10 +96,41 @@ A reminder of another user answers `404` everywhere and never says whether it ex
 
 Created by the DDL-only migration `20261202120000-create-reminders-collection.js` (no seed data; `up` safe to rerun, `down` drops the indexes and keeps the collection).
 
-- **Document**: `_id`, `userId`, `bedId` and, for a crop reminder, `plantInstanceId` as UUID binaries; `scope`, `type`, `status` and `scheduledDate` (`YYYY-MM-DD`) as strings; `resolvedAt` as a BSON date; optional `dismissedReason` and `notes`; `metadata`; `version`. Absent values are left out, never stored as `null`.
+- **Document**: `_id`, `userId`, `bedId` and, for a crop reminder, `plantInstanceId` as UUID binaries; `scope`, `type`, `status`, `origin` and `scheduledDate` (`YYYY-MM-DD`) as strings; `resolvedAt` as a BSON date; optional `dismissedReason`, `notes`, `anomalySlug`, `cause` (its `previousReminderId` as a UUID binary), `deferral` (`originalDate` as `YYYY-MM-DD`) and `resolutionCode`; `metadata`; `version`. Absent values are left out, never stored as `null`.
 - **`reminders_userId_status_scheduledDate`** `{ userId: 1, status: 1, scheduledDate: 1, _id: 1 }`: serves the agenda filtered by state ("pending this week"), with its sort.
 - **`reminders_userId_scheduledDate`** `{ userId: 1, scheduledDate: 1, _id: 1 }`: serves the agenda with no state filter, with its sort.
+- **`reminders_userId_anomalySlug_status_scheduledDate`** `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }`, partial on `{ anomalySlug: { $exists: true } }`: serves `filter[anomaly]`, with or without a state filter. Created by the DDL-only migration `20261202130000-create-reminders-anomaly-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it). The `scheduledDate, _id` suffix, added to the decided `{ userId, anomalySlug, status }`, lets the outlook's query (several anomalies, pending, by due day) take its sort from the index; only linked reminders enter it.
 - The by-crop and by-bed lookups that the cascades of Iterations 81–82 need are not indexed yet.
+
+### 3.7 Final shape: origin, anomaly, cause, deferral and system resolution
+
+Delivered as an amendment of [Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud), decided on 2026-12-02 so that the front end builds the reminder views once, before any automatic behaviour (§5–§7) exists. This is only shape and validation. The aggregate has the system operations (plan with a cause, defer, resolve with a code), stamped with the actor `system`, but only tests and seeders call them until Iterations 80–85.
+
+**Fields**
+
+| Field            | Presence                                                 | Written by                | Values                                                                                                                             |
+| :--------------- | :------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `origin`         | always, always stored                                    | server                    | `'user'` (every `POST`) \| `'system'`                                                                                              |
+| `anomalySlug`    | optional; only with `type: 'treatment'`                  | user on `POST`, or system | kebab-case slug of an anomaly                                                                                                      |
+| `cause`          | exactly when `origin` is `'system'`                      | system                    | `{ kind: 'anomalyRisk', outlookEntry: 'emergenceWindow' \| 'favourableConditions' }` \| `{ kind: 'followUp', previousReminderId }` |
+| `deferral`       | only when the system moved `scheduledDate`               | system                    | `{ originalDate: 'YYYY-MM-DD', reason: 'rain' }`                                                                                   |
+| `resolutionCode` | only when the system completed or dismissed the reminder | system                    | completed: `actionLogged`; dismissed: `anomalyRecovered`, `instanceRemoved`, `bedRemoved`, `bedEmptied`, `riskSubsided`            |
+
+Who writes each code: `actionLogged`, `anomalyRecovered` and `cause.followUp` (Iteration 80); `instanceRemoved` (81); `bedRemoved` and `bedEmptied` (82); `cause.anomalyRisk` and `riskSubsided` (84r); `deferral` with `rain` (85).
+
+**Rules**
+
+- **Anomaly link**: `anomalySlug` names the anomaly a treatment addresses, whoever planned it. On `POST` it is accepted only with `type: 'treatment'` (otherwise `400`) and must name an **active** anomaly (otherwise `400`, as for a plant's anomaly list, [plant.md §7.5](plant.md#75-plant--anomalies-susceptibility)). It never changes afterwards, like the scope, bed and crop. Retiring an anomaly is not refused because reminders name it: a reminder keeps the slug.
+- **Origin and cause**: `origin` is `'user'` for every reminder created through the API. A system reminder always carries a `cause`; a user reminder never does.
+- **No recurrence rule**: each repetition is its own reminder, completed or dismissed on its own. The system creates the next one with `cause: { kind: 'followUp', previousReminderId }`. A "recurring treatment" is the chain of `treatment` reminders of one `anomalySlug`. A user-defined repetition rule is not planned; it would be a new optional field.
+- **Deferral**: `originalDate` is the due day the reminder had before the first system deferral and is kept across later ones. A user change of `scheduledDate` to another day removes `deferral`, since the user's day takes over. Resolving or reopening keeps it.
+- **System resolution**: the system never writes `dismissedReason`, which stays the user's free text. Any status change made by the user (complete, dismiss, reopen) removes `resolutionCode`; asking for the current status again changes nothing. A user may add a `dismissedReason` to a reminder the system dismissed; both are then shown.
+- **Editing**: on a system reminder the user can resolve, reopen, reschedule, edit the notes and delete, as on their own. `type` cannot change (`409`) on a reminder that is system-made or carries an `anomalySlug`, because its cause and anomaly depend on it.
+- **Client writes**: `origin`, `cause`, `deferral` and `resolutionCode` in a `POST` → `400`; those and `anomalySlug` in a `PATCH` → `400` (strict validation, like the other immutable fields).
+- **System scope**: automatic rules (§5–§7) act only on pending reminders.
+- **List**: `filter[anomaly][eq|in]` (one slug, or 1 to 200 as every list filter) with every other list rule. The slug is matched as stored, without checking the catalog, as on `GET /api/v1/plants`. The outlook uses it with `filter[status][eq]=pending` to show "a treatment is already planned".
+- **Forward compatibility**: clients treat an unknown `cause.kind`, `outlookEntry`, `deferral.reason` or `resolutionCode` as unavailable (show it as "made / moved / closed by the system" without detail), as in the outlook ([location.md §3.1](location.md#31-anomaly-outlook-iterations-84g-84h-and-84i)). These lists may grow without a new version. `origin` is a closed pair.
+- **Storage**: `origin` always stored; the other four only when they have a value, never `null`. `cause.previousReminderId` is a UUID binary, `deferral.originalDate` a `YYYY-MM-DD` string. A DDL-only migration adds the by-anomaly index `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }` restricted to documents that carry `anomalySlug` (§3.6); the Iteration 79 migration is left as it ran. The local `reminders` collection held 0 documents on 2026-12-02, so no backfill is needed.
 
 ---
 
@@ -109,7 +148,7 @@ To maintain clear domain interfaces, every Reminder features an explicit `scope`
    - `plantInstanceId` is absent (never `null`); sending one → `400`.
    - Focuses on overall container care (e.g., general weeding, soil preparation, or bio-stimulant spraying).
 
-System dismissal reasons written by later iterations are camelCase: `instanceRemoved` (Iteration 81) and `riskSubsided` (Iteration 84r).
+System codes written by later iterations go to `resolutionCode`, never to `dismissedReason` (§3.7).
 
 ---
 
@@ -117,9 +156,9 @@ System dismissal reasons written by later iterations are camelCase: `instanceRem
 
 Reminders are never generated in isolation. They are passively managed through an event-driven architecture triggered by the chronological logging journal:
 
-- **Creation:** Logging a cultivation `Event` (e.g., watering or fertilizing) completes any matching pending `Reminder` and automatically schedules the next chronological task based on the plant's advisory intervals.
+- **Creation:** Logging a cultivation `Event` (e.g., watering or fertilizing) completes any matching pending `Reminder` (`resolutionCode: 'actionLogged'`) and automatically schedules the next chronological task based on the plant's advisory intervals, as a new reminder with `origin: 'system'` and `cause: { kind: 'followUp', previousReminderId }` (§3.7; there is no recurrence rule).
 - **Modification / Deletion:** Mutating (`PATCH`) or removing historical `Event` logs triggers an automatic cascading recalculation of future scheduled tasks.
-- **Anomaly Resolution (Recovery):** Logging a `recovery` (anomaly resolved) event explicitly signals the end of a disease or pest cycle. This triggers the Reminders Engine to automatically dismiss any pending, recurring `treatment` reminders associated with that specific anomaly, preventing indefinite task loops.
+- **Anomaly Resolution (Recovery):** Logging a `recovery` (anomaly resolved) event explicitly signals the end of a disease or pest cycle. This triggers the Reminders Engine to automatically dismiss every pending `treatment` reminder with that `anomalySlug`, user-made or system-made, with `resolutionCode: 'anomalyRecovered'`, preventing indefinite task loops.
 
 ---
 
@@ -128,11 +167,11 @@ Reminders are never generated in isolation. They are passively managed through a
 To protect data consistency and avoid ghost alerts, the system enforces automatic, database-level cascades:
 
 1. **PlantInstance Soft-Deletion `[TARGET STATE (Pending [Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion))]`:**
-   - When a `PlantInstance` is marked as deleted (`status = 'removed'`), any pending `Reminder` with `scope === 'instance'` targeting its ID is immediately updated to `'dismissed'` with the reason `instanceRemoved`.
+   - When a `PlantInstance` is marked as deleted (`status = 'removed'`), any pending `Reminder` with `scope === 'instance'` targeting its ID is immediately updated to `'dismissed'` with `resolutionCode: 'instanceRemoved'`.
 
 2. **Bed Deletion or Empty Bed `[TARGET STATE (Pending [Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion))]`:**
-   - When a `Bed` is deleted, all pending Reminders linked to its `bedId` are automatically dismissed.
-   - If a Bed becomes completely empty (0 active/alive plants), any pending Reminders with `scope === 'bed'` representing crop-dependent tasks (such as pest prevention or soil nutrition) are automatically cancelled.
+   - When a `Bed` is deleted, all pending Reminders linked to its `bedId` are automatically dismissed with `resolutionCode: 'bedRemoved'`.
+   - If a Bed becomes completely empty (0 active/alive plants), any pending Reminders with `scope === 'bed'` representing crop-dependent tasks (such as pest prevention or soil nutrition) are automatically dismissed with `resolutionCode: 'bedEmptied'`.
 
 ---
 
@@ -154,7 +193,7 @@ All technical specifications of these caching mechanisms (such as TTLs, serializ
 
 - **Check `[TARGET STATE (Pending [Iteration 83](../../roadmap.md#iteration-83-integrate-open-meteo-forecasts-with-redis-geohash))]`:** Before displaying active watering reminders, the system checks cached weather reports. To prevent external API rate-limit exhaustion of Open-Meteo while preserving accurate local climate profiles, weather forecasts MUST be cached in Redis using a GeoHash key of exactly **length 5** (representing a spatial bounding box of approximately **4.8 km x 4.8 km**). This GeoHash length guarantees a high cache hit-rate across neighboring urban gardens while keeping the climatic resolution agronomically accurate.
 - **Thundering Herd Protection (Promise Deduplication) `[TARGET STATE (Pending [Iteration 84](../../roadmap.md#iteration-84-implement-promise-deduplication-for-weather-fetching))]`:** To prevent thousands of simultaneous reminders scheduled at the exact same hour from triggering a mass concurrent fetch to Open-Meteo (if the Redis cache has expired), the system employs **Promise Deduplication (Lazy Fetching)**. If Redis is empty, the first Node.js thread initiates the API call and stores the pending `Promise` in a local memory Map. All subsequent concurrent requests for the same GeoHash will `await` this identical Promise, resulting in only 1 actual HTTP request to Open-Meteo, shielding the external API from rate limits.
-- **Rule `[TARGET STATE (Pending [Iteration 85](../../roadmap.md#iteration-85-delay-irrigation-reminders-based-on-precipitation))]`:** If local precipitation exceeds a configurable threshold (e.g., 5mm of rain in the last 24h or forecasted for the next 12h), the system automatically silences or delays the reminder, updating its status to `'dismissed'` or rescheduling it with a note.
+- **Rule `[TARGET STATE (Pending [Iteration 85](../../roadmap.md#iteration-85-delay-irrigation-reminders-based-on-precipitation))]`:** If local precipitation exceeds a configurable threshold (e.g., 5mm of rain in the last 24h or forecasted for the next 12h), the system automatically delays the pending reminder: it moves `scheduledDate` and records `deferral: { originalDate, reason: 'rain' }` (§3.7). It never dismisses it, so a watering is never lost silently.
 - **Protected Environment Bypass `[TARGET STATE (Pending [Iteration 86](../../roadmap.md#iteration-86-bypass-rain-delays-for-indoorgreenhouse-beds))]`:** This meteorological check is strictly **bypassed** under the centralized **Protected Environment Bypass Rule (spatial.md Sec. 5.4.1)** for `'indoor'` or `'greenhouse'` Bed environments. These protected crops are isolated from external precipitation and must never have their watering schedules silenced.
 - **Resilient Fallback:** If Open-Meteo or Redis is unreachable, the system silently falls back to the standard static calendar schedule, ensuring continuous operation.
 
@@ -163,13 +202,14 @@ All technical specifications of these caching mechanisms (such as TTLs, serializ
 The Reminders Engine turns the crop risks of the location's anomaly outlook ([location.md §3.1](location.md), Iteration 84i) into preventive crop-care tasks. It reads the outlook's per-entry `attention`, `affectedCrops` and `remedies`; it computes no risk of its own.
 
 - **Trigger Conditions**: when an entry's `attention` reaches the top level settled in specify for a living crop:
-  - Generates a preventive `Reminder` of type `'treatment'` that refers to the risk by anomaly slug and `plantInstanceId`.
+  - Generates a preventive `Reminder` of type `'treatment'` with `origin: 'system'`, the entry's `anomalySlug` and `cause: { kind: 'anomalyRisk', outlookEntry }` (`emergenceWindow` or `favourableConditions`, §3.7).
   - Sets `scope` to `'instance'` (one crop affected) or `'bed'` (several crops of the bed affected).
   - Its notes name the anomaly and its `remedies`, preventive first. Never from `GardenInput.targets`, which holds display names, not anomaly slugs.
+  - Creates none while a pending `treatment` reminder for the same anomaly and crop or bed exists, whoever made it.
 - **Protected Environment Boundary**: crops in `indoor` beds never appear in `affectedCrops`, so they get no treatment reminder.
 - **Lifecycle & Dismissal**:
-  - If the attention drops before the scheduled day, the pending reminder is dismissed with reason `riskSubsided`.
-  - Logging an anomaly `recovery` event cancels pending treatment reminders in cascade (Iteration 80).
+  - If the attention drops before the scheduled day, the pending reminder is dismissed with `resolutionCode: 'riskSubsided'`.
+  - Logging an anomaly `recovery` event dismisses pending treatment reminders in cascade with `resolutionCode: 'anomalyRecovered'` (Iteration 80).
 
 ---
 

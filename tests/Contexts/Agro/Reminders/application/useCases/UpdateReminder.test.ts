@@ -141,4 +141,35 @@ describe('UpdateReminder', () => {
     await expect(update).rejects.toBeInstanceOf(DomainConflictException);
     reminders.assertUpdateNotCalled();
   });
+
+  it('should reject a change of type on a system reminder without writing', async () => {
+    const reminder = ReminderMother.systemAnomalyRisk(
+      'emergenceWindow',
+      'aphid'
+    );
+    reminders.addToStorage(reminder);
+
+    const update = useCase.execute(
+      { id: reminder.id, userId: reminder.userId, type: 'watering' },
+      ACTOR,
+      [0]
+    );
+
+    await expect(update).rejects.toBeInstanceOf(DomainConflictException);
+    reminders.assertUpdateNotCalled();
+  });
+
+  it('should save a rescheduled deferred reminder without its deferral', async () => {
+    const reminder = ReminderMother.deferred(['2026-12-08']);
+    reminders.addToStorage(reminder);
+
+    const updated = await useCase.execute(
+      { id: reminder.id, userId: reminder.userId, scheduledDate: '2026-12-15' },
+      ACTOR,
+      [reminder.version]
+    );
+
+    expect(updated.deferral).toBeUndefined();
+    expect(reminders.getLastUpdateArgs()[1]).not.toHaveProperty('deferral');
+  });
 });

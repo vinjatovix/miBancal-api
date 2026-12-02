@@ -14,4 +14,5 @@ export interface ReminderFilter {
   bedId?: ExactFilter<string>;
   plantInstanceId?: ExactFilter<string>;
   scheduledDate?: DayRange;
+  anomaly?: ExactFilter<string>;
 }

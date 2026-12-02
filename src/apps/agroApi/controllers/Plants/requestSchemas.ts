@@ -15,6 +15,7 @@ import {
 import type { PlantFilter } from '../../../../Contexts/Agro/Plants/domain/entities/types/PlantFilter.js';
 import type { QueryOptions } from '../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
+import { anomalySlugSchema } from '../../shared/anomalySlugSchema.js';
 import {
   booleanField,
   enumField,
@@ -83,16 +84,7 @@ const camelCaseKeySchema = z
 // Empty aliases are dropped by the domain, not rejected.
 const aliasesSchema = listSchema(trimmedShortTextSchema);
 
-// Anomaly slugs: kebab-case, `1..120`. Blanks/dups dropped by the domain.
-const anomalySlugSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(120)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
-    message: 'Expected a kebab-case slug'
-  });
-
+// Blanks/dups dropped by the domain.
 const anomaliesSchema = listSchema(anomalySlugSchema);
 
 // Optional, but never blank when sent.

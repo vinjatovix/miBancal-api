@@ -50,4 +50,30 @@ describe('ListUserReminders', () => {
       expect.objectContaining({ sort: { scheduledDate: 'asc' } })
     );
   });
+
+  it.each([
+    ['one anomaly', { eq: 'aphid' }],
+    ['several anomalies', { in: ['aphid', 'powdery-mildew'] }]
+  ])(
+    'should pass the filter by %s through, scoped to the caller',
+    async (_case, anomaly) => {
+      await useCase.execute(userId, {
+        filter: {
+          anomaly,
+          status: { eq: 'pending' },
+          userId: { eq: randomUserId() }
+        }
+      });
+
+      reminders.assertListOwnedHasBeenCalledWith(
+        expect.objectContaining({
+          filter: {
+            anomaly,
+            status: { eq: 'pending' },
+            userId: { eq: userId }
+          }
+        })
+      );
+    }
+  );
 });
