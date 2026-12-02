@@ -6,6 +6,7 @@ import {
 } from '../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import {
   booleanField,
+  dayRangeField,
   enumField,
   fieldsetSchema,
   identifierField,
@@ -31,6 +32,7 @@ const UNKNOWN_FIELD = 'Unknown field';
 const USE_IN = "Use 'in' to match any of several values";
 const USE_HAS_ANY = "Use 'hasAny' to match any of several values";
 const ONE_OPERATOR = 'Use one operator per field';
+const DAY_RANGE = "Use 'gte', 'lte' or both";
 
 const UUID_A = '0190a6a0-0000-7000-8000-000000000001';
 const UUID_B = '0190a6a0-0000-7000-8000-000000000002';
@@ -47,7 +49,8 @@ const listThingsRequest = {
       tags: listField(textItem),
       months: listField(monthItem),
       size: rangeField(),
-      flag: booleanField()
+      flag: booleanField(),
+      due: dayRangeField()
     },
     sortableKeys: ['name', 'slug']
   })
@@ -321,6 +324,54 @@ describe('listQuerySchema', () => {
         name: { contains: 'ros' },
         lifeCycle: { eq: 'annual' }
       });
+    });
+  });
+
+  describe('day range', () => {
+    it.each([
+      ['a start alone', { gte: '2026-12-01' }],
+      ['an end alone', { lte: '2026-12-07' }],
+      ['both bounds', { gte: '2026-12-01', lte: '2026-12-07' }]
+    ])('should accept %s', async (_label, range) => {
+      const filter = await filterOf({ due: range });
+
+      expect(filter).toEqual({ due: range });
+    });
+
+    it('should accept a start after the end', async () => {
+      const filter = await filterOf({
+        due: { gte: '2026-12-07', lte: '2026-12-01' }
+      });
+
+      expect(filter).toEqual({ due: { gte: '2026-12-07', lte: '2026-12-01' } });
+    });
+
+    it.each(['gte', 'lte'])(
+      'should reject a %s bound that is not a calendar day',
+      async (bound) => {
+        const errors = await errorsOf({
+          filter: { due: { [bound]: '2026-02-30' } }
+        });
+
+        expect(errors).toHaveProperty([`filter.due.${bound}`]);
+      }
+    );
+
+    it.each(['eq', 'in', 'gt', 'lt', 'contains'])(
+      'should reject the undeclared operator %s',
+      async (operator) => {
+        const errors = await errorsOf({
+          filter: { due: { [operator]: '2026-12-01' } }
+        });
+
+        expect(errors).toEqual({ [`filter.due.${operator}`]: UNKNOWN_FIELD });
+      }
+    );
+
+    it('should reject a range without bounds', async () => {
+      const errors = await errorsOf({ filter: { due: {} } });
+
+      expect(errors).toEqual({ 'filter.due': DAY_RANGE });
     });
   });
 
