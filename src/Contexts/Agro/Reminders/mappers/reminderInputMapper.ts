@@ -8,6 +8,7 @@ import type { ReminderChanges } from '../domain/entities/types/ReminderChanges.j
 import type { PlannedReminder } from '../domain/entities/types/ReminderProps.js';
 import { createReminderId } from '../domain/ReminderId.js';
 import { DismissalReason } from '../domain/value-objects/DismissalReason.js';
+import { ReminderAnomalySlug } from '../domain/value-objects/ReminderAnomalySlug.js';
 import { ReminderNotes } from '../domain/value-objects/ReminderNotes.js';
 import {
   type CropView,
@@ -55,6 +56,9 @@ export const reminderInputMapper: ReminderInputMapper = {
       scheduledDate: dueDay(input.scheduledDate),
       ...(input.notes !== undefined && {
         notes: ReminderNotes.create(input.notes)
+      }),
+      ...(input.anomalySlug !== undefined && {
+        anomalySlug: ReminderAnomalySlug.create(input.anomalySlug)
       })
     };
   },

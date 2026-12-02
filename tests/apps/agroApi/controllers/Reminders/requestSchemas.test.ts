@@ -9,6 +9,7 @@ import {
   getValidatedRequest,
   type RequestSchemas
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
+import { REMINDER_TYPES } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import {
   buildRequest,
@@ -147,16 +148,66 @@ describe('reminder request schemas', () => {
       }
     );
 
-    it.each(['userId', 'status', 'resolvedAt', 'version'])(
-      'refuses the server-owned field %s',
-      async (field) => {
+    it.each([
+      'userId',
+      'status',
+      'resolvedAt',
+      'version',
+      'origin',
+      'cause',
+      'deferral',
+      'resolutionCode'
+    ])('refuses the server-owned field %s', async (field) => {
+      const errors = await errorsOf(createReminderRequest, {
+        body: { ...bedReminder, [field]: 'x' }
+      });
+
+      expect(errors).toEqual({ [field]: UNKNOWN_FIELD });
+    });
+  });
+
+  describe('creation linked to an anomaly', () => {
+    const treatment = { ...bedReminder, type: 'treatment' };
+
+    it('accepts a treatment linked to an anomaly and trims the slug', async () => {
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(
+          createReminderRequest,
+          buildRequest({ body: { ...treatment, anomalySlug: '  aphid ' } }),
+          res
+        )
+      ).resolves.toBeUndefined();
+
+      expect(
+        getValidatedRequest(res, createReminderRequest).body
+      ).toMatchObject({ anomalySlug: 'aphid' });
+    });
+
+    it.each(REMINDER_TYPES.filter((type) => type !== 'treatment'))(
+      'refuses an anomaly slug on a %s reminder',
+      async (type) => {
         const errors = await errorsOf(createReminderRequest, {
-          body: { ...bedReminder, [field]: 'x' }
+          body: { ...bedReminder, type, anomalySlug: 'aphid' }
         });
 
-        expect(errors).toEqual({ [field]: UNKNOWN_FIELD });
+        expect(errors).toHaveProperty(['anomalySlug']);
       }
     );
+
+    it.each([
+      ['blank', '   '],
+      ['malformed', 'Powdery Mildew'],
+      ['too long', 'a'.repeat(121)],
+      ['null', null]
+    ])('refuses a %s anomaly slug', async (_label, anomalySlug) => {
+      const errors = await errorsOf(createReminderRequest, {
+        body: { ...treatment, anomalySlug }
+      });
+
+      expect(errors).toHaveProperty(['anomalySlug']);
+    });
   });
 
   describe('read by id', () => {
@@ -181,7 +232,9 @@ describe('reminder request schemas', () => {
       ['type', { in: 'watering,pruning' }],
       ['bedId', { eq: BED_ID }],
       ['plantInstanceId', { eq: CROP_ID }],
-      ['scheduledDate', { gte: '2026-12-01', lte: '2026-12-07' }]
+      ['scheduledDate', { gte: '2026-12-01', lte: '2026-12-07' }],
+      ['anomaly', { eq: 'aphid' }],
+      ['anomaly', { in: 'aphid,powdery-mildew' }]
     ])('accepts a filter on %s', async (field, operators) => {
       const query = await parsedQuery({
         query: { filter: { [field]: operators } }
@@ -207,13 +260,24 @@ describe('reminder request schemas', () => {
     it.each([
       ['status', 'eq', 'done'],
       ['type', 'eq', 'mowing'],
-      ['bedId', 'eq', 'not-a-uuid']
+      ['bedId', 'eq', 'not-a-uuid'],
+      ['anomaly', 'eq', 'Powdery Mildew']
     ])('refuses an invalid %s value', async (field, operator, value) => {
       const errors = await errorsOf(listRemindersRequest, {
         query: { filter: { [field]: { [operator]: value } } }
       });
 
       expect(errors).toHaveProperty([`filter.${field}.${operator}`]);
+    });
+
+    it('refuses more anomalies than the list limit', async () => {
+      const slugs = Array.from({ length: 201 }, (_, index) => `pest-${index}`);
+
+      const errors = await errorsOf(listRemindersRequest, {
+        query: { filter: { anomaly: { in: slugs.join(',') } } }
+      });
+
+      expect(errors).toHaveProperty(['filter.anomaly.in']);
     });
 
     it('refuses an undeclared filter', async () => {
@@ -306,7 +370,12 @@ describe('reminder request schemas', () => {
       'plantInstanceId',
       'userId',
       'resolvedAt',
-      'version'
+      'version',
+      'origin',
+      'cause',
+      'anomalySlug',
+      'deferral',
+      'resolutionCode'
     ])('refuses the immutable field %s', async (field) => {
       const errors = await errorsOf(updateReminderRequest, {
         params,

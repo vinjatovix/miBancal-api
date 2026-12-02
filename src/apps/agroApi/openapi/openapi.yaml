@@ -2752,7 +2752,9 @@ paths:
         Reminders due on the same day keep a stable order across pages.
         `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]` bound the
         due day, both bounds included; a start after the end returns an empty
-        page.
+        page. `filter[anomaly]` (one slug with `eq`, or a list with `in`)
+        returns the reminders linked to that anomaly, matched as stored; the
+        catalog is not checked, so a retired anomaly is still found.
       security:
         - bearerAuth: []
       parameters:
@@ -2809,7 +2811,12 @@ paths:
         crop reminder, the crop must be one of the owner's active crops, living
         in that bed and still growing. A bed or crop that is missing, foreign,
         soft-deleted or removed → 404; a crop in another bed → 400; a harvested
-        or dead crop or a reused id → 409.
+        or dead crop or a reused id → 409. `anomalySlug` links a treatment to
+        the anomaly it fights: it is accepted only with `type: treatment` and
+        must name an active anomaly, otherwise 400 (also for a blank, malformed
+        or `null` slug). `origin`, `cause`, `deferral` and `resolutionCode` are
+        set by the server and cannot be sent (400). The planned reminder has
+        `origin: user` and no `cause`, `deferral` or `resolutionCode`.
       security:
         - bearerAuth: []
       requestBody:
@@ -2869,7 +2876,11 @@ paths:
     patch:
       tags: [Reminders]
       summary: Resolve, reopen or edit a reminder
-      description: 'Check order: authentication, If-Match, then request validation.'
+      description: >
+        Check order: authentication, If-Match, then request validation.
+        `origin`, `cause`, `anomalySlug`, `deferral` or `resolutionCode` in the
+        body → 400. A change of `type` to a different value on a reminder that
+        is system-made or carries an `anomalySlug` → 409.
       security:
         - bearerAuth: []
       parameters:
@@ -8589,6 +8600,104 @@ components:
       maxLength: 200
       description: Trimmed before it is checked and stored; blank text is rejected.
 
+    ReminderOrigin:
+      type: string
+      enum: [user, system]
+      readOnly: true
+      description: >
+        Who made the reminder. `user` for every reminder created through the
+        API; `system` for reminders the application makes. A closed pair.
+
+    ReminderAnomalySlug:
+      type: string
+      minLength: 1
+      maxLength: 120
+      pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+      description: Slug of the anomaly a treatment addresses. Trimmed before it is checked.
+
+    ReminderCause:
+      readOnly: true
+      description: >
+        Why the system made the reminder. Present exactly when `origin` is
+        `system`. Clients treat an unknown `kind` as unavailable and show the
+        reminder as made by the system without detail; this list may grow
+        without a new version.
+      oneOf:
+        - $ref: '#/components/schemas/ReminderAnomalyRiskCause'
+        - $ref: '#/components/schemas/ReminderFollowUpCause'
+      discriminator:
+        propertyName: kind
+        mapping:
+          anomalyRisk: '#/components/schemas/ReminderAnomalyRiskCause'
+          followUp: '#/components/schemas/ReminderFollowUpCause'
+
+    ReminderAnomalyRiskCause:
+      type: object
+      additionalProperties: false
+      required: [kind, outlookEntry]
+      properties:
+        kind: { type: string, enum: [anomalyRisk] }
+        outlookEntry:
+          type: string
+          enum: [emergenceWindow, favourableConditions]
+          description: >
+            The anomaly outlook entry that raised the treatment. Clients treat
+            an unknown value as unavailable; this list may grow without a new
+            version.
+
+    ReminderFollowUpCause:
+      type: object
+      additionalProperties: false
+      required: [kind, previousReminderId]
+      properties:
+        kind: { type: string, enum: [followUp] }
+        previousReminderId:
+          type: string
+          format: uuid
+          description: >
+            The previous reminder of the chain. Reminders are deleted for good,
+            so it may name a reminder that no longer exists.
+
+    ReminderDeferral:
+      type: object
+      additionalProperties: false
+      readOnly: true
+      required: [originalDate, reason]
+      description: >
+        Present only when the system moved `scheduledDate`. Removed when the
+        owner moves the reminder to another day; kept when it is resolved or
+        reopened.
+      properties:
+        originalDate:
+          type: string
+          format: date
+          description: The day the reminder was due before the first move by the system.
+        reason:
+          type: string
+          enum: [rain]
+          description: >
+            Why the system moved it the last time. Clients treat an unknown
+            value as unavailable; this list may grow without a new version.
+
+    ReminderResolutionCode:
+      type: string
+      readOnly: true
+      enum:
+        [
+          actionLogged,
+          anomalyRecovered,
+          instanceRemoved,
+          bedRemoved,
+          bedEmptied,
+          riskSubsided
+        ]
+      description: >
+        Present only when the system closed the reminder: `actionLogged` on a
+        completed one; the others on a dismissed one. Removed by any status
+        change made by the owner. Clients treat an unknown value as unavailable
+        and show the reminder as closed by the system without detail; this list
+        may grow without a new version.
+
     Reminder:
       type: object
       additionalProperties: false
@@ -8601,6 +8710,7 @@ components:
           type,
           scheduledDate,
           status,
+          origin,
           metadata,
           version
         ]
@@ -8628,8 +8738,19 @@ components:
             `status` is not `pending`; set by the server.
         dismissedReason:
           allOf: [{ $ref: '#/components/schemas/ReminderDismissedReason' }]
-          description: Present only when `status` is `dismissed`.
+          description: >
+            Present only when `status` is `dismissed`. Always the owner's text;
+            the system never writes it. It may coexist with `resolutionCode`.
         notes: { $ref: '#/components/schemas/ReminderNotes' }
+        origin: { $ref: '#/components/schemas/ReminderOrigin' }
+        anomalySlug:
+          allOf: [{ $ref: '#/components/schemas/ReminderAnomalySlug' }]
+          description: >
+            Only on a `treatment`. Set on creation and never changed. A reminder
+            keeps it when the anomaly is retired.
+        cause: { $ref: '#/components/schemas/ReminderCause' }
+        deferral: { $ref: '#/components/schemas/ReminderDeferral' }
+        resolutionCode: { $ref: '#/components/schemas/ReminderResolutionCode' }
         metadata: { $ref: '#/components/schemas/Metadata' }
         version: { type: integer, minimum: 0, readOnly: true }
 
@@ -8648,6 +8769,11 @@ components:
         type: { $ref: '#/components/schemas/ReminderType' }
         scheduledDate: { type: string, format: date }
         notes: { $ref: '#/components/schemas/ReminderNotes' }
+        anomalySlug:
+          allOf: [{ $ref: '#/components/schemas/ReminderAnomalySlug' }]
+          description: >
+            Only with `type: treatment`, and it must name an active anomaly;
+            otherwise 400. Leave it out for no link; `null` is rejected.
 
     UpdateReminder:
       type: object
@@ -8660,6 +8786,13 @@ components:
         `dismissedReason` is accepted only with `status: dismissed` or on a
         reminder that is already dismissed. Asking for the current status again
         changes nothing.
+
+        `origin`, `cause`, `anomalySlug`, `deferral` and `resolutionCode` cannot
+        be sent (400). Changing `type` to another value on a reminder that is
+        system-made or carries an `anomalySlug` → 409; sending its current type
+        changes nothing. Moving `scheduledDate` to another day removes
+        `deferral`. Any status change removes `resolutionCode`; asking for the
+        current status changes nothing.
       properties:
         status: { $ref: '#/components/schemas/ReminderStatus' }
         dismissedReason:
@@ -8722,6 +8855,15 @@ components:
           properties:
             gte: { type: string, format: date }
             lte: { type: string, format: date }
+        anomaly:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          description: Anomaly slug as stored; the catalog is not checked.
+          properties:
+            eq: { $ref: '#/components/schemas/ReminderAnomalySlug' }
+            in: { $ref: '#/components/schemas/FilterTextList' }
 
     ReminderListSort:
       type: object

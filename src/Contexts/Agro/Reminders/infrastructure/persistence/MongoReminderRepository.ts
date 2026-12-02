@@ -1,5 +1,6 @@
 import type { Db } from 'mongodb';
 
+import type { ExactFilter } from '../../../../../shared/domain/query/interfaces/ExactFilter.js';
 import type { PaginatedResult } from '../../../../../shared/domain/query/interfaces/PaginatedResult.js';
 import type { QueryOptions } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { SortOptions } from '../../../../../shared/domain/query/interfaces/SortOptions.js';
@@ -25,6 +26,17 @@ const withDayOrder = (sort: SortOptions | undefined): SortOptions => {
   const direction = sort?.scheduledDate ?? 'asc';
 
   return { scheduledDate: direction, _id: direction };
+};
+
+// A kebab-case slug can have the shape of a UUID, which the query translator
+// would turn into a binary; the slug is matched as the string it is stored as.
+const anomalySlugFilter = (
+  anomaly: ExactFilter<string> | undefined
+): Record<string, unknown> => {
+  if (anomaly?.in !== undefined) return { anomalySlug: { $in: anomaly.in } };
+  if (anomaly?.eq !== undefined) return { anomalySlug: anomaly.eq };
+
+  return {};
 };
 
 export class MongoReminderRepository
@@ -60,6 +72,19 @@ export class MongoReminderRepository
 
   protected toMongoDocument(entity: Reminder): MongoReminderDocument {
     return this.reminderPersistenceMapper.toMongoDocument(entity);
+  }
+
+  protected override toMongoFilter(
+    filter?: ReminderFilter
+  ): Record<string, unknown> {
+    if (filter === undefined) return super.toMongoFilter(filter);
+
+    const { anomaly, ...storedFields } = filter;
+
+    return {
+      ...super.toMongoFilter(storedFields),
+      ...anomalySlugFilter(anomaly)
+    };
   }
 
   async create(reminder: Reminder): Promise<void> {

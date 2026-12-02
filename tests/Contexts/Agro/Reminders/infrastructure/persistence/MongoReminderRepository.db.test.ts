@@ -1,11 +1,13 @@
 import { asClass } from 'awilix';
-import type { Db } from 'mongodb';
+import { Binary, type Db } from 'mongodb';
 
 import { up as createRemindersCollection } from '../../../../../../migrations/scripts/20261202120000-create-reminders-collection.js';
+import { up as createRemindersAnomalyIndex } from '../../../../../../migrations/scripts/20261202130000-create-reminders-anomaly-index.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderFilter } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderFilter.js';
+import { randomReminderId } from '../../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import type { ReminderRepository } from '../../../../../../src/Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import { DismissalReason } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/DismissalReason.js';
 import { MongoReminderRepository } from '../../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
@@ -83,6 +85,7 @@ describe('MongoReminderRepository', () => {
     });
     db = context.db;
     await createRemindersCollection(db);
+    await createRemindersAnomalyIndex(db);
     repository =
       context.container.resolve<ReminderRepository>('reminderRepository');
   });
@@ -410,6 +413,301 @@ describe('MongoReminderRepository', () => {
       expect(document?.version).toBe(0);
       expect(reminder.version).toBe(0);
     });
+  });
+
+  describe('anomaly link', () => {
+    const linked = (
+      userId: string,
+      anomalySlug: string,
+      overrides: Parameters<typeof ReminderMother.ofType>[1] = {}
+    ): Reminder =>
+      ReminderMother.ofType('treatment', { userId, anomalySlug, ...overrides });
+
+    it('should store and load the anomaly slug', async () => {
+      const reminder = linked(randomUserId(), 'aphid');
+      await repository.create(reminder);
+
+      const document = await storedDocument(reminder.id);
+      const found = await repository.findOwnedById(
+        reminder.id,
+        reminder.userId
+      );
+
+      expect(document?.anomalySlug).toBe('aphid');
+      expect(found?.anomalySlug).toBe('aphid');
+    });
+
+    it.each<[string, NonNullable<ReminderFilter['anomaly']>]>([
+      ['one anomaly', { eq: 'aphid' }],
+      ['several anomalies', { in: ['aphid', 'powdery-mildew'] }]
+    ])(
+      "should list only the owner's pending reminders linked to %s",
+      async (_case, anomaly) => {
+        const userId = randomUserId();
+        const aphid = linked(userId, 'aphid', { scheduledDate: '2026-12-09' });
+        const mildew = linked(userId, 'powdery-mildew', {
+          scheduledDate: '2026-12-07'
+        });
+        await createAll([
+          aphid,
+          mildew,
+          linked(userId, 'aphid', {
+            status: 'completed',
+            resolvedAt: ReminderMother.RESOLVED_AT
+          }),
+          linked(userId, 'whitefly'),
+          linked(randomUserId(), 'aphid'),
+          ReminderMother.pendingForBed({ userId })
+        ]);
+        const expected = anomaly.eq === undefined ? [mildew, aphid] : [aphid];
+
+        const ids = await listedIds(
+          ownerOptions(userId, {
+            filter: { anomaly, status: { eq: 'pending' } }
+          })
+        );
+
+        expect(ids).toEqual(expected.map((reminder) => reminder.id));
+      }
+    );
+
+    it('should combine the anomaly filter with the day range, sort and pagination', async () => {
+      const userId = randomUserId();
+      const planned = [
+        '2026-12-01',
+        '2026-12-03',
+        '2026-12-05',
+        '2026-12-20'
+      ].map((scheduledDate) => linked(userId, 'aphid', { scheduledDate }));
+      await createAll(planned);
+
+      const ids = await listedIds(
+        ownerOptions(userId, {
+          filter: {
+            anomaly: { eq: 'aphid' },
+            scheduledDate: { gte: '2026-12-01', lte: '2026-12-10' }
+          },
+          sort: { scheduledDate: 'desc' },
+          pagination: { page: 2, limit: 2 }
+        })
+      );
+
+      expect(ids).toEqual([planned[0]?.id]);
+    });
+
+    it('should match a slug shaped like a UUID as the text it is stored as', async () => {
+      const userId = randomUserId();
+      const uuidShapedSlug = '0b5d1c3e-8f1a-4c2b-9d3e-7a6b5c4d3e2f';
+      const reminder = linked(userId, uuidShapedSlug);
+      await repository.create(reminder);
+
+      const byEq = await listedIds(
+        ownerOptions(userId, { filter: { anomaly: { eq: uuidShapedSlug } } })
+      );
+      const byIn = await listedIds(
+        ownerOptions(userId, { filter: { anomaly: { in: [uuidShapedSlug] } } })
+      );
+
+      expect(byEq).toEqual([reminder.id]);
+      expect(byIn).toEqual([reminder.id]);
+    });
+
+    it('should return an empty page for a slug no reminder names', async () => {
+      const userId = randomUserId();
+      await repository.create(linked(userId, 'aphid'));
+
+      const ids = await listedIds(
+        ownerOptions(userId, { filter: { anomaly: { eq: 'thrips' } } })
+      );
+
+      expect(ids).toEqual([]);
+    });
+
+    describe('plans', () => {
+      const UNLINKED_COUNT = 3000;
+
+      const seedOwner = async (userId: string): Promise<void> => {
+        const unlinked = Array.from({ length: UNLINKED_COUNT }, (_, index) =>
+          reminderPersistenceMapper.toMongoDocument(
+            ReminderMother.pendingForBed({
+              userId,
+              type: 'treatment',
+              scheduledDate: CalendarDate.parse('2026-01-01', 'day')
+                .addDays(index % 365)
+                .toString()
+            })
+          )
+        );
+        const linkedDocuments = ['aphid', 'powdery-mildew', 'whitefly'].map(
+          (slug) =>
+            reminderPersistenceMapper.toMongoDocument(linked(userId, slug))
+        );
+
+        await reminders().insertMany([...unlinked, ...linkedDocuments]);
+      };
+
+      it.each<[string, Omit<ReminderFilter, 'userId'>]>([
+        ['one anomaly', { anomaly: { eq: 'aphid' } }],
+        ['several anomalies', { anomaly: { in: ['aphid', 'whitefly'] } }],
+        [
+          'one anomaly and a state',
+          { anomaly: { eq: 'aphid' }, status: { eq: 'pending' } }
+        ],
+        [
+          'several anomalies and a state',
+          {
+            anomaly: { in: ['aphid', 'whitefly'] },
+            status: { eq: 'pending' }
+          }
+        ]
+      ])(
+        'should serve the listing by %s from the anomaly index',
+        async (_case, filter) => {
+          const userId = randomUserId();
+          await seedOwner(userId);
+
+          const stages = await planOfTheOnlyFind('reminders', () =>
+            repository.listOwned(
+              ownerOptions(userId, {
+                filter,
+                pagination: { page: 1, limit: 25 }
+              })
+            )
+          );
+
+          expect(stages).toContainEqual({
+            stage: 'IXSCAN',
+            indexName: 'reminders_userId_anomalySlug_status_scheduledDate'
+          });
+          expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+        }
+      );
+    });
+  });
+
+  describe('system fields', () => {
+    it.each([
+      [
+        'an anomaly risk',
+        () => ReminderMother.systemAnomalyRisk('emergenceWindow', 'aphid')
+      ],
+      ['a follow-up', () => ReminderMother.systemFollowUp(randomReminderId())],
+      ['a deferral', () => ReminderMother.deferred(['2026-12-08'])],
+      [
+        'a resolution code',
+        () => ReminderMother.dismissedBySystem('bedEmptied')
+      ]
+    ])('should store and load %s with no null field', async (_case, build) => {
+      const reminder = build();
+      await repository.create(reminder);
+
+      const document = await storedDocument(reminder.id);
+      const found = await repository.findOwnedById(
+        reminder.id,
+        reminder.userId
+      );
+
+      expect(hasNoNull(document)).toBe(true);
+      expect(found?.toPrimitives()).toEqual(reminder.toPrimitives());
+    });
+
+    it('should store the previous reminder of a follow-up as a UUID binary', async () => {
+      const reminder = ReminderMother.systemFollowUp(randomReminderId());
+      await repository.create(reminder);
+
+      const document = await storedDocument(reminder.id);
+
+      expect(document?.cause).toHaveProperty('kind', 'followUp');
+      expect(document?.cause).toHaveProperty(
+        'previousReminderId',
+        expect.any(Binary)
+      );
+    });
+
+    it('should keep the first day when a deferred reminder is deferred again', async () => {
+      const reminder = ReminderMother.deferred(['2026-12-07'], {
+        scheduledDate: '2026-12-05'
+      });
+      await repository.create(reminder);
+
+      await writeChange(reminder, (current) =>
+        current.defer(
+          CalendarDate.parse('2026-12-09', 'scheduledDate'),
+          'rain',
+          AT
+        )
+      );
+
+      const document = await storedDocument(reminder.id);
+      expect(document?.scheduledDate).toBe('2026-12-09');
+      expect(document?.deferral).toEqual({
+        originalDate: '2026-12-05',
+        reason: 'rain'
+      });
+      expect(document?.version).toBe(1);
+    });
+
+    it.each([
+      [
+        'a deferral',
+        (reminder: Reminder) =>
+          reminder.defer(
+            CalendarDate.parse('2026-12-20', 'scheduledDate'),
+            'rain',
+            AT
+          )
+      ],
+      ['a completion', (reminder: Reminder) => reminder.completeBySystem(AT)],
+      [
+        'a dismissal',
+        (reminder: Reminder) => reminder.dismissBySystem('riskSubsided', AT)
+      ]
+    ])(
+      'should advance the version when the system saves %s',
+      async (_case, change) => {
+        const reminder = ReminderMother.pendingForBed();
+        await repository.create(reminder);
+
+        await writeChange(reminder, change);
+
+        const document = await storedDocument(reminder.id);
+        expect(document?.version).toBe(1);
+        expect(document?.metadata.updatedBy).toBe('system');
+        expect(hasNoNull(document)).toBe(true);
+      }
+    );
+
+    it.each([
+      [
+        'the deferral when the owner moves the day',
+        () => ReminderMother.deferred(['2026-12-08']),
+        (reminder: Reminder) =>
+          reminder.reschedule(
+            CalendarDate.parse('2026-12-15', 'scheduledDate'),
+            ACTOR,
+            AT
+          ),
+        'deferral'
+      ],
+      [
+        'the resolution code when the owner reopens',
+        () => ReminderMother.completedBySystem(),
+        (reminder: Reminder) => reminder.reopen(ACTOR, AT),
+        'resolutionCode'
+      ]
+    ])(
+      'should remove %s and advance the version',
+      async (_case, build, change, field) => {
+        const reminder = build();
+        await repository.create(reminder);
+
+        await writeChange(reminder, change);
+
+        const document = await storedDocument(reminder.id);
+        expect(document).not.toHaveProperty(field);
+        expect(document?.version).toBe(1);
+      }
+    );
   });
 
   describe('delete', () => {

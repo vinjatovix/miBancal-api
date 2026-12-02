@@ -184,6 +184,7 @@ Given(
     const seeded = await seedAnomaly({ slug });
     this.anomalyId = seeded.id;
     this.anomalySlug = seeded.slug;
+    this.namedIds.set(slug, seeded.id);
   }
 );
 
@@ -193,6 +194,7 @@ Given(
     const seeded = await seedAnomaly({ slug });
     this.otherAnomalyId = seeded.id;
     this.otherAnomalySlug = seeded.slug;
+    this.namedIds.set(slug, seeded.id);
   }
 );
 

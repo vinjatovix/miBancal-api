@@ -14,12 +14,21 @@ import {
   REMINDER_TYPES,
   type ReminderType
 } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
+import {
+  DISMISSAL_CODES,
+  type DismissalCode
+} from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ResolutionCode.js';
+import {
+  OUTLOOK_ENTRIES,
+  type OutlookEntry
+} from '../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderCause.js';
 import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
   fromMongoId,
   toMongoId
 } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import { CalendarDate } from '../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
 import {
   ReminderMother,
@@ -29,13 +38,15 @@ import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import { BedSeeder } from '../shared/seeders/index.js';
 import {
   assertField,
+  buildRequest,
   interpolateRoute,
   type MatchRow,
   rawCollection,
   storedBed,
   suite,
   tokenFor,
-  type AgroWorld
+  type AgroWorld,
+  type Role
 } from './utils/index.js';
 
 const reminders = () => rawCollection('reminders');
@@ -52,6 +63,20 @@ const asReminderStatus = (value: string): ReminderStatus => {
   assert.exists(status, `Unknown reminder status "${value}"`);
 
   return status;
+};
+
+const asOutlookEntry = (value: string): OutlookEntry => {
+  const entry = OUTLOOK_ENTRIES.find((known) => known === value);
+  assert.exists(entry, `Unknown outlook entry "${value}"`);
+
+  return entry;
+};
+
+const asDismissalCode = (value: string): DismissalCode => {
+  const code = DISMISSAL_CODES.find((known) => known === value);
+  assert.exists(code, `Unknown dismissal code "${value}"`);
+
+  return code;
 };
 
 const currentBedOwnership = async (
@@ -88,6 +113,14 @@ const storeForCurrentBed = async (
 const asComparableText = (value: unknown): unknown => {
   if (value instanceof Binary) return fromMongoId(value);
   if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, nested]) => [
+        key,
+        asComparableText(nested)
+      ])
+    );
+  }
 
   return value;
 };
@@ -221,6 +254,166 @@ Given(
 );
 
 Given(
+  'a pending system follow-up reminder with id {string} after {string} exists for the bed',
+  async function (this: AgroWorld, id: string, previousReminderId: string) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.systemFollowUp(previousReminderId, { id, ...ownership })
+    );
+  }
+);
+
+Given(
+  'a pending system treatment with id {string} for anomaly {string} raised by {word} exists for the bed',
+  async function (
+    this: AgroWorld,
+    id: string,
+    anomalySlug: string,
+    outlookEntry: string
+  ) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.systemAnomalyRisk(
+        asOutlookEntry(outlookEntry),
+        anomalySlug,
+        { id, ...ownership }
+      )
+    );
+  }
+);
+
+Given(
+  'a system treatment with id {string} for anomaly {string} completed by the system exists for the bed',
+  async function (this: AgroWorld, id: string, anomalySlug: string) {
+    const ownership = await currentBedOwnership(this);
+    const reminder = ReminderMother.systemAnomalyRisk(
+      'emergenceWindow',
+      anomalySlug,
+      { id, ...ownership }
+    );
+    reminder.completeBySystem(ReminderMother.SYSTEM_AT);
+
+    await storeReminder(reminder);
+  }
+);
+
+Given(
+  'a pending treatment reminder with id {string} linked to anomaly {string} exists for the bed',
+  async function (this: AgroWorld, id: string, anomalySlug: string) {
+    await storeForCurrentBed(this, id, { type: 'treatment', anomalySlug });
+  }
+);
+
+Given(
+  'a pending treatment reminder with id {string} linked to anomaly {string} due on {string} exists for the bed',
+  async function (
+    this: AgroWorld,
+    id: string,
+    anomalySlug: string,
+    scheduledDate: string
+  ) {
+    await storeForCurrentBed(this, id, {
+      type: 'treatment',
+      anomalySlug,
+      scheduledDate
+    });
+  }
+);
+
+Given(
+  'a pending treatment reminder with id {string} linked to anomaly {string} exists for another user',
+  async function (id: string, anomalySlug: string) {
+    await storeReminder(
+      ReminderMother.ofType('treatment', {
+        id,
+        userId: suite().ids.anotherUser,
+        anomalySlug
+      })
+    );
+  }
+);
+
+Given(
+  'a reminder with id {string} first due on {string} deferred to {string} for rain exists for the bed',
+  async function (this: AgroWorld, id: string, firstDay: string, day: string) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.deferred([day], {
+        id,
+        ...ownership,
+        scheduledDate: firstDay
+      })
+    );
+  }
+);
+
+Given(
+  'a {word} reminder with id {string} first due on {string} deferred to {string} for rain exists for the bed',
+  async function (
+    this: AgroWorld,
+    status: string,
+    id: string,
+    firstDay: string,
+    day: string
+  ) {
+    assert.oneOf(asReminderStatus(status), ['pending', 'completed']);
+    const ownership = await currentBedOwnership(this);
+    const reminder = ReminderMother.deferred([day], {
+      id,
+      ...ownership,
+      scheduledDate: firstDay
+    });
+    if (status === 'completed') {
+      reminder.complete(ReminderMother.ACTOR, ReminderMother.RESOLVED_AT);
+    }
+
+    await storeReminder(reminder);
+  }
+);
+
+Given(
+  'a reminder with id {string} first due on {string} deferred twice to {string} exists for the bed',
+  async function (this: AgroWorld, id: string, firstDay: string, day: string) {
+    const ownership = await currentBedOwnership(this);
+    const firstMove = CalendarDate.parse(day, 'day').addDays(-1).toString();
+
+    await storeReminder(
+      ReminderMother.deferred([firstMove, day], {
+        id,
+        ...ownership,
+        scheduledDate: firstDay
+      })
+    );
+  }
+);
+
+Given(
+  'a reminder with id {string} completed by the system exists for the bed',
+  async function (this: AgroWorld, id: string) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(ReminderMother.completedBySystem({ id, ...ownership }));
+  }
+);
+
+Given(
+  'a reminder with id {string} dismissed by the system as {word} exists for the bed',
+  async function (this: AgroWorld, id: string, code: string) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.dismissedBySystem(asDismissalCode(code), {
+        id,
+        ...ownership
+      })
+    );
+  }
+);
+
+Given(
   'a crop with id {string} exists for another user',
   async function (this: AgroWorld, id: string) {
     const bed = await BedSeeder(
@@ -272,5 +465,37 @@ Then(
   async function (id: string) {
     const document = await reminders().findOne({ _id: toMongoId(id) });
     assert.isNull(document, `Reminder ${id} should not be stored`);
+  }
+);
+
+Then(
+  'the stored reminder {string} should not have the fields {string}',
+  async function (id: string, fields: string) {
+    const reminder = await storedReminder(id);
+
+    for (const field of fields.split(',')) {
+      assert.notProperty(
+        reminder,
+        field.trim(),
+        `Reminder ${id} should not store ${field.trim()}`
+      );
+    }
+  }
+);
+
+Then(
+  'a GET {role} request to {string} should list the ids {string}',
+  async function (this: AgroWorld, role: Role, route: string, ids: string) {
+    const response = await buildRequest({
+      method: 'get',
+      route: interpolateRoute(route, this.placeholders()),
+      token: tokenFor(this, role)
+    }).expect(200);
+    const body = response.body as { data: { id: string }[] };
+
+    assert.deepEqual(
+      body.data.map((item) => item.id),
+      ids.split(',').map((id) => id.trim())
+    );
   }
 );
