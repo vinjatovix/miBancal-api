@@ -1,8 +1,13 @@
 import type { Binary, UUID } from 'mongodb';
 
 import type { ReminderPrimitives } from '../../../domain/entities/types/ReminderPrimitives.js';
+import type { OutlookEntry } from '../../../domain/value-objects/ReminderCause.js';
 
 type MongoUuid = string | Binary | UUID;
+
+export type MongoReminderCause =
+  | { kind: 'anomalyRisk'; outlookEntry: OutlookEntry }
+  | { kind: 'followUp'; previousReminderId: MongoUuid };
 
 export type MongoReminderDocument = {
   _id: MongoUuid;
@@ -16,6 +21,11 @@ export type MongoReminderDocument = {
   resolvedAt?: Date;
   dismissedReason?: string;
   notes?: string;
+  origin: ReminderPrimitives['origin'];
+  anomalySlug?: string;
+  cause?: MongoReminderCause;
+  deferral?: NonNullable<ReminderPrimitives['deferral']>;
+  resolutionCode?: NonNullable<ReminderPrimitives['resolutionCode']>;
   metadata: ReminderPrimitives['metadata'];
   version: number;
 };

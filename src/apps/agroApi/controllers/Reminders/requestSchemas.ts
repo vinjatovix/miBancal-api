@@ -6,9 +6,11 @@ import { REMINDER_TYPES } from '../../../../Contexts/Agro/Reminders/domain/entit
 import { DISMISSAL_REASON_MAX_LENGTH } from '../../../../Contexts/Agro/Reminders/domain/value-objects/DismissalReason.js';
 import { REMINDER_NOTES_MAX_LENGTH } from '../../../../Contexts/Agro/Reminders/domain/value-objects/ReminderNotes.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
+import { anomalySlugSchema } from '../../shared/anomalySlugSchema.js';
 import {
   dayRangeField,
   enumField,
+  exactField,
   identifierField,
   listQuerySchema
 } from '../../shared/listQuerySchema.js';
@@ -38,7 +40,8 @@ const createReminderBody = z
     plantInstanceId: z.uuid().exactOptional(),
     type: typeSchema,
     scheduledDate: daySchema,
-    notes: notesSchema.exactOptional()
+    notes: notesSchema.exactOptional(),
+    anomalySlug: anomalySlugSchema.exactOptional()
   })
   .strict()
   .refine(
@@ -48,6 +51,13 @@ const createReminderBody = z
       message:
         'plantInstanceId is required for a crop reminder and not allowed for a bed reminder',
       path: ['plantInstanceId']
+    }
+  )
+  .refine(
+    (data) => data.anomalySlug === undefined || data.type === 'treatment',
+    {
+      message: 'anomalySlug is only allowed with type treatment',
+      path: ['anomalySlug']
     }
   );
 
@@ -67,7 +77,8 @@ const listRemindersQuery = listQuerySchema({
     type: enumField(REMINDER_TYPES),
     bedId: identifierField(),
     plantInstanceId: identifierField(),
-    scheduledDate: dayRangeField()
+    scheduledDate: dayRangeField(),
+    anomaly: exactField(anomalySlugSchema)
   },
   sortableKeys: ['scheduledDate']
 });

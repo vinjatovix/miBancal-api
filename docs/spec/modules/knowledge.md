@@ -1,6 +1,6 @@
 # MODULE: KNOWLEDGE SYSTEM
 
-version: 1.4.0
+version: 1.4.1
 source-spec: v1.4.0
 status: stable
 
@@ -75,6 +75,7 @@ Unifies pests, diseases (pathogens), and physiological disorders into a single d
 
 - can affect multiple plants; a plant may declare its susceptibility via `Plant.anomalies = string[]` (array of anomaly slugs). Only the curated cohort of [Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant) holds a list today (122 plants in the local catalog); most of the catalog has none yet. Write rules: [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility)
 - retiring an anomaly is refused (`409`) while at least one active plant names it, checked after the anomaly is found (`404`) and after `If-Match` (`412`/`428`); the message gives how many plants and points to `GET /api/v1/plants?filter[anomaly][eq]=<slug>` to list them. Soft-deleted plants neither block it nor change
+- reminders that name the anomaly (`anomalySlug` on a treatment) never block its retirement and keep the slug, so `GET /api/v1/reminders?filter[anomaly][eq]=<slug>` still finds them ([reminders.md §3.7](./reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution))
 - "which plants does this anomaly affect" is the plant query `GET /api/v1/plants?filter[anomaly][eq|in]=<slug>`; the link stays one-directional, so the anomaly read holds no list or count of plants
 - symptoms and guidance lists are descriptive arrays of plain text
 - no behavioral domain logic outside invariants

@@ -13,14 +13,31 @@ import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId } from '../../../Beds/domain/BedId.js';
 import { createPlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
 import { createReminderId, type ReminderId } from '../ReminderId.js';
+import { SYSTEM_ACTOR } from '../systemActor.js';
 import { DismissalReason } from '../value-objects/DismissalReason.js';
+import type { ReminderCause } from '../value-objects/ReminderCause.js';
+import {
+  type DeferralReason,
+  ReminderDeferral
+} from '../value-objects/ReminderDeferral.js';
 import { ReminderNotes } from '../value-objects/ReminderNotes.js';
+import { ReminderProvenance } from '../value-objects/ReminderProvenance.js';
 import { ReminderTarget } from '../value-objects/ReminderTarget.js';
 import type { ReminderChanges } from './types/ReminderChanges.js';
+import type { ReminderOrigin } from './types/ReminderOrigin.js';
 import type { ReminderPrimitives } from './types/ReminderPrimitives.js';
-import type { PlannedReminder, ReminderProps } from './types/ReminderProps.js';
+import type {
+  PlannedReminder,
+  ReminderProps,
+  SystemPlannedReminder
+} from './types/ReminderProps.js';
 import type { ReminderStatus } from './types/ReminderStatus.js';
 import type { ReminderType } from './types/ReminderType.js';
+import {
+  type DismissalCode,
+  fitsStatus,
+  type ResolutionCode
+} from './types/ResolutionCode.js';
 
 const sameText = (
   current: { value: string } | undefined,
@@ -32,16 +49,30 @@ export class Reminder extends AggregateRoot<ReminderId> {
 
   private constructor(props: ReminderProps) {
     super(props.id);
-    Reminder.assertResolution(props);
-    Reminder.assertDismissalReason(props);
+    Reminder.assertInvariants(props);
     this.props = Object.freeze({ ...props });
   }
 
   static plan(planned: PlannedReminder, actor: string, at: Date): Reminder {
+    const { anomalySlug, ...details } = planned;
+
     return new Reminder({
-      ...planned,
+      ...details,
+      provenance: ReminderProvenance.user(anomalySlug),
       status: 'pending',
       metadata: Metadata.create(actor, at),
+      version: 0
+    });
+  }
+
+  static planBySystem(planned: SystemPlannedReminder, at: Date): Reminder {
+    const { anomalySlug, cause, ...details } = planned;
+
+    return new Reminder({
+      ...details,
+      provenance: ReminderProvenance.system(cause, anomalySlug),
+      status: 'pending',
+      metadata: Metadata.create(SYSTEM_ACTOR, at),
       version: 0
     });
   }
@@ -72,6 +103,12 @@ export class Reminder extends AggregateRoot<ReminderId> {
         primitives.notes === undefined
           ? undefined
           : ReminderNotes.create(primitives.notes),
+      provenance: ReminderProvenance.fromPrimitives(primitives),
+      deferral:
+        primitives.deferral === undefined
+          ? undefined
+          : ReminderDeferral.fromPrimitives(primitives.deferral),
+      resolutionCode: primitives.resolutionCode,
       metadata: Metadata.fromPrimitives(primitives.metadata),
       version: primitives.version
     });
@@ -92,6 +129,13 @@ export class Reminder extends AggregateRoot<ReminderId> {
         dismissedReason: props.dismissedReason.value
       }),
       ...(props.notes !== undefined && { notes: props.notes.value }),
+      ...props.provenance.toPrimitives(),
+      ...(props.deferral !== undefined && {
+        deferral: props.deferral.toPrimitives()
+      }),
+      ...(props.resolutionCode !== undefined && {
+        resolutionCode: props.resolutionCode
+      }),
       metadata: props.metadata.toPrimitives(),
       version: props.version
     };
@@ -129,6 +173,26 @@ export class Reminder extends AggregateRoot<ReminderId> {
     return this.props.notes?.value;
   }
 
+  get origin(): ReminderOrigin {
+    return this.props.provenance.origin;
+  }
+
+  get cause(): ReminderCause | undefined {
+    return this.props.provenance.cause;
+  }
+
+  get anomalySlug(): string | undefined {
+    return this.props.provenance.anomalySlug?.value;
+  }
+
+  get deferral(): ReminderDeferral | undefined {
+    return this.props.deferral;
+  }
+
+  get resolutionCode(): ResolutionCode | undefined {
+    return this.props.resolutionCode;
+  }
+
   get metadata(): Metadata {
     return this.props.metadata;
   }
@@ -145,7 +209,12 @@ export class Reminder extends AggregateRoot<ReminderId> {
     if (this.props.status === 'completed') return;
 
     this.commit(
-      { status: 'completed', resolvedAt: at, dismissedReason: undefined },
+      {
+        status: 'completed',
+        resolvedAt: at,
+        dismissedReason: undefined,
+        resolutionCode: undefined
+      },
       actor,
       at
     );
@@ -158,7 +227,12 @@ export class Reminder extends AggregateRoot<ReminderId> {
     }
 
     this.commit(
-      { status: 'dismissed', resolvedAt: at, dismissedReason: reason },
+      {
+        status: 'dismissed',
+        resolvedAt: at,
+        dismissedReason: reason,
+        resolutionCode: undefined
+      },
       actor,
       at
     );
@@ -168,7 +242,12 @@ export class Reminder extends AggregateRoot<ReminderId> {
     if (this.isPending()) return;
 
     this.commit(
-      { status: 'pending', resolvedAt: undefined, dismissedReason: undefined },
+      {
+        status: 'pending',
+        resolvedAt: undefined,
+        dismissedReason: undefined,
+        resolutionCode: undefined
+      },
       actor,
       at
     );
@@ -194,12 +273,13 @@ export class Reminder extends AggregateRoot<ReminderId> {
     this.assertPending('scheduledDate');
     if (day.equals(this.props.scheduledDate)) return;
 
-    this.commit({ scheduledDate: day }, actor, at);
+    this.commit({ scheduledDate: day, deferral: undefined }, actor, at);
   }
 
   retype(type: ReminderType, actor: string, at: Date): void {
     this.assertPending('type');
     if (type === this.props.type) return;
+    this.assertTypeUnlocked();
 
     this.commit({ type }, actor, at);
   }
@@ -221,6 +301,37 @@ export class Reminder extends AggregateRoot<ReminderId> {
     this.reviseDetails(changes, actor, at);
     this.reviseResolution(changes, actor, at);
     this.reviseReason(changes, actor, at);
+  }
+
+  defer(day: CalendarDate, reason: DeferralReason, at: Date): void {
+    this.assertPendingForSystem();
+    if (day.equals(this.props.scheduledDate)) return;
+
+    const deferral =
+      this.props.deferral?.movedFor(reason) ??
+      ReminderDeferral.first(this.props.scheduledDate, reason);
+
+    this.commit({ scheduledDate: day, deferral }, SYSTEM_ACTOR, at);
+  }
+
+  completeBySystem(at: Date): void {
+    this.assertPendingForSystem();
+
+    this.commit(
+      { status: 'completed', resolvedAt: at, resolutionCode: 'actionLogged' },
+      SYSTEM_ACTOR,
+      at
+    );
+  }
+
+  dismissBySystem(code: DismissalCode, at: Date): void {
+    this.assertPendingForSystem();
+
+    this.commit(
+      { status: 'dismissed', resolvedAt: at, resolutionCode: code },
+      SYSTEM_ACTOR,
+      at
+    );
   }
 
   syncVersion(outcome: WriteOutcome): void {
@@ -275,10 +386,26 @@ export class Reminder extends AggregateRoot<ReminderId> {
   }
 
   private assertPending(field: string): void {
+    this.rejectUnlessPending(`${field} changes only while pending`);
+  }
+
+  private assertPendingForSystem(): void {
+    this.rejectUnlessPending('the system acts only on pending reminders');
+  }
+
+  private rejectUnlessPending(rule: string): void {
     if (this.isPending()) return;
 
     throw new DomainConflictException(
-      `Reminder ${this.id} is ${this.props.status}: ${field} changes only while pending`
+      `Reminder ${this.id} is ${this.props.status}: ${rule}`
+    );
+  }
+
+  private assertTypeUnlocked(): void {
+    if (!this.props.provenance.locksType) return;
+
+    throw new DomainConflictException(
+      `Reminder ${this.id} is system-made or linked to an anomaly: its type cannot change`
     );
   }
 
@@ -293,9 +420,15 @@ export class Reminder extends AggregateRoot<ReminderId> {
       metadata: Metadata.update(this.props.metadata, actor, at)
     };
 
-    Reminder.assertResolution(next);
-    Reminder.assertDismissalReason(next);
+    Reminder.assertInvariants(next);
     this.props = Object.freeze(next);
+  }
+
+  private static assertInvariants(props: ReminderProps): void {
+    Reminder.assertResolution(props);
+    Reminder.assertDismissalReason(props);
+    Reminder.assertAnomalySlugOnTreatment(props);
+    Reminder.assertResolutionCodeFitsStatus(props);
   }
 
   private static assertResolution(props: ReminderProps): void {
@@ -314,6 +447,29 @@ export class Reminder extends AggregateRoot<ReminderId> {
       throw new InvalidArgumentException(
         'Reminder dismissedReason needs status dismissed',
         { dismissedReason: 'must be absent unless status is dismissed' }
+      );
+    }
+  }
+
+  private static assertAnomalySlugOnTreatment(props: ReminderProps): void {
+    if (
+      props.provenance.anomalySlug !== undefined &&
+      props.type !== 'treatment'
+    ) {
+      throw new InvalidArgumentException(
+        'Reminder anomalySlug needs type treatment',
+        { anomalySlug: 'is only allowed when the type is treatment' }
+      );
+    }
+  }
+
+  private static assertResolutionCodeFitsStatus(props: ReminderProps): void {
+    const code = props.resolutionCode;
+
+    if (code !== undefined && !fitsStatus(code, props.status)) {
+      throw new InvalidArgumentException(
+        `Reminder resolutionCode ${code} does not fit status ${props.status}`,
+        { resolutionCode: `does not fit status ${props.status}` }
       );
     }
   }

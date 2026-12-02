@@ -1,7 +1,11 @@
 import type { MetadataPrimitives } from '../../../../../shared/domain/MetadataPrimitives.js';
+import type { ReminderCausePrimitives } from '../../value-objects/ReminderCause.js';
+import type { ReminderDeferralPrimitives } from '../../value-objects/ReminderDeferral.js';
+import type { ReminderOrigin } from './ReminderOrigin.js';
 import type { ReminderScope } from './ReminderScope.js';
 import type { ReminderStatus } from './ReminderStatus.js';
 import type { ReminderType } from './ReminderType.js';
+import type { ResolutionCode } from './ResolutionCode.js';
 
 export type ReminderPrimitives = {
   id: string;
@@ -15,6 +19,11 @@ export type ReminderPrimitives = {
   resolvedAt?: Date;
   dismissedReason?: string;
   notes?: string;
+  origin: ReminderOrigin;
+  anomalySlug?: string;
+  cause?: ReminderCausePrimitives;
+  deferral?: ReminderDeferralPrimitives;
+  resolutionCode?: ResolutionCode;
   metadata: MetadataPrimitives;
   version: number;
 };

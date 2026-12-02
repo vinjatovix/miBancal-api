@@ -13,6 +13,7 @@ import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js'
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
+import { ActiveAnomalySlugReaderMock } from '../../__mocks__/ActiveAnomalySlugReaderMock.js';
 import { ReminderRepositoryMock } from '../../__mocks__/ReminderRepositoryMock.js';
 
 const ACTOR = 'gardener';
@@ -22,6 +23,7 @@ describe('CreateReminder', () => {
   let reminders: ReminderRepositoryMock;
   let beds: BedRepositoryMock;
   let crops: PlantInstanceRepositoryMock;
+  let anomalies: ActiveAnomalySlugReaderMock;
   let useCase: CreateReminder;
   const userId = randomUserId();
   const bed = BedFactory.create({ userId });
@@ -54,11 +56,13 @@ describe('CreateReminder', () => {
     reminders = new ReminderRepositoryMock();
     beds = new BedRepositoryMock();
     crops = new PlantInstanceRepositoryMock();
+    anomalies = new ActiveAnomalySlugReaderMock();
     beds.addToStorage(bed);
     useCase = new CreateReminder({
       reminderRepository: reminders,
       bedRepository: beds,
       plantInstanceRepository: crops,
+      anomalyReadRepository: anomalies,
       clock: () => NOW
     });
   });
@@ -77,6 +81,7 @@ describe('CreateReminder', () => {
       scheduledDate: '2026-12-05',
       status: 'pending',
       notes: 'deep soak',
+      origin: 'user',
       metadata: {
         createdAt: NOW,
         createdBy: ACTOR,
@@ -156,5 +161,81 @@ describe('CreateReminder', () => {
     const again = useCase.execute(input, ACTOR);
 
     await expect(again).rejects.toBeInstanceOf(DomainConflictException);
+  });
+
+  describe('linking a treatment to an anomaly', () => {
+    const treatment = (anomalySlug: string): CreateReminderInput =>
+      bedInput({ type: 'treatment', anomalySlug });
+
+    it('should store the link to an active anomaly on a user reminder', async () => {
+      anomalies.givenActive('aphid');
+      const input = treatment('aphid');
+
+      const reminder = await useCase.execute(input, ACTOR);
+
+      expect(reminder.anomalySlug).toBe('aphid');
+      expect(reminder.origin).toBe('user');
+      expect(reminders.getStoredPrimitives(input.id)).toMatchObject({
+        anomalySlug: 'aphid',
+        origin: 'user'
+      });
+      anomalies.assertCalledOnceWith(['aphid']);
+    });
+
+    it('should reject a slug that names no active anomaly on the anomaly slug field', async () => {
+      const create = useCase.execute(treatment('retired-blight'), ACTOR);
+
+      await expect(create).rejects.toBeInstanceOf(InvalidArgumentException);
+      await expect(create).rejects.toHaveProperty(['errors', 'anomalySlug']);
+      reminders.assertNothingCreated();
+    });
+
+    it.each([
+      ['a missing bed', () => bedInput({ bedId: randomBedId() })],
+      ['a bed of another user', () => bedInput({ userId: randomUserId() })]
+    ])(
+      'should answer not found for %s before checking the anomaly',
+      async (_case, build) => {
+        const create = useCase.execute(
+          { ...build(), type: 'treatment', anomalySlug: 'aphid' },
+          ACTOR
+        );
+
+        await expect(create).rejects.toBeInstanceOf(DomainNotFoundException);
+        anomalies.assertNotCalled();
+      }
+    );
+
+    it('should look up the trimmed slug', async () => {
+      anomalies.givenActive('aphid');
+
+      const reminder = await useCase.execute(treatment('  aphid '), ACTOR);
+
+      expect(reminder.anomalySlug).toBe('aphid');
+      anomalies.assertCalledOnceWith(['aphid']);
+    });
+
+    it.each([
+      ['a malformed slug', () => treatment('Powdery Mildew')],
+      [
+        'a slug on a reminder that is not a treatment',
+        () => bedInput({ type: 'watering', anomalySlug: 'aphid' })
+      ]
+    ])(
+      'should reject %s without reading the anomaly catalog',
+      async (_case, build) => {
+        const create = useCase.execute(build(), ACTOR);
+
+        await expect(create).rejects.toHaveProperty(['errors', 'anomalySlug']);
+        anomalies.assertNotCalled();
+        reminders.assertNothingCreated();
+      }
+    );
+
+    it('should not read the anomaly catalog without a slug', async () => {
+      await useCase.execute(bedInput(), ACTOR);
+
+      anomalies.assertNotCalled();
+    });
   });
 });

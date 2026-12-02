@@ -1,8 +1,11 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderPrimitives } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
+import type { PlannedReminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderProps.js';
+import type { ReminderType } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 import { randomReminderId } from '../../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { DismissalReason } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/DismissalReason.js';
+import { ReminderAnomalySlug } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderAnomalySlug.js';
 import { ReminderNotes } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderNotes.js';
 import { ReminderTarget } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderTarget.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
@@ -12,6 +15,7 @@ import {
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { diffObjects } from '../../../../../../src/shared/domain/diff/diffObjects.js';
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
+import { invalidArgumentErrorsOf } from '../../../../../Contexts/shared/fixtures/invalidArgumentErrorsOf.js';
 import { ReminderMother } from '../mothers/ReminderMother.js';
 
 const ACTOR = 'gardener';
@@ -136,6 +140,145 @@ describe('Reminder', () => {
       reminder.revise({ notes: null, status: 'dismissed' }, ACTOR, AT);
 
       expect(hasNoNull(reminder.toPrimitives())).toBe(true);
+    });
+  });
+
+  describe('provenance and system fields', () => {
+    const planned = (
+      type: ReminderType,
+      anomalySlug?: string
+    ): PlannedReminder => ({
+      id: randomReminderId(),
+      userId: randomUserId(),
+      target: ReminderTarget.bed(randomBedId()),
+      type,
+      scheduledDate: day('2026-12-10'),
+      ...(anomalySlug !== undefined && {
+        anomalySlug: ReminderAnomalySlug.create(anomalySlug)
+      })
+    });
+
+    it('should plan a user reminder with no cause, deferral or resolution code', () => {
+      const reminder = Reminder.plan(planned('watering'), ACTOR, AT);
+
+      expect(reminder.origin).toBe('user');
+      expect(reminder.cause).toBeUndefined();
+      expect(reminder.deferral).toBeUndefined();
+      expect(reminder.resolutionCode).toBeUndefined();
+      expect(reminder.toPrimitives()).not.toHaveProperty('cause');
+    });
+
+    it('should plan a treatment linked to an anomaly', () => {
+      const reminder = Reminder.plan(planned('treatment', 'aphid'), ACTOR, AT);
+
+      expect(reminder.anomalySlug).toBe('aphid');
+      expect(reminder.origin).toBe('user');
+    });
+
+    it('should reject an anomaly link on a reminder that is not a treatment', () => {
+      const errors = invalidArgumentErrorsOf(() =>
+        Reminder.plan(planned('watering', 'aphid'), ACTOR, AT)
+      );
+
+      expect(errors).toHaveProperty('anomalySlug');
+    });
+
+    it.each<[string, Partial<ReminderPrimitives>]>([
+      [
+        'a system follow-up',
+        {
+          origin: 'system',
+          cause: { kind: 'followUp', previousReminderId: randomReminderId() }
+        }
+      ],
+      [
+        'a system anomaly risk',
+        {
+          origin: 'system',
+          type: 'treatment',
+          anomalySlug: 'aphid',
+          cause: { kind: 'anomalyRisk', outlookEntry: 'emergenceWindow' }
+        }
+      ],
+      [
+        'a deferred reminder',
+        { deferral: { originalDate: '2026-12-01', reason: 'rain' } }
+      ],
+      [
+        'a reminder completed by the system',
+        {
+          status: 'completed',
+          resolvedAt: AT,
+          resolutionCode: 'actionLogged'
+        }
+      ],
+      [
+        'a reminder dismissed by the system',
+        {
+          status: 'dismissed',
+          resolvedAt: AT,
+          resolutionCode: 'bedEmptied',
+          dismissedReason: 'the owner explains'
+        }
+      ]
+    ])('should round-trip %s through its primitives', (_label, fields) => {
+      const primitives = ReminderMother.bedPrimitives(fields);
+
+      expect(Reminder.fromPrimitives(primitives).toPrimitives()).toEqual(
+        primitives
+      );
+    });
+
+    it.each<[string, Partial<ReminderPrimitives>, string]>([
+      ['a system origin without a cause', { origin: 'system' }, 'cause'],
+      [
+        'a user origin with a cause',
+        {
+          origin: 'user',
+          cause: { kind: 'followUp', previousReminderId: randomReminderId() }
+        },
+        'cause'
+      ],
+      [
+        'an anomaly risk without a slug',
+        {
+          origin: 'system',
+          type: 'treatment',
+          cause: { kind: 'anomalyRisk', outlookEntry: 'emergenceWindow' }
+        },
+        'anomalySlug'
+      ],
+      [
+        'an anomaly slug on a watering',
+        { type: 'watering', anomalySlug: 'aphid' },
+        'anomalySlug'
+      ],
+      [
+        'the action logged code on a dismissed reminder',
+        { status: 'dismissed', resolvedAt: AT, resolutionCode: 'actionLogged' },
+        'resolutionCode'
+      ],
+      [
+        'the action logged code on a pending reminder',
+        { resolutionCode: 'actionLogged' },
+        'resolutionCode'
+      ],
+      [
+        'a dismissal code on a completed reminder',
+        { status: 'completed', resolvedAt: AT, resolutionCode: 'bedRemoved' },
+        'resolutionCode'
+      ],
+      [
+        'a dismissal code on a pending reminder',
+        { resolutionCode: 'riskSubsided' },
+        'resolutionCode'
+      ]
+    ])('should reject %s', (_label, fields, field) => {
+      const errors = invalidArgumentErrorsOf(() =>
+        Reminder.fromPrimitives(ReminderMother.bedPrimitives(fields))
+      );
+
+      expect(errors).toHaveProperty(field);
     });
   });
 

@@ -46,6 +46,24 @@ describe('reminderInputMapper', () => {
       });
     });
 
+    it('should build the anomaly link when a slug is sent', () => {
+      const planned = reminderInputMapper.toPlannedReminder(
+        createInput({ type: 'treatment', anomalySlug: ' aphid ' }),
+        undefined
+      );
+
+      expect(planned.anomalySlug?.value).toBe('aphid');
+    });
+
+    it('should leave the anomaly link out when no slug is sent', () => {
+      const planned = reminderInputMapper.toPlannedReminder(
+        createInput(),
+        undefined
+      );
+
+      expect(planned).not.toHaveProperty('anomalySlug');
+    });
+
     it('should require the crop for a crop reminder', () => {
       const errors = invalidArgumentErrorsOf(() =>
         reminderInputMapper.toPlannedReminder(
