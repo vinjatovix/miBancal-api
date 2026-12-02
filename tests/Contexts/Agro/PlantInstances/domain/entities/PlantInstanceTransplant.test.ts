@@ -249,6 +249,14 @@ describe('PlantInstance transplantTo', () => {
       );
     });
 
+    it('refuses a dead crop as a conflict naming its status', () => {
+      const crop = PlantInstanceMother.withGrowthStatus(CropGrowthStatus.DEAD);
+      const refusal = refusalOf(crop, moveOf(crop));
+
+      expect(refusal).toBeInstanceOf(DomainConflictException);
+      expect(refusal.message).toContain('dead');
+    });
+
     it('refuses a day before the sowing day, naming the day', () => {
       const crop = PlantInstanceMother.create({
         sownAt: PlantInstanceMother.sownOn('2026-04-16')

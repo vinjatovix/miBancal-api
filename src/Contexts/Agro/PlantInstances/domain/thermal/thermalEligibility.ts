@@ -49,6 +49,9 @@ export const thermalEligibilityOf = (
   if (crop.growthStatus === CropGrowthStatus.HARVESTED) {
     return ineligible(UnavailableReason.harvested);
   }
+  if (crop.growthStatus === CropGrowthStatus.DEAD) {
+    return ineligible(UnavailableReason.dead);
+  }
   if (thermal === undefined) {
     return ineligible(UnavailableReason.noThermalProfile);
   }

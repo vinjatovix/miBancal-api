@@ -64,9 +64,11 @@ import type {
 } from '../../../Contexts/Agro/Locations/application/useCases/index.js';
 import type { MongoLocationRepository } from '../../../Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
 import type { LocationPersistenceMapper } from '../../../Contexts/Agro/Locations/mappers/interfaces/LocationPersistenceMapper.js';
+import type { PlantAnomalyListReader } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
 import type {
   ComputeThermalProgress,
   GetPlantInstanceById,
+  ListLocationLivingCrops,
   ListPlantInstances,
   PlacePlantInstance,
   PlacePlantInstanceBatch,
@@ -284,6 +286,7 @@ export type ContainerCradle = {
   unitOfWork: UnitOfWork;
   affectedPlantsReader: AffectedPlantsReader;
   familySummaryReader: FamilySummaryReader & PlantRelationFamilySummaryReader;
+  plantAnomalyListReader: PlantAnomalyListReader;
   plantSummaryReader: PlantSummaryReader;
   remedySummaryReader: RemedySummaryReader;
   mailer: Mailer;
@@ -392,6 +395,7 @@ export type ContainerCradle = {
   placePlantInstanceBatch: PlacePlantInstanceBatch;
   computeThermalProgress: ComputeThermalProgress;
   getPlantInstanceById: GetPlantInstanceById;
+  listLocationLivingCrops: ListLocationLivingCrops;
   listPlantInstances: ListPlantInstances;
   updatePlantInstance: UpdatePlantInstance;
   updatePlantInstanceBatch: UpdatePlantInstanceBatch;

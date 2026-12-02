@@ -1,6 +1,7 @@
 import { Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
+import { CropGrowthStatus } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
@@ -37,6 +38,18 @@ const seedPlantWithMinSpacing = async (
 Given('a crop exists in the bed', async function (this: AgroWorld) {
   await seedCropInCurrentBed(this, {});
 });
+
+Given(
+  'a {word} crop exists in the bed',
+  async function (this: AgroWorld, growthStatus: string) {
+    assert.include(
+      Object.values<string>(CropGrowthStatus),
+      growthStatus,
+      `Unknown growth status "${growthStatus}"`
+    );
+    await seedCropInCurrentBed(this, { growthStatus });
+  }
+);
 
 Given(
   'a plant with min spacing {int} exists',

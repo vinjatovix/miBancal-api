@@ -32,7 +32,10 @@ Feature: Which diseases and pests have favourable weather at my site
         "category": "disease",
         "consecutiveDays": 2,
         "approximate": false,
-        "daysWithoutWeather": 0
+        "daysWithoutWeather": 0,
+        "affectedCrops": [],
+        "remedies": [],
+        "attention": "now"
       }
       """
     And the favourable conditions of "mildiu" should mark the days:
@@ -136,6 +139,7 @@ Feature: Which diseases and pests have favourable weather at my site
     And the favourable conditions of "mildiu" should report the stretches:
       | firstDay   | requirementMetOn | lastDay    | timing   |
       | 2026-11-26 | 2026-11-28       | 2026-11-29 | underWay |
+    And the outlook attention of "mildiu" should be "now"
 
   Scenario: A stretch within the forecast is expected
     Given a seeded disease "mildiu" with the favourable conditions
@@ -154,6 +158,7 @@ Feature: Which diseases and pests have favourable weather at my site
     And the favourable conditions of "mildiu" should report the stretches:
       | firstDay   | requirementMetOn | lastDay    | timing   |
       | 2026-12-02 | 2026-12-04       | 2026-12-05 | expected |
+    And the outlook attention of "mildiu" should be "soon"
 
   Scenario: A stretch that ended before today is reported as ended
     Given a seeded disease "mildiu" with the favourable conditions
@@ -171,6 +176,7 @@ Feature: Which diseases and pests have favourable weather at my site
     And the favourable conditions of "mildiu" should report the stretches:
       | firstDay   | requirementMetOn | lastDay    | timing |
       | 2026-11-21 | 2026-11-23       | 2026-11-24 | ended  |
+    And the outlook attention of "mildiu" should be "watch"
 
   Scenario: Favourable days shorter than the required run are marked but form no stretch
     Given a seeded disease "mildiu" with the favourable conditions
@@ -192,6 +198,7 @@ Feature: Which diseases and pests have favourable weather at my site
       | 2026-11-25 | 2026-11-26 | favourable    |
       | 2026-11-27 | 2026-12-13 | notFavourable |
     And the favourable conditions of "mildiu" should report no stretch
+    And the outlook attention of "mildiu" should be "none"
 
   Scenario: Every qualifying stretch is reported in calendar order
     Given a seeded disease "mildiu" with the favourable conditions
@@ -244,7 +251,7 @@ Feature: Which diseases and pests have favourable weather at my site
     And response matches OpenAPI contract
     And the outlook should list exactly the favourable conditions of "arana-roja,mildiu"
 
-  Scenario: The beds and crops of the location do not change the list
+  Scenario: The beds and crops of the location do not change the list of conditions
     Given a family exists
     And an outdoor garden bed "Bancal" in site "Huerta"
     And a greenhouse bed "Invernadero" of type in_ground in site "Huerta"
@@ -270,6 +277,8 @@ Feature: Which diseases and pests have favourable weather at my site
     And the favourable conditions of "mildiu" should report the stretches:
       | firstDay   | requirementMetOn | lastDay    | timing   |
       | 2026-11-26 | 2026-11-28       | 2026-11-29 | underWay |
+    And the favourable conditions of "mildiu" should affect exactly the crops ""
+    And the outlook should list exactly the crops without an anomaly list "Tomatera"
 
   Scenario: A pest with an emergence model and conditions appears in both lists
     Given a seeded pest "arana-roja" with an emergence model and favourable conditions
@@ -398,6 +407,8 @@ Feature: Which diseases and pests have favourable weather at my site
       | 2026-11-21 | 2026-11-27 | favourable     |
       | 2026-11-28 | 2026-12-13 | withoutWeather |
     And the favourable conditions of "mildiu" should count 16 days without weather
+    And the outlook attention of "mildiu" should be "watch"
+    And the outlook attention of "botrytis" should be "none"
     And the favourable conditions of "botrytis" should mark the days:
       | from       | to         | state          |
       | 2026-11-21 | 2026-12-13 | withoutWeather |

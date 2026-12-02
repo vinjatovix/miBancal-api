@@ -1,4 +1,5 @@
 import { GetLocationLayout } from '../../../../../../src/Contexts/Agro/Locations/application/useCases/GetLocationLayout.js';
+import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { ProximityDistance } from '../../../../../../src/Contexts/Agro/PlantRelations/domain/valueObjects/ProximityDistance.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
@@ -173,64 +174,66 @@ describe('GetLocationLayout', () => {
     await expect(execution).rejects.toBeInstanceOf(DomainNotFoundException);
   });
 
+  const owned = { userId: createUserId(USER_ID) };
+
+  const seedLocation = (): ReturnType<typeof LocationFactory.domainBase> => {
+    const location = LocationFactory.domainBase({ ...owned, northAngle: 0 });
+    locationRepository.addToStorage(location);
+    return location;
+  };
+
+  const placedBed = (
+    locationId: string,
+    x: number,
+    overrides: Parameters<typeof BedFactory.create>[0] = {}
+  ): ReturnType<typeof BedFactory.create> => {
+    const bed = BedFactory.create({
+      ...owned,
+      locationId,
+      width: PositiveNumber.create(120),
+      height: PositiveNumber.create(200),
+      position: { x, y: 0 },
+      rotation: 0,
+      ...overrides
+    });
+    bedRepository.addToStorage(bed);
+    return bed;
+  };
+
+  const companions = (): {
+    marigold: ReturnType<typeof PlantFactory.create>;
+    tomato: ReturnType<typeof PlantFactory.create>;
+  } => {
+    const marigold = PlantFactory.create();
+    const tomato = PlantFactory.create();
+    plantRepository.addToStorage(marigold);
+    plantRepository.addToStorage(tomato);
+    plantRelationRepository.populate([
+      PlantRelationMother.beneficial(marigold.id, tomato.id, {
+        proximity: ProximityDistance.create(0, 100),
+        reason: 'Pest repellent synergy'
+      })
+    ]);
+    return { marigold, tomato };
+  };
+
+  const cropOf = (
+    plantId: ReturnType<typeof PlantFactory.create>['id'],
+    bedId: ReturnType<typeof BedFactory.create>['id'],
+    x: number,
+    overrides: Parameters<typeof PlantInstanceMother.create>[0] = {}
+  ): ReturnType<typeof PlantInstanceMother.create> => {
+    const crop = PlantInstanceMother.atPosition(x, 50, {
+      ...owned,
+      bedId,
+      plantId,
+      ...overrides
+    });
+    plantInstanceRepository.addToStorage(crop);
+    return crop;
+  };
+
   describe('bed types', () => {
-    const owned = { userId: createUserId(USER_ID) };
-
-    const seedLocation = (): ReturnType<typeof LocationFactory.domainBase> => {
-      const location = LocationFactory.domainBase({ ...owned, northAngle: 0 });
-      locationRepository.addToStorage(location);
-      return location;
-    };
-
-    const placedBed = (
-      locationId: string,
-      x: number,
-      overrides: Parameters<typeof BedFactory.create>[0] = {}
-    ): ReturnType<typeof BedFactory.create> => {
-      const bed = BedFactory.create({
-        ...owned,
-        locationId,
-        width: PositiveNumber.create(120),
-        height: PositiveNumber.create(200),
-        position: { x, y: 0 },
-        rotation: 0,
-        ...overrides
-      });
-      bedRepository.addToStorage(bed);
-      return bed;
-    };
-
-    const companions = (): {
-      marigold: ReturnType<typeof PlantFactory.create>;
-      tomato: ReturnType<typeof PlantFactory.create>;
-    } => {
-      const marigold = PlantFactory.create();
-      const tomato = PlantFactory.create();
-      plantRepository.addToStorage(marigold);
-      plantRepository.addToStorage(tomato);
-      plantRelationRepository.populate([
-        PlantRelationMother.beneficial(marigold.id, tomato.id, {
-          proximity: ProximityDistance.create(0, 100),
-          reason: 'Pest repellent synergy'
-        })
-      ]);
-      return { marigold, tomato };
-    };
-
-    const cropOf = (
-      plantId: ReturnType<typeof PlantFactory.create>['id'],
-      bedId: ReturnType<typeof BedFactory.create>['id'],
-      x: number
-    ): ReturnType<typeof PlantInstanceMother.create> => {
-      const crop = PlantInstanceMother.atPosition(x, 50, {
-        ...owned,
-        bedId,
-        plantId
-      });
-      plantInstanceRepository.addToStorage(crop);
-      return crop;
-    };
-
     it('tells the type of placed and unplaced seedbeds', async () => {
       const location = seedLocation();
       const placed = placedBed(location.id, 0, { bedType: 'seedbed' });
@@ -304,6 +307,42 @@ describe('GetLocationLayout', () => {
       const { marigold, tomato } = companions();
       cropOf(marigold.id, first.id, 110);
       cropOf(tomato.id, second.id, 10);
+
+      const layout = await useCase.execute(location.id, USER_ID);
+
+      expect(layout.companionGraph).toHaveLength(1);
+    });
+  });
+  describe('crops that are no longer living', () => {
+    it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
+      'leaves a placed %s crop out of the companion graph',
+      async (growthStatus) => {
+        const location = seedLocation();
+        const first = placedBed(location.id, 0);
+        const second = placedBed(location.id, 160);
+        const { marigold, tomato } = companions();
+        cropOf(marigold.id, first.id, 110, { growthStatus });
+        cropOf(tomato.id, second.id, 10);
+
+        const layout = await useCase.execute(location.id, USER_ID);
+
+        expect(layout.companionGraph).toEqual([]);
+      }
+    );
+
+    it('links a dead crop again once it is set back to growing', async () => {
+      const location = seedLocation();
+      const first = placedBed(location.id, 0);
+      const second = placedBed(location.id, 160);
+      const { marigold, tomato } = companions();
+      const revived = cropOf(marigold.id, first.id, 110, {
+        growthStatus: CropGrowthStatus.DEAD
+      });
+      cropOf(tomato.id, second.id, 10);
+      revived.updateDetails(
+        { growthStatus: CropGrowthStatus.GROWING },
+        'gardener'
+      );
 
       const layout = await useCase.execute(location.id, USER_ID);
 

@@ -4,8 +4,11 @@ import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { AnomalyReadRepositoryMock } from '../../../Anomalies/__mocks__/AnomalyReadRepositoryMock.js';
+import { RemedySummaryReaderMock } from '../../../Anomalies/__mocks__/RemedySummaryReaderMock.js';
 import { PestEmergenceViewMother } from '../../../Anomalies/domain/emergence/PestEmergenceViewMother.js';
 import { FavourableConditionsViewMother } from '../../../Anomalies/domain/favourableConditions/FavourableConditionsViewMother.js';
+import { AnomalyRemedyMother } from '../../../Anomalies/domain/mothers/AnomalyRemedyMother.js';
+import { LivingCropsSetup } from '../../../PlantInstances/application/useCases/LivingCropsSetup.js';
 import { SiteWeatherReaderFake } from '../../../shared/__mocks__/SiteWeatherReaderFake.js';
 import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
@@ -16,6 +19,8 @@ describe('GetLocationAnomalyOutlook', () => {
   let locations: LocationRepositoryMock;
   let anomalies: AnomalyReadRepositoryMock;
   let weather: SiteWeatherReaderFake;
+  let remedies: RemedySummaryReaderMock;
+  let crops: LivingCropsSetup;
   let now: string;
   let useCase: GetLocationAnomalyOutlook;
 
@@ -23,11 +28,15 @@ describe('GetLocationAnomalyOutlook', () => {
     locations = new LocationRepositoryMock();
     anomalies = new AnomalyReadRepositoryMock();
     weather = new SiteWeatherReaderFake();
+    remedies = new RemedySummaryReaderMock();
+    crops = new LivingCropsSetup(owner);
     now = '2026-06-21T12:00:00.000Z';
     useCase = new GetLocationAnomalyOutlook({
       locationRepository: locations,
       anomalyReadRepository: anomalies,
       siteWeatherReader: weather,
+      remedySummaryReader: remedies,
+      listLocationLivingCrops: crops.useCase(),
       clock: () => new Date(now)
     });
   });
@@ -196,6 +205,12 @@ describe('GetLocationAnomalyOutlook', () => {
     const location = stored(
       LocationFactory.withoutCoordinates({ userId: owner })
     );
+    const readBeds = jest.spyOn(crops.beds, 'findByUserId');
+    anomalies.givenPestEmergences(
+      PestEmergenceViewMother.base({
+        remedies: [AnomalyRemedyMother.of('malla-antiinsectos')]
+      })
+    );
 
     await expect(useCase.execute(location.id, owner)).resolves.toStrictEqual({
       status: 'unavailable',
@@ -204,6 +219,9 @@ describe('GetLocationAnomalyOutlook', () => {
     expect(anomalies.pestEmergenceReads).toBe(0);
     expect(anomalies.favourableConditionsReads).toBe(0);
     expect(weather.readCount).toBe(0);
+    expect(readBeds).not.toHaveBeenCalled();
+    crops.plants.assertNotCalled();
+    remedies.assertFindActiveSummariesBySlugsNotCalled();
   });
 
   it.each([
@@ -234,7 +252,8 @@ describe('GetLocationAnomalyOutlook', () => {
       asOf: '2026-06-21',
       hemisphere: 'north',
       emergenceWindows: [],
-      favourableConditions: []
+      favourableConditions: [],
+      cropsWithoutAnomalyList: []
     });
   });
 
@@ -304,4 +323,148 @@ describe('GetLocationAnomalyOutlook', () => {
       expect(requestedPastFrom()).toBe(expected);
     }
   );
+  describe('crops and remedies', () => {
+    const afterOneTick = (): Promise<void> =>
+      new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+
+    it('reads the beds of the location once, and the crops once, alongside the catalog reads', async () => {
+      const location = ownedSite();
+      crops.bed(location.id);
+      const readBeds = jest.spyOn(crops.beds, 'findByUserId');
+      const readCrops = jest.spyOn(crops.crops, 'findActiveByBedIds');
+      let bedsReadDuringCatalogRead = false;
+      const listPests = anomalies.listActivePestEmergences.bind(anomalies);
+      jest
+        .spyOn(anomalies, 'listActivePestEmergences')
+        .mockImplementation(async () => {
+          await afterOneTick();
+          bedsReadDuringCatalogRead = readBeds.mock.calls.length > 0;
+
+          return listPests();
+        });
+
+      await useCase.execute(location.id, owner);
+
+      expect(readBeds).toHaveBeenCalledTimes(1);
+      expect(readBeds).toHaveBeenCalledWith(owner, { locationId: location.id });
+      expect(readCrops).toHaveBeenCalledTimes(1);
+      expect(bedsReadDuringCatalogRead).toBe(true);
+      expect(weather.readCount).toBe(1);
+    });
+
+    it('lists the living crops of the location under the anomaly their plant names', async () => {
+      const location = ownedSite();
+      const bed = crops.bed(location.id);
+      const carrot = crops.plant('zanahoria', ['mosca-de-la-zanahoria']);
+      const lettuce = crops.plant('lechuga');
+      const carrotCrop = crops.crop(bed, carrot);
+      const lettuceCrop = crops.crop(bed, lettuce);
+      anomalies.givenPestEmergences(PestEmergenceViewMother.base());
+
+      const outlook = await useCase.execute(location.id, owner);
+
+      expect(outlook).toMatchObject({
+        emergenceWindows: [
+          {
+            slug: 'mosca-de-la-zanahoria',
+            affectedCrops: [
+              {
+                plantInstanceId: carrotCrop.id,
+                bedId: bed.id,
+                plantId: carrot.id,
+                plantSlug: 'zanahoria',
+                warnings: []
+              }
+            ]
+          }
+        ],
+        cropsWithoutAnomalyList: [
+          {
+            plantInstanceId: lettuceCrop.id,
+            bedId: bed.id,
+            plantId: lettuce.id,
+            plantSlug: 'lechuga',
+            warnings: []
+          }
+        ]
+      });
+    });
+
+    it('reads the names of every linked garden input once, alongside the weather', async () => {
+      const location = ownedSite();
+      anomalies.givenPestEmergences(
+        PestEmergenceViewMother.base({
+          remedies: [
+            AnomalyRemedyMother.of('malla-antiinsectos'),
+            AnomalyRemedyMother.of('aceite-de-neem', ['curative'])
+          ]
+        })
+      );
+      anomalies.givenFavourableConditions(
+        FavourableConditionsViewMother.base({
+          remedies: [AnomalyRemedyMother.of('aceite-de-neem', ['preventive'])]
+        })
+      );
+      const readNames = jest.spyOn(remedies, 'findActiveSummariesBySlugs');
+      let namesReadDuringWeatherRead = false;
+      const readWeather = weather.read.bind(weather);
+      jest.spyOn(weather, 'read').mockImplementation(async (requests) => {
+        await afterOneTick();
+        namesReadDuringWeatherRead = readNames.mock.calls.length > 0;
+
+        return readWeather(requests);
+      });
+
+      await useCase.execute(location.id, owner);
+
+      remedies.assertFindActiveSummariesBySlugsCalledOnceWith([
+        'malla-antiinsectos',
+        'aceite-de-neem'
+      ]);
+      expect(namesReadDuringWeatherRead).toBe(true);
+      expect(weather.readCount).toBe(1);
+    });
+
+    it('reads no name when no anomaly links a garden input', async () => {
+      const location = ownedSite();
+      anomalies.givenPestEmergences(PestEmergenceViewMother.base());
+
+      await useCase.execute(location.id, owner);
+
+      remedies.assertFindActiveSummariesBySlugsNotCalled();
+    });
+
+    it('lists the linked garden inputs with their names', async () => {
+      const location = ownedSite();
+      remedies.givenSummaries({
+        id: 'input-id',
+        slug: 'malla-antiinsectos',
+        name: 'Malla antiinsectos',
+        category: 'physical'
+      });
+      anomalies.givenPestEmergences(
+        PestEmergenceViewMother.base({
+          remedies: [AnomalyRemedyMother.of('malla-antiinsectos')]
+        })
+      );
+
+      const outlook = await useCase.execute(location.id, owner);
+
+      expect(outlook).toMatchObject({
+        emergenceWindows: [
+          {
+            remedies: [
+              {
+                slug: 'malla-antiinsectos',
+                name: 'Malla antiinsectos',
+                purposes: []
+              }
+            ]
+          }
+        ]
+      });
+    });
+  });
 });

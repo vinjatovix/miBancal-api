@@ -29,6 +29,24 @@ Feature: Place a Crop in a Bed
         And the response ETag should match the body version
         And the bed stored version should be 1
 
+    Scenario: Placing a crop that is already dead records it as dead
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        When I send a POST user request to "/api/v1/plant-instances" with body
+            """
+            {
+                "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567891",
+                "bedId": "<bedId>",
+                "plantId": "<plantId>",
+                "sownAt": "2026-03-01",
+                "growthStatus": "dead"
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567891" should hold "dead" as "growthStatus"
+
     Scenario: Placing a crop without a position skips the spatial checks
         Given a family exists
         And a plant exists

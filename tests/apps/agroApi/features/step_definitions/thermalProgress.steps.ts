@@ -771,6 +771,16 @@ Given(
 );
 
 Given(
+  'the crop {string} died',
+  async function (this: AgroWorld, cropName: string) {
+    await rawCollection('plant_instances').updateOne(
+      { _id: toMongoId(named(this, cropName)) },
+      { $set: { growthStatus: 'dead' } }
+    );
+  }
+);
+
+Given(
   'the crop {string} is harvested',
   async function (this: AgroWorld, cropName: string) {
     await rawCollection('plant_instances').updateOne(

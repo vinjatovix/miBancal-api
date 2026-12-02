@@ -50,6 +50,28 @@ Feature: Batch Plant Instances Operations
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567801" should be stored at 20, 20
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567802" should be stored at 80, 80
 
+    Scenario: A batch may place crops that are already dead
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        When I send a POST user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "bedId": "<bedId>",
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567803",
+                        "plantId": "<plantId>",
+                        "sownAt": "2026-03-01",
+                        "growthStatus": "dead"
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567803" should hold "dead" as "growthStatus"
+
     Scenario: Internal collision within batch is rejected atomically
         Given a family exists
         And a plant exists

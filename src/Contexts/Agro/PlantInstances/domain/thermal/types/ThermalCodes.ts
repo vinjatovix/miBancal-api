@@ -1,5 +1,6 @@
 export const UnavailableReason = {
   harvested: 'harvested',
+  dead: 'dead',
   noThermalProfile: 'noThermalProfile',
   indoor: 'indoor',
   noSiteCoordinates: 'noSiteCoordinates'

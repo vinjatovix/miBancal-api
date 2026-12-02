@@ -1540,15 +1540,20 @@ paths:
     get:
       tags:
         - Locations
-      summary: Spring emergence windows of pests at a location
+      summary: Pest and disease outlook of a location and the crops it threatens
       description: >
         For the location's owner. Lists every active pest whose sheet holds an
         emergence model, with the degree days accumulated at the site since the
         model's count-from day in the current season and, for each threshold,
         the day it was reached or when it is expected. Computed on each read
         from the site's outdoor weather (stored days, the 16-day forecast, then
-        the site's typical temperatures ±1.5 °C, up to one year); it reads no
-        bed or crop. Orientative: present dates as "start watching". A location
+        the site's typical temperatures ±1.5 °C, up to one year). It also reads
+        the location's living crops (active, neither harvested nor dead, in
+        beds that are not deleted) and their plants' anomaly lists: each entry
+        lists the crops whose plant names that anomaly, the remedies to apply
+        and an attention level. Every modelled anomaly is listed even when it
+        affects no crop, and the attention depends on the weather only.
+        Orientative: present dates as "start watching". A location
         without coordinates answers `unavailable`. Never carries an ETag: its
         content changes with the weather while the location's version does not.
         The first read for a site whose forecast is not cached takes as long as
@@ -1914,7 +1919,7 @@ paths:
         '409':
           description: >-
             A position outside the target bed, a spacing or same-position
-            collision, a harvested crop, or a bed changed concurrently.
+            collision, a harvested or dead crop, or a bed changed concurrently.
           content:
             application/json:
               schema:
@@ -6422,7 +6427,11 @@ components:
 
     CropGrowthStatus:
       type: string
-      enum: [seeded, planted, growing, harvested]
+      description: >
+        `harvested` and `dead` are terminal: the crop is no longer living (left
+        out of the layout's companion graph and of the anomaly outlook, and it
+        cannot be transplanted). The server never sets `dead` on its own.
+      enum: [seeded, planted, growing, harvested, dead]
 
     PlantInstanceLifecycleStatus:
       type: string
@@ -6552,12 +6561,13 @@ components:
         status: { type: string, enum: [unavailable] }
         reason:
           description: >
-            First that applies: `harvested`, `noThermalProfile` (the plant has
-            no thermal profile), `indoor` (the current bed is indoors),
-            `noSiteCoordinates` (the current bed has no location, or its
-            location has no coordinates).
+            First that applies: `harvested`, `dead`, `noThermalProfile` (the
+            plant has no thermal profile), `indoor` (the current bed is
+            indoors), `noSiteCoordinates` (the current bed has no location, or
+            its location has no coordinates). Clients treat an unknown value as
+            unavailable; this list may grow without a new version.
           type: string
-          enum: [harvested, noThermalProfile, indoor, noSiteCoordinates]
+          enum: [harvested, dead, noThermalProfile, indoor, noSiteCoordinates]
 
     ThermalProgressTracked:
       type: object
@@ -6740,13 +6750,20 @@ components:
           type: string
           description: >-
             `noSiteCoordinates`: the location has no latitude and longitude.
+            Clients treat an unknown value as unavailable; this list may grow
+            without a new version.
           enum: [noSiteCoordinates]
 
     AnomalyOutlookAvailable:
       type: object
       additionalProperties: false
       required:
-        [status, asOf, hemisphere, emergenceWindows, favourableConditions]
+        - status
+        - asOf
+        - hemisphere
+        - emergenceWindows
+        - favourableConditions
+        - cropsWithoutAnomalyList
       properties:
         status:
           type: string
@@ -6773,9 +6790,16 @@ components:
           type: array
           description: >-
             One per active disease or pest with favourable conditions, by slug.
-            The same for every bed and crop of the location.
           items:
             $ref: '#/components/schemas/FavourableConditionsEntry'
+        cropsWithoutAnomalyList:
+          description: >-
+            Living, non-indoor crops whose plant declares no anomaly list: no
+            modelled risk can be shown for them because the plant is not
+            curated, not because it is safe. A crop whose plant declares
+            anomalies without a weather model is not listed here.
+          allOf:
+            - $ref: '#/components/schemas/OutlookCropList'
 
     FavourableConditionsEntry:
       type: object
@@ -6789,6 +6813,9 @@ components:
         - daysWithoutWeather
         - days
         - stretches
+        - affectedCrops
+        - remedies
+        - attention
       properties:
         slug:
           $ref: '#/components/schemas/AnomalySlug'
@@ -6829,6 +6856,17 @@ components:
             order. A day without weather ends a run.
           items:
             $ref: '#/components/schemas/FavourableStretch'
+        affectedCrops:
+          description: >-
+            The location's living crops whose plant names this anomaly; empty
+            when none does. Not the anomaly sheet's own `affectedCrops`, which
+            is free text.
+          allOf:
+            - $ref: '#/components/schemas/OutlookCropList'
+        remedies:
+          $ref: '#/components/schemas/OutlookRemedyList'
+        attention:
+          $ref: '#/components/schemas/OutlookAttention'
 
     FavourableDay:
       type: object
@@ -6884,6 +6922,9 @@ components:
         - daysWithoutWeather
         - approximate
         - thresholds
+        - affectedCrops
+        - remedies
+        - attention
       properties:
         slug:
           $ref: '#/components/schemas/AnomalySlug'
@@ -6926,6 +6967,100 @@ components:
           maxItems: 3
           items:
             $ref: '#/components/schemas/EmergenceThresholdOutlook'
+        affectedCrops:
+          description: >-
+            The location's living crops whose plant names this anomaly; empty
+            when none does. Not the anomaly sheet's own `affectedCrops`, which
+            is free text.
+          allOf:
+            - $ref: '#/components/schemas/OutlookCropList'
+        remedies:
+          $ref: '#/components/schemas/OutlookRemedyList'
+        attention:
+          $ref: '#/components/schemas/OutlookAttention'
+
+    OutlookAttention:
+      type: string
+      description: >-
+        How urgent the entry is, from the weather alone: `now`, `soon`,
+        `watch`, `none` (most to least urgent). For a pest window: `soon` when
+        first adults are projected on a forecast day; `watch` when projected
+        later from typical temperatures or when their date is unknown; `none`
+        when not reached within a year; once reached, `now` until the end
+        threshold is reached (`none` after it) or, without an end threshold,
+        `now` for that day and the 7 days after it, then `watch`. For
+        favourable conditions: the most urgent of its stretches, `underWay` →
+        `now`, `expected` → `soon`, `ended` → `watch`; `none` without
+        stretches. Clients treat an unknown value as unavailable; this list may
+        grow without a new version.
+      enum: [now, soon, watch, none]
+
+    OutlookCropWarning:
+      type: string
+      description: >-
+        `greenhouse`: the crop grows in a greenhouse bed, so the site's outdoor
+        weather may understate its risk (the code crop thermal progress uses).
+        Clients treat an unknown value as unavailable; this list may grow
+        without a new version.
+      enum: [greenhouse]
+
+    OutlookCrop:
+      type: object
+      additionalProperties: false
+      required: [plantInstanceId, bedId, plantId, plantSlug, warnings]
+      properties:
+        plantInstanceId:
+          type: string
+          format: uuid
+        bedId:
+          type: string
+          format: uuid
+        plantId:
+          type: string
+          format: uuid
+        plantSlug:
+          type: string
+          description: >-
+            The plant's stored slug, also for a plant retired from the catalog.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutlookCropWarning'
+
+    OutlookCropList:
+      type: array
+      description: >-
+        Living crops of the location, ordered by `bedId` then
+        `plantInstanceId`. Crops in indoor beds are never listed.
+      items:
+        $ref: '#/components/schemas/OutlookCrop'
+
+    OutlookRemedy:
+      type: object
+      additionalProperties: false
+      required: [slug, name, purposes]
+      properties:
+        slug:
+          type: string
+          description: The garden input's slug.
+        name:
+          $ref: '#/components/schemas/RequiredShortText'
+        purposes:
+          type: array
+          description: The link's purposes; empty when the link states none.
+          items:
+            $ref: '#/components/schemas/RemedyPurpose'
+
+    OutlookRemedyList:
+      type: array
+      description: >-
+        The anomaly's remedy links whose garden input is active: links whose
+        purposes include `preventive` first, each group in stored order. A link
+        to a retired input is left out (unlike `include=remedies` on the
+        anomaly sheet, which shows it as its plain slug). Details stay on the
+        garden input.
+      items:
+        $ref: '#/components/schemas/OutlookRemedy'
 
     EmergenceThresholdOutlook:
       oneOf:

@@ -2,10 +2,6 @@ import { ensureFound } from '../../../../shared/application/utils/ensureFound.js
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { PlantInstance } from '../../../PlantInstances/domain/entities/PlantInstance.js';
-import {
-  CropGrowthStatus,
-  PlantInstanceLifecycleStatus
-} from '../../../PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { PlantRelationRepository } from '../../../PlantRelations/domain/repositories/interfaces/PlantRelationRepository.js';
 import { CrossBedCompanionService } from '../../../PlantRelations/domain/services/CrossBedCompanionService.js';
@@ -148,10 +144,7 @@ export class GetLocationLayout {
     );
 
     const livingCrops = crops.filter(
-      (crop) =>
-        crop.position !== undefined &&
-        crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE &&
-        crop.growthStatus !== CropGrowthStatus.HARVESTED
+      (crop) => crop.position !== undefined && crop.isLiving()
     );
 
     if (livingCrops.length < 2) return [];
