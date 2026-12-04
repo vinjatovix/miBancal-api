@@ -104,6 +104,9 @@ Feature: Batch Plant Instances Operations
             """
         Then the response status code should be 409
         And response matches OpenAPI contract
+        And the response body matches "internal" for field "errors.conflictType"
+        And the response body matches "0" for field "errors.itemIndex"
+        And the response body matches "1" for field "errors.collidingWithIndex"
         And the bed stored version should be 0
         And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567803"
         And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567804"
@@ -132,6 +135,9 @@ Feature: Batch Plant Instances Operations
             """
         Then the response status code should be 409
         And response matches OpenAPI contract
+        And the response body matches "existing" for field "errors.conflictType"
+        And the response body matches "0" for field "errors.itemIndex"
+        And the response body matches "e7b0e1b2-5f11-4a12-8e12-9c1234567805" for field "errors.collidingWithCropId"
         And the bed stored version should be 0
         And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567806"
 
@@ -158,6 +164,8 @@ Feature: Batch Plant Instances Operations
             """
         Then the response status code should be 409
         And response matches OpenAPI contract
+        And the response body matches "bounds" for field "errors.conflictType"
+        And the response body matches "0" for field "errors.itemIndex"
         And the bed stored version should be 0
         And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567807"
 
@@ -286,8 +294,86 @@ Feature: Batch Plant Instances Operations
             """
         Then the response status code should be 409
         And response matches OpenAPI contract
+        And the response body matches "existing" for field "errors.conflictType"
+        And the response body matches "0" for field "errors.itemIndex"
+        And the response body matches "e7b0e1b2-5f11-4a12-8e12-9c1234567817" for field "errors.collidingWithCropId"
         And the bed stored version should be 0
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567816" should be stored at 20, 20
+
+    Scenario: A harvested crop can be moved within its bed
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a harvested crop "c1" sown on "2026-03-01" grows in bed "North" at 20, 20
+        When I send a PATCH user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [{ "id": "<c1>", "version": 0, "position": { "x": 60, "y": 60 } }]
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored crop "c1" should be in bed "North" at 60, 60
+        And the stored crop "c1" should hold "harvested" as "growthStatus"
+
+    Scenario: A crop marked dead by mistake grows again in a batch
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a dead crop "c1" sown on "2026-03-01" grows in bed "North" at 20, 20
+        When I send a PATCH user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [{ "id": "<c1>", "version": 0, "growthStatus": "growing" }]
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored crop "c1" should hold "growing" as "growthStatus"
+
+    Scenario: A harvested crop still takes its space until it is removed
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a harvested crop "c1" sown on "2026-03-01" grows in bed "North" at 50, 50
+        And a growing crop "c2" sown on "2026-03-01" grows in bed "North" at 20, 20
+        When I send a PATCH user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [{ "id": "<c2>", "version": 0, "position": { "x": 52, "y": 50 } }]
+            }
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the response body matches "existing" for field "errors.conflictType"
+        And the response body matches "0" for field "errors.itemIndex"
+        And the response body matches "<c1>" for field "errors.collidingWithCropId"
+        And the stored crop "c2" should be in bed "North" at 20, 20
+
+    Scenario: A batch update with crops of two beds is refused
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a raised_bed bed "South" of 100 by 100 cm exists in location "Garden"
+        And a growing crop "c1" sown on "2026-03-01" grows in bed "North" at 20, 20
+        And a growing crop "c2" sown on "2026-03-01" grows in bed "South" at 20, 20
+        When I send a PATCH user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    { "id": "<c1>", "version": 0, "growthStatus": "harvested" },
+                    { "id": "<c2>", "version": 0, "growthStatus": "harvested" }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the stored crop "c1" should hold "growing" as "growthStatus"
+        And the stored crop "c2" should hold "growing" as "growthStatus"
 
     # --------------------------------------------------------------------------
     # User Story 3: Batch Removal (DELETE /api/v1/plant-instances/batch)
@@ -345,6 +431,28 @@ Feature: Batch Plant Instances Operations
         And response matches OpenAPI contract
         And the bed stored version should be 0
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567822" should be stored at 20, 20
+
+    Scenario: A batch removal with crops of two beds is refused
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a raised_bed bed "South" of 100 by 100 cm exists in location "Garden"
+        And a growing crop "c1" sown on "2026-03-01" grows in bed "North" at 20, 20
+        And a growing crop "c2" sown on "2026-03-01" grows in bed "South" at 20, 20
+        When I send a DELETE user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    { "id": "<c1>", "version": 0 },
+                    { "id": "<c2>", "version": 0 }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the bed "North" should hold 1 active crops
+        And the bed "South" should hold 1 active crops
 
     # --------------------------------------------------------------------------
     # User Story 4: Volume & Boundary Constraints

@@ -248,7 +248,7 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 - GET /api/v1/plant-instances/{id}
 - PATCH /api/v1/plant-instances/{id}
 - DELETE /api/v1/plant-instances/{id}
-- POST /api/v1/plant-instances/transplant ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): batch move of up to 100 crops across beds and locations; `200` with the crops in request order
+- POST /api/v1/plant-instances/transplant ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): batch move of up to 1000 crops across beds and locations; `200` with the crops in request order
 
 #### Schemas
 
@@ -257,7 +257,7 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 - UpdatePlantInstanceRequest
 - PlantInstanceResponse
 - `CalendarDate`: `type: string`, `format: date`, `YYYY-MM-DD`, a real day ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
-- `TransplantPlantInstancesRequest` / `TransplantPlantInstanceItem`: `{ transplantedAt, items: [{ id, version, bedId, position? }] }`, 1–100 items, `additionalProperties: false`
+- `TransplantPlantInstancesRequest` / `TransplantPlantInstanceItem`: `{ transplantedAt, items: [{ id, version, bedId, position? }] }`, 1–1000 items, `additionalProperties: false`
 - `TransplantRecord`: read-only `{ transplantedAt, fromBedId, fromLocationId?, toBedId, toLocationId? }`
 
 Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)): placement (single and every batch item) requires `sownAt` (`CalendarDate`, future days allowed); updates (single and batch item) accept it but never `null`; `PlantInstanceResponse` requires `sownAt` and carries a read-only `transplantedAt` (the latest move) and `transplants` (the moves, oldest first, `minItems: 1`) only once the crop has been transplanted ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)); `transplants` is refused as an unknown field on every write, and a corrected `sownAt` may not be later than the first transplant. `plantedAt` no longer exists and, like `transplantedAt`, is refused as an unknown field on every write. The list sorts with `sort[sownAt]=asc|desc` (default `desc`, ties broken by crop id); `sort[plantedAt]` → `400`. `growthStatus` has no fixed default in the contract: an omitted value becomes `seeded` in a `seedbed` and `planted` elsewhere.
@@ -379,6 +379,7 @@ Rules:
 - no runtime value leakage or internal framework details should be exposed in validation messages
 - OpenAPI MUST define this structure exactly
 - system MUST safely handle invalid URI encoding without exposing raw URIError stack traces
+- a request body over the JSON body size limit (`JSON_BODY_LIMIT`, 1 MB by default) MUST answer `413` (`PayloadTooLargeError`), never `500`; the crop batch endpoints document it
 - on routes validated with `validateRequest` (validation.md §3.2), three messages are fixed by the API instead of Zod: `"Unknown field"` (one entry per unknown field), `"Invalid format"` (a failed `.regex()` check whose message would reveal the pattern) and the `_truncated` entry added when there are more than 20 field errors; keys have no request-part prefix, the root of a part uses the part name, and keys are cut to 64 characters ending with `…` (full rules in validation.md §5). The `ValidationError.errors` description in `openapi.yaml` documents these rules; its schema shape does not change
 
 ---

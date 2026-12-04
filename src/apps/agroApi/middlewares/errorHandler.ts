@@ -11,6 +11,9 @@ type ErrorHandlerDeps = {
   logger: AppLogger;
 };
 
+const isBodyOverSizeLimit = (err: Error): boolean =>
+  'type' in err && err.type === 'entity.too.large';
+
 const handleHttpError = (
   err: HttpError,
   res: Response,
@@ -68,6 +71,16 @@ export const errorHandler =
         message: err.message || 'Validation error',
         errors: {
           body: 'Invalid JSON in request body'
+        }
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
+    if (isBodyOverSizeLimit(err)) {
+      res.status(httpStatus.REQUEST_ENTITY_TOO_LARGE).json({
+        message: 'Request body too large',
+        errors: {
+          body: 'Exceeds the request body size limit'
         }
       } satisfies ApiErrorResponse);
       return;

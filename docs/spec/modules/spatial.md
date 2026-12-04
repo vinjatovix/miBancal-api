@@ -146,7 +146,18 @@ All dimensional comparisons rely on `PositiveNumber` value objects.
 | A moved crop against its own position  | excluded                                    | excluded                                 |
 | Crop without position                  | no spatial check                            | no spatial check                         |
 
-"Active positioned crops" are the crops that are not removed and hold a position, harvested ones included: a cell is freed when its crop is removed. Same-position conflicts keep the canonical `409` shape; batch details carry `conflictType` (`internal` | `existing`), `itemIndex`, `collidingWithIndex` or `collidingWithCropId`, `cropId`, `coordinates` and `rule: 'onePerPosition'`, without `distance` or `minRequired`.
+"Active positioned crops" are the crops that are not removed and hold a position, harvested and dead ones included: a cell is freed when its crop is removed (the time-aware liberation of §5.5 is still pending).
+
+**Batch conflict details** (`SpatialConflictError` in the OpenAPI contract). A batch `409` reports only the first conflict found. `errors` is a flat map of strings, and clients read the cause from `errors.conflictType`, never from `message`:
+
+| `conflictType`           | Cause                                                       | Other keys                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `bounds`                 | The item lies outside the bed                               | `itemIndex`, `coordinates`, `bedBounds` (`width x height`), `cropId`                                                       |
+| `internal`               | The item collides with another item of the request          | `itemIndex`, `collidingWithIndex`, `cropId`, then the rule keys                                                            |
+| `existing`               | The item collides with a crop already in the bed            | `itemIndex`, `collidingWithCropId`, `cropId`, then the rule keys                                                           |
+| `concurrentModification` | The bed or a crop was changed by another request in between | `bedId` when the bed version moved; none when the transaction hit a write conflict (any endpoint, Mongo retries exhausted) |
+
+The rule keys tell the two collisions apart: `rule: 'onePerPosition'` and `coordinates` for two crops at the same position (seedbed), `distance` and `minRequired` for a spacing breach. An outdated item `version` is a `412`, never a `409`. `conflictType` is absent only on conflicts that are not about space: an item id already in use (batch placement) or a harvested or dead crop sent to transplant.
 
 ### 5.1.1 Geometric 2D Collision (Ground/Raised Beds) `[TARGET STATE (Pending [Iteration 56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator))]`
 
@@ -253,6 +264,7 @@ To ensure realistic climate and biological modeling, environmental protection by
   3. It has NOT reached a terminal biological state (`growthStatus !== 'harvested'` AND `growthStatus !== 'dead'`).
 - Any plant instance that has been soft-deleted or has reached a terminal biological state (e.g., via a `harvest` event with `isFinal: true`) immediately liberates the physical space it occupied in the bed.
 - This temporal coordinate calculation allows new plant instances to be placed in that same location without collision warnings.
+- **Contract change, front end first:** today harvested and dead crops keep their space until removed, and the OpenAPI contract says so (`CropGrowthStatus` and the crop batch endpoints). Delivering this rule changes those descriptions, and the front end, which mirrors the spacing check on the client, is told before it ships.
 - **Undelete / Restore Validation (Collision Prevention):** If a user attempts to "undo" a deletion (e.g., restoring a soft-deleted plant instance back to `status: 'active'`), this mutation MUST NOT be treated as a simple database flag toggle. The backend MUST feed the restoring plant back through the `SpatialService` synchronous checks. If the liberated physical space has been occupied by another active plant instance in the meantime resulting in a hard geometric collision ($0\text{cm}$ overlay), the restoration transaction MUST be aborted and return a `409 Conflict`.
 
 ---

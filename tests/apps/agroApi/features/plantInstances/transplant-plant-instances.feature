@@ -296,8 +296,8 @@ Feature: Transplant crops between beds and locations
             | history sent       | { "transplantedAt": "2026-04-15", "items": [{ "id": "<c1>", "version": 0, "bedId": "<Raised>", "transplants": [] }] }       |
             | growth status sent | { "transplantedAt": "2026-04-15", "items": [{ "id": "<c1>", "version": 0, "bedId": "<Raised>", "growthStatus": "planted" }] } |
 
-    Scenario: More than 100 crops in one request are refused
-        When I transplant 101 crops on "2026-04-15" to bed "Raised"
+    Scenario: More than 1000 crops in one request are refused
+        When I transplant 1001 crops on "2026-04-15" to bed "Raised"
         Then the response status code should be 400
         And response matches OpenAPI contract
         And exactly 0 "plant-instance.transplanted" outbox records should be staged

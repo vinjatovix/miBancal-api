@@ -5,6 +5,6 @@ export class DomainConcurrentModificationException extends DomainConflictExcepti
     message = 'The resource was modified concurrently, try again',
     errors?: Record<string, string>
   ) {
-    super(message, errors);
+    super(message, errors ?? { conflictType: 'concurrentModification' });
   }
 }

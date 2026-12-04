@@ -62,7 +62,13 @@ export class BedRepositoryMock
   ): Promise<void> {
     const bed = this.storage.get(id);
     if (!bed || !this.isActive(bed) || bed.version !== expectedVersion) {
-      throw new DomainConflictException(`Bed was modified concurrently: ${id}`);
+      throw new DomainConflictException(
+        `Bed was modified concurrently: ${id}`,
+        {
+          conflictType: 'concurrentModification',
+          bedId: id
+        }
+      );
     }
     const primitives = this.toPrimitives(bed);
     primitives.version += 1;
