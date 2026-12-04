@@ -138,7 +138,8 @@ describe('errorHandler middleware', () => {
 
     expect(mockRes.status).toHaveBeenCalledWith(httpStatus.CONFLICT);
     expect(mockRes.json).toHaveBeenCalledWith({
-      message: 'The resource was modified concurrently, try again'
+      message: 'The resource was modified concurrently, try again',
+      errors: { conflictType: 'concurrentModification' }
     });
   });
 

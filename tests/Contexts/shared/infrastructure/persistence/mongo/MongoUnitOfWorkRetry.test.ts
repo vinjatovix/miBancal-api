@@ -183,7 +183,8 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     expect(thrownError).toBeInstanceOf(DomainConcurrentModificationException);
     expect(thrownError).toBeInstanceOf(DomainConflictException);
     expect(thrownError).toMatchObject({
-      message: 'The resource was modified concurrently, try again'
+      message: 'The resource was modified concurrently, try again',
+      errors: { conflictType: 'concurrentModification' }
     });
     expect(work).toHaveBeenCalledTimes(3);
     expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), conflict);

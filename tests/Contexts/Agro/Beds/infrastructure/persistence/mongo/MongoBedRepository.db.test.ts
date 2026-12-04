@@ -476,6 +476,17 @@ describe('MongoBedRepository', () => {
       ).rejects.toThrow(DomainConflictException);
     });
 
+    it('reports a bed changed concurrently with a stable conflict type', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      await expect(
+        repository.conditionalIncrementVersion(bed.id, 99)
+      ).rejects.toMatchObject({
+        errors: { conflictType: 'concurrentModification', bedId: bed.id }
+      });
+    });
+
     it('should not report a stale version as a business conflict', async () => {
       const bed = BedFactory.create();
       await repository.save(bed);

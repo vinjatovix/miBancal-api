@@ -1808,9 +1808,11 @@ paths:
     post:
       summary: Batch place plant instances
       description: >-
-        Places up to 100 crops atomically, each with its own `sownAt`. In a
-        `seedbed`, items are checked only against the bed's edges and against
-        exactly repeated positions (among the items and against occupying crops).
+        Places up to 1000 crops atomically, each with its own `sownAt` and in
+        any `growthStatus`, terminal ones included. In a `seedbed`, items are
+        checked only against the bed's edges and against exactly repeated
+        positions (among the items and against occupying crops). Every active
+        crop of the bed occupies its space, harvested and dead ones included.
       operationId: batchPlacePlantInstances
       security:
         - bearerAuth: []
@@ -1838,20 +1840,31 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: Spatial collision detected (internal or against existing crops) or duplicate IDs.
+          description: >-
+            A position outside the bed, a spacing or same-position collision
+            (among the items or with a crop of the bed), a bed changed
+            concurrently, or an item `id` already in use (without
+            `errors.conflictType`). `errors.conflictType` names the cause and
+            `errors.itemIndex` the item (see `SpatialConflictError`).
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SpatialConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
     patch:
       summary: Batch update and relocate plant instances
       description: >-
-        Updates and/or relocates up to 100 crops of one bed atomically with OCC.
-        Moves in a `seedbed` follow the seedbed rules; `sownAt` may be corrected
-        per item.
+        Updates and/or relocates up to 1000 crops atomically with OCC. All the
+        crops must be in the same bed (`400` otherwise); send one request per
+        bed. Moves in a `seedbed` follow the seedbed rules; `sownAt` may be
+        corrected per item. `growthStatus` may change to any status: harvested
+        and dead crops are not locked, may be moved within their bed and may be
+        set back to a living status. Every active crop of the bed occupies its
+        space, harvested and dead ones included.
       operationId: batchUpdatePlantInstances
       security:
         - bearerAuth: []
@@ -1879,19 +1892,32 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: Spatial collision or concurrent state modification conflict.
+          description: >-
+            A position outside the bed, a spacing or same-position collision
+            (among the items or with a crop of the bed), or the bed or a crop
+            changed concurrently. A harvested or dead crop never causes a `409`
+            here. `errors.conflictType` names the cause and `errors.itemIndex`
+            the item (see `SpatialConflictError`). An outdated item `version`
+            is a `412`, not a `409`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SpatialConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
     delete:
       summary: Batch remove plant instances
-      description: Marks multiple crops as removed from a single target bed atomically with OCC.
+      description: >-
+        Marks up to 1000 crops as removed atomically with OCC. All the crops
+        must be in the same bed (`400` otherwise); send one request per bed. A
+        bed changed concurrently answers `409` with
+        `errors.conflictType: concurrentModification` and `errors.bedId`; an
+        outdated item `version` answers `412`.
       operationId: batchRemovePlantInstances
       security:
         - bearerAuth: []
@@ -1913,9 +1939,17 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          $ref: '#/components/responses/ConflictError'
+          description: >-
+            A bed changed concurrently (`errors.conflictType:
+            concurrentModification`, see `SpatialConflictError`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpatialConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1923,7 +1957,7 @@ paths:
     post:
       summary: Batch transplant crops to other beds
       description: >-
-        Moves up to 100 of the user's crops to other beds, in any of the user's
+        Moves up to 1000 of the user's crops to other beds, in any of the user's
         locations, on one calendar day. Each crop keeps its id, plant, `sownAt`,
         variety and notes; it takes the target bed and the given position (or
         none), records `transplantedAt` and appends an entry to `transplants`.
@@ -1955,7 +1989,7 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/PlantInstanceResponse'
-        # 400: malformed body (missing or invalid day, empty or over 100 items,
+        # 400: malformed body (missing or invalid day, empty or over 1000 items,
         # duplicate crop, unknown field), a target bed equal to the crop's
         # current bed, or a day earlier than a crop's `sownAt` or latest
         # transplant. Same shared response as every other write.
@@ -1975,6 +2009,8 @@ paths:
                 $ref: '#/components/schemas/SpatialConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -6690,7 +6726,11 @@ components:
       description: >
         `harvested` and `dead` are terminal: the crop is no longer living (left
         out of the layout's companion graph and of the anomaly outlook, and it
-        cannot be transplanted). The server never sets `dead` on its own.
+        cannot be transplanted). The server never sets `dead` on its own. A
+        crop may be placed in any status, and any status may change to any
+        other, so a crop marked terminal by mistake becomes living again when
+        set back. A terminal crop can still be moved within its bed and keeps
+        taking its space in spacing checks until it is removed.
       enum: [seeded, planted, growing, harvested, dead]
 
     PlantInstanceLifecycleStatus:
@@ -7584,7 +7624,7 @@ components:
         items:
           type: array
           minItems: 1
-          maxItems: 100
+          maxItems: 1000
           description: Crop ids must be unique within the request.
           items:
             $ref: '#/components/schemas/TransplantPlantInstanceItem'
@@ -7640,7 +7680,7 @@ components:
         items:
           type: array
           minItems: 1
-          maxItems: 100
+          maxItems: 1000
           items:
             $ref: '#/components/schemas/BatchPlacePlantInstanceItem'
 
@@ -7692,7 +7732,7 @@ components:
         items:
           type: array
           minItems: 1
-          maxItems: 100
+          maxItems: 1000
           items:
             $ref: '#/components/schemas/BatchUpdatePlantInstanceItem'
 
@@ -7740,7 +7780,7 @@ components:
         items:
           type: array
           minItems: 1
-          maxItems: 100
+          maxItems: 1000
           items:
             $ref: '#/components/schemas/BatchRemovePlantInstanceItem'
 
@@ -7761,14 +7801,70 @@ components:
 
     SpatialConflictError:
       type: object
+      description: >-
+        Only the first conflict found is reported. Read the cause from
+        `errors.conflictType`, never from `message`.
       required:
         - message
       properties:
         message:
           type: string
+          description: Human-readable text; it may change without notice.
           example: Spatial collision detected within batch
         errors:
           type: object
+          description: >-
+            Every value is a string, numbers included. Keys not listed here may
+            be added later and should be ignored.
+          properties:
+            conflictType:
+              type: string
+              enum: [bounds, internal, existing, concurrentModification]
+              description: >-
+                `bounds`: the item lies outside the bed. `internal`: the item
+                collides with another item of the request. `existing`: the item
+                collides with a crop already in the bed. `concurrentModification`:
+                the bed or a crop was changed by another request at the same
+                time; reload and retry. Absent only on conflicts that are not
+                about space: an item `id` already in use (batch placement) or a
+                harvested or dead crop sent to transplant.
+            itemIndex:
+              type: string
+              description: Zero-based index of the offending item in `items`.
+            collidingWithIndex:
+              type: string
+              description: With `internal`, index of the other item.
+            collidingWithCropId:
+              type: string
+              format: uuid
+              description: With `existing`, id of the crop already in the bed.
+            cropId:
+              type: string
+              format: uuid
+              description: Id of the offending item's crop.
+            bedId:
+              type: string
+              format: uuid
+              description: With `concurrentModification`, the bed that changed.
+            rule:
+              type: string
+              enum: [onePerPosition]
+              description: >-
+                Present when the collision is two crops at the same position
+                (seedbed rule). Absent on a spacing collision, which carries
+                `distance` and `minRequired` instead.
+            distance:
+              type: string
+              description: Distance between the two crops, e.g. `7.50cm`.
+            minRequired:
+              type: string
+              description: Sum of the two vital radii, e.g. `15.00cm`.
+            coordinates:
+              type: string
+              description: Position of the offending item, e.g. `(50, 50)`.
+            bedBounds:
+              type: string
+              description: With `bounds`, the bed size, e.g. `120x600`.
           additionalProperties:
             type: string
           example:
@@ -9035,6 +9131,27 @@ components:
             properties:
               message:
                 type: string
+
+    PayloadTooLargeError:
+      description: >-
+        The request body exceeds the JSON body size limit (1 MB by default).
+        Split the batch into smaller requests.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: string
+          example:
+            message: Request body too large
+            errors:
+              body: Exceeds the request body size limit
 
     ConflictError:
       description: >-

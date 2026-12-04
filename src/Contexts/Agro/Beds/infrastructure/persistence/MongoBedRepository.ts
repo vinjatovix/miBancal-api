@@ -140,7 +140,13 @@ export class MongoBedRepository
     );
 
     if (result.matchedCount === 0) {
-      throw new DomainConflictException(`Bed was modified concurrently: ${id}`);
+      throw new DomainConflictException(
+        `Bed was modified concurrently: ${id}`,
+        {
+          conflictType: 'concurrentModification',
+          bedId: id
+        }
+      );
     }
   }
 

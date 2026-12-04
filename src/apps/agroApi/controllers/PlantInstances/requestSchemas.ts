@@ -10,6 +10,10 @@ import {
 } from '../../shared/listQuerySchema.js';
 import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
 
+// A one-row staggered line of closely spaced crops along a 6 m bed already
+// passes 200 items; the limit keeps a whole drafted layout in one request.
+export const MAX_CROP_BATCH_ITEMS = 1000;
+
 export const plantInstanceIdParams = z.object({
   id: z.uuid()
 });
@@ -109,7 +113,7 @@ export const batchPlacePlantInstancesBody = z.object({
   items: z
     .array(batchPlacePlantInstanceItemSchema)
     .min(1)
-    .max(100)
+    .max(MAX_CROP_BATCH_ITEMS)
     .refine(hasUniqueIds, {
       message: 'Duplicate item IDs within batch'
     })
@@ -135,7 +139,7 @@ export const batchUpdatePlantInstancesBody = z.object({
   items: z
     .array(batchUpdatePlantInstanceItemSchema)
     .min(1)
-    .max(100)
+    .max(MAX_CROP_BATCH_ITEMS)
     .refine(hasUniqueIds, {
       message: 'Duplicate item IDs within batch'
     })
@@ -155,7 +159,7 @@ export const batchRemovePlantInstancesBody = z.object({
   items: z
     .array(batchRemovePlantInstanceItemSchema)
     .min(1)
-    .max(100)
+    .max(MAX_CROP_BATCH_ITEMS)
     .refine(hasUniqueIds, {
       message: 'Duplicate item IDs within batch'
     })
@@ -178,7 +182,7 @@ export const transplantPlantInstancesBody = z.object({
   items: z
     .array(transplantPlantInstanceItemSchema)
     .min(1)
-    .max(100)
+    .max(MAX_CROP_BATCH_ITEMS)
     .refine(hasUniqueIds, {
       message: 'Duplicate item IDs within batch'
     })

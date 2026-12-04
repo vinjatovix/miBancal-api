@@ -3,6 +3,7 @@ import {
   batchPlacePlantInstancesRequest,
   batchRemovePlantInstancesRequest,
   batchUpdatePlantInstancesRequest,
+  MAX_CROP_BATCH_ITEMS,
   transplantPlantInstancesRequest
 } from '../../../../../src/apps/agroApi/controllers/PlantInstances/requestSchemas.js';
 import type { RequestSchemas } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
@@ -72,20 +73,6 @@ describe('batchRequestSchemas', () => {
       const errors = await errorsOf(batchPlacePlantInstancesRequest, {
         bedId: validBedId,
         items: []
-      });
-
-      expect(errors).toHaveProperty('items');
-    });
-
-    it('rejects items array with more than 100 elements', async () => {
-      const items = Array.from({ length: 101 }, (_, i) => ({
-        id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
-        plantId: validPlantId,
-        sownAt
-      }));
-      const errors = await errorsOf(batchPlacePlantInstancesRequest, {
-        bedId: validBedId,
-        items
       });
 
       expect(errors).toHaveProperty('items');
@@ -414,10 +401,10 @@ describe('batchRequestSchemas', () => {
       });
     });
 
-    it('accepts exactly 100 items', async () => {
+    it('accepts as many items as the batch limit', async () => {
       await accepts({
         transplantedAt: '2026-04-15',
-        items: cropIds(100).map((id) => item(id))
+        items: cropIds(MAX_CROP_BATCH_ITEMS).map((id) => item(id))
       });
     });
 
@@ -443,7 +430,10 @@ describe('batchRequestSchemas', () => {
 
     it.each([
       ['no items', []],
-      ['101 items', cropIds(101).map((id) => item(id))]
+      [
+        'more items than the batch limit',
+        cropIds(MAX_CROP_BATCH_ITEMS + 1).map((id) => item(id))
+      ]
     ])('refuses %s', async (_label, items) => {
       const errors = await errorsOf(transplantPlantInstancesRequest, {
         transplantedAt: '2026-04-15',
@@ -548,6 +538,59 @@ describe('batchRequestSchemas', () => {
 
       expect(errors).toHaveProperty('items');
       expect(errors.items).toBe('Duplicate item IDs within batch');
+    });
+  });
+
+  describe.each([
+    {
+      operation: 'place',
+      schemas: batchPlacePlantInstancesRequest,
+      bodyWith: (ids: string[]): Record<string, unknown> => ({
+        bedId: validBedId,
+        items: ids.map((id) => ({ id, plantId: validPlantId, sownAt }))
+      })
+    },
+    {
+      operation: 'update',
+      schemas: batchUpdatePlantInstancesRequest,
+      bodyWith: (ids: string[]): Record<string, unknown> => ({
+        items: ids.map((id) => ({ id, version: 0 }))
+      })
+    },
+    {
+      operation: 'remove',
+      schemas: batchRemovePlantInstancesRequest,
+      bodyWith: (ids: string[]): Record<string, unknown> => ({
+        items: ids.map((id) => ({ id, version: 0 }))
+      })
+    }
+  ])('batch $operation size limit', ({ schemas, bodyWith }) => {
+    const distinctIds = (count: number): string[] =>
+      Array.from(
+        { length: count },
+        (_unused, index) =>
+          `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+      );
+
+    it('accepts as many items as the batch limit', async () => {
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(
+          schemas,
+          buildRequest({ body: bodyWith(distinctIds(MAX_CROP_BATCH_ITEMS)) }),
+          res
+        )
+      ).resolves.toBeUndefined();
+    });
+
+    it('rejects more items than the batch limit', async () => {
+      const errors = await errorsOf(
+        schemas,
+        bodyWith(distinctIds(MAX_CROP_BATCH_ITEMS + 1))
+      );
+
+      expect(errors).toHaveProperty('items');
     });
   });
 });
