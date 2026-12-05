@@ -16,6 +16,7 @@ export const LIST_LIMITS = {
 const USE_IN = "Use 'in' to match any of several values";
 const USE_HAS_ANY = "Use 'hasAny' to match any of several values";
 const ONE_OPERATOR = 'Use one operator per field';
+const DAY_RANGE = "Use 'gte', 'lte' or both";
 
 /** Decodes one query-string entry into a typed value. */
 type ItemSchema<T> = z.ZodType<T, string>;
@@ -50,6 +51,8 @@ export const monthItem = trimmed(
     .transform(Number)
 );
 
+export const dayItem = trimmed(z.iso.date());
+
 /** A boolean: exactly `true` or `false`. */
 export const booleanItem = trimmed(
   z.enum(['true', 'false']).transform((value) => value === 'true')
@@ -67,7 +70,7 @@ const singleWithoutComma = <T>(item: ItemSchema<T>, hint: string) =>
     .pipe(item);
 
 // A comma-separated string or a repeated key, as trimmed non-blank entries.
-const listEntries = z
+export const listEntries = z
   .union([z.string(), z.array(z.string())])
   .transform((value) =>
     [value]
@@ -79,8 +82,10 @@ const listEntries = z
 
 // List operators take a comma-separated string or a repeated key. Entries are
 // trimmed and blanks dropped; an invalid entry is reported at its index.
-const list = <T>(item: ItemSchema<T>) =>
-  listEntries.pipe(z.array(item).min(1).max(REQUEST_LIMITS.listItems));
+const list = <T>(
+  item: ItemSchema<T>,
+  maxItems: number = REQUEST_LIMITS.listItems
+) => listEntries.pipe(z.array(item).min(1).max(maxItems));
 
 // An operator of the wrong kind for the field: always rejected with a hint.
 const hint = (message: string) => z.never({ error: message }).exactOptional();
@@ -115,12 +120,26 @@ export const textField = () =>
     })
   );
 
+type IdentifierFieldOptions = { readonly maxItems?: number };
+
 /** Identifier (UUID): `eq`, `in`. */
-export const identifierField = () =>
+export const identifierField = ({
+  maxItems = REQUEST_LIMITS.listItems
+}: IdentifierFieldOptions = {}) =>
   oneOperator(
     z.object({
       eq: singleWithoutComma(uuidItem, USE_IN).exactOptional(),
-      in: list(uuidItem).exactOptional(),
+      in: list(uuidItem, maxItems).exactOptional(),
+      ...scalarHints
+    })
+  );
+
+/** An exact scalar of `item`: `eq`, `in`. */
+export const exactField = <T>(item: ItemSchema<T>) =>
+  oneOperator(
+    z.object({
+      eq: singleWithoutComma(item, USE_IN).exactOptional(),
+      in: list(item).exactOptional(),
       ...scalarHints
     })
   );
@@ -162,6 +181,18 @@ export const booleanField = () =>
       eq: single(booleanItem).exactOptional()
     })
   );
+
+export const dayRangeField = () =>
+  z
+    .object({
+      gte: single(dayItem).exactOptional(),
+      lte: single(dayItem).exactOptional()
+    })
+    .refine((value) => Object.keys(value).length > 0, {
+      message: DAY_RANGE,
+      when: (payload) => payload.issues.length === 0
+    })
+    .exactOptional();
 
 const sortDirectionSchema = z.enum(['asc', 'desc']);
 

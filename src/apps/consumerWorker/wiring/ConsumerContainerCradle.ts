@@ -1,0 +1,65 @@
+import type { AwilixContainer } from 'awilix';
+import type { Admin, Consumer, Kafka, Producer } from 'kafkajs';
+import type { Db, MongoClient } from 'mongodb';
+
+import type { RemoveCropsOnBedDeletedConsumer } from '../../../Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
+import type { OrphanedCropReader } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
+import type { OrphanedCropSweeper } from '../../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
+import type { PlantInstanceRepository } from '../../../Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import type { PlantLikesCounterConsumer } from '../../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
+import type { PlantLikesCounterRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
+import type { PlantRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
+import type {
+  ConsumerDispatcher,
+  DelayGate,
+  FailureClassifier,
+  MessagePublisher,
+  RetryConfig,
+  RetryContext,
+  RetryPolicy,
+  RetryRouter
+} from '../../../Contexts/shared/application/consumers/index.js';
+import type { UnitOfWork } from '../../../Contexts/shared/application/interfaces/index.js';
+import type { ProcessedEventsRepository } from '../../../Contexts/shared/domain/events/index.js';
+import type { AppLogger } from '../../../Contexts/shared/plugins/index.js';
+import type { ConsumerConfig } from '../config/consumerConfig.js';
+
+export type ConsumerContainerCradle = {
+  db: Db;
+  DBClient: MongoClient;
+  logger: AppLogger;
+  consumerConfig: ConsumerConfig;
+  kafka: Kafka;
+  kafkaConsumer: Consumer;
+  retry: RetryConfig;
+  retryKafka: Kafka;
+  kafkaRetryProducer: Producer;
+  kafkaRetryAdmin: Admin;
+  retryTopicPartitions: number;
+  retryReplicationFactor: number;
+  messagePublisher: MessagePublisher;
+  retryPolicy: RetryPolicy;
+  failureClassifier: FailureClassifier;
+  retryContext: RetryContext;
+  delayGate: DelayGate;
+  retryRouter: RetryRouter;
+  processedEventsRepository: ProcessedEventsRepository;
+  plantLikesCounterRepository: PlantLikesCounterRepository;
+  plantRepository: PlantRepository;
+  orphanedCropReader: OrphanedCropReader;
+  plantInstanceRepository: PlantInstanceRepository;
+  unitOfWork: UnitOfWork;
+  plantLikesCounterConsumer: PlantLikesCounterConsumer;
+  removeCropsOnBedDeletedConsumer: RemoveCropsOnBedDeletedConsumer;
+  orphanedCropSweeper: OrphanedCropSweeper;
+  consumerDispatcher: ConsumerDispatcher;
+};
+
+export type ConsumerContainer = AwilixContainer<ConsumerContainerCradle>;
+
+export type CreateConsumerContainerDeps = {
+  db: Db;
+  client: MongoClient;
+  logger: AppLogger;
+  consumerConfig: ConsumerConfig;
+};

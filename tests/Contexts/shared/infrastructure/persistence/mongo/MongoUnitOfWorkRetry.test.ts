@@ -1,6 +1,9 @@
 import { MongoServerError, type MongoClient } from 'mongodb';
 
-import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import {
+  DomainConcurrentModificationException,
+  DomainConflictException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { MONGO_ERROR_CODES } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/mongoErrorCodes.js';
 import { currentSession } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoSessionContext.js';
 import { MongoUnitOfWork } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
@@ -170,9 +173,19 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     const conflict = labelledError(TRANSIENT, MONGO_ERROR_CODES.WRITE_CONFLICT);
     const work = jest.fn().mockRejectedValue(conflict);
 
-    await expect(unitOfWork.run(work)).rejects.toBeInstanceOf(
-      DomainConflictException
-    );
+    let thrownError: unknown;
+    try {
+      await unitOfWork.run(work);
+    } catch (error: unknown) {
+      thrownError = error;
+    }
+
+    expect(thrownError).toBeInstanceOf(DomainConcurrentModificationException);
+    expect(thrownError).toBeInstanceOf(DomainConflictException);
+    expect(thrownError).toMatchObject({
+      message: 'The resource was modified concurrently, try again',
+      errors: { conflictType: 'concurrentModification' }
+    });
     expect(work).toHaveBeenCalledTimes(3);
     expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), conflict);
   });

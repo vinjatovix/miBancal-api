@@ -7,11 +7,11 @@ import type { PlantInstancePrimitives } from '../../entities/types/PlantInstance
 
 export type ListPlantInstancesParams = {
   userId: string;
-  bedId?: string | undefined;
-  plantId?: string | undefined;
+  bedIds?: readonly string[] | undefined;
+  plantIds?: readonly string[] | undefined;
   sort?:
     | {
-        field: 'plantedAt';
+        field: 'sownAt';
         order: 'asc' | 'desc';
       }
     | undefined;
@@ -27,6 +27,8 @@ export type PlantInstanceRef = {
 export interface PlantInstanceRepository {
   /** Inserts a new crop; an id already in use fails with a conflict. */
   save(instance: PlantInstance): Promise<void>;
+  /** Inserts multiple crops atomically; an id already in use fails with a conflict. */
+  saveMany(instances: PlantInstance[]): Promise<void>;
   updateWithDiff(
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives
@@ -35,10 +37,11 @@ export interface PlantInstanceRepository {
     id: string,
     userId: string
   ): Promise<Nullable<PlantInstance>>;
+  findOwnedActiveByIds(ids: string[], userId: string): Promise<PlantInstance[]>;
   listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>>;
-  /** Active crops of the beds, oldest planted first. */
+  /** Active crops of the beds, earliest sown first, crop id breaking ties. */
   findActiveByBedIds(
     bedIds: string[],
     userId: string

@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mongo/MongoPageQuery.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
+import type { TransplantRecordPrimitives } from '../../domain/entities/TransplantRecord.js';
 import {
   PlantInstanceLifecycleStatus,
   type PlantInstancePrimitives
@@ -20,10 +21,11 @@ import type {
   PlantInstanceRepository
 } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { PlantInstancePersistenceMapper } from '../../mappers/interfaces/PlantInstancePersistenceMapper.js';
+import { toMongoTransplantRecord } from './mongoTransplantRecord.js';
 import type { MongoPlantInstanceDocument } from './types/MongoPlantInstanceDocument.js';
 
-// Oldest planted first, `_id` as tie-break, so a bed lists its crops stably.
-const BED_CROPS_SORT = { plantedAt: 1, _id: 1 } as const;
+// Earliest sown first, `_id` as tie-break, so a bed lists its crops stably.
+const BED_CROPS_SORT = { sownAt: 1, _id: 1 } as const;
 
 export type MongoPlantInstanceRepositoryDependencies = {
   db: Db;
@@ -69,12 +71,43 @@ export class MongoPlantInstanceRepository
     return { instanceStatus: PlantInstanceLifecycleStatus.ACTIVE };
   }
 
+  // A transplant is the only diff that changes `bedId` or the history; both
+  // must keep the UUID type the bed queries and indexes match on.
+  protected override normalizePatch(diff: UnknownRecord): {
+    set: UnknownRecord;
+    unset: Record<string, ''>;
+  } {
+    const patch = super.normalizePatch(diff);
+
+    if (typeof patch.set.bedId === 'string') {
+      patch.set.bedId = toMongoId(patch.set.bedId);
+    }
+
+    if (Array.isArray(patch.set.transplants)) {
+      patch.set.transplants = (
+        patch.set.transplants as TransplantRecordPrimitives[]
+      ).map(toMongoTransplantRecord);
+    }
+
+    return patch;
+  }
+
   // Insert-only: the id comes from the client, so an upsert would let a
   // request overwrite someone else's crop. A taken id fails as a conflict.
   async save(instance: PlantInstance): Promise<void> {
     const mongoDocument = this.toMongoDocument(instance);
     await this.handleMongoError(() =>
       this.collection().insertOne(mongoDocument, this.sessionOptions())
+    );
+  }
+
+  async saveMany(instances: PlantInstance[]): Promise<void> {
+    if (instances.length === 0) return;
+    const mongoDocuments = instances.map((instance) =>
+      this.toMongoDocument(instance)
+    );
+    await this.handleMongoError(() =>
+      this.collection().insertMany(mongoDocuments, this.sessionOptions())
     );
   }
 
@@ -89,6 +122,26 @@ export class MongoPlantInstanceRepository
     });
   }
 
+  async findOwnedActiveByIds(
+    ids: string[],
+    userId: string
+  ): Promise<PlantInstance[]> {
+    if (ids.length === 0) return [];
+    const documents = await this.collection()
+      .find<MongoPlantInstanceDocument>(
+        {
+          _id: { $in: ids.map((id) => toMongoId(id)) },
+          userId: toMongoId(userId),
+          ...this.activeFilter()
+        },
+        this.sessionOptions()
+      )
+      .sort(BED_CROPS_SORT)
+      .toArray();
+
+    return documents.map((doc) => this.toDomain(doc));
+  }
+
   async listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>> {
@@ -97,18 +150,18 @@ export class MongoPlantInstanceRepository
       ...this.activeFilter()
     };
 
-    if (params.bedId) {
-      filter.bedId = toMongoId(params.bedId);
+    if (params.bedIds) {
+      filter.bedId = { $in: params.bedIds.map((id) => toMongoId(id)) };
     }
 
-    if (params.plantId) {
-      filter.plantId = toMongoId(params.plantId);
+    if (params.plantIds) {
+      filter.plantId = { $in: params.plantIds.map((id) => toMongoId(id)) };
     }
 
-    // `_id` breaks ties: crops planted at the same instant are common, and
-    // without a total order skip/limit could repeat or skip them across pages.
+    // `_id` breaks ties: crops sown on the same day are common, and without a
+    // total order skip/limit could repeat or skip them across pages.
     const order = params.sort?.order ?? 'desc';
-    const sort: SortOptions = { plantedAt: order, _id: order };
+    const sort: SortOptions = { sownAt: order, _id: order };
 
     const { documents, pagination } =
       await MongoPageQuery.find<MongoPlantInstanceDocument>(

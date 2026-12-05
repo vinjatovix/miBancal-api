@@ -1,0 +1,261 @@
+import { z } from 'zod';
+
+import {
+  ANOMALY_FIELDS,
+  ANOMALY_RELATIONS,
+  type AnomalyField,
+  type AnomalyRelation
+} from '../../../../Contexts/Agro/Anomalies/application/queries/index.js';
+import { EMERGENCE_POINTS } from '../../../../Contexts/Agro/Anomalies/domain/emergence/index.js';
+import type { AnomalyFilter } from '../../../../Contexts/Agro/Anomalies/domain/entities/types/AnomalyFilter.js';
+import {
+  ANOMALY_CATEGORIES,
+  REMEDY_PURPOSES
+} from '../../../../Contexts/Agro/Anomalies/domain/entities/types/index.js';
+import {
+  CONSECUTIVE_DAYS_MAX,
+  HUMIDITY_RANGE,
+  TEMPERATURE_RANGE,
+  WET_LEAVES_MAX_HOURS
+} from '../../../../Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
+import type { QueryOptions } from '../../../../shared/domain/query/interfaces/QueryOptions.js';
+import type { RequestSchemas } from '../../middlewares/validateRequest.js';
+import {
+  enumField,
+  exactField,
+  fieldsetSchema,
+  includeSchema,
+  listQuerySchema,
+  readQuerySchema,
+  textItem
+} from '../../shared/listQuerySchema.js';
+import {
+  citationSourcesSchema,
+  degreeDayBaseTemperatureSchema,
+  degreeDayUpperCutoffSchema,
+  emptyBody,
+  emptyQuery,
+  listSchema,
+  requiredLongTextSchema,
+  requiredShortTextSchema,
+  supportResourceSchema,
+  trimmedLongTextSchema
+} from '../../shared/requestSchemas.js';
+
+// Required texts use the same schemas in create and update, so a PATCH cannot
+// store what create rejects. Optional keys use `.exactOptional()` so the parsed
+// body is assignable to the Anomaly DTOs under `exactOptionalPropertyTypes`.
+
+/** Kebab-case, `1..120` (FR-002). Rejected at the transport boundary. */
+const anomalySlugSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
+    message: 'Expected a kebab-case slug'
+  })
+  // A UUID is valid kebab-case, but reads interpret a UUID-shaped key as an id
+  // (`idOrSlug`), so a UUID-shaped slug would be unreachable by slug. Reserve
+  // the shape at creation to keep the id/slug lookup unambiguous.
+  .refine((value) => !z.uuid().safeParse(value).success, {
+    message: 'A slug cannot have the shape of a UUID'
+  });
+
+const categorySchema = z.enum(ANOMALY_CATEGORIES);
+
+const remedySchema = z.object({
+  input: anomalySlugSchema,
+  purposes: listSchema(z.enum(REMEDY_PURPOSES)).exactOptional(),
+  resources: listSchema(supportResourceSchema).exactOptional()
+});
+
+const remediesSchema = listSchema(remedySchema);
+
+/** List ≤ 50 of trimmed strings ≤ 2000. Blanks/dups dropped by the domain. */
+const textListSchema = listSchema(trimmedLongTextSchema);
+
+// PATCH: `.nullable()` marks the optional fields that `null` clears; required
+// fields keep rejecting `null`.
+const clearable = <T extends z.ZodType>(schema: T) =>
+  schema.nullable().exactOptional();
+
+const countFromSchema = z.object({
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31)
+});
+
+// Order, increase and the mandatory first adults belong to the domain
+// `PestEmergence`: it sees the resulting model, not only the submitted fragment.
+const thresholdSchema = z.object({
+  point: z.enum(EMERGENCE_POINTS),
+  degreeDays: z.number().positive(),
+  approximate: z.boolean().exactOptional(),
+  description: requiredLongTextSchema.exactOptional()
+});
+
+const thresholdsSchema = z
+  .array(thresholdSchema)
+  .min(1)
+  .max(EMERGENCE_POINTS.length);
+
+const createEmergenceSchema = z.object({
+  baseTemperature: degreeDayBaseTemperatureSchema,
+  upperCutoff: degreeDayUpperCutoffSchema.exactOptional(),
+  countFrom: countFromSchema,
+  thresholds: thresholdsSchema,
+  sources: citationSourcesSchema.exactOptional()
+});
+
+const updateEmergenceSchema = z.object({
+  baseTemperature: degreeDayBaseTemperatureSchema.exactOptional(),
+  upperCutoff: clearable(degreeDayUpperCutoffSchema),
+  countFrom: countFromSchema.exactOptional(),
+  thresholds: thresholdsSchema.exactOptional(),
+  sources: clearable(citationSourcesSchema)
+});
+
+// Minimum below maximum and a humidity bound present belong to the domain
+// `FavourableConditions`: it sees the resulting conditions, not the fragment.
+const favourableTemperatureSchema = z
+  .number()
+  .min(TEMPERATURE_RANGE.min)
+  .max(TEMPERATURE_RANGE.max);
+
+const favourableHumidityBoundSchema = z
+  .number()
+  .min(HUMIDITY_RANGE.min)
+  .max(HUMIDITY_RANGE.max);
+
+const favourableTemperatureRangeSchema = z.object({
+  min: favourableTemperatureSchema,
+  max: favourableTemperatureSchema
+});
+
+const favourableHumidityRangeSchema = z.object({
+  min: favourableHumidityBoundSchema.exactOptional(),
+  max: favourableHumidityBoundSchema.exactOptional()
+});
+
+const favourableWetLeavesSchema = z.object({
+  minHours: z.number().gt(0).max(WET_LEAVES_MAX_HOURS)
+});
+
+const favourableConsecutiveDaysSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(CONSECUTIVE_DAYS_MAX);
+
+const createFavourableConditionsSchema = z.object({
+  temperature: favourableTemperatureRangeSchema,
+  humidity: favourableHumidityRangeSchema.exactOptional(),
+  wetLeaves: favourableWetLeavesSchema.exactOptional(),
+  consecutiveDays: favourableConsecutiveDaysSchema,
+  approximate: z.boolean().exactOptional(),
+  sources: citationSourcesSchema.exactOptional()
+});
+
+const updateFavourableConditionsSchema = z.object({
+  temperature: favourableTemperatureRangeSchema.exactOptional(),
+  humidity: clearable(favourableHumidityRangeSchema),
+  wetLeaves: clearable(favourableWetLeavesSchema),
+  consecutiveDays: favourableConsecutiveDaysSchema.exactOptional(),
+  approximate: clearable(z.boolean()),
+  sources: clearable(citationSourcesSchema)
+});
+
+/** A UUID is looked up by id; anything else by slug. Trimmed, `1..200`. */
+const anomalyIdOrSlugParams = z.object({
+  idOrSlug: requiredShortTextSchema
+});
+
+const createAnomalyBody = z.object({
+  id: z.uuid(),
+  slug: anomalySlugSchema,
+  name: requiredShortTextSchema,
+  category: categorySchema,
+  scientificName: requiredShortTextSchema.exactOptional(),
+  description: requiredLongTextSchema.exactOptional(),
+  symptoms: textListSchema.exactOptional(),
+  damage: textListSchema.exactOptional(),
+  causes: textListSchema.exactOptional(),
+  affectedCrops: textListSchema.exactOptional(),
+  prevention: textListSchema.exactOptional(),
+  treatment: textListSchema.exactOptional(),
+  naturalEnemies: textListSchema.exactOptional(),
+  resources: listSchema(supportResourceSchema).exactOptional(),
+  confusedWith: listSchema(anomalySlugSchema).exactOptional(),
+  remedies: remediesSchema.exactOptional(),
+  emergence: createEmergenceSchema.exactOptional(),
+  favourableConditions: createFavourableConditionsSchema.exactOptional()
+});
+
+export const createAnomalyRequest = {
+  query: emptyQuery,
+  body: createAnomalyBody
+} satisfies RequestSchemas;
+
+// JSON Merge Patch: `{}` accepted (no-op), the version check still applies.
+// `id`, `slug`, `version`, `status` and `metadata` are rejected (strict object).
+// Optional texts and guidance lists accept `null` to clear them.
+const updateAnomalyBody = z.object({
+  name: requiredShortTextSchema.exactOptional(),
+  category: categorySchema.exactOptional(),
+  scientificName: clearable(requiredShortTextSchema),
+  description: clearable(requiredLongTextSchema),
+  symptoms: clearable(textListSchema),
+  damage: clearable(textListSchema),
+  causes: clearable(textListSchema),
+  affectedCrops: clearable(textListSchema),
+  prevention: clearable(textListSchema),
+  treatment: clearable(textListSchema),
+  naturalEnemies: clearable(textListSchema),
+  resources: clearable(listSchema(supportResourceSchema)),
+  confusedWith: clearable(listSchema(anomalySlugSchema)),
+  remedies: clearable(remediesSchema),
+  emergence: clearable(updateEmergenceSchema),
+  favourableConditions: clearable(updateFavourableConditionsSchema)
+});
+
+export const updateAnomalyRequest = {
+  params: anomalyIdOrSlugParams,
+  query: emptyQuery,
+  body: updateAnomalyBody
+} satisfies RequestSchemas;
+
+export const deleteAnomalyRequest = {
+  params: anomalyIdOrSlugParams,
+  query: emptyQuery,
+  body: emptyBody
+} satisfies RequestSchemas;
+
+// JSON:API `fields[anomalies]` and `include=remedies`, on every anomaly read.
+const anomalySelection = {
+  fields: fieldsetSchema('anomalies', ANOMALY_FIELDS),
+  include: includeSchema(ANOMALY_RELATIONS)
+};
+
+export const getAnomalyByIdOrSlugRequest = {
+  params: anomalyIdOrSlugParams,
+  query: readQuerySchema(anomalySelection),
+  body: emptyBody
+} satisfies RequestSchemas;
+
+// The output type is checked against what `ListAnomalies` takes.
+const listAnomaliesQuery = listQuerySchema({
+  filter: {
+    slug: exactField(textItem),
+    category: enumField(ANOMALY_CATEGORIES),
+    remedy: exactField(anomalySlugSchema)
+  },
+  sortableKeys: ['name', 'slug'],
+  ...anomalySelection
+}) satisfies z.ZodType<
+  QueryOptions<AnomalyFilter, AnomalyField, AnomalyRelation>
+>;
+
+export const listAnomaliesRequest = {
+  query: listAnomaliesQuery,
+  body: emptyBody
+} satisfies RequestSchemas;

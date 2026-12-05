@@ -31,6 +31,63 @@ Feature: Update a plant
       """
     And response matches OpenAPI contract
 
+  Scenario Outline: Updating a plant whose name has a rank or hybrid sign keeps its derived slug
+    Given a family exists
+    And a plant exists with scientific name "<scientificName>"
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "identity": {
+          "name": {
+            "primary": "Renamed plant"
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response body should contain
+      """
+      { "slug": "<slug>" }
+      """
+    And response matches OpenAPI contract
+
+    Examples:
+      | scientificName                 | slug                          |
+      | Brassica oleracea var. italica | brassica-oleracea-var-italica |
+      | Citrus × limonia               | citrus-limonia                |
+
+  Scenario: Collaborator updates a plant with If-Match
+    Given a family exists
+    And a plant exists
+    And the plant was last updated by another user
+    And I record the current plant
+    And I use If-Match '"0"'
+    When I send a PATCH collaborator request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "identity": {
+          "name": {
+            "primary": "Collaborator Updated Plant"
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response body should contain
+      """
+      {
+        "identity": {
+          "name": {
+            "primary": "Collaborator Updated Plant"
+          }
+        }
+      }
+      """
+    And the response audit data should show the collaborator as last editor
+    And response matches OpenAPI contract
+
   Scenario: Update nested range field
     Given a family exists
     And a plant exists
@@ -1252,3 +1309,428 @@ Feature: Update a plant
     And the response body matches "0" for field "version"
     And the plant should be unchanged
     And response matches OpenAPI contract
+
+  Scenario: Clear the sowing block with null
+    Given a family exists
+    And a plant with a sowing block exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "sowing": null
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response phenology should omit sowing
+    And the stored plant should have no sowing block
+    And response matches OpenAPI contract
+
+  Scenario: Add a complete sowing block to a sowing-free plant
+    Given a family exists
+    And a plant without a sowing block exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "sowing": {
+            "months": [3, 4],
+            "seedsPerHole": { "min": 1, "max": 2 },
+            "germinationDays": { "min": 7, "max": 14 },
+            "methods": { "direct": { "depthCm": { "min": 1, "max": 2 } } }
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response phenology should include sowing
+    And the response body should contain
+      """
+      {
+        "phenology": {
+          "sowing": {
+            "months": [3, 4],
+            "germinationDays": { "min": 7, "max": 14 }
+          }
+        }
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Fail to add an incomplete sowing block to a sowing-free plant
+    Given a family exists
+    And a plant without a sowing block exists
+    And I record the current plant
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "sowing": {
+            "months": [3, 4]
+          }
+        }
+      }
+      """
+    Then the response status code should be 400
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: Merge a single sowing bound on a plant that has sowing
+    Given a family exists
+    And a plant with a sowing block exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "sowing": {
+            "seedsPerHole": { "max": 9 }
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response body should contain
+      """
+      {
+        "phenology": {
+          "sowing": {
+            "seedsPerHole": { "min": 1, "max": 9 }
+          }
+        }
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Updating only traits keeps the stored sowing block
+    Given a family exists
+    And a plant with a sowing block exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "traits": {
+          "lifecycle": "perennial"
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the stored plant should keep its sowing block
+    And response matches OpenAPI contract
+
+  Scenario: Clearing sowing on a sowing-free plant is an idempotent no-op
+    Given a family exists
+    And a plant without a sowing block exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "sowing": null
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"0"'
+    And the response body matches "0" for field "version"
+    And the response phenology should omit sowing
+    And response matches OpenAPI contract
+
+  Scenario: Add a complete thermal profile to a plant without one
+    Given a family exists
+    And a plant without a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "baseTemperature": 10,
+            "upperCutoff": 30,
+            "milestones": [
+              { "milestone": "harvest", "targetGdd": 1200, "fromEvent": "transplant" }
+            ],
+            "sources": ["UC Davis IPM, Tomato degree-day model"]
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "upperCutoff": 30,
+        "milestones": [
+          { "milestone": "harvest", "targetGdd": 1200, "fromEvent": "transplant" }
+        ],
+        "sources": ["UC Davis IPM, Tomato degree-day model"]
+      }
+      """
+    And the stored plant thermal profile should equal the response thermal profile
+    And the stored plant should keep its sowing, flowering and harvest
+    And response matches OpenAPI contract
+
+  Scenario: Change only the thermal cut-off
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": { "upperCutoff": 32 }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "upperCutoff": 32,
+        "milestones": [
+          {
+            "milestone": "harvest",
+            "targetGdd": 1200,
+            "fromEvent": "transplant",
+            "description": "Standard mid-season cultivar"
+          }
+        ],
+        "sources": ["UC Davis IPM, Tomato degree-day model"]
+      }
+      """
+    And the stored plant thermal profile should equal the response thermal profile
+    And response matches OpenAPI contract
+
+  Scenario: Replace the thermal milestones as a whole
+    Given a family exists
+    And a plant with a two-milestone thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "milestones": [
+              { "milestone": "maturity", "targetGdd": 1500, "fromEvent": "sowing" }
+            ]
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "upperCutoff": 30,
+        "milestones": [
+          { "milestone": "maturity", "targetGdd": 1500, "fromEvent": "sowing" }
+        ],
+        "sources": ["UC Davis IPM, Tomato degree-day model"]
+      }
+      """
+    And the stored plant thermal profile should equal the response thermal profile
+    And response matches OpenAPI contract
+
+  Scenario: Mark a thermal milestone as approximate
+    Given a family exists
+    And a plant with a two-milestone thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "milestones": [
+              { "milestone": "flowering", "targetGdd": 700, "fromEvent": "sowing", "approximate": false },
+              { "milestone": "harvest", "targetGdd": 1200, "fromEvent": "transplant", "approximate": true }
+            ]
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal harvest milestone should be marked approximate
+    And the response thermal flowering milestone should carry no approximate flag
+    And the stored plant thermal profile should equal the response thermal profile
+    And response matches OpenAPI contract
+
+  Scenario: Remove the thermal cut-off and sources with null
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": { "upperCutoff": null, "sources": null }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response thermal profile should be
+      """
+      {
+        "baseTemperature": 10,
+        "milestones": [
+          {
+            "milestone": "harvest",
+            "targetGdd": 1200,
+            "fromEvent": "transplant",
+            "description": "Standard mid-season cultivar"
+          }
+        ]
+      }
+      """
+    And the stored plant thermal profile should equal the response thermal profile
+    And response matches OpenAPI contract
+
+  Scenario: Remove the whole thermal profile with null
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": null
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"1"'
+    And the response phenology should omit thermal
+    And the stored plant should have no thermal profile
+    And the stored plant should keep its sowing, flowering and harvest
+    And response matches OpenAPI contract
+
+  Scenario: Resending the stored thermal profile changes nothing
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {
+            "baseTemperature": 10,
+            "upperCutoff": 30,
+            "milestones": [
+              {
+                "milestone": "harvest",
+                "targetGdd": 1200,
+                "fromEvent": "transplant",
+                "description": "Standard mid-season cultivar"
+              }
+            ],
+            "sources": ["UC Davis IPM, Tomato degree-day model"]
+          }
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"0"'
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: An empty thermal object changes nothing
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": {}
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"0"'
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: Removing the thermal profile of a plant without one changes nothing
+    Given a family exists
+    And a plant without a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": null
+        }
+      }
+      """
+    Then the response status code should be 200
+    And the response should have ETag '"0"'
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: Fail to add an incomplete thermal profile
+    Given a family exists
+    And a plant without a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": { "upperCutoff": 30 }
+        }
+      }
+      """
+    Then the response status code should be 400
+    And the response errors should include "phenology.thermal.baseTemperature"
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: Fail to change the thermal profile of a soft-deleted plant
+    Given a family exists
+    And a soft-deleted plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      {
+        "phenology": {
+          "thermal": { "upperCutoff": 32 }
+        }
+      }
+      """
+    Then the response status code should be 404
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario Outline: Fail to apply an invalid thermal change (<case>)
+    Given a family exists
+    And a plant with a thermal profile exists
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/plants/<plantId>" with body
+      """
+      { "phenology": { "thermal": <thermal> } }
+      """
+    Then the response status code should be 400
+    And the response errors should include "<errorPath>"
+    And the plant should be unchanged
+    And response matches OpenAPI contract
+
+    Examples:
+      | case                              | thermal                                                                                                                              | errorPath                                |
+      | base above the stored cut-off     | { "baseTemperature": 32 }                                                                                                            | phenology.thermal.upperCutoff            |
+      | cut-off below the stored base     | { "upperCutoff": 9 }                                                                                                                 | phenology.thermal.upperCutoff            |
+      | repeated milestone names          | { "milestones": [{ "milestone": "harvest", "targetGdd": 1200, "fromEvent": "sowing" }, { "milestone": "harvest", "targetGdd": 900, "fromEvent": "transplant" }] } | phenology.thermal.milestones             |
+      | target of zero                    | { "milestones": [{ "milestone": "harvest", "targetGdd": 0, "fromEvent": "sowing" }] }                                                | phenology.thermal.milestones.0.targetGdd |
+      | null base temperature             | { "baseTemperature": null }                                                                                                          | phenology.thermal.baseTemperature        |
+      | null milestones                   | { "milestones": null }                                                                                                               | phenology.thermal.milestones             |

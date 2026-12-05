@@ -1,0 +1,122 @@
+import { Binary } from 'mongodb';
+
+import { randomReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
+import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
+import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import { ReminderMother } from '../domain/mothers/ReminderMother.js';
+
+describe('reminderPersistenceMapper', () => {
+  it('should store every identifier as a UUID binary', () => {
+    const reminder = ReminderMother.pendingForCrop();
+
+    const document = reminderPersistenceMapper.toMongoDocument(reminder);
+
+    expect(document._id).toBeInstanceOf(Binary);
+    expect(document.userId).toBeInstanceOf(Binary);
+    expect(document.bedId).toBeInstanceOf(Binary);
+    expect(document.plantInstanceId).toBeInstanceOf(Binary);
+  });
+
+  it('should leave absent optional fields out of a bed reminder document', () => {
+    const document = reminderPersistenceMapper.toMongoDocument(
+      ReminderMother.pendingForBed()
+    );
+
+    expect(document).not.toHaveProperty('plantInstanceId');
+    expect(document).not.toHaveProperty('resolvedAt');
+    expect(document).not.toHaveProperty('dismissedReason');
+    expect(document).not.toHaveProperty('notes');
+    expect(document).not.toHaveProperty('anomalySlug');
+    expect(document).not.toHaveProperty('cause');
+    expect(document).not.toHaveProperty('deferral');
+    expect(document).not.toHaveProperty('resolutionCode');
+  });
+
+  it('should store who made the reminder', () => {
+    const document = reminderPersistenceMapper.toMongoDocument(
+      ReminderMother.pendingForBed()
+    );
+
+    expect(document.origin).toBe('user');
+  });
+
+  it('should store the previous reminder of a follow-up as a UUID binary', () => {
+    const previousReminderId = randomReminderId();
+
+    const document = reminderPersistenceMapper.toMongoDocument(
+      ReminderMother.systemFollowUp(previousReminderId)
+    );
+
+    expect(document.origin).toBe('system');
+    expect(document.cause).toEqual({
+      kind: 'followUp',
+      previousReminderId: toMongoId(previousReminderId)
+    });
+  });
+
+  it('should copy an anomaly risk, its slug, a deferral and a resolution code as they are', () => {
+    const risk = reminderPersistenceMapper.toMongoDocument(
+      ReminderMother.systemAnomalyRisk('emergenceWindow', 'aphid')
+    );
+    const deferred = reminderPersistenceMapper.toMongoDocument(
+      ReminderMother.deferred(['2026-12-08'], { scheduledDate: '2026-12-06' })
+    );
+    const closed = reminderPersistenceMapper.toMongoDocument(
+      ReminderMother.dismissedBySystem('bedRemoved')
+    );
+
+    expect(risk.cause).toEqual({
+      kind: 'anomalyRisk',
+      outlookEntry: 'emergenceWindow'
+    });
+    expect(risk.anomalySlug).toBe('aphid');
+    expect(deferred.deferral).toEqual({
+      originalDate: '2026-12-06',
+      reason: 'rain'
+    });
+    expect(closed.resolutionCode).toBe('bedRemoved');
+  });
+
+  it('should keep the due day as a calendar-day string and the resolution as a date', () => {
+    const document = reminderPersistenceMapper.toMongoDocument(
+      ReminderMother.completed()
+    );
+
+    expect(document.scheduledDate).toBe(ReminderMother.DEFAULT_DAY);
+    expect(document.resolvedAt).toEqual(ReminderMother.RESOLVED_AT);
+  });
+
+  it.each([
+    ['a bed reminder', () => ReminderMother.pendingForBed()],
+    ['a crop reminder', () => ReminderMother.pendingForCrop()],
+    ['a completed reminder', () => ReminderMother.completed()],
+    [
+      'a dismissed reminder with a reason',
+      () => ReminderMother.dismissedWithReason('rain', { notes: 'kept' })
+    ],
+    [
+      'a system follow-up',
+      () => ReminderMother.systemFollowUp(randomReminderId())
+    ],
+    [
+      'a system treatment for an anomaly risk',
+      () => ReminderMother.systemAnomalyRisk('favourableConditions', 'aphid')
+    ],
+    [
+      'a deferred reminder',
+      () => ReminderMother.deferred(['2026-12-08', '2026-12-09'])
+    ],
+    [
+      'a reminder completed by the system',
+      () => ReminderMother.completedBySystem()
+    ]
+  ])('should round-trip %s', (_label, build) => {
+    const reminder = build();
+
+    const roundTripped = reminderPersistenceMapper.fromMongoDocument(
+      reminderPersistenceMapper.toMongoDocument(reminder)
+    );
+
+    expect(roundTripped.toPrimitives()).toEqual(reminder.toPrimitives());
+  });
+});

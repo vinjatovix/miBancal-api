@@ -6,6 +6,7 @@ import {
 } from '../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import {
   booleanField,
+  dayRangeField,
   enumField,
   fieldsetSchema,
   identifierField,
@@ -31,11 +32,18 @@ const UNKNOWN_FIELD = 'Unknown field';
 const USE_IN = "Use 'in' to match any of several values";
 const USE_HAS_ANY = "Use 'hasAny' to match any of several values";
 const ONE_OPERATOR = 'Use one operator per field';
+const DAY_RANGE = "Use 'gte', 'lte' or both";
 
 const UUID_A = '0190a6a0-0000-7000-8000-000000000001';
 const UUID_B = '0190a6a0-0000-7000-8000-000000000002';
 
 const SENTINEL = 'zz-sentinel-9f3c';
+
+const uuids = (count: number): string[] =>
+  Array.from(
+    { length: count },
+    (_, i) => `0190a6a0-0000-7000-8000-${String(i).padStart(12, '0')}`
+  );
 
 // A listing that declares one field of every type.
 const listThingsRequest = {
@@ -43,11 +51,13 @@ const listThingsRequest = {
     filter: {
       name: textField(),
       owner: identifierField(),
+      batch: identifierField({ maxItems: REQUEST_LIMITS.batchIds }),
       lifeCycle: enumField(['annual', 'biennial', 'perennial']),
       tags: listField(textItem),
       months: listField(monthItem),
       size: rangeField(),
-      flag: booleanField()
+      flag: booleanField(),
+      due: dayRangeField()
     },
     sortableKeys: ['name', 'slug']
   })
@@ -233,6 +243,79 @@ describe('listQuerySchema', () => {
     );
   });
 
+  describe('identifier lists with their own cap', () => {
+    it('should keep the shared cap when no cap is given', async () => {
+      const filter = await filterOf({
+        owner: { in: uuids(REQUEST_LIMITS.listItems).join(',') }
+      });
+
+      expect(filter?.owner?.in).toHaveLength(REQUEST_LIMITS.listItems);
+    });
+
+    it('should reject one entry above the shared cap when no cap is given', async () => {
+      const errors = await errorsOf({
+        filter: { owner: { in: uuids(REQUEST_LIMITS.listItems + 1).join(',') } }
+      });
+
+      expect(Object.keys(errors)).toEqual(['filter.owner.in']);
+    });
+
+    it('should accept as many entries as its cap', async () => {
+      const filter = await filterOf({
+        batch: { in: uuids(REQUEST_LIMITS.batchIds) }
+      });
+
+      expect(filter?.batch?.in).toHaveLength(REQUEST_LIMITS.batchIds);
+    });
+
+    it('should reject one entry above its cap', async () => {
+      const errors = await errorsOf({
+        filter: { batch: { in: uuids(REQUEST_LIMITS.batchIds + 1).join(',') } }
+      });
+
+      expect(Object.keys(errors)).toEqual(['filter.batch.in']);
+    });
+
+    it('should count repeated entries as sent', async () => {
+      const repeated = Array.from(
+        { length: REQUEST_LIMITS.batchIds + 1 },
+        () => UUID_A
+      );
+
+      const errors = await errorsOf({ filter: { batch: { in: repeated } } });
+
+      expect(Object.keys(errors)).toEqual(['filter.batch.in']);
+    });
+
+    it('should drop blank entries before counting', async () => {
+      const filter = await filterOf({ batch: { in: `${UUID_A},,${UUID_B}` } });
+
+      expect(filter).toEqual({ batch: { in: [UUID_A, UUID_B] } });
+    });
+
+    it('should reject a list with no entry left', async () => {
+      const errors = await errorsOf({ filter: { batch: { in: ' , ' } } });
+
+      expect(Object.keys(errors)).toEqual(['filter.batch.in']);
+    });
+
+    it('should report a malformed entry at its index', async () => {
+      const errors = await errorsOf({
+        filter: { batch: { in: `${UUID_A},not-a-uuid` } }
+      });
+
+      expect(Object.keys(errors)).toEqual(['filter.batch.in.1']);
+    });
+
+    it('should still reject eq and in together', async () => {
+      const errors = await errorsOf({
+        filter: { batch: { eq: UUID_A, in: UUID_B } }
+      });
+
+      expect(errors).toEqual({ 'filter.batch': ONE_OPERATOR });
+    });
+  });
+
   describe('item types', () => {
     it.each([
       ['text too long', 'name', 'eq', 'x'.repeat(REQUEST_LIMITS.shortText + 1)],
@@ -321,6 +404,54 @@ describe('listQuerySchema', () => {
         name: { contains: 'ros' },
         lifeCycle: { eq: 'annual' }
       });
+    });
+  });
+
+  describe('day range', () => {
+    it.each([
+      ['a start alone', { gte: '2026-12-01' }],
+      ['an end alone', { lte: '2026-12-07' }],
+      ['both bounds', { gte: '2026-12-01', lte: '2026-12-07' }]
+    ])('should accept %s', async (_label, range) => {
+      const filter = await filterOf({ due: range });
+
+      expect(filter).toEqual({ due: range });
+    });
+
+    it('should accept a start after the end', async () => {
+      const filter = await filterOf({
+        due: { gte: '2026-12-07', lte: '2026-12-01' }
+      });
+
+      expect(filter).toEqual({ due: { gte: '2026-12-07', lte: '2026-12-01' } });
+    });
+
+    it.each(['gte', 'lte'])(
+      'should reject a %s bound that is not a calendar day',
+      async (bound) => {
+        const errors = await errorsOf({
+          filter: { due: { [bound]: '2026-02-30' } }
+        });
+
+        expect(errors).toHaveProperty([`filter.due.${bound}`]);
+      }
+    );
+
+    it.each(['eq', 'in', 'gt', 'lt', 'contains'])(
+      'should reject the undeclared operator %s',
+      async (operator) => {
+        const errors = await errorsOf({
+          filter: { due: { [operator]: '2026-12-01' } }
+        });
+
+        expect(errors).toEqual({ [`filter.due.${operator}`]: UNKNOWN_FIELD });
+      }
+    );
+
+    it('should reject a range without bounds', async () => {
+      const errors = await errorsOf({ filter: { due: {} } });
+
+      expect(errors).toEqual({ 'filter.due': DAY_RANGE });
     });
   });
 

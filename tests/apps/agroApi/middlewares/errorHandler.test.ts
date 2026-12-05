@@ -4,9 +4,11 @@ import httpStatus from 'http-status';
 import { errorHandler } from '../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import {
   DomainException,
+  DomainConcurrentModificationException,
   DomainConflictException,
   DomainForbiddenException,
   DomainNotFoundException,
+  DomainServiceUnavailableException,
   DomainStaleVersionException,
   DomainUnauthorizedException,
   InvalidArgumentException
@@ -129,6 +131,18 @@ describe('errorHandler middleware', () => {
     });
   });
 
+  it('should map DomainConcurrentModificationException to 409 Conflict', () => {
+    const error = new DomainConcurrentModificationException();
+
+    errorHandler({ logger: mockLogger })(error, req, res, next);
+
+    expect(mockRes.status).toHaveBeenCalledWith(httpStatus.CONFLICT);
+    expect(mockRes.json).toHaveBeenCalledWith({
+      message: 'The resource was modified concurrently, try again',
+      errors: { conflictType: 'concurrentModification' }
+    });
+  });
+
   it('should map DomainStaleVersionException to 412 Precondition Failed without ETag', () => {
     const error = new DomainStaleVersionException('Bed version mismatch: 1');
 
@@ -157,6 +171,17 @@ describe('errorHandler middleware', () => {
     expect(mockRes.status).toHaveBeenCalledWith(httpStatus.UNAUTHORIZED);
     expect(mockRes.json).toHaveBeenCalledWith({
       message: 'Unauthorized action'
+    });
+  });
+
+  it('should map DomainServiceUnavailableException to 503 Service Unavailable', () => {
+    const error = new DomainServiceUnavailableException('Provider down');
+
+    errorHandler({ logger: mockLogger })(error, req, res, next);
+
+    expect(mockRes.status).toHaveBeenCalledWith(httpStatus.SERVICE_UNAVAILABLE);
+    expect(mockRes.json).toHaveBeenCalledWith({
+      message: 'Provider down'
     });
   });
 

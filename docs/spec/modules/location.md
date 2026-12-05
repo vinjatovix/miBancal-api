@@ -1,0 +1,212 @@
+# Module: Location
+
+**Status**: Currently implemented ([Iteration 29](../../roadmap.md#iteration-29-user-locations-aggregate-and-bed-climate-snapshot), [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md) & [Iteration 84g](../../roadmap.md#iteration-84g-spring-emergence-windows-for-pests)).
+
+## 1. PURPOSE
+
+A per-user growing site. A user can own several `Location`s (e.g. a year-round
+home garden and a seasonal holiday plot), each carrying its own optional
+geographic context and spatial configuration (orientation and physical canvas dimensions).
+`Location` is the single source of truth for geography and spatial layout coordinates:
+the `User` aggregate carries none (see auth.md §5).
+
+## 2. AGGREGATE
+
+Collection `locations`, one document per site, owned by exactly one user.
+
+| Field              | Type                                | Required | Notes                                                                                                                                 |
+| ------------------ | ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | UUID                                | yes      | Client-suppliable, like `Bed`.                                                                                                        |
+| `userId`           | UUID                                | yes      | Owner, resolved from the session; never from the body.                                                                                |
+| `name`             | string                              | yes      | Trimmed, 1–100 chars. Unique among the owner's **active** locations, compared case/accent-insensitively (`es` collation, strength 1). |
+| `latitude`         | number (−90–90)                     | no       | Together with `longitude`: both or neither.                                                                                           |
+| `longitude`        | number (−180–180)                   | no       | Together with `latitude`: both or neither.                                                                                            |
+| `northAngle`       | number (0–359)                      | no       | Geographic orientation: 0° = North along positive Y-axis, measured clockwise in degrees.                                              |
+| `canvasDimensions` | `{ width: number, height: number }` | no       | Physical dimensions of the site/parcel in centimeters (positive integers).                                                            |
+| `status`           | `'active' \| 'deleted'`             | yes      | Soft-delete marker.                                                                                                                   |
+| `deletedAt`        | Date                                | no       | Present iff `status === 'deleted'`.                                                                                                   |
+| `metadata`         | audit                               | yes      | `createdAt/By`, `updatedAt/By`.                                                                                                       |
+| `version`          | number                              | yes      | Optimistic concurrency.                                                                                                               |
+
+The location stores no time zone and no hemisphere: the site's current day comes
+from the weather forecast's time zone, and the hemisphere is derived from the
+sign of the latitude (zero counts as north; unknown without coordinates).
+
+Absent optional fields are omitted — never stored as `null`. Soft-deleting
+frees the name for reuse (the uniqueness index is partial: `status: 'active'`).
+
+## 3. API CONTRACT
+
+Every route is auth-guarded and owner-scoped; cross-owner access answers
+`404` without disclosure.
+
+| Method   | Path                                     | Notes                                                                                                                                                                         |
+| -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/locations`                      | Creates location; accepts name, optional geographic fields, `northAngle`, and `canvasDimensions`. Duplicate active name → `409`.                                              |
+| `GET`    | `/api/v1/locations`                      | Paginated `{ data, pagination }`; sortable by `name`, `createdAt`.                                                                                                            |
+| `GET`    | `/api/v1/locations/{id}`                 | Strong ETag. Returns location details including spatial attributes.                                                                                                           |
+| `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`. |
+| `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                     |
+| `GET`    | `/api/v1/locations/{id}/layout`          | Returns site canvas dimensions, placed beds with relative coordinates/rotation, projected plant coordinates, and cross-bed companion relationships. Strong ETag.              |
+| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and favourable weather at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                   |
+| `GET`    | `/api/v1/anomaly-alerts`                 | For the user: how many distinct anomalies threaten crops `now` and `soon`, per active location and in total (§3.2). One object, no pagination, no ETag.                       |
+| `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.       |
+
+### 3.1 Anomaly outlook (Iterations 84g, 84h and 84i)
+
+`GET /api/v1/locations/{id}/anomaly-outlook` tells the owner when the first spring
+generation of each pest is due at the site, when the weather favours each disease
+and pest, and which of the location's crops each one threatens. It is computed on
+each read, never stored, and carries **no `ETag`**: its content changes with the
+weather and the crops while the location's version does not. A foreign, deleted or
+unknown location answers `404`.
+
+- Without coordinates: `{ status: 'unavailable', reason: 'noSiteCoordinates' }`,
+  with no other read.
+- Otherwise: `{ status: 'available', asOf, hemisphere, emergenceWindows,
+favourableConditions, cropsWithoutAnomalyList }`: one window per active pest with
+  an [emergence model](knowledge.md), and one entry per active disease or pest with
+  [favourable conditions](knowledge.md), both by slug. Every modelled anomaly is
+  listed, even when it threatens no crop.
+- **Season**: the calendar year in the north; 1 July to 30 June in the south, where
+  the model's count-from day moves six months later (to the month's last day when
+  shorter) and every window is marked `approximate`.
+- **Window**: `countFrom`, `started`, the degree days accumulated over the completed
+  days since `countFrom` (the daily rule of crop thermal progress), the days without
+  weather, and each threshold either `reached` with its day or `expected` with a
+  projection: a forecast day, a range from the typical temperatures ±1.5 °C, or
+  `unavailable` (`weatherHistoryIncomplete` when more than 7 counted days have no
+  weather, `typicalTemperaturesUnavailable`, `notReachedWithinYear`).
+- **Favourable conditions** (Iteration 84h): each entry lists the 7 completed days
+  before `asOf`, then the forecast days from `asOf` (up to 16; the 16 days from
+  `asOf` without weather when no forecast can be obtained), each marked
+  `favourable`, `notFavourable` or `withoutWeather`. A day is favourable when its
+  mean temperature (the midpoint of min and max when no mean is known) lies in the
+  range, its mean humidity meets the humidity range when there is one, and its
+  expected hours of wet leaves reach `wetLeaves.minHours` when the conditions need
+  them; any criterion failed makes it not favourable, otherwise any measurement
+  missing makes it without weather. Each run of at least `consecutiveDays`
+  favourable days is a stretch with `firstDay`, `requirementMetOn`, `lastDay` and
+  a `timing` of `ended`, `underWay` or `expected`; a day without weather ends a
+  run. The entry carries `daysWithoutWeather` and is `approximate` when the
+  conditions are or need wet leaves. The hemisphere changes nothing. Present it
+  as "favourable conditions: inspect or protect", never as infection.
+
+#### Crop risk (Iteration 84i)
+
+Every window and every favourable-conditions entry also carries `affectedCrops`,
+`remedies` and `attention`.
+
+- **Living crops read**: the location's beds that are not deleted, their active
+  crops that are neither `harvested` nor `dead` (`PlantInstance.isLiving()`, the
+  same rule as the layout's companion graph), and, for their plants, the stored
+  slug and anomaly list, whatever the plant's status: a crop of a plant retired
+  from the catalog keeps its slug and list. Every read is scoped to the owner.
+- **Indoor and greenhouse**: crops in an `indoor` bed are never listed (the outdoor
+  weather does not apply to them). A crop in a `greenhouse` bed is listed with the
+  warning `greenhouse` (the same code crop thermal progress uses); a bed without an
+  environment counts as outdoor.
+- **`affectedCrops`**: the living, non-indoor crops whose plant's anomaly list names
+  the entry's slug, each as `{ plantInstanceId, bedId, plantId, plantSlug,
+warnings }`. It is not the sheet's free-text `affectedCrops`.
+- **`cropsWithoutAnomalyList`**: listed once, at the top level, the living,
+  non-indoor crops whose plant declares no anomaly list (absent or empty): no risk
+  can be shown for them because the plant is not curated, not because it is safe.
+  A crop whose plant names only anomalies without a weather model is in neither
+  list.
+- Every crop list is ordered by `bedId`, then `plantInstanceId`.
+- **`remedies`**: the anomaly's remedy links whose garden input is active, as
+  `{ slug, name, purposes }` (`purposes` empty when the link states none). Links
+  whose purposes include `preventive` come first, then the rest, each group in the
+  stored order. A link to a retired garden input is left out, unlike the anomaly
+  sheet's `include=remedies` embed, which shows it as its plain slug. The names
+  are read once per outlook.
+- **`attention`** depends on the weather only, never on the crops: two locations
+  with the same weather get the same levels. From most to least urgent: `now`,
+  `soon`, `watch`, `none`.
+
+  Pest window, by the state of its first-adults threshold (`start`) and its end
+  threshold (`end`, when the model has one); the `peak` threshold is ignored:
+
+  | First adults (`start`)                        | End threshold    | Attention                                    |
+  | --------------------------------------------- | ---------------- | -------------------------------------------- |
+  | expected on a forecast day                    | any              | `soon`                                       |
+  | expected within a typical-temperature range   | any              | `watch`                                      |
+  | expected, no date: incomplete weather history | any              | `watch`                                      |
+  | expected, no date: no typical temperatures    | any              | `watch`                                      |
+  | expected, not reached within a year           | any              | `none`                                       |
+  | reached                                       | expected         | `now`                                        |
+  | reached                                       | reached          | `none`                                       |
+  | reached on day _r_                            | not in the model | `now` from _r_ to _r_ + 7 days, then `watch` |
+
+  A new season starts with first adults expected again.
+
+  Favourable-conditions entry: the most urgent of its stretches, where an
+  `underWay` stretch is `now`, an `expected` one is `soon` and an `ended` one is
+  `watch`; `none` without stretches.
+
+  Clients treat an unknown `attention`, unavailable `reason` or crop warning value
+  as unavailable: these lists may grow without a new version.
+
+#### Read sequence
+
+1. The owned, active location (otherwise `404`); without coordinates, the
+   unavailable outlook, with no other read.
+2. In parallel: the active pests with an emergence model, the active sheets with
+   favourable conditions (both projecting their remedy links), and the living
+   crops (beds, then crops, then one read of their plants' lists).
+3. In parallel: the site's weather, read once for both lists through the Agro port
+   `SiteWeatherReader` ([weather.md §8](weather.md)), and the names of every
+   linked active garden input, in one read skipped when no anomaly links one.
+
+### 3.2 Anomaly alert summary (Iteration 84s)
+
+`GET /api/v1/anomaly-alerts` answers the in-app badge in one request: for each
+active location of the user, how many distinct anomalies of its anomaly outlook
+(§3.1) threaten a living crop `now` and how many `soon`, plus the totals.
+
+- **Counting rule**: only outlook entries (emergence windows and
+  favourable-conditions entries) whose `affectedCrops` is not empty count. Entries
+  are grouped by anomaly `slug`; each anomaly counts once, at the most urgent
+  `attention` among its entries with crops. `watch` and `none` add nothing.
+- **Parity with the outlook**: the summary runs the same assessment as the
+  outlook for each location, with the same living crops, indoor exclusion,
+  greenhouse inclusion and attention rule, and reduces its result. A use-case test
+  builds both over the same data and pins that they agree. Remedy names are not
+  read: they never change `affectedCrops` or `attention`.
+- **Locations**: every active location of the user, including those with nothing
+  to report, ordered by name under the `es`/strength-1 collation (case and
+  accents ignored), then by id. A location without coordinates is
+  `{ status: 'unavailable', reason }` with the outlook's reason, carries no counts
+  and adds nothing to the totals: never "no risk". Clients treat an unknown
+  `status` or `reason` as unavailable.
+- **Shape**: `{ totals: { now, soon }, locations: [{ locationId, status, now, soon }
+| { locationId, status, reason }] }`. It is a computed read of the user's
+  workspace, bounded by their few locations, not a listing of a stored resource,
+  so it takes no `filter`, `sort` or `pagination` and answers one object; any
+  query parameter or body answers `400`. No ETag: the content changes with the
+  weather.
+- **Reads per request**: the user's locations once; when any has coordinates,
+  both anomaly catalogs once, the living crops of each such location
+  concurrently, and the weather in one `SiteWeatherReader` call, which reads one
+  weather outlook per weather cell ([weather.md §8](weather.md)). Without any
+  location with coordinates, nothing else is read.
+- **Failure**: as the outlook. A cold cell waits for its forecast; a provider
+  failure does not fail the request, each location counts with the weather that
+  is available; any other error fails the whole request.
+
+## 4. RELATIONSHIPS
+
+- **Location → Bed**:
+  - **Geographic Snapshot**: see bed.md §4.3 — `CreateBed`/`UpdateBed` accept an
+    optional `locationId` that resolves to an owned active `Location` and
+    copies its geography into the bed as a static, immutable snapshot.
+    Editing or deleting the source `Location` never changes an existing bed's geographic snapshot.
+  - **Spatial Placement & Layout**: Beds referencing a `locationId` can be positioned
+    inside the Location's 2D canvas (`position: { x, y }`, `rotation: 0–359`). The Location
+    aggregates placed beds and coordinates validation (preventing overlapping beds and canvas overflow).
+- **Location → Plant Relations & Spatial Engine**:
+  - The Location serves as the global frame of reference for `SpatialProjectionService` and
+    `CrossBedCompanionService`, projecting local crop coordinates into global coordinates and resolving
+    companion synergies/antagonisms across neighboring beds.
+- **Location → User**: `userId` only; `User` carries no geography or spatial state of its own.

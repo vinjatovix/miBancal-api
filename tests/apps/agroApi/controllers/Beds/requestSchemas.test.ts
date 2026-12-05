@@ -13,6 +13,8 @@ import {
   type ValidatedRequest
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { REQUEST_LIMITS } from '../../../../../src/apps/agroApi/shared/requestSchemas.js';
+import { BED_ENVIRONMENTS } from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedEnvironment.js';
+import { BED_TYPES } from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
@@ -21,8 +23,10 @@ import {
   runWithValidation
 } from '../../shared/fixtures/httpFakes.js';
 import {
+  buildClassifiedCreateBedBody,
   buildCreateBedBody,
-  buildUpdateBedBody
+  buildUpdateBedBody,
+  INVALID_CLASSIFICATION_VALUES
 } from './fixtures/bedBodies.js';
 
 type RequestParts = Parameters<typeof buildRequest>[0];
@@ -87,6 +91,12 @@ describe('Bed requestSchemas', () => {
       ],
       ['a null name', { name: null }, 'name'],
       ['an id that is not a UUID', { id: 'bed-1' }, 'id'],
+      ['a null locationId', { locationId: null }, 'locationId'],
+      [
+        'a locationId that is not a UUID',
+        { locationId: 'loc-1' },
+        'locationId'
+      ],
       ...DIMENSIONS.flatMap((field): InvalidCase[] => [
         [`a zero ${field}`, { [field]: 0 }, field],
         [`a negative ${field}`, { [field]: -1 }, field],
@@ -115,8 +125,10 @@ describe('Bed requestSchemas', () => {
     it('should report one error per missing field for an empty body', async () => {
       const errors = await errorsOf(createBedRequest, { body: {} });
 
-      expect(Object.keys(errors).sort()).toEqual(
-        ['depth', 'height', 'id', 'name', 'width'].sort()
+      expect(Object.keys(errors).sort((a, b) => a.localeCompare(b))).toEqual(
+        ['depth', 'height', 'id', 'locationId', 'name', 'width'].sort((a, b) =>
+          a.localeCompare(b)
+        )
       );
     });
 
@@ -171,6 +183,65 @@ describe('Bed requestSchemas', () => {
     });
   });
 
+  describe('listBedsRequest query', () => {
+    it.each([
+      ['plantInstances', { include: 'plantInstances' }],
+      ['location', { include: 'location' }],
+      ['plantInstances,location', { include: 'plantInstances,location' }],
+      ['location,plantInstances', { include: 'location,plantInstances' }],
+      ['filter.locationId', { filter: { locationId: random.uuid() } }],
+      [
+        'filter.locationId.eq',
+        { filter: { locationId: { eq: random.uuid() } } }
+      ],
+      ['filter[locationId]', { 'filter[locationId]': random.uuid() }],
+      ['filter[locationId][eq]', { 'filter[locationId][eq]': random.uuid() }]
+    ])('accepts valid query with %s', async (_label, query) => {
+      const parsed = await parsedOf(listBedsRequest, { query });
+
+      expect(parsed.query).toEqual(query);
+    });
+
+    it.each([
+      ['invalid include', { include: 'crops' }, 'include'],
+      ['empty include', { include: '' }, 'include'],
+      [
+        'non-UUID filter[locationId]',
+        { 'filter[locationId]': 'not-a-uuid' },
+        'filter[locationId]'
+      ]
+    ])('rejects %s', async (_label, query, field) => {
+      const errors = await errorsOf(listBedsRequest, { query });
+
+      expect(Object.keys(errors)).toEqual([field]);
+    });
+  });
+
+  describe('getBedByIdRequest query', () => {
+    it.each([
+      ['plantInstances', { include: 'plantInstances' }],
+      ['location', { include: 'location' }],
+      ['plantInstances,location', { include: 'plantInstances,location' }],
+      ['location,plantInstances', { include: 'location,plantInstances' }]
+    ])('accepts valid include query with %s', async (_label, query) => {
+      const parsed = await parsedOf(getBedByIdRequest, {
+        params: bedParams(),
+        query
+      });
+
+      expect(parsed.query).toEqual(query);
+    });
+
+    it('rejects invalid include', async () => {
+      const errors = await errorsOf(getBedByIdRequest, {
+        params: bedParams(),
+        query: { include: 'invalid' }
+      });
+
+      expect(Object.keys(errors)).toEqual(['include']);
+    });
+  });
+
   describe.each([
     ['getBedByIdRequest', getBedByIdRequest],
     ['updateBedRequest', updateBedRequest],
@@ -191,7 +262,11 @@ describe('Bed requestSchemas', () => {
       ['an empty body', {}],
       ['only the name', { name: 'Bed' }],
       ['only the depth', { depth: 40 }],
-      ['every field', buildUpdateBedBody()]
+      ['every field', buildUpdateBedBody()],
+      ['a valid position', { position: { x: 10, y: -20 } }],
+      ['a null position', { position: null }],
+      ['a valid rotation at lower bound', { rotation: 0 }],
+      ['a valid rotation at upper bound', { rotation: 359 }]
     ])('should accept %s', async (_label, body) => {
       const parsed = await parsedOf(updateBedRequest, {
         params: bedParams(),
@@ -213,6 +288,32 @@ describe('Bed requestSchemas', () => {
     it.each<InvalidCase>([
       ['a null name', { name: null }, 'name'],
       ['a blank name', { name: '  ' }, 'name'],
+      ['a null locationId', { locationId: null }, 'locationId'],
+      [
+        'an Infinity position x',
+        { position: { x: Infinity, y: 10 } },
+        'position'
+      ],
+      [
+        '-Infinity position x',
+        { position: { x: -Infinity, y: 10 } },
+        'position'
+      ],
+      ['a NaN position x', { position: { x: NaN, y: 10 } }, 'position'],
+      [
+        'an Infinity position y',
+        { position: { x: 10, y: Infinity } },
+        'position'
+      ],
+      [
+        '-Infinity position y',
+        { position: { x: 10, y: -Infinity } },
+        'position'
+      ],
+      ['a NaN position y', { position: { x: 10, y: NaN } }, 'position'],
+      ['a negative rotation', { rotation: -1 }, 'rotation'],
+      ['a rotation above 359', { rotation: 360 }, 'rotation'],
+      ['a non-integer rotation', { rotation: 45.5 }, 'rotation'],
       ...DIMENSIONS.flatMap((field): InvalidCase[] => [
         [`a null ${field}`, { [field]: null }, field],
         [`a zero ${field}`, { [field]: 0 }, field]
@@ -246,6 +347,98 @@ describe('Bed requestSchemas', () => {
       });
 
       expect(errors).toEqual({ x: UNKNOWN_FIELD });
+    });
+  });
+
+  describe('environment and bed type', () => {
+    describe('createBedRequest', () => {
+      it.each(BED_ENVIRONMENTS)(
+        'should accept the %s environment',
+        async (environment) => {
+          const body = buildCreateBedBody({ environment });
+
+          const parsed = await parsedOf(createBedRequest, { body });
+
+          expect(parsed.body).toEqual(body);
+        }
+      );
+
+      it.each(BED_TYPES)('should accept the %s type', async (bedType) => {
+        const body = buildCreateBedBody({ bedType });
+
+        const parsed = await parsedOf(createBedRequest, { body });
+
+        expect(parsed.body).toEqual(body);
+      });
+
+      it('should accept both attributes together', async () => {
+        const body = buildClassifiedCreateBedBody();
+
+        const parsed = await parsedOf(createBedRequest, { body });
+
+        expect(parsed.body).toEqual(body);
+      });
+
+      it('should accept a body without either attribute', async () => {
+        const parsed = await parsedOf(createBedRequest, {
+          body: buildCreateBedBody()
+        });
+
+        expect(parsed.body).not.toHaveProperty('environment');
+        expect(parsed.body).not.toHaveProperty('bedType');
+      });
+
+      it.each(INVALID_CLASSIFICATION_VALUES)(
+        'should reject %s',
+        async (_label, field, value) => {
+          const errors = await errorsOf(createBedRequest, {
+            body: buildCreateBedBody({ [field]: value })
+          });
+
+          expect(Object.keys(errors)).toEqual([field]);
+        }
+      );
+
+      it.each(['environment', 'bedType'])(
+        'should reject a null %s, as there is nothing to clear yet',
+        async (field) => {
+          const errors = await errorsOf(createBedRequest, {
+            body: buildCreateBedBody({ [field]: null })
+          });
+
+          expect(Object.keys(errors)).toEqual([field]);
+        }
+      );
+    });
+
+    describe('updateBedRequest', () => {
+      it.each([
+        ...BED_ENVIRONMENTS.map((environment) => ({ environment })),
+        ...BED_TYPES.map((bedType) => ({ bedType })),
+        { environment: null },
+        { bedType: null },
+        { environment: 'indoor', bedType: null },
+        { name: 'Bed' }
+      ])('should accept %o', async (body) => {
+        const parsed = await parsedOf(updateBedRequest, {
+          params: bedParams(),
+          body
+        });
+
+        expect(parsed.body).toEqual(body);
+      });
+
+      it.each(INVALID_CLASSIFICATION_VALUES)(
+        'should reject %s',
+        async (_label, field, value) => {
+          const errors = await errorsOf(updateBedRequest, {
+            params: bedParams(),
+            body: { [field]: value }
+          });
+
+          expect(Object.keys(errors)).toEqual([field]);
+        }
+      );
     });
   });
 });

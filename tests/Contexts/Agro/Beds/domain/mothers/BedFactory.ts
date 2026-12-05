@@ -17,6 +17,7 @@ function baseBed(overrides: BedOverrides = {}): BedProps {
   const defaults: BedProps = {
     id: randomBedId(),
     userId: randomUserId(),
+    locationId: random.uuid(),
     name: new BedName(`Bed ${random.integer({ min: 1, max: 100 })}`),
     width: PositiveNumber.create(100),
     height: PositiveNumber.create(200),
@@ -66,7 +67,7 @@ export class BedFactory {
     });
   }
 
-  static fromUser(user: UserSessionInfo): Bed {
+  static fromUser(user: UserSessionInfo, overrides: BedOverrides = {}): Bed {
     return Bed.create({
       ...baseBed(),
       ...randomSize(),
@@ -74,7 +75,8 @@ export class BedFactory {
       userId: createUserId(user.id),
       name: randomName(),
       metadata: Metadata.create(user.username),
-      deleted: false
+      deleted: false,
+      ...overrides
     });
   }
 }

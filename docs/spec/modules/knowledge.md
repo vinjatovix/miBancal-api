@@ -1,6 +1,6 @@
 # MODULE: KNOWLEDGE SYSTEM
 
-version: 1.4.0
+version: 1.4.1
 source-spec: v1.4.0
 status: stable
 
@@ -34,24 +34,66 @@ Rules:
 
 ### 3.1 Anomaly
 
-Unifies pests, diseases (pathogens), physiological disorders, and weeds into a single diagnostic concept.
+Unifies pests, diseases (pathogens), and physiological disorders into a single diagnostic concept.
 
 #### Fields
 
-- id (UUID)
-- name
-- classification: pest | pathogen | disorder | weed
-- description
-- symptoms: string[]
-- causes: string[]
-- affectedPlants: Plant IDs (UUIDs)
-- treatments: GardenInput IDs (UUIDs) `[TARGET STATE (Pending [Iteration 41](../../roadmap.md#iteration-41-map-therapeutic-links-in-anomaly-documents))]` (models the therapeutic relationship directly at the document level)
+- `id`: UUID (UUIDv7 `AnomalyId` value object)
+- `slug`: string (kebab-case unique identifier, immutable after creation)
+- `name`: string (common name)
+- `scientificName`: string (optional latin taxonomy name)
+- `category`: `pest` | `disease` | `physiological_disorder`
+- `description`: string (optional overview text)
+- `symptoms`: string[] (optional diagnostic visible signs)
+- `damage`: string[] (optional agronomic crop damage)
+- `causes`: string[] (optional biological or abiotic origins)
+- `affectedCrops`: string[] (optional list of affected plants/crops)
+- `prevention`: string[] (optional cultural and physical preventive actions)
+- `treatment`: string[] (optional free-text curative guidance; catalog remedies are linked in `remedies`)
+- `naturalEnemies`: string[] (optional beneficial biological control agents)
+- `resources`: SupportResource[] (optional support materials: image, article, video, each with absolute http/https url and optional title, source, tags; no mandatory image)
+- `confusedWith`: string[] (optional differential-diagnosis pointers to look-alike anomaly slugs; validated active at write time, absent-safe on retirement)
+- `remedies`: `{ input: string, purposes?: ('preventive' | 'curative')[], resources?: SupportResource[] }[]` (optional links to catalog garden inputs by slug, in priority order; see the rules below)
+- `emergence`: spring emergence model (optional, only valid on pests that overwinter in one stage and emerge together in spring) (Iteration 84g)
+  - `baseTemperature`: number (°C lower developmental threshold)
+  - `upperCutoff`: optional number (°C upper developmental threshold, above the base)
+  - `countFrom`: `{ month, day }` (calendar day the source counts degree days from, for the northern hemisphere; six months later in the southern hemisphere)
+  - `thresholds`: `{ point: 'start' | 'peak' | 'end', degreeDays: number, approximate?: boolean, description?: string }[]` (first spring generation; `start` required, in that order, degree days strictly increasing)
+  - `sources`: optional string[] (traceable citations; trimmed, no citation repeated ignoring case)
+- `favourableConditions`: weather that favours the anomaly (optional, only valid on diseases and pests) (Iteration 84h)
+  - `temperature`: `{ min, max }` (°C range of the daily mean, −5..50, minimum below maximum)
+  - `humidity`: optional `{ min?, max? }` (% range of the daily mean relative humidity, 0..100, at least one bound)
+  - `wetLeaves`: optional `{ minHours }` (expected hours of wet leaves a day needs, above 0 and at most 24)
+  - `consecutiveDays`: integer 1..7 (favourable days in a row needed)
+  - `approximate`: optional, stored only as `true`; `sources`: optional string[] (traceable citations; trimmed, no citation repeated ignoring case)
+- `status`: `active` | `deleted` (soft deletion)
+- `deletedAt`: Date (optional ISO timestamp)
+- `version`: integer (optimistic concurrency version, integer >= 0)
+- `metadata`: Metadata (`createdAt`, `updatedAt`, `createdBy`, `updatedBy`)
 
 #### Rules
 
-- can affect multiple plants
-- symptoms are descriptive only
-- no behavioral domain logic
+- can affect multiple plants; a plant may declare its susceptibility via `Plant.anomalies = string[]` (array of anomaly slugs). Only the curated cohort of [Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant) holds a list today (122 plants in the local catalog); most of the catalog has none yet. Write rules: [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility)
+- retiring an anomaly is refused (`409`) while at least one active plant names it, checked after the anomaly is found (`404`) and after `If-Match` (`412`/`428`); the message gives how many plants and points to `GET /api/v1/plants?filter[anomaly][eq]=<slug>` to list them. Soft-deleted plants neither block it nor change
+- reminders that name the anomaly (`anomalySlug` on a treatment) never block its retirement and keep the slug, so `GET /api/v1/reminders?filter[anomaly][eq]=<slug>` still finds them ([reminders.md §3.7](./reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution))
+- "which plants does this anomaly affect" is the plant query `GET /api/v1/plants?filter[anomaly][eq|in]=<slug>`; the link stays one-directional, so the anomaly read holds no list or count of plants
+- symptoms and guidance lists are descriptive arrays of plain text
+- no behavioral domain logic outside invariants
+- `SupportResource` is a single shared Agro concept (`src/Contexts/Agro/shared/domain/supportResource/`), reused across Plants, Anomalies, and GardenInputs
+- `confusedWith` is **declarative and one-directional**: recording `A.confusedWith = [B]` writes nothing on `B`; no symmetry is enforced and no back-reference is kept
+- every `confusedWith` slug must name an existing (ACTIVE) anomaly at write time (non-transactional pre-check); a pointer that dangles later (target retired) never breaks the read of the referring entry
+- `remedies` links an anomaly to the garden inputs that treat it. The list order is the priority order and is kept as sent. `purposes` is a set: a repeated purpose is refused, it is always returned as `preventive, curative`, and an empty list is stored as no key. The same input twice is refused (`400`), not deduplicated as `confusedWith` is, because two entries could carry different purposes. Every input must be an active garden input at write time (non-transactional pre-check, `400`); an input retired later keeps its link stored, is returned as its plain slug when embedded, and never breaks the read. `PATCH` replaces the whole list; `null` clears it. `[]` and `null` are never stored. A link's `resources` cite the sources that back that link, what they say about the input against this anomaly; a source about the input itself, wherever it is used, belongs to the garden input's `resources` instead: the shared `SupportResource` shape, normalised like the anomaly's `resources`, an empty list stored as absent, a malformed resource refused at `remedies.<n>.resources`.
+- `remedies` and `treatment` are different things: `treatment` is free text for any guidance, `remedies` points to catalog entries a client can open (`include=remedies`) or search by (`filter[remedy]`).
+- The links of the existing catalog are curated in the local catalog (Iteration 41b) through `PATCH /api/v1/anomalies/{idOrSlug}`, with the version precondition and the usual audit. Dev and production take the public catalog from a dump of the local database.
+- `emergence` follows JSON Merge Patch: omitted keys are preserved, `null` removes the model, `upperCutoff` or `sources`; `countFrom` and `thresholds` are replaced whole; a new model needs `baseTemperature`, `countFrom` and `thresholds`; the resulting model is checked whole. Base and cut-off follow the bounds of plant thermal profiles (−5..35 °C; cut-off above the base, not above 50 °C), and the count-from day must exist every year. MongoDB omits absent keys and never stores `null` or `[]`; `approximate: false` is stored as absent. Every anomaly read returns the model, also as a sparse field, and a sheet without one reads as before.
+- `emergence` is accepted only on pests. It is a domain rule on the anomaly that results from the request, not a request-schema check, because a `PATCH` that sends only the model carries no category: a model sent to a disease or disorder is refused at `emergence`, and a category change that would leave a model is refused at `category` unless the same request sends `emergence: null` (`400`).
+- The models of the first cohort (carrot fly, cabbage root fly and codling moth; onion fly and cabbage white are pending) are curated the same way, through the same `PATCH`. The same round created three pest sheets: `mosca-de-la-col`, `mosca-de-la-cebolla` and `carpocapsa`. The location outlook that reads the models is described in [location.md](location.md).
+- `favourableConditions` follows the same JSON Merge Patch and storage rules: omitted keys are preserved; `temperature`, `humidity` and `wetLeaves` are replaced whole; `null` removes the block, `humidity`, `wetLeaves`, `approximate` or `sources`; `approximate: false` and `sources: []` are stored as absent; new conditions need `temperature` and `consecutiveDays`; the resulting conditions are checked whole. Every anomaly read returns them, also as a sparse field (`fields[anomalies]=favourableConditions`), and a sheet without them reads as before.
+- `favourableConditions` is accepted only on diseases and pests, by the same domain rule on the resulting anomaly as `emergence` (one rule for both blocks): conditions sent to a disorder are refused at `favourableConditions`, and a category change to `disorder` that would leave them is refused at `category` unless the same request sends `favourableConditions: null` (`400`). A pest can hold both an emergence model and favourable conditions.
+- **Leaf wetness**: stored daily records hold no leaf wetness, so every day of the outlook, past and forecast, takes it from the forecast service: its daily mean leaf-wetness probability × 24 / 100 is read as the expected hours of wet leaves and compared with `wetLeaves.minHours`. It is a model estimate, so an entry whose conditions need wet leaves is always marked approximate. A day without that figure cannot be judged on wet leaves.
+- The conditions of the first cohort are curated the same way, through the same `PATCH`. The location outlook that reads them is described in [location.md](location.md).
+- **One organism per sheet with conditions** ([Iteration 84p](../../roadmap.md#iteration-84p-split-grouped-disease-sheets-by-organism)): a disease sheet that holds favourable conditions names one organism, or two that share hosts and weather, so a crop linked to it is never judged with another organism's weather. The former grouped sheets keep their slugs, narrowed to the organism their conditions model: `mildiu` ("Mildiu de la patata y el tomate", _Phytophthora infestans_), `oidio` ("Oídio de las cucurbitáceas", _Podosphaera xanthii_ and _Golovinomyces cichoracearum_), `alternaria` ("Alternariosis del tomate y la patata", _Alternaria solani_) and `septoriosis` ("Septoriosis del tomate", _Septoria lycopersici_). The other organisms have their own sheets, created through the anomaly create: `mildiu-de-la-lechuga`, `mildiu-de-la-vid`, `mildiu-de-las-cucurbitaceas`, `oidiopsis`, `oidio-de-la-vid`, `oidio-de-la-lechuga`, `alternariosis-de-las-cruciferas`, `alternariosis-de-la-zanahoria`, `septoriosis-del-apio` and `septoriosis-de-la-lechuga` (five of them hold conditions; the others wait for a source that gives their wet-hour needs). The disease sheets still grouped (`roya`, `virosis`, `fumagina`, `fusarium`, `phytophthora`, `verticilium`, `antracnosis`, `moniliosis`) hold no conditions; each is split the same way before any round gives it conditions. `pulgones` stays grouped: the common garden aphids share hosts and weather.
+- public read access via `/api/v1/anomalies`, curator write access (`admin` | `collaborator`) guarded by `If-Match` OCC
 
 ---
 
@@ -61,21 +103,36 @@ Unifies organic remedies, ecological treatments, repellents, bio-stimulants, and
 
 #### Fields
 
-- `id`: UUID (value object)
-- `name`: string
-- `type`: `nutrition` | `defense`
-- `subType`: `fungicide` | `insecticide` | `repellent` | `fertilizer` | `bio-stimulant`
-- `nutritionalProfile`: (optional object mapping N-P-K percentages or ratios, and lists of micro-elements like Calcium (Ca), Iron (Fe), Magnesium (Mg), Silicon (Si))
-- `recipe`: (optional object representing a home-made preparation)
-  - `ingredients`: string[] (list of required materials/plants, e.g. "compost", "fresh nettles")
-  - `fermentationType`: `alluring` | `aerobic` | `anaerobic` | `none`
-  - `preparationTimeDays`: integer (time needed for fermentation or infusion)
-  - `instructions`: string[] (step-by-step preparation tutorial)
-- `application`: (optional object with dosage instructions)
-  - `dilutionRatio`: string (e.g., "1:10", "1:500")
-  - `method`: `foliar` | `irrigation` | `soil`
-  - `frequencyDays`: integer (how often to apply)
-- `safetyWarnings`: string[] (optional safety instructions)
+- `id`: UUID (UUIDv7 `GardenInputId` value object)
+- `slug`: string (kebab-case unique identifier, immutable after creation)
+- `name`: string (common commercial or folk preparation name)
+- `description`: string (optional agronomic mode of action and background)
+- `category`: `defense` | `fertilizer` | `biostimulant` | `soil_amendment`
+- `actions`: array of enum strings (`fungicide`, `insecticide`, `repellent`, `nematicide`, `fertilizer`, `biostimulant`, `rooting`, `compost_activator`)
+- `activeIngredients`: string[] (optional active biochemical compounds or botanical extracts)
+- `nutrients`: string[] (optional nutrient contents, e.g. N, P, K, Ca, S, Si)
+- `targets`: string[] (optional targeted pests, diseases, or soil deficiencies)
+- `recipes`: Recipe[] (optional array of structured preparation and application formulas)
+  - `name`: string (recipe title)
+  - `description`: string (optional recipe summary)
+  - `ingredients`: `{ item: string, quantity: string }[]` (required materials and ratios)
+  - `instructions`: string[] (step-by-step preparation steps)
+  - `brewTime`: string (optional maceration/fermentation duration)
+  - `dosage`: `{ method: 'foliar'|'irrigation'|'soil'|'soaking'|'dusting'|'other', dilution: string, frequency: string }`
+  - `storage`: `{ duration: string, conditions: string, spoilageSigns?: string }` (optional storage parameters)
+  - `safetyNotes`: string[] (optional PPE, phytotoxicity warnings, or withholding periods)
+- `resources`: SupportResource[] (optional support materials: article, video, image)
+- `status`: `active` | `deleted` (soft deletion)
+- `deletedAt`: Date (optional ISO timestamp)
+- `version`: integer (optimistic concurrency version, integer >= 0)
+- `metadata`: Metadata (`createdAt`, `updatedAt`, `createdBy`, `updatedBy`)
+
+#### Rules
+
+- completely decoupled from Plants and Anomalies: zero circular imports, references managed via stable slugs
+- public read access via `/api/v1/garden-inputs` with canonical pagination, sorting, filtering, and sparse fieldsets
+- polymorphic lookups (`GET /api/v1/garden-inputs/:idOrSlug`) with strong ETag and 304 validation
+- curator write access (`admin` | `collaborator`) guarded by `If-Match` OCC and transactional persistence
 
 #### 3.2.1 `[TARGET STATE (Pending [Iteration 42](../../roadmap.md#iteration-42-build-organic-dilution-calculator-service))]` Organic Dilution Calculator Service
 
@@ -157,23 +214,18 @@ All botanical classification units and taxonomical metadata are defined and mana
 
 ### 5.1 Plant ↔ Knowledge
 
-Plants reference knowledge via IDs:
+Plants reference knowledge by key, never by embedding it:
 
 ```ts
-plant.knowledgeRefs = {
-  anomalies: string[], // references to Anomaly IDs
-  inputs: string[],    // references to GardenInput IDs
-  attributes: string[]
-}
+plant.anomalies → Anomaly.slug[]  // susceptibility
+plant.identity.family → Family.id // taxonomy (embedded on read with include=family)
 ```
 
-And taxonomy:
+No embedded knowledge objects are stored. `plant.anomalies` is optional and is curated plant by plant ([Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant): 122 plants of the local catalog); its write rules are in [plant.md §7.5](./plant.md#75-plant--anomalies-susceptibility). Anomalies counts the active plants naming a slug, to refuse a retirement, through its own port `AffectedPlantsReader`, implemented by the Plants read repository; nothing in Plants imports Anomalies for it. The reverse query is `GET /api/v1/plants?filter[anomaly][eq|in]=<slug>`, served by the `plants_anomalies_idx` index. The location's anomaly outlook (Iteration 84i) matches a crop to an anomaly by its plant's stored list and the anomaly's slug, whatever the plant's status, through the PlantInstances port `PlantAnomalyListReader`, also implemented by the Plants read repository; a crop whose plant declares no list is reported apart, as not curated ([location.md §3.1](./location.md#31-anomaly-outlook-iterations-84g-84h-and-84i)).
 
-```ts
-plant.identity.family → Family.id
-```
+### 5.1b Anomaly → GardenInput
 
-No embedded knowledge objects allowed.
+`Anomaly.remedies[].input` names a `GardenInput` by slug. The dependency goes one way: Anomalies reads garden inputs through its own port, `RemedySummaryReader`, implemented by the GardenInputs read repository, and nothing in GardenInputs imports Anomalies. The location's anomaly outlook resolves each entry's remedy links through the same port against active garden inputs only, preventive links first; its urgency rule is stated once, in [location.md §3.1](./location.md#31-anomaly-outlook-iterations-84g-84h-and-84i). A garden input holds no back-reference; "which anomalies does this input treat" is the query `GET /api/v1/anomalies?filter[remedy][eq]=<slug>`, served by the `anomalies_remedies_input` index.
 
 ---
 
@@ -218,13 +270,12 @@ Allowed extensions:
 
 ## 7. CURRENT STATUS
 
-> ⚠️ **IMPORTANT NOTE ON PRODUCTION CODEBASE:**
-> Except for the **Family Taxonomy** (which is fully implemented and integrated as a domain aggregate), the components of the Knowledge System (Anomalies, GardenInputs, and the Relation Graph) are currently **mock data only** (located in the `mock_data/` directory) and are NOT yet implemented as production domain classes. They are planned for Phase 3 & Phase 4 of the system's roadmap.
-
 ### Implemented
 
 - Family taxonomy (integrated as a domain aggregate and fully operational)
-- Anomaly, GardenInput models (JSON mock datasets only)
+- Anomaly and GardenInput aggregates, with their catalog endpoints
+- Anomaly → GardenInput remedy links (`remedies`, `include=remedies`, `filter[remedy]`)
+- Curated remedy links for the anomaly catalog, including 18 garden inputs admitted in EU organic production that the anomaly texts named and the catalog lacked
 - Plant attributes (basic concept)
 
 ### Pending
@@ -233,7 +284,6 @@ Allowed extensions:
 - consistent schema enforcement
 - separation from domain types currently leaking
 - validation layer for knowledge integrity
-- therapeutic mapping execution (`treatments` list resolution) `[TARGET STATE (Pending [Iteration 41](../../roadmap.md#iteration-41-map-therapeutic-links-in-anomaly-documents))]`
 - Organic Dilution Calculator Service implementation `[TARGET STATE (Pending [Iteration 42](../../roadmap.md#iteration-42-build-organic-dilution-calculator-service))]`
 
 ---

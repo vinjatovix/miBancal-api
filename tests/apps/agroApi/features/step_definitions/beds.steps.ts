@@ -1,6 +1,14 @@
-import { Given, Then, When } from '@cucumber/cucumber';
+import { type DataTable, Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
+import {
+  assertBedEnvironment,
+  type BedEnvironment
+} from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedEnvironment.js';
+import {
+  assertBedType,
+  type BedType
+} from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import { BedSeeder } from '../shared/seeders/index.js';
@@ -43,7 +51,7 @@ Given('the bed has a plant', async function (this: AgroWorld) {
     position: { x: 20, y: 20 },
     growthStatus: 'planted',
     instanceStatus: 'active',
-    plantedAt: new Date().toISOString(),
+    sownAt: '2026-03-01',
     metadata: {
       createdAt: new Date(),
       createdBy: 'test-user',
@@ -66,18 +74,32 @@ Given('a bed exists for another user', async function (this: AgroWorld) {
   this.bedId = bed.id;
 });
 
+async function seedSoftDeletedBed(
+  world: AgroWorld,
+  deletedAt: Date
+): Promise<void> {
+  const bedSeeder = BedSeeder(suite().httpServer, tokenFor(world, 'user'));
+  const bed = await bedSeeder.createOne({});
+  const bedIdStr = bed.id.toString();
+
+  world.storedDocument = await softDeleteDocument('beds', bedIdStr, {
+    deleted: true,
+    deletedAt: deletedAt.toISOString()
+  });
+  world.bedId = bedIdStr;
+}
+
 Given(
   'a soft-deleted bed exists for the current user',
   async function (this: AgroWorld) {
-    const bedSeeder = BedSeeder(suite().httpServer, tokenFor(this, 'user'));
-    const bed = await bedSeeder.createOne({});
-    const bedIdStr = bed.id.toString();
+    await seedSoftDeletedBed(this, new Date());
+  }
+);
 
-    this.storedDocument = await softDeleteDocument('beds', bedIdStr, {
-      deleted: true,
-      deletedAt: new Date().toISOString()
-    });
-    this.bedId = bedIdStr;
+Given(
+  'a soft-deleted bed exists for the current user, deleted {int} minutes ago',
+  async function (this: AgroWorld, minutesAgo: number) {
+    await seedSoftDeletedBed(this, new Date(Date.now() - minutesAgo * 60_000));
   }
 );
 
@@ -119,5 +141,180 @@ Then(
     assert.isAbove(bed.plantInstances.length, 0);
     assert.isObject(bed.plantInstances[0]);
     assert.exists(bed.plantInstances[0]?.growthStatus);
+  }
+);
+
+type SeededClassification = { environment?: BedEnvironment; bedType?: BedType };
+
+const classificationFrom = (
+  environment: string,
+  bedType: string
+): SeededClassification => ({
+  ...(environment !== '' && { environment: assertBedEnvironment(environment) }),
+  ...(bedType !== '' && { bedType: assertBedType(bedType) })
+});
+
+type SeededSize = { width?: number; height?: number };
+
+async function seedClassifiedBed(
+  world: AgroWorld,
+  classification: SeededClassification,
+  size: SeededSize = {}
+): Promise<void> {
+  const bedSeeder = BedSeeder(suite().httpServer, tokenFor(world, 'user'));
+  const bed = await bedSeeder.createOne({ ...classification, ...size });
+
+  world.bedId = bed.id;
+}
+
+Given(
+  'a bed exists with environment {string} and type {string}',
+  async function (this: AgroWorld, environment: string, bedType: string) {
+    await seedClassifiedBed(this, classificationFrom(environment, bedType));
+  }
+);
+
+Given(
+  'a bed exists with environment {string}',
+  async function (this: AgroWorld, environment: string) {
+    await seedClassifiedBed(this, classificationFrom(environment, ''));
+  }
+);
+
+Given(
+  'a bed exists with type {string}',
+  async function (this: AgroWorld, bedType: string) {
+    await seedClassifiedBed(this, classificationFrom('', bedType));
+  }
+);
+
+Given(
+  'a bed exists with type {string} of {int} by {int} cm',
+  async function (
+    this: AgroWorld,
+    bedType: string,
+    width: number,
+    height: number
+  ) {
+    await seedClassifiedBed(this, classificationFrom('', bedType), {
+      width,
+      height
+    });
+  }
+);
+
+When(
+  'I create a bed in location {string} with environment {string} and type {string}',
+  function (
+    this: AgroWorld,
+    locationId: string,
+    environment: string,
+    bedType: string
+  ) {
+    const bedId = random.uuid();
+    this.bedId = bedId;
+
+    prepareRequest(this, {
+      method: 'POST',
+      route: '/api/v1/beds',
+      role: 'user',
+      body: JSON.stringify({
+        id: bedId,
+        locationId,
+        name: 'Classified bed',
+        width: 100,
+        height: 100,
+        depth: 30,
+        ...classificationFrom(environment, bedType)
+      })
+    });
+  }
+);
+
+const assertCarries = (
+  body: object,
+  field: 'environment' | 'bedType',
+  expected: string
+): void => {
+  if (expected === '') {
+    assert.notProperty(body, field);
+    return;
+  }
+  assert.propertyVal(body, field, expected);
+};
+
+Then(
+  'the response should carry environment {string} and type {string}',
+  async function (this: AgroWorld, environment: string, bedType: string) {
+    const body: unknown = (await currentResponse(this)).body;
+    assert.isObject(body);
+
+    assertCarries(body as object, 'environment', environment);
+    assertCarries(body as object, 'bedType', bedType);
+  }
+);
+
+async function storedBed(world: AgroWorld): Promise<object> {
+  if (!world.bedId) {
+    assert.fail('bedId not set');
+  }
+
+  const bed = await rawCollection('beds').findOne({
+    _id: toMongoId(world.bedId)
+  });
+  if (bed === null) {
+    assert.fail(`Bed ${world.bedId} not found`);
+  }
+
+  return bed;
+}
+
+Then(
+  'the stored bed should hold {string} as {string}',
+  async function (this: AgroWorld, value: string, field: string) {
+    assert.propertyVal(await storedBed(this), field, value);
+  }
+);
+
+Then(
+  'the stored bed should not have the fields {string}',
+  async function (this: AgroWorld, fields: string) {
+    const bed = await storedBed(this);
+
+    for (const field of fields.split(',')) {
+      assert.notProperty(bed, field.trim());
+    }
+  }
+);
+
+Then('no bed should be stored with id {string}', async function (id: string) {
+  const bed = await rawCollection('beds').findOne({ _id: toMongoId(id) });
+  assert.isNull(bed, `Bed ${id} should not exist`);
+});
+
+type ListedClassification = { environment?: string; bedType?: string };
+
+const holdsExactly = (
+  bed: ListedClassification,
+  { environment, bedType }: Record<string, string>
+): boolean =>
+  (bed.environment ?? '') === environment && (bed.bedType ?? '') === bedType;
+
+Then(
+  'the listed beds should include, one bed each:',
+  async function (this: AgroWorld, table: DataTable) {
+    const body: unknown = (await currentResponse(this)).body;
+    assert.isArray(body);
+    const unmatched = [...(body as ListedClassification[])];
+
+    for (const expected of table.hashes()) {
+      const index = unmatched.findIndex((bed) => holdsExactly(bed, expected));
+      assert.isAtLeast(
+        index,
+        0,
+        `No listed bed holds ${JSON.stringify(expected)}`
+      );
+      unmatched.splice(index, 1);
+    }
   }
 );

@@ -5,6 +5,7 @@ import {
   PlantHarvest,
   PlantPhenology,
   PlantSowing,
+  type PlantThermal,
   Pollination
 } from '../../../../../../src/Contexts/Agro/Plants/domain/value-objects/index.js';
 import { MonthSet } from '../../../../../../src/shared/domain/value-objects/MonthSet.js';
@@ -14,6 +15,18 @@ import { random } from '../../../../shared/fixtures/random.js';
 const month = () => random.integer({ min: 1, max: 12 });
 
 export const PlantPhenologyBuilder = {
+  withThermal(
+    thermal: PlantThermal,
+    base: PlantProps['phenology'] = PlantPhenologyBuilder.tomato()
+  ): PlantProps['phenology'] {
+    return new PlantPhenology({
+      ...(base.sowing !== undefined && { sowing: base.sowing }),
+      flowering: base.flowering,
+      harvest: base.harvest,
+      thermal
+    });
+  },
+
   generic(): PlantProps['phenology'] {
     return new PlantPhenology({
       sowing: new PlantSowing({
@@ -101,6 +114,18 @@ export const PlantPhenologyBuilder = {
       harvest: new PlantHarvest({
         months: new MonthSet([8, 9]),
         description: 'Harvest when fruits are fully red.'
+      })
+    });
+  },
+
+  // A vegetatively propagated / sterile crop: no seed cycle at all.
+  seedless(): PlantProps['phenology'] {
+    return new PlantPhenology({
+      flowering: new PlantFlowering({
+        months: new MonthSet([5])
+      }),
+      harvest: new PlantHarvest({
+        months: new MonthSet([8])
       })
     });
   },

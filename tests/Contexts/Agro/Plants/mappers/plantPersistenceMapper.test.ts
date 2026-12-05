@@ -3,7 +3,9 @@ import { PollinationType } from '../../../../../src/Contexts/Agro/Plants/domain/
 import { plantPersistenceMapper } from '../../../../../src/Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
 import { InternalServerError } from '../../../../../src/shared/errors/index.js';
 import { PlantFactory } from '../domain/mothers/PlantFactory.js';
+import { PlantPhenologyBuilder } from '../domain/mothers/PlantPhenologyBuilder.js';
 import { PlantResourceBuilder } from '../domain/mothers/PlantResourceBuilder.js';
+import { PlantThermalBuilder } from '../domain/mothers/PlantThermalBuilder.js';
 import { PlantTraitsBuilder } from '../domain/mothers/PlantTraitsBuilder.js';
 
 describe('PlantPersistenceMapper', () => {
@@ -23,13 +25,52 @@ describe('PlantPersistenceMapper', () => {
 
       const doc = plantPersistenceMapper.toMongoDocument(plant);
 
-      expect(doc.phenology.sowing.seedsPerHole).toEqual(
-        plant.phenology.sowing.seedsPerHole.toPrimitives()
+      expect(doc.phenology.sowing?.seedsPerHole).toEqual(
+        plant.phenology.sowing?.seedsPerHole.toPrimitives()
       );
 
       expect(doc.phenology.flowering.months).toEqual(
         plant.phenology.flowering.months.toArray()
       );
+    });
+
+    it('should store the thermal profile and read it back unchanged', () => {
+      const plant = PlantFactory.tomato({
+        phenology: PlantPhenologyBuilder.withThermal(
+          PlantThermalBuilder.tomato().build()
+        )
+      });
+
+      const doc = plantPersistenceMapper.toMongoDocument(plant);
+      const restored = plantPersistenceMapper.fromMongoDocument(doc);
+
+      expect(doc.phenology.thermal).toEqual(
+        PlantThermalBuilder.tomato().buildPrimitives()
+      );
+      expect(restored.phenology.toPrimitives()).toEqual(
+        plant.phenology.toPrimitives()
+      );
+    });
+
+    it('should store the approximate flag only on the approximate milestone', () => {
+      const plant = PlantFactory.tomato({
+        phenology: PlantPhenologyBuilder.withThermal(
+          PlantThermalBuilder.tomato().withApproximateHarvest().build()
+        )
+      });
+
+      const [approximate, precise] =
+        plantPersistenceMapper.toMongoDocument(plant).phenology.thermal
+          ?.milestones ?? [];
+
+      expect(approximate).toHaveProperty('approximate', true);
+      expect(precise).not.toHaveProperty('approximate');
+    });
+
+    it('should store no thermal key for a plant without a profile', () => {
+      const doc = plantPersistenceMapper.toMongoDocument(PlantFactory.tomato());
+
+      expect(doc.phenology).not.toHaveProperty('thermal');
     });
 
     it('should include pollination when present', () => {
@@ -85,6 +126,23 @@ describe('PlantPersistenceMapper', () => {
 
       expect(doc.deletedAt).toBeDefined();
       expect(typeof doc.deletedAt).toBe('string');
+    });
+
+    it('should store the anomaly slugs when present', () => {
+      const plant = PlantFactory.create();
+      plant.updateAnomalies(['pulgon', 'oidio'], 'test-user');
+
+      const doc = plantPersistenceMapper.toMongoDocument(plant);
+
+      expect(doc.anomalies).toEqual(['pulgon', 'oidio']);
+    });
+
+    it('should omit anomalies when the list is empty', () => {
+      const plant = PlantFactory.create();
+
+      const doc = plantPersistenceMapper.toMongoDocument(plant);
+
+      expect(doc).not.toHaveProperty('anomalies');
     });
   });
 
@@ -143,6 +201,25 @@ describe('PlantPersistenceMapper', () => {
       expect(restored.deletedAt?.toISOString()).toBe(
         plant.deletedAt?.toISOString()
       );
+    });
+
+    it('should keep the anomaly slugs through the document', () => {
+      const plant = PlantFactory.create();
+      plant.updateAnomalies(['pulgon', 'oidio'], 'test-user');
+
+      const doc = plantPersistenceMapper.toMongoDocument(plant);
+      const restored = plantPersistenceMapper.fromMongoDocument(doc);
+
+      expect(restored.anomalies).toEqual(['pulgon', 'oidio']);
+    });
+
+    it('should restore an empty list when anomalies are absent', () => {
+      const plant = PlantFactory.create();
+
+      const doc = plantPersistenceMapper.toMongoDocument(plant);
+      const restored = plantPersistenceMapper.fromMongoDocument(doc);
+
+      expect(restored.anomalies).toEqual([]);
     });
 
     it('should fallback to empty knowledge', () => {

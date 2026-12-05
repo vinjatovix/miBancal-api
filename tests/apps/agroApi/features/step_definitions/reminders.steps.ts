@@ -1,0 +1,501 @@
+import { type DataTable, Given, Then } from '@cucumber/cucumber';
+import { assert } from 'chai';
+import { Binary } from 'mongodb';
+
+import { createBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { createPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
+import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
+import {
+  REMINDER_STATUSES,
+  type ReminderStatus
+} from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderStatus.js';
+import {
+  REMINDER_TYPES,
+  type ReminderType
+} from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
+import {
+  DISMISSAL_CODES,
+  type DismissalCode
+} from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ResolutionCode.js';
+import {
+  OUTLOOK_ENTRIES,
+  type OutlookEntry
+} from '../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderCause.js';
+import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
+import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
+import {
+  fromMongoId,
+  toMongoId
+} from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import { CalendarDate } from '../../../../../src/shared/domain/value-objects/CalendarDate.js';
+import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
+import {
+  ReminderMother,
+  type ReminderOverrides
+} from '../../../../Contexts/Agro/Reminders/domain/mothers/ReminderMother.js';
+import { random } from '../../../../Contexts/shared/fixtures/random.js';
+import { BedSeeder } from '../shared/seeders/index.js';
+import {
+  assertField,
+  buildRequest,
+  interpolateRoute,
+  type MatchRow,
+  rawCollection,
+  storedBed,
+  suite,
+  tokenFor,
+  type AgroWorld,
+  type Role
+} from './utils/index.js';
+
+const reminders = () => rawCollection('reminders');
+
+const asReminderType = (value: string): ReminderType => {
+  const type = REMINDER_TYPES.find((known) => known === value);
+  assert.exists(type, `Unknown reminder type "${value}"`);
+
+  return type;
+};
+
+const asReminderStatus = (value: string): ReminderStatus => {
+  const status = REMINDER_STATUSES.find((known) => known === value);
+  assert.exists(status, `Unknown reminder status "${value}"`);
+
+  return status;
+};
+
+const asOutlookEntry = (value: string): OutlookEntry => {
+  const entry = OUTLOOK_ENTRIES.find((known) => known === value);
+  assert.exists(entry, `Unknown outlook entry "${value}"`);
+
+  return entry;
+};
+
+const asDismissalCode = (value: string): DismissalCode => {
+  const code = DISMISSAL_CODES.find((known) => known === value);
+  assert.exists(code, `Unknown dismissal code "${value}"`);
+
+  return code;
+};
+
+const currentBedOwnership = async (
+  world: AgroWorld
+): Promise<{ userId: string; bedId: string }> => {
+  assert.exists(world.bedId, 'bedId not set');
+  const bed = await storedBed(world.bedId);
+  assert.exists(bed.userId, `Bed ${world.bedId} has no owner`);
+
+  return {
+    userId: fromMongoId(bed.userId),
+    bedId: world.bedId
+  };
+};
+
+const storeReminder = async (reminder: Reminder): Promise<void> => {
+  await reminders().insertOne(
+    reminderPersistenceMapper.toMongoDocument(reminder)
+  );
+};
+
+const storeForCurrentBed = async (
+  world: AgroWorld,
+  id: string,
+  overrides: ReminderOverrides = {}
+): Promise<void> => {
+  const ownership = await currentBedOwnership(world);
+
+  await storeReminder(
+    ReminderMother.pendingForBed({ id, ...ownership, ...overrides })
+  );
+};
+
+const asComparableText = (value: unknown): unknown => {
+  if (value instanceof Binary) return fromMongoId(value);
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, nested]) => [
+        key,
+        asComparableText(nested)
+      ])
+    );
+  }
+
+  return value;
+};
+
+const storedReminder = async (id: string): Promise<Record<string, unknown>> => {
+  const document = await reminders().findOne({ _id: toMongoId(id) });
+  assert.exists(document, `Reminder ${id} is not stored`);
+
+  return Object.fromEntries(
+    Object.entries(document).map(([field, value]) => [
+      field,
+      asComparableText(value)
+    ])
+  );
+};
+
+const holdsNull = (value: unknown): boolean => {
+  if (value === null) return true;
+  if (typeof value !== 'object' || value instanceof Date) return false;
+
+  return Object.values(value).some(holdsNull);
+};
+
+Given(
+  'a pending {word} reminder with id {string} exists for the bed',
+  async function (this: AgroWorld, type: string, id: string) {
+    await storeForCurrentBed(this, id, { type: asReminderType(type) });
+  }
+);
+
+Given(
+  'a pending {word} reminder with id {string} exists for the crop',
+  async function (this: AgroWorld, type: string, id: string) {
+    assert.exists(this.cropId, 'cropId not set');
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.pendingForCrop({
+        id,
+        ...ownership,
+        plantInstanceId: this.cropId,
+        type: asReminderType(type)
+      })
+    );
+  }
+);
+
+Given(
+  'a pending reminder with id {string} and notes {string} exists for the bed',
+  async function (this: AgroWorld, id: string, notes: string) {
+    await storeForCurrentBed(this, id, { notes });
+  }
+);
+
+Given(
+  'a completed reminder with id {string} exists',
+  async function (this: AgroWorld, id: string) {
+    await storeForCurrentBed(this, id, {
+      status: 'completed',
+      resolvedAt: ReminderMother.RESOLVED_AT
+    });
+  }
+);
+
+Given(
+  'a dismissed reminder with id {string} exists',
+  async function (this: AgroWorld, id: string) {
+    await storeForCurrentBed(this, id, {
+      status: 'dismissed',
+      resolvedAt: ReminderMother.RESOLVED_AT
+    });
+  }
+);
+
+Given(
+  'a dismissed reminder with id {string} and reason {string} exists',
+  async function (this: AgroWorld, id: string, reason: string) {
+    await storeForCurrentBed(this, id, {
+      status: 'dismissed',
+      resolvedAt: ReminderMother.RESOLVED_AT,
+      dismissedReason: reason
+    });
+  }
+);
+
+Given(
+  'a reminder with id {string} exists for another user',
+  async function (id: string) {
+    await storeReminder(
+      ReminderMother.pendingForBed({ id, userId: suite().ids.anotherUser })
+    );
+  }
+);
+
+Given(
+  'reminders exist on the days {string}',
+  async function (this: AgroWorld, days: string) {
+    const ownership = await currentBedOwnership(this);
+    const documents = days.split(',').map((day) =>
+      reminderPersistenceMapper.toMongoDocument(
+        ReminderMother.pendingForBed({
+          ...ownership,
+          scheduledDate: day.trim()
+        })
+      )
+    );
+
+    await reminders().insertMany(documents);
+  }
+);
+
+Given(
+  'a {word} reminder of type {word} exists on {string} for the bed',
+  async function (
+    this: AgroWorld,
+    status: string,
+    type: string,
+    scheduledDate: string
+  ) {
+    const state = asReminderStatus(status);
+    const resolution =
+      state === 'pending' ? {} : { resolvedAt: ReminderMother.RESOLVED_AT };
+
+    await storeForCurrentBed(this, random.uuid(), {
+      status: state,
+      type: asReminderType(type),
+      scheduledDate,
+      ...resolution
+    });
+  }
+);
+
+Given(
+  'a pending system follow-up reminder with id {string} after {string} exists for the bed',
+  async function (this: AgroWorld, id: string, previousReminderId: string) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.systemFollowUp(previousReminderId, { id, ...ownership })
+    );
+  }
+);
+
+Given(
+  'a pending system treatment with id {string} for anomaly {string} raised by {word} exists for the bed',
+  async function (
+    this: AgroWorld,
+    id: string,
+    anomalySlug: string,
+    outlookEntry: string
+  ) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.systemAnomalyRisk(
+        asOutlookEntry(outlookEntry),
+        anomalySlug,
+        { id, ...ownership }
+      )
+    );
+  }
+);
+
+Given(
+  'a system treatment with id {string} for anomaly {string} completed by the system exists for the bed',
+  async function (this: AgroWorld, id: string, anomalySlug: string) {
+    const ownership = await currentBedOwnership(this);
+    const reminder = ReminderMother.systemAnomalyRisk(
+      'emergenceWindow',
+      anomalySlug,
+      { id, ...ownership }
+    );
+    reminder.completeBySystem(ReminderMother.SYSTEM_AT);
+
+    await storeReminder(reminder);
+  }
+);
+
+Given(
+  'a pending treatment reminder with id {string} linked to anomaly {string} exists for the bed',
+  async function (this: AgroWorld, id: string, anomalySlug: string) {
+    await storeForCurrentBed(this, id, { type: 'treatment', anomalySlug });
+  }
+);
+
+Given(
+  'a pending treatment reminder with id {string} linked to anomaly {string} due on {string} exists for the bed',
+  async function (
+    this: AgroWorld,
+    id: string,
+    anomalySlug: string,
+    scheduledDate: string
+  ) {
+    await storeForCurrentBed(this, id, {
+      type: 'treatment',
+      anomalySlug,
+      scheduledDate
+    });
+  }
+);
+
+Given(
+  'a pending treatment reminder with id {string} linked to anomaly {string} exists for another user',
+  async function (id: string, anomalySlug: string) {
+    await storeReminder(
+      ReminderMother.ofType('treatment', {
+        id,
+        userId: suite().ids.anotherUser,
+        anomalySlug
+      })
+    );
+  }
+);
+
+Given(
+  'a reminder with id {string} first due on {string} deferred to {string} for rain exists for the bed',
+  async function (this: AgroWorld, id: string, firstDay: string, day: string) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.deferred([day], {
+        id,
+        ...ownership,
+        scheduledDate: firstDay
+      })
+    );
+  }
+);
+
+Given(
+  'a {word} reminder with id {string} first due on {string} deferred to {string} for rain exists for the bed',
+  async function (
+    this: AgroWorld,
+    status: string,
+    id: string,
+    firstDay: string,
+    day: string
+  ) {
+    assert.oneOf(asReminderStatus(status), ['pending', 'completed']);
+    const ownership = await currentBedOwnership(this);
+    const reminder = ReminderMother.deferred([day], {
+      id,
+      ...ownership,
+      scheduledDate: firstDay
+    });
+    if (status === 'completed') {
+      reminder.complete(ReminderMother.ACTOR, ReminderMother.RESOLVED_AT);
+    }
+
+    await storeReminder(reminder);
+  }
+);
+
+Given(
+  'a reminder with id {string} first due on {string} deferred twice to {string} exists for the bed',
+  async function (this: AgroWorld, id: string, firstDay: string, day: string) {
+    const ownership = await currentBedOwnership(this);
+    const firstMove = CalendarDate.parse(day, 'day').addDays(-1).toString();
+
+    await storeReminder(
+      ReminderMother.deferred([firstMove, day], {
+        id,
+        ...ownership,
+        scheduledDate: firstDay
+      })
+    );
+  }
+);
+
+Given(
+  'a reminder with id {string} completed by the system exists for the bed',
+  async function (this: AgroWorld, id: string) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(ReminderMother.completedBySystem({ id, ...ownership }));
+  }
+);
+
+Given(
+  'a reminder with id {string} dismissed by the system as {word} exists for the bed',
+  async function (this: AgroWorld, id: string, code: string) {
+    const ownership = await currentBedOwnership(this);
+
+    await storeReminder(
+      ReminderMother.dismissedBySystem(asDismissalCode(code), {
+        id,
+        ...ownership
+      })
+    );
+  }
+);
+
+Given(
+  'a crop with id {string} exists for another user',
+  async function (this: AgroWorld, id: string) {
+    const bed = await BedSeeder(
+      suite().httpServer,
+      tokenFor(this, 'anotherUser')
+    ).createOne({});
+    const stored = await storedBed(bed.id.toString());
+    const crop = PlantInstanceMother.create({
+      id: createPlantInstanceId(id),
+      userId: createUserId(fromMongoId(stored.userId)),
+      bedId: createBedId(fromMongoId(stored._id))
+    });
+
+    await rawCollection('plant_instances').insertOne(
+      plantInstancePersistenceMapper.toMongoDocument(crop)
+    );
+  }
+);
+
+Then(
+  'the stored reminder {string} should match:',
+  async function (this: AgroWorld, id: string, table: DataTable) {
+    const placeholders = this.placeholders();
+    const reminder = await storedReminder(id);
+    const rows = table.hashes() as MatchRow[];
+
+    for (const row of rows) {
+      assertField(
+        reminder,
+        row.field,
+        row.operator,
+        interpolateRoute(row.value, placeholders)
+      );
+    }
+  }
+);
+
+Then(
+  'the stored reminder {string} should hold no null',
+  async function (id: string) {
+    const document = await reminders().findOne({ _id: toMongoId(id) });
+    assert.exists(document, `Reminder ${id} is not stored`);
+    assert.isFalse(holdsNull(document), `Reminder ${id} stores a null`);
+  }
+);
+
+Then(
+  'no reminder should be stored with id {string}',
+  async function (id: string) {
+    const document = await reminders().findOne({ _id: toMongoId(id) });
+    assert.isNull(document, `Reminder ${id} should not be stored`);
+  }
+);
+
+Then(
+  'the stored reminder {string} should not have the fields {string}',
+  async function (id: string, fields: string) {
+    const reminder = await storedReminder(id);
+
+    for (const field of fields.split(',')) {
+      assert.notProperty(
+        reminder,
+        field.trim(),
+        `Reminder ${id} should not store ${field.trim()}`
+      );
+    }
+  }
+);
+
+Then(
+  'a GET {role} request to {string} should list the ids {string}',
+  async function (this: AgroWorld, role: Role, route: string, ids: string) {
+    const response = await buildRequest({
+      method: 'get',
+      route: interpolateRoute(route, this.placeholders()),
+      token: tokenFor(this, role)
+    }).expect(200);
+    const body = response.body as { data: { id: string }[] };
+
+    assert.deepEqual(
+      body.data.map((item) => item.id),
+      ids.split(',').map((id) => id.trim())
+    );
+  }
+);

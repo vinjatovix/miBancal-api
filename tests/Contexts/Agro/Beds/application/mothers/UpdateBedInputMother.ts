@@ -12,4 +12,10 @@ export class UpdateBedInputMother {
       ...overrides
     };
   }
+
+  static classificationOnly(
+    overrides: Partial<UpdateBedInput> = {}
+  ): UpdateBedInput {
+    return { id: random.uuid(), ...overrides };
+  }
 }

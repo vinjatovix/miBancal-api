@@ -166,11 +166,12 @@ parameters:
 
 ---
 
-#### Optional Sowing Schema Alignment `[TARGET STATE (Pending [Iteration 35](../../roadmap.md#iteration-35-make-plant-sowing-block-optional))]`
+#### Optional Sowing Schema Alignment `[CURRENT STATE (Done in [Iteration 35](../../roadmap.md#iteration-35-make-plant-sowing-block-optional))]`
 
-When implementing **[Iteration 35](../../roadmap.md#iteration-35-make-plant-sowing-block-optional) (Sowing Validation Refinement)**, the developer MUST update the external API contract inside `@src/apps/agroApi/openapi/openapi.yaml`:
+The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects the optional sowing block:
 
-- **Plant and UpdatePlant Schemas:** The `phenology.sowing` property MUST be updated to support `nullable: true` (or omitted from the parent `required` array), allowing plants that are sterile or only propagated vegetatively (such as Russian Comfrey) to bypass the sowing definition without violating the OpenAPI schema contract during E2E or contract testing.
+- **PlantPhenology / CreatePlant:** `sowing` is no longer in the `required` array (the property still references `PlantSowing`); a create body may omit it entirely and the response omits the key when absent (never `null`), so sterile or vegetatively propagated plants (such as Russian Comfrey) validate against the contract in E2E and contract testing.
+- **UpdatePlant:** `phenology.sowing` is `nullable: true` with all sub-fields optional — `null` clears the block, a partial object merges when sowing exists, a full valid block is required when adding it, and an absent key keeps the stored value. The `PlantSowing` component itself is unchanged.
 
 ---
 
@@ -204,10 +205,37 @@ When implementing **[Iteration 35](../../roadmap.md#iteration-35-make-plant-sowi
 
 #### Schemas
 
-- `Bed` (response; `name` and `depth` always present)
-- `CreateBed`: `id` (UUID), `name` (`RequiredShortText`), `width`/`height`/`depth` (`BedDimension`: JSON number > 0); `additionalProperties: false`
-- `UpdateBed`: any of `name`, `width`, `height`, `depth`, none nullable; `{}` is a no-op; no `plantInstances`; `additionalProperties: false`
+- `Bed` (response; `name` and `depth` always present; optional `position`, `rotation`, `environment` and `bedType`, each present only when the bed holds it, never `null`)
+- `CreateBed`: `id` (UUID), `name` (`RequiredShortText`), `width`/`height`/`depth` (`BedDimension`: JSON number > 0), optional `environment` (`BedEnvironment`) and `bedType` (`BedType`), `null` rejected; `additionalProperties: false`
+- `UpdateBed`: any of `name`, `width`, `height`, `depth`, `position` (object `{ x, y }` or `null`), `rotation` (`0–359` or `null`), `environment` and `bedType` (a value sets or replaces, `null` clears, omitted keeps); `{}` is a no-op; no `plantInstances`; `additionalProperties: false`
+- `BedEnvironment`: `outdoor` | `greenhouse` | `indoor` (exact match). Absent on a bed means outdoors, not stated
+- `BedType`: `in_ground` | `raised_bed` | `container` | `seedbed` (exact match). Absent means no stated type
 - `BedId` path parameter (`format: uuid`); `GET /beds` and `GET /beds/{id}` declare `400`
+
+---
+
+### 6.3bis Locations (user) `[DELIVERED (Iteration 29 & Feature 052)]`
+
+#### Locations Endpoints
+
+- POST /api/v1/locations
+- GET /api/v1/locations
+- GET /api/v1/locations/:id
+- PATCH /api/v1/locations/:id
+- DELETE /api/v1/locations/:id
+- GET /api/v1/locations/:id/layout
+- GET /api/v1/locations/:id/anomaly-outlook (Iteration 84g)
+- PATCH /api/v1/locations/:id/beds-layout
+
+#### Schemas
+
+- `Location` (response; includes `name`, geographic attributes, `northAngle`, `canvasDimensions`)
+- `CreateLocation`: `name` (`RequiredShortText`), optional `latitude` and `longitude` (both or neither), `northAngle` (0–359), `canvasDimensions` (`{ width, height }`); `additionalProperties: false`
+- `UpdateLocation`: JSON Merge Patch; fields `null` unsets, omitted leaves unchanged; accepts `northAngle` and `canvasDimensions`; `additionalProperties: false`
+- `LocationSummary`: lightweight projection for embedding in related resources
+- `LocationLayoutResponse`: full site layout with canvas dimensions, placed beds array, projected plant instance coordinates, and cross-bed companion relationships. `PlacedBedSummary` and `UnplacedBedSummary` carry an optional `bedType` only when the bed states one; crops in a `seedbed` never take part in `companionGraph` ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
+- `AnomalyOutlook`: tagged union on `status` (`unavailable` | `available`) with one `EmergenceWindow` per pest model and one `FavourableConditionsEntry` (days marked `FavourableDay`, runs as `FavourableStretch`) per disease or pest with favourable conditions (Iteration 84h); no `ETag`
+- `BedLayoutPlacementInput`: element schema for `PATCH /api/v1/locations/:id/beds-layout` array (`bedId`, `position: { x, y }`, `rotation`)
 
 ---
 
@@ -220,7 +248,7 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 - GET /api/v1/plant-instances/{id}
 - PATCH /api/v1/plant-instances/{id}
 - DELETE /api/v1/plant-instances/{id}
-- POST /api/v1/plant-instances/:id/transplant `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-implement-transplant-api-with-spatial-validation))]`
+- POST /api/v1/plant-instances/transplant ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): batch move of up to 1000 crops across beds and locations; `200` with the crops in request order
 
 #### Schemas
 
@@ -228,6 +256,11 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 - CreatePlantInstanceRequest
 - UpdatePlantInstanceRequest
 - PlantInstanceResponse
+- `CalendarDate`: `type: string`, `format: date`, `YYYY-MM-DD`, a real day ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
+- `TransplantPlantInstancesRequest` / `TransplantPlantInstanceItem`: `{ transplantedAt, items: [{ id, version, bedId, position? }] }`, 1–1000 items, `additionalProperties: false`
+- `TransplantRecord`: read-only `{ transplantedAt, fromBedId, fromLocationId?, toBedId, toLocationId? }`
+
+Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)): placement (single and every batch item) requires `sownAt` (`CalendarDate`, future days allowed); updates (single and batch item) accept it but never `null`; `PlantInstanceResponse` requires `sownAt` and carries a read-only `transplantedAt` (the latest move) and `transplants` (the moves, oldest first, `minItems: 1`) only once the crop has been transplanted ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)); `transplants` is refused as an unknown field on every write, and a corrected `sownAt` may not be later than the first transplant. `plantedAt` no longer exists and, like `transplantedAt`, is refused as an unknown field on every write. The list sorts with `sort[sownAt]=asc|desc` (default `desc`, ties broken by crop id); `sort[plantedAt]` → `400`. `growthStatus` has no fixed default in the contract: an omitted value becomes `seeded` in a `seedbed` and `planted` elsewhere.
 
 ---
 
@@ -263,15 +296,16 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 
 ---
 
-### 6.7 Knowledge `[TARGET STATE (Pending Iterations [39](../../roadmap.md#iteration-39-implement-anomaly-domain-and-crud-endpoints) & [40](../../roadmap.md#iteration-40-implement-gardeninput-domain-and-crud-endpoints))]`
+### 6.7 Knowledge `[DELIVERED (Iterations 39, 40 & 41)]`
 
-- anomalies (unifies pests, diseases, disorders, weeds)
+- anomalies (unifies pests, diseases, disorders)
   - POST /api/v1/anomalies (admin | collaborator)
   - GET /api/v1/anomalies (public)
   - GET /api/v1/anomalies/:id (public)
   - PATCH /api/v1/anomalies/:id (admin | collaborator)
   - DELETE /api/v1/anomalies/:id (admin | collaborator)
-  - GET /api/v1/anomalies/:id/treatments (public)
+  - remedies: `include=remedies` on both reads embeds each linked garden input; `filter[remedy][eq|in]=<garden-input slug>` on the listing finds the anomalies that link it (replaces the planned `GET /api/v1/anomalies/:id/treatments`, [Iteration 41](../../roadmap.md#iteration-41-map-therapeutic-links-in-anomaly-documents))
+  - favourable conditions (Iteration 84h): optional `favourableConditions` block (`FavourableConditions` with `FavourableTemperatureRange`, `FavourableHumidityRange`, `FavourableWetLeaves`, `FavourableConsecutiveDays`) on create, merge patch and every read, also as a sparse field; only on diseases and pests
 - garden-inputs (unifies remedies, treatments, repellents, organic fertilizers)
   - POST /api/v1/garden-inputs (admin | collaborator)
   - GET /api/v1/garden-inputs (public)
@@ -345,6 +379,7 @@ Rules:
 - no runtime value leakage or internal framework details should be exposed in validation messages
 - OpenAPI MUST define this structure exactly
 - system MUST safely handle invalid URI encoding without exposing raw URIError stack traces
+- a request body over the JSON body size limit (`JSON_BODY_LIMIT`, 1 MB by default) MUST answer `413` (`PayloadTooLargeError`), never `500`; the crop batch endpoints document it
 - on routes validated with `validateRequest` (validation.md §3.2), three messages are fixed by the API instead of Zod: `"Unknown field"` (one entry per unknown field), `"Invalid format"` (a failed `.regex()` check whose message would reveal the pattern) and the `_truncated` entry added when there are more than 20 field errors; keys have no request-part prefix, the root of a part uses the part name, and keys are cut to 64 characters ending with `…` (full rules in validation.md §5). The `ValidationError.errors` description in `openapi.yaml` documents these rules; its schema shape does not change
 
 ---

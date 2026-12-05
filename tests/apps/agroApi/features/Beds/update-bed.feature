@@ -71,6 +71,19 @@ Feature: Update a bed
         And the response body should not echo "invalid-uuid"
         And response matches OpenAPI contract
 
+    Scenario: Updating a bed with locationId null is rejected
+        Given a bed exists
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "locationId": null
+            }
+            """
+        Then the response status code should be 400
+        And the response errors should include "locationId"
+        And response matches OpenAPI contract
+
     Scenario: An empty update is a no-op that keeps the version
         Given a bed exists
         And I record the current bed
@@ -572,3 +585,240 @@ Feature: Update a bed
         And the response audit data should show the user as last editor
         And a GET user request to "/api/v1/beds/<bedId>" should return the same body
         And response matches OpenAPI contract
+
+    Scenario: Update a bed placement with negative coordinates
+        Given a bed exists
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "position": {
+                    "x": -261.58,
+                    "y": -90.5
+                },
+                "rotation": 90
+            }
+            """
+        Then the response status code should be 200
+        And the response should have ETag '"1"'
+        And the response body should contain
+            """
+            {
+                "position": {
+                    "x": -261.58,
+                    "y": -90.5
+                },
+                "rotation": 90
+            }
+            """
+        And a GET user request to "/api/v1/beds/<bedId>" should return the same body
+        And response matches OpenAPI contract
+
+    Scenario: Set the environment of a bed that had none
+        Given a bed exists
+        And the bed was last updated by another user
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "environment": "greenhouse"
+            }
+            """
+        Then the response status code should be 200
+        And the response body should contain
+            """
+            {
+                "environment": "greenhouse"
+            }
+            """
+        And the response should have ETag '"1"'
+        And the bed stored version should be 1
+        And the stored bed should hold "greenhouse" as "environment"
+        And the response audit data should show the user as last editor
+        And response matches OpenAPI contract
+
+    Scenario: Clear the environment with null
+        Given a bed exists with environment "greenhouse"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "environment": null
+            }
+            """
+        Then the response status code should be 200
+        And the response body should not have the fields "environment"
+        And the stored bed should not have the fields "environment"
+        And the bed stored version should be 1
+        And response matches OpenAPI contract
+
+    Scenario: Changing only the type keeps the environment
+        Given a bed exists with environment "indoor" and type "seedbed"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "bedType": "container"
+            }
+            """
+        Then the response status code should be 200
+        And the response should carry environment "indoor" and type "container"
+        And the stored bed should hold "indoor" as "environment"
+        And the stored bed should hold "container" as "bedType"
+        And the bed stored version should be 1
+        And response matches OpenAPI contract
+
+    Scenario: Sending the environment the bed already holds changes nothing
+        Given a bed exists with environment "outdoor"
+        And I record the current bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "environment": "outdoor"
+            }
+            """
+        Then the response status code should be 200
+        And the response should have ETag '"0"'
+        And the bed should be unchanged
+        And response matches OpenAPI contract
+
+    Scenario: Clearing a type the bed does not hold changes nothing
+        Given a bed exists
+        And I record the current bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "bedType": null
+            }
+            """
+        Then the response status code should be 200
+        And the response should have ETag '"0"'
+        And the bed should be unchanged
+        And response matches OpenAPI contract
+
+    Scenario: Rename and set the environment in one request raises the version once
+        Given a bed exists
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "name": "Winter peppers",
+                "environment": "indoor"
+            }
+            """
+        Then the response status code should be 200
+        And the response body should contain
+            """
+            {
+                "name": "Winter peppers",
+                "environment": "indoor",
+                "version": 1
+            }
+            """
+        And the bed stored version should be 1
+        And response matches OpenAPI contract
+
+    Scenario: Changing the environment without If-Match is rejected
+        Given a bed exists with environment "outdoor"
+        And I record the current bed
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "environment": "indoor"
+            }
+            """
+        Then the response status code should be 428
+        And the bed should be unchanged
+        And response matches OpenAPI contract
+
+    Scenario: Changing the environment with an outdated version is rejected
+        Given a bed exists with environment "outdoor"
+        And the bed is stored at version 1
+        And I record the current bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "environment": "indoor"
+            }
+            """
+        Then the response status code should be 412
+        And the bed should be unchanged
+        And response matches OpenAPI contract
+
+    Scenario: Stating outdoor on a bed with no environment is a real change
+        Given a bed exists
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "environment": "outdoor"
+            }
+            """
+        Then the response status code should be 200
+        And the stored bed should hold "outdoor" as "environment"
+        And the bed stored version should be 1
+        And response matches OpenAPI contract
+
+    Scenario: Clearing an explicit outdoor is a real change
+        Given a bed exists with environment "outdoor"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "environment": null
+            }
+            """
+        Then the response status code should be 200
+        And the stored bed should not have the fields "environment"
+        And the bed stored version should be 1
+        And response matches OpenAPI contract
+
+    Scenario: Changing the type of a bed with a crop leaves the crop as it is
+        Given a bed exists
+        And the bed has a plant
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "bedType": "seedbed"
+            }
+            """
+        Then the response status code should be 200
+        And the stored bed should hold "seedbed" as "bedType"
+        And the crop should be at version 0
+        And response matches OpenAPI contract
+
+    Scenario Outline: Updating a bed with an invalid <field> (<case>) is rejected
+        Given a bed exists with environment "greenhouse" and type "container"
+        And I record the current bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<bedId>" with body
+            """
+            {
+                "<field>": <value>
+            }
+            """
+        Then the response status code should be 400
+        And the response errors should include "<field>"
+        And the bed should be unchanged
+        And response matches OpenAPI contract
+
+        Examples:
+            | field       | case       | value                  |
+            | environment | unknown    | "polytunnel"           |
+            | environment | mis-cased  | "Greenhouse"           |
+            | environment | padded     | " outdoor"             |
+            | environment | empty      | ""                     |
+            | environment | number     | 42                     |
+            | environment | list       | ["outdoor"]            |
+            | environment | object     | {"value": "outdoor"}   |
+            | bedType     | unknown    | "greenhouse"           |
+            | bedType     | mis-cased  | "Raised_Bed"           |
+            | bedType     | hyphenated | "raised-bed"           |
+            | bedType     | empty      | ""                     |
+            | bedType     | number     | 42                     |
+            | bedType     | list       | ["container"]          |
+            | bedType     | object     | {"value": "container"} |

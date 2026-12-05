@@ -1,0 +1,657 @@
+import httpStatus from 'http-status';
+
+import {
+  createAnomalyRequest,
+  getAnomalyByIdOrSlugRequest,
+  listAnomaliesRequest,
+  updateAnomalyRequest
+} from '../../../../../src/apps/agroApi/controllers/Anomalies/requestSchemas.js';
+import {
+  getValidatedRequest,
+  type RequestSchemas
+} from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
+import { HttpError } from '../../../../../src/shared/errors/index.js';
+import { PestEmergenceMother } from '../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
+import { FavourableConditionsMother } from '../../../../Contexts/Agro/Anomalies/domain/favourableConditions/FavourableConditionsMother.js';
+import { AnomalyRemedyMother } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyRemedyMother.js';
+import { AnomalyScenarios } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyScenarios.js';
+import { SupportResourceBuilder } from '../../../../Contexts/Agro/shared/domain/supportResource/SupportResourceBuilder.js';
+import { random } from '../../../../Contexts/shared/fixtures/random.js';
+import {
+  buildRequest,
+  buildResponse,
+  runWithValidation
+} from '../../shared/fixtures/httpFakes.js';
+
+type RequestParts = Parameters<typeof buildRequest>[0];
+
+const validate = (
+  schemas: RequestSchemas,
+  parts: RequestParts
+): Promise<unknown> =>
+  runWithValidation(schemas, buildRequest(parts), buildResponse().res);
+
+const errorsOf = async (
+  schemas: RequestSchemas,
+  parts: RequestParts
+): Promise<Record<string, string>> => {
+  const error = await validate(schemas, parts);
+
+  expect(error).toBeInstanceOf(HttpError);
+  expect((error as HttpError).statusCode).toBe(httpStatus.BAD_REQUEST);
+
+  return (error as HttpError).errors ?? {};
+};
+
+describe('Anomaly requestSchemas', () => {
+  describe('createAnomalyRequest', () => {
+    it('should accept a valid kebab-case slug', async () => {
+      const body = AnomalyScenarios.createDtoBase();
+
+      const error = await validate(createAnomalyRequest, { body });
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject a slug that has the shape of a UUID', async () => {
+      const body = AnomalyScenarios.createDtoBase({ slug: random.uuid() });
+
+      const errors = await errorsOf(createAnomalyRequest, { body });
+
+      expect(errors).toHaveProperty('slug');
+    });
+
+    it('should reject a category outside the allowed set', async () => {
+      const body = AnomalyScenarios.createDtoBase({
+        category: 'weed' as never
+      });
+
+      const errors = await errorsOf(createAnomalyRequest, { body });
+
+      expect(errors).toHaveProperty('category');
+    });
+
+    it.each(['pest', 'disease', 'disorder'] as const)(
+      'should accept a valid category (%s)',
+      async (category) => {
+        const body = AnomalyScenarios.createDtoBase({ category });
+
+        const error = await validate(createAnomalyRequest, { body });
+
+        expect(error).toBeUndefined();
+      }
+    );
+
+    it('should accept optional resources and confusedWith', async () => {
+      const body = AnomalyScenarios.createDtoBase({
+        resources: [
+          {
+            type: 'image',
+            url: 'https://example.org/oidio.jpg',
+            title: 'Oidio'
+          }
+        ],
+        confusedWith: ['mildiu']
+      });
+
+      const error = await validate(createAnomalyRequest, { body });
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject a resource with an unrecognised type', async () => {
+      const body = AnomalyScenarios.createDtoBase({
+        resources: [
+          { type: 'audio', url: 'https://example.org/a.mp3' }
+        ] as never
+      });
+
+      const errors = await errorsOf(createAnomalyRequest, { body });
+
+      expect(errors).toHaveProperty(['resources.0.type']);
+    });
+
+    it('should reject a resource without a url', async () => {
+      const body = AnomalyScenarios.createDtoBase({
+        resources: [{ type: 'image' }] as never
+      });
+
+      const errors = await errorsOf(createAnomalyRequest, { body });
+
+      expect(errors).toHaveProperty(['resources.0.url']);
+    });
+
+    it('should reject a resource with an oversized title', async () => {
+      const body = AnomalyScenarios.createDtoBase({
+        resources: [
+          {
+            type: 'image',
+            url: 'https://example.org/a.jpg',
+            title: 'x'.repeat(201)
+          }
+        ]
+      });
+
+      const errors = await errorsOf(createAnomalyRequest, { body });
+
+      expect(errors).toHaveProperty(['resources.0.title']);
+    });
+
+    it('should reject a confusedWith slug that is not kebab-case', async () => {
+      const body = AnomalyScenarios.createDtoBase({
+        confusedWith: ['Not Kebab']
+      });
+
+      const errors = await errorsOf(createAnomalyRequest, { body });
+
+      expect(errors).toHaveProperty(['confusedWith.0']);
+    });
+  });
+
+  describe('updateAnomalyRequest', () => {
+    const params = { idOrSlug: 'pulgon' };
+
+    it('should accept null to clear resources and confusedWith', async () => {
+      const error = await validate(updateAnomalyRequest, {
+        params,
+        body: { resources: null, confusedWith: null }
+      });
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject a malformed resource on update', async () => {
+      const errors = await errorsOf(updateAnomalyRequest, {
+        params,
+        body: { resources: [{ type: 'image' }] }
+      });
+
+      expect(errors).toHaveProperty(['resources.0.url']);
+    });
+  });
+
+  describe('remedies in the create and update bodies', () => {
+    const params = { idOrSlug: 'mildiu' };
+    const { of: remedy } = AnomalyRemedyMother;
+
+    const createWith = (remedies: unknown) => ({
+      body: { ...AnomalyScenarios.createDtoBase(), remedies }
+    });
+    const updateWith = (remedies: unknown) => ({
+      params,
+      body: { remedies }
+    });
+
+    it.each([
+      ['create', createAnomalyRequest, createWith],
+      ['update', updateAnomalyRequest, updateWith]
+    ] as const)(
+      'should accept remedies with and without purposes on %s',
+      async (_operation, schemas, partsWith) => {
+        const error = await validate(
+          schemas,
+          partsWith([
+            remedy('caldo-bordeles', ['curative', 'preventive']),
+            remedy('cola-caballo')
+          ])
+        );
+
+        expect(error).toBeUndefined();
+      }
+    );
+
+    it.each([
+      ['create', createAnomalyRequest, createWith],
+      ['update', updateAnomalyRequest, updateWith]
+    ] as const)(
+      'should accept a remedy with its resources on %s',
+      async (_operation, schemas, partsWith) => {
+        const error = await validate(
+          schemas,
+          partsWith([
+            AnomalyRemedyMother.withResources('caolin', [
+              SupportResourceBuilder.article(),
+              SupportResourceBuilder.bare('video')
+            ])
+          ])
+        );
+
+        expect(error).toBeUndefined();
+      }
+    );
+
+    it.each([
+      {
+        label: 'an input that is not kebab-case',
+        remedies: [remedy('Caldo bordelés')],
+        path: 'remedies.0.input'
+      },
+      {
+        label: 'a UUID-shaped input',
+        remedies: [remedy(random.uuid())],
+        path: 'remedies.0.input'
+      },
+      {
+        label: 'an unknown purpose',
+        remedies: [
+          { input: 'caldo-bordeles', purposes: ['curative', 'repellent'] }
+        ],
+        path: 'remedies.0.purposes.1'
+      },
+      {
+        label: 'null purposes',
+        remedies: [{ input: 'caldo-bordeles', purposes: null }],
+        path: 'remedies.0.purposes'
+      },
+      {
+        label: 'a resource without a url',
+        remedies: [{ input: 'caolin', resources: [{ type: 'article' }] }],
+        path: 'remedies.0.resources.0.url'
+      },
+      {
+        label: 'null resources',
+        remedies: [{ input: 'caolin', resources: null }],
+        path: 'remedies.0.resources'
+      },
+      {
+        label: 'an unknown key in an item',
+        remedies: [{ input: 'caldo-bordeles', dosage: '10 ml' }],
+        path: 'remedies.0.dosage'
+      },
+      {
+        label: 'more than 200 remedies',
+        remedies: Array.from({ length: 201 }, (_, index) =>
+          remedy(`input-${index}`)
+        ),
+        path: 'remedies'
+      }
+    ])('should reject $label at $path', async ({ remedies, path }) => {
+      const createErrors = await errorsOf(
+        createAnomalyRequest,
+        createWith(remedies)
+      );
+      const updateErrors = await errorsOf(
+        updateAnomalyRequest,
+        updateWith(remedies)
+      );
+
+      expect(createErrors).toHaveProperty([path]);
+      expect(updateErrors).toHaveProperty([path]);
+    });
+
+    it('should accept null to clear remedies on update', async () => {
+      expect(
+        await validate(updateAnomalyRequest, updateWith(null))
+      ).toBeUndefined();
+    });
+
+    it('should reject null remedies on create', async () => {
+      const errors = await errorsOf(createAnomalyRequest, createWith(null));
+
+      expect(errors).toHaveProperty(['remedies']);
+    });
+  });
+
+  describe('include on the anomaly reads', () => {
+    const reads = [
+      {
+        read: 'detail',
+        schemas: getAnomalyByIdOrSlugRequest,
+        params: { idOrSlug: 'mildiu' }
+      },
+      { read: 'listing', schemas: listAnomaliesRequest, params: {} }
+    ];
+
+    it.each(reads)(
+      'should accept include=remedies on the $read',
+      async ({ schemas, params }) => {
+        const error = await validate(schemas, {
+          params,
+          query: { include: 'remedies' }
+        });
+
+        expect(error).toBeUndefined();
+      }
+    );
+
+    it.each(['family', '', 'remedies,family'])(
+      'should reject include=%j on both reads',
+      async (include) => {
+        for (const { schemas, params } of reads) {
+          const errors = await errorsOf(schemas, {
+            params,
+            query: { include }
+          });
+
+          expect(errors).toHaveProperty(['include']);
+        }
+      }
+    );
+  });
+
+  describe('filter[remedy] on the listing', () => {
+    const listQueryOf = async (query: NonNullable<RequestParts>['query']) => {
+      const { res } = buildResponse();
+      const error = await runWithValidation(
+        listAnomaliesRequest,
+        buildRequest({ query }),
+        res
+      );
+      expect(error).toBeUndefined();
+
+      return getValidatedRequest(res, listAnomaliesRequest).query;
+    };
+
+    it.each([
+      ['a linked input', 'caldo-bordeles'],
+      ['a well-formed slug that names no input', 'no-such-input']
+    ])('should accept eq with %s', async (_case, slug) => {
+      const query = await listQueryOf({ filter: { remedy: { eq: slug } } });
+
+      expect(query.filter?.remedy).toStrictEqual({ eq: slug });
+    });
+
+    it('should accept in with several slugs', async () => {
+      const query = await listQueryOf({
+        filter: { remedy: { in: 'caldo-bordeles,jabon-potasico' } }
+      });
+
+      expect(query.filter?.remedy).toStrictEqual({
+        in: ['caldo-bordeles', 'jabon-potasico']
+      });
+    });
+
+    it('should reject both operators together', async () => {
+      const errors = await errorsOf(listAnomaliesRequest, {
+        query: {
+          filter: {
+            remedy: { eq: 'caldo-bordeles', in: 'jabon-potasico' }
+          }
+        }
+      });
+
+      expect(errors).toHaveProperty(['filter.remedy']);
+    });
+
+    it('should reject an input name instead of a slug in eq', async () => {
+      const errors = await errorsOf(listAnomaliesRequest, {
+        query: { filter: { remedy: { eq: 'Caldo bordelés' } } }
+      });
+
+      expect(errors).toHaveProperty(['filter.remedy.eq']);
+    });
+
+    it('should reject an input name instead of a slug at its index in in', async () => {
+      const errors = await errorsOf(listAnomaliesRequest, {
+        query: { filter: { remedy: { in: 'caldo-bordeles,Jabón potásico' } } }
+      });
+
+      expect(errors).toHaveProperty(['filter.remedy.in.1']);
+    });
+  });
+
+  describe('emergence in the create and update bodies', () => {
+    const { complete, startAt } = PestEmergenceMother;
+
+    const createErrors = (emergence: unknown) =>
+      errorsOf(createAnomalyRequest, {
+        body: { ...AnomalyScenarios.createDtoBase(), emergence }
+      });
+
+    const updateParts = (emergence: unknown): RequestParts => ({
+      params: { idOrSlug: 'mosca' },
+      body: { emergence }
+    });
+
+    const updateErrors = (emergence: unknown) =>
+      errorsOf(updateAnomalyRequest, updateParts(emergence));
+
+    it('should accept a complete model on create', async () => {
+      const body = AnomalyScenarios.createDtoBase({
+        emergence: PestEmergenceMother.withAllPoints()
+      });
+
+      const error = await validate(createAnomalyRequest, { body });
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject null on create', async () => {
+      expect(await createErrors(null)).toHaveProperty(['emergence']);
+    });
+
+    it('should reject an unknown key inside the model', async () => {
+      const errors = await createErrors({ ...complete(), halfLife: 3 });
+
+      expect(Object.keys(errors).join()).toContain('emergence');
+    });
+
+    it.each(['baseTemperature', 'countFrom', 'thresholds'] as const)(
+      'should require %s on create',
+      async (field) => {
+        const { [field]: _omitted, ...incomplete } = complete();
+
+        expect(await createErrors(incomplete)).toHaveProperty([
+          `emergence.${field}`
+        ]);
+      }
+    );
+
+    it.each([
+      ['a null model', null],
+      ['a null cut-off', { upperCutoff: null }],
+      ['null sources', { sources: null }],
+      ['an empty object', {}],
+      ['only thresholds', { thresholds: [startAt()] }]
+    ])('should accept %s on update', async (_case, emergence) => {
+      const error = await validate(
+        updateAnomalyRequest,
+        updateParts(emergence)
+      );
+
+      expect(error).toBeUndefined();
+    });
+
+    it.each(['baseTemperature', 'countFrom', 'thresholds'])(
+      'should reject null %s on update',
+      async (field) => {
+        expect(await updateErrors({ [field]: null })).toHaveProperty([
+          `emergence.${field}`
+        ]);
+      }
+    );
+
+    it('should reject an unknown key inside the update', async () => {
+      const errors = await updateErrors({ halfLife: 3 });
+
+      expect(Object.keys(errors).join()).toContain('emergence');
+    });
+
+    it.each([
+      [{ month: 0, day: 1 }, 'month'],
+      [{ month: 13, day: 1 }, 'month'],
+      [{ month: 1.5, day: 1 }, 'month'],
+      [{ month: 1, day: 0 }, 'day'],
+      [{ month: 1, day: 32 }, 'day'],
+      [{ month: 1, day: 1.5 }, 'day']
+    ])('should reject the count-from day %p', async (countFrom, key) => {
+      expect(await updateErrors({ countFrom })).toHaveProperty([
+        `emergence.countFrom.${key}`
+      ]);
+    });
+
+    it.each([
+      ['no threshold', []],
+      ['four thresholds', [startAt(), startAt(), startAt(), startAt()]]
+    ])('should reject %s', async (_case, thresholds) => {
+      expect(await updateErrors({ thresholds })).toHaveProperty([
+        'emergence.thresholds'
+      ]);
+    });
+
+    it.each([
+      ['point', { point: 'middle' }],
+      ['degreeDays', { degreeDays: 0 }],
+      ['degreeDays', { degreeDays: '260' }],
+      ['approximate', { approximate: 'yes' }],
+      ['description', { description: '  ' }],
+      ['description', { description: 'a'.repeat(2001) }]
+    ])('should reject a threshold with a wrong %s', async (key, override) => {
+      const thresholds = [{ ...startAt(), ...override }];
+
+      expect(await updateErrors({ thresholds })).toHaveProperty([
+        `emergence.thresholds.0.${key}`
+      ]);
+    });
+
+    it('should accept emergence among the selected fields', async () => {
+      const error = await validate(listAnomaliesRequest, {
+        query: { fields: { anomalies: 'emergence' } }
+      });
+
+      expect(error).toBeUndefined();
+    });
+  });
+
+  describe('favourable conditions in the create and update bodies', () => {
+    const { complete } = FavourableConditionsMother;
+
+    const createBody = (favourableConditions: unknown) => ({
+      body: {
+        ...AnomalyScenarios.createDtoBase({ category: 'disease' }),
+        favourableConditions
+      }
+    });
+
+    const createErrors = (favourableConditions: unknown) =>
+      errorsOf(createAnomalyRequest, createBody(favourableConditions));
+
+    const updateParts = (favourableConditions: unknown): RequestParts => ({
+      params: { idOrSlug: 'mildiu' },
+      body: { favourableConditions }
+    });
+
+    const updateErrors = (favourableConditions: unknown) =>
+      errorsOf(updateAnomalyRequest, updateParts(favourableConditions));
+
+    it('should accept complete conditions on create', async () => {
+      const error = await validate(
+        createAnomalyRequest,
+        createBody(FavourableConditionsMother.fullyStated())
+      );
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should let an empty humidity range through to the domain', async () => {
+      const error = await validate(
+        createAnomalyRequest,
+        createBody(complete({ humidity: {} }))
+      );
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject null on create', async () => {
+      expect(await createErrors(null)).toHaveProperty(['favourableConditions']);
+    });
+
+    it.each([
+      ['the conditions', { ...complete(), rain: 3 }],
+      [
+        'the temperature range',
+        { ...complete(), temperature: { min: 1, max: 2, mean: 3 } }
+      ],
+      [
+        'the humidity range',
+        { ...complete(), humidity: { min: 80, mean: 85 } }
+      ],
+      [
+        'the wet-leaves requirement',
+        { ...complete(), wetLeaves: { minHours: 6, hours: 6 } }
+      ]
+    ])('should reject an unknown key inside %s', async (_case, conditions) => {
+      const errors = await createErrors(conditions);
+
+      expect(Object.keys(errors).join()).toContain('favourableConditions');
+    });
+
+    it.each(['temperature', 'consecutiveDays'] as const)(
+      'should require %s on create',
+      async (field) => {
+        const { [field]: _omitted, ...incomplete } = complete();
+
+        expect(await createErrors(incomplete)).toHaveProperty([
+          `favourableConditions.${field}`
+        ]);
+      }
+    );
+
+    it.each([
+      ['min', { max: 20 }],
+      ['max', { min: 10 }]
+    ])('should require the temperature %s', async (bound, temperature) => {
+      expect(await createErrors({ ...complete(), temperature })).toHaveProperty(
+        [`favourableConditions.temperature.${bound}`]
+      );
+    });
+
+    it.each([
+      ['temperature.min', { temperature: { min: -5.1, max: 20 } }],
+      ['temperature.max', { temperature: { min: 10, max: 50.1 } }],
+      ['humidity.min', { humidity: { min: -1 } }],
+      ['humidity.max', { humidity: { max: 101 } }],
+      ['wetLeaves.minHours', { wetLeaves: { minHours: 0 } }],
+      ['wetLeaves.minHours', { wetLeaves: { minHours: 24.5 } }],
+      ['consecutiveDays', { consecutiveDays: 0 }],
+      ['consecutiveDays', { consecutiveDays: 8 }],
+      ['consecutiveDays', { consecutiveDays: 2.5 }],
+      ['approximate', { approximate: 'yes' }],
+      ['sources.0', { sources: ['   '] }]
+    ])('should reject a wrong %s', async (path, override) => {
+      expect(await createErrors({ ...complete(), ...override })).toHaveProperty(
+        [`favourableConditions.${path}`]
+      );
+    });
+
+    it.each([
+      ['null conditions', null],
+      ['an empty object', {}],
+      ['a humidity range only', { humidity: { max: 95 } }],
+      ['null humidity', { humidity: null }],
+      ['null wet leaves', { wetLeaves: null }],
+      ['null approximate', { approximate: null }],
+      ['null sources', { sources: null }]
+    ])('should accept %s on update', async (_case, favourableConditions) => {
+      const error = await validate(
+        updateAnomalyRequest,
+        updateParts(favourableConditions)
+      );
+
+      expect(error).toBeUndefined();
+    });
+
+    it.each(['temperature', 'consecutiveDays'])(
+      'should reject null %s on update',
+      async (field) => {
+        expect(await updateErrors({ [field]: null })).toHaveProperty([
+          `favourableConditions.${field}`
+        ]);
+      }
+    );
+
+    it('should reject an unknown key inside the update', async () => {
+      const errors = await updateErrors({ rain: 3 });
+
+      expect(Object.keys(errors).join()).toContain('favourableConditions');
+    });
+
+    it('should accept favourable conditions among the selected fields', async () => {
+      const error = await validate(listAnomaliesRequest, {
+        query: { fields: { anomalies: 'favourableConditions' } }
+      });
+
+      expect(error).toBeUndefined();
+    });
+  });
+});

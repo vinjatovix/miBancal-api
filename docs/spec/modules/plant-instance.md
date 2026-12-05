@@ -62,7 +62,7 @@ PlantInstance is NOT:
 ### 4.1 Persistence Architecture & Aggregate Integration
 
 - **Architecture:** `PlantInstance` is a standalone aggregate root (`PlantInstance` extending `AggregateRoot<PlantInstanceId>`) with its own dedicated MongoDB collection (`plant_instances`), separate repository interface (`PlantInstanceRepository`), and decoupled use cases (`PlacePlantInstance`, `GetPlantInstanceById`, `ListPlantInstances`, `UpdatePlantInstance`, `RemovePlantInstance`). Position coordinates are optional to seamlessly support positionless crop representations.
-- **Transactional guarantee** ([Iteration 24](../../roadmap.md#iteration-24-wrap-cross-aggregate-mutations-in-acid-transactions)): placing, moving and removing a crop also raise the version of its bed. The bed raise and the crop write run in one MongoDB transaction through the `UnitOfWork` port (persistence.md Sec. 5.9.1), so they change together or not at all: a crop id already taken, or any failure of the crop write, leaves the bed version (and its `ETag`) as it was. Every rule is checked before the transaction opens. Editing only `growthStatus`, `variety` or `notes` writes the crop alone, outside any transaction, and leaves the bed version unchanged. See bed.md Sec. 7.2.2.
+- **Transactional guarantee** ([Iteration 24](../../roadmap.md#iteration-24-wrap-cross-aggregate-mutations-in-acid-transactions)): placing, moving and removing a crop also raise the version of its bed. The bed raise and the crop write run in one MongoDB transaction through the `UnitOfWork` port (persistence.md Sec. 5.9.1), so they change together or not at all: a crop id already taken, or any failure of the crop write, leaves the bed version (and its `ETag`) as it was. Every rule is checked before the transaction opens. Editing only `growthStatus`, `variety`, `notes` or `sownAt` writes the crop alone, outside any transaction, and leaves the bed version unchanged. See bed.md Sec. 7.2.2.
 
 ---
 
@@ -76,12 +76,14 @@ A PlantInstance includes:
 - `plantId`: UUID (reference to Plant)
 - `bedId`: UUID (reference to Bed)
 - `seedBatchId`: **`[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`** (optional UUID reference pointing to the user's private `SeedBatch`)
-- `establishment`: **`[TARGET STATE (Pending [Iteration 74](../../roadmap.md#iteration-74-support-null-coordinates-for-nursery-establishments))]`** `direct` | `nursery` (represents how it was established, aligned with the biological catalog's methods). _Migration Note: When this schema change is implemented in code ([Iteration 74](../../roadmap.md#iteration-74-support-null-coordinates-for-nursery-establishments)), a MongoDB migration MUST be created to rename existing `sowingMethod` fields to `establishment`, and to map existing `'starter'` values to `'nursery'`._
 - `position`: Coordinates object `(x, y)`
-- `growthStatus`: (germinating, seedling, vegetative, flowering, fruiting, harvesting, dormant, dead)
+- `growthStatus`: `seeded` | `planted` | `growing` | `harvested` | `dead` (the values accepted and returned today). `harvested` and `dead` are **terminal**: the crop is no longer living. `dead` is set only by the user (placement or update, single or batch), never by the server; any status can be set to any other, so a crop marked `dead` by mistake becomes living again when set back. A crop can be placed in a terminal status, and a terminal crop is never locked: it can still be moved within its bed (single or batch update) and keeps occupying its space in spacing checks until it is removed ([spatial.md §5.1](./spatial.md)); only a transplant refuses it (Sec. 5.3). A **living crop** is an active crop in a status that is not terminal: one aggregate method, `PlantInstance.isLiving()`, shared by the layout's companion graph and the location's anomaly outlook ([location.md §3.1](./location.md#31-anomaly-outlook-iterations-84g-84h-and-84i)). No migration: the stored crops are untouched.
 - `status`: `'active'` | `'removed'` _(Migration Note: Currently implemented in code as `instanceStatus` with enum `PlantInstanceLifecycleStatus`. Must be migrated to `status` in [Iteration 22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance))._
 - `warnings`: (array of pre-computed and persisted spatial/biological alerts). To secure high-performance reads on the Canvas map, these alerts are evaluated and stored during save/placement write mutations. When calculating seasonality checks (verifying if sowing, transplanting, flowering, or harvesting is occurring in appropriate calendar months), the system inherits the `hemisphere` from the owning User's profile. **`[TARGET STATE (Pending [Iteration 36](../../roadmap.md#iteration-36-apply-southern-hemisphere-sowing-calendar-shift))]`** If the hemisphere is `south`, the sowing, flowering, and harvest calendars of the `Plant` aggregate (if present) are shifted by 6 months dynamically in-memory during validation using the 1-indexed circular arithmetic shift formula: `shiftedMonth = ((month - 1 + 6) % 12) + 1`. This guarantees correct circular month rotation and prevents month 6 (June) from being incorrectly evaluated as month 0, which would violate Zod calendar schema boundaries. If a plant definition lacks a `sowing` block, the sowing seasonality warning is automatically bypassed.
-- `plantedAt`: ISODate
+- `sownAt`: calendar day `YYYY-MM-DD` ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)). Required on every placement (single and batch); the server never fills it in. Future days are accepted (a planned sowing). It can be corrected through `PATCH` (single or batch item) but never cleared (`null` is refused). No date is compared with "today". It is always the sowing day, also for a bought seedling (the day it was sown at the nursery).
+- `boughtSeedling`: optional `{ plantedAt, sownAtEstimated? }` ([Iteration 84l](../../roadmap.md#iteration-84l-record-the-planting-day-of-bought-seedlings)). Its presence means the crop started as a seedling bought from a nursery; the key is absent on every other crop. `plantedAt` is the calendar day the seedling went into its first bed (future days accepted). `sownAtEstimated: true` marks `sownAt` as the grower's guess; it is stored and returned only when true, never as `false`. Placement (single and batch item) accepts it with `plantedAt` required. `PATCH` (single and batch item) merges field by field: an object turns a crop into a bought seedling (then `plantedAt` is required in the same update, `400` on `boughtSeedling.plantedAt` otherwise, and it is never taken from `sownAt`) or corrects the record; `null` clears it and keeps `sownAt` unless the same update corrects it. Invariants, checked on every path including loading: `sownAt` is not after `plantedAt` (`400` on `sownAt`) and `plantedAt` is not after the first transplant (`400` on `boughtSeedling.plantedAt`), the same day allowed in both cases. A change raises the crop version and refreshes its audit metadata like a `sownAt` correction. Stored only when present (`$unset` on clearing), with no migration and no index.
+- `transplants`: read-only list of the crop's moves between beds ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)), oldest first; entries on the same day keep the order they were recorded in. Each entry is `{ transplantedAt, fromBedId, fromLocationId?, toBedId, toLocationId? }`: the day and both beds with their location on that day, so a later bed relocation never rewrites where the crop grew. Only the transplant operation appends to it; placement and update refuse it as an unknown field. Invariants, checked on every path including loading: days never decrease, `sownAt` is not after the first day, each entry starts in the bed the previous one ended in, the last one ends in `bedId`, and no entry stays in the same bed. Stored with every id as a Mongo UUID. The key is omitted while the crop has never been transplanted.
+- `transplantedAt`: optional calendar day `YYYY-MM-DD`, read-only, **derived**: the day of the latest `transplants` entry. It is kept in the response and stored as a copy for the family occupancy pipelines (Iterations 77–78); loading a document whose copy differs from its latest entry fails. The key is omitted while the crop has never been transplanted.
 - `deletedAt`: (optional ISODate / null) _(Migration Note: Currently implemented in code as `removedAt`. Must be migrated to `deletedAt` in [Iteration 22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance))._
 - `variety`: (optional string)
 - `notes`: (optional string)
@@ -89,35 +91,29 @@ A PlantInstance includes:
 
 ---
 
-## 5.2 Establishment & Germination Lifecycle (Nurseries) `[TARGET STATE (Pending Iterations [54](../../roadmap.md#iteration-54-calculate-germination-rates-dynamically-in-domain) & [74](../../roadmap.md#iteration-74-support-null-coordinates-for-nursery-establishments))]`
+## 5.2 Seedbeds and Sowing Days ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
 
-The life of a crop instance can begin through two distinct sowing paths:
+A seedbed is an ordinary `Bed` with `bedType: 'seedbed'`, in any location (for example a "Home" location for a windowsill tray). Its crops are ordinary crops: they hold a bed, coordinates and a sowing day. There is no virtual container, no `null` coordinates and no `establishment` flag.
 
-1. **Direct Establishment (`direct`):**
-   - The plant is sown directly in the final `Bed` at specific coordinates `(x, y)`.
-   - Instantly undergoes full geometric/volumetric boundary validations.
-   - Decrements seed batch quantity immediately.
-   - **Double-Deduction and Movement Protection [CRITICAL LOGICAL RULE]:** Saving or moving an existing layout (dragging coordinates) fires the `BedLayoutSaved` event. To prevent false seed depletions during mere spatial reorganization, the layout payload MUST explicitly segregate `addedInstances` (newly placed plants) from `movedInstances` (re-positioned existing plants). The stock deduction worker ONLY decrements inventories for IDs listed inside the `addedInstances` array. Additionally, the worker is backed by unique event-id idempotency checks inside Redis to prevent double-deductions during Kafka retries.
-
-2. **Nursery Establishment (`nursery`):**
-   - The plant is started in a seedbed (nursery tray cell) under controlled conditions.
-   - **Nursery State:** The `position` coordinates are `null` and `bedId` points to a virtual container or is `null`.
-   - **Stock Deduction:** Decrements `remainingQuantity` in the linked `SeedBatch` upon sowing.
-   - **Germination Recalculation:** When seeds sprout, the user records the result (e.g., "planted 10, germinated 8"). The system automatically recalculates and updates the `germinationRate` of that `SeedBatch` aggregate. Surviving seedlings are kept in nursery state under `growthStatus: 'seedling'`.
+- **Placement rule.** In a seedbed, placing or moving a crop (single or batch placement, single or batch update) checks only the bed's edges and one crop per position: two crops at exactly equal coordinates conflict (`409`), whatever their radius. Plant spacing does not apply. Every other bed keeps the spacing rule unchanged (see spatial.md).
+- **Default growth status.** A crop placed in a seedbed without a `growthStatus` starts as `seeded`; a bought seedling, or a crop in any other bed, starts as `planted`. A value sent is always kept, and the status is never checked against the crop's origin (an update of `boughtSeedling` never changes it). Existing crops are never touched when a bed changes type.
+- **Sowing day.** Every crop records `sownAt` (Sec. 5.1). Crops placed in one batch can carry different days.
+- **Companion advice.** Crops in a seedbed never take part in the location layout's companion graph.
+- **Germination** ([Iteration 54](../../roadmap.md#iteration-54-calculate-germination-rates-dynamically-in-domain), pending): when seeds sprout, the user records the result and the `germinationRate` of the linked `SeedBatch` is recalculated. Stock is decremented once, on placement; moving crops in a layout never decrements it again (the layout payload separates `addedInstances` from `movedInstances`, and the worker is idempotent per event id).
 
 ---
 
-## 5.3 Transplant Workflow `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-implement-transplant-api-with-spatial-validation))]`
+## 5.3 Transplant Workflow ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations))
 
-Survival seedlings started in nurseries (`nursery` sowing) must eventually be moved to a real physical bed.
+Seedlings sown in a seedbed are moved to a garden bed, possibly in another location, with `POST /api/v1/plant-instances/transplant` (api-layer.md §5.2.1). Only this operation changes a crop's bed: `PlantInstance.transplantTo({ from, to, position?, on }, user, at)`.
 
-- **Action:** A secure transplant request is triggered, providing target `bedId` and coordinates `(x, y)`.
-- **Validations:** The backend performs on-the-fly Bed boundary validations, geometric/volumetric spatial collision tests, and companion plant proximity checks.
-- **State Transition:** On validation success:
-  - Sets the instance's `bedId` and `position` coordinates `(x, y)`.
-  - Updates `growthStatus` to `vegetative`.
-  - Registers a `transplant` Event in the chronological cultivation log.
-- **Thinning/Discarding:** Any seedling discarded during thinning does not penalize the seed batch germination rate, as it successfully sprouted during the nursery stage.
+- **Crop rules** (in this order): the crop is active (`409`); the origin is its current bed (programming guard); the target is another bed (`400`, detail on `bedId`); the crop is not in a terminal status, `harvested` or `dead` (`409`, the message naming the status); the day is not before the crop's first day in a bed (`boughtSeedling.plantedAt` for a bought seedling, else `sownAt`) nor before the latest transplant (`400`, detail on `transplantedAt`; the same day is allowed in both cases, so a wrong move is fixed with a same-day transplant); the position is non-negative.
+- **State transition**: the crop keeps its id, plant, `sownAt`, variety and notes; it takes the target `bedId` and the given position (or none), appends one `transplants` entry, refreshes its audit metadata and records `plant-instance.transplanted` (Sec. 7.3).
+- **Growth status**: a `seeded` crop becomes `planted` unless the target is a `seedbed`; `planted` and `growing` are kept.
+- **Space**: each position is checked with the placement rule of the target bed (spatial.md), against its crops and the other items going there; crops of the request that leave a bed do not occupy it, so two crops can swap beds.
+- **Sowing-day bound**: once transplanted, a sowing-day correction (`PATCH`, single or batch) may not be later than the **first** transplant (same day allowed); neither may a bought seedling's `plantedAt`.
+- **Thinning/Discarding:** seedlings not transplanted are removed with the existing flow; a seedling discarded during thinning does not penalize the seed batch germination rate, as it successfully sprouted in the seedbed.
+- **Out of scope**: the cultivation-log `transplant` entry (left to a consumer of the event) and hardening off.
 
 ---
 
@@ -135,6 +131,84 @@ This immediately liberates the spatial occupancy of the instance, allowing new p
 **Undelete / Restore Workflow:** Restoring a soft-deleted plant instance is permitted, but the backend MUST execute a synchronous validation through the `SpatialService` prior to executing the state mutation. If the space has been occupied by a new plant instance during the time it was deleted (causing a hard geometric collision), the system MUST reject the restoration with a `409 Conflict`.
 
 _Note: For the exact HTTP verbs, status codes, and routing parameters exposing these rules, see **api-layer.md**._
+
+---
+
+## 5.5 Crop Thermal Progress & Milestone Projection ([Iteration 84f](../../roadmap.md#iteration-84f-crop-thermal-progress--adaptive-harvest-projection))
+
+**Residence timeline (delivered in [Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)).** `PlantInstance.residences()` returns `{ bedId, locationId?, from }` segments in day order: the first starts on the crop's first day in a bed (`boughtSeedling.plantedAt` for a bought seedling, else `sownAt`) in the first entry's origin bed (or the current bed, without `locationId`, when never transplanted), then one per entry starting on its day. On a day with several entries only the last is kept, and an entry on that first day replaces the initial segment. A bought seedling's days at the nursery are never a residence. Each segment ends the day before the next starts; the last is open. Known limitation: a crop never transplanted is placed in its bed's current location for every past day, so if that bed is later moved to another location the earlier days count there.
+
+**Exposure.** `GET /api/v1/plant-instances/{id}?include=thermalProgress` and `GET /api/v1/plant-instances?include=thermalProgress` add a `thermalProgress` object to each crop, computed on every read and never stored. Any other `include` value is a `400`. Without `include` both reads answer exactly as before, `ETag` included; with it the response carries no `ETag` and never answers `304` (a tailored body, like every other `include`). The bed reads (`include=plantInstances`) and the location layout never carry progress. The listing takes the canonical listing query: `filter[bedId]` and `filter[plantId]` with `eq` or `in`, `sort[sownAt]`, `pagination[page|limit]` (page 1, 25 per page by default).
+
+**Shape** (no `null` anywhere; the tags say which keys exist):
+
+```ts
+type CropThermalProgress =
+  | {
+      status: 'unavailable';
+      reason:
+        | 'harvested'
+        | 'dead'
+        | 'noThermalProfile'
+        | 'indoor'
+        | 'noSiteCoordinates';
+    }
+  | {
+      status: 'tracked';
+      asOf: string; // the site's current day
+      milestones: MilestoneProgress[]; // in the plant profile's order
+      warnings: ('greenhouse' | 'nursery')[]; // [] when none, in this order
+      daysIndoors: number;
+      daysWithoutWeather: number;
+    };
+
+type MilestoneProgress = {
+  milestone;
+  fromEvent;
+  targetGdd;
+  approximate: boolean;
+} & (
+  | { state: 'awaitingTransplant' }
+  | {
+      state: 'counting';
+      countsFrom;
+      countsFromEstimated?: true;
+      accumulatedGdd;
+      percent;
+      projection;
+    }
+  | {
+      state: 'reached';
+      countsFrom;
+      countsFromEstimated?: true;
+      accumulatedGdd;
+      percent: 100;
+      reachedAt;
+    }
+);
+
+type MilestoneProjection =
+  | { kind: 'forecast'; expectedAt }
+  | { kind: 'typicalRange'; earliestAt; latestAt } // or latestAfter instead of latestAt
+  | {
+      kind: 'unavailable';
+      reason: 'typicalTemperaturesUnavailable' | 'notReachedWithinYear';
+    };
+```
+
+`accumulatedGdd` and `targetGdd` are reported to one decimal and `percent` as `min(100, round(accumulated / target × 100))`, so a milestone at 99.5 % or more shows 100 while it is still `counting`. Comparisons use the unrounded sums.
+
+### Calculation Rules & Environmental Boundaries
+
+1. **Degree days of a day** (horizontal cut-off): $\text{min}' = \max(T_{base}, \min(T_{min}, T_{cutoff}))$, $\text{max}' = \max(T_{base}, \min(T_{max}, T_{cutoff}))$, $\text{GDD} = \max(0, (\text{min}' + \text{max}')/2 - T_{base})$; without cut-off the temperatures are only raised to the base. The weather module exposes no degree-day figure; this is the only source of crop degree days.
+2. **Start of each milestone.** A `sowing` milestone counts from `sownAt`, also for a bought seedling, so its days at the nursery are included; when its `sownAtEstimated` is true the milestone carries `countsFromEstimated: true` (the key is absent otherwise). A `transplant` milestone counts from the start of the crop's first residence in a bed that is not a seedbed (each bed's current `bedType` decides) and never carries the label: a crop sown in a garden bed counts from `sownAt`, a bought seedling planted in one from `plantedAt`; seedbed → seedbed → garden starts on the move into the garden; a later move between garden beds does not reset it. While the crop has only been in seedbeds the milestone is `awaitingTransplant` and holds only its name, event, target and flag. A planned sowing (`sownAt` after today) is `counting` with `accumulatedGdd: 0` and a future `countsFrom`.
+3. **Completed days only.** "Today" is the current day in the site's time zone, taken from its forecast (the UTC day when no forecast can be served). Each milestone sums its days from `countsFrom` to yesterday. A reached milestone keeps adding: `accumulatedGdd` still grows, `percent` is 100 and `reachedAt` is the first day the running sum reached the target.
+4. **The site of each day** is the residence's recorded location, else its bed's current location; beds and locations deleted since still count. Each day uses its own site's weather: the stored day first, then the recent past days the forecast request returns (7 days, so the days after the last stored one are covered). A day found in neither, or at a site without location or coordinates, adds nothing and is counted in `daysWithoutWeather`. A day in an `indoor` bed adds nothing and is counted in `daysIndoors`. A bed without `environment` counts as outdoors. The counters cover the days from the earliest started milestone to yesterday.
+5. **Projection** of a `counting` milestone, from the later of today and `countsFrom`, with the current site's weather: the forecast days first (`forecast` with the day the target is reached); beyond them the site's typical temperatures ([Iteration 84k](../../roadmap.md#iteration-84k-five-year-temperature-climatology-per-weather-cell)) raised and lowered by 1.5 °C give `earliestAt` and `latestAt`, with the forecast days counted the same in both runs. The runs stop one year (365 days) after the start day: a cool run that does not reach the target by then gives `latestAfter` on that day; a warm run that does not gives `notReachedWithinYear`; no typical table yet gives `typicalTemperaturesUnavailable`.
+6. **Reasons, first match wins:** `harvested` → `dead` → `noThermalProfile` → `indoor` (current bed) → `noSiteCoordinates` (current bed not found, without location, or its location without coordinates). Missing data or an unavailable weather provider never change the status of the read: it is always `200`.
+7. **Greenhouse.** A crop in a `greenhouse` bed is tracked with outdoor weather and `warnings: ['greenhouse']`, also when it now grows outdoors but spent counted days in a greenhouse: passive solar gain usually accelerates development beyond the outdoor model.
+8. **Cost.** Per read (or listing page), plants, beds and locations are read once each and each distinct site's weather once, through the `SiteWeatherReader` port (Agro → Weather, see modules-map.md). A site's forecast is served from the shared cache like a forecast request, and the cell is registered for backfill the same way.
+9. **Nursery days** ([Iteration 84l](../../roadmap.md#iteration-84l-record-the-planting-day-of-bought-seedlings)). The days of a bought seedling from `sownAt` to the day before `plantedAt` fall in no residence. They are counted as outdoor days at the site of its first residence (its recorded location, else its bed's current location), whatever that bed's `environment`, and never as greenhouse days; a missing day or a site without coordinates counts in `daysWithoutWeather`. That site's past weather is read from the earliest nursery day the window needs. When at least one counted day was a nursery day the progress warns `nursery` (after `greenhouse` when both apply): nurseries usually raise seedlings under cover, so these days are likely understated.
 
 ---
 
@@ -164,9 +238,10 @@ Spatial validation is delegated to SpatialService.
 - defines coordinate system
 - defines collision domain
 
-## 7.3 PlantInstance → Events (future)
+## 7.3 PlantInstance → Events
 
-- events modify or annotate state over time
+- `plant-instance.transplanted` ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): recorded by `transplantTo`, one per moved crop, staged in the outbox in the same transaction as the move. Payload `{ plantInstanceId, ownerId, fromBedId, toBedId, transplantedAt, transplantedBy }`; partition key `plantInstanceId`. No consumer yet (see event-bus.md).
+- other events modify or annotate state over time (future)
 - PlantInstance does not own event logic
 
 ---
@@ -191,13 +266,16 @@ Spatial validation is delegated to SpatialService.
 - integration with SpatialService validation
 - linkage to Plant and Bed identifiers
 - place, move and remove are atomic with the bed version raise (one transaction; Sec. 4.1)
+- batch transplant between beds and locations with a read-only transplant history and `residences()` (Sec. 5.3, 5.5)
+- batch placement, update and removal of up to 1000 crops of one bed, all or nothing; a batch `409` names its cause in `errors.conflictType` ([spatial.md §5.1](./spatial.md))
+- per-milestone thermal progress and harvest projection on the single read and the listing with `include=thermalProgress` (Sec. 5.5)
 
 ---
 
 ## Partial
 
 - lifecycle state machine not formalized
-- event integration missing
+- event integration: only `plant-instance.transplanted` is published so far
 - persistence contract incomplete
 - validation rules still evolving
 - the existing `addPlantToBed.ts` use case and tests are written for the embedded model and must be completely re-architected.

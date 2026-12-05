@@ -78,7 +78,9 @@ To support the varying nature of botanical synergies, plant interactions are mod
 ## 6. RELATIONSHIPS
 
 - `PlantRelation` depends on `Plant` (source & target IDs must be valid active plant catalog species).
-- The `SpatialSystem` depends on `PlantRelation` to calculate the dynamic `ecologicalReport` of a Bed.
+- The `SpatialSystem` depends on `PlantRelation` to:
+  - calculate the dynamic `ecologicalReport` of individual Beds (`CropSpatialService`).
+  - compute multi-bed cross-border synergies and antagonisms across contiguous beds in a site canvas (`CrossBedCompanionService`, [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
 
 ---
 
@@ -99,11 +101,60 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 
 ---
 
+## 8bis. "APPLIES TO A PLANT" READ RESOLUTION
+
+Listing relations for one plant, or for every plant of a location layout, must
+cover every tier at once, so the listing accepts
+`filter[appliesToPlantId][eq]=<plantId>` (one plant) or
+`filter[appliesToPlantId][in]=<id>,<id>,…` (1–100 plants, counted as sent;
+more than 100 → `400` naming `filter.appliesToPlantId.in`; `eq` and `in`
+together → `400`) `[CURRENT STATE (Done in [Iteration 84u](../../roadmap.md#iteration-84u-batch-catalogue-reads-for-the-location-layout))]`:
+
+- The application layer resolves the requested plants, with **one catalogue
+  read** whatever their number, to a set of taxonomic coordinates: every
+  requested id (lower-cased, distinct), the **genera derived from their
+  scientific names** (first word, capitalized — scientific names are stored
+  lower-case while a relation's genus value is stored capitalized, so the
+  derivation normalizes before matching; a name with no derivable genus, such
+  as a leading hybrid "×", simply skips the genus tier) and their family ids.
+  Only active plants contribute genus and family; unknown or deleted ids keep
+  their plant tier. Persistence does no I/O, so this resolution happens before
+  the query is built.
+- The query matches, in a **single OR clause** (so pagination, order and totals
+  cover the whole union), relations where any requested plant participates as
+  source OR target through the plant, genus or family tier (`$in` on each
+  tier), plus broadcast relations (`target.scope = all`; `source` is never
+  broadcast). A relation that applies to several requested plants is listed
+  once, and `pagination.totalItems` counts the union.
+- With `eq`, each returned item carries two computed fields: `appliesVia`
+  (`plant | genus | family | all`, the most specific tier that matched —
+  `plant > genus > family > all`) and `role` (`source | target`, the side the
+  queried plant sits on; a specificity tie between sides resolves to `target`).
+  With `in` they are absent, even for a single id: on a union they would be
+  ambiguous, so the client works out which plants a relation concerns.
+- The listing orders by `createdAt desc, id asc` by default, and every explicit
+  sort ends with `id asc`, so pages fetched in parallel never repeat or skip a
+  relation.
+
+This is the read-side counterpart of the hierarchical companion resolution;
+the spatial **evaluation** engine (proximity-based tier shadowing) remains
+future work.
+
+---
+
 ## 9. CURRENT IMPLEMENTATION STATUS
 
 ### Implemented
 
 - Core conceptual model defined.
+- Aggregate, repository and CRUD endpoints.
+- Taxonomic scopes (plant/genus/family) and broadcast (`all`) on source/target.
+- "Applies to a plant" read resolution (`appliesToPlantId`) with derived genus,
+  single-query tier matching and `appliesVia`/`role` annotation (see §8bis).
+- Relation embedding via `include`: `sourcePlant`/`targetPlant` (companion plant
+  summary for plant-scope sides) and `sourceFamily`/`targetFamily` (family
+  summary `{ id, name, slug }` for family-scope sides). Genus sides need no
+  reader: the label is the `value` itself.
 
 ### Pending `[TARGET STATE (Pending [Iteration 37](../../roadmap.md#iteration-37-implement-plantrelation-aggregate-and-repository))]`
 

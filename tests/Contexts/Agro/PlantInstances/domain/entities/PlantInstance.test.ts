@@ -10,8 +10,13 @@ import {
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
-import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../../../src/shared/domain/value-objects/index.js';
+import { domainErrorFields } from '../../../../../shared/domain/errors/domainErrorFields.js';
 import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
+import { TransplantRecordMother } from '../mothers/TransplantRecordMother.js';
 import { PlantInstanceScenarios } from '../scenarios/PlantInstanceScenarios.js';
 
 describe('PlantInstance', () => {
@@ -31,7 +36,7 @@ describe('PlantInstance', () => {
       position,
       growthStatus: CropGrowthStatus.PLANTED,
       instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
-      plantedAt: new Date('2026-05-01T10:00:00.000Z'),
+      sownAt: CalendarDate.parse('2026-05-01', 'sownAt'),
       metadata,
       version: 0
     });
@@ -45,6 +50,8 @@ describe('PlantInstance', () => {
     expect(plant.instanceStatus).toBe(PlantInstanceLifecycleStatus.ACTIVE);
     expect(plant.version).toBe(0);
     expect(plant.metadata).toBe(metadata);
+    expect(plant.sownAt.toString()).toBe('2026-05-01');
+    expect(plant.transplantedAt).toBeUndefined();
   });
 
   it('allows position to be undefined', () => {
@@ -265,5 +272,320 @@ describe('PlantInstance', () => {
     const restored = PlantInstance.fromPrimitives(primitives);
 
     expect(restored.toPrimitives()).toEqual(primitives);
+  });
+
+  describe('living crop', () => {
+    it.each([
+      CropGrowthStatus.SEEDED,
+      CropGrowthStatus.PLANTED,
+      CropGrowthStatus.GROWING
+    ])('counts an active %s crop as living', (growthStatus) => {
+      expect(
+        PlantInstanceMother.withGrowthStatus(growthStatus).isLiving()
+      ).toBe(true);
+    });
+
+    it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
+      'does not count an active %s crop as living',
+      (growthStatus) => {
+        expect(
+          PlantInstanceMother.withGrowthStatus(growthStatus).isLiving()
+        ).toBe(false);
+      }
+    );
+
+    it.each(Object.values(CropGrowthStatus))(
+      'does not count a removed %s crop as living',
+      (growthStatus) => {
+        expect(PlantInstanceMother.removed(growthStatus).isLiving()).toBe(
+          false
+        );
+      }
+    );
+
+    it('counts a dead crop set back to growing as living again', () => {
+      const crop = PlantInstanceMother.withGrowthStatus(CropGrowthStatus.DEAD);
+
+      crop.updateDetails(
+        { growthStatus: CropGrowthStatus.GROWING },
+        'gardener'
+      );
+
+      expect(crop.isLiving()).toBe(true);
+    });
+  });
+
+  describe('sowing and transplant days', () => {
+    const day = (value: string): CalendarDate =>
+      CalendarDate.parse(value, 'sownAt');
+    const initialMetadata = (): Metadata =>
+      Metadata.fromPrimitives({
+        createdAt: new Date('2026-03-01T00:00:00.000Z'),
+        createdBy: 'gardener',
+        updatedAt: new Date('2026-03-01T00:00:00.000Z'),
+        updatedBy: 'gardener'
+      });
+    const AT = new Date('2026-06-15T15:00:00.000Z');
+
+    it('serialises the sowing day as a calendar day without transplant or planting keys', () => {
+      const primitives = PlantInstanceMother.create({
+        sownAt: day('2026-03-01')
+      }).toPrimitives();
+
+      expect(primitives.sownAt).toBe('2026-03-01');
+      expect('transplantedAt' in primitives).toBe(false);
+      expect('plantedAt' in primitives).toBe(false);
+    });
+
+    it('accepts a transplant on the sowing day and keeps it across serialisation', () => {
+      const primitives = PlantInstanceMother.transplantedOn(['2026-03-01'], {
+        sownAt: day('2026-03-01')
+      }).toPrimitives();
+
+      const restored = PlantInstance.fromPrimitives(primitives);
+
+      expect(restored.transplantedAt?.toString()).toBe('2026-03-01');
+      expect(restored.toPrimitives()).toEqual(primitives);
+    });
+
+    it('refuses a transplant earlier than the sowing day', () => {
+      expect(() =>
+        PlantInstanceMother.transplantedOn(['2026-03-01'], {
+          sownAt: day('2026-03-02')
+        })
+      ).toThrow(InvalidArgumentException);
+    });
+
+    it('corrects the sowing day and refreshes the audit data', () => {
+      const plant = PlantInstanceMother.create({
+        sownAt: day('2026-03-10'),
+        metadata: initialMetadata()
+      });
+
+      plant.updateDetails({ sownAt: day('2026-03-01') }, 'editor', AT);
+
+      expect(plant.sownAt.toString()).toBe('2026-03-01');
+      expect(plant.metadata.updatedAt).toEqual(AT);
+      expect(plant.metadata.updatedBy).toBe('editor');
+    });
+
+    it('leaves the crop untouched when the same sowing day is sent', () => {
+      const metadata = initialMetadata();
+      const plant = PlantInstanceMother.create({
+        sownAt: day('2026-03-10'),
+        metadata
+      });
+
+      plant.updateDetails({ sownAt: day('2026-03-10') }, 'editor', AT);
+
+      expect(plant.metadata.updatedAt).toEqual(metadata.updatedAt);
+      expect(plant.metadata.updatedBy).toBe(metadata.updatedBy);
+    });
+
+    it('accepts a planned sowing day in the future', () => {
+      const plant = PlantInstanceMother.create({ sownAt: day('2026-03-10') });
+
+      plant.updateDetails({ sownAt: day('2026-12-31') }, 'editor', AT);
+
+      expect(plant.sownAt.toString()).toBe('2026-12-31');
+    });
+
+    it('refreshes the audit data once when the sowing day and the growth status change together', () => {
+      const plant = PlantInstanceMother.create({
+        sownAt: day('2026-03-10'),
+        growthStatus: CropGrowthStatus.SEEDED,
+        metadata: initialMetadata()
+      });
+
+      plant.updateDetails(
+        { sownAt: day('2026-03-01'), growthStatus: CropGrowthStatus.GROWING },
+        'editor',
+        AT
+      );
+
+      expect(plant.sownAt.toString()).toBe('2026-03-01');
+      expect(plant.growthStatus).toBe(CropGrowthStatus.GROWING);
+      expect(plant.metadata.updatedAt).toEqual(AT);
+    });
+
+    it('refuses a sowing day later than the transplant and keeps the crop unchanged', () => {
+      const plant = PlantInstanceMother.transplantedOn(['2026-04-01'], {
+        sownAt: day('2026-03-01'),
+        metadata: initialMetadata()
+      });
+      const before = plant.toPrimitives();
+
+      expect(() =>
+        plant.updateDetails({ sownAt: day('2026-04-02') }, 'editor', AT)
+      ).toThrow(InvalidArgumentException);
+      expect(plant.toPrimitives()).toEqual(before);
+    });
+
+    it('accepts a sowing day equal to the transplant', () => {
+      const plant = PlantInstanceMother.transplantedOn(['2026-04-01'], {
+        sownAt: day('2026-03-01')
+      });
+
+      plant.updateDetails({ sownAt: day('2026-04-01') }, 'editor', AT);
+
+      expect(plant.sownAt.toString()).toBe('2026-04-01');
+    });
+
+    it('refuses a sowing day later than the first transplant even when it is before the latest one', () => {
+      const plant = PlantInstanceMother.transplantedOn(
+        ['2026-04-01', '2026-05-01'],
+        { sownAt: day('2026-03-01') }
+      );
+
+      expect(
+        domainErrorFields(() =>
+          plant.updateDetails({ sownAt: day('2026-04-10') }, 'editor', AT)
+        )
+      ).toContain('sownAt');
+    });
+
+    it('accepts a sowing day on the first transplant of several', () => {
+      const plant = PlantInstanceMother.transplantedOn(
+        ['2026-04-01', '2026-05-01'],
+        { sownAt: day('2026-03-01') }
+      );
+
+      plant.updateDetails({ sownAt: day('2026-04-01') }, 'editor', AT);
+
+      expect(plant.sownAt.toString()).toBe('2026-04-01');
+    });
+
+    it('does not bound the sowing day of a crop that was never transplanted', () => {
+      const plant = PlantInstanceMother.create({ sownAt: day('2026-03-01') });
+
+      plant.updateDetails({ sownAt: day('2027-01-01') }, 'editor', AT);
+
+      expect(plant.sownAt.toString()).toBe('2027-01-01');
+    });
+  });
+
+  describe('transplant history', () => {
+    const day = (value: string): CalendarDate =>
+      CalendarDate.parse(value, 'transplantedAt');
+
+    it('has no history and no transplant day while never transplanted', () => {
+      const plant = PlantInstanceMother.create();
+
+      expect(plant.transplants).toEqual([]);
+      expect(plant.transplantedAt).toBeUndefined();
+      expect('transplants' in plant.toPrimitives()).toBe(false);
+      expect('transplantedAt' in plant.toPrimitives()).toBe(false);
+    });
+
+    it('derives the transplant day from the latest move', () => {
+      const plant = PlantInstanceMother.transplantedOn([
+        '2026-04-01',
+        '2026-04-20'
+      ]);
+
+      expect(plant.transplantedAt?.toString()).toBe('2026-04-20');
+      expect(plant.toPrimitives().transplantedAt).toBe('2026-04-20');
+    });
+
+    it('lists the moves oldest first and serialises them', () => {
+      const plant = PlantInstanceMother.transplantedOn([
+        '2026-04-01',
+        '2026-04-20'
+      ]);
+
+      expect(
+        plant.transplants.map((entry) => entry.transplantedAt.toString())
+      ).toEqual(['2026-04-01', '2026-04-20']);
+      expect(plant.toPrimitives().transplants).toEqual(
+        plant.transplants.map((entry) => entry.toPrimitives())
+      );
+    });
+
+    it('returns a copy of the history', () => {
+      const plant = PlantInstanceMother.transplantedOn(['2026-04-01']);
+
+      const history = plant.transplants;
+      history.pop();
+
+      expect(plant.transplants).toHaveLength(1);
+    });
+
+    it('accepts several moves on the same day in the order they were recorded', () => {
+      const plant = PlantInstanceMother.transplantedOn([
+        '2026-04-15',
+        '2026-04-15'
+      ]);
+
+      expect(plant.transplants).toHaveLength(2);
+      expect(plant.transplantedAt?.toString()).toBe('2026-04-15');
+    });
+
+    it('refuses moves out of day order', () => {
+      expect(() =>
+        PlantInstanceMother.transplantedOn(['2026-04-20', '2026-04-01'])
+      ).toThrow(InvalidArgumentException);
+    });
+
+    it('refuses a history whose moves do not follow on from each other', () => {
+      const bedId = randomBedId();
+
+      expect(() =>
+        PlantInstanceMother.create({
+          bedId,
+          transplants: [
+            TransplantRecordMother.between(
+              randomBedId(),
+              randomBedId(),
+              '2026-04-01'
+            ),
+            TransplantRecordMother.between(randomBedId(), bedId, '2026-04-20')
+          ]
+        })
+      ).toThrow(InvalidArgumentException);
+    });
+
+    it('refuses a history that does not end in the crop bed', () => {
+      expect(() =>
+        PlantInstanceMother.create({
+          bedId: randomBedId(),
+          transplants: [TransplantRecordMother.create()]
+        })
+      ).toThrow(InvalidArgumentException);
+    });
+
+    it('round-trips the history through primitives', () => {
+      const primitives = PlantInstanceMother.transplantedOn([
+        '2026-04-01',
+        '2026-04-20'
+      ]).toPrimitives();
+
+      expect(PlantInstance.fromPrimitives(primitives).toPrimitives()).toEqual(
+        primitives
+      );
+    });
+
+    it('refuses stored primitives whose transplant day differs from the latest move', () => {
+      const primitives = PlantInstanceMother.transplantedOn([
+        '2026-04-01'
+      ]).toPrimitives();
+
+      expect(() =>
+        PlantInstance.fromPrimitives({
+          ...primitives,
+          transplantedAt: '2026-04-02'
+        })
+      ).toThrow(InvalidArgumentException);
+    });
+
+    it('refuses stored primitives with a transplant day but no history', () => {
+      const primitives = PlantInstanceMother.create().toPrimitives();
+
+      expect(() =>
+        PlantInstance.fromPrimitives({
+          ...primitives,
+          transplantedAt: day('2026-04-02').toString()
+        })
+      ).toThrow(InvalidArgumentException);
+    });
   });
 });

@@ -1,4 +1,7 @@
-import { Coordinates } from '../../../../../shared/domain/value-objects/Coordinates.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../../shared/domain/value-objects/index.js';
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
@@ -14,13 +17,20 @@ import type {
   PlantInstancePrimitives
 } from '../../domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import {
+  type BoughtSeedlingChangeInput,
+  parseBoughtSeedlingChange
+} from './parseBoughtSeedlingChange.js';
 
 export type UpdatePlantInstanceInput = {
   id: string;
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
+  sownAt?: string | undefined;
+  boughtSeedling?: BoughtSeedlingChangeInput;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -39,7 +49,12 @@ function extractDetailChanges(
   return {
     growthStatus: input.growthStatus,
     variety: input.variety,
-    notes: input.notes
+    notes: input.notes,
+    sownAt:
+      input.sownAt === undefined
+        ? undefined
+        : CalendarDate.parse(input.sownAt, 'sownAt'),
+    boughtSeedling: parseBoughtSeedlingChange(input.boughtSeedling, '')
   };
 }
 
@@ -69,6 +84,7 @@ export class UpdatePlantInstance {
     user: UserSessionInfo,
     expectedVersions: readonly number[]
   ): Promise<PlantInstance> {
+    const detailChanges = extractDetailChanges(input);
     const crop = ensureFound(
       await this.plantInstanceRepository.findOwnedActiveById(input.id, user.id),
       'PlantInstance',
@@ -84,7 +100,7 @@ export class UpdatePlantInstance {
         ? await this.moveIfChanged(crop, input.position, user, at)
         : undefined;
 
-    crop.updateDetails(extractDetailChanges(input), user.username, at);
+    crop.updateDetails(detailChanges, user.username, at);
 
     const updatedPrimitives = crop.toPrimitives();
 
@@ -169,10 +185,11 @@ export class UpdatePlantInstance {
       },
       proposed: {
         position,
-        spacingCm: plant.traits.spacingCm.max
+        vitalRadiusCm: plant.traits.spacingCm.min / 2
       },
       existingCrops,
-      excludeCropId: crop.id
+      excludeCropId: crop.id,
+      rule: placementRuleFor(bed.bedType)
     });
 
     crop.moveTo(new Coordinates(position.x, position.y), user.username, at);

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/require-await */
 
 import type { Bed } from '../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
+import type { BedFilter } from '../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
 import type { BedRepository } from '../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { bedDomainMapper } from '../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
@@ -13,6 +14,8 @@ export class BedRepositoryMock
   implements BedRepository
 {
   private readonly findOwnedActiveByIdMock = jest.fn();
+  private readonly findOwnedActiveByIdsMock = jest.fn();
+  private readonly findOwnedByIdsMock = jest.fn();
 
   async findOwnedActiveById(
     id: string,
@@ -28,25 +31,83 @@ export class BedRepositoryMock
       : null;
   }
 
+  async findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]> {
+    this.findOwnedActiveByIdsMock(ids, userId);
+
+    return [...new Set(ids)]
+      .map((id) => this.storage.get(id))
+      .filter(
+        (bed): bed is Bed =>
+          bed !== undefined && this.isActive(bed) && bed.userId === userId
+      )
+      .map((bed) => this.toDomain(this.toPrimitives(bed)));
+  }
+
+  async findOwnedByIds(ids: string[], userId: string): Promise<Bed[]> {
+    this.findOwnedByIdsMock(ids, userId);
+
+    return [...new Set(ids)]
+      .map((id) => this.storage.get(id))
+      .filter((bed): bed is Bed => bed !== undefined && bed.userId === userId)
+      .map((bed) => this.toDomain(this.toPrimitives(bed)));
+  }
+
+  findOwnedByIdsCalls(): Array<[string[], string]> {
+    return this.findOwnedByIdsMock.mock.calls as Array<[string[], string]>;
+  }
+
   async conditionalIncrementVersion(
     id: string,
     expectedVersion: number
   ): Promise<void> {
     const bed = this.storage.get(id);
     if (!bed || !this.isActive(bed) || bed.version !== expectedVersion) {
-      throw new DomainConflictException(`Bed was modified concurrently: ${id}`);
+      throw new DomainConflictException(
+        `Bed was modified concurrently: ${id}`,
+        {
+          conflictType: 'concurrentModification',
+          bedId: id
+        }
+      );
     }
     const primitives = this.toPrimitives(bed);
     primitives.version += 1;
     this.storage.set(id, this.toDomain(primitives));
   }
 
-  findByUserId(userId: string): Promise<Bed[]> {
+  findByUserId(userId: string, filter?: BedFilter): Promise<Bed[]> {
+    const locationIdFilter = filter?.locationId;
+    const targetLocationId =
+      typeof locationIdFilter === 'object' &&
+      // eslint-disable-next-line sonarjs/different-types-comparison -- runtime null guard: typeof null is object, so the explicit null check the static type omits is required
+      locationIdFilter !== null &&
+      'eq' in locationIdFilter
+        ? locationIdFilter.eq
+        : locationIdFilter;
+
     const beds = Array.from(this.storage.values()).filter((bed) => {
-      return bed.userId === userId;
+      const matchesUser = bed.userId === userId && this.isActive(bed);
+      if (!matchesUser) return false;
+      if (targetLocationId !== undefined) {
+        // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
+        return bed.locationId === targetLocationId;
+      }
+      return true;
     });
     return Promise.resolve(beds);
   }
+
+  async updateLayouts(beds: Bed[]): Promise<void> {
+    for (const bed of beds) {
+      const stored = this.storage.get(bed.id);
+      if (stored) {
+        const primitives = this.toPrimitives(bed);
+        primitives.version = stored.version + 1;
+        this.storage.set(bed.id, this.toDomain(primitives));
+      }
+    }
+  }
+
   protected toDomain(primitives: BedPrimitives): Bed {
     return bedDomainMapper.fromPrimitives(primitives);
   }
@@ -65,5 +126,16 @@ export class BedRepositoryMock
 
   assertFindOwnedActiveByIdHasBeenCalledWith(id: string, userId: string): void {
     expect(this.findOwnedActiveByIdMock).toHaveBeenCalledWith(id, userId);
+  }
+
+  assertFindOwnedActiveByIdsCalledWith(ids: string[], userId: string): void {
+    expect(this.findOwnedActiveByIdsMock).toHaveBeenCalledWith(
+      expect.arrayContaining(ids),
+      userId
+    );
+  }
+
+  assertFindOwnedActiveByIdsCalledTimes(times: number): void {
+    expect(this.findOwnedActiveByIdsMock).toHaveBeenCalledTimes(times);
   }
 }

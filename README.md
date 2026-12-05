@@ -17,13 +17,14 @@
 - Awilix DI container per request scope
 - OpenAPI-driven contract validation
 - MongoDB persistence layer
+- Resilient cache (Redis with in-memory fallback; optional, degrades gracefully)
 - Jest + Cucumber testing pyramid (unit / feature / contract)
 
 ## Installation
 
 ### Prerequisites
 
-- Node.js version = 22.x
+- Node.js version = 24.x (>= 24.22.1)
 - npm version >= 10.1.0
 
 A `.tool-versions` file is provided to easily work with [asdf](https://asdf-vm.com/)
@@ -47,11 +48,40 @@ Please rename `.env_example` to `.env` And fill in the variables.
 
 #### Run in dev mode
 
-Run the development server:
+You can start the entire development environment (Docker infrastructure + all Node services) with a single command:
 
 ```bash
-npm run dev
+npm run dev:all
 ```
+
+This command:
+
+1. Executes `npm run docker:infra` in the background and waits until all containers (MongoDB, Kafka, Redis, Kafbat UI) are healthy and ready.
+2. Automatically launches all four services concurrently in the same terminal with distinct colored prefixes:
+   - **Consumer Worker** (`consumer:dev`)
+   - **Outbox Worker** (`worker:dev`)
+   - **Weather Worker** (`weather:dev`)
+   - **HTTP API** (`dev`)
+
+Pressing `Ctrl + C` gracefully terminates all four processes at once.
+
+If your Docker infrastructure is already up and running and you only want to start the four Node services:
+
+```bash
+npm run dev:services
+```
+
+Or you can run each process independently in separate terminals:
+
+```bash
+npm run dev           # HTTP API
+npm run worker:dev    # Outbox Worker (tails outbox collection change stream)
+npm run consumer:dev  # Consumer Worker (Kafka consumer)
+npm run weather:dev   # Weather Worker, long-running mode for local development (ERA5 history backfill and climatology, every 6 h; only one weather execution at a time per database)
+npm run weather:once  # One weather run (backfill, then climatology) that ends and returns the terminal
+```
+
+The deployed weather worker is a Railway cron service that runs `npm run start:weather:once` (the built one-shot run) every 6 h. See [the runbook](docs/runbooks/weather-worker-one-shot.md).
 
 #### Run the build
 
@@ -67,12 +97,30 @@ Or just with:
 npm run docker:local
 ```
 
-### Setup Local Persistence
+#### Architecture of workers (event bus & consumers)
 
-- Starts the mongo db
+The HTTP API, the **outbox worker**, and the **consumer worker** are separate processes that share the same codebase:
+
+- The **API**, inside each write transaction, stages domain events into the `outbox` collection.
+- The **outbox worker** tails that collection (via MongoDB change streams) and publishes staged events to Kafka downstream.
+- The **consumer worker** subscribes to Kafka topics (e.g. `agro.domain.events`) and processes incoming events.
+
+See [`docs/spec/modules/event-bus.md`](docs/spec/modules/event-bus.md) for the full design.
+
+The local Mongo from `npm run docker:infra` runs as replica set `rs0` (required for change streams), so no extra manual setup is needed.
+
+### Setup Local Infrastructure
+
+- Starts local development infrastructure (MongoDB, Kafka broker, Redis, and Kafbat Web UI):
 
 ```bash
-npm run docker:mongo
+npm run docker:infra
+```
+
+- Stop and tear down infrastructure:
+
+```bash
+npm run docker:infra:down
 ```
 
 - Provisioning the db
@@ -89,6 +137,54 @@ npm run restoreDump $ENV
 ```
 
 > Note this will only work if previous data for such `$ENV` was dumped and restored before
+
+### Local Kafka & Kafbat Web UI
+
+`npm run docker:infra` launches a single-node Apache Kafka (KRaft) broker (`agro-api-kafka`, port `9092` on host, internal port `29092`) along with a Kafbat Web UI (`agro-api-kafka-ui`) accessible at:
+
+```text
+http://localhost:8080
+```
+
+Use the dashboard to inspect:
+
+- **Topics**: View topic configurations and messages on `agro.domain.events`.
+- **Partitions & Keys**: Inspect dynamic partition keys (e.g. `plantInstanceId`, `bedId`, `aggregateId`) and message offsets.
+- **Message Envelopes**: Inspect JSON payloads (`eventId`, `eventName`, `aggregateId`, `occurredAt`, `payload`).
+- **Consumer Groups & Lag**: Monitor active consumer groups, partition assignments, and committed offset lag.
+
+#### Port Override (`KAFKA_UI_PORT`)
+
+To run Kafbat UI on a custom host port (e.g. `8085` if port `8080` is in use), set `KAFKA_UI_PORT`:
+
+```bash
+KAFKA_UI_PORT=8085 npm run docker:infra
+```
+
+### Cache (Redis, optional)
+
+The read-only reference catalogs (plants, families, anomalies, garden inputs) are
+served through a resilient cache. **Redis is optional**: with an empty `REDIS_URL`
+the app caches in process memory, so dev and tests need no Redis and never fail
+when it is absent.
+
+`npm run docker:infra` also starts a local Redis (`agro-api-redis`, port `6379`).
+To make the app use it, set in your `.env`:
+
+```bash
+REDIS_URL=redis://localhost:6379
+```
+
+Then `npm run dev`. Leave `REDIS_URL` empty (or unset) to stay in memory-only mode.
+Keep it empty in `.env.test` — the test suite must run without Redis.
+
+Inspect and exercise it:
+
+```bash
+docker exec agro-api-redis redis-cli KEYS 'agro:v1:*'   # cached catalog keys
+docker stop agro-api-redis                              # degrade: API keeps serving (memory/DB), one warn logged
+docker start agro-api-redis                             # recovers automatically, one info logged
+```
 
 ---
 
