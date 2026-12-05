@@ -6,18 +6,14 @@ import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/per
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import { currentResponse, suite, type AgroWorld } from './utils/index.js';
 
-Given('the plant is in my favorites', async function (this: AgroWorld) {
-  if (!this.plantId) {
-    assert.fail('plantId not set in world');
-  }
-
+const addToMyFavorites = async (plantId: string): Promise<void> => {
   const userId = suite().ids.user;
   const collection = suite()
     .client.db()
     .collection<MongoUserBookmarksDocument>('user_bookmarks');
   const existing = await collection.findOne({ userId: toMongoId(userId) });
   const plantItem = {
-    plantId: toMongoId(this.plantId),
+    plantId: toMongoId(plantId),
     bookmarkedAt: new Date()
   };
 
@@ -40,7 +36,25 @@ Given('the plant is in my favorites', async function (this: AgroWorld) {
       { $push: { plants: plantItem } }
     );
   }
+};
+
+Given('the plant is in my favorites', async function (this: AgroWorld) {
+  if (!this.plantId) {
+    assert.fail('plantId not set in world');
+  }
+
+  await addToMyFavorites(this.plantId);
 });
+
+Given(
+  'the plant {string} is in my favorites',
+  async function (this: AgroWorld, name: string) {
+    const plantId = this.namedIds.get(name);
+    assert.exists(plantId, `No plant named "${name}" was seeded`);
+
+    await addToMyFavorites(plantId);
+  }
+);
 
 Given(
   'another user has the plant in their favorites',

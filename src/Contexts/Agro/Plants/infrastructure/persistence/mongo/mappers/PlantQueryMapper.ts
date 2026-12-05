@@ -42,8 +42,10 @@ export class PlantQueryMapper {
   private static readonly mappers: MapperFn[] = [
     (filter, { query }) => {
       if (!filter.id) return;
+      const included =
+        filter.id.eq === undefined ? filter.id.in : [filter.id.eq];
       const idQuery: { $in?: unknown[]; $nin?: unknown[] } = {};
-      if (filter.id.in) idQuery.$in = filter.id.in.map(toMongoId);
+      if (included) idQuery.$in = included.map(toMongoId);
       if (filter.id.nin) idQuery.$nin = filter.id.nin.map(toMongoId);
       if (Object.keys(idQuery).length > 0) {
         query._id = idQuery;

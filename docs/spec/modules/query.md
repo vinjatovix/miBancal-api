@@ -41,16 +41,18 @@ All semantic rules, matching behaviors, and operator definitions are defined exc
 
 ### 3.2 Field helpers
 
-| Helper              | Operators                                        | Output type           |
-| :------------------ | :----------------------------------------------- | :-------------------- |
-| `textField()`       | `eq`, `in`, `contains`, `startsWith`, `endsWith` | `StringFilter`        |
-| `identifierField()` | `eq`, `in` (UUID values)                         | `ExactFilter<string>` |
-| `enumField(values)` | `eq`, `in` (declared values)                     | `ExactFilter<Union>`  |
-| `listField(item)`   | `has` (one value), `hasAny`                      | `ArrayFilter<Item>`   |
-| `rangeField()`      | `eq` (decimal number)                            | `RangeFilter`         |
-| `dayRangeField()`   | `gte`, `lte` or both (calendar days)             | `{ gte?, lte? }`      |
+| Helper                           | Operators                                        | Output type           |
+| :------------------------------- | :----------------------------------------------- | :-------------------- |
+| `textField()`                    | `eq`, `in`, `contains`, `startsWith`, `endsWith` | `StringFilter`        |
+| `identifierField({ maxItems? })` | `eq`, `in` (UUID values)                         | `ExactFilter<string>` |
+| `enumField(values)`              | `eq`, `in` (declared values)                     | `ExactFilter<Union>`  |
+| `listField(item)`                | `has` (one value), `hasAny`                      | `ArrayFilter<Item>`   |
+| `rangeField()`                   | `eq` (decimal number)                            | `RangeFilter`         |
+| `dayRangeField()`                | `gte`, `lte` or both (calendar days)             | `{ gte?, lte? }`      |
 
 Item decoders: `textItem` (trimmed, 1–200 characters), `uuidItem`, `enumItem(values)`, `decimalItem` (`^-?\d+(\.\d+)?$`), `monthItem` (whole number 1–12), `dayItem` (a real calendar day `YYYY-MM-DD`).
+
+List operators (`in`, `hasAny`) accept 1 to `REQUEST_LIMITS.listItems` (200) entries, counted as sent after trimming and dropping blanks (duplicates count). The only exception is the batch id filters, `identifierField({ maxItems: REQUEST_LIMITS.batchIds })`: `filter[appliesToPlantId]` on plant relations and `filter[id]` on plants accept at most **100** ids, because a list of UUIDs is long (~37 characters each) and 100 already brings the query string to about 4 KB, the safe URL budget of proxies and browsers; a larger set is split into several requests (`400` naming `filter.<field>.in` otherwise) `[CURRENT STATE (Done in [Iteration 84u](../../roadmap.md#iteration-84u-batch-catalogue-reads-for-the-location-layout))]`.
 
 Each field takes exactly one operator (none or several → `400`), except a day-range field, which takes `gte`, `lte` or both (none → `400 "Use 'gte', 'lte' or both"`). Operators of the wrong kind answer a hint (`Use 'in' …` / `Use 'hasAny' …`); any other undeclared operator is an unknown field.
 

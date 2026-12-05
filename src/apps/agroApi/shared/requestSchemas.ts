@@ -34,6 +34,7 @@ export const REQUEST_LIMITS = {
   longText: 2000,
   url: 2048,
   listItems: 200,
+  batchIds: 100,
   recordKeys: 20,
   recordKeyLength: 50
 } as const;

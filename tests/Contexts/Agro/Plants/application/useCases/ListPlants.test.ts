@@ -220,6 +220,124 @@ describe('ListPlants', () => {
     });
   });
 
+  describe('by plant ids', () => {
+    const [A, B, C] = [random.uuid(), random.uuid(), random.uuid()].sort(
+      (left, right) => left.localeCompare(right)
+    ) as [string, string, string];
+    const ACTIVE = { eq: PlantStatus.ACTIVE };
+
+    it('reads the requested plants among the active ones', async () => {
+      await listPlants.execute(USER, {
+        query: { filter: { id: { in: [C, A, B] } } }
+      });
+
+      repository.assertFindAllHasBeenCalledWith({
+        filter: { id: { in: [A, B, C] }, status: ACTIVE }
+      });
+    });
+
+    it('reads one plant with eq like a list of one', async () => {
+      await listPlants.execute(USER, {
+        query: { filter: { id: { eq: A.toUpperCase() } } }
+      });
+
+      repository.assertFindAllHasBeenCalledWith({
+        filter: { id: { in: [A] }, status: ACTIVE }
+      });
+    });
+
+    it('shares one cache entry for the same plants in any order, case or repetition', async () => {
+      const findAll = jest.spyOn(repository, 'findAll');
+
+      await listPlants.execute(USER, {
+        query: { filter: { id: { in: [A, B, C] } } }
+      });
+      await listPlants.execute(USER, {
+        query: { filter: { id: { in: [C.toUpperCase(), B, A, B] } } }
+      });
+
+      expect(findAll).toHaveBeenCalledTimes(1);
+      const [[firstKey], [secondKey]] = cache.getMock.mock.calls as [
+        [string],
+        [string]
+      ];
+      expect(secondKey).toBe(firstKey);
+    });
+
+    it('lets a privileged reader see the requested plants whatever their status', async () => {
+      await listPlants.execute(ADMIN, {
+        query: { filter: { id: { in: [B, A] } } }
+      });
+
+      repository.assertFindAllHasBeenCalledWith({
+        filter: { id: { in: [A, B] } }
+      });
+    });
+
+    it('keeps only the bookmarked plants among the requested ones', async () => {
+      userBookmarksRepository.addToStorage(
+        UserBookmarksMother.ofPlants(USER.id, [B, C])
+      );
+
+      await listPlants.execute(USER, {
+        query: { filter: { id: { in: [A, B] }, bookmarked: { eq: true } } }
+      });
+
+      repository.assertFindAllHasBeenCalledWith({
+        filter: { id: { in: [B] }, status: ACTIVE }
+      });
+      expect(cache.getMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the requested plants that are not bookmarked', async () => {
+      userBookmarksRepository.addToStorage(
+        UserBookmarksMother.ofPlants(USER.id, [B])
+      );
+
+      await listPlants.execute(USER, {
+        query: { filter: { id: { in: [A, B] }, bookmarked: { eq: false } } }
+      });
+
+      repository.assertFindAllHasBeenCalledWith({
+        filter: { id: { in: [A, B], nin: [B] }, status: ACTIVE }
+      });
+      expect(cache.getMock).not.toHaveBeenCalled();
+    });
+
+    it('asks for a session when the requested plants are filtered by bookmark', async () => {
+      await expect(
+        listPlants.execute(undefined, {
+          query: { filter: { id: { in: [A] }, bookmarked: { eq: true } } }
+        })
+      ).rejects.toThrow(DomainUnauthorizedException);
+    });
+
+    it('forwards the fieldset, sort and pagination and embeds the family', async () => {
+      const family = FamilySummaryViewMother.random();
+      familySummaryReader.add(family);
+      const plant = PlantReadViewMother.ofFamily(family.id);
+      repository.addToStorage(plant);
+
+      const { data } = await listPlants.execute(USER, {
+        query: {
+          filter: { id: { in: [plant.id] } },
+          fields: ['identity'],
+          sort: { name: 'asc' },
+          pagination: { page: 1, limit: 10 },
+          include: ['family']
+        }
+      });
+
+      repository.assertFindAllHasBeenCalledWith({
+        filter: { id: { in: [plant.id] }, status: ACTIVE },
+        fields: ['identity'],
+        sort: { name: 'asc' },
+        pagination: { page: 1, limit: 10 }
+      });
+      expect(data[0]?.identity?.family).toEqual(family);
+    });
+  });
+
   describe('caching', () => {
     it('caches the public listing with the catalog TTL', async () => {
       repository.addToStorage(PlantReadViewMother.random());

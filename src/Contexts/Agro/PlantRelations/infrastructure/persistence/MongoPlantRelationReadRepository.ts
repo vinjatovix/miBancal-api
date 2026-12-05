@@ -4,6 +4,7 @@ import type { PaginatedResult } from '../../../../../shared/domain/query/interfa
 import type { QueryOptions } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import { fromMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoReadRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoReadRepository.js';
+import { withIdTieBreak } from '../../../../shared/infrastructure/persistence/mongo/withIdTieBreak.js';
 import type {
   PlantRelationField,
   PlantRelationReadRepository,
@@ -132,17 +133,9 @@ export class MongoPlantRelationReadRepository
   protected override async findPage(
     options: Partial<QueryOptions<PlantRelationFilter, PlantRelationField>>
   ): Promise<PaginatedResult<PlantRelationReadView>> {
-    const hasSort = options.sort && Object.keys(options.sort).length > 0;
-    const effectiveSort = hasSort
-      ? {
-          ...options.sort,
-          ...(options.sort?.id ? {} : { id: 'asc' as const })
-        }
-      : { createdAt: 'desc' as const, id: 'asc' as const };
-
     return super.findPage({
       ...options,
-      sort: effectiveSort
+      sort: withIdTieBreak(options.sort, { createdAt: 'desc', id: 'asc' })
     });
   }
 }

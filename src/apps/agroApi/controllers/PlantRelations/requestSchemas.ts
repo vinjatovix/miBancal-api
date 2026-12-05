@@ -22,6 +22,7 @@ import {
 import {
   emptyBody,
   emptyQuery,
+  REQUEST_LIMITS,
   requiredLongTextSchema
 } from '../../shared/requestSchemas.js';
 
@@ -152,7 +153,7 @@ const listPlantRelationsQuery = listQuerySchema({
     targetScope: enumField(['plant', 'genus', 'family', 'all'] as const),
     genus: exactField(textItem),
     familyId: identifierField(),
-    appliesToPlantId: identifierField(),
+    appliesToPlantId: identifierField({ maxItems: REQUEST_LIMITS.batchIds }),
     type: enumField(PlantRelationTypes),
     mechanism: enumField(PlantRelationMechanisms)
   },

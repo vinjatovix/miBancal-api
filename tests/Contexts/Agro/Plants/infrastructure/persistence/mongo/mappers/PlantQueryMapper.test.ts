@@ -1,6 +1,7 @@
 import type { PlantFilter } from '../../../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantFilter.js';
 import { PlantStatus } from '../../../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantStatus.js';
 import { PlantQueryMapper } from '../../../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
+import { toMongoId } from '../../../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 
 describe('PlantQueryMapper', () => {
   const plantQueryMapper = new PlantQueryMapper();
@@ -235,6 +236,51 @@ describe('PlantQueryMapper', () => {
 
     expect(result).toEqual({
       _id: { $nin: ['id_3'] }
+    });
+  });
+
+  describe('id filter', () => {
+    const plantA = '0190a6a0-0000-7000-8000-000000000001';
+    const plantB = '0190a6a0-0000-7000-8000-000000000002';
+
+    it('should map id eq to a match on that one _id', () => {
+      const result = plantQueryMapper.toMongo({ id: { eq: plantA } });
+
+      expect(result).toEqual({ _id: { $in: [toMongoId(plantA)] } });
+    });
+
+    it('should keep nin alongside id eq', () => {
+      const result = plantQueryMapper.toMongo({
+        id: { eq: plantA, nin: [plantB] }
+      });
+
+      expect(result).toEqual({
+        _id: { $in: [toMongoId(plantA)], $nin: [toMongoId(plantB)] }
+      });
+    });
+
+    it('should map id in to $in over _id', () => {
+      const result = plantQueryMapper.toMongo({ id: { in: [plantA, plantB] } });
+
+      expect(result).toEqual({
+        _id: { $in: [toMongoId(plantA), toMongoId(plantB)] }
+      });
+    });
+
+    it('should map id in and nin together on _id', () => {
+      const result = plantQueryMapper.toMongo({
+        id: { in: [plantA], nin: [plantB] }
+      });
+
+      expect(result).toEqual({
+        _id: { $in: [toMongoId(plantA)], $nin: [toMongoId(plantB)] }
+      });
+    });
+
+    it('should keep an empty in so it matches no plant', () => {
+      const result = plantQueryMapper.toMongo({ id: { in: [] } });
+
+      expect(result).toEqual({ _id: { $in: [] } });
     });
   });
 

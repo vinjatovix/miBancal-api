@@ -11,6 +11,7 @@ import {
   PlantThermalBuilder,
   ThermalMilestoneMother
 } from '../../../../Contexts/Agro/Plants/domain/mothers/PlantThermalBuilder.js';
+import { random } from '../../../../Contexts/shared/fixtures/random.js';
 
 import {
   assertDocumentUnchanged,
@@ -130,7 +131,7 @@ Given(
   async function (this: AgroWorld, dataTable: DataTable) {
     for (const row of dataTable.hashes()) {
       const overrides = plantOverrides(this, row);
-      const plant = await suite().seeders.plant.create(overrides); // NOSONAR: rows inserted in table order; unsorted listings return insertion order
+      const plant = await suite().seeders.plant.create(overrides); // NOSONAR: rows inserted in table order; their time-ordered ids then list in table order
 
       assert.exists(plant.id, `PlantSeeder failed for "${row.name}"`);
     }
@@ -155,6 +156,84 @@ const createSoftDeletedPlant = async (
   });
   world.plantId = plantIdStr;
 };
+
+const seedNamedPlants = async (
+  world: AgroWorld,
+  dataTable: DataTable,
+  ids: readonly string[] = []
+): Promise<void> => {
+  for (const [index, { key, ...row }] of dataTable.hashes().entries()) {
+    const id = ids[index];
+    const overrides = { ...plantOverrides(world, row), ...(id && { id }) };
+    const plant = await suite().seeders.plant.create(overrides); // NOSONAR: rows inserted in table order so each scenario controls it
+
+    world.namedIds.set(key ?? (row.name as string), plant.id);
+  }
+};
+
+Given(
+  'the following named plants exist:',
+  async function (this: AgroWorld, dataTable: DataTable) {
+    await seedNamedPlants(this, dataTable);
+  }
+);
+
+Given(
+  'the following named plants exist, stored in descending id order:',
+  async function (this: AgroWorld, dataTable: DataTable) {
+    const descendingIds = dataTable
+      .hashes()
+      .map(() => random.uuid())
+      .sort((a, b) => b.localeCompare(a));
+
+    await seedNamedPlants(this, dataTable, descendingIds);
+  }
+);
+
+Given(
+  'a soft-deleted plant named {string} exists',
+  async function (this: AgroWorld, name: string) {
+    await createSoftDeletedPlant(this, { 'identity.name.primary': name });
+
+    this.namedIds.set(name, this.plantId as string);
+  }
+);
+
+When(
+  'I list the plants with {int} ids',
+  function (this: AgroWorld, count: number) {
+    const ids = Array.from({ length: count }, () => random.uuid()).join(',');
+    prepareRequest(this, {
+      method: 'GET',
+      route: `/api/v1/plants?filter[id][in]=${ids}`
+    });
+  }
+);
+
+Then(
+  'the listed plants should be exactly {string}',
+  async function (this: AgroWorld, names: string) {
+    const body = (await currentResponse(this)).body as {
+      data?: { id: string }[];
+    };
+    assert.isArray(body.data, 'The response has no list of plants');
+    const expected = names
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => name !== '')
+      .map((name) => {
+        const id = this.namedIds.get(name);
+        assert.exists(id, `No plant named "${name}" was seeded`);
+
+        return id;
+      });
+
+    assert.sameMembers(
+      (body.data ?? []).map((plant) => plant.id),
+      expected
+    );
+  }
+);
 
 Given('a soft-deleted plant exists', async function (this: AgroWorld) {
   await createSoftDeletedPlant(this);

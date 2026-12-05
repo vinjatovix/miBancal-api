@@ -428,6 +428,7 @@ export const deletePlantRequest = {
 // type is checked against what `ListPlants` takes.
 const listPlantsQuery = listQuerySchema({
   filter: {
+    id: identifierField({ maxItems: REQUEST_LIMITS.batchIds }),
     identity: textField(),
     family: identifierField(),
     genus: exactField(textItem),

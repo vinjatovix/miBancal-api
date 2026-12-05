@@ -4,6 +4,8 @@ import type {
 } from '../../../../../../src/Contexts/Agro/PlantRelations/application/queries/index.js';
 import { ListPlantRelations } from '../../../../../../src/Contexts/Agro/PlantRelations/application/useCases/ListPlantRelations.js';
 import { deriveGenus } from '../../../../../../src/Contexts/Agro/PlantRelations/application/useCases/resolveAppliesTo.js';
+import type { PlantRelationFilter } from '../../../../../../src/Contexts/Agro/PlantRelations/domain/entities/types/PlantRelationFilter.js';
+import type { PlantReadView } from '../../../../../../src/Contexts/Agro/Plants/application/queries/index.js';
 import { PlantReadRepositoryMock } from '../../../Plants/__mocks__/PlantReadRepositoryMock.js';
 import { PlantReadViewMother } from '../../../Plants/application/queries/PlantReadViewMother.js';
 import { PlantRelationFamilySummaryReaderMock } from '../../__mocks__/PlantRelationFamilySummaryReaderMock.js';
@@ -152,39 +154,217 @@ describe('ListPlantRelations', () => {
     familyReader.assertFindByIdHasBeenCalledWith(familyId);
   });
 
-  it('resolves appliesToPlantId into plant, genus and family, stripping the raw filter', async () => {
-    const plant = PlantReadViewMother.tomato();
-    plantReadRepository.addToStorage(plant);
-    const familyId = plant.identity.family as string;
-    const genus = deriveGenus(plant.identity.scientificName);
-    readRepository.populate([sampleView]);
-    const query = {
-      filter: { appliesToPlantId: { eq: plant.id } },
-      pagination: { page: 1, limit: 10 }
-    };
+  describe('relations that apply to one plant (eq)', () => {
+    it('resolves the plant into its plant, genus and family coordinates, stripping the raw filter', async () => {
+      const plant = PlantReadViewMother.tomato();
+      plantReadRepository.addToStorage(plant);
+      const familyId = plant.identity.family as string;
+      const genus = deriveGenus(plant.identity.scientificName)!;
+      readRepository.populate([sampleView]);
 
-    await useCase.execute({ query });
+      await useCase.execute({
+        query: {
+          filter: { appliesToPlantId: { eq: plant.id } },
+          pagination: { page: 1, limit: 10 }
+        }
+      });
 
-    plantReadRepository.assertFindActiveByIdHasBeenCalledWith(plant.id, {
-      fields: ['identity']
+      plantReadRepository.assertFindTaxonomiesByIdsHasBeenCalledOnceWith([
+        plant.id
+      ]);
+      expect(readRepository.findAllMock).toHaveBeenCalledWith({
+        pagination: { page: 1, limit: 10 },
+        filter: {
+          appliesTo: {
+            plantIds: [plant.id],
+            genera: [genus],
+            familyIds: [familyId]
+          }
+        }
+      });
     });
-    expect(readRepository.findAllMock).toHaveBeenCalledWith({
-      pagination: { page: 1, limit: 10 },
-      filter: {
-        appliesTo: { plantId: plant.id.toLowerCase(), genus, familyId }
-      }
+
+    it('matches the plant and broadcast tiers when the plant is unknown', async () => {
+      const unknownId = '0192e200-0000-7000-8000-0000000000ff';
+      readRepository.populate([sampleView]);
+
+      await useCase.execute({
+        query: { filter: { appliesToPlantId: { eq: unknownId } } }
+      });
+
+      expect(readRepository.findAllMock).toHaveBeenCalledWith({
+        filter: {
+          appliesTo: { plantIds: [unknownId], genera: [], familyIds: [] }
+        }
+      });
     });
   });
 
-  it('matches the plant and broadcast tiers when the plant is unknown', async () => {
-    const unknownId = '0192e200-0000-7000-8000-0000000000ff';
-    readRepository.populate([sampleView]);
-    const query = { filter: { appliesToPlantId: { eq: unknownId } } };
+  describe('relations that apply to several plants (in)', () => {
+    const withScientificName = (
+      view: PlantReadView,
+      scientificName: string
+    ): PlantReadView => ({
+      ...view,
+      identity: { ...view.identity, scientificName }
+    });
 
-    await useCase.execute({ query });
+    it('resolves every plant with one taxonomy read and passes the union of their coordinates', async () => {
+      const tomato = PlantReadViewMother.tomato();
+      const eggplant = withScientificName(
+        PlantReadViewMother.ofFamily(tomato.identity.family as string),
+        'solanum melongena'
+      );
+      const onionFamilyId = '0192e100-0000-7000-8000-000000000007';
+      const onion = withScientificName(
+        PlantReadViewMother.ofFamily(onionFamilyId),
+        'allium cepa'
+      );
+      [tomato, eggplant, onion].forEach((plant) =>
+        plantReadRepository.addToStorage(plant)
+      );
+      readRepository.populate([sampleView]);
 
-    expect(readRepository.findAllMock).toHaveBeenCalledWith({
-      filter: { appliesTo: { plantId: unknownId } }
+      await useCase.execute({
+        query: {
+          filter: {
+            appliesToPlantId: {
+              in: [tomato.id.toUpperCase(), eggplant.id, onion.id, tomato.id]
+            }
+          }
+        }
+      });
+
+      const plantIds = [tomato.id, eggplant.id, onion.id];
+      plantReadRepository.assertFindTaxonomiesByIdsHasBeenCalledOnceWith(
+        plantIds
+      );
+      const [[{ filter }]] = readRepository.findAllMock.mock.calls as [
+        [{ filter: PlantRelationFilter }]
+      ];
+      expect(filter.appliesTo?.plantIds).toEqual(plantIds);
+      expect(filter.appliesTo?.genera).toEqual(
+        expect.arrayContaining(['Solanum', 'Allium'])
+      );
+      expect(filter.appliesTo?.genera).toHaveLength(2);
+      expect(filter.appliesTo?.familyIds).toEqual([
+        tomato.identity.family,
+        onionFamilyId
+      ]);
+      expect(filter).not.toHaveProperty('appliesToPlantId');
+    });
+
+    it('keeps an id the taxonomy read does not return in the plant tier only', async () => {
+      const tomato = PlantReadViewMother.tomato();
+      plantReadRepository.addToStorage(tomato);
+      const unknownId = '0192e200-0000-7000-8000-0000000000ff';
+      readRepository.populate([sampleView]);
+
+      await useCase.execute({
+        query: { filter: { appliesToPlantId: { in: [tomato.id, unknownId] } } }
+      });
+
+      expect(readRepository.findAllMock).toHaveBeenCalledWith({
+        filter: {
+          appliesTo: {
+            plantIds: [tomato.id, unknownId],
+            genera: [deriveGenus(tomato.identity.scientificName)],
+            familyIds: [tomato.identity.family]
+          }
+        }
+      });
+    });
+
+    it('adds only the plant and its family when no genus can be derived', async () => {
+      const hybrid = withScientificName(
+        PlantReadViewMother.ofFamily('0192e100-0000-7000-8000-000000000009'),
+        '× citrofortunella microcarpa'
+      );
+      plantReadRepository.addToStorage(hybrid);
+      readRepository.populate([sampleView]);
+
+      await useCase.execute({
+        query: { filter: { appliesToPlantId: { in: [hybrid.id] } } }
+      });
+
+      expect(readRepository.findAllMock).toHaveBeenCalledWith({
+        filter: {
+          appliesTo: {
+            plantIds: [hybrid.id],
+            genera: [],
+            familyIds: ['0192e100-0000-7000-8000-000000000009']
+          }
+        }
+      });
+    });
+
+    it.each([
+      ['several ids', 2],
+      ['a single id', 1]
+    ])(
+      'returns the relations without appliesVia or role for %s',
+      async (_label, count) => {
+        const tomato = PlantReadViewMother.tomato();
+        plantReadRepository.addToStorage(tomato);
+        readRepository.populate([
+          {
+            ...sampleView,
+            source: { scope: 'plant', value: tomato.id },
+            target: { scope: 'all' }
+          }
+        ]);
+        const ids = [tomato.id, '0192e200-0000-7000-8000-0000000000ff'].slice(
+          0,
+          count
+        );
+
+        const result = await useCase.execute({
+          query: { filter: { appliesToPlantId: { in: ids } } }
+        });
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0]).not.toHaveProperty('appliesVia');
+        expect(result.data[0]).not.toHaveProperty('role');
+      }
+    );
+
+    it('forwards every other listing option unchanged', async () => {
+      const tomato = PlantReadViewMother.tomato();
+      plantReadRepository.addToStorage(tomato);
+      readRepository.populate([{ ...sampleView, target: { scope: 'all' } }]);
+      summaryReader.add(sampleSourceSummary, sampleTargetSummary);
+
+      const result = await useCase.execute({
+        query: {
+          filter: {
+            appliesToPlantId: { in: [tomato.id] },
+            type: { eq: 'beneficial' },
+            mechanism: { eq: 'pest_repellent' }
+          },
+          sort: { strength: 'desc' },
+          pagination: { page: 1, limit: 5 },
+          fields: ['type', 'strength'],
+          include: ['sourcePlant']
+        }
+      });
+
+      expect(readRepository.findAllMock).toHaveBeenCalledWith({
+        filter: {
+          type: { eq: 'beneficial' },
+          mechanism: { eq: 'pest_repellent' },
+          appliesTo: {
+            plantIds: [tomato.id],
+            genera: [deriveGenus(tomato.identity.scientificName)],
+            familyIds: [tomato.identity.family]
+          }
+        },
+        sort: { strength: 'desc' },
+        pagination: { page: 1, limit: 5 },
+        fields: ['type', 'strength']
+      });
+      expect(result.data[0]).toMatchObject({
+        sourcePlant: sampleSourceSummary
+      });
     });
   });
 

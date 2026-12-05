@@ -4,10 +4,30 @@ import type {
   PlantRelationReadRepository,
   PlantRelationReadView
 } from '../../../../../src/Contexts/Agro/PlantRelations/application/queries/index.js';
-import type { PlantRelationFilter } from '../../../../../src/Contexts/Agro/PlantRelations/domain/entities/types/PlantRelationFilter.js';
+import type {
+  AppliesToScope,
+  PlantRelationFilter
+} from '../../../../../src/Contexts/Agro/PlantRelations/domain/entities/types/PlantRelationFilter.js';
 import type { PaginatedResult } from '../../../../../src/shared/domain/query/interfaces/PaginatedResult.js';
 import type { QueryOptions } from '../../../../../src/shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
+
+const appliesToSide = (
+  side: PlantRelationReadView['source'] | PlantRelationReadView['target'],
+  { plantIds, genera, familyIds }: AppliesToScope
+): boolean => {
+  const value = side.value?.toLowerCase() ?? '';
+  switch (side.scope) {
+    case 'plant':
+      return plantIds.some((id) => id.toLowerCase() === value);
+    case 'genus':
+      return genera.includes(side.value ?? '');
+    case 'family':
+      return familyIds.some((id) => id.toLowerCase() === value);
+    default:
+      return false;
+  }
+};
 
 export class PlantRelationReadRepositoryMock implements PlantRelationReadRepository {
   readonly findByIdMock = jest.fn();
@@ -139,6 +159,15 @@ export class PlantRelationReadRepositoryMock implements PlantRelationReadReposit
         (r) =>
           (r.source.scope === 'family' && r.source.value === fam) ||
           (r.target.scope === 'family' && r.target.value === fam)
+      );
+    }
+    if (filter.appliesTo) {
+      const appliesTo = filter.appliesTo;
+      filtered = filtered.filter(
+        (r) =>
+          r.target.scope === 'all' ||
+          appliesToSide(r.source, appliesTo) ||
+          appliesToSide(r.target, appliesTo)
       );
     }
     if (filter.type?.eq) {
