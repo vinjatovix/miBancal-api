@@ -487,6 +487,164 @@ describe('MongoPlantReadRepository', () => {
     });
   });
 
+  describe('findTaxonomiesByIds', () => {
+    const taxonomyOf = (plant: Plant) => {
+      const { scientificName, family } = plant.identity.toPrimitives();
+
+      return { id: plant.id, scientificName, familyId: family };
+    };
+
+    const byId = <T extends { id: string }>(items: readonly T[]): T[] =>
+      [...items].sort((a, b) => a.id.localeCompare(b.id));
+
+    it('returns the id, scientific name and family of the active plants among the ids in one read', async () => {
+      const tomato = PlantFactory.tomato();
+      const lettuce = PlantFactory.random({
+        identity: PlantIdentityBuilder.lettuce()
+      });
+      await saveAll([tomato, lettuce, PlantFactory.random()]);
+
+      const taxonomies = await readRepository.findTaxonomiesByIds([
+        tomato.id,
+        lettuce.id
+      ]);
+
+      expect(byId(taxonomies)).toEqual(
+        byId([taxonomyOf(tomato), taxonomyOf(lettuce)])
+      );
+    });
+
+    it('omits deleted plants, unknown ids and ids that are not UUIDs', async () => {
+      const active = PlantFactory.random();
+      const retired = deleted(PlantFactory.random());
+      await saveAll([active, retired]);
+
+      const taxonomies = await readRepository.findTaxonomiesByIds([
+        active.id,
+        retired.id,
+        random.uuid(),
+        'not-a-uuid'
+      ]);
+
+      expect(taxonomies).toEqual([taxonomyOf(active)]);
+    });
+
+    it('omits the family when the stored plant has none', async () => {
+      const plant = PlantFactory.random();
+      await saveAll([plant]);
+      await client
+        .db()
+        .collection<StoredId>('plants')
+        .updateOne(
+          { _id: toMongoId(plant.id) },
+          { $unset: { 'identity.family': '' } }
+        );
+
+      const [taxonomy] = await readRepository.findTaxonomiesByIds([plant.id]);
+
+      expect(taxonomy).toEqual({
+        id: plant.id,
+        scientificName: plant.identity.toPrimitives().scientificName
+      });
+    });
+
+    it('returns one entry for an id sent several times', async () => {
+      const plant = PlantFactory.random();
+      await saveAll([plant]);
+
+      const taxonomies = await readRepository.findTaxonomiesByIds([
+        plant.id,
+        plant.id
+      ]);
+
+      expect(taxonomies).toEqual([taxonomyOf(plant)]);
+    });
+
+    it('returns an empty list when no id is given', async () => {
+      const taxonomies = await readRepository.findTaxonomiesByIds([]);
+
+      expect(taxonomies).toEqual([]);
+    });
+  });
+
+  describe('pages read in parallel', () => {
+    const PAGE_SIZE = 2;
+    const byName = new Intl.Collator('es', { sensitivity: 'accent' });
+
+    type Listed = { id: string; name: string };
+
+    let stored: Listed[];
+
+    const everyPage = async (sort?: PlantQuery['sort']): Promise<Listed[]> => {
+      const read = (page: number) =>
+        readRepository.findAll({
+          ...(sort && { sort }),
+          fields: ['identity'],
+          pagination: { page, limit: PAGE_SIZE }
+        });
+      const { pagination } = await read(1);
+      const pages = await Promise.all(
+        Array.from({ length: pagination.totalPages }, (_, index) =>
+          read(index + 1)
+        )
+      );
+
+      return pages.flatMap(({ data }) =>
+        data.map(({ id, identity }) => ({
+          id,
+          name: identity?.name.primary ?? ''
+        }))
+      );
+    };
+
+    const byId = (left: Listed, right: Listed): number =>
+      left.id.localeCompare(right.id);
+
+    beforeEach(async () => {
+      const plants = [
+        named('Rosa', 'rosa alba'),
+        named('rosa', 'rosa canina'),
+        named('ROSA', 'rosa gallica'),
+        named('Abeto', 'abies alba'),
+        named('Tulipán', 'tulipa gesneriana')
+      ];
+      // Ids are time-ordered, so saving in creation order would make the
+      // natural order already match the id tie-break and hide its absence.
+      await saveAll([...plants].sort((a, b) => b.id.localeCompare(a.id)));
+      stored = plants.map((plant) => ({
+        id: plant.id,
+        name: plant.identity.toPrimitives().name.primary
+      }));
+    });
+
+    it('lists every plant once, by id, without a sort', async () => {
+      const listed = await everyPage();
+
+      expect(listed.map(({ id }) => id)).toEqual(
+        [...stored].sort(byId).map(({ id }) => id)
+      );
+    });
+
+    it.each([
+      ['name ascending', { name: 'asc' }, 1],
+      ['name descending', { name: 'desc' }, -1]
+    ] as const)(
+      'lists every plant once by %s, then by id ascending',
+      async (_label, sort, direction) => {
+        const listed = await everyPage(sort);
+
+        const expected = [...stored].sort(
+          (left, right) =>
+            direction * byName.compare(left.name, right.name) ||
+            byId(left, right)
+        );
+        expect(listed.map(({ id }) => id)).toEqual(
+          expected.map(({ id }) => id)
+        );
+      }
+    );
+  });
+
   describe('genus filter (US1)', () => {
     beforeAll(async () => {
       await client

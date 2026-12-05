@@ -521,6 +521,20 @@ Filterable Plant fields include:
 
 ---
 
+### 10.4 Listing by ids `[CURRENT STATE (Done in [Iteration 84u](../../roadmap.md#iteration-84u-batch-catalogue-reads-for-the-location-layout))]`
+
+`filter[id][eq]=<id>` (one plant) or `filter[id][in]=<id>,<id>,…` (1–100 ids, counted as sent; more than 100 → `400` naming `filter.id.in`; `eq` and `in` together → `400`) lists the plants among the ids that the caller may see, so a location layout paints its catalogue entries with one read:
+
+- **Visibility**: anonymous callers and plain users get the active plants; roles that see deleted plants also get the deleted ones. Unknown or hidden ids are omitted, never an error; when none is visible the page is empty (`totalItems: 0`).
+- **Combination**: the ids combine with every other filter, `fields[plants]`, `include=family`, `sort` and `pagination`. With `filter[bookmarked][eq]=true` the result is the requested plants that are bookmarked; with `false`, the requested plants that are not.
+- **Normalization and cache**: the application layer normalizes the list once (lower case → duplicates removed → sorted; `eq` becomes a list of one), so the public listing shares one response-cache entry for the same set of plants in any order, letter case or repetition. Bookmark-scoped and privileged reads bypass the cache, as before.
+
+### 10.5 Listing order `[CURRENT STATE (Done in [Iteration 84u](../../roadmap.md#iteration-84u-batch-catalogue-reads-for-the-location-layout))]`
+
+Without `sort` the listing is ordered by id ascending; `sort[name]` and `sort[scientificName]` end with id ascending. Equal names therefore never move between pages, and pages fetched in parallel never repeat or skip a plant. `id` is the tie-break only, not a public sort key.
+
+---
+
 ## 11. CURRENT ARCHITECTURAL OBSERVATIONS
 
 ### 11.1 Strengths

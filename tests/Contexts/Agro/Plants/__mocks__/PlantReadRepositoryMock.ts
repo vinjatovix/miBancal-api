@@ -4,7 +4,8 @@ import type {
   PlantReadRepository,
   PlantReadView,
   PlantSparseView,
-  PlantSummary
+  PlantSummary,
+  PlantTaxonomy
 } from '../../../../../src/Contexts/Agro/Plants/application/queries/index.js';
 import type { PlantFilter } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantFilter.js';
 import type { PaginatedResult } from '../../../../../src/shared/domain/query/interfaces/PaginatedResult.js';
@@ -26,6 +27,7 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
   private readonly findActiveBySlugMock = jest.fn();
   private readonly findAllMock = jest.fn();
   private readonly findSummariesByIdsMock = jest.fn();
+  private readonly findTaxonomiesByIdsMock = jest.fn();
   private readonly storage = new Map<string, PlantReadView>();
   private readonly slugIndex = new Map<string, PlantReadView>();
 
@@ -131,6 +133,24 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
     return result;
   }
 
+  async findTaxonomiesByIds(
+    ids: readonly string[]
+  ): Promise<readonly PlantTaxonomy[]> {
+    this.findTaxonomiesByIdsMock(ids);
+
+    const idSet = new Set(ids);
+
+    return [...this.storage.values()]
+      .filter((view) => idSet.has(view.id) && view.status !== 'DELETED')
+      .map(({ id, identity }) => ({
+        id,
+        scientificName: identity.scientificName,
+        ...(typeof identity.family === 'string' && {
+          familyId: identity.family
+        })
+      }));
+  }
+
   private select(
     view: PlantReadView,
     { fields }: ReadOptions<PlantField>
@@ -181,6 +201,11 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
 
   assertFindAllHasBeenCalledWith(options: unknown): void {
     expect(this.findAllMock).toHaveBeenCalledWith(options);
+  }
+
+  assertFindTaxonomiesByIdsHasBeenCalledOnceWith(ids: readonly string[]): void {
+    expect(this.findTaxonomiesByIdsMock).toHaveBeenCalledTimes(1);
+    expect(this.findTaxonomiesByIdsMock).toHaveBeenCalledWith(ids);
   }
 
   assertFindSummariesByIdsHasBeenCalledWith(ids: readonly string[]): void {

@@ -1,6 +1,10 @@
 import type { CollationOptions, Db } from 'mongodb';
 import { validate as validateUuid } from 'uuid';
-import type { ReadOptions } from '../../../../../../shared/domain/query/interfaces/QueryOptions.js';
+import type { PaginatedResult } from '../../../../../../shared/domain/query/interfaces/PaginatedResult.js';
+import type {
+  QueryOptions,
+  ReadOptions
+} from '../../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../../../shared/domain/types/UnknownRecord.js';
 import {
@@ -12,12 +16,14 @@ import {
   type ProjectionExpression,
   type ReadProjection
 } from '../../../../../shared/infrastructure/persistence/mongo/MongoReadRepository.js';
+import { withIdTieBreak } from '../../../../../shared/infrastructure/persistence/mongo/withIdTieBreak.js';
 import type {
   PlantField,
   PlantReadRepository,
   PlantReadView,
   PlantSparseView,
-  PlantSummary
+  PlantSummary,
+  PlantTaxonomy
 } from '../../../application/queries/index.js';
 import type { PlantFilter } from '../../../domain/entities/types/PlantFilter.js';
 import type { PlantQueryMapper } from './mappers/PlantQueryMapper.js';
@@ -83,6 +89,10 @@ type StoredPlantAnomalyList = Pick<
   '_id' | 'slug' | 'anomalies'
 >;
 
+type StoredPlantTaxonomy = Pick<StoredPlantDocument, '_id'> & {
+  identity: { scientificName: string; family?: string };
+};
+
 // Same value as `PlantStatus.DELETED`; a type-only import keeps the read side
 // free of domain values.
 const DELETED_STATUS: PlantReadView['status'] = 'DELETED';
@@ -137,6 +147,15 @@ export class MongoPlantReadRepository
     return filter ? this.plantQueryMapper.toMongo(filter) : {};
   }
 
+  protected override async findPage(
+    options: Partial<QueryOptions<PlantFilter, PlantField>>
+  ): Promise<PaginatedResult<PlantSparseView>> {
+    return super.findPage({
+      ...options,
+      sort: withIdTieBreak(options.sort, { id: 'asc' })
+    });
+  }
+
   async findActiveById(
     id: string,
     options: ReadOptions<PlantField> = {}
@@ -189,6 +208,33 @@ export class MongoPlantReadRepository
       { anomalies: anomalySlug, ...this.activeFilter() },
       { collation: this.getCollation() }
     );
+  }
+
+  async findTaxonomiesByIds(
+    ids: readonly string[]
+  ): Promise<readonly PlantTaxonomy[]> {
+    const mongoIds = [...new Set(ids)].filter(validateUuid).map(toMongoId);
+    if (mongoIds.length === 0) return [];
+
+    const filter: UnknownRecord = {
+      _id: { $in: mongoIds },
+      ...this.activeFilter()
+    };
+    const documents = await this.collection()
+      .find<StoredPlantTaxonomy>(filter, {
+        projection: {
+          _id: 1,
+          'identity.scientificName': 1,
+          'identity.family': 1
+        }
+      })
+      .toArray();
+
+    return documents.map(({ _id, identity }) => ({
+      id: fromMongoId(_id),
+      scientificName: identity.scientificName,
+      ...(identity.family && { familyId: identity.family })
+    }));
   }
 
   async findSummariesByIds(

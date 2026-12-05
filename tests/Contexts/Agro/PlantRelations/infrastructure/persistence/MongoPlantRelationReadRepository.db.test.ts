@@ -251,6 +251,75 @@ describe('MongoPlantRelationReadRepository (db)', () => {
     });
   });
 
+  describe('pages read in parallel', () => {
+    const SAME_MOMENT = new Date('2026-12-01T10:00:00.000Z');
+    const appliesTo = {
+      plantIds: [TOMATO_ID],
+      genera: ['Solanum'],
+      familyIds: []
+    };
+
+    let idOrder: string[];
+
+    beforeEach(async () => {
+      const relations = [
+        PlantRelationMother.scoped(
+          TaxonomicScope.plant(TOMATO_ID),
+          TaxonomicScope.plant(BASIL_ID)
+        ),
+        PlantRelationMother.scoped(
+          TaxonomicScope.plant(PEPPER_ID),
+          TaxonomicScope.plant(TOMATO_ID)
+        ),
+        PlantRelationMother.scoped(
+          TaxonomicScope.genus('Solanum'),
+          TaxonomicScope.plant(BASIL_ID)
+        ),
+        PlantRelationMother.scoped(
+          TaxonomicScope.plant(BASIL_ID),
+          TaxonomicScope.genus('Solanum')
+        ),
+        PlantRelationMother.scoped(
+          TaxonomicScope.genus('Trifolium'),
+          TaxonomicScope.all()
+        )
+      ];
+      idOrder = relations
+        .map((relation) => relation.id)
+        .sort((a, b) => a.localeCompare(b));
+      // Ids are time-ordered, so saving in creation order would make the
+      // natural order already match the id tie-break and hide its absence.
+      for (const relation of [...relations].reverse()) {
+        await writeRepository.save(relation);
+      }
+      await db
+        .collection('plant_relations')
+        .updateMany({}, { $set: { 'metadata.createdAt': SAME_MOMENT } });
+    });
+
+    it.each([
+      ['the default order', undefined],
+      ['createdAt', { createdAt: 'desc' }],
+      ['strength', { strength: 'asc' }],
+      ['type', { type: 'desc' }]
+    ] as const)(
+      'lists every relation once by %s, ties ordered by id',
+      async (_label, sort) => {
+        const read = (page: number) =>
+          readRepository.findAll({
+            filter: { appliesTo },
+            ...(sort && { sort }),
+            pagination: { page, limit: 2 }
+          });
+
+        const pages = await Promise.all([1, 2, 3].map(read));
+
+        const ids = pages.flatMap(({ data }) => data.map(({ id }) => id));
+        expect(ids).toEqual(idOrder);
+      }
+    );
+  });
+
   describe('findAll with appliesTo', () => {
     const SOLANACEAE_ID = '0192e100-0000-7000-8000-000000000009';
     const REL_GENUS = createPlantRelationId(
@@ -313,9 +382,9 @@ describe('MongoPlantRelationReadRepository (db)', () => {
       const result = await readRepository.findAll({
         filter: {
           appliesTo: {
-            plantId: TOMATO_ID,
-            genus: 'Solanum',
-            familyId: SOLANACEAE_ID
+            plantIds: [TOMATO_ID],
+            genera: ['Solanum'],
+            familyIds: [SOLANACEAE_ID]
           }
         }
       });
@@ -330,7 +399,9 @@ describe('MongoPlantRelationReadRepository (db)', () => {
 
     it('matches only the plant and broadcast tiers when genus and family are unresolved', async () => {
       const result = await readRepository.findAll({
-        filter: { appliesTo: { plantId: TOMATO_ID } }
+        filter: {
+          appliesTo: { plantIds: [TOMATO_ID], genera: [], familyIds: [] }
+        }
       });
 
       const ids = result.data.map((r) => r.id);

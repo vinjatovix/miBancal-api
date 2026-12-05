@@ -32,11 +32,9 @@ export class PlantRelationQueryMapper {
   }
 
   /**
-   * "Applies to this plant": one OR clause matching the plant as source OR
-   * target through every resolved tier (plant/genus/family) plus broadcast
-   * (`target.scope = all`). A single clause so pagination, order and totals
-   * cover the whole hierarchy at once; `source` is never broadcast, so `all`
-   * is only matched on `target`.
+   * One OR clause so pagination, order and totals cover the union of every
+   * tier and plant at once; `source` is never broadcast, so `all` is only
+   * matched on `target`.
    */
   private applyAppliesToFilter(
     filter: PlantRelationFilter,
@@ -45,31 +43,32 @@ export class PlantRelationQueryMapper {
     const appliesTo = filter.appliesTo;
     if (!appliesTo) return;
 
-    const clause: OrClause = [];
-    const plantBinary = toMongoId(appliesTo.plantId);
-    clause.push(
-      { 'source.scope': 'plant', 'source.value': plantBinary },
-      { 'target.scope': 'plant', 'target.value': plantBinary }
-    );
+    parts.orClauses.push([
+      ...PlantRelationQueryMapper.onEitherSide(
+        'plant',
+        appliesTo.plantIds.map(toMongoId)
+      ),
+      ...PlantRelationQueryMapper.onEitherSide('genus', appliesTo.genera),
+      ...PlantRelationQueryMapper.onEitherSide(
+        'family',
+        appliesTo.familyIds.map(toMongoId)
+      ),
+      { 'target.scope': 'all' }
+    ]);
+  }
 
-    if (appliesTo.genus) {
-      clause.push(
-        { 'source.scope': 'genus', 'source.value': appliesTo.genus },
-        { 'target.scope': 'genus', 'target.value': appliesTo.genus }
-      );
-    }
+  private static onEitherSide(
+    scope: 'plant' | 'genus' | 'family',
+    values: readonly unknown[]
+  ): OrClause {
+    if (values.length === 0) return [];
 
-    if (appliesTo.familyId) {
-      const familyBinary = toMongoId(appliesTo.familyId);
-      clause.push(
-        { 'source.scope': 'family', 'source.value': familyBinary },
-        { 'target.scope': 'family', 'target.value': familyBinary }
-      );
-    }
+    const value = { $in: values };
 
-    clause.push({ 'target.scope': 'all' });
-
-    parts.orClauses.push(clause);
+    return [
+      { 'source.scope': scope, 'source.value': value },
+      { 'target.scope': scope, 'target.value': value }
+    ];
   }
 
   private applySourcePlantFilter(

@@ -7,6 +7,7 @@ import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { PlantFilter } from '../../domain/entities/types/PlantFilter.js';
 import type { PlantField, PlantSparseView } from './PlantReadView.js';
 import type { PlantSummary } from './PlantSummary.js';
+import type { PlantTaxonomy } from './PlantTaxonomy.js';
 
 /**
  * Read port of the plant catalog. Filters, sort keys, collation and paging
@@ -43,4 +44,11 @@ export interface PlantReadRepository {
    * ids, and ids that are not UUIDs, are simply missing from the result.
    */
   findSummariesByIds(ids: readonly string[]): Promise<readonly PlantSummary[]>;
+  /**
+   * The taxonomy of the stored active plants among `ids`, in one read. Unknown
+   * ids, and ids that are not UUIDs, are simply missing from the result.
+   */
+  findTaxonomiesByIds(
+    ids: readonly string[]
+  ): Promise<readonly PlantTaxonomy[]>;
 }

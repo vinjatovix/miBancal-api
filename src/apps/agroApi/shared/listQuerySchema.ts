@@ -82,8 +82,10 @@ export const listEntries = z
 
 // List operators take a comma-separated string or a repeated key. Entries are
 // trimmed and blanks dropped; an invalid entry is reported at its index.
-const list = <T>(item: ItemSchema<T>) =>
-  listEntries.pipe(z.array(item).min(1).max(REQUEST_LIMITS.listItems));
+const list = <T>(
+  item: ItemSchema<T>,
+  maxItems: number = REQUEST_LIMITS.listItems
+) => listEntries.pipe(z.array(item).min(1).max(maxItems));
 
 // An operator of the wrong kind for the field: always rejected with a hint.
 const hint = (message: string) => z.never({ error: message }).exactOptional();
@@ -118,12 +120,16 @@ export const textField = () =>
     })
   );
 
+type IdentifierFieldOptions = { readonly maxItems?: number };
+
 /** Identifier (UUID): `eq`, `in`. */
-export const identifierField = () =>
+export const identifierField = ({
+  maxItems = REQUEST_LIMITS.listItems
+}: IdentifierFieldOptions = {}) =>
   oneOperator(
     z.object({
       eq: singleWithoutComma(uuidItem, USE_IN).exactOptional(),
-      in: list(uuidItem).exactOptional(),
+      in: list(uuidItem, maxItems).exactOptional(),
       ...scalarHints
     })
   );

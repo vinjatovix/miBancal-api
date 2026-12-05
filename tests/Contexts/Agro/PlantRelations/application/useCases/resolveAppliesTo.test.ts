@@ -59,9 +59,9 @@ describe('deriveGenus', () => {
 
 describe('annotateAppliesTo', () => {
   const appliesTo: AppliesToScope = {
-    plantId: PLANT_ID,
-    genus: 'Solanum',
-    familyId: FAMILY_ID
+    plantIds: [PLANT_ID],
+    genera: ['Solanum'],
+    familyIds: [FAMILY_ID]
   };
 
   it('tags a plant-scope source as plant/source', () => {
@@ -127,7 +127,44 @@ describe('annotateAppliesTo', () => {
         { scope: 'genus', value: 'Solanum' },
         { scope: 'plant', value: OTHER }
       ),
-      { plantId: PLANT_ID }
+      { plantIds: [PLANT_ID], genera: [], familyIds: [] }
+    );
+
+    expect(result.appliesVia).toBeUndefined();
+    expect(result.role).toBeUndefined();
+  });
+
+  it('matches the plant id case-insensitively', () => {
+    const result = annotateAppliesTo(
+      view(
+        { scope: 'genus', value: 'Trifolium' },
+        { scope: 'plant', value: PLANT_ID.toUpperCase() }
+      ),
+      appliesTo
+    );
+
+    expect(result).toMatchObject({ appliesVia: 'plant', role: 'target' });
+  });
+
+  it('matches a family id sent in another letter case', () => {
+    const result = annotateAppliesTo(
+      view(
+        { scope: 'family', value: FAMILY_ID },
+        { scope: 'plant', value: OTHER }
+      ),
+      { ...appliesTo, familyIds: [FAMILY_ID.toUpperCase()] }
+    );
+
+    expect(result).toMatchObject({ appliesVia: 'family', role: 'source' });
+  });
+
+  it('does not match a genus outside the resolved genera', () => {
+    const result = annotateAppliesTo(
+      view(
+        { scope: 'genus', value: 'Allium' },
+        { scope: 'plant', value: OTHER }
+      ),
+      appliesTo
     );
 
     expect(result.appliesVia).toBeUndefined();

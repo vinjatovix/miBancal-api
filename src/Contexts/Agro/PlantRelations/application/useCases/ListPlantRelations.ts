@@ -16,7 +16,11 @@ import {
 } from './embedFamilySummaries.js';
 import { embedPlantSummaries, embedsPlants } from './embedPlantSummaries.js';
 import type { ListPlantRelationsDto } from './interfaces/ListPlantRelationsDto.js';
-import { annotateAppliesTo, deriveGenus } from './resolveAppliesTo.js';
+import {
+  annotateAppliesTo,
+  requestedPlantIds,
+  toAppliesToScope
+} from './resolveAppliesTo.js';
 
 export type ListPlantRelationsDependencies = {
   plantRelationReadRepository: PlantRelationReadRepository;
@@ -49,7 +53,7 @@ export class ListPlantRelations {
     const options = dto?.query ?? {};
     const { include, filter, ...rest } = options;
 
-    const appliesTo = await this.resolveAppliesTo(filter?.appliesToPlantId?.eq);
+    const appliesTo = await this.resolveAppliesTo(requestedPlantIds(filter));
     const resolvedFilter = this.withAppliesTo(filter, appliesTo);
 
     const page = await this.plantRelationReadRepository.findAll({
@@ -70,42 +74,22 @@ export class ListPlantRelations {
       : withPlants;
 
     const data =
-      appliesTo !== undefined
+      appliesTo !== undefined && filter?.appliesToPlantId?.eq !== undefined
         ? embedded.map((view) => annotateAppliesTo(view, appliesTo))
         : embedded;
 
     return { ...page, data };
   }
 
-  /**
-   * Expands `appliesToPlantId` into the taxonomic coordinates a relation can
-   * match the plant by: its id, the genus derived from its scientific name and
-   * its family. An unknown plant still resolves to its id, so the query matches
-   * the plant and broadcast tiers rather than failing.
-   */
   private async resolveAppliesTo(
-    plantId?: string
+    plantIds: string[] | undefined
   ): Promise<AppliesToScope | undefined> {
-    if (!plantId) return undefined;
+    if (plantIds === undefined) return undefined;
 
-    const normalizedId = plantId.toLowerCase();
-    const plant = await this.plantReadRepository.findActiveById(plantId, {
-      fields: ['identity']
-    });
+    const taxonomies =
+      await this.plantReadRepository.findTaxonomiesByIds(plantIds);
 
-    if (!plant?.identity) return { plantId: normalizedId };
-
-    const genus = deriveGenus(plant.identity.scientificName);
-    const familyId =
-      typeof plant.identity.family === 'string'
-        ? plant.identity.family
-        : plant.identity.family?.id;
-
-    return {
-      plantId: normalizedId,
-      ...(genus !== undefined ? { genus } : {}),
-      ...(familyId ? { familyId } : {})
-    };
+    return toAppliesToScope(plantIds, taxonomies);
   }
 
   private withAppliesTo(

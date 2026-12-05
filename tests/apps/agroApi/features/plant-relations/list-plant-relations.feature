@@ -112,3 +112,84 @@ Feature: Public Consultation of Plant Relations Collection
       """
     And response matches OpenAPI contract
 
+
+  Scenario: Public visitor keeps the matched tier and side on the relations of one plant
+    Given two plants of different genus and family with relations at every tier exist
+    When I send a GET request to "/api/v1/plant-relations?filter[appliesToPlantId][eq]=<plantA>"
+    Then the response status code should be 200
+    And the listed relations should be exactly "A by plant,A by genus,A by family,A by genus and B by plant,broadcast"
+    And every listed relation should have the fields "appliesVia,role"
+    And response matches OpenAPI contract
+
+  Scenario: Public visitor lists, in one read, every relation that applies to several plants
+    Given two plants of different genus and family with relations at every tier exist
+    When I send a GET request to "/api/v1/plant-relations?filter[appliesToPlantId][in]=<plantA>,<plantB>&pagination[limit]=100"
+    Then the response status code should be 200
+    And the listed relations should be exactly "A by plant,A by genus,A by family,B by plant,B by genus,B by family,A by genus and B by plant,broadcast"
+    And the response body should contain
+      """
+      {
+        "pagination": {
+          "totalItems": 8
+        }
+      }
+      """
+    And no listed relation should have the fields "appliesVia,role"
+    And response matches OpenAPI contract
+
+  Scenario: Public visitor still gets the plant and broadcast relations of a plant missing from the catalogue
+    Given two plants of different genus and family with relations at every tier exist
+    When I send a GET request to "/api/v1/plant-relations?filter[appliesToPlantId][in]=<plantA>,<unknownPlant>"
+    Then the response status code should be 200
+    And the listed relations should be exactly "A by plant,A by genus,A by family,A by genus and B by plant,broadcast,unknown plant by plant"
+    And response matches OpenAPI contract
+
+  Scenario: Public visitor narrows the relations of several plants by polarity
+    Given two plants of different genus and family with relations at every tier exist
+    When I send a GET request to "/api/v1/plant-relations?filter[appliesToPlantId][in]=<plantA>,<plantB>&filter[type][eq]=detrimental"
+    Then the response status code should be 200
+    And the listed relations should be exactly "A by family"
+    And response matches OpenAPI contract
+
+  Scenario: Public visitor sorts, pages and embeds the relations of several plants
+    Given two plants of different genus and family with relations at every tier exist
+    When I send a GET request to "/api/v1/plant-relations?filter[appliesToPlantId][in]=<plantA>,<plantB>&filter[type][eq]=beneficial&sort[strength]=asc&pagination[limit]=2&include=sourcePlant"
+    Then the response status code should be 200
+    And the listed relations should start with "A by plant"
+    And the response body should contain
+      """
+      {
+        "data": [
+          {
+            "id": "<A by plant>",
+            "sourcePlant": {
+              "id": "<plantA>"
+            }
+          }
+        ],
+        "pagination": {
+          "limit": 2,
+          "totalItems": 7,
+          "totalPages": 4
+        }
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Public visitor cannot ask for the relations of more than 100 plants at once
+    When I list the relations that apply to 101 plants
+    Then the response status code should be 400
+    And the response errors should include "filter.appliesToPlantId.in"
+
+  Scenario: Public visitor cannot combine one plant and several plants in the same filter
+    Given two plants of different genus and family with relations at every tier exist
+    When I send a GET request to "/api/v1/plant-relations?filter[appliesToPlantId][eq]=<plantA>&filter[appliesToPlantId][in]=<plantB>"
+    Then the response status code should be 400
+    And the response errors should include "filter.appliesToPlantId"
+
+  Scenario: Public visitor fetches every page of the relations of several plants at once without repeats or gaps
+    Given two plants of different genus and family with relations at every tier exist
+    When I request pages 1 to 3 of "/api/v1/plant-relations?filter[appliesToPlantId][in]=<plantA>,<plantB>&pagination[limit]=3" together
+    Then all responses should have status 200
+    And the pages together should list each of "A by plant,A by genus,A by family,B by plant,B by genus,B by family,A by genus and B by plant,broadcast" exactly once
+    And the pages together should be ordered by id

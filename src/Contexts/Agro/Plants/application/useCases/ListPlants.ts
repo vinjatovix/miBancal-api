@@ -23,6 +23,7 @@ import type {
 import { canSeeDeletedPlants } from './canSeeDeletedPlants.js';
 import { embedFamilySummaries, embedsFamily } from './embedFamilySummaries.js';
 import type { ListPlantsDto } from './interfaces/ListPlantsDto.js';
+import { composeIdFilter, normalizeIdFilter } from './plantIdFilter.js';
 
 export type ListPlantsDependencies = {
   plantReadRepository: PlantReadRepository;
@@ -63,7 +64,7 @@ export class ListPlants {
   ): Promise<PaginatedResult<PlantSparseView>> {
     const options = dto?.query ?? {};
     const { include: _include, ...query } = options;
-    const userFilters = query.filter ?? {};
+    const userFilters = normalizeIdFilter(query.filter ?? {});
     const isBookmarkScopedRead = userFilters.bookmarked?.eq !== undefined;
     const isPrivilegedRead = canSeeDeletedPlants(user);
     const isIdentityScopedRead = isPrivilegedRead || isBookmarkScopedRead;
@@ -153,11 +154,13 @@ export class ListPlants {
     const bookmarkedIds = bookmarks
       ? bookmarks.plants.map((p) => p.plantId)
       : [];
+    const id = composeIdFilter(
+      restFilters.id?.in,
+      bookmarked.eq,
+      bookmarkedIds
+    );
 
-    return {
-      ...restFilters,
-      id: bookmarked.eq ? { in: bookmarkedIds } : { nin: bookmarkedIds }
-    };
+    return { ...restFilters, ...(id && { id }) };
   }
 }
 

@@ -228,69 +228,102 @@ describe('PlantRelationQueryMapper', () => {
     });
   });
 
-  it('should map appliesTo to a single $or clause across all tiers and both sides', () => {
+  it('should map appliesTo to a single $or clause with every tier on both sides', () => {
     const filter: PlantRelationFilter = {
-      appliesTo: { plantId: plantAId, genus: 'Solanum', familyId }
+      appliesTo: {
+        plantIds: [plantAId, plantBId],
+        genera: ['Solanum', 'Allium'],
+        familyIds: [familyId]
+      }
     };
 
     const query = mapper.toMongo(filter);
 
+    const plants = { $in: [toMongoId(plantAId), toMongoId(plantBId)] };
+    const genera = { $in: ['Solanum', 'Allium'] };
+    const families = { $in: [toMongoId(familyId)] };
     expect(query).toEqual({
       $or: [
-        { 'source.scope': 'plant', 'source.value': toMongoId(plantAId) },
-        { 'target.scope': 'plant', 'target.value': toMongoId(plantAId) },
-        { 'source.scope': 'genus', 'source.value': 'Solanum' },
-        { 'target.scope': 'genus', 'target.value': 'Solanum' },
-        { 'source.scope': 'family', 'source.value': toMongoId(familyId) },
-        { 'target.scope': 'family', 'target.value': toMongoId(familyId) },
+        { 'source.scope': 'plant', 'source.value': plants },
+        { 'target.scope': 'plant', 'target.value': plants },
+        { 'source.scope': 'genus', 'source.value': genera },
+        { 'target.scope': 'genus', 'target.value': genera },
+        { 'source.scope': 'family', 'source.value': families },
+        { 'target.scope': 'family', 'target.value': families },
         { 'target.scope': 'all' }
       ]
     });
   });
 
-  it('should omit the genus and family branches when they are not resolved', () => {
+  it('should keep only the plant and broadcast branches when no genus or family is resolved', () => {
     const filter: PlantRelationFilter = {
-      appliesTo: { plantId: plantAId }
+      appliesTo: { plantIds: [plantAId], genera: [], familyIds: [] }
     };
 
     const query = mapper.toMongo(filter);
 
+    const plants = { $in: [toMongoId(plantAId)] };
     expect(query).toEqual({
       $or: [
-        { 'source.scope': 'plant', 'source.value': toMongoId(plantAId) },
-        { 'target.scope': 'plant', 'target.value': toMongoId(plantAId) },
+        { 'source.scope': 'plant', 'source.value': plants },
+        { 'target.scope': 'plant', 'target.value': plants },
         { 'target.scope': 'all' }
       ]
     });
   });
 
-  it('should combine appliesTo with a scalar filter under $and-free query', () => {
+  it('should skip only the tier whose set is empty', () => {
+    const filter: PlantRelationFilter = {
+      appliesTo: { plantIds: [plantAId], genera: [], familyIds: [familyId] }
+    };
+
+    const query = mapper.toMongo(filter);
+
+    const plants = { $in: [toMongoId(plantAId)] };
+    const families = { $in: [toMongoId(familyId)] };
+    expect(query).toEqual({
+      $or: [
+        { 'source.scope': 'plant', 'source.value': plants },
+        { 'target.scope': 'plant', 'target.value': plants },
+        { 'source.scope': 'family', 'source.value': families },
+        { 'target.scope': 'family', 'target.value': families },
+        { 'target.scope': 'all' }
+      ]
+    });
+  });
+
+  it('should combine appliesTo with the type and mechanism filters', () => {
     const filter: PlantRelationFilter = {
       type: { eq: 'beneficial' },
-      appliesTo: { plantId: plantAId }
+      mechanism: { in: ['pest_repellent'] },
+      appliesTo: { plantIds: [plantAId], genera: [], familyIds: [] }
     };
 
     const query = mapper.toMongo(filter);
 
+    const plants = { $in: [toMongoId(plantAId)] };
     expect(query).toEqual({
       type: 'beneficial',
+      mechanism: { $in: ['pest_repellent'] },
       $or: [
-        { 'source.scope': 'plant', 'source.value': toMongoId(plantAId) },
-        { 'target.scope': 'plant', 'target.value': toMongoId(plantAId) },
+        { 'source.scope': 'plant', 'source.value': plants },
+        { 'target.scope': 'plant', 'target.value': plants },
         { 'target.scope': 'all' }
       ]
     });
   });
 
-  it('should ignore appliesToPlantId (resolved by the application layer)', () => {
-    const filter: PlantRelationFilter = {
-      appliesToPlantId: { eq: plantAId }
-    };
+  it.each([
+    ['eq', { eq: plantAId }],
+    ['in', { in: [plantAId, plantBId] }]
+  ])(
+    'should never send appliesToPlantId %s to the database',
+    (_operator, appliesToPlantId) => {
+      const query = mapper.toMongo({ appliesToPlantId });
 
-    const query = mapper.toMongo(filter);
-
-    expect(query).toEqual({});
-  });
+      expect(query).toEqual({});
+    }
+  );
 
   describe('sort mapping', () => {
     it.each([

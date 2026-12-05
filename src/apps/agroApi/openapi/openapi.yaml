@@ -966,6 +966,9 @@ paths:
         DELETED ones (tell them apart by `status` and `deletedAt`). There is
         no filter by status. When `filter[bookmarked]` is provided, authentication
         is required; anonymous requests or invalid tokens return 401 Unauthorized.
+        Without `sort` the plants are ordered by id ascending; every sort ends
+        with id ascending, so pages fetched in parallel never repeat or skip a
+        plant.
       security:
         - {}
         - bearerAuth: []
@@ -2607,7 +2610,21 @@ paths:
             participates as source OR target through any tier — plant, genus,
             family — plus broadcast relations (`target.scope = all`). Each item
             then carries `appliesVia` and `role`. Combinable with `type` and
-            `mechanism`.
+            `mechanism`. Use `in` for several plants.
+        - name: filter[appliesToPlantId][in]
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/FilterUuidBatchList'
+          description: >
+            1–100 plant ids. Returns, in one paginated query, every relation
+            that applies to at least one of them, through the same tiers as
+            `eq` (plant, genus, family, broadcast), each relation once;
+            `pagination.totalItems` counts that union. Unknown or deleted ids
+            still match the plant and broadcast tiers. Items do NOT carry
+            `appliesVia` or `role`, even with a single id. Cannot be combined
+            with `filter[appliesToPlantId][eq]` (400). Combinable with `type`,
+            `mechanism`, `sort`, `pagination`, `fields` and `include`.
         - name: filter[type][eq]
           in: query
           required: false
@@ -2625,7 +2642,10 @@ paths:
           required: false
           schema:
             type: string
-          description: Sort expression (e.g. `createdAt:desc`, `strength:asc`, `type:asc`). Defaults to `createdAt:desc`.
+          description: >
+            Sort expression (e.g. `createdAt:desc`, `strength:asc`, `type:asc`).
+            Default `createdAt desc`; every order ends with `id asc`, so pages
+            fetched in parallel never repeat or skip a relation.
         - name: pagination[page]
           in: query
           required: false
@@ -3728,6 +3748,21 @@ components:
           maxItems: 200
           items:
             type: string
+
+    FilterUuidBatchList:
+      description: >
+        Comma-separated plant ids or a repeated key. Entries are trimmed and
+        blank entries dropped; at least 1 and at most 100 entries remain,
+        counted as sent (duplicates count). More than 100 → 400 naming the
+        field: split the set into several requests.
+      oneOf:
+        - type: string
+        - type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
 
     TextFieldFilter:
       description: >
@@ -4921,6 +4956,20 @@ components:
       type: object
       additionalProperties: false
       properties:
+        id:
+          description: >
+            Plant ids: `eq` for one, `in` for 1–100 (exactly one operator).
+            Returns the plants among them the caller may see (active plants;
+            also deleted ones for roles that see deleted plants); unknown or
+            hidden ids are omitted, never an error. Combines with every other
+            filter; with `bookmarked` the result is the intersection.
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq: { type: string, format: uuid }
+            in: { $ref: '#/components/schemas/FilterUuidBatchList' }
         identity:
           description: >
             Matches name, aliases or scientific name (any of them).
@@ -5029,6 +5078,10 @@ components:
           hasAny: '3,4,5'
 
     PlantListSort:
+      description: >
+        One key. Equal values are ordered by id ascending, so pages fetched in
+        parallel never repeat or skip a plant; without a key the listing is
+        ordered by id ascending.
       type: object
       additionalProperties: false
       properties:
@@ -8154,13 +8207,13 @@ components:
           type: string
           enum: [plant, genus, family, all]
           description: >
-            Only present on an `appliesToPlantId` query: the most specific tier
+            Only present on a `filter[appliesToPlantId][eq]` query: the most specific tier
             (plant > genus > family > all) through which the queried plant matched.
         role:
           type: string
           enum: [source, target]
           description: >
-            Only present on an `appliesToPlantId` query: the side the queried
+            Only present on a `filter[appliesToPlantId][eq]` query: the side the queried
             plant sits on. `source` aports to the companion, `target` receives.
 
     CreatePlantRelation:

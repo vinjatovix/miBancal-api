@@ -7,15 +7,14 @@ import type { PlantRelationMechanism } from './PlantRelationMechanism.js';
 import type { PlantRelationType } from './PlantRelationType.js';
 
 /**
- * A plant resolved to the taxonomic coordinates a relation can match it by.
- * Built by the application layer from a plant id (the query mapper does no IO):
- * `genus` is derived from the plant's scientific name and `familyId` from its
- * family, and either may be absent when it cannot be resolved.
+ * The requested plants resolved to the taxonomic coordinates a relation can
+ * match them by. Built by the application layer (the query mapper does no IO):
+ * every requested id, plus the genera and families of the stored ones.
  */
 export interface AppliesToScope {
-  plantId: string;
-  genus?: string | undefined;
-  familyId?: string | undefined;
+  plantIds: string[];
+  genera: string[];
+  familyIds: string[];
 }
 
 export interface PlantRelationFilter {
@@ -29,15 +28,15 @@ export interface PlantRelationFilter {
   type?: ExactFilter<PlantRelationType> | undefined;
   mechanism?: ExactFilter<PlantRelationMechanism> | undefined;
   /**
-   * Transport input: the plant to resolve. The application layer expands it
-   * into `appliesTo` before the query reaches persistence; the query mapper
-   * ignores this field.
+   * Transport input: the plant (`eq`) or plants (`in`) to resolve. The
+   * application layer expands it into `appliesTo` before the query reaches
+   * persistence; the query mapper ignores this field.
    */
   appliesToPlantId?: ExactFilter<string> | undefined;
   /**
-   * Resolved "applies to this plant" scope. Matches relations where the plant
-   * participates as source OR target through any tier (plant/genus/family) plus
-   * broadcast (`target.scope = all`), in a single OR clause.
+   * Resolved "applies to these plants" scope. One OR clause, so a single query
+   * selects, counts and pages the union: any requested plant as source OR
+   * target through any tier, plus broadcast (`target.scope = all`).
    */
   appliesTo?: AppliesToScope | undefined;
 }

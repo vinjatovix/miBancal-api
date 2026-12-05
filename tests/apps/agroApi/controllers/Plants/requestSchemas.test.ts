@@ -1023,6 +1023,71 @@ describe('Plant requestSchemas', () => {
       });
     });
 
+    describe('filter by id', () => {
+      const ONE_OPERATOR = 'Use one operator per field';
+      const ids = (count: number): string[] =>
+        Array.from({ length: count }, () => random.uuid());
+
+      it('should accept one plant with eq', async () => {
+        const [id] = ids(1);
+
+        const query = await listQueryOf({ filter: { id: { eq: id } } });
+
+        expect(query.filter).toEqual({ id: { eq: id } });
+      });
+
+      it.each([1, REQUEST_LIMITS.batchIds])(
+        'should accept %i plants with in',
+        async (count) => {
+          const requested = ids(count);
+
+          const query = await listQueryOf({
+            filter: { id: { in: requested.join(',') } }
+          });
+
+          expect(query.filter?.id?.in).toEqual(requested);
+        }
+      );
+
+      it.each([
+        ['distinct plants', ids(REQUEST_LIMITS.batchIds + 1)],
+        [
+          'entries repeating one plant',
+          Array.from({ length: REQUEST_LIMITS.batchIds + 1 }, () => ids(1)[0])
+        ]
+      ])('should reject more than the cap of %s', async (_label, requested) => {
+        const errors = await listErrorsOf({
+          filter: { id: { in: requested } }
+        });
+
+        expect(Object.keys(errors)).toEqual(['filter.id.in']);
+      });
+
+      it('should reject a list with no entry', async () => {
+        const errors = await listErrorsOf({ filter: { id: { in: ' , ' } } });
+
+        expect(Object.keys(errors)).toEqual(['filter.id.in']);
+      });
+
+      it('should report a malformed id at its index', async () => {
+        const errors = await listErrorsOf({
+          filter: { id: { in: `${random.uuid()},not-a-uuid` } }
+        });
+
+        expect(Object.keys(errors)).toEqual(['filter.id.in.1']);
+      });
+
+      it('should reject eq and in together', async () => {
+        const [first, second] = ids(2);
+
+        const errors = await listErrorsOf({
+          filter: { id: { eq: first, in: second } }
+        });
+
+        expect(errors).toEqual({ 'filter.id': ONE_OPERATOR });
+      });
+    });
+
     describe('filter by anomaly', () => {
       it.each([
         ['a kebab-case slug', { eq: 'pulgones' }, { eq: 'pulgones' }],
