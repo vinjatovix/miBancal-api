@@ -85,6 +85,8 @@ A PlantInstance includes:
 - `transplants`: read-only list of the crop's moves between beds ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)), oldest first; entries on the same day keep the order they were recorded in. Each entry is `{ transplantedAt, fromBedId, fromLocationId?, toBedId, toLocationId? }`: the day and both beds with their location on that day, so a later bed relocation never rewrites where the crop grew. Only the transplant operation appends to it; placement and update refuse it as an unknown field. Invariants, checked on every path including loading: days never decrease, `sownAt` is not after the first day, each entry starts in the bed the previous one ended in, the last one ends in `bedId`, and no entry stays in the same bed. Stored with every id as a Mongo UUID. The key is omitted while the crop has never been transplanted.
 - `transplantedAt`: optional calendar day `YYYY-MM-DD`, read-only, **derived**: the day of the latest `transplants` entry. It is kept in the response and stored as a copy for the family occupancy pipelines (Iterations 77–78); loading a document whose copy differs from its latest entry fails. The key is omitted while the crop has never been transplanted.
 - `deletedAt`: (optional ISODate / null) _(Migration Note: Currently implemented in code as `removedAt`. Must be migrated to `deletedAt` in [Iteration 22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance))._
+- `endReason`: optional, `harvested` | `dead` | `mistake`, written only by a user removal ([Iteration 84w](../../roadmap.md#iteration-84w-crop-removal-with-a-reason-and-ended-crop-history), Sec. 5.4). `harvested` and `dead` end the crop's cycle and become its final `growthStatus` in the same write; `mistake` means the crop was placed by mistake, leaves the growth status unchanged and never counts for crop rotation. Absent on active crops, on crops removed before this field existed and on crops removed with their bed. Never stored as `null`.
+- `endedAt`: optional calendar day `YYYY-MM-DD`, the day the cycle ended; present if and only if `endReason` is `harvested` or `dead`. Invariants, checked on every path including loading: `endReason` only on a removed crop; `harvested`/`dead` need `endedAt` and the same `growthStatus`; `mistake` (or no reason) has no `endedAt`.
 - `variety`: (optional string)
 - `notes`: (optional string)
 - `metadata`: Audit metadata
@@ -117,9 +119,29 @@ Seedlings sown in a seedbed are moved to a garden bed, possibly in another locat
 
 ---
 
-## 5.4 Soft Delete Rule & Temporal Space Liberation `[TARGET STATE (Pending Iterations [22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance) & [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator))]`
+## 5.4 Removal With a Reason, Ended-Crop History & Temporal Space Liberation
 
-Deleting a plant instance (removal operation) MUST execute a soft delete. The instance's `status` changes to `'removed'` and the deletion timestamp is recorded in `deletedAt`. Physical deletion (removing the document completely) is strictly prohibited to prevent event history orphaning.
+### 5.4.1 Removal with a reason ([Iteration 84w](../../roadmap.md#iteration-84w-crop-removal-with-a-reason-and-ended-crop-history))
+
+Removing a crop is a soft delete that says why the crop leaves: `PlantInstance.markAsRemoved({ reason, on? }, user, at)`. `instanceStatus` becomes `'removed'`, `removedAt` records the removal instant, and `endReason` the reason (Sec. 5.1). Physical deletion is never done, and ended crops are kept for good (rotation looks back several years).
+
+- **Reason required** on the single removal (`DELETE /api/v1/plant-instances/{id}?reason=…&endedAt=…`, query parameters because a single `DELETE` carries no body) and on each item of the batch removal (`reason`, `endedAt`). `400` without it.
+- **`harvested` / `dead`**: the end day `endedAt` defaults to the current UTC day. It may not be earlier than the day the crop entered its current bed (latest transplant day, else a bought seedling's `plantedAt`, else `sownAt`) nor a day that has not started anywhere on Earth (later than the UTC day of now + 14 h, so a client's local "today" is never refused); `400` on `endedAt` (`items.<i>.endedAt` in a batch, which then changes nothing). The reason becomes the crop's final `growthStatus` (a crop marked `harvested` may end as `dead`).
+- **`mistake`**: no end day (`endedAt` with it is refused), growth status unchanged; it never counts for rotation and the history leaves it out unless asked for.
+- A crop already removed is not found by the removal (`404`) and keeps its reason and day. The bed-deletion cascade stays a reasonless removal.
+- **No undo in this round**: a crop removed with the wrong reason or day is placed again as a new crop. The restore workflow below stays a target.
+- A crop marked `harvested` or `dead` by an update but not removed still takes its space (Sec. 5.1).
+
+### 5.4.2 Ended-crop history ([Iteration 84w](../../roadmap.md#iteration-84w-crop-removal-with-a-reason-and-ended-crop-history))
+
+`GET /api/v1/plant-instances/history` lists **ended stays**: one entry per stay of a crop in a bed that has ended, because the crop was removed from that bed or transplanted out of it (`PlantInstance.endedStays()`, derived from `residences()`; nothing is stored separately). The current stay of an active crop is never listed.
+
+- Each entry: `plantInstanceId`, `bedId` (of the stay), `plantId`, `familyId`, `genus` and `spacingCm` (read from the catalogue at request time, soft-deleted plants included), `position` (last stay only), `sownAt`, `enteredAt`, `endedAt` (transplant day or end day), `removedAt` (last stay only), `endReason` (`harvested` | `dead` | `mistake` | `transplanted`; absent for legacy removals) and the crop's current `growthStatus`.
+- Every stay of a crop removed by mistake carries `mistake`, including the stays it left by a transplant.
+- `filter[bedId]` (`eq`/`in`) is required and reduced to the caller's active beds; `filter[occupiedOn]` (`gte`/`lte`, days) keeps the stays that overlap the range, bounds included; `filter[endReason]` (`eq`/`in`) selects reasons, and without it every stay except mistakes is listed. Order `sort[endedAt]` (default `desc`): end day (or the UTC day of `removedAt` for legacy removals), then entry day, then crop id. Paginated (25 per page by default, up to **500**, the only listing above the canonical 100: every page reads all the candidate crops, so a client reading a whole rotation window asks for one large page rather than many small ones), no `ETag`.
+- One indexed query reads the candidate crops (removed in the beds, or transplanted out of them through the partial index `plant_instances_user_transplant_source_idx`); stays are derived, filtered, sorted and paged in memory; one catalogue read per page.
+
+### 5.4.3 Temporal space liberation & restore `[TARGET STATE (Pending Iterations [22](../../roadmap.md#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance) & [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator))]`
 
 Additionally, a plant instance MUST be completely excluded from all spatial and distance calculations (liberating its physical space in the bed) if either of these conditions is met for the evaluation time `T`:
 

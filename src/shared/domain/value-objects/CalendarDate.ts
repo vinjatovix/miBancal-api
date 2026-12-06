@@ -1,7 +1,11 @@
 import { InvalidArgumentException } from '../../../Contexts/shared/domain/errors/index.js';
 
 const DAY_FORMAT = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
+// UTC+14 is the furthest-ahead offset in use, so a client's local "today" is
+// never later than the UTC day of this many hours from now.
+const FURTHEST_AHEAD_OFFSET_HOURS = 14;
 
 const utcMidnightOf = (value: string): number =>
   Date.parse(`${value}T00:00:00.000Z`);
@@ -46,6 +50,12 @@ export class CalendarDate {
 
   static utcDayOf(instant: Date): CalendarDate {
     return new CalendarDate(instant.toISOString().slice(0, 10));
+  }
+
+  static latestDayOnEarth(instant: Date): CalendarDate {
+    return CalendarDate.utcDayOf(
+      new Date(instant.getTime() + FURTHEST_AHEAD_OFFSET_HOURS * MS_PER_HOUR)
+    );
   }
 
   get year(): number {

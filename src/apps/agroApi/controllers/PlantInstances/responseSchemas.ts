@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { CropGrowthStatus } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropGrowthStatus,
+  STAY_END_REASONS
+} from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { metadataResponseSchema } from '../../shared/responseSchemas.js';
 
 export const coordinatesResponseSchema = z.object({
@@ -42,3 +45,21 @@ export const plantInstanceResponseSchema = z.object({
 export type PlantInstanceResponse = z.output<
   typeof plantInstanceResponseSchema
 >;
+
+export const cropHistoryEntryResponseSchema = z.strictObject({
+  plantInstanceId: z.uuid(),
+  bedId: z.uuid(),
+  plantId: z.uuid(),
+  familyId: z.uuid().exactOptional(),
+  genus: z.string().exactOptional(),
+  spacingCm: z
+    .strictObject({ min: z.number(), max: z.number() })
+    .exactOptional(),
+  position: coordinatesResponseSchema.exactOptional(),
+  sownAt: z.iso.date(),
+  enteredAt: z.iso.date(),
+  endedAt: z.iso.date().exactOptional(),
+  removedAt: z.iso.datetime().exactOptional(),
+  endReason: z.enum(STAY_END_REASONS).exactOptional(),
+  growthStatus: z.enum(CropGrowthStatus)
+});

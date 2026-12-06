@@ -9,6 +9,7 @@ import type { PlantId } from '../../../../Plants/domain/PlantId.js';
 import type { PlantInstanceId } from '../../PlantInstanceId.js';
 import type { BoughtSeedling } from '../../value-objects/index.js';
 import type { TransplantRecord } from '../TransplantRecord.js';
+import type { CropEndReason } from './CropEndReason.js';
 import type { CropGrowthStatus } from './CropGrowthStatus.js';
 import type { PlantInstanceLifecycleStatus } from './PlantLifecycleStatus.js';
 
@@ -24,6 +25,8 @@ export type PlantInstanceProps = {
   boughtSeedling?: BoughtSeedling | undefined;
   transplants?: readonly TransplantRecord[] | undefined;
   removedAt?: Date | undefined;
+  endReason?: CropEndReason | undefined;
+  endedAt?: CalendarDate | undefined;
   variety?: string | undefined;
   notes?: string | undefined;
   metadata: Metadata;

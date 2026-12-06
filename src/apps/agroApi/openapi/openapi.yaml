@@ -1264,6 +1264,7 @@ paths:
       summary: Get bed by id
       description: >
         Bed details. ETag is omitted when `include` is present.
+        `include=crops` lists the bed's active crops only; the crops removed from it are listed by `GET /api/v1/plant-instances/history`.
       security:
         - bearerAuth: []
       parameters:
@@ -1689,7 +1690,7 @@ paths:
         with only what drawing needs; unplaced beds carry no crops (read them with
         `GET /api/v1/plant-instances?filter[bedId][in]=…`). Companion links are not
         computed here: clients evaluate them on their own planting draft, and the
-        relations catalogue is `GET /api/v1/plant-relations`.
+        relations catalogue is `GET /api/v1/plant-relations`. Removed crops are listed by `GET /api/v1/plant-instances/history`.
 
         The `ETag` starts with the location version and, when the location has
         beds, extends it with a counter that changes whenever a bed of the location
@@ -1780,6 +1781,7 @@ paths:
         (`filter[bedId][eq]` or `filter[bedId][in]`) and/or plant (`filter[plantId][eq]` or
         `filter[plantId][in]`), and sorting by sowing day with `sort[sownAt]` (ties broken by
         crop id). `include=thermalProgress` adds each crop's degree-day progress.
+        Removed crops are listed by `GET /api/v1/plant-instances/history`.
       security:
         - bearerAuth: []
       parameters:
@@ -1929,11 +1931,15 @@ paths:
     delete:
       summary: Batch remove plant instances
       description: >-
-        Marks up to 1000 crops as removed atomically with OCC. All the crops
-        must be in the same bed (`400` otherwise); send one request per bed. A
-        bed changed concurrently answers `409` with
-        `errors.conflictType: concurrentModification` and `errors.bedId`; an
-        outdated item `version` answers `412`.
+        Removes up to 1000 crops atomically with OCC, each with its own
+        `reason` and, for `harvested` and `dead`, its end day (`endedAt`);
+        harvested and dead crops keep that status as their final growth
+        status. All the crops must be in the same bed (`400` otherwise); send
+        one request per bed. Any invalid item refuses the whole batch with
+        `400` naming it (`errors["items.<i>.reason"]`,
+        `errors["items.<i>.endedAt"]`). A bed changed concurrently answers
+        `409` with `errors.conflictType: concurrentModification` and
+        `errors.bedId`; an outdated item `version` answers `412`.
       operationId: batchRemovePlantInstances
       security:
         - bearerAuth: []
@@ -2030,6 +2036,60 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/plant-instances/history:
+    get:
+      tags: [PlantInstances]
+      operationId: listCropHistory
+      summary: List what earlier crops occupied the user's beds
+      description: >
+        One entry per ended stay of a crop in a bed: the crop was removed from
+        that bed, or transplanted out of it. The current stay of an active crop
+        is never listed. `filter[bedId]` is required; beds the user does not
+        own or that were deleted give no entries. Crops removed by mistake are
+        left out (all their stays) unless `mistake` is named in
+        `filter[endReason]`. Crops removed before end reasons existed are listed
+        without `endReason` and `endedAt`, placed in time by `removedAt`.
+        Family, genus and spacing are read from the catalogue at request time.
+        Default order: most recent end first (`endedAt`, or the UTC day of
+        `removedAt` when there is none), then most recent entry into the bed,
+        then crop id. No ETag.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: filter
+          required: true
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/CropHistoryFilter'
+        - in: query
+          name: sort
+          description: Declared sort keys only, `asc` or `desc`.
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/CropHistorySort'
+        - in: query
+          name: pagination
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/CropHistoryPagination'
+      responses:
+        '200':
+          description: Paginated ended stays.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCropHistory'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/plant-instances/{id}:
     get:
       tags: [PlantInstances]
@@ -2037,7 +2097,7 @@ paths:
       description: >
         Returns one active crop owned by the user. `include=thermalProgress`
         adds its degree-day progress; such a response carries no `ETag` and
-        never answers 304.
+        never answers 304. A removed crop is not found here: it is listed by `GET /api/v1/plant-instances/history`.
       security:
         - bearerAuth: []
       parameters:
@@ -2136,8 +2196,17 @@ paths:
       tags: [PlantInstances]
       summary: Remove a crop
       description: >
-        Soft-deletes a crop by marking its status as removed. Raises the parent bed's version.
-        Requires `If-Match`.
+        Removes a crop from its bed for good (there is no undo), recording why
+        (`reason`), the day its cycle ended (`endedAt`, for `harvested` and
+        `dead`) and the removal instant. `harvested` and `dead` become the
+        crop's final `growthStatus`. Raises the parent bed's version and
+        requires `If-Match`. A crop marked `harvested` or `dead` by an update
+        but not removed still takes its space. Removed crops leave the crop
+        reads and are listed by `GET /api/v1/plant-instances/history`; a crop
+        already removed is not found (`404`) and keeps its reason and day.
+        `400` for a missing or unknown `reason`, an `endedAt` sent with
+        `mistake`, or an end day before the crop entered its bed or not yet
+        started anywhere on Earth (`errors.endedAt`).
       security:
         - bearerAuth: []
       parameters:
@@ -2148,9 +2217,19 @@ paths:
             type: string
             format: uuid
         - $ref: '#/components/parameters/IfMatch'
+        - name: reason
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/CropEndReason'
+        - name: endedAt
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CropEndDay'
       responses:
         '204':
-          description: Crop marked as removed.
+          description: Crop removed.
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -6804,6 +6883,38 @@ components:
       type: string
       enum: [active, removed]
 
+    CropEndReason:
+      type: string
+      enum: [harvested, dead, mistake]
+      description: >
+        Why a crop leaves its bed. `harvested` and `dead` end its cycle: they
+        become its final `growthStatus` and its end day (`endedAt`) counts for
+        crop rotation. `mistake` means the crop was placed by mistake: it
+        records no end day, leaves the growth status unchanged, never counts
+        for rotation and is left out of the history unless explicitly
+        requested. Values may be added later and `mistake` will never be
+        reused for them; treat an unknown value as "not available".
+
+    CropEndDay:
+      type: string
+      format: date
+      description: >
+        Calendar day the cycle ended (`YYYY-MM-DD`). Only with `harvested` or
+        `dead` (refused with `mistake`); defaults to the current UTC day. Not
+        earlier than the day the crop entered its current bed (latest
+        transplant day, else a bought seedling's planting day, else `sownAt`),
+        and not a day that has not yet started anywhere on Earth. Send the
+        gardener's local day.
+
+    CropStayEndReason:
+      type: string
+      enum: [harvested, dead, mistake, transplanted]
+      description: >
+        How a stay ended: the crop's removal reason (see `CropEndReason`) on
+        its last stay, `transplanted` on a stay it left by a transplant. Every
+        stay of a crop removed by mistake says `mistake`. Treat an unknown
+        value as "not available".
+
     PlantInstanceResponse:
       type: object
       additionalProperties: false
@@ -7734,6 +7845,134 @@ components:
         pagination:
           $ref: '#/components/schemas/PaginationResponse'
 
+    CropHistoryFilter:
+      type: object
+      additionalProperties: false
+      required: [bedId]
+      properties:
+        bedId:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq: { type: string, format: uuid }
+            in: { $ref: '#/components/schemas/FilterTextList' }
+        occupiedOn:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 2
+          description: >
+            Keeps the stays that occupied the bed on at least one day of the
+            range, both bounds included.
+          properties:
+            gte: { $ref: '#/components/schemas/CalendarDate' }
+            lte: { $ref: '#/components/schemas/CalendarDate' }
+        endReason:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          description: >
+            Without it, every stay except mistakes. Naming `mistake` is the
+            only way to receive the stays of crops removed by mistake.
+          properties:
+            eq: { $ref: '#/components/schemas/CropStayEndReason' }
+            in: { $ref: '#/components/schemas/FilterTextList' }
+
+    CropHistoryPagination:
+      description: >
+        Defaults page 1, limit 25; up to 500 per page, so a client can read a
+        whole rotation window of a location in one request. Unknown keys → 400.
+      type: object
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          default: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 25
+
+    CropHistorySort:
+      type: object
+      additionalProperties: false
+      properties:
+        endedAt: { $ref: '#/components/schemas/SortDirection' }
+
+    CropHistoryEntry:
+      type: object
+      additionalProperties: false
+      required:
+        [plantInstanceId, bedId, plantId, sownAt, enteredAt, growthStatus]
+      properties:
+        plantInstanceId: { type: string, format: uuid }
+        bedId:
+          type: string
+          format: uuid
+          description: The bed of this stay.
+        plantId: { type: string, format: uuid }
+        familyId:
+          type: string
+          format: uuid
+          description: The plant's family in the catalogue today.
+        genus:
+          type: string
+          description: >
+            Derived from the plant's scientific name; absent when it has no
+            valid genus.
+        spacingCm:
+          allOf:
+            - $ref: '#/components/schemas/Range'
+          description: >
+            The plant's planting spacing today. The spatial rules treat a crop
+            as a circle of radius `spacingCm.min / 2`.
+        position:
+          allOf:
+            - $ref: '#/components/schemas/Coordinates'
+          description: >
+            Where the crop stood, on its last stay only; a transplant keeps no
+            earlier position.
+        sownAt: { $ref: '#/components/schemas/CalendarDate' }
+        enteredAt:
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+          description: First day in this bed.
+        endedAt:
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+          description: >
+            Transplant day, or the removal's end day. Absent for a crop removed
+            by mistake (last stay) and for crops removed before end reasons
+            existed.
+        removedAt:
+          type: string
+          format: date-time
+          description: When the crop was removed; only on its last stay.
+        endReason: { $ref: '#/components/schemas/CropStayEndReason' }
+        growthStatus:
+          allOf:
+            - $ref: '#/components/schemas/CropGrowthStatus'
+          description: >
+            Final once the crop is removed; current while it grows in another
+            bed.
+
+    PaginatedCropHistory:
+      type: object
+      additionalProperties: false
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CropHistoryEntry'
+        pagination:
+          $ref: '#/components/schemas/PaginationResponse'
+
     BatchPlacePlantInstancesRequest:
       type: object
       required:
@@ -7853,10 +8092,16 @@ components:
 
     BatchRemovePlantInstanceItem:
       type: object
+      additionalProperties: false
       required:
         - id
         - version
+        - reason
       properties:
+        reason:
+          $ref: '#/components/schemas/CropEndReason'
+        endedAt:
+          $ref: '#/components/schemas/CropEndDay'
         id:
           type: string
           format: uuid

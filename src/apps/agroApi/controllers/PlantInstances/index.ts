@@ -1,4 +1,5 @@
 export * from './GetPlantInstanceByIdController.js';
+export * from './ListCropHistoryController.js';
 export * from './ListPlantInstancesController.js';
 export * from './PlacePlantInstanceController.js';
 export * from './PlacePlantInstanceBatchController.js';

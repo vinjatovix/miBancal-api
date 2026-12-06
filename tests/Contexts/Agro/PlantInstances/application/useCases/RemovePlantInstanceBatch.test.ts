@@ -1,5 +1,9 @@
 import { RemovePlantInstanceBatch } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/RemovePlantInstanceBatch.js';
-import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  CropGrowthStatus,
+  PlantInstanceLifecycleStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -15,6 +19,8 @@ import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMo
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
+
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
 
 describe('RemovePlantInstanceBatch', () => {
   let bedRepository: BedRepositoryMock;
@@ -67,8 +73,8 @@ describe('RemovePlantInstanceBatch', () => {
 
     const input = {
       items: [
-        { id: crop1.id, version: 0 },
-        { id: crop2.id, version: 1 }
+        { id: crop1.id, version: 0, ...BY_MISTAKE },
+        { id: crop2.id, version: 1, ...BY_MISTAKE }
       ]
     };
 
@@ -124,7 +130,7 @@ describe('RemovePlantInstanceBatch', () => {
 
     await useCase.execute(
       {
-        items: [{ id: crop1.id, version: 0 }]
+        items: [{ id: crop1.id, version: 0, ...BY_MISTAKE }]
       },
       user
     );
@@ -156,8 +162,8 @@ describe('RemovePlantInstanceBatch', () => {
       useCase.execute(
         {
           items: [
-            { id: crop.id, version: 0 },
-            { id: missingId, version: 0 }
+            { id: crop.id, version: 0, ...BY_MISTAKE },
+            { id: missingId, version: 0, ...BY_MISTAKE }
           ]
         },
         user
@@ -201,8 +207,8 @@ describe('RemovePlantInstanceBatch', () => {
       useCase.execute(
         {
           items: [
-            { id: crop1.id, version: 0 },
-            { id: crop2.id, version: 0 }
+            { id: crop1.id, version: 0, ...BY_MISTAKE },
+            { id: crop2.id, version: 0, ...BY_MISTAKE }
           ]
         },
         user
@@ -241,7 +247,7 @@ describe('RemovePlantInstanceBatch', () => {
     await expect(
       useCase.execute(
         {
-          items: [{ id: crop.id, version: 1 }]
+          items: [{ id: crop.id, version: 1, ...BY_MISTAKE }]
         },
         user
       )
@@ -254,5 +260,123 @@ describe('RemovePlantInstanceBatch', () => {
     expect(storedCrop?.removedAt).toBeUndefined();
     const storedBed = await bedRepository.findById(bed.id);
     expect(storedBed?.version).toBe(bed.version);
+  });
+
+  describe('the reason of each removal', () => {
+    const seedCropsSownOn = (
+      day: string,
+      count: number
+    ): { bedId: string; cropIds: string[]; bedVersion: number } => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const crops = Array.from({ length: count }, () =>
+        PlantInstanceMother.create({
+          bedId: bed.id,
+          userId: createUserId(user.id),
+          sownAt: PlantInstanceMother.sownOn(day)
+        })
+      );
+      crops.forEach((crop) => plantInstanceRepository.addToStorage(crop));
+
+      return {
+        bedId: bed.id,
+        cropIds: crops.map((crop) => crop.id),
+        bedVersion: bed.version
+      };
+    };
+
+    it('stores the reason of each crop and raises the bed version once', async () => {
+      const {
+        bedId,
+        cropIds: [harvestedId = '', deadId = '', mistakenId = ''],
+        bedVersion
+      } = seedCropsSownOn('2026-03-10', 3);
+
+      await useCase.execute(
+        {
+          items: [
+            {
+              id: harvestedId,
+              version: 0,
+              reason: CropEndReason.HARVESTED,
+              endedAt: '2026-09-15'
+            },
+            {
+              id: deadId,
+              version: 0,
+              reason: CropEndReason.DEAD,
+              endedAt: '2026-08-01'
+            },
+            { id: mistakenId, version: 0, reason: CropEndReason.MISTAKE }
+          ]
+        },
+        user
+      );
+
+      const ending = (id: string) => {
+        const crop = plantInstanceRepository.getStored(id);
+
+        return [crop?.endReason, crop?.endedAt?.toString(), crop?.growthStatus];
+      };
+      expect(ending(harvestedId)).toEqual([
+        CropEndReason.HARVESTED,
+        '2026-09-15',
+        CropGrowthStatus.HARVESTED
+      ]);
+      expect(ending(deadId)).toEqual([
+        CropEndReason.DEAD,
+        '2026-08-01',
+        CropGrowthStatus.DEAD
+      ]);
+      expect(ending(mistakenId)).toEqual([
+        CropEndReason.MISTAKE,
+        undefined,
+        CropGrowthStatus.PLANTED
+      ]);
+      expect((await bedRepository.findById(bedId))?.version).toBe(
+        bedVersion + 1
+      );
+    });
+
+    it.each([
+      ['a malformed end day', '2026-02-30'],
+      ['an end day before the sowing', '2026-03-09'],
+      ['an end day not yet started anywhere', '2999-01-01']
+    ])(
+      'refuses the whole batch for %s naming the item',
+      async (_case, endedAt) => {
+        const {
+          bedId,
+          cropIds: [firstId = '', secondId = ''],
+          bedVersion
+        } = seedCropsSownOn('2026-03-10', 2);
+        const writes = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+
+        const rejection = await useCase
+          .execute(
+            {
+              items: [
+                { id: firstId, version: 0, reason: CropEndReason.DEAD },
+                {
+                  id: secondId,
+                  version: 0,
+                  reason: CropEndReason.HARVESTED,
+                  endedAt
+                }
+              ]
+            },
+            user
+          )
+          .catch((error: unknown) => error);
+
+        expect(rejection).toBeInstanceOf(InvalidArgumentException);
+        expect(
+          Object.keys((rejection as InvalidArgumentException).errors ?? {})
+        ).toEqual(['items.1.endedAt']);
+        expect(unitOfWork.runCount).toBe(0);
+        expect(writes).not.toHaveBeenCalled();
+        expect((await bedRepository.findById(bedId))?.version).toBe(bedVersion);
+      }
+    );
   });
 });

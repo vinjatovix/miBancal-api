@@ -69,6 +69,17 @@ describe('CalendarDate', () => {
     });
   });
 
+  describe('latestDayOnEarth', () => {
+    it.each([
+      ['2026-12-06T09:59:59.999Z', '2026-12-06'],
+      ['2026-12-06T10:00:00.000Z', '2026-12-07']
+    ])('at %s the furthest-ahead day in use is %s', (instant, expected) => {
+      expect(CalendarDate.latestDayOnEarth(new Date(instant)).toString()).toBe(
+        expected
+      );
+    });
+  });
+
   describe('year and month', () => {
     it('exposes the parts of the day', () => {
       const day = CalendarDate.parse('2026-07-09', 'day');

@@ -6,6 +6,7 @@ import {
   batchUpdatePlantInstancesRequest,
   deletePlantInstanceRequest,
   getPlantInstanceByIdRequest,
+  listCropHistoryRequest,
   listPlantInstancesRequest,
   placePlantInstanceRequest,
   transplantPlantInstancesRequest,
@@ -63,6 +64,13 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(transplantPlantInstancesRequest),
     plantInstanceApiInvoker('transplantPlantInstances')
+  );
+
+  router.get(
+    `${prefix}/history`,
+    auth,
+    validateRequest(listCropHistoryRequest),
+    plantInstanceApiInvoker('listCropHistory')
   );
 
   router.get(

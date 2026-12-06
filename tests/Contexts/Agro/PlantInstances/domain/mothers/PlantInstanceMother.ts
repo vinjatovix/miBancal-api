@@ -1,7 +1,12 @@
-import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import {
+  type BedId,
+  randomBedId
+} from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
+  CropEndReason,
   CropGrowthStatus,
+  finalGrowthStatusOf,
   PlantInstanceLifecycleStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceProps } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantInstanceProps.js';
@@ -25,6 +30,8 @@ type BoughtSeedlingDays = {
 
 export class PlantInstanceMother {
   static readonly DEFAULT_SOWN_AT = '2026-03-01';
+  static readonly DEFAULT_ENDED_AT = '2026-09-15';
+  static readonly DEFAULT_REMOVED_AT = '2026-09-16T08:00:00.000Z';
 
   static sownOn(day: string): CalendarDate {
     return CalendarDate.parse(day, 'sownAt');
@@ -60,6 +67,66 @@ export class PlantInstanceMother {
       growthStatus,
       instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
       removedAt: new Date('2026-06-01T00:00:00.000Z')
+    });
+  }
+
+  static ending(
+    reason: CropEndReason,
+    endedAt: string = PlantInstanceMother.DEFAULT_ENDED_AT
+  ): Partial<PlantInstanceProps> {
+    const removal = {
+      instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
+      removedAt: new Date(PlantInstanceMother.DEFAULT_REMOVED_AT),
+      endReason: reason
+    };
+
+    return reason === CropEndReason.MISTAKE
+      ? removal
+      : {
+          ...removal,
+          endedAt: CalendarDate.parse(endedAt, 'endedAt'),
+          growthStatus: finalGrowthStatusOf(reason)
+        };
+  }
+
+  static removedWith(
+    reason: CropEndReason,
+    endedAt: string = PlantInstanceMother.DEFAULT_ENDED_AT,
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    return this.create({
+      ...PlantInstanceMother.ending(reason, endedAt),
+      ...overrides
+    });
+  }
+
+  static legacyRemoved(
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    return this.create({
+      instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
+      removedAt: new Date(PlantInstanceMother.DEFAULT_REMOVED_AT),
+      ...overrides
+    });
+  }
+
+  static withTransplants(
+    bedChain: readonly BedId[],
+    days: readonly string[],
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    const transplants = days.map((day, index) =>
+      TransplantRecordMother.between(
+        bedChain[index] ?? randomBedId(),
+        bedChain[index + 1] ?? randomBedId(),
+        day
+      )
+    );
+
+    return this.create({
+      bedId: transplants.at(-1)?.toBedId ?? bedChain[0] ?? randomBedId(),
+      transplants,
+      ...overrides
     });
   }
 

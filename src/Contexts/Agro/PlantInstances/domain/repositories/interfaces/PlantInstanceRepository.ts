@@ -36,6 +36,16 @@ export type PlantInstanceOutline = {
   version: number;
 };
 
+/** Where to look for crops whose stays in some beds have ended. */
+export type EndedStaySourceParams = {
+  userId: string;
+  /** Already reduced to the caller's active beds; never empty. */
+  bedIds: readonly string[];
+  includeMistakes: boolean;
+  /** Only crops sown on or before this day (`YYYY-MM-DD`). */
+  enteredNotAfter?: string | undefined;
+};
+
 export interface PlantInstanceRepository {
   /** Inserts a new crop; an id already in use fails with a conflict. */
   save(instance: PlantInstance): Promise<void>;
@@ -69,6 +79,8 @@ export interface PlantInstanceRepository {
     userId: string
   ): Promise<PlantInstanceOutline[]>;
   findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]>;
+  /** The user's crops removed from the beds or transplanted out of them. */
+  findEndedStaySources(params: EndedStaySourceParams): Promise<PlantInstance[]>;
   markAllInBedAsRemoved(
     bedId: string,
     userId: string,

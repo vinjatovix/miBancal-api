@@ -9,7 +9,8 @@ import {
 import type { AffectedPlantsReader } from '../../../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type {
   PlantAnomalyList,
-  PlantAnomalyListReader
+  PlantAnomalyListReader,
+  PlantRotationTraitsReader
 } from '../../../../../../../src/Contexts/Agro/PlantInstances/application/queries/index.js';
 import type {
   PlantField,
@@ -894,6 +895,68 @@ describe('MongoPlantReadRepository', () => {
       expect(
         Object.keys(list ?? {}).sort((a, b) => a.localeCompare(b))
       ).toEqual(['anomalies', 'id', 'slug']);
+    });
+  });
+
+  describe('findRotationTraitsByIds', () => {
+    let plantRotationTraitsReader: PlantRotationTraitsReader;
+
+    beforeAll(() => {
+      plantRotationTraitsReader =
+        context.container.resolve<PlantRotationTraitsReader>(
+          'plantReadRepository'
+        );
+    });
+
+    it('returns the family, the capitalised genus and the spacing of each plant', async () => {
+      const plant = named('Tomate', 'solanum lycopersicum');
+      await saveAll([plant]);
+
+      await expect(
+        plantRotationTraitsReader.findRotationTraitsByIds([plant.id])
+      ).resolves.toStrictEqual([
+        {
+          id: plant.id,
+          familyId: plant.identity.family,
+          genus: 'Solanum',
+          spacingCm: plant.traits.spacingCm.toPrimitives()
+        }
+      ]);
+    });
+
+    it('returns a plant retired from the catalog too', async () => {
+      const retired = deleted(named('Tomate', 'solanum lycopersicum'));
+      await saveAll([retired]);
+
+      const traits = await plantRotationTraitsReader.findRotationTraitsByIds([
+        retired.id
+      ]);
+
+      expect(traits.map(({ id }) => id)).toEqual([retired.id]);
+    });
+
+    it('leaves out unknown ids and ids that are not UUIDs', async () => {
+      const plant = PlantFactory.random();
+      await saveAll([plant]);
+
+      const traits = await plantRotationTraitsReader.findRotationTraitsByIds([
+        plant.id,
+        random.uuid(),
+        'not-a-uuid'
+      ]);
+
+      expect(traits.map(({ id }) => id)).toEqual([plant.id]);
+    });
+
+    it('leaves the genus out when the scientific name has no valid genus', async () => {
+      const hybrid = named('Menta', '× mentha piperita');
+      await saveAll([hybrid]);
+
+      const [traits] = await plantRotationTraitsReader.findRotationTraitsByIds([
+        hybrid.id
+      ]);
+
+      expect(traits).not.toHaveProperty('genus');
     });
   });
 });

@@ -59,7 +59,7 @@ Each field takes exactly one operator (none or several → `400`), except a day-
 ### 3.3 Sort and pagination
 
 - `sort`: declared keys only, `asc` or `desc`.
-- `pagination`: `page`/`limit` as digit strings; `limit` ≤ `LIST_LIMITS.maxPageSize` (100); defaults `LIST_LIMITS.defaultPage` (1) and `LIST_LIMITS.defaultPageSize` (25) always applied.
+- `pagination`: `page`/`limit` as digit strings; `limit` ≤ `LIST_LIMITS.maxPageSize` (100); defaults `LIST_LIMITS.defaultPage` (1) and `LIST_LIMITS.defaultPageSize` (25) always applied. The only exception is the ended-crop history, `listQuerySchema({ maxPageSize: MAX_CROP_HISTORY_PAGE_SIZE })`, which accepts up to **500**: it pages in memory after reading every candidate crop, so each page costs a full read and a client reading a whole rotation window is better served by one large page ([plant-instance.md §5.4.2](./plant-instance.md)).
 
 ### 3.4 `fields` and `include` `[CURRENT STATE (Done in [Iteration 19](../../roadmap.md#iteration-19-support-jsonapi-sparse-fields-in-query-parser))]`
 

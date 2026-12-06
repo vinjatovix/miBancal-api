@@ -393,11 +393,13 @@ Feature: Batch Plant Instances Operations
                 "items": [
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567820",
-                        "version": 0
+                        "version": 0,
+                        "reason": "harvested"
                     },
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567821",
-                        "version": 0
+                        "version": 0,
+                        "reason": "harvested"
                     }
                 ]
             }
@@ -420,11 +422,13 @@ Feature: Batch Plant Instances Operations
                 "items": [
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567822",
-                        "version": 0
+                        "version": 0,
+                        "reason": "harvested"
                     },
                     {
                         "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567823",
-                        "version": 1
+                        "version": 1,
+                        "reason": "harvested"
                     }
                 ]
             }
@@ -433,6 +437,59 @@ Feature: Batch Plant Instances Operations
         And response matches OpenAPI contract
         And the bed stored version should be 0
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567822" should be stored at 20, 20
+
+    Scenario: Each crop of a batch removal keeps its own reason
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+        And a growing crop "c3" sown on "2026-03-10" grows in bed "North" at 80, 20
+        When I send a DELETE user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    { "id": "<c1>", "version": 0, "reason": "harvested", "endedAt": "2026-09-15" },
+                    { "id": "<c2>", "version": 0, "reason": "dead", "endedAt": "2026-08-01" },
+                    { "id": "<c3>", "version": 0, "reason": "mistake" }
+                ]
+            }
+            """
+        Then the response status code should be 204
+        And the stored crop "c1" should be removed with reason "harvested", end day "2026-09-15" and growth status "harvested"
+        And the stored crop "c2" should be removed with reason "dead", end day "2026-08-01" and growth status "dead"
+        And the stored crop "c3" should be removed with reason "mistake", no end day and growth status "growing"
+        And the beds "North" should be stored at version 1
+
+    Scenario Outline: A batch removal with an item with <case> changes nothing
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+        When I send a DELETE user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    { "id": "<c1>", "version": 0, "reason": "harvested" },
+                    { "id": "<c2>", "version": 0<second> }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "<field>"
+        And the bed "North" should be stored at version 0 with its crops unchanged
+        And the bed "North" should hold 2 active crops
+
+        Examples:
+            | case                         | second                                              | field           |
+            | no reason                    |                                                     | items.1.reason  |
+            | an end day with a mistake    | , "reason": "mistake", "endedAt": "2026-09-15"      | items.1.endedAt |
+            | an end day before the sowing | , "reason": "dead", "endedAt": "2026-03-09"         | items.1.endedAt |
+            | an end day in the future     | , "reason": "dead", "endedAt": "2999-01-01"         | items.1.endedAt |
 
     Scenario: A batch removal with crops of two beds is refused
         Given a family exists
@@ -446,8 +503,8 @@ Feature: Batch Plant Instances Operations
             """
             {
                 "items": [
-                    { "id": "<c1>", "version": 0 },
-                    { "id": "<c2>", "version": 0 }
+                    { "id": "<c1>", "version": 0, "reason": "dead" },
+                    { "id": "<c2>", "version": 0, "reason": "dead" }
                 ]
             }
             """

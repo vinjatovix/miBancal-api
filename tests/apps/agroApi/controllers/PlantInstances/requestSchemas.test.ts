@@ -1,5 +1,7 @@
 import {
+  deletePlantInstanceRequest,
   getPlantInstanceByIdRequest,
+  listCropHistoryRequest,
   listPlantInstancesRequest,
   placePlantInstanceRequest,
   updatePlantInstanceRequest
@@ -351,6 +353,186 @@ describe('plant instance request schemas', () => {
       const errors = await errorsOf(listPlantInstancesRequest, { query });
 
       expect(Object.keys(errors)).not.toHaveLength(0);
+    });
+  });
+
+  describe('single removal', () => {
+    const removal = (query: Record<string, unknown>): RequestParts => ({
+      params: { id: CROP_ID },
+      query
+    });
+
+    it.each([
+      [{ reason: 'harvested', endedAt: '2026-09-15' }],
+      [{ reason: 'dead' }],
+      [{ reason: 'mistake' }]
+    ])('accepts %p', async (query) => {
+      await expect(
+        parsedQuery(deletePlantInstanceRequest, removal(query))
+      ).resolves.toEqual(query);
+    });
+
+    it('requires a reason', async () => {
+      const errors = await errorsOf(deletePlantInstanceRequest, removal({}));
+
+      expect(Object.keys(errors)).toEqual(['reason']);
+    });
+
+    it('refuses an unknown reason', async () => {
+      const errors = await errorsOf(
+        deletePlantInstanceRequest,
+        removal({ reason: 'eaten' })
+      );
+
+      expect(Object.keys(errors)).toEqual(['reason']);
+    });
+
+    it.each(MALFORMED_DAYS)('refuses the end day %p', async (endedAt) => {
+      const errors = await errorsOf(
+        deletePlantInstanceRequest,
+        removal({ reason: 'harvested', endedAt })
+      );
+
+      expect(Object.keys(errors)).toEqual(['endedAt']);
+    });
+
+    it('refuses an end day with a removal by mistake', async () => {
+      const errors = await errorsOf(
+        deletePlantInstanceRequest,
+        removal({ reason: 'mistake', endedAt: '2026-09-15' })
+      );
+
+      expect(Object.keys(errors)).toEqual(['endedAt']);
+    });
+
+    it('refuses an unknown query parameter', async () => {
+      const errors = await errorsOf(
+        deletePlantInstanceRequest,
+        removal({ reason: 'dead', growthStatus: 'dead' })
+      );
+
+      expect(errors).toHaveProperty('growthStatus', UNKNOWN_FIELD);
+    });
+  });
+
+  describe('crop history', () => {
+    const historyQuery = (
+      query: Record<string, unknown>
+    ): Record<string, unknown> => ({
+      filter: { bedId: { eq: CROP_ID } },
+      ...query
+    });
+    const history = (query: Record<string, unknown>): RequestParts => ({
+      query: historyQuery(query)
+    });
+
+    it('parses every supported parameter', async () => {
+      await expect(
+        parsedQuery(listCropHistoryRequest, {
+          query: {
+            filter: {
+              bedId: { in: `${CROP_ID},${OTHER_ID}` },
+              occupiedOn: { gte: '2026-01-01', lte: '2026-12-31' },
+              endReason: { in: 'harvested,transplanted' }
+            },
+            sort: { endedAt: 'asc' },
+            pagination: { page: '2', limit: '100' }
+          }
+        })
+      ).resolves.toEqual({
+        filter: {
+          bedId: { in: [CROP_ID, OTHER_ID] },
+          occupiedOn: { gte: '2026-01-01', lte: '2026-12-31' },
+          endReason: { in: ['harvested', 'transplanted'] }
+        },
+        sort: { endedAt: 'asc' },
+        pagination: { page: 2, limit: 100 }
+      });
+    });
+
+    it.each([{ gte: '2026-01-01' }, { lte: '2026-12-31' }])(
+      'accepts a range with one bound %p',
+      async (occupiedOn) => {
+        await expect(
+          parsedQuery(
+            listCropHistoryRequest,
+            history({ filter: { bedId: { eq: CROP_ID }, occupiedOn } })
+          )
+        ).resolves.toMatchObject({ filter: { occupiedOn } });
+      }
+    );
+
+    it.each(['harvested', 'dead', 'mistake', 'transplanted'])(
+      'accepts the end reason %s',
+      async (reason) => {
+        await expect(
+          parsedQuery(
+            listCropHistoryRequest,
+            history({
+              filter: { bedId: { eq: CROP_ID }, endReason: { eq: reason } }
+            })
+          )
+        ).resolves.toMatchObject({ filter: { endReason: { eq: reason } } });
+      }
+    );
+
+    it('accepts up to 500 per page to read a whole rotation window at once', async () => {
+      await expect(
+        parsedQuery(
+          listCropHistoryRequest,
+          history({ pagination: { limit: '500' } })
+        )
+      ).resolves.toMatchObject({ pagination: { page: 1, limit: 500 } });
+    });
+
+    it('requires the bed filter', async () => {
+      const errors = await errorsOf(listCropHistoryRequest, { query: {} });
+
+      expect(Object.keys(errors)).toEqual(['filter.bedId']);
+    });
+
+    it.each([
+      [
+        'a bed id that is not a uuid',
+        { filter: { bedId: { eq: 'north' } } },
+        'filter.bedId.eq'
+      ],
+      [
+        'a day that is not a calendar day',
+        {
+          filter: {
+            bedId: { eq: CROP_ID },
+            occupiedOn: { gte: '2026-02-30' }
+          }
+        },
+        'filter.occupiedOn.gte'
+      ],
+      [
+        'an unknown end reason',
+        { filter: { bedId: { eq: CROP_ID }, endReason: { eq: 'eaten' } } },
+        'filter.endReason.eq'
+      ],
+      [
+        'an unknown filter field',
+        { filter: { bedId: { eq: CROP_ID }, plantId: { eq: OTHER_ID } } },
+        'filter.plantId'
+      ],
+      [
+        'sorting by another field',
+        historyQuery({ sort: { sownAt: 'asc' } }),
+        'sort.sownAt'
+      ],
+      [
+        'more than 500 per page',
+        historyQuery({ pagination: { limit: '501' } }),
+        'pagination.limit'
+      ]
+    ])('refuses %s', async (_case, query, field) => {
+      const errors = await errorsOf(listCropHistoryRequest, {
+        query
+      });
+
+      expect(Object.keys(errors)).toEqual([field]);
     });
   });
 

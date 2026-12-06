@@ -4,12 +4,15 @@ import { asClass } from 'awilix';
 import type { Db } from 'mongodb';
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import { up as moveToSowingDays } from '../../../../../../migrations/scripts/20261124120000-plant-instances-sown-at.js';
+import { up as indexTransplantSources } from '../../../../../../migrations/scripts/20261206120000-plant-instances-transplant-source-index.js';
+import { up as dropBedFirstIndex } from '../../../../../../migrations/scripts/20261206130000-plant-instances-drop-bed-active-index.js';
 import {
   type BedId,
   randomBedId
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
+  CropEndReason,
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
@@ -34,6 +37,17 @@ let context: DbTestContext;
 let repository: PlantInstanceRepository;
 let db: Db;
 
+const storedRecord = async (
+  crop: PlantInstance
+): Promise<Record<string, unknown>> => {
+  const doc = await db
+    .collection<MongoPlantInstanceDocument>('plant_instances')
+    .findOne({ _id: toMongoId(crop.id) });
+
+  expect(doc).not.toBeNull();
+  return doc as unknown as Record<string, unknown>;
+};
+
 describe('MongoPlantInstanceRepository (integration)', () => {
   beforeAll(async () => {
     context = await createDbTestContext({
@@ -43,6 +57,8 @@ describe('MongoPlantInstanceRepository (integration)', () => {
 
     await up(db);
     await moveToSowingDays(db);
+    await indexTransplantSources(db);
+    await dropBedFirstIndex(db);
 
     repository = context.container.resolve<PlantInstanceRepository>(
       'plantInstanceRepository'
@@ -503,17 +519,6 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     const planted = (value: string): CalendarDate =>
       CalendarDate.parse(value, 'boughtSeedling.plantedAt');
 
-    const storedRecord = async (
-      crop: PlantInstance
-    ): Promise<Record<string, unknown>> => {
-      const doc = await db
-        .collection<MongoPlantInstanceDocument>('plant_instances')
-        .findOne({ _id: toMongoId(crop.id) });
-
-      expect(doc).not.toBeNull();
-      return doc as unknown as Record<string, unknown>;
-    };
-
     const writeChange = async (
       crop: PlantInstance,
       change: Parameters<PlantInstance['updateDetails']>[0]
@@ -889,5 +894,200 @@ describe('MongoPlantInstanceRepository (integration)', () => {
         expect(executionStages).not.toContain('SORT');
       }
     );
+  });
+
+  describe('crop endings', () => {
+    const AT = new Date('2026-09-16T08:00:00.000Z');
+
+    const removeStored = async (
+      crop: PlantInstance,
+      ending: Parameters<PlantInstance['markAsRemoved']>[0]
+    ): Promise<Record<string, unknown>> => {
+      await repository.save(crop);
+      const current = crop.toPrimitives();
+      crop.markAsRemoved(ending, 'gardener', AT);
+      await repository.updateWithDiff(current, crop.toPrimitives());
+
+      return storedRecord(crop);
+    };
+
+    it('stores the reason, the end day and the final growth status of a harvest', async () => {
+      const crop = PlantInstanceMother.create({
+        sownAt: PlantInstanceMother.sownOn('2026-03-10')
+      });
+
+      const doc = await removeStored(crop, {
+        reason: CropEndReason.HARVESTED,
+        on: CalendarDate.parse('2026-09-15', 'endedAt')
+      });
+
+      expect(doc).toMatchObject({
+        instanceStatus: 'removed',
+        endReason: 'harvested',
+        endedAt: '2026-09-15',
+        growthStatus: 'harvested'
+      });
+      const [reloaded] = await repository.findEndedStaySources({
+        userId: crop.userId,
+        bedIds: [crop.bedId],
+        includeMistakes: false
+      });
+      expect(reloaded?.toPrimitives()).toEqual({
+        ...crop.toPrimitives(),
+        version: crop.version + 1
+      });
+    });
+
+    it('stores no end day for a crop removed by mistake', async () => {
+      const doc = await removeStored(PlantInstanceMother.create(), {
+        reason: CropEndReason.MISTAKE
+      });
+
+      expect(doc.endReason).toBe('mistake');
+      expect(doc).not.toHaveProperty('endedAt');
+    });
+
+    it('stores neither a reason nor an end day for crops removed with their bed', async () => {
+      const crop = PlantInstanceMother.create();
+      await repository.save(crop);
+
+      await repository.markAllInBedAsRemoved(
+        crop.bedId,
+        crop.userId,
+        AT,
+        'system'
+      );
+
+      const doc = await storedRecord(crop);
+      expect(doc.instanceStatus).toBe('removed');
+      expect(doc).not.toHaveProperty('endReason');
+      expect(doc).not.toHaveProperty('endedAt');
+    });
+  });
+
+  describe('findEndedStaySources', () => {
+    const userId = randomUserId();
+    const bedId = randomBedId();
+    const otherBedId = randomBedId();
+
+    const sourceIds = async (
+      params: Partial<
+        Parameters<PlantInstanceRepository['findEndedStaySources']>[0]
+      > = {}
+    ): Promise<string[]> =>
+      (
+        await repository.findEndedStaySources({
+          userId,
+          bedIds: [bedId],
+          includeMistakes: false,
+          ...params
+        })
+      )
+        .map(({ id }) => id)
+        .sort((a, b) => a.localeCompare(b));
+
+    const sorted = (ids: string[]): string[] =>
+      [...ids].sort((a, b) => a.localeCompare(b));
+
+    it('returns only the removed crops of the user in the given beds', async () => {
+      const harvested = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED,
+        '2026-09-15',
+        { userId, bedId }
+      );
+      const legacy = PlantInstanceMother.legacyRemoved({ userId, bedId });
+      await repository.saveMany([
+        harvested,
+        legacy,
+        PlantInstanceMother.create({ userId, bedId }),
+        PlantInstanceMother.legacyRemoved({ bedId }),
+        PlantInstanceMother.legacyRemoved({ userId, bedId: otherBedId })
+      ]);
+
+      await expect(sourceIds()).resolves.toEqual(
+        sorted([harvested.id, legacy.id])
+      );
+    });
+
+    it('leaves out crops removed by mistake unless they are asked for', async () => {
+      const mistaken = PlantInstanceMother.removedWith(
+        CropEndReason.MISTAKE,
+        undefined,
+        { userId, bedId }
+      );
+      await repository.save(mistaken);
+
+      await expect(sourceIds()).resolves.toEqual([]);
+      await expect(sourceIds({ includeMistakes: true })).resolves.toEqual([
+        mistaken.id
+      ]);
+    });
+
+    it('leaves out crops sown after the last day asked for', async () => {
+      const early = PlantInstanceMother.legacyRemoved({
+        userId,
+        bedId,
+        sownAt: PlantInstanceMother.sownOn('2026-03-01')
+      });
+      await repository.saveMany([
+        early,
+        PlantInstanceMother.legacyRemoved({
+          userId,
+          bedId,
+          sownAt: PlantInstanceMother.sownOn('2026-05-02')
+        })
+      ]);
+
+      await expect(
+        sourceIds({ enteredNotAfter: '2026-05-01' })
+      ).resolves.toEqual([early.id]);
+    });
+
+    it('returns a crop still growing elsewhere that was transplanted out of a given bed', async () => {
+      const movedOut = PlantInstanceMother.withTransplants(
+        [bedId, randomBedId()],
+        ['2026-04-15'],
+        { userId }
+      );
+      const movedFromElsewhere = PlantInstanceMother.withTransplants(
+        [otherBedId, randomBedId()],
+        ['2026-04-15'],
+        { userId }
+      );
+      await repository.saveMany([movedOut, movedFromElsewhere]);
+
+      await expect(sourceIds()).resolves.toEqual([movedOut.id]);
+    });
+
+    it('reads both kinds of source through their indexes, never COLLSCAN', async () => {
+      await repository.saveMany([
+        PlantInstanceMother.legacyRemoved({ userId, bedId }),
+        PlantInstanceMother.withTransplants(
+          [bedId, randomBedId()],
+          ['2026-04-15'],
+          { userId }
+        ),
+        ...Array.from({ length: 20 }, () =>
+          PlantInstanceMother.legacyRemoved({ userId, bedId: otherBedId })
+        )
+      ]);
+
+      const plan = await planOfTheOnlyFind('plant_instances', () =>
+        repository.findEndedStaySources({
+          userId,
+          bedIds: [bedId],
+          includeMistakes: false,
+          enteredNotAfter: '2026-12-31'
+        })
+      );
+
+      expect(plan.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(plan.map(({ indexName }) => indexName)).toEqual(
+        expect.arrayContaining([
+          'plant_instances_user_bed_idx',
+          'plant_instances_user_transplant_source_idx'
+        ])
+      );
+    });
   });
 });

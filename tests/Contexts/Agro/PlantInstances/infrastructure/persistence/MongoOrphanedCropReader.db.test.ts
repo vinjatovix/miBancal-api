@@ -3,6 +3,8 @@ import { Collection, type Document, type MongoClient } from 'mongodb';
 
 import { up as createPlantInstancesCollection } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import { up as createBedsSoftDeletedIndex } from '../../../../../../migrations/scripts/20261117120000-create-beds-soft-deleted-index.js';
+import { up as moveToSowingDays } from '../../../../../../migrations/scripts/20261124120000-plant-instances-sown-at.js';
+import { up as dropBedFirstIndex } from '../../../../../../migrations/scripts/20261206130000-plant-instances-drop-bed-active-index.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { MongoBedRepository } from '../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
@@ -85,6 +87,8 @@ describe('MongoOrphanedCropReader (integration)', () => {
     reader = new MongoOrphanedCropReader({ db: client.db() });
     await createPlantInstancesCollection(client.db());
     await createBedsSoftDeletedIndex(client.db());
+    await moveToSowingDays(client.db());
+    await dropBedFirstIndex(client.db());
   });
 
   beforeEach(async () => {
