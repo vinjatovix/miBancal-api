@@ -206,6 +206,8 @@ Feature: Batch Plant Instances Operations
         And the response array should contain crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567810" at 25, 25
         And the bed stored version should be 1
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567810" should be stored at 25, 25
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567810" should be at version 1
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567811" should be at version 1
 
     Scenario: Swap positions between two batch crops without self-blocking
         Given a family exists

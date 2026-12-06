@@ -59,7 +59,6 @@ Feature: Unplaced Bed Backward Compatibility
                         "position": null,
                         "rotation": 0
                     }
-                ],
-                "companionGraph": []
+                ]
             }
             """

@@ -85,6 +85,8 @@ export class AgroWorld extends World {
   method?: HttpMethod;
   ifMatch?: string;
   ifNoneMatch?: string;
+  /** Layout `ETag` read before the scenario changed anything. */
+  heldLayoutTag?: string;
   request?: request.Test;
 
   responses?: request.Response[];

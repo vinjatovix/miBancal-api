@@ -98,7 +98,7 @@ A seedbed is an ordinary `Bed` with `bedType: 'seedbed'`, in any location (for e
 - **Placement rule.** In a seedbed, placing or moving a crop (single or batch placement, single or batch update) checks only the bed's edges and one crop per position: two crops at exactly equal coordinates conflict (`409`), whatever their radius. Plant spacing does not apply. Every other bed keeps the spacing rule unchanged (see spatial.md).
 - **Default growth status.** A crop placed in a seedbed without a `growthStatus` starts as `seeded`; a bought seedling, or a crop in any other bed, starts as `planted`. A value sent is always kept, and the status is never checked against the crop's origin (an update of `boughtSeedling` never changes it). Existing crops are never touched when a bed changes type.
 - **Sowing day.** Every crop records `sownAt` (Sec. 5.1). Crops placed in one batch can carry different days.
-- **Companion advice.** Crops in a seedbed never take part in the location layout's companion graph.
+- **Location layout.** A placed seedbed lists its crops in the location layout like any placed bed; the layout no longer computes companion links ([Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)).
 - **Germination** ([Iteration 54](../../roadmap.md#iteration-54-calculate-germination-rates-dynamically-in-domain), pending): when seeds sprout, the user records the result and the `germinationRate` of the linked `SeedBatch` is recalculated. Stock is decremented once, on placement; moving crops in a layout never decrements it again (the layout payload separates `addedInstances` from `movedInstances`, and the worker is idempotent per event id).
 
 ---

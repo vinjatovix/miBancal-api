@@ -1,6 +1,15 @@
+import type { CoordinatesPrimitives } from '../../../../../../shared/domain/value-objects/interfaces/index.js';
 import type { BedPosition } from '../../../../Beds/domain/entities/types/BedPosition.js';
 import type { BedType } from '../../../../Beds/domain/valueObjects/BedType.js';
-import type { CompanionGraphEdge } from '../../../../PlantRelations/domain/services/types/CompanionGraphEdge.js';
+import type { CropGrowthStatus } from '../../../../PlantInstances/domain/entities/types/CropGrowthStatus.js';
+
+export interface LayoutCrop {
+  readonly id: string;
+  readonly plantId: string;
+  readonly position?: CoordinatesPrimitives;
+  readonly growthStatus: CropGrowthStatus;
+  readonly version: number;
+}
 
 export interface PlacedBedSummary {
   readonly id: string;
@@ -11,6 +20,7 @@ export interface PlacedBedSummary {
   readonly rotation: number;
   readonly netOrientation: number;
   readonly bedType?: BedType;
+  readonly crops: readonly LayoutCrop[];
 }
 
 export interface UnplacedBedSummary {
@@ -34,5 +44,10 @@ export interface LocationLayoutView {
   readonly location: LocationCanvasSummary;
   readonly placedBeds: readonly PlacedBedSummary[];
   readonly unplacedBeds: readonly UnplacedBedSummary[];
-  readonly companionGraph: readonly CompanionGraphEdge[];
+}
+
+export interface LocationLayoutResult {
+  readonly layout: LocationLayoutView;
+  /** `0` when the location has no beds. */
+  readonly digest: number;
 }

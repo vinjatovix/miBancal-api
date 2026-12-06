@@ -4,77 +4,26 @@ Feature: Location Visual Layout & Lightweight Embedding
     I want to query my garden layout and optionally embed bed summaries
     So that my frontend canvas can render visual elements efficiently
 
-    Scenario: Retrieve full visual canvas layout with strong ETag and lightweight beds embedding
-        Given a POST user request to "/api/v1/locations" with body
-            """
-            {
-                "id": "11111111-1111-4111-8111-111111111144",
-                "name": "Visual Canvas Garden",
-                "northAngle": 45
-            }
-            """
-        Then the response status code should be 201
-        And response matches OpenAPI contract
-
-        When a POST user request to "/api/v1/beds" with body
-            """
-            {
-                "id": "22222222-2222-4222-8222-222222222201",
-                "name": "Placed Bed",
-                "width": 100,
-                "height": 200,
-                "depth": 30,
-                "locationId": "11111111-1111-4111-8111-111111111144"
-            }
-            """
-        Then the response status code should be 201
-        And response matches OpenAPI contract
-
-        When a POST user request to "/api/v1/beds" with body
-            """
-            {
-                "id": "22222222-2222-4222-8222-222222222202",
-                "name": "Unplaced Bed",
-                "width": 80,
-                "height": 120,
-                "depth": 30,
-                "locationId": "11111111-1111-4111-8111-111111111144"
-            }
-            """
-        Then the response status code should be 201
-        And response matches OpenAPI contract
-
-        Given I use If-Match '"0"'
-        When I send a PATCH user request to "/api/v1/locations/11111111-1111-4111-8111-111111111144/beds-layout" with body
-            """
-            [
-                {
-                    "id": "22222222-2222-4222-8222-222222222201",
-                    "position": { "x": 300, "y": 200 },
-                    "rotation": 90
-                }
-            ]
-            """
-        Then the response status code should be 204
-        And response matches OpenAPI contract
-
-        When I send a GET user request to "/api/v1/locations/11111111-1111-4111-8111-111111111144/layout"
+    Scenario: The layout lists placed and unplaced beds with their canvas data
+        Given a location named "Canvas" with north angle 45 exists
+        And a bed "Placed" with no type is placed at 300, 200 rotated 90 in location "Canvas"
+        And an unplaced bed "Unplaced" with no type exists in location "Canvas"
+        When I send a GET user request to "/api/v1/locations/<Canvas>/layout"
         Then the response status code should be 200
         And response matches OpenAPI contract
-        And the response should have ETag '"1"'
         And the response body should contain
             """
             {
                 "location": {
-                    "id": "11111111-1111-4111-8111-111111111144",
-                    "name": "Visual Canvas Garden",
+                    "id": "<Canvas>",
+                    "name": "Canvas",
                     "northAngle": 45
                 },
                 "placedBeds": [
                     {
-                        "id": "22222222-2222-4222-8222-222222222201",
-                        "name": "Placed Bed",
-                        "width": 100,
+                        "id": "<Placed>",
+                        "name": "Placed",
+                        "width": 120,
                         "height": 200,
                         "position": { "x": 300, "y": 200 },
                         "rotation": 90,
@@ -83,38 +32,42 @@ Feature: Location Visual Layout & Lightweight Embedding
                 ],
                 "unplacedBeds": [
                     {
-                        "id": "22222222-2222-4222-8222-222222222202",
-                        "name": "Unplaced Bed",
-                        "width": 80,
-                        "height": 120,
+                        "id": "<Unplaced>",
+                        "name": "Unplaced",
+                        "width": 120,
+                        "height": 200,
                         "position": null,
                         "rotation": 0
                     }
-                ],
-                "companionGraph": []
+                ]
             }
             """
+        And the layout should not carry a companion graph
 
-        When I send a GET user request to "/api/v1/locations/11111111-1111-4111-8111-111111111144?include=beds"
+    Scenario: A location read with beds embedded lists both beds without an ETag
+        Given a location named "Canvas" with north angle 45 exists
+        And a bed "Placed" with no type is placed at 300, 200 rotated 90 in location "Canvas"
+        And an unplaced bed "Unplaced" with no type exists in location "Canvas"
+        When I send a GET user request to "/api/v1/locations/<Canvas>?include=beds"
         Then the response status code should be 200
         And response matches OpenAPI contract
         And the response should not have an ETag
         And the response body should contain
             """
             {
-                "id": "11111111-1111-4111-8111-111111111144",
-                "name": "Visual Canvas Garden",
+                "id": "<Canvas>",
+                "name": "Canvas",
                 "beds": [
                     {
-                        "id": "22222222-2222-4222-8222-222222222201",
-                        "name": "Placed Bed",
+                        "id": "<Placed>",
+                        "name": "Placed",
                         "position": { "x": 300, "y": 200 },
                         "rotation": 90,
                         "netOrientation": 135
                     },
                     {
-                        "id": "22222222-2222-4222-8222-222222222202",
-                        "name": "Unplaced Bed",
+                        "id": "<Unplaced>",
+                        "name": "Unplaced",
                         "position": null,
                         "rotation": 0
                     }
@@ -161,3 +114,204 @@ Feature: Location Visual Layout & Lightweight Embedding
         And the layout should list the placed bed "Placed tray" with type "seedbed"
         And the layout should list the unplaced bed "Spare tray" with type "seedbed"
         And the layout should list the placed bed "Pot" without a type
+
+    Scenario: A placed bed lists its active crops in every growth status, earliest sown first
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a crop named "Dead" that is dead grows in bed "North" at 50, 10 sown on "2026-03-05"
+        And a crop named "Seeded" that is seeded grows in bed "North" at 10, 10 sown on "2026-03-01"
+        And a crop named "Harvested" that is harvested grows in bed "North" at 40, 10 sown on "2026-03-04"
+        And a crop named "Planted" that is planted grows in bed "North" at 20, 10 sown on "2026-03-02"
+        And a crop named "Growing" that is growing grows in bed "North" at 30, 10 sown on "2026-03-03"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the placed bed "North" should list the crops "Seeded, Planted, Growing, Harvested, Dead"
+        And the layout crop "Growing" should hold exactly the fields "id, plantId, position, growthStatus, version"
+
+    Scenario: Removed crops are not listed
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a crop named "Tomato" that is growing grows in bed "North" at 10, 10 sown on "2026-03-01"
+        And a removed crop named "Old tomato" is in bed "North"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the placed bed "North" should list the crops "Tomato"
+
+    Scenario: A placed bed without crops lists none
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the placed bed "North" should list no crops
+
+    Scenario: An unplaced bed carries no crop list even when it has crops
+        Given a location named "Garden" exists
+        And an unplaced bed "Spare" with no type exists in location "Garden"
+        And a crop named "Seedling" that is seeded grows in bed "Spare" at 10, 10 sown on "2026-03-01"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the unplaced bed "Spare" should carry no crop list
+
+    Scenario: A placed seedbed lists its seedlings
+        Given a location named "Home" exists
+        And a bed "Tray" of type "seedbed" is placed at 0, 0 in location "Home"
+        And a crop named "Seedling" that is seeded grows in bed "Tray" at 10, 10 sown on "2026-03-01"
+        When I send a GET user request to "/api/v1/locations/<Home>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the placed bed "Tray" should list the crops "Seedling"
+
+    Scenario: A crop without a position is listed without one
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a crop named "Loose" without position grows in bed "North"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout crop "Loose" should hold exactly the fields "id, plantId, growthStatus, version"
+
+    Scenario: Only the caller's crops are listed
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a crop named "Tomato" that is growing grows in bed "North" at 10, 10 sown on "2026-03-01"
+        And another user's crop named "Intruder" points at bed "North"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the placed bed "North" should list the crops "Tomato"
+
+    Scenario: Each placed bed lists only its own active crops
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a bed "South" with no type is placed at 200, 0 in location "Garden"
+        And an unplaced bed "Spare" with no type exists in location "Garden"
+        And a crop named "Late" that is growing grows in bed "North" at 10, 10 sown on "2026-04-01"
+        And a crop named "Early" that is planted grows in bed "North" at 20, 10 sown on "2026-03-01"
+        And a crop named "Middle" that is planted grows in bed "North" at 30, 10 sown on "2026-03-02"
+        And a removed crop named "Gone" is in bed "North"
+        And a crop named "Bean" that is seeded grows in bed "South" at 10, 10 sown on "2026-03-15"
+        And a crop named "Pea" that is dead grows in bed "South" at 20, 10 sown on "2026-03-10"
+        And a crop named "Spare seedling" that is seeded grows in bed "Spare" at 10, 10 sown on "2026-03-01"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the placed bed "North" should list the crops "Early, Middle, Late"
+        And the placed bed "South" should list the crops "Pea, Bean"
+        And the unplaced bed "Spare" should carry no crop list
+
+    Scenario: The layout carries no companion graph even when related crops grow side by side
+        Given two catalog plants exist
+        And a plant relation exists between the two plants
+        And a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a bed "South" with no type is placed at 130, 0 in location "Garden"
+        And a crop named "Marigold" of the source plant grows in bed "North" at 115, 50
+        And a crop named "Tomato" of the target plant grows in bed "South" at 5, 50
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout should not carry a companion graph
+        And the placed bed "North" should list the crops "Marigold"
+        And the placed bed "South" should list the crops "Tomato"
+
+    Scenario Outline: Revalidating after a change shown in the layout returns the new layout
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a bed "South" with no type is placed at 200, 0 in location "Garden"
+        And an unplaced bed "Spare" with no type exists in location "Garden"
+        And a crop named "Tomato" that is growing grows in bed "North" at 10, 10 sown on "2026-03-01"
+        And a crop named "Spare seedling" that is seeded grows in bed "Spare" at 10, 10 sown on "2026-03-01"
+        And I hold the layout tag of location "Garden"
+        And <change>
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response ETag should differ from the held layout tag
+        And the response ETag should be the location version extended with a digest
+
+        Examples:
+            | change                                                                                  |
+            | a crop named "Basil" that is seeded grows in bed "South" at 20, 20 sown on "2026-04-01" |
+            | the crop "Tomato" changes to harvested                                                  |
+            | the crop "Tomato" moves to 30, 30                                                       |
+            | the crop "Tomato" is removed                                                            |
+            | the crop "Tomato" is transplanted to bed "South"                                        |
+            | the crop "Tomato" is transplanted to bed "Spare"                                        |
+            | the crop "Spare seedling" is transplanted to bed "North"                                |
+            | the bed "North" is renamed to "Northern"                                                |
+            | the bed "Spare" is resized to 90 by 90                                                  |
+            | the bed "North" is retyped as "raised_bed"                                              |
+            | an unplaced bed "New" with no type exists in location "Garden"                          |
+            | the bed "South" is deleted                                                              |
+
+    Scenario: Revalidating after no change answers 304
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a crop named "Tomato" that is growing grows in bed "North" at 10, 10 sown on "2026-03-01"
+        And I hold the layout tag of location "Garden"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 304
+
+    Scenario: Revalidating after a crop of an unplaced bed changes answers 304
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And an unplaced bed "Spare" with no type exists in location "Garden"
+        And a crop named "Spare seedling" that is seeded grows in bed "Spare" at 10, 10 sown on "2026-03-01"
+        And I hold the layout tag of location "Garden"
+        And the crop "Spare seedling" changes to growing
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 304
+
+    Scenario: One crop removed and another placed still changes the tag
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a crop named "Tomato" that is growing grows in bed "North" at 10, 10 sown on "2026-03-01"
+        And I hold the layout tag of location "Garden"
+        And the crop "Tomato" is removed
+        And a crop named "Pepper" that is planted grows in bed "North" at 10, 10 sown on "2026-03-01"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response ETag should differ from the held layout tag
+        And the placed bed "North" should list the crops "Pepper"
+
+    Scenario: A location without beds is tagged with its version alone
+        Given a location named "Empty" exists
+        When I send a GET user request to "/api/v1/locations/<Empty>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response should have ETag '"0"'
+
+    Scenario: The layout tag is accepted as If-Match by the bed-layout write
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a crop named "Tomato" that is growing grows in bed "North" at 10, 10 sown on "2026-03-01"
+        And I hold the layout tag of location "Garden"
+        And I use the held layout tag as If-Match
+        When I send a PATCH user request to "/api/v1/locations/<Garden>/beds-layout" with body
+            """
+            [
+                { "id": "<North>", "position": { "x": 0, "y": 0 }, "rotation": 0 }
+            ]
+            """
+        Then the response status code should be 204
+        And response matches OpenAPI contract
+
+    Scenario: A layout tag naming an older location version fails the bed-layout write
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And I hold the layout tag of location "Garden"
+        And the location "Garden" moves to a newer version
+        And I use the held layout tag as If-Match
+        When I send a PATCH user request to "/api/v1/locations/<Garden>/beds-layout" with body
+            """
+            [
+                { "id": "<North>", "position": { "x": 10, "y": 0 }, "rotation": 0 }
+            ]
+            """
+        Then the response status code should be 412
+        And response matches OpenAPI contract

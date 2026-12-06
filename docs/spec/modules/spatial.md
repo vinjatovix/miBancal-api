@@ -16,8 +16,7 @@ It is responsible for:
 - Plant placement validation.
 - Spatial collision detection (geometric bed-level and volumetric container-level).
 - Bed-level collision detection in site layouts (`BedCollisionDetector` via OBB/SAT).
-- Dynamic companionship proximity checks (`ecologicalReport` and `CrossBedCompanionService`).
-- Global plant coordinate projection (`SpatialProjectionService`).
+- Dynamic companionship proximity checks (`ecologicalReport`).
 - Microclimatic solar suitability checks.
 - Coordinate system consistency.
 
@@ -30,8 +29,6 @@ It MUST NOT depend on persistence or API layers.
 Includes:
 
 - `SpatialService` / `CropSpatialService` (pure computations, validation, and report generation).
-- `SpatialProjectionService` (projects local bed coordinates to global site canvas coordinates).
-- `CrossBedCompanionService` (computes ecological synergies and antagonisms across contiguous beds).
 - `BedCollisionDetector` (validates bed-to-bed overlaps and boundary confinement via OBB/SAT).
 - `Vector2D` (shared 2D vector mathematics and transformation primitives).
 - `SpatialContext` (environment state encapsulation).
@@ -89,14 +86,21 @@ To model real-world garden topologies where beds are placed in "U", "L", or para
 2. **Global Coordinate Space (Location Canvas-Level):**
    - The `Location` defines an optional site canvas of physical dimensions (`width`, `height` in cm) and geographic orientation (`northAngle` in $[0, 359]^\circ$).
    - Each placed `Bed` has an offset `position: { x, y }` (top-left anchor in canvas coordinates) and a clockwise rotation angle `rotation: [0, 359]^\circ`.
-   - `SpatialProjectionService` transforms each local plant position $\vec{P}_{\text{local}} = (x_l, y_l)$ to global canvas coordinates $\vec{P}_{\text{global}}$:
+   - Clients transform each local plant position $\vec{P}_{\text{local}} = (x_l, y_l)$ to global canvas coordinates $\vec{P}_{\text{global}}$:
      $$\vec{P}_{\text{global}} = \vec{B}_{\text{pos}} + R(\theta) \cdot \vec{P}_{\text{local}}$$
      where $\vec{B}_{\text{pos}}$ is the bed's canvas offset, and $R(\theta)$ is the standard 2D rotation matrix:
      $$R(\theta) = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix}$$
 
 ---
 
-## 4.4 Cross-Bed Companion Proximity Analysis (Feature 052)
+## 4.4 Cross-Bed Companion Proximity Analysis (Feature 052) — removed 2026-12-06
+
+> **Removed** in [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out). `CrossBedCompanionService`,
+> `SpatialProjectionService` and `CompanionGraphEdge` no longer exist and the
+> layout no longer returns a companion graph: its only client evaluates links on
+> its own unsaved planting draft, and the server-side graph (two catalogue reads
+> plus pairwise work over every crop) dominated the layout's latency. The text
+> below records what the service did.
 
 Plants located near the perimeter of a bed can exert beneficial or harmful effects on plants in adjacent beds.
 
@@ -311,8 +315,7 @@ To support real-time visual drag-and-drop on a spatial canvas (using rendering e
 - spacingCm validation rule.
 - Math-based distance calculations.
 - Vector2D domain spatial value object and mathematical operations ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
-- SpatialProjectionService (transforms local bed plant coordinates to site global coordinates) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
-- CrossBedCompanionService (cross-bed companion graph calculation across placed beds in location layout) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)); seedbed crops are left out ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
+- ~~SpatialProjectionService and CrossBedCompanionService~~ ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)): removed with the layout's companion graph in [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out).
 - `CropPlacementRule` (`spacing` | `onePerPosition`): plant spacing in garden beds, one crop per position in seedbeds (§5.1.0, [Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
 - BedCollisionDetector (OBB/SAT bed-to-bed collision detection and canvas boundary confinement) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
 

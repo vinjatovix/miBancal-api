@@ -11,7 +11,6 @@ export class PlantRelationRepositoryMock implements PlantRelationRepository {
   readonly findByTargetPlantMock = jest.fn();
   readonly findBetweenPlantsMock = jest.fn();
   readonly findForPlantPairMock = jest.fn();
-  readonly findForPlantBatchMock = jest.fn();
   readonly findApplicableForTaxaMock = jest.fn();
   readonly deleteMock = jest.fn();
 
@@ -86,19 +85,6 @@ export class PlantRelationRepositoryMock implements PlantRelationRepository {
         (r.sourcePlantId === plantAId && r.targetPlantId === plantBId) ||
         // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
         (r.sourcePlantId === plantBId && r.targetPlantId === plantAId)
-    );
-  }
-
-  async findForPlantBatch(plantIds: string[]): Promise<PlantRelation[]> {
-    this.findForPlantBatchMock(plantIds);
-    const set = new Set(plantIds);
-    return [...this.storage.values()].filter((r) =>
-      Boolean(
-        r.sourcePlantId &&
-        set.has(r.sourcePlantId) &&
-        r.targetPlantId &&
-        set.has(r.targetPlantId)
-      )
     );
   }
 

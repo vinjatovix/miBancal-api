@@ -458,7 +458,7 @@ Rules:
 - Per-user `Location` aggregate (collection `locations`): owner-scoped CRUD, optional geography (`latitude`, `longitude`), spatial configuration (`northAngle`, `canvasDimensions`), soft delete.
 - Single source of truth for geography and site canvas; `User` carries none.
 - Source of the immutable geographic snapshot copied into a `Bed` via `locationId` (see §5.9).
-- Site layout engine: `GET /locations/:id/layout` (canvas, placed beds, projected plants, cross-bed companion graph) and `PATCH /locations/:id/beds-layout` (batch position/rotation update with OBB/SAT collision detection).
+- Site layout engine: `GET /locations/:id/layout` (canvas, placed beds with their active crops, unplaced beds; no projection or cross-bed graph since [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)) and `PATCH /locations/:id/beds-layout` (batch position/rotation update with OBB/SAT collision detection).
 
 Rules:
 
@@ -612,7 +612,7 @@ No mutation allowed
 - A Bed optionally references a `Location` (owned by the same user) at creation/update time; the location's `latitude` and `longitude`, when set, are copied into the Bed as a static, immutable snapshot. The `User` aggregate carries no geography.
 - Beds placed within a `Location` canvas have 2D offsets (`position: { x, y }`) and rotational orientation (`rotation: 0–359`).
 - The Location coordinates spatial arrangement, validating bed bounds and avoiding overlaps via `BedCollisionDetector` (OBB/SAT).
-- Plants within placed beds are projected into global canvas space by `SpatialProjectionService`, enabling `CrossBedCompanionService` to calculate botanical relationships across neighboring beds.
+- The layout read lists the active crops of each placed bed in the bed's local coordinates; it neither projects them into canvas space nor computes cross-bed companion links ([Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)).
 
 ---
 

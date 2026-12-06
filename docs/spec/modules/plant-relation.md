@@ -80,7 +80,7 @@ To support the varying nature of botanical synergies, plant interactions are mod
 - `PlantRelation` depends on `Plant` (source & target IDs must be valid active plant catalog species).
 - The `SpatialSystem` depends on `PlantRelation` to:
   - calculate the dynamic `ecologicalReport` of individual Beds (`CropSpatialService`).
-  - compute multi-bed cross-border synergies and antagonisms across contiguous beds in a site canvas (`CrossBedCompanionService`, [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
+  - cross-bed synergies are no longer computed server-side: the location layout's companion graph (`CrossBedCompanionService`, [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)) was removed in [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out). The catalogue (`GET /api/v1/plant-relations`) serves the ecological graph, and clients evaluate links on their own planting draft.
 
 ---
 

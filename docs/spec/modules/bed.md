@@ -112,7 +112,7 @@ A seedbed is an ordinary bed of type `seedbed`, in any location, with its own ca
 
 - **Placement:** placing or moving a crop (single or batch placement, single or batch update) checks only the bed's edges and one crop per position (exactly equal coordinates conflict, `409`). Plant spacing does not apply, so a tray can be filled with cells a few centimetres apart. Every other bed, with another type or none, keeps the spacing rule exactly as before. The rule follows the bed's type at the moment of the write; reclassifying a bed never touches its crops.
 - **Default growth status:** a crop placed in a seedbed without `growthStatus` starts as `seeded` (elsewhere `planted`).
-- **Companion advice:** seedbed crops never take part in the location layout's companion graph; family occupancy and rotation (Iterations 77–78) will skip them too.
+- **Companion advice:** family occupancy and rotation (Iterations 77–78) will skip seedbed crops. A placed seedbed lists its crops in the location layout like any placed bed, and the layout no longer computes companion links ([Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)).
 
 #### 5.1.2 Lighting and Weather Bypasses `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
 
