@@ -2,6 +2,7 @@ import type { CalendarDate } from '../../../../../shared/domain/value-objects/in
 import type { Hemisphere } from '../../../Locations/domain/entities/types/Hemisphere.js';
 import { DegreeDayProjector } from '../../../shared/domain/degreeDays/index.js';
 import type { SiteWeather } from '../../../shared/domain/siteWeather/index.js';
+import { emergenceFlightStates } from './emergenceFlightStates.js';
 import { countFromIn, seasonContaining } from './EmergenceSeason.js';
 import { SeasonDegreeDays } from './SeasonDegreeDays.js';
 import type {
@@ -110,8 +111,11 @@ export const assessEmergenceWindow = ({
     accumulatedDegreeDays: ledger.total,
     daysWithoutWeather: ledger.daysWithoutWeather,
     approximate: hemisphere === 'south',
-    thresholds: model.thresholds.map((threshold) =>
-      thresholdOutlook(threshold, context)
+    flights: emergenceFlightStates(
+      model.flights.map(({ thresholds }) =>
+        thresholds.map((threshold) => thresholdOutlook(threshold, context))
+      ),
+      today
     )
   };
 };

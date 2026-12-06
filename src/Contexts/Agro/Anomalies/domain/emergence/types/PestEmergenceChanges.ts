@@ -1,12 +1,12 @@
 import type {
   EmergenceCountFromPrimitives,
-  EmergenceThresholdPrimitives
+  EmergenceFlightPrimitives
 } from './PestEmergencePrimitives.js';
 
 export type PestEmergenceChanges = {
   baseTemperature?: number;
   upperCutoff?: number | null;
   countFrom?: EmergenceCountFromPrimitives;
-  thresholds?: EmergenceThresholdPrimitives[];
+  flights?: EmergenceFlightPrimitives[];
   sources?: string[] | null;
 };

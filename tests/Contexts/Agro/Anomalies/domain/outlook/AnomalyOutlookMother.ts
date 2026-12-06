@@ -8,7 +8,9 @@ import type {
 import { random } from '../../../../shared/fixtures/random.js';
 import {
   date,
-  EmergenceWindowMother
+  EmergenceWindowMother,
+  flight,
+  reached
 } from './attention/EmergenceWindowMother.js';
 
 const cropItem = (): OutlookCropItem => ({
@@ -27,7 +29,9 @@ export const windowEntry = (
   attention: Attention,
   crops = 1
 ): OutlookEmergenceEntry => ({
-  ...EmergenceWindowMother.with(),
+  ...EmergenceWindowMother.withFlights(
+    flight('underway', reached('start', '2026-03-05'))
+  ),
   slug,
   affectedCrops: cropItems(crops),
   remedies: [],

@@ -33,9 +33,8 @@ export class EmergenceThreshold {
 
   static fromPrimitives(
     primitives: EmergenceThresholdPrimitives,
-    index: number
+    field: string
   ): EmergenceThreshold {
-    const field = `thresholds.${index}`;
     const { point, degreeDays, approximate, description } = primitives;
     checkPoint(point, field);
     checkDegreeDays(degreeDays, field);

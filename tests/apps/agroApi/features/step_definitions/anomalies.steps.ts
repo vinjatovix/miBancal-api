@@ -30,6 +30,7 @@ import {
   rawCollection,
   softDeleteDocument,
   suite,
+  updateStoredDocument,
   type AgroWorld
 } from './utils/index.js';
 
@@ -526,6 +527,34 @@ Given(
   'a seeded pest {string} with an emergence model',
   async function (this: AgroWorld, slug: string) {
     await seedPestWithEmergence(this, slug, PestEmergenceMother.complete());
+  }
+);
+
+Given(
+  'a seeded pest {string} with an emergence model of three flights',
+  async function (this: AgroWorld, slug: string) {
+    await seedPestWithEmergence(
+      this,
+      slug,
+      PestEmergenceMother.withFlights([
+        PestEmergenceMother.closedFlight(100, 150, 200),
+        PestEmergenceMother.closedFlight(300, 350, 400),
+        PestEmergenceMother.closedFlight(500, 550, 600)
+      ])
+    );
+  }
+);
+
+// Stored directly: the API refuses a last flight without an end, which
+// models curated before every flight was known still hold.
+Given(
+  'a seeded pest {string} whose stored single flight has no end',
+  async function (this: AgroWorld, slug: string) {
+    const anomaly = await suite().seeders.anomaly.withEmergence(slug);
+    await updateStoredDocument('anomalies', anomaly.id, {
+      $set: { emergence: PestEmergenceMother.openSeason() }
+    });
+    holdSeededAnomaly(this, { id: anomaly.id, slug: anomaly.slug });
   }
 );
 

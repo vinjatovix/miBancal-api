@@ -11,18 +11,18 @@ Feature: How many pests and diseases threaten my crops now or soon, per location
     And site "Huerta" has a forecast of 10 to 20 °C for the next 16 days
     And site "Huerta" has typical temperatures of 10 to 20 °C
     And a family exists
-    And a seeded pest "polilla-de-la-patata" with base 5 °C counted from month 1 day 1 has the thresholds:
+    And a seeded pest "polilla-de-la-patata" with base 5 °C counted from month 1 day 1 has a single flight with the thresholds:
       | point | degreeDays |
       | start | 30         |
       | peak  | 162        |
       | end   | 500        |
-    And a seeded pest "mosca-de-la-zanahoria" with base 5 °C counted from month 1 day 1 has the thresholds:
+    And a seeded pest "mosca-de-la-zanahoria" with base 5 °C counted from month 1 day 1 has a single flight with the thresholds:
       | point | degreeDays |
       | start | 260        |
-    And a seeded pest "mosca-de-la-col" with base 5 °C counted from month 1 day 1 has the thresholds:
+    And a seeded pest "mosca-de-la-col" with base 5 °C counted from month 1 day 1 has a single flight with the thresholds:
       | point | degreeDays |
       | start | 30         |
-    And a seeded pest "pulgon-negro" with base 5 °C counted from month 1 day 1 has the thresholds:
+    And a seeded pest "pulgon-negro" with base 5 °C counted from month 1 day 1 has a single flight with the thresholds:
       | point | degreeDays |
       | start | 100000     |
     And a seeded disease "mildiu-de-la-tomatera" with the favourable conditions
@@ -66,6 +66,19 @@ Feature: How many pests and diseases threaten my crops now or soon, per location
     Then the response status code should be 200
     And response matches OpenAPI contract
     And the response should not have an ETag
+    And the anomaly alerts of site "Huerta" should be 0 now and 0 soon
+
+  Scenario: A pest whose season is over gives no alert, even when it threatens a crop
+    Given a seeded pest "gusano-de-alambre" with base 5 °C counted from month 1 day 1 has the flights:
+      | flight | point | degreeDays |
+      | 1      | start | 30         |
+      | 1      | end   | 60         |
+    And a catalog plant "Nabo" names the anomalies "gusano-de-alambre"
+    And an outdoor garden bed "Bancal" in site "Huerta"
+    And a crop "Nabos" of plant "Nabo" grows in bed "Bancal"
+    When I send a GET user request to "/api/v1/anomaly-alerts"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
     And the anomaly alerts of site "Huerta" should be 0 now and 0 soon
 
   Scenario: A risk that threatens several crops is counted once

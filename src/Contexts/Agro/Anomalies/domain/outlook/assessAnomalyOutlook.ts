@@ -60,7 +60,7 @@ export const assessAnomalyOutlook = ({
         ...window,
         affectedCrops: affectedCropsOf(pest.slug, riskCrops),
         remedies: outlookRemediesOf(pest.remedies, remedyNames),
-        attention: emergenceAttention(window, weather.today)
+        attention: emergenceAttention(window)
       };
     }),
     favourableConditions: sheets.map((sheet) => {

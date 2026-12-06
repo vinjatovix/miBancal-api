@@ -41,8 +41,12 @@ const describedDates = (
   );
 };
 
+const firstFlightOf = (
+  window: EmergenceWindow
+): readonly EmergenceThresholdOutlook[] => window.flights[0]?.thresholds ?? [];
+
 const thresholdsOf = (window: EmergenceWindow): Record<string, string>[] =>
-  window.thresholds.map((threshold) => ({
+  firstFlightOf(window).map((threshold) => ({
     point: threshold.point,
     state: threshold.state,
     ...describedDates(threshold)
@@ -70,6 +74,14 @@ describe('assessEmergenceWindow', () => {
     expect(window.countFrom.toString()).toBe('2026-03-01');
   });
 
+  it('gives a single flight the first generation, under way once it starts', () => {
+    const window = assess(PestEmergenceViewMother.startingAt(60, FROM_MARCH));
+
+    expect(
+      window.flights.map(({ generation, state }) => ({ generation, state }))
+    ).toEqual([{ generation: 1, state: 'underway' }]);
+  });
+
   it('omits the scientific name a sheet does not have', () => {
     const { scientificName: _omitted, ...pest } =
       PestEmergenceViewMother.base();
@@ -83,7 +95,7 @@ describe('assessEmergenceWindow', () => {
     expect(thresholdsOf(window)).toEqual([
       { point: 'start', state: 'reached', reachedAt: '2026-03-03' }
     ]);
-    expect(window.thresholds[0]).not.toHaveProperty('projection');
+    expect(firstFlightOf(window)[0]).not.toHaveProperty('projection');
   });
 
   it('expects the forecast day on which the rest is accumulated', () => {
@@ -146,18 +158,18 @@ describe('assessEmergenceWindow', () => {
     'keeps the points in order, never an earlier day for a later one (%s)',
     (_case, degreeDays, expectedDays) => {
       const window = assess(
-        PestEmergenceViewMother.withModel({
-          ...FROM_MARCH,
-          thresholds: PestEmergenceViewMother.thresholdsAt(...degreeDays)
-        })
+        PestEmergenceViewMother.withThresholds(
+          PestEmergenceViewMother.thresholdsAt(...degreeDays),
+          FROM_MARCH
+        )
       );
 
-      expect(window.thresholds.map(({ point }) => point)).toEqual([
+      expect(firstFlightOf(window).map(({ point }) => point)).toEqual([
         'start',
         'peak',
         'end'
       ]);
-      expect(window.thresholds.map(earliestDayOf)).toEqual(expectedDays);
+      expect(firstFlightOf(window).map(earliestDayOf)).toEqual(expectedDays);
     }
   );
 
@@ -228,19 +240,18 @@ describe('assessEmergenceWindow', () => {
 
   it('marks an approximate threshold and only that one', () => {
     const window = assess(
-      PestEmergenceViewMother.withModel({
-        ...FROM_MARCH,
-        thresholds: [
+      PestEmergenceViewMother.withThresholds(
+        [
           { point: 'start', degreeDays: 100 },
           { point: 'peak', degreeDays: 200, approximate: true }
-        ]
-      })
+        ],
+        FROM_MARCH
+      )
     );
 
-    expect(window.thresholds.map(({ approximate }) => approximate)).toEqual([
-      false,
-      true
-    ]);
+    expect(firstFlightOf(window).map(({ approximate }) => approximate)).toEqual(
+      [false, true]
+    );
   });
 
   it('counts a southern site from six months later and marks it approximate', () => {
@@ -262,10 +273,10 @@ describe('assessEmergenceWindow', () => {
   describe('with missing data', () => {
     const recordedFrom = (from: string): SiteWeather =>
       weatherOn(TODAY).withConstantPast(from, '2026-03-09', TEN_A_DAY).build();
-    const reachedAndPending = PestEmergenceViewMother.withModel({
-      ...FROM_MARCH,
-      thresholds: PestEmergenceViewMother.thresholdsAt(10, 100, 150)
-    });
+    const reachedAndPending = PestEmergenceViewMother.withThresholds(
+      PestEmergenceViewMother.thresholdsAt(10, 100, 150),
+      FROM_MARCH
+    );
 
     it('still gives dates with seven days without weather', () => {
       const window = assess(reachedAndPending, recordedFrom('2026-03-08'));
@@ -387,9 +398,9 @@ describe('assessEmergenceWindow', () => {
       weatherOn(today)
         .withConstantPast('2026-01-01', '2026-12-31', TEN_A_DAY)
         .build();
-    const pest = PestEmergenceViewMother.withModel({
-      thresholds: PestEmergenceViewMother.thresholdsAt(30, 100, 200)
-    });
+    const pest = PestEmergenceViewMother.withThresholds(
+      PestEmergenceViewMother.thresholdsAt(30, 100, 200)
+    );
 
     it('keeps every reached day until the season ends', () => {
       const window = assess(pest, wholeYear('2026-12-31'));
@@ -406,10 +417,50 @@ describe('assessEmergenceWindow', () => {
 
       expect(window.countFrom.toString()).toBe('2027-01-01');
       expect(window.accumulatedDegreeDays).toBe(0);
-      expect(window.thresholds.map(({ state }) => state)).toEqual([
+      expect(firstFlightOf(window).map(({ state }) => state)).toEqual([
         'expected',
         'expected',
         'expected'
+      ]);
+    });
+  });
+
+  describe('a model with three flights', () => {
+    const threeFlights = PestEmergenceViewMother.withFlights(
+      [
+        { thresholds: PestEmergenceViewMother.thresholdsAt(10, 20, 30) },
+        { thresholds: PestEmergenceViewMother.thresholdsAt(50, 80, 150) },
+        {
+          thresholds: [
+            { point: 'start', degreeDays: 350 },
+            { point: 'end', degreeDays: 400 }
+          ]
+        }
+      ],
+      FROM_MARCH
+    );
+
+    it('numbers the flights in model order and gives each its state', () => {
+      const window = assess(threeFlights);
+
+      expect(
+        window.flights.map(({ generation, state }) => ({ generation, state }))
+      ).toEqual([
+        { generation: 1, state: 'over' },
+        { generation: 2, state: 'underway' },
+        { generation: 3, state: 'expected' }
+      ]);
+    });
+
+    it('counts every flight from the same day and the same accumulated degree days', () => {
+      const window = assess(threeFlights);
+
+      expect(
+        window.flights.map(({ thresholds }) => thresholds.map(earliestDayOf))
+      ).toEqual([
+        ['2026-03-01', '2026-03-02', '2026-03-03'],
+        ['2026-03-05', '2026-03-08', '2026-03-15'],
+        ['2026-04-03', '2026-04-08']
       ]);
     });
   });

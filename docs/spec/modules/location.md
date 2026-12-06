@@ -52,10 +52,10 @@ Every route is auth-guarded and owner-scoped; cross-owner access answers
 | `GET`    | `/api/v1/anomaly-alerts`                 | For the user: how many distinct anomalies threaten crops `now` and `soon`, per active location and in total (§3.2). One object, no pagination, no ETag.                                               |
 | `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.                               |
 
-### 3.1 Anomaly outlook (Iterations 84g, 84h and 84i)
+### 3.1 Anomaly outlook (Iterations 84g, 84h, 84i and 84y)
 
-`GET /api/v1/locations/{id}/anomaly-outlook` tells the owner when the first spring
-generation of each pest is due at the site, when the weather favours each disease
+`GET /api/v1/locations/{id}/anomaly-outlook` tells the owner when each flight of
+the season of each pest is due at the site, when the weather favours each disease
 and pest, and which of the location's crops each one threatens. It is computed on
 each read, never stored, and carries **no `ETag`**: its content changes with the
 weather and the crops while the location's version does not. A foreign, deleted or
@@ -73,10 +73,19 @@ favourableConditions, cropsWithoutAnomalyList }`: one window per active pest wit
   shorter) and every window is marked `approximate`.
 - **Window**: `countFrom`, `started`, the degree days accumulated over the completed
   days since `countFrom` (the daily rule of crop thermal progress), the days without
-  weather, and each threshold either `reached` with its day or `expected` with a
-  projection: a forecast day, a range from the typical temperatures ±1.5 °C, or
-  `unavailable` (`weatherHistoryIncomplete` when more than 7 counted days have no
-  weather, `typicalTemperaturesUnavailable`, `notReachedWithinYear`).
+  weather, and `flights`: the model's flights in season order, each with its
+  `generation` (1 for the first), its `state` and its thresholds, each either
+  `reached` with its day or `expected` with a projection: a forecast day, a range
+  from the typical temperatures ±1.5 °C, or `unavailable`
+  (`weatherHistoryIncomplete` when more than 7 counted days have no weather,
+  `typicalTemperaturesUnavailable`, `notReachedWithinYear`). Every flight counts
+  from the same `countFrom` and the same accumulated degree days.
+- **Flight state** (Iteration 84y): `expected` while its first adults (`start`)
+  are not reached; `underway` from that day until the flight closes; `over` from
+  the day it closes. A flight closes on the day its `end` is reached; without an
+  `end`, on the day the next flight's `start` is reached; a stored last flight
+  without an `end` (only models kept from before Iteration 84y) closes 7 days
+  after its `start`. Overlapping flights can be `underway` together.
 - **Favourable conditions** (Iteration 84h): each entry lists the 7 completed days
   before `asOf`, then the forecast days from `asOf` (up to 16; the 16 days from
   `asOf` without weather when no forecast can be obtained), each marked
@@ -125,21 +134,21 @@ warnings }`. It is not the sheet's free-text `affectedCrops`.
   with the same weather get the same levels. From most to least urgent: `now`,
   `soon`, `watch`, `none`.
 
-  Pest window, by the state of its first-adults threshold (`start`) and its end
-  threshold (`end`, when the model has one); the `peak` threshold is ignored:
+  Pest window, by the state of its flights; the `peak` threshold never changes
+  it:
 
-  | First adults (`start`)                        | End threshold    | Attention                                    |
-  | --------------------------------------------- | ---------------- | -------------------------------------------- |
-  | expected on a forecast day                    | any              | `soon`                                       |
-  | expected within a typical-temperature range   | any              | `watch`                                      |
-  | expected, no date: incomplete weather history | any              | `watch`                                      |
-  | expected, no date: no typical temperatures    | any              | `watch`                                      |
-  | expected, not reached within a year           | any              | `none`                                       |
-  | reached                                       | expected         | `now`                                        |
-  | reached                                       | reached          | `none`                                       |
-  | reached on day _r_                            | not in the model | `now` from _r_ to _r_ + 7 days, then `watch` |
+  | Flights                                                          | Attention |
+  | ---------------------------------------------------------------- | --------- |
+  | any flight `underway`                                            | `now`     |
+  | none under way; next `expected` flight's start on a forecast day | `soon`    |
+  | … within a typical-temperature range                             | `watch`   |
+  | … no date: incomplete weather history or no typical temperatures | `watch`   |
+  | … not reached within a year                                      | `none`    |
+  | every flight `over`                                              | `none`    |
 
-  A new season starts with first adults expected again.
+  The next `expected` flight is the first one in season order. A new season
+  starts with every flight expected again. The alert summary (§3.2) counts these
+  levels as they are.
 
   Favourable-conditions entry: the most urgent of its stretches, where an
   `underWay` stretch is `now`, an `expected` one is `soon` and an `ended` one is

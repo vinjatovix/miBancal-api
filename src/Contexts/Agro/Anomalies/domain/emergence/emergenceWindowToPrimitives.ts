@@ -3,6 +3,8 @@ import {
   projectionToPrimitives
 } from '../../../shared/domain/degreeDays/index.js';
 import type {
+  EmergenceFlightOutlook,
+  EmergenceFlightOutlookPrimitives,
   EmergenceProjection,
   EmergenceProjectionPrimitives,
   EmergenceThresholdOutlook,
@@ -48,6 +50,16 @@ const thresholdToPrimitives = (
   }
 };
 
+const flightToPrimitives = ({
+  generation,
+  state,
+  thresholds
+}: EmergenceFlightOutlook): EmergenceFlightOutlookPrimitives => ({
+  generation,
+  state,
+  thresholds: thresholds.map(thresholdToPrimitives)
+});
+
 export const emergenceWindowToPrimitives = (
   window: EmergenceWindow
 ): EmergenceWindowPrimitives => ({
@@ -61,5 +73,5 @@ export const emergenceWindowToPrimitives = (
   accumulatedDegreeDays: oneDecimal(window.accumulatedDegreeDays),
   daysWithoutWeather: window.daysWithoutWeather,
   approximate: window.approximate,
-  thresholds: window.thresholds.map(thresholdToPrimitives)
+  flights: window.flights.map(flightToPrimitives)
 });

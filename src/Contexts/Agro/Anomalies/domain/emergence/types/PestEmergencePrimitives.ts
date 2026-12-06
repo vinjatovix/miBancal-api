@@ -12,10 +12,14 @@ export type EmergenceThresholdPrimitives = {
   description?: string;
 };
 
+export type EmergenceFlightPrimitives = {
+  thresholds: EmergenceThresholdPrimitives[];
+};
+
 export type PestEmergencePrimitives = {
   baseTemperature: number;
   upperCutoff?: number;
   countFrom: EmergenceCountFromPrimitives;
-  thresholds: EmergenceThresholdPrimitives[];
+  flights: EmergenceFlightPrimitives[];
   sources?: string[];
 };

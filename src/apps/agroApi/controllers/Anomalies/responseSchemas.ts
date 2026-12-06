@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
 import type { AnomalyField } from '../../../../Contexts/Agro/Anomalies/application/queries/index.js';
-import { EMERGENCE_POINTS } from '../../../../Contexts/Agro/Anomalies/domain/emergence/index.js';
+import {
+  EMERGENCE_FLIGHTS_MAX,
+  EMERGENCE_POINTS
+} from '../../../../Contexts/Agro/Anomalies/domain/emergence/index.js';
 import {
   ANOMALY_CATEGORIES,
   REMEDY_PURPOSES
@@ -70,6 +73,13 @@ const emergenceThresholdResponseSchema = z.object({
   description: requiredLongTextResponseSchema.exactOptional()
 });
 
+const emergenceFlightResponseSchema = z.object({
+  thresholds: z
+    .array(emergenceThresholdResponseSchema)
+    .min(1)
+    .max(EMERGENCE_POINTS.length)
+});
+
 const emergenceResponseSchema = z.object({
   baseTemperature: z.number(),
   upperCutoff: z.number().exactOptional(),
@@ -77,10 +87,10 @@ const emergenceResponseSchema = z.object({
     month: z.number().int().min(1).max(12),
     day: z.number().int().min(1).max(31)
   }),
-  thresholds: z
-    .array(emergenceThresholdResponseSchema)
+  flights: z
+    .array(emergenceFlightResponseSchema)
     .min(1)
-    .max(EMERGENCE_POINTS.length),
+    .max(EMERGENCE_FLIGHTS_MAX),
   sources: listSchema(requiredLongTextResponseSchema).exactOptional()
 });
 

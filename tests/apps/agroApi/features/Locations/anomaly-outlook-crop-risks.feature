@@ -11,7 +11,7 @@ Feature: Which of my crops each pest and disease threatens, how urgently, and wh
     And site "Huerta" has a forecast of 10 to 20 °C for the next 16 days
     And site "Huerta" has typical temperatures of 10 to 20 °C
     And a family exists
-    And a seeded pest "mosca-de-la-zanahoria" with base 5 °C counted from month 1 day 1 has the thresholds:
+    And a seeded pest "mosca-de-la-zanahoria" with base 5 °C counted from month 1 day 1 has a single flight with the thresholds:
       | point | degreeDays |
       | start | 260        |
     And a seeded disease "mildiu-de-la-tomatera" with the favourable conditions
@@ -24,7 +24,7 @@ Feature: Which of my crops each pest and disease threatens, how urgently, and wh
   # Crops threatened by each risk
 
   Scenario: Each risk lists the crops whose plant names it, and the others list none
-    Given a seeded pest "mosca-de-la-col" with base 6 °C counted from month 3 day 1 has the thresholds:
+    Given a seeded pest "mosca-de-la-col" with base 6 °C counted from month 3 day 1 has a single flight with the thresholds:
       | point | degreeDays |
       | start | 160        |
     And an outdoor garden bed "Bancal" in site "Huerta"

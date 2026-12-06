@@ -391,7 +391,7 @@ describe('Anomaly requestSchemas', () => {
   });
 
   describe('emergence in the create and update bodies', () => {
-    const { complete, startAt } = PestEmergenceMother;
+    const { complete, startAt, endAt, closedFlight } = PestEmergenceMother;
 
     const createErrors = (emergence: unknown) =>
       errorsOf(createAnomalyRequest, {
@@ -426,7 +426,7 @@ describe('Anomaly requestSchemas', () => {
       expect(Object.keys(errors).join()).toContain('emergence');
     });
 
-    it.each(['baseTemperature', 'countFrom', 'thresholds'] as const)(
+    it.each(['baseTemperature', 'countFrom', 'flights'] as const)(
       'should require %s on create',
       async (field) => {
         const { [field]: _omitted, ...incomplete } = complete();
@@ -442,7 +442,7 @@ describe('Anomaly requestSchemas', () => {
       ['a null cut-off', { upperCutoff: null }],
       ['null sources', { sources: null }],
       ['an empty object', {}],
-      ['only thresholds', { thresholds: [startAt()] }]
+      ['only flights', { flights: [closedFlight()] }]
     ])('should accept %s on update', async (_case, emergence) => {
       const error = await validate(
         updateAnomalyRequest,
@@ -452,7 +452,7 @@ describe('Anomaly requestSchemas', () => {
       expect(error).toBeUndefined();
     });
 
-    it.each(['baseTemperature', 'countFrom', 'thresholds'])(
+    it.each(['baseTemperature', 'countFrom', 'flights'])(
       'should reject null %s on update',
       async (field) => {
         expect(await updateErrors({ [field]: null })).toHaveProperty([
@@ -481,12 +481,38 @@ describe('Anomaly requestSchemas', () => {
     });
 
     it.each([
+      ['no flight', 0],
+      ['six flights', 6]
+    ])('should reject %s', async (_case, count) => {
+      const flights = Array.from({ length: count }, () => closedFlight());
+
+      expect(await updateErrors({ flights })).toHaveProperty([
+        'emergence.flights'
+      ]);
+    });
+
+    it.each([
       ['no threshold', []],
       ['four thresholds', [startAt(), startAt(), startAt(), startAt()]]
-    ])('should reject %s', async (_case, thresholds) => {
-      expect(await updateErrors({ thresholds })).toHaveProperty([
-        'emergence.thresholds'
-      ]);
+    ])('should reject a flight with %s', async (_case, thresholds) => {
+      expect(
+        await updateErrors({ flights: [closedFlight(), { thresholds }] })
+      ).toHaveProperty(['emergence.flights.1.thresholds']);
+    });
+
+    it('should reject the former list of thresholds as an unknown key', async () => {
+      expect(
+        await updateErrors({ thresholds: [startAt(), endAt(560)] })
+      ).toHaveProperty(['emergence.thresholds']);
+    });
+
+    it('should reject the former list of thresholds on create even beside valid flights', async () => {
+      expect(
+        await createErrors({
+          ...complete(),
+          thresholds: [startAt(), endAt(560)]
+        })
+      ).toHaveProperty(['emergence.thresholds']);
     });
 
     it.each([
@@ -497,10 +523,10 @@ describe('Anomaly requestSchemas', () => {
       ['description', { description: '  ' }],
       ['description', { description: 'a'.repeat(2001) }]
     ])('should reject a threshold with a wrong %s', async (key, override) => {
-      const thresholds = [{ ...startAt(), ...override }];
+      const flights = [{ thresholds: [{ ...startAt(), ...override }] }];
 
-      expect(await updateErrors({ thresholds })).toHaveProperty([
-        `emergence.thresholds.0.${key}`
+      expect(await updateErrors({ flights })).toHaveProperty([
+        `emergence.flights.0.thresholds.0.${key}`
       ]);
     });
 

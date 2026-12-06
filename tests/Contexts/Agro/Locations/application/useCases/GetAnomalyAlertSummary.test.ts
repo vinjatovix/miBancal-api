@@ -39,7 +39,7 @@ const pestStartingAt = (degreeDays: number, slug: string) =>
   PestEmergenceViewMother.withModel(
     {
       countFrom: { month: 3, day: 1 },
-      thresholds: [{ point: 'start', degreeDays }]
+      flights: [{ thresholds: [{ point: 'start', degreeDays }] }]
     },
     { slug, remedies: [AnomalyRemedyMother.of('malla-antiinsectos')] }
   );
@@ -73,7 +73,7 @@ describe('GetAnomalyAlertSummary', () => {
       clock
     });
     anomalies.givenPestEmergences(
-      pestStartingAt(30, NOW_PEST),
+      pestStartingAt(60, NOW_PEST),
       pestStartingAt(150, SOON_PEST),
       pestStartingAt(100_000, WATCH_PEST)
     );

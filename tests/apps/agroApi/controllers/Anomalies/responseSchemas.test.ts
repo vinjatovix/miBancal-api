@@ -17,6 +17,29 @@ describe('anomalyResponseSchema', () => {
     );
   });
 
+  it('keeps a model with several flights in order', () => {
+    const emergence = PestEmergenceMother.withFlights([
+      PestEmergenceMother.closedFlight(100, 150, 200),
+      { thresholds: [PestEmergenceMother.startAt(300)] },
+      PestEmergenceMother.closedFlight(500, 550, 600)
+    ]);
+    const view = toAnomalyReadView(AnomalyScenarios.storedBase({ emergence }));
+
+    expect(anomalyResponseSchema.parse(view).emergence).toStrictEqual(
+      emergence
+    );
+  });
+
+  it('refuses a model holding a single list of thresholds instead of flights', () => {
+    const { flights, ...rest } = PestEmergenceMother.complete();
+    const view = {
+      ...toAnomalyReadView(AnomalyScenarios.storedBase()),
+      emergence: { ...rest, thresholds: flights[0]?.thresholds }
+    };
+
+    expect(anomalyResponseSchema.safeParse(view).success).toBe(false);
+  });
+
   it('keeps the favourable conditions with all their keys', () => {
     const favourableConditions = FavourableConditionsMother.fullyStated();
     const view = toAnomalyReadView(
