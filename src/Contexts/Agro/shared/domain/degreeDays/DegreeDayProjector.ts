@@ -18,6 +18,7 @@ export type ProjectionInput = {
   readonly remainingGdd: number;
   readonly weather: SiteWeather;
   readonly profile: DegreeDayProfile;
+  readonly until?: CalendarDate | undefined;
 };
 
 type ForecastRun =
@@ -75,6 +76,11 @@ const runTypical = (
   return undefined;
 };
 
+const limitOf = ({ startDay, until }: ProjectionInput): CalendarDate => {
+  const horizon = startDay.addDays(PROJECTION_HORIZON_DAYS);
+  return until?.isBefore(horizon) ? until : horizon;
+};
+
 const unavailable = (
   reason: ProjectionUnavailableReason
 ): DegreeDayProjection => ({ kind: 'unavailable', reason });
@@ -95,7 +101,7 @@ const typicalRange = (run: TypicalRun): DegreeDayProjection => {
 
 export const DegreeDayProjector = {
   project(input: ProjectionInput): DegreeDayProjection {
-    const limit = input.startDay.addDays(PROJECTION_HORIZON_DAYS);
+    const limit = limitOf(input);
     const forecast = runForecast(input, limit);
 
     if ('reachedAt' in forecast) {

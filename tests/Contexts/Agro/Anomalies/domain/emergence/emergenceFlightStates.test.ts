@@ -99,11 +99,56 @@ describe('emergenceFlightStates', () => {
     const startedOn = (day: string): Flight => [reached('start', day)];
 
     it.each([
-      ['its start day', '2026-06-10', 'underway'],
-      ['six days after its start', '2026-06-04', 'underway'],
-      ['seven days after its start', '2026-06-03', 'over']
-    ])('read on %s is %s', (_case, startDay, state) => {
+      {
+        state: 'underway',
+        elapsed: 'on its start day',
+        startDay: '2026-06-10'
+      },
+      {
+        state: 'underway',
+        elapsed: 'six days after its start',
+        startDay: '2026-06-04'
+      },
+      {
+        state: 'over',
+        elapsed: 'seven days after its start',
+        startDay: '2026-06-03'
+      }
+    ])('is $state $elapsed', ({ startDay, state }) => {
       expect(statesOn('2026-06-10', startedOn(startDay))).toEqual([state]);
+    });
+  });
+
+  describe('a flight whose closing threshold is never reached', () => {
+    const startedOn = (day: string): Flight => [
+      reached('start', day),
+      expected('end', { kind: 'unavailable', reason: 'notReachedWithinYear' })
+    ];
+
+    it.each([
+      { state: 'underway', elapsed: '69 days', startDay: '2026-08-02' },
+      { state: 'over', elapsed: '70 days', startDay: '2026-08-01' }
+    ])('is $state $elapsed after its start', ({ startDay, state }) => {
+      expect(statesOn('2026-10-10', startedOn(startDay))).toEqual([state]);
+    });
+
+    it('is over 70 days after its start while the next flight is still to come', () => {
+      expect(
+        statesOn(
+          '2026-10-10',
+          [reached('start', '2026-08-01')],
+          [
+            expected('start', {
+              kind: 'unavailable',
+              reason: 'notReachedWithinYear'
+            }),
+            expected('end', {
+              kind: 'unavailable',
+              reason: 'notReachedWithinYear'
+            })
+          ]
+        )
+      ).toEqual(['over', 'expected']);
     });
   });
 
@@ -112,7 +157,7 @@ describe('emergenceFlightStates', () => {
       expect(
         statesOn(
           '2026-07-10',
-          [reached('start', '2026-05-01')],
+          [reached('start', '2026-06-01')],
           [
             reached('start', '2026-07-05'),
             expected('end', forecastOn('2026-07-20'))
@@ -145,7 +190,7 @@ describe('emergenceFlightStates', () => {
         statesOn(
           '2026-07-10',
           [
-            reached('start', '2026-05-01'),
+            reached('start', '2026-06-01'),
             expected('end', forecastOn('2026-07-15'))
           ],
           [

@@ -285,7 +285,7 @@ Feature: When are spring pests due at my site
     And response matches OpenAPI contract
     And the start threshold of flight 1 of "mosca-de-la-zanahoria" should not be projected because "typicalTemperaturesUnavailable"
 
-  Scenario: A point too far away is open-ended or not reached within a year
+  Scenario: A point too far away is open-ended at the season end or not reached this season
     Given a site "Loma" at 43.3623, -8.4115
     And site "Loma" recorded 4 to 8 °C from "2026-01-01" to "2026-03-09"
     And site "Loma" has a forecast of 10 to 20 °C for the next 16 days
@@ -297,7 +297,7 @@ Feature: When are spring pests due at my site
     When I send a GET user request to "/api/v1/locations/<Loma>/anomaly-outlook"
     Then the response status code should be 200
     And response matches OpenAPI contract
-    And the start threshold of flight 1 of "mosca-de-la-zanahoria" should be expected from "2026-10-27" and not before "2027-03-10"
+    And the start threshold of flight 1 of "mosca-de-la-zanahoria" should be expected from "2026-10-27" and not before "2026-12-31"
     And the peak threshold of flight 1 of "mosca-de-la-zanahoria" should not be projected because "notReachedWithinYear"
 
   Scenario: A southern site counts six months later

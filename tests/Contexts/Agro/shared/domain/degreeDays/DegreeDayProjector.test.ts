@@ -84,6 +84,43 @@ describe('DegreeDayProjector', () => {
     });
   });
 
+  describe('with a last day earlier than a year ahead', () => {
+    const weather = sixteenDays.withTypical(temperatures(16, 26)).build();
+    const projectUntil = (
+      until: string,
+      remainingGdd = 16 * 15 + 160
+    ): DegreeDayProjection =>
+      DegreeDayProjector.project({
+        startDay: weather.today,
+        remainingGdd,
+        weather,
+        profile: PROFILE,
+        until: day(until)
+      });
+
+    it('ignores the forecast days after that day', () => {
+      expect(projectUntil('2026-06-13', 85)).toEqual({
+        kind: 'unavailable',
+        reason: 'notReachedWithinYear'
+      });
+    });
+
+    it('bounds the range by that day when the cool run reaches the target later', () => {
+      expect(datesOf(projectUntil('2026-07-10'))).toEqual({
+        kind: 'typicalRange',
+        earliestAt: '2026-07-08',
+        latestAfter: '2026-07-10'
+      });
+    });
+
+    it('cannot project when even the warm run reaches the target after that day', () => {
+      expect(projectUntil('2026-07-07')).toEqual({
+        kind: 'unavailable',
+        reason: 'notReachedWithinYear'
+      });
+    });
+  });
+
   it('counts the year from a planned sowing day, not from today', () => {
     const weather = sixteenDays.withTypical(FIFTEEN_A_DAY).build();
 

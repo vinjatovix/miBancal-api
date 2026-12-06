@@ -25,6 +25,7 @@ type ThresholdContext = {
   readonly weather: SiteWeather;
   readonly model: PestEmergencePrimitives;
   readonly projectFrom: CalendarDate;
+  readonly seasonEnd: CalendarDate;
 };
 
 const laterOf = (a: CalendarDate, b: CalendarDate): CalendarDate =>
@@ -46,7 +47,7 @@ const TOLERATED_DAYS_WITHOUT_WEATHER = 7;
 // would be late: the harmful direction when warning about a pest.
 const projectionOf = (
   { degreeDays }: EmergenceThresholdPrimitives,
-  { ledger, weather, model, projectFrom }: ThresholdContext
+  { ledger, weather, model, projectFrom, seasonEnd }: ThresholdContext
 ): EmergenceProjection =>
   ledger.daysWithoutWeather > TOLERATED_DAYS_WITHOUT_WEATHER
     ? { kind: 'unavailable', reason: 'weatherHistoryIncomplete' }
@@ -54,7 +55,8 @@ const projectionOf = (
         startDay: projectFrom,
         remainingGdd: degreeDays - ledger.total,
         weather,
-        profile: model
+        profile: model,
+        until: seasonEnd
       });
 
 const expectedThreshold = (
@@ -84,11 +86,8 @@ export const assessEmergenceWindow = ({
 }: EmergenceWindowInput): EmergenceWindow => {
   const { slug, name, scientificName, emergence: model } = pest;
   const { today } = weather;
-  const countFrom = countFromIn(
-    seasonContaining(today, hemisphere),
-    model.countFrom,
-    hemisphere
-  );
+  const season = seasonContaining(today, hemisphere);
+  const countFrom = countFromIn(season, model.countFrom, hemisphere);
   const ledger = SeasonDegreeDays.build({
     weather,
     profile: model,
@@ -99,7 +98,8 @@ export const assessEmergenceWindow = ({
     ledger,
     weather,
     model,
-    projectFrom: laterOf(today, countFrom)
+    projectFrom: laterOf(today, countFrom),
+    seasonEnd: season.end
   };
 
   return {
