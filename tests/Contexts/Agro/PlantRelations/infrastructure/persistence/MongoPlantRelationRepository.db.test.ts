@@ -28,7 +28,6 @@ describe('MongoPlantRelationRepository (db)', () => {
   const FENNEL_ID = createPlantId('0192e200-0000-7000-8000-000000000004');
   const CORN_ID = createPlantId('0192e200-0000-7000-8000-000000000005');
   const BEAN_ID = createPlantId('0192e200-0000-7000-8000-000000000006');
-  const SQUASH_ID = createPlantId('0192e200-0000-7000-8000-000000000007');
   const UNRELATED_ID = createPlantId('0192e200-0000-7000-8000-000000000099');
 
   const REL_BASIL_TOMATO = createPlantRelationId(
@@ -48,12 +47,6 @@ describe('MongoPlantRelationRepository (db)', () => {
   );
   const REL_SQUASH_CORN = createPlantRelationId(
     '0192e201-0000-7000-8000-000000000006'
-  );
-  const REL_BEAN_SQUASH = createPlantRelationId(
-    '0192e201-0000-7000-8000-000000000007'
-  );
-  const REL_CORN_TOMATO = createPlantRelationId(
-    '0192e201-0000-7000-8000-000000000008'
   );
   const REL_TOMATO_BASIL = createPlantRelationId(
     '0192e201-0000-7000-8000-000000000009'
@@ -373,109 +366,6 @@ describe('MongoPlantRelationRepository (db)', () => {
       const results = await repository.findForPlantPair(TOMATO_ID, TOMATO_ID);
 
       expect(results).toEqual([]);
-    });
-  });
-
-  describe('findForPlantBatch', () => {
-    it.each([
-      ['empty array', () => []],
-      ['single element array', () => [TOMATO_ID]],
-      ['duplicate element array', () => [TOMATO_ID, TOMATO_ID]]
-    ])(
-      'returns empty array when plantIds has fewer than 2 distinct elements (%s)',
-      async (_description, getPlantIds) => {
-        const results = await repository.findForPlantBatch(getPlantIds());
-
-        expect(results).toEqual([]);
-      }
-    );
-
-    it('returns all internal relations in a Three Sisters guild batch while excluding external and partially matching relations', async () => {
-      const cornToBean = createRelation(
-        REL_CORN_BEAN,
-        CORN_ID,
-        BEAN_ID,
-        'beneficial',
-        'physical_support',
-        5,
-        0,
-        30,
-        'Corn supports bean'
-      );
-      const beanToCorn = createRelation(
-        REL_BEAN_CORN,
-        BEAN_ID,
-        CORN_ID,
-        'beneficial',
-        'nitrogen_fixer',
-        4,
-        0,
-        40,
-        'Bean fixes nitrogen for corn'
-      );
-      const squashToCorn = createRelation(
-        REL_SQUASH_CORN,
-        SQUASH_ID,
-        CORN_ID,
-        'beneficial',
-        'shade_provider',
-        4,
-        0,
-        60,
-        'Squash shades corn soil'
-      );
-      const beanToSquash = createRelation(
-        REL_BEAN_SQUASH,
-        BEAN_ID,
-        SQUASH_ID,
-        'beneficial',
-        'nitrogen_fixer',
-        4,
-        0,
-        50,
-        'Bean fixes nitrogen for squash'
-      );
-      const cornToTomato = createRelation(
-        REL_CORN_TOMATO,
-        CORN_ID,
-        TOMATO_ID,
-        'detrimental',
-        'resource_competition',
-        3,
-        0,
-        80,
-        'Corn competes with tomato'
-      );
-      const unrelatedTomato = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
-
-      await repository.save(cornToBean);
-      await repository.save(beanToCorn);
-      await repository.save(squashToCorn);
-      await repository.save(beanToSquash);
-      await repository.save(cornToTomato);
-      await repository.save(unrelatedTomato);
-
-      const guild = [CORN_ID, BEAN_ID, SQUASH_ID];
-      const results = await repository.findForPlantBatch(guild);
-
-      expect(results).toHaveLength(4);
-      const ids = results.map((r) => r.id);
-      expect(ids).toContain(REL_CORN_BEAN);
-      expect(ids).toContain(REL_BEAN_CORN);
-      expect(ids).toContain(REL_SQUASH_CORN);
-      expect(ids).toContain(REL_BEAN_SQUASH);
-      expect(ids).not.toContain(REL_CORN_TOMATO);
-      expect(ids).not.toContain(REL_BASIL_TOMATO);
     });
   });
 

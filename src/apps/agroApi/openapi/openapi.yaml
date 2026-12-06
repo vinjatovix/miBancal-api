@@ -1681,10 +1681,23 @@ paths:
   /api/v1/locations/{id}/layout:
     get:
       tags: [Locations]
-      summary: Retrieve complete spatial layout and companion graph for a location
+      summary: Retrieve the canvas of a location with its beds and their active crops
       description: >
-        Returns the site canvas dimensions, all placed beds with their absolute positions and solar orientation,
-        unplaced beds, and the directed cross-bed and intra-bed companion affinity graph edges.
+        Returns the location, its placed beds (position, rotation, solar
+        orientation, type) each with its active crops, and its unplaced beds.
+        Placed beds list every active crop (any growth status, seedbeds included)
+        with only what drawing needs; unplaced beds carry no crops (read them with
+        `GET /api/v1/plant-instances?filter[bedId][in]=…`). Companion links are not
+        computed here: clients evaluate them on their own planting draft, and the
+        relations catalogue is `GET /api/v1/plant-relations`.
+
+        The `ETag` starts with the location version and, when the location has
+        beds, extends it with a counter that changes whenever a bed of the location
+        (placed or unplaced) or a listed crop changes, appears or disappears.
+        Revalidating with `If-None-Match` answers `304` only when nothing shown
+        changed. The same tag is a valid `If-Match` for
+        `PATCH /api/v1/locations/{id}/beds-layout`, which checks the location
+        version only.
       security:
         - bearerAuth: []
       parameters:
@@ -3165,8 +3178,10 @@ components:
     ReadETag:
       description: >
         Entity tag of the full resource. Equal to the resource version,
-        optionally extended with counter projections (e.g. `"<version>"` or
-        `"<version>-<counter>"`). Sent only when the read uses neither `fields`
+        optionally extended with a counter (e.g. `"<version>"` or
+        `"<version>-<counter>"`): a projection such as a plant's likes, or a
+        digest of the versions of what the read embeds, such as the beds and
+        crops of a location layout. Sent only when the read uses neither `fields`
         nor `include`: a tailored body is not the representation the tag names,
         so it carries no tag and `If-None-Match` is ignored.
       required: false
@@ -6778,11 +6793,10 @@ components:
       type: string
       description: >
         `harvested` and `dead` are terminal: the crop is no longer living (left
-        out of the layout's companion graph and of the anomaly outlook, and it
-        cannot be transplanted). The server never sets `dead` on its own. A
-        crop may be placed in any status, and any status may change to any
-        other, so a crop marked terminal by mistake becomes living again when
-        set back. A terminal crop can still be moved within its bed and keeps
+        out of the anomaly outlook, and it cannot be transplanted). The server
+        never sets `dead` on its own. A crop may be placed in any status, and
+        any status may change to any other, so a crop marked terminal by
+        mistake becomes living again when set back. A terminal crop can still be moved within its bed and keeps
         taking its space in spacing checks until it is removed.
       enum: [seeded, planted, growing, harvested, dead]
 
@@ -8359,7 +8373,8 @@ components:
 
     PlacedBedSummary:
       type: object
-      required: [id, name, width, height, position, rotation, netOrientation]
+      required:
+        [id, name, width, height, position, rotation, netOrientation, crops]
       properties:
         id:
           type: string
@@ -8389,6 +8404,35 @@ components:
           description: Present only when the bed states its type.
           allOf:
             - $ref: '#/components/schemas/BedType'
+        crops:
+          description: >-
+            The bed's active crops, whatever their growth status, earliest sown
+            first (crop id breaking ties), as `GET /api/v1/beds/{id}?include=crops`
+            orders them. Empty when the bed has none.
+          type: array
+          items:
+            $ref: '#/components/schemas/LayoutCrop'
+
+    LayoutCrop:
+      type: object
+      additionalProperties: false
+      required: [id, plantId, growthStatus, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        plantId:
+          type: string
+          format: uuid
+        position:
+          description: Present only when the crop has a position in its bed.
+          allOf:
+            - $ref: '#/components/schemas/Coordinates'
+        growthStatus:
+          $ref: '#/components/schemas/CropGrowthStatus'
+        version:
+          type: integer
+          minimum: 0
 
     UnplacedBedSummary:
       type: object
@@ -8425,57 +8469,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/BedType'
 
-    CompanionGraphEdge:
-      type: object
-      required:
-        [
-          sourcePlantInstanceId,
-          targetPlantInstanceId,
-          sourceBedId,
-          targetBedId,
-          relationType,
-          mechanism,
-          strength,
-          distanceCm,
-          scope
-        ]
-      properties:
-        sourcePlantInstanceId:
-          type: string
-          format: uuid
-          description: Influencer crop instance.
-        targetPlantInstanceId:
-          type: string
-          format: uuid
-          description: Affected crop instance.
-        sourceBedId:
-          type: string
-          format: uuid
-        targetBedId:
-          type: string
-          format: uuid
-        relationType:
-          type: string
-          enum: [beneficial, detrimental]
-        mechanism:
-          type: string
-          example: pest_repellent
-        strength:
-          type: number
-          example: 80
-        distanceCm:
-          type: number
-          example: 45.5
-        scope:
-          type: string
-          enum: [intra_bed, cross_bed]
-        reason:
-          type: string
-          example: Marigold repels tomato root-knot nematodes.
-
     LocationLayoutResponse:
       type: object
-      required: [location, placedBeds, unplacedBeds, companionGraph]
+      required: [location, placedBeds, unplacedBeds]
       properties:
         location:
           type: object
@@ -8500,13 +8496,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UnplacedBedSummary'
-        companionGraph:
-          description: >-
-            Companion edges between living crops of placed beds. Crops in a
-            `seedbed` never take part.
-          type: array
-          items:
-            $ref: '#/components/schemas/CompanionGraphEdge'
 
     LocationBedSummary:
       type: object

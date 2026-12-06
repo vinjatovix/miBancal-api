@@ -17,6 +17,7 @@ import {
 } from '../../domain/entities/types/index.js';
 import type {
   ListPlantInstancesParams,
+  PlantInstanceOutline,
   PlantInstanceRef,
   PlantInstanceRepository
 } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -26,6 +27,29 @@ import type { MongoPlantInstanceDocument } from './types/MongoPlantInstanceDocum
 
 // Earliest sown first, `_id` as tie-break, so a bed lists its crops stably.
 const BED_CROPS_SORT = { sownAt: 1, _id: 1 } as const;
+
+type MongoPlantInstanceOutline = Pick<
+  MongoPlantInstanceDocument,
+  '_id' | 'bedId' | 'plantId' | 'position' | 'growthStatus' | 'version'
+>;
+
+const OUTLINE_PROJECTION = {
+  _id: 1,
+  bedId: 1,
+  plantId: 1,
+  position: 1,
+  growthStatus: 1,
+  version: 1
+} as const;
+
+const toOutline = (doc: MongoPlantInstanceOutline): PlantInstanceOutline => ({
+  id: fromMongoId(doc._id),
+  bedId: fromMongoId(doc.bedId),
+  plantId: fromMongoId(doc.plantId),
+  ...(doc.position && { position: { x: doc.position.x, y: doc.position.y } }),
+  growthStatus: doc.growthStatus,
+  version: doc.version
+});
 
 export type MongoPlantInstanceRepositoryDependencies = {
   db: Db;
@@ -213,6 +237,25 @@ export class MongoPlantInstanceRepository
       id: fromMongoId(doc._id),
       bedId: fromMongoId(doc.bedId)
     }));
+  }
+
+  async findActiveOutlinesByBedIds(
+    bedIds: string[],
+    userId: string
+  ): Promise<PlantInstanceOutline[]> {
+    if (bedIds.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoPlantInstanceOutline>(
+        this.activeInBedsFilter(bedIds, userId),
+        {
+          projection: OUTLINE_PROJECTION
+        }
+      )
+      .sort(BED_CROPS_SORT)
+      .toArray();
+
+    return documents.map(toOutline);
   }
 
   async findActiveByBedId(

@@ -9,7 +9,10 @@ import {
   randomBedId
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
-import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropGrowthStatus,
+  PlantInstanceLifecycleStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import type { MongoPlantInstanceDocument } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
@@ -168,6 +171,133 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       { id: older.id, bedId },
       { id: newer.id, bedId }
     ]);
+  });
+
+  describe('findActiveOutlinesByBedIds', () => {
+    const saveAll = async (crops: readonly PlantInstance[]): Promise<void> => {
+      for (const crop of crops) {
+        await repository.save(crop);
+      }
+    };
+
+    it('reads only the active crops of the given beds and owner', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const kept = PlantInstanceMother.create({ userId, bedId });
+      const removed = PlantInstanceMother.create({
+        userId,
+        bedId,
+        instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
+        removedAt: new Date()
+      });
+      const otherBed = PlantInstanceMother.create({ userId });
+      const otherOwner = PlantInstanceMother.create({ bedId });
+      await saveAll([kept, removed, otherBed, otherOwner]);
+
+      const outlines = await repository.findActiveOutlinesByBedIds(
+        [bedId],
+        userId
+      );
+
+      expect(outlines.map((outline) => outline.id)).toEqual([kept.id]);
+    });
+
+    it('reads crops in every growth status', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const crops = Object.values(CropGrowthStatus).map((growthStatus) =>
+        PlantInstanceMother.withGrowthStatus(growthStatus, { userId, bedId })
+      );
+      await saveAll(crops);
+
+      const outlines = await repository.findActiveOutlinesByBedIds(
+        [bedId],
+        userId
+      );
+
+      const statuses = outlines.map((outline) => outline.growthStatus);
+      expect(statuses).toHaveLength(Object.values(CropGrowthStatus).length);
+      expect(statuses).toEqual(
+        expect.arrayContaining(Object.values(CropGrowthStatus))
+      );
+    });
+
+    it('reads only what drawing needs', async () => {
+      const crop = PlantInstanceMother.atPosition(12, 34, {
+        growthStatus: CropGrowthStatus.GROWING,
+        version: 3
+      });
+      await repository.save(crop);
+
+      const [outline] = await repository.findActiveOutlinesByBedIds(
+        [crop.bedId],
+        crop.userId
+      );
+
+      expect(outline).toStrictEqual({
+        id: crop.id,
+        bedId: crop.bedId,
+        plantId: crop.plantId,
+        position: { x: 12, y: 34 },
+        growthStatus: CropGrowthStatus.GROWING,
+        version: 3
+      });
+    });
+
+    it('leaves the position out of a crop without one', async () => {
+      const crop = PlantInstanceMother.create({ position: undefined });
+      await repository.save(crop);
+
+      const [outline] = await repository.findActiveOutlinesByBedIds(
+        [crop.bedId],
+        crop.userId
+      );
+
+      expect(outline).not.toHaveProperty('position');
+    });
+
+    it('lists the earliest sown first, crop id breaking ties', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const later = PlantInstanceMother.create({
+        userId,
+        bedId,
+        sownAt: PlantInstanceMother.sownOn('2026-05-02')
+      });
+      const sameDay = [0, 1].map(() =>
+        PlantInstanceMother.create({
+          userId,
+          bedId,
+          sownAt: PlantInstanceMother.sownOn('2026-05-01')
+        })
+      );
+      await saveAll([later, ...sameDay]);
+
+      const outlines = await repository.findActiveOutlinesByBedIds(
+        [bedId],
+        userId
+      );
+
+      const sameDayIds = sameDay
+        .map((crop) => crop.id)
+        .sort((a, b) => a.localeCompare(b));
+      expect(outlines.map((outline) => outline.id)).toEqual([
+        ...sameDayIds,
+        later.id
+      ]);
+    });
+
+    it('reads nothing when no bed is given', async () => {
+      const crop = PlantInstanceMother.create();
+      await repository.save(crop);
+
+      const outlines = await repository.findActiveOutlinesByBedIds(
+        [],
+        crop.userId
+      );
+
+      expect(outlines).toEqual([]);
+    });
   });
 
   it('marks all active crops in a bed as removed', async () => {

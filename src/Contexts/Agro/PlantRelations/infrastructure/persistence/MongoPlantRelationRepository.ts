@@ -196,47 +196,6 @@ export class MongoPlantRelationRepository
     return docs.map((doc) => this.persistenceMapper.fromMongoDocument(doc));
   }
 
-  async findForPlantBatch(plantIds: string[]): Promise<PlantRelation[]> {
-    const uniqueIds = [...new Set(plantIds)];
-    if (uniqueIds.length < 2) {
-      return [];
-    }
-
-    const binaryIds = uniqueIds.map(toMongoId);
-
-    const docs = await this.handleMongoError(() =>
-      this.relationCollection()
-        .find(
-          {
-            $and: [
-              {
-                $or: [
-                  { sourcePlantId: { $in: binaryIds } },
-                  {
-                    'source.scope': 'plant',
-                    'source.value': { $in: binaryIds }
-                  }
-                ]
-              },
-              {
-                $or: [
-                  { targetPlantId: { $in: binaryIds } },
-                  {
-                    'target.scope': 'plant',
-                    'target.value': { $in: binaryIds }
-                  }
-                ]
-              }
-            ]
-          },
-          this.sessionOptions()
-        )
-        .toArray()
-    );
-
-    return docs.map((doc) => this.persistenceMapper.fromMongoDocument(doc));
-  }
-
   async findApplicableForTaxa(criteria: {
     readonly plantIds: readonly string[];
     readonly genera: readonly string[];

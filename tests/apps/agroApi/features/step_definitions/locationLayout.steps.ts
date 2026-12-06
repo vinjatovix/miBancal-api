@@ -1,5 +1,6 @@
 import { Given, Then } from '@cucumber/cucumber';
 import { assert } from 'chai';
+import type { Binary, Collection } from 'mongodb';
 import request, { type Response } from 'supertest';
 
 import { assertBedType } from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
@@ -47,34 +48,68 @@ const seedNamedBed = async (
   return bed.id;
 };
 
+const DEGREES_IN_TURN = 360;
+
+const northAngleOf = async (locationId: string): Promise<number> => {
+  const location = await rawCollection('locations').findOne({
+    _id: toMongoId(locationId)
+  });
+  const northAngle = (location as { northAngle?: unknown } | null)?.northAngle;
+  return typeof northAngle === 'number' ? northAngle : 0;
+};
+
 // Placing a bed on the canvas is a location write; the scenario state is
 // written to storage so the When step stays the only request under test.
 const placeOnCanvas = async (
   bedId: string,
   x: number,
-  y: number
+  y: number,
+  rotation = 0,
+  northAngle = 0
 ): Promise<void> => {
   await rawCollection('beds').updateOne(
     { _id: toMongoId(bedId) },
-    { $set: { position: { x, y }, rotation: 0, netOrientation: 0 } }
+    {
+      $set: {
+        position: { x, y },
+        rotation,
+        netOrientation: (northAngle + rotation) % DEGREES_IN_TURN
+      }
+    }
   );
+};
+
+const seedNamedLocation = async (
+  world: AgroWorld,
+  name: string,
+  details: { northAngle?: number } = {}
+): Promise<void> => {
+  const response: Response = await request(suite().httpServer)
+    .post('/api/v1/locations')
+    .set('Authorization', `Bearer ${tokenFor(world, 'user')}`)
+    .send({
+      id: random.uuid(),
+      name,
+      latitude: 40.4168,
+      longitude: -3.7038,
+      ...details
+    })
+    .expect(201);
+
+  world.namedIds.set(name, (response.body as { id: string }).id);
 };
 
 Given(
   'a location named {string} exists',
   async function (this: AgroWorld, name: string) {
-    const response: Response = await request(suite().httpServer)
-      .post('/api/v1/locations')
-      .set('Authorization', `Bearer ${tokenFor(this, 'user')}`)
-      .send({
-        id: random.uuid(),
-        name,
-        latitude: 40.4168,
-        longitude: -3.7038
-      })
-      .expect(201);
+    await seedNamedLocation(this, name);
+  }
+);
 
-    this.namedIds.set(name, (response.body as { id: string }).id);
+Given(
+  'a location named {string} with north angle {int} exists',
+  async function (this: AgroWorld, name: string, northAngle: number) {
+    await seedNamedLocation(this, name, { northAngle });
   }
 );
 
@@ -104,6 +139,29 @@ Given(
   ) {
     const bedId = await seedNamedBed(this, name, locationName, '');
     await placeOnCanvas(bedId, x, y);
+  }
+);
+
+Given(
+  'a bed {string} with no type is placed at {int}, {int} rotated {int} in location {string}',
+  async function (
+    this: AgroWorld,
+    name: string,
+    x: number,
+    y: number,
+    rotation: number,
+    locationName: string
+  ) {
+    const bedId = await seedNamedBed(this, name, locationName, '');
+    const northAngle = await northAngleOf(namedId(this, locationName));
+    await placeOnCanvas(bedId, x, y, rotation, northAngle);
+  }
+);
+
+Given(
+  'an unplaced bed {string} with no type exists in location {string}',
+  async function (this: AgroWorld, name: string, locationName: string) {
+    await seedNamedBed(this, name, locationName, '');
   }
 );
 
@@ -145,15 +203,214 @@ Given(
   }
 );
 
-type LayoutBedSummary = { id: string; bedType?: string };
-type LayoutEdge = {
-  sourcePlantInstanceId: string;
-  targetPlantInstanceId: string;
+const seedNamedCrop = async (
+  world: AgroWorld,
+  cropName: string,
+  bedName: string,
+  fields: Record<string, unknown> = {}
+): Promise<string> => {
+  world.bedId = namedId(world, bedName);
+  const cropId = random.uuid();
+  await seedCropInCurrentBed(world, { _id: toMongoId(cropId), ...fields });
+  world.namedIds.set(cropName, cropId);
+  return cropId;
+};
+
+Given(
+  'a crop named {string} that is {word} grows in bed {string} at {int}, {int} sown on {string}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    growthStatus: string,
+    bedName: string,
+    x: number,
+    y: number,
+    sownAt: string
+  ) {
+    await seedNamedCrop(this, cropName, bedName, {
+      growthStatus,
+      position: { x, y },
+      sownAt
+    });
+  }
+);
+
+Given(
+  'a crop named {string} without position grows in bed {string}',
+  async function (this: AgroWorld, cropName: string, bedName: string) {
+    const cropId = await seedNamedCrop(this, cropName, bedName);
+    await rawCollection('plant_instances').updateOne(
+      { _id: toMongoId(cropId) },
+      { $unset: { position: '' } }
+    );
+  }
+);
+
+Given(
+  'a removed crop named {string} is in bed {string}',
+  async function (this: AgroWorld, cropName: string, bedName: string) {
+    await seedNamedCrop(this, cropName, bedName, {
+      instanceStatus: 'removed',
+      removedAt: new Date().toISOString()
+    });
+  }
+);
+
+Given(
+  "another user's crop named {string} points at bed {string}",
+  async function (this: AgroWorld, cropName: string, bedName: string) {
+    await seedNamedCrop(this, cropName, bedName, {
+      userId: toMongoId(random.uuid())
+    });
+  }
+);
+
+type VersionedDocument = { _id: Binary | string; version: number };
+
+const versionedCollection = (name: string): Collection<VersionedDocument> =>
+  suite().client.db().collection<VersionedDocument>(name);
+
+// Each change bumps the version as the matching API write does.
+const changeStored = async (
+  collection: string,
+  id: string,
+  set: Record<string, unknown>
+): Promise<void> => {
+  const bump = { $inc: { version: 1 } };
+  const result = await versionedCollection(collection).updateOne(
+    { _id: toMongoId(id) },
+    Object.keys(set).length > 0 ? { $set: set, ...bump } : bump
+  );
+  assert.strictEqual(result.matchedCount, 1, `Nothing stored with id ${id}`);
+};
+
+const changeCrop = async (
+  world: AgroWorld,
+  cropName: string,
+  set: Record<string, unknown>
+): Promise<void> => {
+  await changeStored('plant_instances', namedId(world, cropName), set);
+};
+
+const changeBed = async (
+  world: AgroWorld,
+  bedName: string,
+  set: Record<string, unknown>
+): Promise<void> => {
+  await changeStored('beds', namedId(world, bedName), set);
+};
+
+Given(
+  'the crop {string} changes to {word}',
+  async function (this: AgroWorld, cropName: string, growthStatus: string) {
+    await changeCrop(this, cropName, { growthStatus });
+  }
+);
+
+Given(
+  'the crop {string} moves to {int}, {int}',
+  async function (this: AgroWorld, cropName: string, x: number, y: number) {
+    await changeCrop(this, cropName, { position: { x, y } });
+  }
+);
+
+Given(
+  'the crop {string} is removed',
+  async function (this: AgroWorld, cropName: string) {
+    await changeCrop(this, cropName, {
+      instanceStatus: 'removed',
+      removedAt: new Date().toISOString()
+    });
+  }
+);
+
+Given(
+  'the crop {string} is transplanted to bed {string}',
+  async function (this: AgroWorld, cropName: string, bedName: string) {
+    await changeCrop(this, cropName, {
+      bedId: toMongoId(namedId(this, bedName))
+    });
+  }
+);
+
+Given(
+  'the bed {string} is renamed to {string}',
+  async function (this: AgroWorld, bedName: string, name: string) {
+    await changeBed(this, bedName, { name });
+  }
+);
+
+Given(
+  'the bed {string} is resized to {int} by {int}',
+  async function (
+    this: AgroWorld,
+    bedName: string,
+    width: number,
+    height: number
+  ) {
+    await changeBed(this, bedName, { width, height });
+  }
+);
+
+Given(
+  'the bed {string} is retyped as {string}',
+  async function (this: AgroWorld, bedName: string, bedType: string) {
+    await changeBed(this, bedName, { bedType: assertBedType(bedType) });
+  }
+);
+
+Given(
+  'the bed {string} is deleted',
+  async function (this: AgroWorld, bedName: string) {
+    await changeBed(this, bedName, { deleted: true, deletedAt: new Date() });
+  }
+);
+
+Given(
+  'the location {string} moves to a newer version',
+  async function (this: AgroWorld, locationName: string) {
+    await changeStored('locations', namedId(this, locationName), {});
+  }
+);
+
+Given(
+  'I hold the layout tag of location {string}',
+  async function (this: AgroWorld, locationName: string) {
+    const response: Response = await request(suite().httpServer)
+      .get(`/api/v1/locations/${namedId(this, locationName)}/layout`)
+      .set('Authorization', `Bearer ${tokenFor(this, 'user')}`)
+      .expect(200);
+    const tag = response.headers.etag;
+    if (typeof tag !== 'string') {
+      assert.fail('The layout carries no ETag');
+    }
+
+    this.heldLayoutTag = tag;
+    this.ifNoneMatch = tag;
+  }
+);
+
+const heldLayoutTag = (world: AgroWorld): string => {
+  if (world.heldLayoutTag === undefined) {
+    assert.fail('No layout tag is held');
+  }
+  return world.heldLayoutTag;
+};
+
+Given('I use the held layout tag as If-Match', function (this: AgroWorld) {
+  this.ifMatch = heldLayoutTag(this);
+});
+
+type LayoutCropSummary = { id: string; [field: string]: unknown };
+type LayoutBedSummary = {
+  id: string;
+  bedType?: string;
+  crops?: LayoutCropSummary[];
 };
 type LayoutBody = {
+  location: { version: number };
   placedBeds: LayoutBedSummary[];
   unplacedBeds: LayoutBedSummary[];
-  companionGraph: LayoutEdge[];
 };
 
 const layoutBody = async (world: AgroWorld): Promise<LayoutBody> =>
@@ -212,26 +469,97 @@ Then(
   }
 );
 
-Then(
-  'the companion graph should not involve the crop {string}',
-  async function (this: AgroWorld, cropName: string) {
-    const cropId = namedId(this, cropName);
-    const { companionGraph } = await layoutBody(this);
+const namesToIds = (world: AgroWorld, names: string): string[] =>
+  names
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '')
+    .map((name) => namedId(world, name));
 
-    assert.isFalse(
-      companionGraph.some(
-        (edge) =>
-          edge.sourcePlantInstanceId === cropId ||
-          edge.targetPlantInstanceId === cropId
-      ),
-      `The companion graph links the seedbed crop ${cropName}`
+const placedBedCrops = async (
+  world: AgroWorld,
+  bedName: string
+): Promise<LayoutCropSummary[]> => {
+  const { crops } = await listedBed(world, bedName, 'placedBeds');
+  if (crops === undefined) {
+    assert.fail(`The placed bed ${bedName} carries no crop list`);
+  }
+  return crops;
+};
+
+Then(
+  'the placed bed {string} should list the crops {string}',
+  async function (this: AgroWorld, bedName: string, cropNames: string) {
+    const crops = await placedBedCrops(this, bedName);
+
+    assert.deepEqual(
+      crops.map((crop) => crop.id),
+      namesToIds(this, cropNames)
     );
   }
 );
 
-Then('the companion graph should be empty', async function (this: AgroWorld) {
-  assert.isEmpty((await layoutBody(this)).companionGraph);
-});
+Then(
+  'the placed bed {string} should list no crops',
+  async function (this: AgroWorld, bedName: string) {
+    assert.deepEqual(await placedBedCrops(this, bedName), []);
+  }
+);
+
+Then(
+  'the unplaced bed {string} should carry no crop list',
+  async function (this: AgroWorld, bedName: string) {
+    assert.notProperty(await listedBed(this, bedName, 'unplacedBeds'), 'crops');
+  }
+);
+
+Then(
+  'the layout crop {string} should hold exactly the fields {string}',
+  async function (this: AgroWorld, cropName: string, fields: string) {
+    const cropId = namedId(this, cropName);
+    const crop = (await layoutBody(this)).placedBeds
+      .flatMap((bed) => bed.crops ?? [])
+      .find((listed) => listed.id === cropId);
+    if (crop === undefined) {
+      assert.fail(`The layout does not list the crop ${cropName}`);
+    }
+
+    assert.sameMembers(
+      Object.keys(crop),
+      fields.split(',').map((field) => field.trim())
+    );
+  }
+);
+
+Then(
+  'the layout should not carry a companion graph',
+  async function (this: AgroWorld) {
+    assert.notProperty(await layoutBody(this), 'companionGraph');
+  }
+);
+
+Then(
+  'the response ETag should differ from the held layout tag',
+  async function (this: AgroWorld) {
+    assert.notStrictEqual(
+      (await currentResponse(this)).headers.etag,
+      heldLayoutTag(this)
+    );
+  }
+);
+
+Then(
+  'the response ETag should be the location version extended with a digest',
+  async function (this: AgroWorld) {
+    const response = await currentResponse(this);
+    const { version } = (response.body as LayoutBody).location;
+
+    assert.match(
+      String(response.headers.etag),
+      new RegExp(String.raw`^"${version}-[1-9]\d*"$`)
+    );
+  }
+);
 
 Then(
   'the bed {string} should be stored at {int}, {int}',

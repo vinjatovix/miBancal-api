@@ -1,8 +1,10 @@
 import type { PaginatedResult } from '../../../../../../shared/domain/query/interfaces/PaginatedResult.js';
 import type { PaginationParams } from '../../../../../../shared/domain/query/interfaces/PaginationParams.js';
 import type { Nullable } from '../../../../../../shared/domain/types/Nullable.js';
+import type { CoordinatesPrimitives } from '../../../../../../shared/domain/value-objects/interfaces/index.js';
 import type { WriteOutcome } from '../../../../../shared/domain/repositories/WriteOutcome.js';
 import type { PlantInstance } from '../../entities/PlantInstance.js';
+import type { CropGrowthStatus } from '../../entities/types/CropGrowthStatus.js';
 import type { PlantInstancePrimitives } from '../../entities/types/PlantInstancePrimitives.js';
 
 export type ListPlantInstancesParams = {
@@ -22,6 +24,16 @@ export type ListPlantInstancesParams = {
 export type PlantInstanceRef = {
   id: string;
   bedId: string;
+};
+
+/** What drawing a crop needs; `position` is absent when the crop has none, never `null`. */
+export type PlantInstanceOutline = {
+  id: string;
+  bedId: string;
+  plantId: string;
+  position?: CoordinatesPrimitives;
+  growthStatus: CropGrowthStatus;
+  version: number;
 };
 
 export interface PlantInstanceRepository {
@@ -51,6 +63,11 @@ export interface PlantInstanceRepository {
     bedIds: string[],
     userId: string
   ): Promise<PlantInstanceRef[]>;
+  /** Same filter and order as `findActiveByBedIds`, reading only what drawing needs. */
+  findActiveOutlinesByBedIds(
+    bedIds: string[],
+    userId: string
+  ): Promise<PlantInstanceOutline[]>;
   findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]>;
   markAllInBedAsRemoved(
     bedId: string,

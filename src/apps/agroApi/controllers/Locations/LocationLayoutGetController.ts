@@ -33,9 +33,12 @@ export class LocationLayoutGetController extends HttpController {
       const { params } = getValidatedRequest(res, getLocationLayoutRequest);
       const user = res.locals.user as UserSessionInfo;
 
-      const layout = await this.getLocationLayout.execute(params.id, user.id);
+      const { layout, digest } = await this.getLocationLayout.execute(
+        params.id,
+        user.id
+      );
 
-      setVersionETag(res, layout.location.version);
+      setVersionETag(res, layout.location.version, digest);
       res.status(this.status()).json(layout);
     } catch (error) {
       next(error);

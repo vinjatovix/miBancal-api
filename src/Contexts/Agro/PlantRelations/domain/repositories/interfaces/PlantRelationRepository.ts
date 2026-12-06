@@ -14,7 +14,6 @@ export interface PlantRelationRepository {
     plantAId: string,
     plantBId: string
   ): Promise<PlantRelation[]>;
-  findForPlantBatch(plantIds: string[]): Promise<PlantRelation[]>;
   findApplicableForTaxa(criteria: {
     readonly plantIds: readonly string[];
     readonly genera: readonly string[];

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextFunction } from 'express';
 import httpStatus from 'http-status';
 
@@ -12,8 +12,6 @@ import { BedRepositoryMock } from '../../../../Contexts/Agro/Beds/__mocks__/BedR
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../../Contexts/Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
-import { PlantRelationRepositoryMock } from '../../../../Contexts/Agro/PlantRelations/__mocks__/PlantRelationRepositoryMock.js';
-import { PlantRepositoryMock } from '../../../../Contexts/Agro/Plants/__mocks__/PlantRepositoryMock.js';
 import {
   buildNext,
   buildRequest,
@@ -32,23 +30,18 @@ describe('LocationLayoutGetController', () => {
   let locationRepository: LocationRepositoryMock;
   let bedRepository: BedRepositoryMock;
   let plantInstanceRepository: PlantInstanceRepositoryMock;
-  let plantRepository: PlantRepositoryMock;
-  let plantRelationRepository: PlantRelationRepositoryMock;
+  let getLocationLayout: GetLocationLayout;
   let controller: LocationLayoutGetController;
 
   beforeEach(() => {
     locationRepository = new LocationRepositoryMock();
     bedRepository = new BedRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
-    plantRepository = new PlantRepositoryMock();
-    plantRelationRepository = new PlantRelationRepositoryMock();
 
-    const getLocationLayout = new GetLocationLayout({
+    getLocationLayout = new GetLocationLayout({
       locationRepository,
       bedRepository,
-      plantInstanceRepository,
-      plantRepository,
-      plantRelationRepository
+      plantInstanceRepository
     });
 
     controller = new LocationLayoutGetController({
@@ -78,10 +71,51 @@ describe('LocationLayoutGetController', () => {
       expect.objectContaining({
         location: expect.objectContaining({ id: location.id }),
         placedBeds: [],
-        unplacedBeds: [],
-        companionGraph: []
+        unplacedBeds: []
       })
     );
+  });
+
+  const runWithResult = async (
+    digest: number
+  ): Promise<ReturnType<typeof buildResponse>> => {
+    const location = LocationFactory.domainBase({
+      userId: createUserId(sessionUser.id),
+      version: 7
+    });
+    const layout = {
+      location: { id: location.id, name: location.name, version: 7 },
+      placedBeds: [],
+      unplacedBeds: []
+    };
+    jest
+      .spyOn(getLocationLayout, 'execute')
+      .mockResolvedValue({ layout, digest });
+    const req = buildRequest({ params: { id: location.id } });
+    const response = buildResponse({ user: sessionUser });
+
+    await runWithValidation(getLocationLayoutRequest, req, response.res);
+    await controller.run(req, response.res, buildNext() as NextFunction);
+
+    return response;
+  };
+
+  it('extends the tag with the layout digest and sends only the layout', async () => {
+    const { set, json } = await runWithResult(123);
+
+    expect(set).toHaveBeenCalledWith('ETag', '"7-123"');
+    expect(json).toHaveBeenCalledWith(
+      expect.not.objectContaining({ digest: expect.anything() })
+    );
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({ placedBeds: [], unplacedBeds: [] })
+    );
+  });
+
+  it('tags a layout without beds with the location version alone', async () => {
+    const { set } = await runWithResult(0);
+
+    expect(set).toHaveBeenCalledWith('ETag', '"7"');
   });
 
   it('forwards error to next when location is not found', async () => {

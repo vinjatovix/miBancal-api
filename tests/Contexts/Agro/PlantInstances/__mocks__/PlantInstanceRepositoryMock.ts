@@ -3,6 +3,7 @@ import type { PlantInstancePrimitives } from '../../../../../src/Contexts/Agro/P
 import { PlantInstanceLifecycleStatus } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantLifecycleStatus.js';
 import type {
   ListPlantInstancesParams,
+  PlantInstanceOutline,
   PlantInstanceRef,
   PlantInstanceRepository
 } from '../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -124,6 +125,29 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
   ): Promise<PlantInstanceRef[]> {
     const crops = await this.findActiveByBedIds(bedIds, userId);
     return crops.map((crop) => ({ id: crop.id, bedId: crop.bedId }));
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async findActiveOutlinesByBedIds(
+    bedIds: string[],
+    userId: string
+  ): Promise<PlantInstanceOutline[]> {
+    const crops = Array.from(this.storage.values()).filter(
+      (c) =>
+        c.userId === userId &&
+        bedIds.includes(c.bedId) &&
+        c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+    );
+    return crops.map((crop) => ({
+      id: crop.id,
+      bedId: crop.bedId,
+      plantId: crop.plantId,
+      ...(crop.position && {
+        position: { x: crop.position.x, y: crop.position.y }
+      }),
+      growthStatus: crop.growthStatus,
+      version: crop.version
+    }));
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await

@@ -47,7 +47,7 @@ Every route is auth-guarded and owner-scoped; cross-owner access answers
 | `GET`    | `/api/v1/locations/{id}`                 | Strong ETag. Returns location details including spatial attributes.                                                                                                           |
 | `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`. |
 | `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                     |
-| `GET`    | `/api/v1/locations/{id}/layout`          | Returns site canvas dimensions, placed beds with relative coordinates/rotation, projected plant coordinates, and cross-bed companion relationships. Strong ETag.              |
+| `GET`    | `/api/v1/locations/{id}/layout`          | Placed beds with their active crops, unplaced beds without; no companion graph (Iteration 84v). ETag `"<version>-<digest>"` moves with any bed or listed crop.                |
 | `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and favourable weather at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                   |
 | `GET`    | `/api/v1/anomaly-alerts`                 | For the user: how many distinct anomalies threaten crops `now` and `soon`, per active location and in total (§3.2). One object, no pagination, no ETag.                       |
 | `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.       |
@@ -98,8 +98,8 @@ Every window and every favourable-conditions entry also carries `affectedCrops`,
 `remedies` and `attention`.
 
 - **Living crops read**: the location's beds that are not deleted, their active
-  crops that are neither `harvested` nor `dead` (`PlantInstance.isLiving()`, the
-  same rule as the layout's companion graph), and, for their plants, the stored
+  crops that are neither `harvested` nor `dead` (`PlantInstance.isLiving()`), and,
+  for their plants, the stored
   slug and anomaly list, whatever the plant's status: a crop of a plant retired
   from the catalog keeps its slug and list. Every read is scoped to the owner.
 - **Indoor and greenhouse**: crops in an `indoor` bed are never listed (the outdoor
@@ -206,7 +206,11 @@ active location of the user, how many distinct anomalies of its anomaly outlook
     inside the Location's 2D canvas (`position: { x, y }`, `rotation: 0–359`). The Location
     aggregates placed beds and coordinates validation (preventing overlapping beds and canvas overflow).
 - **Location → Plant Relations & Spatial Engine**:
-  - The Location serves as the global frame of reference for `SpatialProjectionService` and
-    `CrossBedCompanionService`, projecting local crop coordinates into global coordinates and resolving
-    companion synergies/antagonisms across neighboring beds.
+  - The Location is the canvas the layout read draws: beds in canvas coordinates, crops in
+    their bed's local coordinates. Until 2026-12-06 the layout also projected crops into canvas
+    coordinates (`SpatialProjectionService`) and returned a cross-bed companion graph
+    (`CrossBedCompanionService`, Feature 052). Both were removed in
+    [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out): the only client evaluates companion links on its own unsaved planting
+    draft, and the graph dominated the layout's latency. The relations catalogue
+    (`GET /api/v1/plant-relations`) is the source for those links.
 - **Location → User**: `userId` only; `User` carries no geography or spatial state of its own.
