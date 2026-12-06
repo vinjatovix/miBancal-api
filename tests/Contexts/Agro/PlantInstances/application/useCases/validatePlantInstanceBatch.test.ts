@@ -66,8 +66,12 @@ describe('validatePlantInstanceBatch', () => {
 
     expect(result.bed.id).toBe(bed.id);
     expect(result.foundCrops).toHaveLength(2);
-    expect(result.cropsMap.get(crop1.id)).toBe(crop1);
-    expect(result.cropsMap.get(crop2.id)).toBe(crop2);
+    expect(result.cropsMap.get(crop1.id)?.toPrimitives()).toEqual(
+      crop1.toPrimitives()
+    );
+    expect(result.cropsMap.get(crop2.id)?.toPrimitives()).toEqual(
+      crop2.toPrimitives()
+    );
   });
 
   it('throws DomainNotFoundException when any requested plant instance is missing or not owned', async () => {

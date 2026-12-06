@@ -1,6 +1,7 @@
 import type { Binary, UUID } from 'mongodb';
 import type { MetadataPrimitives } from '../../../../../shared/domain/MetadataPrimitives.js';
 import type {
+  CropEndReason,
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../domain/entities/types/index.js';
@@ -25,6 +26,8 @@ export type MongoPlantInstanceDocument = {
   transplantedAt?: string;
   transplants?: MongoTransplantRecord[];
   removedAt?: string;
+  endReason?: CropEndReason;
+  endedAt?: string;
   variety?: string;
   notes?: string;
   metadata: MetadataPrimitives;

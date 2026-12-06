@@ -31,15 +31,20 @@ import {
   type TransplantRecordProps
 } from './TransplantRecord.js';
 import {
+  CropEndReason,
+  type CropEnding,
   type CropGrowthStatus,
   type CropResidence,
   type CropSite,
   type CropTransplant,
+  type EndedStay,
+  finalGrowthStatusOf,
   isTerminalGrowthStatus,
   PlantInstanceLifecycleStatus,
   type PlantInstanceDetailChanges,
   type PlantInstancePrimitives,
-  type PlantInstanceProps
+  type PlantInstanceProps,
+  TRANSPLANTED
 } from './types/index.js';
 
 type PlantInstanceState = PlantInstanceProps & { version: number };
@@ -151,6 +156,14 @@ export class PlantInstance
 
   get removedAt(): Date | undefined {
     return this.props.removedAt;
+  }
+
+  get endReason(): CropEndReason | undefined {
+    return this.props.endReason;
+  }
+
+  get endedAt(): CalendarDate | undefined {
+    return this.props.endedAt;
   }
 
   get variety(): string | undefined {
@@ -272,6 +285,17 @@ export class PlantInstance
     );
   }
 
+  endedStays(): EndedStay[] {
+    const residences = this.residences();
+    const left = this.leftStays(residences);
+    const current = residences.at(-1);
+    const { removedAt } = this.props;
+
+    return removedAt === undefined || current === undefined
+      ? left
+      : [...left, this.lastStay(current, removedAt)];
+  }
+
   moveTo(
     newPosition: Coordinates,
     actingUser: string,
@@ -299,15 +323,18 @@ export class PlantInstance
     this.commit({ position: newPosition }, actingUser, at);
   }
 
-  markAsRemoved(actingUser: string, at: Date = new Date()): void {
-    if (this.props.instanceStatus === PlantInstanceLifecycleStatus.REMOVED) {
-      throw new DomainConflictException('Plant instance is already removed');
-    }
+  markAsRemoved(
+    ending: CropEnding,
+    actingUser: string,
+    at: Date = new Date()
+  ): void {
+    this.assertActive('Plant instance is already removed');
 
     this.commit(
       {
         instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
-        removedAt: at
+        removedAt: at,
+        ...this.endingChanges(ending, at)
       },
       actingUser,
       at
@@ -351,6 +378,14 @@ export class PlantInstance
       result.removedAt = this.props.removedAt.toISOString();
     }
 
+    if (this.props.endReason !== undefined) {
+      result.endReason = this.props.endReason;
+    }
+
+    if (this.props.endedAt !== undefined) {
+      result.endedAt = this.props.endedAt.toString();
+    }
+
     if (this.props.variety !== undefined) {
       result.variety = this.props.variety;
     }
@@ -383,6 +418,10 @@ export class PlantInstance
       }),
       ...(transplants.length > 0 && { transplants }),
       ...(p.removedAt !== undefined && { removedAt: new Date(p.removedAt) }),
+      ...(p.endReason !== undefined && { endReason: p.endReason }),
+      ...(p.endedAt !== undefined && {
+        endedAt: CalendarDate.parse(p.endedAt, 'endedAt')
+      }),
       ...(p.variety !== undefined && { variety: p.variety }),
       ...(p.notes !== undefined && { notes: p.notes }),
       metadata: Metadata.fromPrimitives(p.metadata),
@@ -421,6 +460,81 @@ export class PlantInstance
     return this.props.boughtSeedling?.plantedAt ?? this.props.sownAt;
   }
 
+  private leftStays(residences: readonly CropResidence[]): EndedStay[] {
+    return residences
+      .slice(0, -1)
+      .map((residence, index) =>
+        this.transplantedStay(residence, residences[index + 1] ?? residence)
+      );
+  }
+
+  private transplantedStay(
+    residence: CropResidence,
+    next: CropResidence
+  ): EndedStay {
+    return {
+      bedId: residence.bedId,
+      enteredAt: residence.from,
+      endedAt: next.from,
+      lastDay: next.from,
+      endReason:
+        this.props.endReason === CropEndReason.MISTAKE
+          ? CropEndReason.MISTAKE
+          : TRANSPLANTED
+    };
+  }
+
+  private lastStay(residence: CropResidence, removedAt: Date): EndedStay {
+    const { endReason, endedAt, position } = this.props;
+
+    return {
+      bedId: residence.bedId,
+      enteredAt: residence.from,
+      lastDay: endedAt ?? CalendarDate.utcDayOf(removedAt),
+      removedAt,
+      ...(endedAt !== undefined && { endedAt }),
+      ...(endReason !== undefined && { endReason }),
+      ...(position !== undefined && { position })
+    };
+  }
+
+  private currentBedEntryDay(): CalendarDate {
+    return this.transplantedAt ?? this.firstBedDay();
+  }
+
+  private endingChanges(
+    ending: CropEnding,
+    at: Date
+  ): PlantInstanceMutationChanges {
+    if (ending.reason === CropEndReason.MISTAKE) {
+      return { endReason: ending.reason };
+    }
+
+    const endedAt = ending.on ?? CalendarDate.utcDayOf(at);
+    this.assertEndDayWithinBounds(endedAt, at);
+
+    return {
+      endReason: ending.reason,
+      endedAt,
+      growthStatus: finalGrowthStatusOf(ending.reason)
+    };
+  }
+
+  private assertEndDayWithinBounds(endedAt: CalendarDate, at: Date): void {
+    if (endedAt.isBefore(this.currentBedEntryDay())) {
+      throw new InvalidArgumentException(
+        'A crop cannot end before the day it entered its bed',
+        { endedAt: 'must not be earlier than the day the crop entered its bed' }
+      );
+    }
+
+    if (CalendarDate.latestDayOnEarth(at).isBefore(endedAt)) {
+      throw new InvalidArgumentException('A crop cannot end in the future', {
+        endedAt: 'must not be in the future'
+      });
+    }
+  }
+
   private commit(
     changes: PlantInstanceMutationChanges,
     user: string,
@@ -449,6 +563,7 @@ export class PlantInstance
 
   private assertInvariants(props: PlantInstanceProps): void {
     this.assertLifecycleInvariants(props);
+    this.assertEndingConsistent(props);
     this.assertCoordinatesInvariants(props.position);
     this.assertVariety(props.variety);
     this.assertNotes(props.notes);
@@ -640,6 +755,44 @@ export class PlantInstance
     ) {
       throw new InvalidArgumentException(
         'Invalid PlantInstance: removedAt is required when instanceStatus is REMOVED'
+      );
+    }
+  }
+
+  private assertEndingConsistent({
+    endReason,
+    endedAt,
+    instanceStatus,
+    growthStatus
+  }: PlantInstanceProps): void {
+    if (
+      endReason !== undefined &&
+      instanceStatus !== PlantInstanceLifecycleStatus.REMOVED
+    ) {
+      throw new InvalidArgumentException(
+        'Invalid PlantInstance: endReason only allowed when instanceStatus is REMOVED'
+      );
+    }
+
+    if (endReason === undefined || endReason === CropEndReason.MISTAKE) {
+      this.assertNoEndDay(endedAt);
+      return;
+    }
+
+    if (
+      endedAt === undefined ||
+      growthStatus !== finalGrowthStatusOf(endReason)
+    ) {
+      throw new InvalidArgumentException(
+        `Invalid PlantInstance: a ${endReason} crop needs an end day and the ${endReason} growth status`
+      );
+    }
+  }
+
+  private assertNoEndDay(endedAt: CalendarDate | undefined): void {
+    if (endedAt !== undefined) {
+      throw new InvalidArgumentException(
+        'Invalid PlantInstance: endedAt only allowed for a harvested or dead crop'
       );
     }
   }

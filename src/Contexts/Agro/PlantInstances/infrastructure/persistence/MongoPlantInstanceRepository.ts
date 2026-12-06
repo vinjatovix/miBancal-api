@@ -12,10 +12,12 @@ import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mo
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type { TransplantRecordPrimitives } from '../../domain/entities/TransplantRecord.js';
 import {
+  CropEndReason,
   PlantInstanceLifecycleStatus,
   type PlantInstancePrimitives
 } from '../../domain/entities/types/index.js';
 import type {
+  EndedStaySourceParams,
   ListPlantInstancesParams,
   PlantInstanceOutline,
   PlantInstanceRef,
@@ -265,6 +267,37 @@ export class MongoPlantInstanceRepository
     return this.findActiveByBedIds([bedId], userId);
   }
 
+  async findEndedStaySources({
+    userId,
+    bedIds,
+    includeMistakes,
+    enteredNotAfter
+  }: EndedStaySourceParams): Promise<PlantInstance[]> {
+    const shared: UnknownRecord = {
+      userId: toMongoId(userId),
+      ...(!includeMistakes && { endReason: { $ne: CropEndReason.MISTAKE } }),
+      ...(enteredNotAfter !== undefined && {
+        sownAt: { $lte: enteredNotAfter }
+      })
+    };
+    // Each branch carries the whole filter and nothing stays outside `$or`,
+    // so the planner picks an index per branch instead of one scan of all the
+    // user's crops.
+    const documents = await this.collection()
+      .find<MongoPlantInstanceDocument>(
+        {
+          $or: this.endedStaySourceClauses(bedIds).map((clause) => ({
+            ...shared,
+            ...clause
+          }))
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((doc) => this.toDomain(doc));
+  }
+
   async markAllInBedAsRemoved(
     bedId: string,
     userId: string,
@@ -290,6 +323,17 @@ export class MongoPlantInstanceRepository
     );
 
     return result.modifiedCount;
+  }
+
+  private endedStaySourceClauses(bedIds: readonly string[]): UnknownRecord[] {
+    const beds = { $in: bedIds.map((id) => toMongoId(id)) };
+
+    return [
+      { bedId: beds, instanceStatus: PlantInstanceLifecycleStatus.REMOVED },
+      // Repeats the partial filter of the transplant-source index so the
+      // planner can choose it for this branch.
+      { transplants: { $exists: true }, 'transplants.fromBedId': beds }
+    ];
   }
 
   private activeInBedsFilter(bedIds: string[], userId: string): UnknownRecord {

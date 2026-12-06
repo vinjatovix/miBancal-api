@@ -504,8 +504,13 @@ describe('batchRequestSchemas', () => {
       const req = buildRequest({
         body: {
           items: [
-            { id: validCropId1, version: 0 },
-            { id: validCropId2, version: 1 }
+            { id: validCropId1, version: 0, reason: 'mistake' },
+            {
+              id: validCropId2,
+              version: 1,
+              reason: 'harvested',
+              endedAt: '2026-09-15'
+            }
           ]
         }
       });
@@ -531,13 +536,73 @@ describe('batchRequestSchemas', () => {
     it('rejects duplicate IDs within remove batch', async () => {
       const errors = await errorsOf(batchRemovePlantInstancesRequest, {
         items: [
-          { id: validCropId1, version: 0 },
-          { id: validCropId1, version: 0 }
+          { id: validCropId1, version: 0, reason: 'dead' },
+          { id: validCropId1, version: 0, reason: 'dead' }
         ]
       });
 
       expect(errors).toHaveProperty('items');
       expect(errors.items).toBe('Duplicate item IDs within batch');
+    });
+
+    it('requires the reason of each item', async () => {
+      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+        items: [
+          { id: validCropId1, version: 0, reason: 'dead' },
+          { id: validCropId2, version: 0 }
+        ]
+      });
+
+      expect(Object.keys(errors)).toEqual(['items.1.reason']);
+    });
+
+    it('refuses an unknown reason', async () => {
+      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+        items: [{ id: validCropId1, version: 0, reason: 'eaten' }]
+      });
+
+      expect(Object.keys(errors)).toEqual(['items.0.reason']);
+    });
+
+    it('refuses an end day on an item removed by mistake', async () => {
+      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+        items: [
+          { id: validCropId1, version: 0, reason: 'harvested' },
+          {
+            id: validCropId2,
+            version: 0,
+            reason: 'mistake',
+            endedAt: '2026-09-15'
+          }
+        ]
+      });
+
+      expect(Object.keys(errors)).toEqual(['items.1.endedAt']);
+    });
+
+    it('refuses an end day that is not a calendar day', async () => {
+      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+        items: [
+          {
+            id: validCropId1,
+            version: 0,
+            reason: 'harvested',
+            endedAt: '2026-02-30'
+          }
+        ]
+      });
+
+      expect(Object.keys(errors)).toEqual(['items.0.endedAt']);
+    });
+
+    it('refuses an unknown item field', async () => {
+      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+        items: [
+          { id: validCropId1, version: 0, reason: 'dead', growthStatus: 'dead' }
+        ]
+      });
+
+      expect(errors).toHaveProperty(['items.0.growthStatus'], 'Unknown field');
     });
   });
 
@@ -561,7 +626,7 @@ describe('batchRequestSchemas', () => {
       operation: 'remove',
       schemas: batchRemovePlantInstancesRequest,
       bodyWith: (ids: string[]): Record<string, unknown> => ({
-        items: ids.map((id) => ({ id, version: 0 }))
+        items: ids.map((id) => ({ id, version: 0, reason: 'harvested' }))
       })
     }
   ])('batch $operation size limit', ({ schemas, bodyWith }) => {

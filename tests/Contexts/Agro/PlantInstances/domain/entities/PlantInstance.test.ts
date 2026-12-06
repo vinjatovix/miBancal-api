@@ -1,5 +1,6 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
+import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropEndReason.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropGrowthStatus.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantLifecycleStatus.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
@@ -222,7 +223,11 @@ describe('PlantInstance', () => {
     });
     const removalTime = new Date('2026-06-30T10:00:00.000Z');
 
-    plant.markAsRemoved('remover-user', removalTime);
+    plant.markAsRemoved(
+      { reason: CropEndReason.MISTAKE },
+      'remover-user',
+      removalTime
+    );
 
     expect(plant.instanceStatus).toBe(PlantInstanceLifecycleStatus.REMOVED);
     expect(plant.removedAt).toEqual(removalTime);
@@ -236,9 +241,9 @@ describe('PlantInstance', () => {
       removedAt: new Date()
     });
 
-    expect(() => plant.markAsRemoved('remover-user')).toThrow(
-      DomainConflictException
-    );
+    expect(() =>
+      plant.markAsRemoved({ reason: CropEndReason.MISTAKE }, 'remover-user')
+    ).toThrow(DomainConflictException);
   });
 
   it('omits optional undefined properties when serialized to primitives', () => {

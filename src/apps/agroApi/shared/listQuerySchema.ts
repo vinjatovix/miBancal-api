@@ -202,14 +202,15 @@ const pageNumber = z
   .transform(Number);
 
 // Both values are always present in the output, so every listing pages.
-const paginationSchema = z
-  .object({
-    page: pageNumber.pipe(z.int()).default(LIST_LIMITS.defaultPage),
-    limit: pageNumber
-      .pipe(z.int().max(LIST_LIMITS.maxPageSize))
-      .default(LIST_LIMITS.defaultPageSize)
-  })
-  .prefault({});
+const paginationSchema = (maxPageSize: number) =>
+  z
+    .object({
+      page: pageNumber.pipe(z.int()).default(LIST_LIMITS.defaultPage),
+      limit: pageNumber
+        .pipe(z.int().max(maxPageSize))
+        .default(LIST_LIMITS.defaultPageSize)
+    })
+    .prefault({});
 
 type Names = readonly [string, ...string[]];
 
@@ -314,6 +315,7 @@ type ListQueryCapabilities<
 > = SelectionCapabilities<FS, IS> & {
   filter: F;
   sortableKeys: K;
+  maxPageSize?: number;
 };
 
 /**
@@ -331,6 +333,7 @@ export const listQuerySchema = <
 >({
   filter,
   sortableKeys,
+  maxPageSize = LIST_LIMITS.maxPageSize,
   ...capabilities
 }: ListQueryCapabilities<F, K, FS, IS>) =>
   z
@@ -339,7 +342,7 @@ export const listQuerySchema = <
       sort: z
         .partialRecord(z.enum(sortableKeys), sortDirectionSchema)
         .exactOptional(),
-      pagination: paginationSchema,
+      pagination: paginationSchema(maxPageSize),
       ...selectionShape(capabilities)
     })
     .transform(withoutEmptySort);

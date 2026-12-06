@@ -2,6 +2,7 @@ import type { CoordinatesPrimitives } from '../../../../../../shared/domain/valu
 import type { MetadataPrimitives } from '../../../../../shared/domain/MetadataPrimitives.js';
 import type { BoughtSeedlingPrimitives } from '../../value-objects/index.js';
 import type { TransplantRecordPrimitives } from '../TransplantRecord.js';
+import type { CropEndReason } from './CropEndReason.js';
 import type { CropGrowthStatus } from './CropGrowthStatus.js';
 import type { PlantInstanceLifecycleStatus } from './PlantLifecycleStatus.js';
 
@@ -18,6 +19,8 @@ export type PlantInstancePrimitives = {
   transplantedAt?: string | undefined;
   transplants?: TransplantRecordPrimitives[] | undefined;
   removedAt?: string | undefined;
+  endReason?: CropEndReason | undefined;
+  endedAt?: string | undefined;
   variety?: string | undefined;
   notes?: string | undefined;
   metadata: MetadataPrimitives;

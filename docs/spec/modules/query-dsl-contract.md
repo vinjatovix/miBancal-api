@@ -199,7 +199,7 @@ PaginationParams {
 #### Rules (Offset)
 
 - `page` starts at 1.
-- `limit` MUST be > 0 and at most 100 (`LIST_LIMITS.maxPageSize`); above → `400`.
+- `limit` MUST be > 0 and at most 100 (`LIST_LIMITS.maxPageSize`); above → `400`. A listing MAY declare a larger cap through `listQuerySchema({ maxPageSize })` only when it pages in memory after a full read; today only the ended-crop history does (500).
 - `page` and `limit` are whole numbers written as digits (`1.5`, `1e3`, `0x10` → `400`); defaults `page: 1`, `limit: 25` are always applied.
 - Unknown pagination keys (`pagination[size]`) → `400`.
 - Susceptible to skipped or duplicated records if concurrent inserts/deletions occur during navigation.

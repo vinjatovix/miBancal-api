@@ -1,0 +1,155 @@
+import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import {
+  CropEndReason,
+  type CropEnding,
+  CropGrowthStatus,
+  PlantInstanceLifecycleStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  DomainConflictException,
+  InvalidArgumentException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/index.js';
+import { invalidArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
+import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
+
+const AT = new Date('2026-12-06T12:00:00.000Z');
+const day = (value: string): CalendarDate => CalendarDate.parse(value, 'day');
+
+const harvestedOn = (value: string): CropEnding => ({
+  reason: CropEndReason.HARVESTED,
+  on: day(value)
+});
+
+const sownOn = (value: string) =>
+  PlantInstanceMother.create({ sownAt: PlantInstanceMother.sownOn(value) });
+
+describe('PlantInstance removal with a reason', () => {
+  it('ends a harvested crop on the given day with its final growth status', () => {
+    const crop = sownOn('2026-03-10');
+
+    crop.markAsRemoved(harvestedOn('2026-09-15'), 'gardener', AT);
+
+    expect(crop.instanceStatus).toBe(PlantInstanceLifecycleStatus.REMOVED);
+    expect(crop.removedAt).toEqual(AT);
+    expect(crop.endReason).toBe(CropEndReason.HARVESTED);
+    expect(crop.endedAt?.toString()).toBe('2026-09-15');
+    expect(crop.growthStatus).toBe(CropGrowthStatus.HARVESTED);
+    expect(crop.metadata.updatedBy).toBe('gardener');
+  });
+
+  it('ends a dead crop on the UTC day of the removal when no day is given', () => {
+    const crop = sownOn('2026-03-10');
+
+    crop.markAsRemoved({ reason: CropEndReason.DEAD }, 'gardener', AT);
+
+    expect(crop.endReason).toBe(CropEndReason.DEAD);
+    expect(crop.endedAt?.toString()).toBe('2026-12-06');
+    expect(crop.growthStatus).toBe(CropGrowthStatus.DEAD);
+  });
+
+  it('records a mistake without an end day and keeps the growth status', () => {
+    const crop = PlantInstanceMother.withGrowthStatus(CropGrowthStatus.GROWING);
+
+    crop.markAsRemoved({ reason: CropEndReason.MISTAKE }, 'gardener', AT);
+
+    expect(crop.instanceStatus).toBe(PlantInstanceLifecycleStatus.REMOVED);
+    expect(crop.endReason).toBe(CropEndReason.MISTAKE);
+    expect(crop.endedAt).toBeUndefined();
+    expect(crop.growthStatus).toBe(CropGrowthStatus.GROWING);
+  });
+
+  it('lets a crop already marked harvested end as dead', () => {
+    const crop = PlantInstanceMother.withGrowthStatus(
+      CropGrowthStatus.HARVESTED
+    );
+
+    crop.markAsRemoved({ reason: CropEndReason.DEAD }, 'gardener', AT);
+
+    expect(crop.growthStatus).toBe(CropGrowthStatus.DEAD);
+  });
+
+  it('refuses to remove a removed crop again and keeps its reason and day', () => {
+    const crop = PlantInstanceMother.removedWith(
+      CropEndReason.HARVESTED,
+      '2026-09-15'
+    );
+
+    expect(() =>
+      crop.markAsRemoved({ reason: CropEndReason.DEAD }, 'gardener', AT)
+    ).toThrow(DomainConflictException);
+    expect(crop.endReason).toBe(CropEndReason.HARVESTED);
+    expect(crop.endedAt?.toString()).toBe('2026-09-15');
+  });
+
+  describe('the end day', () => {
+    it.each([
+      ['the sowing day', sownOn('2026-03-10'), '2026-03-09'],
+      [
+        'the planting day of a bought seedling',
+        PlantInstanceMother.boughtSeedling({
+          sownAt: '2026-03-01',
+          plantedAt: '2026-04-10'
+        }),
+        '2026-04-09'
+      ],
+      [
+        'the latest transplant day',
+        PlantInstanceMother.withTransplants(
+          [randomBedId(), randomBedId()],
+          ['2026-05-20']
+        ),
+        '2026-05-19'
+      ]
+    ])('must not be earlier than %s', (_bound, crop, endDay) => {
+      const errors = invalidArgumentErrorsOf(() =>
+        crop.markAsRemoved(harvestedOn(endDay), 'gardener', AT)
+      );
+
+      expect(Object.keys(errors)).toEqual(['endedAt']);
+      expect(crop.instanceStatus).toBe(PlantInstanceLifecycleStatus.ACTIVE);
+    });
+
+    it('may be the day the crop entered its bed', () => {
+      const crop = sownOn('2026-03-10');
+
+      crop.markAsRemoved(harvestedOn('2026-03-10'), 'gardener', AT);
+
+      expect(crop.endedAt?.toString()).toBe('2026-03-10');
+    });
+
+    it('may be a day already started somewhere on Earth', () => {
+      const crop = sownOn('2026-03-10');
+
+      crop.markAsRemoved(harvestedOn('2026-12-07'), 'gardener', AT);
+
+      expect(crop.endedAt?.toString()).toBe('2026-12-07');
+    });
+
+    it('must not be a day not yet started anywhere on Earth', () => {
+      const crop = sownOn('2026-03-10');
+
+      const errors = invalidArgumentErrorsOf(() =>
+        crop.markAsRemoved(harvestedOn('2026-12-08'), 'gardener', AT)
+      );
+
+      expect(Object.keys(errors)).toEqual(['endedAt']);
+    });
+
+    it('refuses the default day for a crop whose sowing is still planned', () => {
+      const crop = sownOn('2026-12-20');
+
+      expect(() =>
+        crop.markAsRemoved({ reason: CropEndReason.HARVESTED }, 'gardener', AT)
+      ).toThrow(InvalidArgumentException);
+    });
+
+    it('is not needed to remove a crop whose sowing is still planned by mistake', () => {
+      const crop = sownOn('2026-12-20');
+
+      crop.markAsRemoved({ reason: CropEndReason.MISTAKE }, 'gardener', AT);
+
+      expect(crop.endReason).toBe(CropEndReason.MISTAKE);
+    });
+  });
+});

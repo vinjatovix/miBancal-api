@@ -28,13 +28,17 @@ export class RemovePlantInstanceController extends HttpController {
     next: NextFunction
   ): Promise<void> => {
     try {
-      const { params } = getValidatedRequest(res, deletePlantInstanceRequest);
+      const { params, query } = getValidatedRequest(
+        res,
+        deletePlantInstanceRequest
+      );
       const user = res.locals.user as UserSessionInfo;
 
       await this.removePlantInstance.execute(
         params.id,
         user,
-        getExpectedVersions(res)
+        getExpectedVersions(res),
+        query
       );
 
       res.status(httpStatus.NO_CONTENT).send();

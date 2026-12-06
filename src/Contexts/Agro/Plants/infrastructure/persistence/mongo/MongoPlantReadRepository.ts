@@ -7,6 +7,7 @@ import type {
 } from '../../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../../../shared/domain/types/UnknownRecord.js';
+import { deriveGenus } from '../../../../../../shared/domain/utils/deriveGenus.js';
 import {
   fromMongoId,
   toMongoId
@@ -91,6 +92,33 @@ type StoredPlantAnomalyList = Pick<
 
 type StoredPlantTaxonomy = Pick<StoredPlantDocument, '_id'> & {
   identity: { scientificName: string; family?: string };
+};
+
+type PlantRotationTraits = {
+  readonly id: string;
+  readonly familyId: string;
+  readonly genus?: string;
+  readonly spacingCm: { min: number; max: number };
+};
+
+type StoredPlantRotationTraits = Pick<StoredPlantDocument, '_id'> & {
+  identity: { scientificName: string; family: string };
+  traits: { spacingCm: { min: number; max: number } };
+};
+
+const toRotationTraits = ({
+  _id,
+  identity,
+  traits
+}: StoredPlantRotationTraits): PlantRotationTraits => {
+  const genus = deriveGenus(identity.scientificName);
+
+  return {
+    id: fromMongoId(_id),
+    familyId: identity.family,
+    ...(genus !== undefined && { genus }),
+    spacingCm: { min: traits.spacingCm.min, max: traits.spacingCm.max }
+  };
 };
 
 // Same value as `PlantStatus.DELETED`; a type-only import keeps the read side
@@ -208,6 +236,27 @@ export class MongoPlantReadRepository
       { anomalies: anomalySlug, ...this.activeFilter() },
       { collation: this.getCollation() }
     );
+  }
+
+  async findRotationTraitsByIds(
+    ids: readonly string[]
+  ): Promise<readonly PlantRotationTraits[]> {
+    const mongoIds = [...new Set(ids)].filter(validateUuid).map(toMongoId);
+    if (mongoIds.length === 0) return [];
+
+    const filter: UnknownRecord = { _id: { $in: mongoIds } };
+    const documents = await this.collection()
+      .find<StoredPlantRotationTraits>(filter, {
+        projection: {
+          _id: 1,
+          'identity.scientificName': 1,
+          'identity.family': 1,
+          'traits.spacingCm': 1
+        }
+      })
+      .toArray();
+
+    return documents.map(toRotationTraits);
   }
 
   async findTaxonomiesByIds(

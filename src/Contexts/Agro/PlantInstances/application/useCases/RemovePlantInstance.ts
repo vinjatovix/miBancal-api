@@ -4,6 +4,7 @@ import { ensureFound } from '../../../../shared/application/utils/ensureFound.js
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import { type CropEndingInput, parseCropEnding } from './parseCropEnding.js';
 
 export type RemovePlantInstanceDependencies = {
   bedRepository: BedRepository;
@@ -29,8 +30,10 @@ export class RemovePlantInstance {
   async execute(
     id: string,
     user: UserSessionInfo,
-    expectedVersions: readonly number[]
+    expectedVersions: readonly number[],
+    ending: CropEndingInput
   ): Promise<void> {
+    const parsedEnding = parseCropEnding(ending);
     const crop = ensureFound(
       await this.plantInstanceRepository.findOwnedActiveById(id, user.id),
       'PlantInstance',
@@ -45,7 +48,7 @@ export class RemovePlantInstance {
     );
 
     const currentPrimitives = crop.toPrimitives();
-    crop.markAsRemoved(user.username, new Date());
+    crop.markAsRemoved(parsedEnding, user.username, new Date());
     const updatedPrimitives = crop.toPrimitives();
 
     // The bed version raise and the removal commit together or not at all.

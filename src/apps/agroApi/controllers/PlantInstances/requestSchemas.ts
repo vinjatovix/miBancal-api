@@ -1,8 +1,14 @@
 import { z } from 'zod';
 
-import { CropGrowthStatus } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  CropGrowthStatus,
+  STAY_END_REASONS
+} from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
+  dayRangeField,
+  enumField,
   identifierField,
   includeSchema,
   listQuerySchema,
@@ -13,6 +19,10 @@ import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
 // A one-row staggered line of closely spaced crops along a 6 m bed already
 // passes 200 items; the limit keeps a whole drafted layout in one request.
 export const MAX_CROP_BATCH_ITEMS = 1000;
+
+// The history is paged in memory after reading every candidate crop, so each
+// page costs a full read; clients read a whole rotation window at once.
+export const MAX_CROP_HISTORY_PAGE_SIZE = 500;
 
 export const plantInstanceIdParams = z.object({
   id: z.uuid()
@@ -77,9 +87,31 @@ export const getPlantInstanceByIdRequest = {
   body: emptyBody
 } satisfies RequestSchemas;
 
+const cropEndingShape = {
+  reason: z.enum(CropEndReason),
+  endedAt: z.iso.date().exactOptional()
+};
+
+const hasNoEndDayOnMistake = ({
+  reason,
+  endedAt
+}: {
+  reason: CropEndReason;
+  endedAt?: string;
+}): boolean => reason !== CropEndReason.MISTAKE || endedAt === undefined;
+
+const NO_END_DAY_ON_MISTAKE = {
+  message: 'must not be sent with the reason mistake',
+  path: ['endedAt']
+};
+
+export const deletePlantInstanceQuery = z
+  .object(cropEndingShape)
+  .refine(hasNoEndDayOnMistake, NO_END_DAY_ON_MISTAKE);
+
 export const deletePlantInstanceRequest = {
   params: plantInstanceIdParams,
-  query: emptyQuery,
+  query: deletePlantInstanceQuery,
   body: emptyBody
 } satisfies RequestSchemas;
 
@@ -91,6 +123,24 @@ export const listPlantInstancesQuery = listQuerySchema({
 
 export const listPlantInstancesRequest = {
   query: listPlantInstancesQuery,
+  body: emptyBody
+} satisfies RequestSchemas;
+
+export const listCropHistoryQuery = listQuerySchema({
+  filter: {
+    bedId: identifierField(),
+    occupiedOn: dayRangeField(),
+    endReason: enumField(STAY_END_REASONS)
+  },
+  sortableKeys: ['endedAt'],
+  maxPageSize: MAX_CROP_HISTORY_PAGE_SIZE
+}).refine((query) => query.filter?.bedId !== undefined, {
+  message: 'Required',
+  path: ['filter', 'bedId']
+});
+
+export const listCropHistoryRequest = {
+  query: listCropHistoryQuery,
   body: emptyBody
 } satisfies RequestSchemas;
 
@@ -150,10 +200,13 @@ export const batchUpdatePlantInstancesRequest = {
   body: batchUpdatePlantInstancesBody
 } satisfies RequestSchemas;
 
-export const batchRemovePlantInstanceItemSchema = z.object({
-  id: z.uuid(),
-  version: z.number().int().min(0)
-});
+export const batchRemovePlantInstanceItemSchema = z
+  .object({
+    id: z.uuid(),
+    version: z.number().int().min(0),
+    ...cropEndingShape
+  })
+  .refine(hasNoEndDayOnMistake, NO_END_DAY_ON_MISTAKE);
 
 export const batchRemovePlantInstancesBody = z.object({
   items: z

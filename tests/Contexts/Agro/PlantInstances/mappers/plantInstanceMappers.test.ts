@@ -1,6 +1,7 @@
 import { Binary } from 'bson';
 
 import { randomBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { CropEndReason } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropEndReason.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantLifecycleStatus.js';
 import type { MongoPlantInstanceDocument } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import { plantInstanceDomainMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstanceDomainMapper.js';
@@ -206,6 +207,54 @@ describe('PlantInstance Mappers', () => {
           transplantedAt: '2026-04-02'
         })
       ).toThrow(InvalidArgumentException);
+    });
+  });
+
+  describe('end reason and end day in storage', () => {
+    it('stores the end reason and the end day and reads them back', () => {
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED,
+        '2026-09-15'
+      );
+
+      const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
+      const restored = plantInstancePersistenceMapper.fromMongoDocument(doc);
+
+      expect(doc.endReason).toBe('harvested');
+      expect(doc.endedAt).toBe('2026-09-15');
+      expect(restored.endReason).toBe(CropEndReason.HARVESTED);
+      expect(restored.endedAt?.toString()).toBe('2026-09-15');
+      expect(restored.toPrimitives()).toEqual(crop.toPrimitives());
+    });
+
+    it('stores neither key for a crop that has not ended', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      expect(doc).not.toHaveProperty('endReason');
+      expect(doc).not.toHaveProperty('endedAt');
+    });
+
+    it('stores no end day for a crop removed by mistake', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.removedWith(CropEndReason.MISTAKE)
+      );
+
+      expect(doc.endReason).toBe('mistake');
+      expect(doc).not.toHaveProperty('endedAt');
+    });
+
+    it('stores neither key for a crop removed before end reasons existed', () => {
+      const crop = PlantInstanceMother.legacyRemoved();
+
+      const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
+      const restored = plantInstancePersistenceMapper.fromMongoDocument(doc);
+
+      expect(doc).not.toHaveProperty('endReason');
+      expect(doc).not.toHaveProperty('endedAt');
+      expect(restored.toPrimitives()).not.toHaveProperty('endReason');
+      expect(restored.toPrimitives()).not.toHaveProperty('endedAt');
     });
   });
 

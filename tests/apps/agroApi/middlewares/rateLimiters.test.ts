@@ -1,3 +1,5 @@
+import type { Server } from 'node:http';
+
 import express, { type RequestHandler } from 'express';
 import request from 'supertest';
 
@@ -42,39 +44,47 @@ const appWithUserLimiter = (max: number) => {
   return app;
 };
 
-const statusesOf = async (
+// One server bound to 127.0.0.1 for the whole series: `request(app)` opens a
+// server per request on the wildcard address, and a socket another test process
+// binds to 127.0.0.1 on that same port can take the request and answer 404.
+const listenOnLoopback = (app: express.Express): Promise<Server> =>
+  new Promise((resolve) => {
+    const server = app.listen(0, '127.0.0.1', () => resolve(server));
+  });
+
+const sendSeries = async (
   app: express.Express,
-  count: number
+  count: number,
+  headers: Record<string, string> = {}
 ): Promise<number[]> => {
+  const server = await listenOnLoopback(app);
   const statuses: number[] = [];
-  for (let sent = 0; sent < count; sent += 1) {
-    statuses.push(
-      (await request(app).post('/limited').set('Connection', 'close')).status
-    );
+
+  try {
+    for (let sent = 0; sent < count; sent += 1) {
+      statuses.push(
+        (
+          await request(server)
+            .post('/limited')
+            .set({ ...headers, Connection: 'close' })
+        ).status
+      );
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 
   return statuses;
 };
 
-const statusesForUser = async (
+const statusesOf = (app: express.Express, count: number): Promise<number[]> =>
+  sendSeries(app, count);
+
+const statusesForUser = (
   app: express.Express,
   userId: string,
   count: number
-): Promise<number[]> => {
-  const statuses: number[] = [];
-  for (let sent = 0; sent < count; sent += 1) {
-    statuses.push(
-      (
-        await request(app)
-          .post('/limited')
-          .set('x-user', userId)
-          .set('Connection', 'close')
-      ).status
-    );
-  }
-
-  return statuses;
-};
+): Promise<number[]> => sendSeries(app, count, { 'x-user': userId });
 
 describe('rate limit config', () => {
   describe('registration limiter', () => {

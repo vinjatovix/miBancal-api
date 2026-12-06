@@ -4,9 +4,11 @@ import type { BedRepository } from '../../../Beds/domain/repositories/interfaces
 import type { PlantInstancePrimitives } from '../../domain/entities/types/index.js';
 import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import { atBatchItem } from './atBatchItem.js';
+import { type CropEndingInput, parseCropEnding } from './parseCropEnding.js';
 import { validatePlantInstanceBatch } from './validatePlantInstanceBatch.js';
 
-export type RemovePlantInstanceBatchItemInput = {
+export type RemovePlantInstanceBatchItemInput = CropEndingInput & {
   id: string;
   version: number;
 };
@@ -53,10 +55,12 @@ export class RemovePlantInstanceBatch {
       updated: PlantInstancePrimitives;
     }> = [];
 
-    for (const item of input.items) {
+    for (const [index, item] of input.items.entries()) {
       const crop = cropsMap.get(createPlantInstanceId(item.id))!;
       const currentPrimitives = crop.toPrimitives();
-      crop.markAsRemoved(user.username, at);
+      atBatchItem(index, () => {
+        crop.markAsRemoved(parseCropEnding(item), user.username, at);
+      });
       const updatedPrimitives = crop.toPrimitives();
       diffs.push({ current: currentPrimitives, updated: updatedPrimitives });
     }

@@ -35,6 +35,10 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
       ...(document.removedAt !== undefined && {
         removedAt: document.removedAt
       }),
+      ...(document.endReason !== undefined && {
+        endReason: document.endReason
+      }),
+      ...(document.endedAt !== undefined && { endedAt: document.endedAt }),
       ...(document.variety !== undefined && { variety: document.variety }),
       ...(document.notes !== undefined && { notes: document.notes }),
       metadata: document.metadata,
@@ -75,6 +79,14 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
 
     if (instance.removedAt !== undefined) {
       doc.removedAt = instance.removedAt.toISOString();
+    }
+
+    if (instance.endReason !== undefined) {
+      doc.endReason = instance.endReason;
+    }
+
+    if (instance.endedAt !== undefined) {
+      doc.endedAt = instance.endedAt.toString();
     }
 
     if (instance.variety !== undefined) {
