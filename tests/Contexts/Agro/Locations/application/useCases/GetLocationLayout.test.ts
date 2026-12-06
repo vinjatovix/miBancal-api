@@ -8,6 +8,7 @@ import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js'
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
+import { TransplantRecordMother } from '../../../PlantInstances/domain/mothers/TransplantRecordMother.js';
 import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
 
@@ -161,9 +162,27 @@ describe('GetLocationLayout', () => {
           plantId: crop.plantId,
           position: { x: crop.position?.x, y: crop.position?.y },
           growthStatus: CropGrowthStatus.HARVESTED,
-          version: 4
+          version: 4,
+          enteredAt: PlantInstanceMother.DEFAULT_SOWN_AT
         }
       ]);
+    });
+
+    it('lists the day a crop entered its bed rather than its sowing day', async () => {
+      const location = seedLocation();
+      const bed = placedBed(location.id, 0);
+      cropIn(bed.id, {
+        sownAt: PlantInstanceMother.sownOn('2026-03-10'),
+        boughtSeedling: PlantInstanceMother.seedlingRecord('2026-04-02'),
+        transplants: TransplantRecordMother.chainEndingIn(bed.id, [
+          '2026-04-15',
+          '2026-05-20'
+        ])
+      });
+
+      const { layout } = await useCase.execute(location.id, USER_ID);
+
+      expect(layout.placedBeds[0]?.crops[0]?.enteredAt).toBe('2026-05-20');
     });
 
     it('leaves the position out of a crop without one', async () => {

@@ -32,7 +32,15 @@ const BED_CROPS_SORT = { sownAt: 1, _id: 1 } as const;
 
 type MongoPlantInstanceOutline = Pick<
   MongoPlantInstanceDocument,
-  '_id' | 'bedId' | 'plantId' | 'position' | 'growthStatus' | 'version'
+  | '_id'
+  | 'bedId'
+  | 'plantId'
+  | 'position'
+  | 'growthStatus'
+  | 'version'
+  | 'sownAt'
+  | 'boughtSeedling'
+  | 'transplantedAt'
 >;
 
 const OUTLINE_PROJECTION = {
@@ -41,7 +49,10 @@ const OUTLINE_PROJECTION = {
   plantId: 1,
   position: 1,
   growthStatus: 1,
-  version: 1
+  version: 1,
+  sownAt: 1,
+  'boughtSeedling.plantedAt': 1,
+  transplantedAt: 1
 } as const;
 
 const toOutline = (doc: MongoPlantInstanceOutline): PlantInstanceOutline => ({
@@ -50,7 +61,14 @@ const toOutline = (doc: MongoPlantInstanceOutline): PlantInstanceOutline => ({
   plantId: fromMongoId(doc.plantId),
   ...(doc.position && { position: { x: doc.position.x, y: doc.position.y } }),
   growthStatus: doc.growthStatus,
-  version: doc.version
+  version: doc.version,
+  sownAt: doc.sownAt,
+  ...(doc.boughtSeedling && {
+    boughtSeedlingPlantedAt: doc.boughtSeedling.plantedAt
+  }),
+  ...(doc.transplantedAt !== undefined && {
+    transplantedAt: doc.transplantedAt
+  })
 });
 
 export type MongoPlantInstanceRepositoryDependencies = {

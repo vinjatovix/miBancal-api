@@ -491,6 +491,48 @@ Feature: Batch Plant Instances Operations
             | an end day before the sowing | , "reason": "dead", "endedAt": "2026-03-09"         | items.1.endedAt |
             | an end day in the future     | , "reason": "dead", "endedAt": "2999-01-01"         | items.1.endedAt |
 
+    Scenario: A shared end day is accepted from the latest day the selected crops entered their bed
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And a bought seedling "c2" sown on "2026-03-01" and planted on "2026-04-02" grows in bed "North" at 50, 20
+        When I send a DELETE user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    { "id": "<c1>", "version": 0, "reason": "harvested", "endedAt": "2026-04-02" },
+                    { "id": "<c2>", "version": 0, "reason": "harvested", "endedAt": "2026-04-02" }
+                ]
+            }
+            """
+        Then the response status code should be 204
+        And the stored crop "c1" should be removed with reason "harvested", end day "2026-04-02" and growth status "harvested"
+        And the stored crop "c2" should be removed with reason "harvested", end day "2026-04-02" and growth status "harvested"
+
+    Scenario: A shared end day before the latest day the selected crops entered their bed changes nothing
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And a bought seedling "c2" sown on "2026-03-01" and planted on "2026-04-02" grows in bed "North" at 50, 20
+        When I send a DELETE user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    { "id": "<c1>", "version": 0, "reason": "harvested", "endedAt": "2026-04-01" },
+                    { "id": "<c2>", "version": 0, "reason": "harvested", "endedAt": "2026-04-01" }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "items.1.endedAt"
+        And the bed "North" should be stored at version 0 with its crops unchanged
+        And the bed "North" should hold 2 active crops
+
     Scenario: A batch removal with crops of two beds is refused
         Given a family exists
         And a plant with min spacing 10 exists

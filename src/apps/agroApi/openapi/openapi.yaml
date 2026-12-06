@@ -6903,8 +6903,9 @@ components:
         `dead` (refused with `mistake`); defaults to the current UTC day. Not
         earlier than the day the crop entered its current bed (latest
         transplant day, else a bought seedling's planting day, else `sownAt`),
-        and not a day that has not yet started anywhere on Earth. Send the
-        gardener's local day.
+        which the location layout lists as each crop's `enteredAt`, and not a
+        day that has not yet started anywhere on Earth. Send the gardener's
+        local day.
 
     CropStayEndReason:
       type: string
@@ -8661,7 +8662,7 @@ components:
     LayoutCrop:
       type: object
       additionalProperties: false
-      required: [id, plantId, growthStatus, version]
+      required: [id, plantId, growthStatus, version, enteredAt]
       properties:
         id:
           type: string
@@ -8678,6 +8679,18 @@ components:
         version:
           type: integer
           minimum: 0
+        enteredAt:
+          description: >
+            First day of the crop's stay in this bed: its latest transplant
+            day, else a bought seedling's planting day, else its sowing day
+            (`sownAt`). Always present, including on crops created before
+            transplants or bought seedlings existed. It is the earliest end day
+            (`CropEndDay`) a `harvested` or `dead` removal accepts for this
+            crop, and the `enteredAt` the crop history reports for this stay
+            once it ends. May be later than today when the sowing day is
+            planned ahead; then only a removal by `mistake` is possible.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
 
     UnplacedBedSummary:
       type: object

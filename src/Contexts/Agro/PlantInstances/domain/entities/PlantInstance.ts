@@ -18,6 +18,7 @@ import {
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId, type BedId } from '../../../Beds/domain/BedId.js';
 import { createPlantId, type PlantId } from '../../../Plants/domain/PlantId.js';
+import { bedEntryDayOf, type BedEntryDays } from '../bedEntryDay.js';
 import { boughtSeedlingAfter } from '../boughtSeedlingAfter.js';
 import { PlantInstanceTransplanted } from '../events/index.js';
 import { growthStatusAfterTransplant } from '../growthStatusAfterTransplant.js';
@@ -457,7 +458,14 @@ export class PlantInstance
   }
 
   private firstBedDay(): CalendarDate {
-    return this.props.boughtSeedling?.plantedAt ?? this.props.sownAt;
+    return bedEntryDayOf(this.firstBedDays());
+  }
+
+  private firstBedDays(): BedEntryDays<CalendarDate> {
+    return {
+      sownAt: this.props.sownAt,
+      boughtSeedlingPlantedAt: this.props.boughtSeedling?.plantedAt
+    };
   }
 
   private leftStays(residences: readonly CropResidence[]): EndedStay[] {
@@ -499,7 +507,10 @@ export class PlantInstance
   }
 
   private currentBedEntryDay(): CalendarDate {
-    return this.transplantedAt ?? this.firstBedDay();
+    return bedEntryDayOf({
+      ...this.firstBedDays(),
+      transplantedAt: this.transplantedAt
+    });
   }
 
   private endingChanges(

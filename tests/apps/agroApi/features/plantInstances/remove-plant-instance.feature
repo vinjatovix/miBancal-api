@@ -102,6 +102,42 @@ Feature: Remove Plant Instance (Crop)
             | the end day is before the sowing           | ?reason=harvested&endedAt=2026-03-09     | endedAt |
             | the end day has not started anywhere yet   | ?reason=harvested&endedAt=2999-01-01     | endedAt |
 
+    Scenario Outline: A crop ends on the day it entered its bed when <case>
+        Given a family exists
+        And a plant exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And <crop>
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/plant-instances/<tomato>?reason=harvested&endedAt=<endedAt>"
+        Then the response status code should be 204
+        And the stored crop "tomato" should be removed with reason "harvested", end day "<endedAt>" and growth status "harvested"
+
+        Examples:
+            | case                      | crop                                                                                                        | endedAt    |
+            | it was sown in place      | a planted crop "tomato" sown on "2026-03-10" grows in bed "North" at 30, 30                                 | 2026-03-10 |
+            | it is a bought seedling   | a bought seedling "tomato" sown on "2026-03-01" and planted on "2026-04-02" grows in bed "North" at 30, 30  | 2026-04-02 |
+            | it was transplanted twice | a crop "tomato" sown on "2026-03-10" grows in bed "North" at 30, 30 after moves on "2026-04-15, 2026-05-20" | 2026-05-20 |
+
+    Scenario Outline: A crop cannot end the day before it entered its bed when <case>
+        Given a family exists
+        And a plant exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And <crop>
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/plant-instances/<tomato>?reason=harvested&endedAt=<endedAt>"
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "endedAt"
+        And the bed "North" should hold 1 active crops
+
+        Examples:
+            | case                      | crop                                                                                                        | endedAt    |
+            | it was sown in place      | a planted crop "tomato" sown on "2026-03-10" grows in bed "North" at 30, 30                                 | 2026-03-09 |
+            | it is a bought seedling   | a bought seedling "tomato" sown on "2026-03-01" and planted on "2026-04-02" grows in bed "North" at 30, 30  | 2026-04-01 |
+            | it was transplanted twice | a crop "tomato" sown on "2026-03-10" grows in bed "North" at 30, 30 after moves on "2026-04-15, 2026-05-20" | 2026-05-19 |
+
     Scenario: A crop already removed is not found and keeps its reason and end day
         Given a family exists
         And a plant exists

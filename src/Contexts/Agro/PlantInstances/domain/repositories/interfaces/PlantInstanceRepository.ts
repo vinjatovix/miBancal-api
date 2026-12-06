@@ -26,7 +26,10 @@ export type PlantInstanceRef = {
   bedId: string;
 };
 
-/** What drawing a crop needs; `position` is absent when the crop has none, never `null`. */
+/**
+ * What drawing a crop needs, plus the stored days (`YYYY-MM-DD`) the bed entry
+ * rule reads. Optional fields are absent, never `null`.
+ */
 export type PlantInstanceOutline = {
   id: string;
   bedId: string;
@@ -34,6 +37,9 @@ export type PlantInstanceOutline = {
   position?: CoordinatesPrimitives;
   growthStatus: CropGrowthStatus;
   version: number;
+  sownAt: string;
+  boughtSeedlingPlantedAt?: string;
+  transplantedAt?: string;
 };
 
 /** Where to look for crops whose stays in some beds have ended. */

@@ -2,6 +2,7 @@ import { ensureFound } from '../../../../shared/application/utils/ensureFound.js
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedPosition } from '../../../Beds/domain/entities/types/BedPosition.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import { bedEntryDayOf } from '../../../PlantInstances/domain/bedEntryDay.js';
 import type {
   PlantInstanceOutline,
   PlantInstanceRepository
@@ -31,19 +32,18 @@ const netOrientationOf = (location: Location, bed: Bed): number => {
   return bed.netOrientation ?? bed.rotation ?? 0;
 };
 
-const toLayoutCrop = ({
-  id,
-  plantId,
-  position,
-  growthStatus,
-  version
-}: PlantInstanceOutline): LayoutCrop => ({
-  id,
-  plantId,
-  ...(position && { position }),
-  growthStatus,
-  version
-});
+const toLayoutCrop = (outline: PlantInstanceOutline): LayoutCrop => {
+  const { id, plantId, position, growthStatus, version } = outline;
+
+  return {
+    id,
+    plantId,
+    ...(position && { position }),
+    growthStatus,
+    version,
+    enteredAt: bedEntryDayOf(outline)
+  };
+};
 
 const groupOutlinesByBed = (
   outlines: readonly PlantInstanceOutline[]

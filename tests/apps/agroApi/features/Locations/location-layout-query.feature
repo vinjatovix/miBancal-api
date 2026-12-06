@@ -127,7 +127,7 @@ Feature: Location Visual Layout & Lightweight Embedding
         Then the response status code should be 200
         And response matches OpenAPI contract
         And the placed bed "North" should list the crops "Seeded, Planted, Growing, Harvested, Dead"
-        And the layout crop "Growing" should hold exactly the fields "id, plantId, position, growthStatus, version"
+        And the layout crop "Growing" should hold exactly the fields "id, plantId, position, growthStatus, version, enteredAt"
 
     Scenario: Removed crops are not listed
         Given a location named "Garden" exists
@@ -172,7 +172,23 @@ Feature: Location Visual Layout & Lightweight Embedding
         When I send a GET user request to "/api/v1/locations/<Garden>/layout"
         Then the response status code should be 200
         And response matches OpenAPI contract
-        And the layout crop "Loose" should hold exactly the fields "id, plantId, growthStatus, version"
+        And the layout crop "Loose" should hold exactly the fields "id, plantId, growthStatus, version, enteredAt"
+
+    Scenario Outline: A listed crop tells the day it entered its bed when <case>
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And <crop>
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout crop "Tomato" should have entered its bed on "<enteredAt>"
+
+        Examples:
+            | case                            | crop                                                                                                        | enteredAt  |
+            | it was sown in place            | a planted crop "Tomato" sown on "2026-03-10" grows in bed "North" at 30, 30                                 | 2026-03-10 |
+            | it is a bought seedling         | a bought seedling "Tomato" sown on "2026-03-01" and planted on "2026-04-02" grows in bed "North" at 30, 30  | 2026-04-02 |
+            | it was transplanted twice       | a crop "Tomato" sown on "2026-03-10" grows in bed "North" at 30, 30 after moves on "2026-04-15, 2026-05-20" | 2026-05-20 |
+            | its sowing day is planned ahead | a planted crop "Tomato" sown on "2999-03-10" grows in bed "North" at 30, 30                                 | 2999-03-10 |
 
     Scenario: Only the caller's crops are listed
         Given a location named "Garden" exists

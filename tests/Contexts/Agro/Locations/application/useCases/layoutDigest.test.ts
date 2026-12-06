@@ -20,6 +20,7 @@ const outline = (
   plantId: random.uuid(),
   growthStatus: CropGrowthStatus.GROWING,
   version: 0,
+  sownAt: '2026-03-01',
   ...overrides
 });
 
