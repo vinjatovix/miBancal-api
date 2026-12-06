@@ -1,5 +1,6 @@
 import type { PestEmergenceView } from '../../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type {
+  EmergenceFlightPrimitives,
   EmergenceThresholdPrimitives,
   PestEmergencePrimitives
 } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
@@ -33,8 +34,25 @@ export const PestEmergenceViewMother = {
   ): PestEmergenceView =>
     PestEmergenceViewMother.withModel({
       ...emergence,
-      thresholds: [PestEmergenceMother.startAt(degreeDays)]
+      flights: PestEmergenceMother.singleFlight([
+        PestEmergenceMother.startAt(degreeDays)
+      ])
     }),
+
+  withThresholds: (
+    thresholds: EmergenceThresholdPrimitives[],
+    emergence: Partial<PestEmergencePrimitives> = {}
+  ): PestEmergenceView =>
+    PestEmergenceViewMother.withModel({
+      ...emergence,
+      flights: PestEmergenceMother.singleFlight(thresholds)
+    }),
+
+  withFlights: (
+    flights: EmergenceFlightPrimitives[],
+    emergence: Partial<PestEmergencePrimitives> = {}
+  ): PestEmergenceView =>
+    PestEmergenceViewMother.withModel({ ...emergence, flights }),
 
   thresholdsAt: (
     ...degreeDays: [number, number, number]

@@ -79,13 +79,13 @@ describe('anomaly outlook', () => {
   });
 
   it('writes calendar days and degree days with one decimal', () => {
-    const pest = PestEmergenceViewMother.withModel({
-      ...FROM_MARCH,
-      thresholds: [
+    const pest = PestEmergenceViewMother.withThresholds(
+      [
         { point: 'start', degreeDays: 30.04 },
-        { point: 'peak', degreeDays: 150.06 }
-      ]
-    });
+        { point: 'end', degreeDays: 150.06 }
+      ],
+      FROM_MARCH
+    );
 
     expect(anomalyOutlookToPrimitives(outlookOf([pest]))).toStrictEqual({
       status: 'available',
@@ -101,20 +101,26 @@ describe('anomaly outlook', () => {
           accumulatedDegreeDays: 90.3,
           daysWithoutWeather: 0,
           approximate: false,
-          thresholds: [
+          flights: [
             {
-              point: 'start',
-              degreeDays: 30,
-              approximate: false,
-              state: 'reached',
-              reachedAt: '2026-03-03'
-            },
-            {
-              point: 'peak',
-              degreeDays: 150.1,
-              approximate: false,
-              state: 'expected',
-              projection: { kind: 'forecast', expectedAt: '2026-03-15' }
+              generation: 1,
+              state: 'underway',
+              thresholds: [
+                {
+                  point: 'start',
+                  degreeDays: 30,
+                  approximate: false,
+                  state: 'reached',
+                  reachedAt: '2026-03-03'
+                },
+                {
+                  point: 'end',
+                  degreeDays: 150.1,
+                  approximate: false,
+                  state: 'expected',
+                  projection: { kind: 'forecast', expectedAt: '2026-03-15' }
+                }
+              ]
             }
           ],
           affectedCrops: [],
@@ -125,6 +131,21 @@ describe('anomaly outlook', () => {
       favourableConditions: [],
       cropsWithoutAnomalyList: []
     });
+  });
+
+  it('needs no attention for a pest whose every flight is over', () => {
+    const pest = PestEmergenceViewMother.withFlights(
+      [
+        { thresholds: PestEmergenceViewMother.thresholdsAt(10, 20, 30) },
+        { thresholds: PestEmergenceViewMother.thresholdsAt(40, 50, 60) }
+      ],
+      FROM_MARCH
+    );
+
+    const [window] = outlookOf([pest]).emergenceWindows;
+
+    expect(window?.flights.map(({ state }) => state)).toEqual(['over', 'over']);
+    expect(window?.attention).toBe('none');
   });
 
   it('omits an absent scientific name', () => {
@@ -151,12 +172,17 @@ describe('anomaly outlook', () => {
     expect(anomalyOutlookToPrimitives(outlookOf([pest]))).toMatchObject({
       emergenceWindows: [
         {
-          thresholds: [
+          flights: [
             {
-              projection: {
-                kind: 'unavailable',
-                reason: 'weatherHistoryIncomplete'
-              }
+              state: 'expected',
+              thresholds: [
+                {
+                  projection: {
+                    kind: 'unavailable',
+                    reason: 'weatherHistoryIncomplete'
+                  }
+                }
+              ]
             }
           ]
         }

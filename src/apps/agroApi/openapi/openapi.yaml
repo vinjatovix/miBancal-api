@@ -1550,8 +1550,9 @@ paths:
       description: >
         For the location's owner. Lists every active pest whose sheet holds an
         emergence model, with the degree days accumulated at the site since the
-        model's count-from day in the current season and, for each threshold,
-        the day it was reached or when it is expected. Computed on each read
+        model's count-from day in the current season and, for each flight of
+        the season, its state and, for each of its thresholds, the day it was
+        reached or when it is expected. Computed on each read
         from the site's outdoor weather (stored days, the 16-day forecast, then
         the site's typical temperatures ±1.5 °C, up to one year). It also reads
         the location's living crops (active, neither harvested nor dead, in
@@ -4118,16 +4119,15 @@ components:
     PestEmergence:
       type: object
       description: >-
-        Spring emergence model of a pest that overwinters in one stage and
-        emerges together in spring: degree days above `baseTemperature` (daily
+        Emergence model of a pest: degree days above `baseTemperature` (daily
         minimum and maximum clamped to the base and to `upperCutoff`, then
-        averaged, minus the base) counted from `countFrom`, and the degree days
-        at which the first spring generation reaches each point. Only on pests.
+        averaged, minus the base) counted from `countFrom`, at which each
+        flight of the season reaches each point. Only on pests.
         `upperCutoff`, `sources` and each threshold's `approximate` and
         `description` are omitted when not set (never null or empty).
         Orientative: calibrated where its source was, it shifts in other
         climates.
-      required: [baseTemperature, countFrom, thresholds]
+      required: [baseTemperature, countFrom, flights]
       additionalProperties: false
       properties:
         baseTemperature:
@@ -4136,8 +4136,8 @@ components:
           $ref: '#/components/schemas/ThermalUpperCutoff'
         countFrom:
           $ref: '#/components/schemas/EmergenceCountFrom'
-        thresholds:
-          $ref: '#/components/schemas/EmergenceThresholds'
+        flights:
+          $ref: '#/components/schemas/EmergenceFlights'
         sources:
           $ref: '#/components/schemas/ThermalSources'
 
@@ -4162,12 +4162,37 @@ components:
           maximum: 31
           example: 1
 
+    EmergenceFlights:
+      type: array
+      description: >-
+        Flights of the season (first adults of each generation), in season
+        order. Every flight counts from the model's `countFrom`. Each flight's
+        start is greater than the previous flight's start; flights may
+        otherwise overlap. The last flight must have an `end`, so that the
+        season closes. Refused with 400 at `emergence.flights` for none or
+        more than 5 flights, at `emergence.flights.<f>.thresholds.0.degreeDays`
+        for a start not after the previous flight's start, at
+        `emergence.flights.<last>.thresholds` for a last flight without an
+        `end`, and at `emergence.flights.<f>.thresholds.<t>.<field>` for the
+        rules inside a flight.
+      minItems: 1
+      maxItems: 5
+      items:
+        $ref: '#/components/schemas/EmergenceFlight'
+
+    EmergenceFlight:
+      type: object
+      required: [thresholds]
+      additionalProperties: false
+      properties:
+        thresholds:
+          $ref: '#/components/schemas/EmergenceThresholds'
+
     EmergenceThresholds:
       type: array
       description: >-
-        Points of the first spring generation, in the order start, peak, end;
-        `start` is required, no point repeats, and degree days increase
-        strictly.
+        Points of one flight, in the order start, peak, end; `start` is
+        required, no point repeats, and degree days increase strictly.
       minItems: 1
       maxItems: 3
       items:
@@ -4181,7 +4206,7 @@ components:
         point:
           type: string
           description: >-
-            `start` = first adults, `peak`, `end` of the first spring flight.
+            `start` = first adults, `peak`, `end` of that flight.
           enum: [start, peak, end]
         degreeDays:
           type: number
@@ -4612,15 +4637,19 @@ components:
             absent key keeps the stored value. When the anomaly already has a
             model the object is merged into it: `baseTemperature` replaces the
             stored value, `upperCutoff: null` and `sources: null` (or `[]`)
-            remove those fields, and `countFrom` / `thresholds` replace the
-            stored ones whole. When it has none the object must include
-            `baseTemperature`, `countFrom` and `thresholds`, otherwise 400
-            (`{}` included); with a model, `{}` changes nothing. Rules are
-            checked on the resulting model. Only on pests, judged on the
-            resulting anomaly: a model sent to a disease or disorder is refused
-            at `emergence` even without `category` in the request, and changing
-            the category of an anomaly that has a model is refused at
-            `category` unless the same request sends `emergence: null`.
+            remove those fields, and `countFrom` / `flights` replace the stored
+            ones whole. When it has none the object must include
+            `baseTemperature`, `countFrom` and `flights`, otherwise 400 (`{}`
+            included); with a model, `{}` changes nothing. Rules are checked on
+            the resulting model: a request that keeps a last flight without an
+            `end` is refused at `emergence.flights.<last>.thresholds` (`{}`
+            included, for a stored model whose last flight has none), and the
+            former `thresholds` key is refused as unknown. Only on pests,
+            judged on the resulting anomaly: a model sent to a disease or
+            disorder is refused at `emergence` even without `category` in the
+            request, and changing the category of an anomaly that has a model
+            is refused at `category` unless the same request sends
+            `emergence: null`.
           properties:
             baseTemperature:
               $ref: '#/components/schemas/ThermalBaseTemperature'
@@ -4630,8 +4659,8 @@ components:
               maximum: 50
             countFrom:
               $ref: '#/components/schemas/EmergenceCountFrom'
-            thresholds:
-              $ref: '#/components/schemas/EmergenceThresholds'
+            flights:
+              $ref: '#/components/schemas/EmergenceFlights'
             sources:
               type: array
               nullable: true
@@ -7478,7 +7507,7 @@ components:
         - accumulatedDegreeDays
         - daysWithoutWeather
         - approximate
-        - thresholds
+        - flights
         - affectedCrops
         - remedies
         - attention
@@ -7501,7 +7530,7 @@ components:
           type: boolean
           description: >-
             `false` while `countFrom` is after `asOf`: nothing accumulated,
-            thresholds projected from `countFrom`.
+            the thresholds of every flight projected from `countFrom`.
         accumulatedDegreeDays:
           type: number
           description: >-
@@ -7512,18 +7541,19 @@ components:
           type: integer
           description: >-
             Counted days with no stored weather (they add nothing). Above 7,
-            the thresholds not reached yet give no date.
+            the thresholds of every flight not reached yet give no date.
           minimum: 0
         approximate:
           type: boolean
           description: >-
             `true` at a southern site, where the count-from day was shifted.
-        thresholds:
+        flights:
           type: array
+          description: The model's flights, in season order.
           minItems: 1
-          maxItems: 3
+          maxItems: 5
           items:
-            $ref: '#/components/schemas/EmergenceThresholdOutlook'
+            $ref: '#/components/schemas/EmergenceFlightOutlook'
         affectedCrops:
           description: >-
             The location's living crops whose plant names this anomaly; empty
@@ -7536,16 +7566,46 @@ components:
         attention:
           $ref: '#/components/schemas/OutlookAttention'
 
+    EmergenceFlightOutlook:
+      type: object
+      additionalProperties: false
+      required: [generation, state, thresholds]
+      properties:
+        generation:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Position of the flight in the season, 1 for the first.
+        state:
+          $ref: '#/components/schemas/EmergenceFlightState'
+        thresholds:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/EmergenceThresholdOutlook'
+
+    EmergenceFlightState:
+      type: string
+      description: >-
+        `expected` while first adults are not reached; `underway` from that day
+        until the flight closes; `over` once it closes. A flight closes on the
+        day its end is reached; without an end, on the day the next flight's
+        first adults are reached. A stored last flight without an end closes 7
+        days after its first adults. Clients treat an unknown value as
+        unavailable; this list may grow without a new version.
+      enum: [expected, underway, over]
+
     OutlookAttention:
       type: string
       description: >-
         How urgent the entry is, from the weather alone: `now`, `soon`,
-        `watch`, `none` (most to least urgent). For a pest window: `soon` when
-        first adults are projected on a forecast day; `watch` when projected
-        later from typical temperatures or when their date is unknown; `none`
-        when not reached within a year; once reached, `now` until the end
-        threshold is reached (`none` after it) or, without an end threshold,
-        `now` for that day and the 7 days after it, then `watch`. For
+        `watch`, `none` (most to least urgent). For a pest window: `now` while
+        any flight is `underway`; otherwise, for the next `expected` flight,
+        `soon` when its first adults are projected on a forecast day, `watch`
+        when projected later from typical temperatures or when their date is
+        unknown, `none` when not reached within a year; `none` once every
+        flight is `over`. The peak never changes it. For
         favourable conditions: the most urgent of its stretches, `underWay` →
         `now`, `expected` → `soon`, `ended` → `watch`; `none` without
         stretches. Clients treat an unknown value as unavailable; this list may

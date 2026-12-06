@@ -293,12 +293,16 @@ describe('GetLocationAnomalyOutlook', () => {
       status: 'available',
       emergenceWindows: [
         {
-          thresholds: [
+          flights: [
             {
-              projection: {
-                kind: 'unavailable',
-                reason: 'typicalTemperaturesUnavailable'
-              }
+              state: 'expected',
+              thresholds: ['start', 'peak', 'end'].map((point) => ({
+                point,
+                projection: {
+                  kind: 'unavailable',
+                  reason: 'typicalTemperaturesUnavailable'
+                }
+              }))
             }
           ]
         }

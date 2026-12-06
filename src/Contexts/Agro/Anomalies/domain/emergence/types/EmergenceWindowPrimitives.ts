@@ -1,4 +1,5 @@
 import type { DegreeDayProjectionPrimitives } from '../../../../shared/domain/degreeDays/index.js';
+import type { EmergenceFlightState } from './EmergenceFlight.js';
 import type { EmergencePoint } from './EmergencePoint.js';
 
 export type EmergenceProjectionPrimitives =
@@ -21,6 +22,12 @@ export type EmergenceThresholdOutlookPrimitives =
       projection: EmergenceProjectionPrimitives;
     });
 
+export type EmergenceFlightOutlookPrimitives = {
+  generation: number;
+  state: EmergenceFlightState;
+  thresholds: EmergenceThresholdOutlookPrimitives[];
+};
+
 export type EmergenceWindowPrimitives = {
   slug: string;
   name: string;
@@ -30,5 +37,5 @@ export type EmergenceWindowPrimitives = {
   accumulatedDegreeDays: number;
   daysWithoutWeather: number;
   approximate: boolean;
-  thresholds: EmergenceThresholdOutlookPrimitives[];
+  flights: EmergenceFlightOutlookPrimitives[];
 };

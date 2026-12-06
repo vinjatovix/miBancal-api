@@ -189,18 +189,21 @@ describe('Anomaly persistence of resources, confusedWith and remedies', () => {
       expect(loaded?.emergence).toStrictEqual(emergence);
     });
 
-    it('rewrites the model when only its thresholds are replaced', async () => {
+    it('rewrites the model when only its flights are replaced', async () => {
       const anomaly = AnomalyScenarios.withEmergence(
         PestEmergenceMother.withAllPoints()
       );
       await repository.save(anomaly);
-      const thresholds = [PestEmergenceMother.startAt(100)];
+      const flights = [
+        PestEmergenceMother.closedFlight(100, 150, 200),
+        PestEmergenceMother.closedFlight(300, 350, 400)
+      ];
 
-      await updateAndWrite(anomaly, { thresholds });
+      await updateAndWrite(anomaly, { flights });
 
       const stored = await readStored(anomaly.idValue);
       expect(stored?.emergence).toStrictEqual(
-        PestEmergenceMother.complete({ thresholds })
+        PestEmergenceMother.withFlights(flights)
       );
       expect(stored?.version).toBe(1);
     });
@@ -226,7 +229,7 @@ describe('Anomaly persistence of resources, confusedWith and remedies', () => {
       expect(stored?.emergence).toStrictEqual({
         baseTemperature: 5,
         countFrom: { month: 1, day: 1 },
-        thresholds: [PestEmergenceMother.startAt()]
+        flights: [PestEmergenceMother.closedFlight()]
       });
     });
 

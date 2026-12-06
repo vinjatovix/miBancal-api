@@ -1,16 +1,9 @@
-import type { CalendarDate } from '../../../../../../shared/domain/value-objects/index.js';
 import type {
+  EmergenceFlightOutlook,
   EmergenceProjection,
-  EmergenceThresholdOutlook,
   EmergenceWindow
 } from '../../emergence/index.js';
-import { PAST_DAYS_SHOWN } from '../../favourableConditions/index.js';
 import type { Attention } from './Attention.js';
-
-type ReachedThreshold = Extract<
-  EmergenceThresholdOutlook,
-  { state: 'reached' }
->;
 
 const unavailableAttention = (
   reason: Extract<EmergenceProjection, { kind: 'unavailable' }>['reason']
@@ -35,29 +28,22 @@ const expectedStartAttention = (projection: EmergenceProjection): Attention => {
   }
 };
 
-const isRecent = (reachedAt: CalendarDate, today: CalendarDate): boolean =>
-  !reachedAt.addDays(PAST_DAYS_SHOWN).isBefore(today);
+const firstExpectedFlight = (
+  flights: readonly EmergenceFlightOutlook[]
+): EmergenceFlightOutlook | undefined =>
+  flights.find(({ state }) => state === 'expected');
 
-const reachedStartAttention = (
-  start: ReachedThreshold,
-  end: EmergenceThresholdOutlook | undefined,
-  today: CalendarDate
-): Attention => {
-  if (end !== undefined) return end.state === 'reached' ? 'none' : 'now';
-
-  return isRecent(start.reachedAt, today) ? 'now' : 'watch';
+const expectedFlightAttention = ({
+  thresholds
+}: EmergenceFlightOutlook): Attention => {
+  const start = thresholds.find(({ point }) => point === 'start');
+  return start?.state === 'expected'
+    ? expectedStartAttention(start.projection)
+    : 'none';
 };
 
-export const emergenceAttention = (
-  window: EmergenceWindow,
-  today: CalendarDate
-): Attention => {
-  const start = window.thresholds.find(({ point }) => point === 'start');
-  const end = window.thresholds.find(({ point }) => point === 'end');
-
-  if (start === undefined) return 'none';
-
-  return start.state === 'reached'
-    ? reachedStartAttention(start, end, today)
-    : expectedStartAttention(start.projection);
+export const emergenceAttention = ({ flights }: EmergenceWindow): Attention => {
+  if (flights.some(({ state }) => state === 'underway')) return 'now';
+  const next = firstExpectedFlight(flights);
+  return next === undefined ? 'none' : expectedFlightAttention(next);
 };

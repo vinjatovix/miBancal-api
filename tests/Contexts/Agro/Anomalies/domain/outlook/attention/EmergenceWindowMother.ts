@@ -1,4 +1,5 @@
 import type {
+  EmergenceFlightState,
   EmergenceProjection,
   EmergenceThresholdOutlook,
   EmergenceWindow
@@ -37,8 +38,18 @@ export const forecastOn = (day: string): EmergenceProjection => ({
   expectedAt: date(day)
 });
 
+export type FlightSketch = {
+  readonly state: EmergenceFlightState;
+  readonly thresholds: readonly EmergenceThresholdOutlook[];
+};
+
+export const flight = (
+  state: EmergenceFlightState,
+  ...thresholds: EmergenceThresholdOutlook[]
+): FlightSketch => ({ state, thresholds });
+
 export const EmergenceWindowMother = {
-  with: (...thresholds: EmergenceThresholdOutlook[]): EmergenceWindow => ({
+  withFlights: (...flights: FlightSketch[]): EmergenceWindow => ({
     slug: 'mosca-de-la-zanahoria',
     name: 'Mosca de la zanahoria',
     countFrom: date('2026-03-01'),
@@ -46,6 +57,9 @@ export const EmergenceWindowMother = {
     accumulatedDegreeDays: 120,
     daysWithoutWeather: 0,
     approximate: false,
-    thresholds
+    flights: flights.map((sketch, index) => ({
+      generation: index + 1,
+      ...sketch
+    }))
   })
 };

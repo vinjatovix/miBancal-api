@@ -1,4 +1,5 @@
 import type {
+  EmergenceFlightPrimitives,
   EmergenceThresholdPrimitives,
   PestEmergenceChanges,
   PestEmergencePrimitives
@@ -11,12 +12,34 @@ const startAt = (degreeDays = 260): EmergenceThresholdPrimitives => ({
   degreeDays
 });
 
+const peakAt = (degreeDays: number): EmergenceThresholdPrimitives => ({
+  point: 'peak',
+  degreeDays
+});
+
+const endAt = (degreeDays: number): EmergenceThresholdPrimitives => ({
+  point: 'end',
+  degreeDays
+});
+
+const closedFlight = (
+  start = 260,
+  peak = 360,
+  end = 560
+): EmergenceFlightPrimitives => ({
+  thresholds: [startAt(start), peakAt(peak), endAt(end)]
+});
+
+const singleFlight = (
+  thresholds: EmergenceThresholdPrimitives[]
+): EmergenceFlightPrimitives[] => [{ thresholds }];
+
 const complete = (
   overrides: Partial<PestEmergencePrimitives> = {}
 ): PestEmergencePrimitives => ({
   baseTemperature: 5,
   countFrom: { month: 1, day: 1 },
-  thresholds: [startAt()],
+  flights: [closedFlight()],
   sources: [SOURCE],
   ...overrides
 });
@@ -24,7 +47,22 @@ const complete = (
 export const PestEmergenceMother = {
   source: SOURCE,
   startAt,
+  peakAt,
+  endAt,
+  closedFlight,
+  singleFlight,
   complete,
+
+  withFlights: (
+    flights: EmergenceFlightPrimitives[],
+    overrides: Partial<PestEmergencePrimitives> = {}
+  ): PestEmergencePrimitives => complete({ ...overrides, flights }),
+
+  withThresholds: (
+    thresholds: EmergenceThresholdPrimitives[],
+    overrides: Partial<PestEmergencePrimitives> = {}
+  ): PestEmergencePrimitives =>
+    complete({ ...overrides, flights: singleFlight(thresholds) }),
 
   withUpperCutoff: (upperCutoff = 30): PestEmergencePrimitives =>
     complete({ upperCutoff }),
@@ -36,7 +74,10 @@ export const PestEmergenceMother = {
   ],
 
   withAllPoints: (): PestEmergencePrimitives =>
-    complete({ thresholds: PestEmergenceMother.allPoints() }),
+    complete({ flights: singleFlight(PestEmergenceMother.allPoints()) }),
+
+  openSeason: (): PestEmergencePrimitives =>
+    complete({ flights: singleFlight([startAt()]) }),
 
   clearingUpperCutoff: (): PestEmergenceChanges => ({ upperCutoff: null }),
 

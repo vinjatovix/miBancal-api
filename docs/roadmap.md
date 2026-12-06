@@ -2218,7 +2218,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
     - Michigan onion maggot study: first adults at 399 °C·day above 4.4 °C; count-from day to confirm.
     - UW–Madison imported cabbageworm: base 50 °F from 1 January; threshold to find.
 - **Dependencies**: Iteration 41b, Iteration 84d, Iteration 84f, Iteration 84k.
-- **Out of scope** (proposals, not scheduled): counting from a first sighting the gardener records (Colorado potato beetle, trap-based models); later generations of the season; soil temperature models.
+- **Out of scope** (proposals, not scheduled): counting from a first sighting the gardener records (Colorado potato beetle, trap-based models); soil temperature models. Later generations of the season were out of scope here and moved into scope with [Iteration 84y](#iteration-84y-every-flight-of-the-season-in-pest-emergence-windows).
 - **Risks**: Models calibrated in Canada, the UK, Washington or Michigan shift in a Mediterranean climate, and Canadian trials found carrot fly models that did not transfer between provinces. Mitigated by marking thresholds approximate, showing ranges and wording the outlook as "start watching", not "the pest will appear".
 - **Prompt for /speckit.specify**:
   ```text
@@ -2332,7 +2332,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [location.md](spec/modules/location.md), [knowledge.md](spec/modules/knowledge.md), [plant-instance.md](spec/modules/plant-instance.md)
 
-- **Status**: ✅ Delivered (2026-12-01, branch `097-outlook-crop-risks`). The outlook lists, under each emergence window and favourable-conditions entry, the threatened living crops, the active remedies and an `attention` level, plus `cropsWithoutAnomalyList` at the top level, as described in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-and-84i), which now holds the one statement of the attention rule. The rule "the outlook reads no bed or crop" is reversed and rewritten in place there. Divergences from the plan below:
+- **Status**: ✅ Delivered (2026-12-01, branch `097-outlook-crop-risks`). The outlook lists, under each emergence window and favourable-conditions entry, the threatened living crops, the active remedies and an `attention` level, plus `cropsWithoutAnomalyList` at the top level, as described in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y), which now holds the one statement of the attention rule. The rule "the outlook reads no bed or crop" is reversed and rewritten in place there. Divergences from the plan below:
   - **`dead` growth status added** (owner scope addition): crops accept the terminal status `dead`, set only by the user. It behaves like `harvested` everywhere: left out of the outlook (and, until [Iteration 84v](#iteration-84v-crops-in-the-location-layout-companion-graph-out) removed it, of the layout's companion graph), transplant refused (`409`), thermal progress unavailable with the new reason `dead` right after `harvested` ([plant-instance.md](spec/modules/plant-instance.md)). No migration.
   - **Retired garden inputs left out of `remedies`**, unlike the anomaly sheet's `include=remedies` embed, which shows them as their plain slug.
   - **Crop item**: the field is `plantInstanceId` and the item carries `warnings` (`greenhouse`), five fields instead of the four listed below.
@@ -2368,7 +2368,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - Reminders are their own resource ([Iteration 79](#iteration-79-implement-stateful-reminder-aggregate-and-crud)); a treatment reminder refers to the risk by `anomalySlug` and its scope (`plantInstanceId` or `bedId`) and never changes the outlook shape of Iteration 84i. The reminder shape is the one fixed by the Iteration 79 amendment ([reminders.md §3.7](spec/modules/reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution)): `origin: 'system'`, `anomalySlug` and `cause: { kind: 'anomalyRisk', outlookEntry }`, where `outlookEntry` says whether an emergence window or a favourable-conditions entry raised it.
   - An outlook entry whose `attention` reaches `now` (or `soon`, settled in specify) for a crop schedules a preventive treatment `Reminder` (`type: 'treatment'`, scope `instance` or `bed`), whose notes take the entry's `remedies`. Not from `GardenInput.targets`, which is free text holding display names, not anomaly slugs. No reminder is created while a pending treatment reminder for the same anomaly and crop or bed exists, whoever made it (the `filter[anomaly]` lookup).
   - When the attention drops before the scheduled day, the pending reminder is dismissed with `resolutionCode: 'riskSubsided'`; logging a `recovery` event dismisses pending treatment reminders with `anomalyRecovered` (coherence with Iteration 80). Only pending reminders are touched; how a reminder the user reopened or dismissed is kept from being recreated or dismissed again is settled in specify.
-- **Dependencies**: Iteration 84i, Iteration 79, Iteration 80, Iteration 86. The attention levels and their rule are stated once in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-and-84i); this iteration reuses them and `ListLocationLivingCrops` without changing the outlook shape.
+- **Dependencies**: Iteration 84i, Iteration 79, Iteration 80, Iteration 86. The attention levels and their rule are stated once in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y); this iteration reuses them and `ListLocationLivingCrops` without changing the outlook shape.
 - **Risks**: Alert fatigue; mitigated by scheduling reminders only for the top `attention` levels, with the same rule as the outlook.
 - **Prompt for /speckit.specify**:
   ```text
@@ -2390,7 +2390,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Value delivered**: A gardener sees at a glance, in one request, whether any of their locations has a pest or disease risk that hits their crops now or soon, and where.
 - **Definition of Done**:
   - **One read for the badge**: one user-scoped request returns, for each of the user's locations that is not deleted, how many distinct anomalies have `attention` `now` and how many `soon` among their outlook entries (emergence windows plus favourable-conditions entries) with at least one entry in `affectedCrops`, each anomaly counted once at its most urgent level, plus the totals. The path and whether locations with nothing to report are listed are settled in specify.
-  - **Same rule, no new computation**: the counts come from the same outlook computation as `GET /api/v1/locations/{id}/anomaly-outlook` ([location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-and-84i)): the same living crops, indoor exclusion, greenhouse inclusion and `attention` rule, so the summary and each outlook never disagree. The detail stays in the per-location outlook.
+  - **Same rule, no new computation**: the counts come from the same outlook computation as `GET /api/v1/locations/{id}/anomaly-outlook` ([location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y)): the same living crops, indoor exclusion, greenhouse inclusion and `attention` rule, so the summary and each outlook never disagree. The detail stays in the per-location outlook.
   - **Locations without an outlook**: a location without coordinates is reported as unavailable with the outlook's reason, never as "no risk"; the same forward-compatibility rule applies (an unknown reason is unavailable).
   - **Weather reads**: locations sharing a weather cell read it once per request, reusing the weather cache and the in-flight deduplication of [Iteration 84](#iteration-84-implement-promise-deduplication-for-weather-fetching). How a cold cell or a provider failure on one location affects the response (wait, or report that location as unavailable) is settled in specify.
 - **Dependencies**: Iteration 84i.
@@ -2466,6 +2466,86 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - **Read cost**: the same single crop query now also projects `sownAt`, `boughtSeedling.plantedAt` and `transplantedAt`; no migration, no new index. `explain` (executionStats) on the benchmark location (3 placed beds, 1 020 crops): `IXSCAN` on `plant_instances_user_sown_idx` → `FETCH` → `PROJECTION_DEFAULT`, 1 020 keys and documents examined, 4 ms, no `COLLSCAN`. The end-to-end median of 20 layout reads (target ≤ 100 ms) was not measured in this round: the local API was not running.
   - **Layout tag**: unchanged formula. Every write that moves `enteredAt` (sowing-day correction, bought-seedling planting day, transplant) bumps the crop version the digest already covers, so the existing revalidation examples (a crop version bump moves the tag) cover it; no examples were added that only re-bump the version by hand.
 - **Value delivered**: The front end bounds the end-day picker of the removal dialog with the same day the server enforces, from the layout it already reads.
+
+## Iteration 84y: Every Flight of the Season in Pest Emergence Windows
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [location.md](spec/modules/location.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ✅ Delivered (2026-12-06, branch `105-pest-season-flights`). Reverses two decisions of [Iteration 84g](#iteration-84g-spring-emergence-windows-for-pests) and [Iteration 84i](#iteration-84i-crop-risks-in-the-anomaly-outlook): "later generations of the season" moves into scope, and the attention row "first adults reached, no end in the model: `now` for 7 days, then `watch`" is replaced.
+- **Divergences from the plan**:
+  - **Stored last flight without an end**: the two curated models kept without an `end` (codling moth, cabbage root fly) become single flights that are `underway` from their start day to start + 6 and `over` from start + 7. The old rule kept `now` through start + 7, one day longer. They give `none` in winter, and any write to their `emergence` is refused at `emergence.flights.0.thresholds` until [Iteration 84z](#iteration-84z-curate-every-flight-of-each-pest-labelled-approximate) gives them an end; their other fields stay editable.
+  - **Migration**: `20261206140000-anomalies-emergence-flights` moves `thresholds` into one flight and also increments `version` with the system user in the metadata, so a client holding the old `ETag` gets the new shape. Its `down` refuses, before any write and naming the slugs, while a model holds more than one flight.
+  - **No season summary** on the window: the front end reads each flight's `state`.
+- **Problem observed** (front end, 6 December): the outlook showed codling moth and cabbage root fly as "Vigilar", with first adults "reached 265 days ago". Carrot fly showed "Nada por ahora" with every threshold months in the past. The model only knows the first spring flight. A window without an `end` stays at `watch` for the rest of the year. A window with an `end` falls to `none` and never warns about the second flight (carrot fly in August–September, codling moth and cabbage root fly in summer).
+- **Value delivered**: For each pest at their location, a gardener sees every flight of the season (first, second, third…), with the one under way or coming next. In winter the season shows as over instead of "watch" or "nothing for now".
+- **Definition of Done**:
+  - **Model**: `emergence.flights` replaces `emergence.thresholds`. It holds 1–5 flights in season order. Each flight is `{ thresholds }` with today's threshold rules: `start` required, then optional `peak` and `end`, degree days strictly increasing. All thresholds are counted from the model's single `countFrom` day with its base and cut-off. Each flight starts later than the previous one; flights may overlap. The last flight must have an `end`, so a season always closes. Every rejection names its field path, as today.
+  - **Stored shape**: one migration moves each stored `thresholds` list into `flights[0].thresholds`. `down` reverses it only for models with one flight and refuses otherwise. MongoDB never stores `null`.
+  - **Outlook**: each emergence window replaces `thresholds` with `flights`. Each flight is `{ generation, state: 'expected' | 'underway' | 'over', thresholds }`, and its thresholds are reached or expected exactly as today. A flight is under way from its `start` until its `end` is reached, or until the next flight's `start` when it has no `end`. Whether the window also gives a season summary for the front end is settled in specify.
+  - **Attention** (one rule, rewritten in place in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y)):
+    - `now` while any flight is under way.
+    - Otherwise, the `start` of the next expected flight uses today's projection rule: `soon` on a forecast day, `watch` within a typical range or without a date, `none` if not reached within a year.
+    - `none` once every flight is over.
+    - [Iteration 84s](#iteration-84s-anomaly-alert-summary-across-locations) reuses the rule unchanged.
+  - **Contract**: breaking for the `emergence` block of anomaly writes and reads, and for `emergenceWindows` in the outlook. It is coordinated with the only client (the front end), which is told before it ships.
+- **Dependencies**: Iteration 84g, Iteration 84i.
+- **Out of scope**: the figures themselves ([Iteration 84z](#iteration-84z-curate-every-flight-of-each-pest-labelled-approximate)); counting from a first sighting or a trap catch; soil temperature models.
+- **Prompt for /speckit.specify**:
+  ```text
+  EVERY FLIGHT OF THE SEASON IN PEST EMERGENCE WINDOWS
+  WHY: The anomaly outlook only models the first spring flight of each pest, so in December it still tells gardeners to watch for codling moth and cabbage root fly ("reached 265 days ago"), and it never warns about the second and third flights of the summer.
+  WHAT: Replace emergence.thresholds with emergence.flights (1–5 flights in season order, each with start/peak/end thresholds counted from the same day, the last flight requiring an end); migrate the stored models; give each outlook window its flights with generation and state (expected, underway, over); compute attention from the flight under way or the next expected one, and none once the season is over; breaking contract change coordinated with the front end.
+  ```
+
+## Iteration 84z: Curate Every Flight of Each Pest, Labelled Approximate
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
+
+- **Status**: 🗓 Planned (2026-12-06), after Iteration 84y.
+- **Curation rules relaxed** (owner, 6 December: the app is orientative, and an incomplete model must not show wrong output). The curation of Iteration 84g required every figure to come from one model read in its full text. That left codling moth and cabbage root fly without an end of flight. Following the split already used for plant thermal data ([Iteration 84e](#iteration-84e-curate-baseline-thermal-requirements-for-catalog-plants)):
+  - **Accepted, labelled `approximate` with the reason in the threshold `description`**:
+    - Extension services and official plant-health bulletins, such as MAPA or regional services. Spanish sources are preferred.
+    - °F·day figures converted to °C·day.
+    - A count "from ground thaw" read as 1 January.
+    - The flights of one pest taken from different sources that share its base temperature.
+    - An `end` estimated from a stated duration or from the next flight's start.
+  - **Kept, because they stop a figure from being wrong**:
+    - One base temperature per model.
+    - A figure computed with another daily method (for example maximum − base) is never mixed with averaged figures. Either the whole model comes from that source with the difference stated, or the figure is converted.
+    - No figure without a citation.
+    - No fabricated figure.
+- **Cohort**: codling moth (`carpocapsa`), cabbage root fly (`mosca-de-la-col`) and carrot fly (`mosca-de-la-zanahoria`), each with every flight of the season. Onion fly and cabbage white, left pending by Iteration 84g, are added if figures turn up under the relaxed rules.
+- **Application**: through the maintainer API on the local catalog with `If-Match`, then dumped to dev and production. No dataset or script is kept in the repository.
+- **Leads** (6 December, not yet read in full):
+  - Cabbage root fly, UW–Madison: flights at 300, 1476 and 2652 °F·day above 43 °F, about 167, 820 and 1473 °C·day.
+  - Cabbage root fly, UC IPM Model 3: peak of the first flight at 314–398 °C·day.
+  - Codling moth, MAPA: end of the first generation about 600 °D, third flight from 1 200 °D above 10 °C, computed as maximum − 10 °C.
+  - Carrot fly: second generation in August–September in UK sources.
+- **Dependencies**: Iteration 84y.
+
+## Iteration 84aa: Rework Favourable Conditions Into Risk Season and Infection Events
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [location.md](spec/modules/location.md)
+
+- **Status**: 🗓 Planned (2026-12-06). The owner chose the two-level model below on 2026-12-06. Independent of Iteration 84y, which goes first.
+- **Audit** (2026-12-06): the outlook rule was replayed on every day from 1 January to 30 November 2026. The weather was the archived daily weather of the owner's garden cell (Galicia, 43.6° N), standing in for a perfect forecast. The rule is a run of `consecutiveDays` days whose mean temperature, and humidity when the sheet sets it, fall in range, looked for in the 7 past days and the 16 forecast days.
+  - Spider mites were at `now` on 62 % of days, from April to November.
+  - Powdery mildews were at `now` on 40 %, every day from June to September.
+  - Whiteflies were at `now` on 33–38 %, from May to September.
+  - Aphids were at `now` only in July and August (18 %), missing their spring peak.
+  - Without the leaf-wetness criterion, downy mildew would be at `now` on 81 % of days and cucurbit downy mildew on 93 %, so leaf wetness does all the discriminating. It is the provider's mean probability × 24 h, and it is not archived, so it cannot be checked on past seasons.
+- **Diagnosis**:
+  - Judged on the mean temperature alone, a sheet behaves like a calendar of the warm season, not an alert. `now` stays on for weeks.
+  - The ranges are US laboratory or field optima converted from °F, never checked against the local climate. The aphid range misses the spring outbreaks. The spider mite sheet has no dryness condition.
+- **Model** (chosen by the owner on 2026-12-06):
+  - **Risk season** (`watch`): the months and temperature band in which the pest or disease is possible. It is curated from Spanish sources and labelled approximate.
+  - **`now`** is kept for discrete events:
+    - disease infection periods with published criteria, such as the Hutton criteria for potato late blight;
+    - the pest flights of Iteration 84y.
+  - Year-round pests (aphids, spider mites, whiteflies) stay at `watch` during their season, because the weather alone gives no reliable alert for them.
+  - Rejected alternative: retuning the ranges only. It is cheaper, but `now` would still stay on for weeks in summer.
+- **Acceptance gate**: no sheet ships without a replay over the five archived years of at least one Spanish cell, compared with a reference risk calendar from Spanish sources. `now` must fall inside the calendar and must not stay on for most of the season. Leaf wetness must be archived (or replaced by an archived humidity measure) before disease events can be validated.
+- **Dependencies**: Iteration 84h, Iteration 84i, Iteration 84y.
 
 ## Iteration 84j: Remove the Generic GDD from Weather Variables
 

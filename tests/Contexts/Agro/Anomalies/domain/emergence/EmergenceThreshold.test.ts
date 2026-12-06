@@ -5,7 +5,7 @@ import {
 import { invalidArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { PestEmergenceMother } from './PestEmergenceMother.js';
 
-const INDEX = 1;
+const FIELD = 'flights.1.thresholds.0';
 
 const thresholdWith = (
   overrides: Partial<EmergenceThresholdPrimitives>
@@ -19,7 +19,7 @@ const refusedPaths = (
 ): string[] =>
   Object.keys(
     invalidArgumentErrorsOf(() =>
-      EmergenceThreshold.fromPrimitives(thresholdWith(overrides), INDEX)
+      EmergenceThreshold.fromPrimitives(thresholdWith(overrides), FIELD)
     )
   );
 
@@ -28,13 +28,13 @@ const storedFormOf = (
 ): EmergenceThresholdPrimitives =>
   EmergenceThreshold.fromPrimitives(
     thresholdWith(overrides),
-    INDEX
+    FIELD
   ).toPrimitives();
 
 describe('EmergenceThreshold', () => {
   it('refuses a point that is not start, peak or end', () => {
     expect(refusedPaths({ point: 'middle' as never })).toEqual([
-      'emergence.thresholds.1.point'
+      'emergence.flights.1.thresholds.0.point'
     ]);
   });
 
@@ -42,7 +42,7 @@ describe('EmergenceThreshold', () => {
     'refuses %d degree days',
     (degreeDays) => {
       expect(refusedPaths({ degreeDays })).toEqual([
-        'emergence.thresholds.1.degreeDays'
+        'emergence.flights.1.thresholds.0.degreeDays'
       ]);
     }
   );
@@ -52,7 +52,7 @@ describe('EmergenceThreshold', () => {
     ['too long', 'a'.repeat(2001)]
   ])('refuses a %s description', (_case, description) => {
     expect(refusedPaths({ description })).toEqual([
-      'emergence.thresholds.1.description'
+      'emergence.flights.1.thresholds.0.description'
     ]);
   });
 

@@ -6,7 +6,10 @@ import {
   type AnomalyField,
   type AnomalyRelation
 } from '../../../../Contexts/Agro/Anomalies/application/queries/index.js';
-import { EMERGENCE_POINTS } from '../../../../Contexts/Agro/Anomalies/domain/emergence/index.js';
+import {
+  EMERGENCE_FLIGHTS_MAX,
+  EMERGENCE_POINTS
+} from '../../../../Contexts/Agro/Anomalies/domain/emergence/index.js';
 import type { AnomalyFilter } from '../../../../Contexts/Agro/Anomalies/domain/entities/types/AnomalyFilter.js';
 import {
   ANOMALY_CATEGORIES,
@@ -85,8 +88,9 @@ const countFromSchema = z.object({
   day: z.number().int().min(1).max(31)
 });
 
-// Order, increase and the mandatory first adults belong to the domain
-// `PestEmergence`: it sees the resulting model, not only the submitted fragment.
+// Order, increase, the mandatory first adults, the order of the flights and
+// the closing end belong to the domain `PestEmergence`: it sees the resulting
+// model, not only the submitted fragment.
 const thresholdSchema = z.object({
   point: z.enum(EMERGENCE_POINTS),
   degreeDays: z.number().positive(),
@@ -99,11 +103,15 @@ const thresholdsSchema = z
   .min(1)
   .max(EMERGENCE_POINTS.length);
 
+const flightSchema = z.object({ thresholds: thresholdsSchema });
+
+const flightsSchema = z.array(flightSchema).min(1).max(EMERGENCE_FLIGHTS_MAX);
+
 const createEmergenceSchema = z.object({
   baseTemperature: degreeDayBaseTemperatureSchema,
   upperCutoff: degreeDayUpperCutoffSchema.exactOptional(),
   countFrom: countFromSchema,
-  thresholds: thresholdsSchema,
+  flights: flightsSchema,
   sources: citationSourcesSchema.exactOptional()
 });
 
@@ -111,7 +119,7 @@ const updateEmergenceSchema = z.object({
   baseTemperature: degreeDayBaseTemperatureSchema.exactOptional(),
   upperCutoff: clearable(degreeDayUpperCutoffSchema),
   countFrom: countFromSchema.exactOptional(),
-  thresholds: thresholdsSchema.exactOptional(),
+  flights: flightsSchema.exactOptional(),
   sources: clearable(citationSourcesSchema)
 });
 

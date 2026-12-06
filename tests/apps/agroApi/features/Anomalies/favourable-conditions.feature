@@ -340,7 +340,7 @@ Feature: Maintainers record the weather that favours a disease or a pest
       {
         "baseTemperature": 5,
         "countFrom": { "month": 1, "day": 1 },
-        "thresholds": [{ "point": "start", "degreeDays": 260 }],
+        "flights": [{ "thresholds": [{ "point": "start", "degreeDays": 260 }, { "point": "peak", "degreeDays": 360 }, { "point": "end", "degreeDays": 560 }] }],
         "sources": ["NIBIO VIPS, carrot fly model, 2026, model description"]
       }
       """

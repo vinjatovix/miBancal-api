@@ -1,5 +1,6 @@
 import type { CalendarDate } from '../../../../../../shared/domain/value-objects/index.js';
 import type { DegreeDayProjection } from '../../../../shared/domain/degreeDays/index.js';
+import type { EmergenceFlightState } from './EmergenceFlight.js';
 import type { EmergencePoint } from './EmergencePoint.js';
 
 export type EmergenceProjection =
@@ -25,6 +26,12 @@ export type EmergenceThresholdOutlook =
       readonly projection: EmergenceProjection;
     });
 
+export type EmergenceFlightOutlook = {
+  readonly generation: number;
+  readonly state: EmergenceFlightState;
+  readonly thresholds: readonly EmergenceThresholdOutlook[];
+};
+
 export type EmergenceWindow = {
   readonly slug: string;
   readonly name: string;
@@ -34,5 +41,5 @@ export type EmergenceWindow = {
   readonly accumulatedDegreeDays: number;
   readonly daysWithoutWeather: number;
   readonly approximate: boolean;
-  readonly thresholds: readonly EmergenceThresholdOutlook[];
+  readonly flights: readonly EmergenceFlightOutlook[];
 };
