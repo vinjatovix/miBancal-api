@@ -165,16 +165,28 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
         bedIds.includes(c.bedId) &&
         c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
     );
-    return crops.map((crop) => ({
-      id: crop.id,
-      bedId: crop.bedId,
-      plantId: crop.plantId,
-      ...(crop.position && {
-        position: { x: crop.position.x, y: crop.position.y }
-      }),
-      growthStatus: crop.growthStatus,
-      version: crop.version
-    }));
+    return crops.map((crop) => {
+      const plantedAt = crop.boughtSeedling?.plantedAt;
+      const { transplantedAt } = crop;
+
+      return {
+        id: crop.id,
+        bedId: crop.bedId,
+        plantId: crop.plantId,
+        ...(crop.position && {
+          position: { x: crop.position.x, y: crop.position.y }
+        }),
+        growthStatus: crop.growthStatus,
+        version: crop.version,
+        sownAt: crop.sownAt.toString(),
+        ...(plantedAt !== undefined && {
+          boughtSeedlingPlantedAt: plantedAt.toString()
+        }),
+        ...(transplantedAt !== undefined && {
+          transplantedAt: transplantedAt.toString()
+        })
+      };
+    });
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await

@@ -110,12 +110,27 @@ describe('PlantInstance removal with a reason', () => {
       expect(crop.instanceStatus).toBe(PlantInstanceLifecycleStatus.ACTIVE);
     });
 
-    it('may be the day the crop entered its bed', () => {
-      const crop = sownOn('2026-03-10');
+    it.each([
+      ['a crop sown in place', sownOn('2026-03-10'), '2026-03-10'],
+      [
+        'a bought seedling',
+        PlantInstanceMother.boughtSeedling({
+          sownAt: '2026-03-01',
+          plantedAt: '2026-04-02'
+        }),
+        '2026-04-02'
+      ],
+      [
+        'a crop transplanted twice',
+        PlantInstanceMother.transplantedOn(['2026-04-15', '2026-05-20'], {
+          sownAt: PlantInstanceMother.sownOn('2026-03-10')
+        }),
+        '2026-05-20'
+      ]
+    ])('may be the day %s entered its bed', (_case, crop, entryDay) => {
+      crop.markAsRemoved(harvestedOn(entryDay), 'gardener', AT);
 
-      crop.markAsRemoved(harvestedOn('2026-03-10'), 'gardener', AT);
-
-      expect(crop.endedAt?.toString()).toBe('2026-03-10');
+      expect(crop.endedAt?.toString()).toBe(entryDay);
     });
 
     it('may be a day already started somewhere on Earth', () => {

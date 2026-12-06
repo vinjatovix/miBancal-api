@@ -513,21 +513,34 @@ Then(
   }
 );
 
+const listedCrop = async (
+  world: AgroWorld,
+  cropName: string
+): Promise<LayoutCropSummary> => {
+  const cropId = namedId(world, cropName);
+  const crop = (await layoutBody(world)).placedBeds
+    .flatMap((bed) => bed.crops ?? [])
+    .find((listed) => listed.id === cropId);
+  if (crop === undefined) {
+    assert.fail(`The layout does not list the crop ${cropName}`);
+  }
+  return crop;
+};
+
 Then(
   'the layout crop {string} should hold exactly the fields {string}',
   async function (this: AgroWorld, cropName: string, fields: string) {
-    const cropId = namedId(this, cropName);
-    const crop = (await layoutBody(this)).placedBeds
-      .flatMap((bed) => bed.crops ?? [])
-      .find((listed) => listed.id === cropId);
-    if (crop === undefined) {
-      assert.fail(`The layout does not list the crop ${cropName}`);
-    }
-
     assert.sameMembers(
-      Object.keys(crop),
+      Object.keys(await listedCrop(this, cropName)),
       fields.split(',').map((field) => field.trim())
     );
+  }
+);
+
+Then(
+  'the layout crop {string} should have entered its bed on {string}',
+  async function (this: AgroWorld, cropName: string, enteredAt: string) {
+    assert.strictEqual((await listedCrop(this, cropName)).enteredAt, enteredAt);
   }
 );
 

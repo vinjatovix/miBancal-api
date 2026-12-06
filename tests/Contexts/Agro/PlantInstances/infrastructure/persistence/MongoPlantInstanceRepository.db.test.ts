@@ -256,7 +256,57 @@ describe('MongoPlantInstanceRepository (integration)', () => {
         plantId: crop.plantId,
         position: { x: 12, y: 34 },
         growthStatus: CropGrowthStatus.GROWING,
-        version: 3
+        version: 3,
+        sownAt: PlantInstanceMother.DEFAULT_SOWN_AT
+      });
+    });
+
+    it('reads the planting day of a bought seedling', async () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        sownAt: '2026-03-01',
+        plantedAt: '2026-04-02'
+      });
+      await repository.save(crop);
+
+      const [outline] = await repository.findActiveOutlinesByBedIds(
+        [crop.bedId],
+        crop.userId
+      );
+
+      expect(outline).toStrictEqual({
+        id: crop.id,
+        bedId: crop.bedId,
+        plantId: crop.plantId,
+        position: { x: 50, y: 50 },
+        growthStatus: crop.growthStatus,
+        version: 0,
+        sownAt: '2026-03-01',
+        boughtSeedlingPlantedAt: '2026-04-02'
+      });
+    });
+
+    it('reads the latest transplant day of a transplanted crop', async () => {
+      const bedId = randomBedId();
+      const crop = PlantInstanceMother.transplantedOn(
+        ['2026-04-15', '2026-05-20'],
+        { bedId, sownAt: PlantInstanceMother.sownOn('2026-03-10') }
+      );
+      await repository.save(crop);
+
+      const [outline] = await repository.findActiveOutlinesByBedIds(
+        [bedId],
+        crop.userId
+      );
+
+      expect(outline).toStrictEqual({
+        id: crop.id,
+        bedId,
+        plantId: crop.plantId,
+        position: { x: 50, y: 50 },
+        growthStatus: crop.growthStatus,
+        version: 0,
+        sownAt: '2026-03-10',
+        transplantedAt: '2026-05-20'
       });
     });
 
