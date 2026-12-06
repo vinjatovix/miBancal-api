@@ -78,14 +78,20 @@ favourableConditions, cropsWithoutAnomalyList }`: one window per active pest wit
   `reached` with its day or `expected` with a projection: a forecast day, a range
   from the typical temperatures ±1.5 °C, or `unavailable`
   (`weatherHistoryIncomplete` when more than 7 counted days have no weather,
-  `typicalTemperaturesUnavailable`, `notReachedWithinYear`). Every flight counts
-  from the same `countFrom` and the same accumulated degree days.
+  `typicalTemperaturesUnavailable`, `notReachedWithinYear`). A projection never
+  runs past the season's last day (Iteration 84z): a threshold not reached by
+  then is `notReachedWithinYear`, and a cooler run that misses it leaves
+  `latestAfter` on that day. Every flight counts from the same `countFrom` and the
+  same accumulated degree days.
 - **Flight state** (Iteration 84y): `expected` while its first adults (`start`)
   are not reached; `underway` from that day until the flight closes; `over` from
   the day it closes. A flight closes on the day its `end` is reached; without an
   `end`, on the day the next flight's `start` is reached; a stored last flight
   without an `end` (only models kept from before Iteration 84y) closes 7 days
-  after its `start`. Overlapping flights can be `underway` together.
+  after its `start`. However it would close, a flight closes at the latest 70 days
+  after its `start` (Iteration 84z): where the season cools before the closing
+  threshold is reached, the flight would otherwise stay `underway` into winter.
+  Overlapping flights can be `underway` together.
 - **Favourable conditions** (Iteration 84h): each entry lists the 7 completed days
   before `asOf`, then the forecast days from `asOf` (up to 16; the 16 days from
   `asOf` without weather when no forecast can be obtained), each marked

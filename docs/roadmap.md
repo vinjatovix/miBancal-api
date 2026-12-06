@@ -2501,7 +2501,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
 
-- **Status**: 🗓 Planned (2026-12-06), after Iteration 84y.
+- **Status**: ✅ Delivered (2026-12-06, branch `106-curate-pest-flights`): seven pest models applied to the local catalog, pending the dump to dev and production.
 - **Curation rules relaxed** (owner, 6 December: the app is orientative, and an incomplete model must not show wrong output). The curation of Iteration 84g required every figure to come from one model read in its full text. That left codling moth and cabbage root fly without an end of flight. Following the split already used for plant thermal data ([Iteration 84e](#iteration-84e-curate-baseline-thermal-requirements-for-catalog-plants)):
   - **Accepted, labelled `approximate` with the reason in the threshold `description`**:
     - Extension services and official plant-health bulletins, such as MAPA or regional services. Spanish sources are preferred.
@@ -2514,8 +2514,18 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
     - A figure computed with another daily method (for example maximum − base) is never mixed with averaged figures. Either the whole model comes from that source with the difference stated, or the figure is converted.
     - No figure without a citation.
     - No fabricated figure.
-- **Cohort**: codling moth (`carpocapsa`), cabbage root fly (`mosca-de-la-col`) and carrot fly (`mosca-de-la-zanahoria`), each with every flight of the season. Onion fly and cabbage white, left pending by Iteration 84g, are added if figures turn up under the relaxed rules.
+- **Cohort** (widened by the owner on 2026-12-06 so that every pest of the catalog is placed in one go): every active pest with discrete, separated flights that a degree-day model can time, each with every flight of the season:
+  - Already modelled, to complete: codling moth (`carpocapsa`), cabbage root fly (`mosca-de-la-col`), carrot fly (`mosca-de-la-zanahoria`).
+  - New: onion fly (`mosca-de-la-cebolla`), cabbage whites (`oruga-de-la-col`), Colorado potato beetle (`escarabajo-de-la-patata`), flea beetles (`pulguilla-de-las-cruciferas`) and cotton bollworm as the reference species of `orugas-defoliadoras`.
+  - A pest whose figures do not turn up under the relaxed rules moves to Iteration 84aa with the reason stated here; it is never left half-modelled.
+  - Moved to Iteration 84aa (2026-12-06): cabbage whites (`oruga-de-la-col`). No source gives the degree days of the spring flight; the only model found (fruitweb, beta 2025, base 9.4 °C) starts on 1 April or on the first catch and gives only the generation length.
+- **Placement of the other pests** (2026-12-06):
+  - Iteration 84aa (risk season): pests with overlapping, continuous generations, where the last flight never closes the season, or driven by humidity rather than heat: aphids, spider mites, both whiteflies, thrips, leaf miners, tomato leaf miner (`tuta-absoluta`), Mediterranean fruit fly, olive fruit fly, green leafhoppers, geranium bronze, rosemary beetle, scale insects, shield bugs, fungus gnats, snails and slugs.
+  - No weather model: birds, ants, nematodes, mole crickets, wireworms and storage weevils (`gorgojos`). Their sheets keep prevention and treatment only.
 - **Application**: through the maintainer API on the local catalog with `If-Match`, then dumped to dev and production. No dataset or script is kept in the repository.
+- **Flight length cap** (owner, 2026-12-06): a flight is `over` at the latest 70 days after its start, the longest adult flight in the sources (codling moth's first, mid-April to late June). Without it, a flight whose end or next start is never reached in a cool season stays `underway`, and the outlook says `now`, into winter.
+- **Projection cut at the season end** (found while checking the outlook on 2026-12-06): a threshold not reached this season was projected with the next year's typical temperatures, so in December the bollworm's fourth flight showed `watch` for February. A pest window's projection now stops on the season's last day, and such a threshold is `notReachedWithinYear`.
+- **Derived figures**, each explained in its threshold `description`: the end of the last flight is its start plus the source's generation time (the start of a further generation the source does not count); a start given only through a peak or a generation length is derived from it.
 - **Leads** (6 December, not yet read in full):
   - Cabbage root fly, UW–Madison: flights at 300, 1476 and 2652 °F·day above 43 °F, about 167, 820 and 1473 °C·day.
   - Cabbage root fly, UC IPM Model 3: peak of the first flight at 314–398 °C·day.

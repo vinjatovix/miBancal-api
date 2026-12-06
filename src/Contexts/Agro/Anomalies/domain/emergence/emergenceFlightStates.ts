@@ -9,6 +9,12 @@ import type {
 
 type FlightThresholdOutlooks = readonly EmergenceThresholdOutlook[];
 
+// The longest adult flight in the curated sources (codling moth's first,
+// mid-April to late June). Where the season cools before a flight's end or the
+// next start is reached, the degree days never arrive and the flight would
+// otherwise stay under way into winter.
+const FLIGHT_DAYS_MAX = 70;
+
 const hasPoint = (
   thresholds: FlightThresholdOutlooks,
   point: EmergencePoint
@@ -22,7 +28,7 @@ const reachedAtOf = (
   return threshold?.state === 'reached' ? threshold.reachedAt : undefined;
 };
 
-const closingDayOf = (
+const closingDayReachedOf = (
   thresholds: FlightThresholdOutlooks,
   next: FlightThresholdOutlooks | undefined,
   startedAt: CalendarDate
@@ -33,6 +39,14 @@ const closingDayOf = (
     : reachedAtOf(next, 'start');
 };
 
+const closingDayOf = (
+  thresholds: FlightThresholdOutlooks,
+  next: FlightThresholdOutlooks | undefined,
+  startedAt: CalendarDate
+): CalendarDate =>
+  closingDayReachedOf(thresholds, next, startedAt) ??
+  startedAt.addDays(FLIGHT_DAYS_MAX);
+
 const stateOf = (
   thresholds: FlightThresholdOutlooks,
   next: FlightThresholdOutlooks | undefined,
@@ -40,10 +54,9 @@ const stateOf = (
 ): EmergenceFlightState => {
   const startedAt = reachedAtOf(thresholds, 'start');
   if (startedAt === undefined) return 'expected';
-  const closingDay = closingDayOf(thresholds, next, startedAt);
-  return closingDay !== undefined && !today.isBefore(closingDay)
-    ? 'over'
-    : 'underway';
+  return today.isBefore(closingDayOf(thresholds, next, startedAt))
+    ? 'underway'
+    : 'over';
 };
 
 export const emergenceFlightStates = (

@@ -7592,7 +7592,8 @@ components:
         until the flight closes; `over` once it closes. A flight closes on the
         day its end is reached; without an end, on the day the next flight's
         first adults are reached. A stored last flight without an end closes 7
-        days after its first adults. Clients treat an unknown value as
+        days after its first adults. Whatever closes it, a flight is over at
+        the latest 70 days after its first adults. Clients treat an unknown value as
         unavailable; this list may grow without a new version.
       enum: [expected, underway, over]
 
@@ -7765,8 +7766,9 @@ components:
             `weatherHistoryIncomplete`: more than 7 counted days have no stored
             weather. `typicalTemperaturesUnavailable`: the site's typical table
             is not built yet. `notReachedWithinYear`: even 1.5 °C warmer than
-            typical, the threshold is not reached within a year of the
-            projection start.
+            typical, the threshold is not reached before the season ends (31
+            December in the north, 30 June in the south), so it does not come
+            this season.
           enum:
             - weatherHistoryIncomplete
             - typicalTemperaturesUnavailable
@@ -7797,7 +7799,8 @@ components:
       description: >
         Beyond the forecast, the site's typical temperatures 1.5 °C warmer give
         `earliestAt` and 1.5 °C cooler give `latestAt`; `latestAfter` replaces
-        `latestAt` when the cooler run does not reach the target within a year.
+        `latestAt` when the cooler run does not reach the target within a year
+        (for a pest threshold, before the season ends) and gives that last day.
       oneOf:
         - type: object
           additionalProperties: false

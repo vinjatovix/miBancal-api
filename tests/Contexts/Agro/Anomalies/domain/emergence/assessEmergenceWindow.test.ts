@@ -359,7 +359,7 @@ describe('assessEmergenceWindow', () => {
       });
     });
 
-    it('leaves the latest end open when only the cooler run misses', () => {
+    it('leaves the latest end open at the season end when only the cooler run misses', () => {
       const window = assess(
         PestEmergenceViewMother.startingAt(590, FROM_MARCH),
         coolTypical
@@ -368,11 +368,11 @@ describe('assessEmergenceWindow', () => {
       expect(thresholdsOf(window)[0]).toMatchObject({
         kind: 'typicalRange',
         earliestAt: '2026-09-25',
-        latestAfter: '2027-03-10'
+        latestAfter: '2026-12-31'
       });
     });
 
-    it('continues with the typical temperatures of January after December', () => {
+    it('does not project a threshold into the next season', () => {
       const weather = SiteWeatherMother.on('2026-12-30')
         .withTypical((date) =>
           date.month === 1 ? TEN_A_DAY : temperatures(-10, -10)
@@ -387,8 +387,8 @@ describe('assessEmergenceWindow', () => {
       );
 
       expect(thresholdsOf(window)[0]).toMatchObject({
-        earliestAt: '2027-01-03',
-        latestAt: '2027-01-04'
+        kind: 'unavailable',
+        reason: 'notReachedWithinYear'
       });
     });
   });
