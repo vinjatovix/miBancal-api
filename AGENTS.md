@@ -71,6 +71,7 @@ Contract-driven REST API for agricultural asset management.
 - Do not use `snake_case` in file names, variables, or properties.
 - Do not throw raw `Error` objects (use `createError`).
 - Do not modify historical database migrations or install dependencies without justification.
+- Do not commit tests of migration scripts. A test written while developing a migration lives under `tests/migrations/` and is deleted before pushing (`pre-push` refuses any file there other than `migrationsConfig.test.ts`). Database and acceptance tests may still apply migrations to build the schema they need.
 - Do not run IO, database queries, or have external API coupling in unit tests (use mocks).
 - Do not use manual inline object creation/duplication in tests; prefer factories/seeders.
 - Do not assert exact raw error strings in tests (use semantic matching or pre-defined error paths).
