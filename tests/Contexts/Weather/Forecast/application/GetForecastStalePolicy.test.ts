@@ -13,7 +13,7 @@ import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js'
 import { LunarEphemerisFake } from '../../__mocks__/LunarEphemerisFake.js';
 import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasurementsMother.js';
 
-const CELL_KEY = 'weather:forecast:v4:ezjmgt';
+const CELL_KEY = 'weather:forecast:v5:ezjmgt';
 const coordinates = { latitude: 40.4168, longitude: -3.7038 };
 
 const seededForecast = (expiresAt: string): WeatherForecast => ({

@@ -9,8 +9,8 @@ import type {
   AnomalyReadRepository,
   AnomalyReadView,
   AnomalySparseView,
-  FavourableConditionsView,
-  PestEmergenceView
+  PestEmergenceView,
+  WeatherRiskView
 } from '../../application/queries/index.js';
 import type { AnomalyFilter } from '../../domain/entities/types/AnomalyFilter.js';
 import {
@@ -42,7 +42,8 @@ const ANOMALY_PROJECTION = {
   confusedWith: 1,
   remedies: 1,
   emergence: 1,
-  favourableConditions: 1,
+  riskSeason: 1,
+  infectionCriteria: 1,
   status: 1,
   deletedAt: 1,
   metadata: 1,
@@ -51,13 +52,14 @@ const ANOMALY_PROJECTION = {
 
 const SLUG_PROJECTION = { slug: 1 } as const;
 
-const FAVOURABLE_CONDITIONS_PROJECTION = {
+const WEATHER_RISK_PROJECTION = {
   _id: 0,
   slug: 1,
   name: 1,
   category: 1,
   scientificName: 1,
-  favourableConditions: 1,
+  riskSeason: 1,
+  infectionCriteria: 1,
   remedies: 1
 } as const;
 
@@ -175,15 +177,15 @@ export class MongoAnomalyReadRepository
       .toArray();
   }
 
-  async listActiveFavourableConditions(): Promise<FavourableConditionsView[]> {
+  async listActiveWeatherRisks(): Promise<WeatherRiskView[]> {
     return this.collection()
-      .find<FavourableConditionsView>(
+      .find<WeatherRiskView>(
         {
           status: ACTIVE_STATUS,
           category: { $in: [DISEASE_CATEGORY, PEST_CATEGORY] },
-          favourableConditions: { $exists: true }
+          riskSeason: { $exists: true }
         },
-        { projection: FAVOURABLE_CONDITIONS_PROJECTION }
+        { projection: WEATHER_RISK_PROJECTION }
       )
       .sort({ slug: 1 })
       .toArray();

@@ -161,6 +161,7 @@ describe('OpenMeteoForecastProvider', () => {
       'wind_speed_10m_max'
     ]);
     expect(query.get('hourly')?.split(',').sort()).toEqual([
+      'relative_humidity_2m',
       'soil_moisture_0_to_1cm',
       'soil_moisture_1_to_3cm',
       'soil_moisture_27_to_81cm',

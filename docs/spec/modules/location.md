@@ -48,15 +48,16 @@ Every route is auth-guarded and owner-scoped; cross-owner access answers
 | `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`.                         |
 | `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                                             |
 | `GET`    | `/api/v1/locations/{id}/layout`          | Placed beds with their active crops (each with `enteredAt`, Iteration 84x), unplaced beds without; no companion graph (Iteration 84v). ETag `"<version>-<digest>"` moves with any bed or listed crop. |
-| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and favourable weather at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                                           |
+| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and weather risks (season and infection events) at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                  |
 | `GET`    | `/api/v1/anomaly-alerts`                 | For the user: how many distinct anomalies threaten crops `now` and `soon`, per active location and in total (§3.2). One object, no pagination, no ETag.                                               |
 | `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.                               |
 
-### 3.1 Anomaly outlook (Iterations 84g, 84h, 84i and 84y)
+### 3.1 Anomaly outlook (Iterations 84g, 84i, 84y and 84aa)
 
 `GET /api/v1/locations/{id}/anomaly-outlook` tells the owner when each flight of
-the season of each pest is due at the site, when the weather favours each disease
-and pest, and which of the location's crops each one threatens. It is computed on
+the season of each pest is due at the site, when each disease and pest is in
+season and when the weather meets its infection criteria, and which of the
+location's crops each one threatens. It is computed on
 each read, never stored, and carries **no `ETag`**: its content changes with the
 weather and the crops while the location's version does not. A foreign, deleted or
 unknown location answers `404`.
@@ -64,9 +65,9 @@ unknown location answers `404`.
 - Without coordinates: `{ status: 'unavailable', reason: 'noSiteCoordinates' }`,
   with no other read.
 - Otherwise: `{ status: 'available', asOf, hemisphere, emergenceWindows,
-favourableConditions, cropsWithoutAnomalyList }`: one window per active pest with
-  an [emergence model](knowledge.md), and one entry per active disease or pest with
-  [favourable conditions](knowledge.md), both by slug. Every modelled anomaly is
+weatherRisks, cropsWithoutAnomalyList }`: one window per active pest with
+  an [emergence model](knowledge.md), and one weather-risk entry per active disease
+  or pest with a [risk season](knowledge.md), both by slug. Every modelled anomaly is
   listed, even when it threatens no crop.
 - **Season**: the calendar year in the north; 1 July to 30 June in the south, where
   the model's count-from day moves six months later (to the month's last day when
@@ -92,24 +93,38 @@ favourableConditions, cropsWithoutAnomalyList }`: one window per active pest wit
   after its `start` (Iteration 84z): where the season cools before the closing
   threshold is reached, the flight would otherwise stay `underway` into winter.
   Overlapping flights can be `underway` together.
-- **Favourable conditions** (Iteration 84h): each entry lists the 7 completed days
+- **Weather risks** (Iteration 84aa): each entry lists the 7 completed days
   before `asOf`, then the forecast days from `asOf` (up to 16; the 16 days from
-  `asOf` without weather when no forecast can be obtained), each marked
-  `favourable`, `notFavourable` or `withoutWeather`. A day is favourable when its
-  mean temperature (the midpoint of min and max when no mean is known) lies in the
-  range, its mean humidity meets the humidity range when there is one, and its
-  expected hours of wet leaves reach `wetLeaves.minHours` when the conditions need
-  them; any criterion failed makes it not favourable, otherwise any measurement
-  missing makes it without weather. Each run of at least `consecutiveDays`
-  favourable days is a stretch with `firstDay`, `requirementMetOn`, `lastDay` and
-  a `timing` of `ended`, `underWay` or `expected`; a day without weather ends a
-  run. The entry carries `daysWithoutWeather` and is `approximate` when the
-  conditions are or need wet leaves. The hemisphere changes nothing. Present it
-  as "favourable conditions: inspect or protect", never as infection.
+  `asOf` without weather when no forecast can be obtained). Past and forecast days
+  are judged on the same measures: the daily minimum and mean temperatures (the
+  mean falls back to the midpoint of min and max), the hours of relative humidity
+  of at least 90 % and the daily precipitation ([weather.md §7](weather.md)).
+  - **Season month**: the day's month in the north; in the south, the month six
+    months before (July is matched as January), the same shift the emergence
+    season uses. Southern entries are `approximate`; criteria are unchanged.
+  - **`inSeason`**: a season month and a daily mean inside the season band,
+    bounds included. An unknown mean is not in season.
+  - **`infection`**, present exactly when the sheet has criteria: `notMet` outside
+    the season months, whatever the weather; otherwise every requirement present
+    is checked (minimum ≥ `minimumTemperature`, mean in `meanTemperature`, humid
+    hours ≥ `humidHours`, precipitation ≥ `minimumPrecipitation`): any failed
+    requirement gives `notMet`, otherwise any missing measurement gives
+    `withoutWeather`, otherwise `met`.
+  - **`infectionEvents`**: each run of at least `consecutiveDays` `met` days, with
+    `firstDay`, `requirementMetOn` (`firstDay` + `consecutiveDays` − 1),
+    `lastDay` and a `timing` of `ended` (`lastDay` before `asOf`), `expected`
+    (`firstDay` after `asOf`) or `underWay`; a `notMet` or `withoutWeather` day
+    ends a run, and a run longer than needed is one event. Empty without criteria.
+  - **`daysWithoutWeather`**: the days in a season month whose mean is unknown or
+    whose infection state is `withoutWeather`, each counted once.
+  - **`approximate`**: the season or the criteria are marked approximate, or the
+    site is in the south.
+  - Present `watch` as "in season: inspect", and an event as "infection
+    conditions".
 
 #### Crop risk (Iteration 84i)
 
-Every window and every favourable-conditions entry also carries `affectedCrops`,
+Every window and every weather-risk entry also carries `affectedCrops`,
 `remedies` and `attention`.
 
 - **Living crops read**: the location's beds that are not deleted, their active
@@ -156,9 +171,18 @@ warnings }`. It is not the sheet's free-text `affectedCrops`.
   starts with every flight expected again. The alert summary (§3.2) counts these
   levels as they are.
 
-  Favourable-conditions entry: the most urgent of its stretches, where an
-  `underWay` stretch is `now`, an `expected` one is `soon` and an `ended` one is
-  `watch`; `none` without stretches.
+  Weather-risk entry, the single attention rule for weather risks, also read by
+  the alert summary (§3.2): the most urgent of
+
+  | Input                                          | Attention |
+  | ---------------------------------------------- | --------- |
+  | any `underWay` infection event                 | `now`     |
+  | any `expected` infection event                 | `soon`    |
+  | any `ended` event, or any listed day in season | `watch`   |
+  | otherwise                                      | `none`    |
+
+  A sheet without infection criteria is therefore never `now` or `soon`: in
+  summer, a pest of every month stays at `watch`.
 
   Clients treat an unknown `attention`, unavailable `reason` or crop warning value
   as unavailable: these lists may grow without a new version.
@@ -167,8 +191,8 @@ warnings }`. It is not the sheet's free-text `affectedCrops`.
 
 1. The owned, active location (otherwise `404`); without coordinates, the
    unavailable outlook, with no other read.
-2. In parallel: the active pests with an emergence model, the active sheets with
-   favourable conditions (both projecting their remedy links), and the living
+2. In parallel: the active pests with an emergence model, the active diseases and
+   pests with a risk season (both projecting their remedy links), and the living
    crops (beds, then crops, then one read of their plants' lists).
 3. In parallel: the site's weather, read once for both lists through the Agro port
    `SiteWeatherReader` ([weather.md §8](weather.md)), and the names of every
@@ -181,7 +205,7 @@ active location of the user, how many distinct anomalies of its anomaly outlook
 (§3.1) threaten a living crop `now` and how many `soon`, plus the totals.
 
 - **Counting rule**: only outlook entries (emergence windows and
-  favourable-conditions entries) whose `affectedCrops` is not empty count. Entries
+  weather-risk entries) whose `affectedCrops` is not empty count. Entries
   are grouped by anomaly `slug`; each anomaly counts once, at the most urgent
   `attention` among its entries with crops. `watch` and `none` add nothing.
 - **Parity with the outlook**: the summary runs the same assessment as the

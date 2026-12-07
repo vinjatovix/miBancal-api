@@ -25,7 +25,7 @@ Feature: See why the system made, moved or closed a reminder
     Examples:
       | outlookEntry         |
       | emergenceWindow      |
-      | favourableConditions |
+      | weatherRisk          |
 
   Scenario: A follow-up names the reminder it follows
     Given a pending system follow-up reminder with id "5e000000-0000-4000-8000-000000000802" after "5e000000-0000-4000-8000-000000000899" exists for the bed

@@ -13,6 +13,7 @@ import type {
   WeatherArchiveProvider
 } from '../domain/index.js';
 import {
+  ARCHIVE_BASE_HOURLY_IDENTIFIERS,
   ARCHIVE_DAILY_IDENTIFIERS,
   ARCHIVE_HOURLY_IDENTIFIERS,
   mapOpenMeteoArchive,
@@ -38,7 +39,10 @@ const SCOPE_IDENTIFIERS: Readonly<
     daily: ARCHIVE_DAILY_IDENTIFIERS,
     hourly: ARCHIVE_HOURLY_IDENTIFIERS
   },
-  base: { daily: OPEN_METEO_BASE_DAILY_IDENTIFIERS, hourly: [] }
+  base: {
+    daily: OPEN_METEO_BASE_DAILY_IDENTIFIERS,
+    hourly: ARCHIVE_BASE_HOURLY_IDENTIFIERS
+  }
 };
 
 const HTTP_TOO_MANY_REQUESTS = 429;

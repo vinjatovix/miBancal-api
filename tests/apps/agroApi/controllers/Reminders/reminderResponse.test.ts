@@ -100,13 +100,13 @@ describe('toReminderResponse', () => {
 
   it('answers a system treatment with its origin, cause and anomaly', () => {
     const body = asJson(
-      ReminderMother.systemAnomalyRisk('favourableConditions', 'aphid')
+      ReminderMother.systemAnomalyRisk('weatherRisk', 'aphid')
     );
 
     expect(body).toMatchObject({
       origin: 'system',
       anomalySlug: 'aphid',
-      cause: { kind: 'anomalyRisk', outlookEntry: 'favourableConditions' }
+      cause: { kind: 'anomalyRisk', outlookEntry: 'weatherRisk' }
     });
   });
 

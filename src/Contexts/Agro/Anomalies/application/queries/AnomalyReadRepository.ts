@@ -8,8 +8,8 @@ import type { AnomalyFilter } from '../../domain/entities/types/AnomalyFilter.js
 import type {
   AnomalyField,
   AnomalySparseView,
-  FavourableConditionsView,
-  PestEmergenceView
+  PestEmergenceView,
+  WeatherRiskView
 } from './AnomalyReadView.js';
 
 /**
@@ -49,5 +49,5 @@ export interface AnomalyReadRepository {
    */
   findExistingSlugs(slugs: readonly string[]): Promise<readonly string[]>;
   listActivePestEmergences(): Promise<PestEmergenceView[]>;
-  listActiveFavourableConditions(): Promise<FavourableConditionsView[]>;
+  listActiveWeatherRisks(): Promise<WeatherRiskView[]>;
 }

@@ -2535,9 +2535,9 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ## Iteration 84aa: Rework Favourable Conditions Into Risk Season and Infection Events
 
-**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [location.md](spec/modules/location.md)
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [location.md](spec/modules/location.md), [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)
 
-- **Status**: 🗓 Planned (2026-12-06). The owner chose the two-level model below on 2026-12-06. Independent of Iteration 84y, which goes first.
+- **Status**: ✅ Delivered in the local catalog (2026-12-07, branch `107-pest-risk-season`). The dump of the curated catalog to dev and production is pending, after the two migrations have run there. The owner chose the two-level model below on 2026-12-06.
 - **Audit** (2026-12-06): the outlook rule was replayed on every day from 1 January to 30 November 2026. The weather was the archived daily weather of the owner's garden cell (Galicia, 43.6° N), standing in for a perfect forecast. The rule is a run of `consecutiveDays` days whose mean temperature, and humidity when the sheet sets it, fall in range, looked for in the 7 past days and the 16 forecast days.
   - Spider mites were at `now` on 62 % of days, from April to November.
   - Powdery mildews were at `now` on 40 %, every day from June to September.
@@ -2555,6 +2555,21 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - Year-round pests (aphids, spider mites, whiteflies) stay at `watch` during their season, because the weather alone gives no reliable alert for them.
   - Rejected alternative: retuning the ranges only. It is cheaper, but `now` would still stay on for weeks in summer.
 - **Acceptance gate**: no sheet ships without a replay over the five archived years of at least one Spanish cell, compared with a reference risk calendar from Spanish sources. `now` must fall inside the calendar and must not stay on for most of the season. Leaf wetness must be archived (or replaced by an archived humidity measure) before disease events can be validated.
+- **Delivered**:
+  - `favourableConditions` is replaced by `riskSeason` (months and a daily-mean band, on diseases and pests) and `infectionCriteria` (a published rule in daily temperatures, hours of relative humidity of at least 90 % and daily rain, over 1–3 days, on diseases holding a season). A migration removes the old block from the stored sheets (16 locally), without copying its ranges.
+  - The weather archive stores the humid hours of every day of the five-year window, as a base measurement, and the forecast counts them the same way, so past and forecast days are judged on the same measures. The leaf-wetness probability is no longer read.
+  - The outlook lists `weatherRisks`: each day in season or not and, with criteria, `met`, `notMet` or `withoutWeather`; infection events with their timing. `watch` while in season; `soon` or `now` only for an expected or under-way infection event. The alert summary reads the same rule.
+  - The local cell `ezdpye` (coastal Galicia) caught up its 1,837 days in one worker run: every day carries humid hours.
+- **Gate results** (replay of every day from 2022-01-01 to 2026-12-02 on cell `ezdpye`, archived days standing in for a perfect forecast; a sheet passes with no `now` day outside its calendar, no in-season `watch` day outside it, `now` below half of the in-season days every year, and no `now` day without criteria):
+  - Shipped, every one with zero violations (16): `mildiu` (season April–July, Hutton criteria: `now` on 29–48 % of in-season days per year, never outside the calendar), `alternaria`, `botrytis`, `oidio-de-la-vid`, `arana-roja`, `mosca-blanca-de-los-invernaderos`, `pulgones`, `oruga-de-la-col`, `tuta-absoluta`, `mosca-de-la-fruta`, `mosca-del-olivo`, `trips`, `mosquito-verde`, `polilla-del-geranio`, `cochinilla`, `caracoles-y-babosas`. Every season is labelled approximate, with its sources.
+  - Spider mites, both whitefly sheets and aphids are never at `now` (they were at `now` on 62 %, 33–38 % and 18 % of days in the audit). The aphid season runs from April to September, so it includes the spring outbreaks.
+  - Diseases with a season only: `alternaria` (FAST and TOMCAST need hourly leaf wetness), `botrytis` (a wetness-duration rule, about 15 h above 90 % near 18 °C) and `oidio-de-la-vid` (an hourly model; the MAPA guide finds no reliable model).
+  - No weather model, never half-modelled (13): `alternariosis-de-las-cruciferas` (its only month calendar follows the winter oilseed-rape cycle in Castilla y León, not garden brassicas); `mancha-bacteriana`, `peca-bacteriana`, `mildiu-de-las-cucurbitaceas`, `oidio` and `oidiopsis` (the MAPA guides give temperatures but no Spanish month calendar was found); `oidio-de-la-lechuga` and `septoriosis` (no Spanish source); `mosca-blanca-del-tabaco`, `minador-de-hojas` and `mosca-del-sustrato` (no Spanish month calendar); `escarabajo-del-romero` and `chinches` (no published temperature threshold that could be read).
+- **Divergences recorded**:
+  - The measurement-set re-capture covers the whole five-year window, backwards from the newest day, each chunk in the scope its days were first captured with (it covered only the most recent 365 days, forward).
+  - The migration that removes the old block has a `down` that changes nothing: the removed ranges come back only from the backup dump.
+  - The reminder cause value `favourableConditions` is renamed `weatherRisk`, with a migration for stored reminders that raises their version, since the list it named no longer exists.
+  - The gate checks the `watch` days that are themselves in season. A day before the season can be at `watch` because a forecast day already is; it is not counted against the calendar.
 - **Dependencies**: Iteration 84h, Iteration 84i, Iteration 84y.
 
 ## Iteration 84j: Remove the Generic GDD from Weather Variables
@@ -2580,8 +2595,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Status**: ✅ Delivered (2026-11-25, branch `084-weather-climatology`, [spec](../specs/084-weather-climatology/spec.md)).
 - **Divergences recorded**:
   - The spending budget (sliding 60 s / 60 min / 24 h, defaults 300 / 2,500 / 5,000, half the free tier) covers **every** archive request of the worker, not only the extension.
-  - The four extra years carry **base measurements only** (temperature and precipitation); agronomic variables stay limited to the most recent year.
-  - A measurement-set re-capture covers only the **most recent 365 days**, not the whole stored window.
+  - The four extra years carry **base measurements only** (temperature, precipitation and, since Iteration 84aa, humid hours); agronomic variables stay limited to the most recent year.
+  - A measurement-set re-capture covers the **whole stored window**, backwards from the newest day (since Iteration 84aa; it covered only the most recent 365 days before).
   - The table is **smoothed** with a circular ±7-day mean over a fixed 366-day calendar instead of raw day-of-year means.
 - **Value delivered**: Harvest projections beyond the 16-day forecast use the site's typical temperatures for each day of the year.
 - **Definition of Done**:

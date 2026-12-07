@@ -3,9 +3,10 @@ import { AnomalyStatus } from '../../../../../src/Contexts/Agro/Anomalies/domain
 import { anomalyDomainMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
 import { anomalyPersistenceMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
 import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../domain/weatherRisk/RiskSeasonMother.js';
 
 describe('anomalyPersistenceMapper', () => {
   it('rebuilds an Anomaly from a Mongo document', () => {
@@ -88,20 +89,21 @@ describe('anomalyPersistenceMapper', () => {
     ).toStrictEqual(emergence);
   });
 
-  it('stores favourable conditions and loads them back', () => {
-    const favourableConditions = FavourableConditionsMother.fullyStated();
+  it('stores the risk season and infection criteria and loads them back', () => {
+    const anomaly = AnomalyScenarios.diseaseWithInfectionCriteria();
 
-    const document = anomalyPersistenceMapper.toMongoDocument(
-      AnomalyScenarios.diseaseWithFavourableConditions(favourableConditions)
+    const document = anomalyPersistenceMapper.toMongoDocument(anomaly);
+    const loaded = anomalyPersistenceMapper.fromMongoDocument(document);
+
+    expect(document.riskSeason).toStrictEqual(RiskSeasonMother.summer());
+    expect(document.infectionCriteria).toStrictEqual(
+      InfectionCriteriaMother.hutton()
     );
-
-    expect(document.favourableConditions).toStrictEqual(favourableConditions);
-    expect(
-      anomalyPersistenceMapper.fromMongoDocument(document).favourableConditions
-    ).toStrictEqual(favourableConditions);
+    expect(loaded.riskSeason).toStrictEqual(anomaly.riskSeason);
+    expect(loaded.infectionCriteria).toStrictEqual(anomaly.infectionCriteria);
   });
 
-  it.each(['remedies', 'emergence', 'favourableConditions'])(
+  it.each(['remedies', 'emergence', 'riskSeason', 'infectionCriteria'])(
     'stores no %s key for an anomaly without it',
     (key) => {
       const document = anomalyPersistenceMapper.toMongoDocument(

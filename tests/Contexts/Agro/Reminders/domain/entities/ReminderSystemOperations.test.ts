@@ -66,7 +66,7 @@ describe('Reminder system operations', () => {
     it('should plan a treatment for an anomaly risk with its slug', () => {
       const reminder = Reminder.planBySystem(
         systemPlan(
-          ReminderCause.anomalyRisk('favourableConditions'),
+          ReminderCause.anomalyRisk('weatherRisk'),
           'treatment',
           'powdery-mildew'
         ),

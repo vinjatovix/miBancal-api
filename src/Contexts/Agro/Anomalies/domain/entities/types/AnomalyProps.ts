@@ -2,7 +2,10 @@ import type { Metadata } from '../../../../../shared/domain/valueObject/Metadata
 import type { SupportResourcePrimitives } from '../../../../shared/domain/supportResource/index.js';
 import type { AnomalyId } from '../../AnomalyId.js';
 import type { PestEmergencePrimitives } from '../../emergence/index.js';
-import type { FavourableConditionsPrimitives } from '../../favourableConditions/index.js';
+import type {
+  InfectionCriteriaPrimitives,
+  RiskSeasonPrimitives
+} from '../../weatherRisk/index.js';
 import type { AnomalyCategory } from './AnomalyCategory.js';
 import type { AnomalyRemedyPrimitives } from './AnomalyRemedyPrimitives.js';
 import type { AnomalyStatus } from './AnomalyStatus.js';
@@ -25,7 +28,8 @@ export type AnomalyProps = {
   confusedWith?: string[];
   remedies?: AnomalyRemedyPrimitives[];
   emergence?: PestEmergencePrimitives;
-  favourableConditions?: FavourableConditionsPrimitives;
+  riskSeason?: RiskSeasonPrimitives;
+  infectionCriteria?: InfectionCriteriaPrimitives;
   status?: AnomalyStatus;
   deletedAt?: Date;
   metadata: Metadata;

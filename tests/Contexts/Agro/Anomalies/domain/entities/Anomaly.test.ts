@@ -12,9 +12,10 @@ import { invalidArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgu
 import { random } from '../../../../shared/fixtures/random.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
 import { PestEmergenceMother } from '../emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../weatherRisk/RiskSeasonMother.js';
 
 const USER = 'curator';
 
@@ -567,37 +568,31 @@ describe('Anomaly aggregate', () => {
     });
   });
 
-  describe('favourable conditions', () => {
-    const { complete: conditions } = FavourableConditionsMother;
+  describe('risk season', () => {
+    const season = (): ReturnType<typeof RiskSeasonMother.summer> =>
+      RiskSeasonMother.summer();
     const ALLOWED = ['disease', 'pest'] as const;
 
-    const diseaseWithConditions = (): Anomaly =>
-      AnomalyScenarios.diseaseWithFavourableConditions();
-    const pestWithBoth = (): Anomaly =>
-      AnomalyScenarios.pestWithEmergenceAndFavourableConditions();
-
-    it.each(ALLOWED)('are accepted on a new %s', (category) => {
+    it.each(ALLOWED)('is accepted on a new %s', (category) => {
       expect(
-        AnomalyScenarios.diseaseWithFavourableConditions(conditions(), {
-          category
-        }).favourableConditions
-      ).toStrictEqual(conditions());
+        AnomalyScenarios.withRiskSeason(season(), { category }).riskSeason
+      ).toStrictEqual(season());
     });
 
-    it('are refused on a new disorder', () => {
-      const errors = invalidArgumentErrorsOf(() =>
-        AnomalyScenarios.diseaseWithFavourableConditions(conditions(), {
-          category: 'disorder'
-        })
-      );
-
-      expect(Object.keys(errors)).toEqual(['favourableConditions']);
+    it('is refused on a new disorder', () => {
+      expect(
+        Object.keys(
+          invalidArgumentErrorsOf(() =>
+            AnomalyScenarios.withRiskSeason(season(), { category: 'disorder' })
+          )
+        )
+      ).toEqual(['riskSeason']);
     });
 
-    it('are refused on a loaded disorder', () => {
+    it('is refused on a loaded disorder', () => {
       const primitives = AnomalyScenarios.primitivesBase({
         category: 'disorder',
-        favourableConditions: conditions()
+        riskSeason: season()
       });
 
       expect(
@@ -606,182 +601,252 @@ describe('Anomaly aggregate', () => {
             anomalyDomainMapper.fromPrimitives(primitives)
           )
         )
-      ).toEqual(['favourableConditions']);
+      ).toEqual(['riskSeason']);
     });
 
-    it.each([
-      ['without a category', {}],
-      ['with the disorder category', { category: 'disorder' as const }]
-    ])('are refused on a disorder sent %s', (_case, category) => {
-      expect(
-        refusedPaths(sheetOf('disorder'), {
-          ...category,
-          favourableConditions: conditions()
-        })
-      ).toEqual(['favourableConditions']);
+    it('is refused when sent to a disorder, even as an empty object', () => {
+      expect(refusedPaths(sheetOf('disorder'), { riskSeason: {} })).toEqual([
+        'riskSeason'
+      ]);
     });
 
-    it('are refused on a disorder even as an empty object', () => {
-      expect(
-        refusedPaths(sheetOf('disorder'), { favourableConditions: {} })
-      ).toEqual(['favourableConditions']);
-    });
-
-    it('are refused when they come with a change to disorder', () => {
+    it('is refused at the missing field, not at the category, on a pest', () => {
       expect(
         refusedPaths(sheetOf('pest'), {
-          category: 'disorder',
-          favourableConditions: conditions()
+          riskSeason: RiskSeasonMother.withoutMonths()
         })
-      ).toEqual(['favourableConditions']);
+      ).toEqual(['riskSeason.months']);
     });
 
-    it('are kept when a disease becomes a pest', () => {
-      const anomaly = diseaseWithConditions();
-
-      anomaly.updateGuidance({ category: 'pest' }, 'other-curator', LATER);
-
-      expect(anomaly.category).toBe('pest');
-      expect(anomaly.favourableConditions).toStrictEqual(conditions());
-    });
-
-    it('block a change to disorder that would keep them', () => {
-      const anomaly = diseaseWithConditions();
+    it('blocks a change to disorder that would keep it', () => {
+      const anomaly = AnomalyScenarios.withRiskSeason();
 
       expect(refusedPaths(anomaly, { category: 'disorder' })).toEqual([
         'category'
       ]);
-      expect(anomaly.category).toBe('disease');
-    });
-
-    it('let the category change to disorder with null', () => {
-      const anomaly = diseaseWithConditions();
-
-      anomaly.updateGuidance(
-        { category: 'disorder', favourableConditions: null },
-        'other-curator',
-        LATER
-      );
-
-      expect(anomaly.category).toBe('disorder');
-      expect(anomaly.favourableConditions).toBeUndefined();
-    });
-
-    it('let a disorder without them be sent null for them', () => {
-      const anomaly = sheetOf('disorder');
-
-      anomaly.updateGuidance(
-        { category: 'disorder', favourableConditions: null },
-        'other-curator',
-        LATER
-      );
-
-      expect(anomaly.category).toBe('disorder');
-      expect(anomaly.version).toBe(0);
-    });
-
-    it('leave the emergence rule to refuse a pest with a model becoming a disease', () => {
-      const anomaly = pestWithBoth();
-
-      expect(refusedPaths(anomaly, { category: 'disease' })).toEqual([
-        'category'
-      ]);
       expect(anomaly.category).toBe('pest');
-      expect(anomaly.emergence).toStrictEqual(PestEmergenceMother.complete());
-      expect(anomaly.favourableConditions).toStrictEqual(conditions());
     });
 
-    it('are refused at the missing field, not at the category, on a pest', () => {
-      expect(
-        refusedPaths(sheetOf('pest'), {
-          favourableConditions: FavourableConditionsMother.withoutTemperature()
-        })
-      ).toEqual(['favourableConditions.temperature']);
+    it('lets the category change to disorder when the same request removes it', () => {
+      const anomaly = AnomalyScenarios.withRiskSeason();
+
+      anomaly.updateGuidance(
+        { category: 'disorder', riskSeason: null },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.category).toBe('disorder');
+      expect(anomaly.riskSeason).toBeUndefined();
     });
 
-    it('are added to a pest without them and record the editor', () => {
+    it('is added to a pest and records the editor', () => {
       const anomaly = sheetOf('pest');
 
-      anomaly.updateGuidance(
-        { favourableConditions: conditions() },
-        'other-curator',
-        LATER
-      );
+      anomaly.updateGuidance({ riskSeason: season() }, 'other-curator', LATER);
 
-      expect(anomaly.favourableConditions).toStrictEqual(conditions());
+      expect(anomaly.riskSeason).toStrictEqual(season());
       expect(anomaly.metadata.toPrimitives().updatedBy).toBe('other-curator');
     });
 
-    it('are added to a pest with an emergence model and both are kept', () => {
+    it('is kept next to an emergence model', () => {
       const anomaly = AnomalyScenarios.withEmergence();
 
-      anomaly.updateGuidance(
-        { favourableConditions: conditions() },
-        'other-curator',
-        LATER
-      );
+      anomaly.updateGuidance({ riskSeason: season() }, 'other-curator', LATER);
 
       expect(anomaly.emergence).toStrictEqual(PestEmergenceMother.complete());
-      expect(anomaly.favourableConditions).toStrictEqual(conditions());
+      expect(anomaly.riskSeason).toStrictEqual(season());
     });
 
-    it('are merged into the stored conditions', () => {
-      const anomaly = diseaseWithConditions();
+    it('is merged into the stored season', () => {
+      const anomaly = AnomalyScenarios.withRiskSeason();
 
       anomaly.updateGuidance(
-        { favourableConditions: FavourableConditionsMother.humidityOnly() },
+        { riskSeason: { months: [4, 3] } },
         'other-curator',
         LATER
       );
 
-      expect(anomaly.favourableConditions).toStrictEqual({
-        ...conditions(),
-        humidity: { min: 85 }
-      });
+      expect(anomaly.riskSeason).toStrictEqual({ ...season(), months: [3, 4] });
     });
 
-    it('are removed with null', () => {
-      const anomaly = diseaseWithConditions();
+    it('is removed with null', () => {
+      const anomaly = AnomalyScenarios.withRiskSeason();
 
-      anomaly.updateGuidance(
-        { favourableConditions: null },
-        'other-curator',
-        LATER
-      );
+      anomaly.updateGuidance({ riskSeason: null }, 'other-curator', LATER);
 
       expect(anomalyDomainMapper.toPrimitives(anomaly)).not.toHaveProperty(
-        'favourableConditions'
+        'riskSeason'
       );
     });
 
-    it('record the editor and the time of a real change', () => {
-      const anomaly = diseaseWithConditions();
+    it('changes nothing when the same months are sent in another order', () => {
+      assertUntouched(AnomalyScenarios.withRiskSeason(), {
+        riskSeason: { months: [...season().months].reverse() }
+      });
+    });
+
+    it('changes nothing when null clears an absent season', () => {
+      assertUntouched(sheetOf('pest'), { riskSeason: null });
+    });
+  });
+
+  describe('infection criteria', () => {
+    const criteria = (): ReturnType<typeof InfectionCriteriaMother.hutton> =>
+      InfectionCriteriaMother.hutton();
+    const diseaseWithBoth = (): Anomaly =>
+      AnomalyScenarios.diseaseWithInfectionCriteria();
+
+    it('are accepted on a new disease with a season', () => {
+      expect(diseaseWithBoth().infectionCriteria).toStrictEqual(criteria());
+    });
+
+    it.each(['pest', 'disorder'] as const)(
+      'are refused on a new %s',
+      (category) => {
+        expect(
+          Object.keys(
+            invalidArgumentErrorsOf(() =>
+              AnomalyScenarios.domainBase({
+                category,
+                infectionCriteria: criteria()
+              })
+            )
+          )
+        ).toEqual(['infectionCriteria']);
+      }
+    );
+
+    it('are refused on a new disease without a season', () => {
+      expect(
+        Object.keys(
+          invalidArgumentErrorsOf(() =>
+            AnomalyScenarios.domainBase({
+              category: 'disease',
+              infectionCriteria: criteria()
+            })
+          )
+        )
+      ).toEqual(['infectionCriteria']);
+    });
+
+    it('are refused on a loaded disease without a season', () => {
+      const primitives = AnomalyScenarios.primitivesBase({
+        category: 'disease',
+        infectionCriteria: criteria()
+      });
+
+      expect(
+        Object.keys(
+          invalidArgumentErrorsOf(() =>
+            anomalyDomainMapper.fromPrimitives(primitives)
+          )
+        )
+      ).toEqual(['infectionCriteria']);
+    });
+
+    it.each(['pest', 'disorder'] as const)(
+      'are refused when sent to a %s',
+      (category) => {
+        expect(
+          refusedPaths(sheetOf(category), { infectionCriteria: criteria() })
+        ).toEqual(['infectionCriteria']);
+      }
+    );
+
+    it('are refused when sent to a disease without a season', () => {
+      expect(
+        refusedPaths(sheetOf('disease'), { infectionCriteria: criteria() })
+      ).toEqual(['infectionCriteria']);
+    });
+
+    it('are accepted with the season sent in the same request', () => {
+      const anomaly = sheetOf('disease');
 
       anomaly.updateGuidance(
-        { favourableConditions: { consecutiveDays: 3 } },
+        {
+          riskSeason: RiskSeasonMother.summer(),
+          infectionCriteria: criteria()
+        },
         'other-curator',
         LATER
       );
 
-      expect(anomaly.favourableConditions?.consecutiveDays).toBe(3);
-      expect(anomaly.metadata.toPrimitives()).toMatchObject({
-        updatedBy: 'other-curator',
-        updatedAt: LATER
+      expect(anomaly.infectionCriteria).toStrictEqual(criteria());
+    });
+
+    it('refuse removing the season while they remain, at the season', () => {
+      const anomaly = diseaseWithBoth();
+
+      expect(refusedPaths(anomaly, { riskSeason: null })).toEqual([
+        'riskSeason'
+      ]);
+      expect(anomaly.riskSeason).toStrictEqual(RiskSeasonMother.summer());
+    });
+
+    it('let both blocks be removed in one request', () => {
+      const anomaly = diseaseWithBoth();
+
+      anomaly.updateGuidance(
+        { riskSeason: null, infectionCriteria: null },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.riskSeason).toBeUndefined();
+      expect(anomaly.infectionCriteria).toBeUndefined();
+    });
+
+    it('block a change to pest that would keep them', () => {
+      expect(refusedPaths(diseaseWithBoth(), { category: 'pest' })).toEqual([
+        'category'
+      ]);
+    });
+
+    it('let a disease become a pest when the same request removes them', () => {
+      const anomaly = diseaseWithBoth();
+
+      anomaly.updateGuidance(
+        { category: 'pest', infectionCriteria: null },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.category).toBe('pest');
+      expect(anomaly.riskSeason).toStrictEqual(RiskSeasonMother.summer());
+      expect(anomaly.infectionCriteria).toBeUndefined();
+    });
+
+    it('are merged into the stored criteria', () => {
+      const anomaly = diseaseWithBoth();
+
+      anomaly.updateGuidance(
+        { infectionCriteria: { humidHours: 11 } },
+        'other-curator',
+        LATER
+      );
+
+      expect(anomaly.infectionCriteria).toStrictEqual({
+        ...criteria(),
+        humidHours: 11
       });
     });
 
-    it('change nothing when null clears absent conditions', () => {
-      assertUntouched(sheetOf('disease'), { favourableConditions: null });
+    it('are refused at the missing field when new', () => {
+      expect(
+        refusedPaths(
+          AnomalyScenarios.withRiskSeason(RiskSeasonMother.summer(), {
+            category: 'disease'
+          }),
+          {
+            infectionCriteria: InfectionCriteriaMother.withoutHumidHours()
+          }
+        )
+      ).toEqual(['infectionCriteria.humidHours']);
     });
 
-    it('change nothing for an empty object over stored conditions', () => {
-      assertUntouched(diseaseWithConditions(), { favourableConditions: {} });
-    });
-
-    it('change nothing when the stored conditions are sent again', () => {
-      assertUntouched(diseaseWithConditions(), {
-        favourableConditions: conditions()
-      });
+    it('change nothing when the stored criteria are sent again', () => {
+      assertUntouched(diseaseWithBoth(), { infectionCriteria: criteria() });
     });
   });
 });

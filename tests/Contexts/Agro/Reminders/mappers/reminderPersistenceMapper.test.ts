@@ -100,7 +100,7 @@ describe('reminderPersistenceMapper', () => {
     ],
     [
       'a system treatment for an anomaly risk',
-      () => ReminderMother.systemAnomalyRisk('favourableConditions', 'aphid')
+      () => ReminderMother.systemAnomalyRisk('weatherRisk', 'aphid')
     ],
     [
       'a deferred reminder',

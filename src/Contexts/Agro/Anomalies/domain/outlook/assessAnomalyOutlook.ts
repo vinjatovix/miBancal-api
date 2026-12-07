@@ -6,12 +6,12 @@ import {
   type PestEmergenceView
 } from '../emergence/index.js';
 import {
-  assessFavourableConditions,
-  favourableConditionsEntryToPrimitives,
+  assessWeatherRisk,
   outlookDays,
-  type FavourableConditionsView
-} from '../favourableConditions/index.js';
-import { emergenceAttention, favourableAttention } from './attention/index.js';
+  weatherRiskEntryToPrimitives,
+  type WeatherRiskView
+} from '../weatherRisk/index.js';
+import { emergenceAttention, weatherRiskAttention } from './attention/index.js';
 import {
   affectedCropsOf,
   cropsWithoutAnomalyList,
@@ -33,7 +33,7 @@ export type AnomalyOutlookInput = {
   readonly hemisphere: Hemisphere;
   readonly weather: SiteWeather;
   readonly pests: readonly PestEmergenceView[];
-  readonly sheets: readonly FavourableConditionsView[];
+  readonly weatherRisks: readonly WeatherRiskView[];
   readonly crops: readonly OutlookCrop[];
   readonly remedyNames: ReadonlyMap<string, string>;
 };
@@ -42,7 +42,7 @@ export const assessAnomalyOutlook = ({
   hemisphere,
   weather,
   pests,
-  sheets,
+  weatherRisks,
   crops,
   remedyNames
 }: AnomalyOutlookInput): AvailableAnomalyOutlook => {
@@ -63,14 +63,14 @@ export const assessAnomalyOutlook = ({
         attention: emergenceAttention(window)
       };
     }),
-    favourableConditions: sheets.map((sheet) => {
-      const entry = assessFavourableConditions({ sheet, days, weather });
+    weatherRisks: weatherRisks.map((sheet) => {
+      const entry = assessWeatherRisk({ sheet, days, weather, hemisphere });
 
       return {
         ...entry,
         affectedCrops: affectedCropsOf(sheet.slug, riskCrops),
         remedies: outlookRemediesOf(sheet.remedies, remedyNames),
-        attention: favourableAttention(entry.stretches)
+        attention: weatherRiskAttention(entry)
       };
     }),
     cropsWithoutAnomalyList: cropsWithoutAnomalyList(riskCrops)
@@ -110,8 +110,8 @@ export const anomalyOutlookToPrimitives = (
           ...emergenceWindowToPrimitives(entry),
           ...cropRiskToPrimitives(entry)
         })),
-        favourableConditions: outlook.favourableConditions.map((entry) => ({
-          ...favourableConditionsEntryToPrimitives(entry),
+        weatherRisks: outlook.weatherRisks.map((entry) => ({
+          ...weatherRiskEntryToPrimitives(entry),
           ...cropRiskToPrimitives(entry)
         })),
         cropsWithoutAnomalyList:

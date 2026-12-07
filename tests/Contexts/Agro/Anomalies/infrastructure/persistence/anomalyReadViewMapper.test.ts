@@ -6,9 +6,10 @@ import { anomalyDomainMapper } from '../../../../../../src/Contexts/Agro/Anomali
 import { anomalyPersistenceMapper } from '../../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
 import { SupportResourceBuilder } from '../../../shared/domain/supportResource/SupportResourceBuilder.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../../domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../../domain/weatherRisk/RiskSeasonMother.js';
 
 describe('anomalyReadViewMapper', () => {
   it('projects the contract fields and omits deletedAt for an active anomaly', () => {
@@ -158,53 +159,66 @@ describe('anomalyReadViewMapper', () => {
     });
   });
 
-  describe('favourable conditions', () => {
-    const favourableConditions = FavourableConditionsMother.fullyStated();
+  describe('risk season and infection criteria', () => {
+    const riskSeason = RiskSeasonMother.summer();
+    const infectionCriteria = InfectionCriteriaMother.hutton();
 
-    it('reads the stored conditions', () => {
+    it('reads both stored blocks', () => {
       const view = toAnomalyReadView(
         AnomalyScenarios.storedBase({
           category: 'disease',
-          favourableConditions
+          riskSeason,
+          infectionCriteria
         })
       );
 
-      expect(view.favourableConditions).toStrictEqual(favourableConditions);
+      expect(view.riskSeason).toStrictEqual(riskSeason);
+      expect(view.infectionCriteria).toStrictEqual(infectionCriteria);
     });
 
-    it('returns only id and the conditions for a conditions fieldset', () => {
+    it('returns only id and both blocks for their fieldset', () => {
       const sparse = toAnomalySparseView(
-        AnomalyScenarios.storedBase({ favourableConditions }),
-        ['favourableConditions']
+        AnomalyScenarios.storedBase({
+          category: 'disease',
+          riskSeason,
+          infectionCriteria
+        }),
+        ['riskSeason', 'infectionCriteria']
       );
 
       expect(Object.keys(sparse).sort((a, b) => a.localeCompare(b))).toEqual([
-        'favourableConditions',
-        'id'
+        'id',
+        'infectionCriteria',
+        'riskSeason'
       ]);
     });
 
-    it('has no favourableConditions key for a document without conditions, full or sparse', () => {
+    it('has no weather-risk keys for a document without them, full or sparse', () => {
       const document = AnomalyScenarios.storedBase();
+      const sparse = toAnomalySparseView(document, [
+        'riskSeason',
+        'infectionCriteria'
+      ]);
 
+      expect(toAnomalyReadView(document)).not.toHaveProperty('riskSeason');
       expect(toAnomalyReadView(document)).not.toHaveProperty(
-        'favourableConditions'
+        'infectionCriteria'
       );
-      expect(
-        toAnomalySparseView(document, ['favourableConditions'])
-      ).not.toHaveProperty('favourableConditions');
+      expect(sparse).not.toHaveProperty('riskSeason');
+      expect(sparse).not.toHaveProperty('infectionCriteria');
     });
 
-    it('reads the same conditions as the write response for the same document', () => {
+    it('reads the same blocks as the write response for the same document', () => {
       const document = anomalyPersistenceMapper.toMongoDocument(
-        AnomalyScenarios.diseaseWithFavourableConditions(favourableConditions)
+        AnomalyScenarios.diseaseWithInfectionCriteria()
       );
+      const written = anomalyDomainMapper.toPrimitives(
+        anomalyPersistenceMapper.fromMongoDocument(document)
+      );
+      const view = toAnomalyReadView(document);
 
-      expect(toAnomalyReadView(document).favourableConditions).toStrictEqual(
-        anomalyDomainMapper.toPrimitives(
-          anomalyPersistenceMapper.fromMongoDocument(document)
-        ).favourableConditions
-      );
+      expect(view.riskSeason).toStrictEqual(written.riskSeason);
+      expect(view.infectionCriteria).toStrictEqual(written.infectionCriteria);
     });
   });
 });

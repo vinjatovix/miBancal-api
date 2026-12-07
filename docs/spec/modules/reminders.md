@@ -108,13 +108,13 @@ Delivered as an amendment of [Iteration 79](../../roadmap.md#iteration-79-implem
 
 **Fields**
 
-| Field            | Presence                                                 | Written by                | Values                                                                                                                             |
-| :--------------- | :------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------------------------------------------------------------------- |
-| `origin`         | always, always stored                                    | server                    | `'user'` (every `POST`) \| `'system'`                                                                                              |
-| `anomalySlug`    | optional; only with `type: 'treatment'`                  | user on `POST`, or system | kebab-case slug of an anomaly                                                                                                      |
-| `cause`          | exactly when `origin` is `'system'`                      | system                    | `{ kind: 'anomalyRisk', outlookEntry: 'emergenceWindow' \| 'favourableConditions' }` \| `{ kind: 'followUp', previousReminderId }` |
-| `deferral`       | only when the system moved `scheduledDate`               | system                    | `{ originalDate: 'YYYY-MM-DD', reason: 'rain' }`                                                                                   |
-| `resolutionCode` | only when the system completed or dismissed the reminder | system                    | completed: `actionLogged`; dismissed: `anomalyRecovered`, `instanceRemoved`, `bedRemoved`, `bedEmptied`, `riskSubsided`            |
+| Field            | Presence                                                 | Written by                | Values                                                                                                                    |
+| :--------------- | :------------------------------------------------------- | :------------------------ | :------------------------------------------------------------------------------------------------------------------------ |
+| `origin`         | always, always stored                                    | server                    | `'user'` (every `POST`) \| `'system'`                                                                                     |
+| `anomalySlug`    | optional; only with `type: 'treatment'`                  | user on `POST`, or system | kebab-case slug of an anomaly                                                                                             |
+| `cause`          | exactly when `origin` is `'system'`                      | system                    | `{ kind: 'anomalyRisk', outlookEntry: 'emergenceWindow' \| 'weatherRisk' }` \| `{ kind: 'followUp', previousReminderId }` |
+| `deferral`       | only when the system moved `scheduledDate`               | system                    | `{ originalDate: 'YYYY-MM-DD', reason: 'rain' }`                                                                          |
+| `resolutionCode` | only when the system completed or dismissed the reminder | system                    | completed: `actionLogged`; dismissed: `anomalyRecovered`, `instanceRemoved`, `bedRemoved`, `bedEmptied`, `riskSubsided`   |
 
 Who writes each code: `actionLogged`, `anomalyRecovered` and `cause.followUp` (Iteration 80); `instanceRemoved` (81); `bedRemoved` and `bedEmptied` (82); `cause.anomalyRisk` and `riskSubsided` (84r); `deferral` with `rain` (85).
 
@@ -202,7 +202,7 @@ All technical specifications of these caching mechanisms (such as TTLs, serializ
 The Reminders Engine turns the crop risks of the location's anomaly outlook ([location.md §3.1](location.md), Iteration 84i) into preventive crop-care tasks. It reads the outlook's per-entry `attention`, `affectedCrops` and `remedies`; it computes no risk of its own.
 
 - **Trigger Conditions**: when an entry's `attention` reaches the top level settled in specify for a living crop:
-  - Generates a preventive `Reminder` of type `'treatment'` with `origin: 'system'`, the entry's `anomalySlug` and `cause: { kind: 'anomalyRisk', outlookEntry }` (`emergenceWindow` or `favourableConditions`, §3.7).
+  - Generates a preventive `Reminder` of type `'treatment'` with `origin: 'system'`, the entry's `anomalySlug` and `cause: { kind: 'anomalyRisk', outlookEntry }` (`emergenceWindow` or `weatherRisk`, §3.7; `weatherRisk` was `favourableConditions` until Iteration 84aa, renamed in stored reminders by a migration that also raises their version, so cached representations revalidate).
   - Sets `scope` to `'instance'` (one crop affected) or `'bed'` (several crops of the bed affected).
   - Its notes name the anomaly and its `remedies`, preventive first. Never from `GardenInput.targets`, which holds display names, not anomaly slugs.
   - Creates none while a pending `treatment` reminder for the same anomaly and crop or bed exists, whoever made it.

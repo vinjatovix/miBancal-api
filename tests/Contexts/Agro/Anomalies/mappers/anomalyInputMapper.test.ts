@@ -1,8 +1,9 @@
 import { anomalyInputMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyInputMapper.js';
 import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../domain/weatherRisk/RiskSeasonMother.js';
 
 const USER = 'curator';
 
@@ -96,42 +97,48 @@ describe('anomalyInputMapper', () => {
     expect(changes).not.toHaveProperty('emergence');
   });
 
-  it('carries the favourable conditions of a create DTO', () => {
-    const favourableConditions = FavourableConditionsMother.fullyStated();
+  it('carries the risk season and infection criteria of a create DTO', () => {
+    const riskSeason = RiskSeasonMother.summer();
+    const infectionCriteria = InfectionCriteriaMother.hutton();
     const dto = AnomalyScenarios.createDtoBase({
       category: 'disease',
-      favourableConditions
+      riskSeason,
+      infectionCriteria
     });
 
     const anomaly = anomalyInputMapper.fromCreateDto(dto, USER);
 
-    expect(anomaly.favourableConditions).toStrictEqual(favourableConditions);
+    expect(anomaly.riskSeason).toStrictEqual(riskSeason);
+    expect(anomaly.infectionCriteria).toStrictEqual(infectionCriteria);
   });
 
   it.each([
     {
-      label: 'an object',
-      favourableConditions: FavourableConditionsMother.clearingHumidity()
+      label: 'objects',
+      riskSeason: { months: [6, 7] },
+      infectionCriteria: { minimumPrecipitation: null }
     },
-    { label: 'null', favourableConditions: null }
+    { label: 'null', riskSeason: null, infectionCriteria: null }
   ])(
-    'carries favourable conditions sent as $label in the changes',
-    ({ favourableConditions }) => {
+    'carries both blocks sent as $label in the changes',
+    ({ riskSeason, infectionCriteria }) => {
       const changes = anomalyInputMapper.toChanges({
         idOrSlug: 'mildiu',
-        favourableConditions
+        riskSeason,
+        infectionCriteria
       });
 
-      expect(changes).toStrictEqual({ favourableConditions });
+      expect(changes).toStrictEqual({ riskSeason, infectionCriteria });
     }
   );
 
-  it('has no favourable conditions key in the changes when they are omitted', () => {
+  it('has no weather-risk keys in the changes when they are omitted', () => {
     const changes = anomalyInputMapper.toChanges({
       idOrSlug: 'mildiu',
       name: 'Mildiu'
     });
 
-    expect(changes).not.toHaveProperty('favourableConditions');
+    expect(changes).not.toHaveProperty('riskSeason');
+    expect(changes).not.toHaveProperty('infectionCriteria');
   });
 });

@@ -6,8 +6,9 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { AnomalyReadRepositoryMock } from '../../../Anomalies/__mocks__/AnomalyReadRepositoryMock.js';
 import { RemedySummaryReaderMock } from '../../../Anomalies/__mocks__/RemedySummaryReaderMock.js';
 import { PestEmergenceViewMother } from '../../../Anomalies/domain/emergence/PestEmergenceViewMother.js';
-import { FavourableConditionsViewMother } from '../../../Anomalies/domain/favourableConditions/FavourableConditionsViewMother.js';
 import { AnomalyRemedyMother } from '../../../Anomalies/domain/mothers/AnomalyRemedyMother.js';
+import { RiskSeasonMother } from '../../../Anomalies/domain/weatherRisk/RiskSeasonMother.js';
+import { WeatherRiskViewMother } from '../../../Anomalies/domain/weatherRisk/WeatherRiskViewMother.js';
 import { LivingCropsSetup } from '../../../PlantInstances/application/useCases/LivingCropsSetup.js';
 import { SiteWeatherReaderFake } from '../../../shared/__mocks__/SiteWeatherReaderFake.js';
 import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
@@ -58,9 +59,12 @@ describe('GetLocationAnomalyOutlook', () => {
   const requestedPastFrom = (): string | undefined =>
     weather.calls[0]?.[0]?.pastFrom?.toString();
 
-  const sheetsWithConditions = (count: number) =>
+  const weatherRiskSheets = (count: number) =>
     Array.from({ length: count }, (_value, index) =>
-      FavourableConditionsViewMother.base({ slug: `sheet-${index}` })
+      WeatherRiskViewMother.disease({
+        slug: `sheet-${index}`,
+        riskSeason: RiskSeasonMother.allYear()
+      })
     );
 
   it.each([
@@ -69,7 +73,7 @@ describe('GetLocationAnomalyOutlook', () => {
     [0, 1],
     [2, 1]
   ])(
-    'reads the weather once and each catalog once for %i models and %i sheets with conditions',
+    'reads the weather once and each catalog once for %i models and %i weather-risk sheets',
     async (models, sheets) => {
       const location = ownedSite();
       anomalies.givenPestEmergences(
@@ -77,27 +81,27 @@ describe('GetLocationAnomalyOutlook', () => {
           countedFrom(1, 1, `pest-${index}`)
         )
       );
-      anomalies.givenFavourableConditions(...sheetsWithConditions(sheets));
+      anomalies.givenWeatherRisks(...weatherRiskSheets(sheets));
 
       const outlook = await useCase.execute(location.id, owner);
 
       expect(weather.readCount).toBe(1);
       expect(weather.calls[0]).toHaveLength(1);
       expect(anomalies.pestEmergenceReads).toBe(1);
-      expect(anomalies.favourableConditionsReads).toBe(1);
+      expect(anomalies.weatherRisksReads).toBe(1);
       expect(outlook).toMatchObject({ status: 'available' });
       expect(
         outlook.status === 'available' && outlook.emergenceWindows
       ).toHaveLength(models);
       expect(
-        outlook.status === 'available' && outlook.favourableConditions
+        outlook.status === 'available' && outlook.weatherRisks
       ).toHaveLength(sheets);
     }
   );
 
-  it('asks for the seven days before the earliest site day when only sheets with conditions exist', async () => {
+  it('asks for the seven days before the earliest site day when only weather-risk sheets exist', async () => {
     const location = ownedSite();
-    anomalies.givenFavourableConditions(...sheetsWithConditions(1));
+    anomalies.givenWeatherRisks(...weatherRiskSheets(1));
 
     await useCase.execute(location.id, owner);
 
@@ -112,7 +116,7 @@ describe('GetLocationAnomalyOutlook', () => {
     async (_case, month, dayOfMonth, expected) => {
       const location = ownedSite();
       anomalies.givenPestEmergences(countedFrom(month, dayOfMonth, 'pest'));
-      anomalies.givenFavourableConditions(...sheetsWithConditions(1));
+      anomalies.givenWeatherRisks(...weatherRiskSheets(1));
 
       await useCase.execute(location.id, owner);
 
@@ -123,13 +127,13 @@ describe('GetLocationAnomalyOutlook', () => {
   it('lists both a model and the conditions of a pest that has both', async () => {
     const location = ownedSite();
     anomalies.givenPestEmergences(countedFrom(1, 1, 'arana-roja'));
-    anomalies.givenFavourableConditions(FavourableConditionsViewMother.pest());
+    anomalies.givenWeatherRisks(WeatherRiskViewMother.pest());
 
     const outlook = await useCase.execute(location.id, owner);
 
     expect(outlook).toMatchObject({
       emergenceWindows: [{ slug: 'arana-roja' }],
-      favourableConditions: [{ slug: 'arana-roja' }]
+      weatherRisks: [{ slug: 'arana-roja' }]
     });
   });
 
@@ -217,7 +221,7 @@ describe('GetLocationAnomalyOutlook', () => {
       reason: 'noSiteCoordinates'
     });
     expect(anomalies.pestEmergenceReads).toBe(0);
-    expect(anomalies.favourableConditionsReads).toBe(0);
+    expect(anomalies.weatherRisksReads).toBe(0);
     expect(weather.readCount).toBe(0);
     expect(readBeds).not.toHaveBeenCalled();
     crops.plants.assertNotCalled();
@@ -252,34 +256,34 @@ describe('GetLocationAnomalyOutlook', () => {
       asOf: '2026-06-21',
       hemisphere: 'north',
       emergenceWindows: [],
-      favourableConditions: [],
+      weatherRisks: [],
       cropsWithoutAnomalyList: []
     });
   });
 
-  it('is unavailable without coordinates even when sheets have conditions', async () => {
+  it('is unavailable without coordinates even when sheets have a risk season', async () => {
     const location = stored(
       LocationFactory.withoutCoordinates({ userId: owner })
     );
-    anomalies.givenFavourableConditions(...sheetsWithConditions(2));
+    anomalies.givenWeatherRisks(...weatherRiskSheets(2));
 
     await expect(useCase.execute(location.id, owner)).resolves.toStrictEqual({
       status: 'unavailable',
       reason: 'noSiteCoordinates'
     });
-    expect(anomalies.favourableConditionsReads).toBe(0);
+    expect(anomalies.weatherRisksReads).toBe(0);
     expect(weather.readCount).toBe(0);
   });
 
-  it('lists the conditions of a site whose forecast is empty, every forecast day without weather', async () => {
+  it('lists the weather risks of a site whose forecast is empty, every forecast day without weather', async () => {
     const location = ownedSite();
-    anomalies.givenFavourableConditions(...sheetsWithConditions(1));
+    anomalies.givenWeatherRisks(...weatherRiskSheets(1));
 
     const outlook = await useCase.execute(location.id, owner);
 
     expect(outlook).toMatchObject({
       status: 'available',
-      favourableConditions: [{ slug: 'sheet-0', daysWithoutWeather: 23 }]
+      weatherRisks: [{ slug: 'sheet-0', daysWithoutWeather: 23 }]
     });
   });
 
@@ -406,8 +410,8 @@ describe('GetLocationAnomalyOutlook', () => {
           ]
         })
       );
-      anomalies.givenFavourableConditions(
-        FavourableConditionsViewMother.base({
+      anomalies.givenWeatherRisks(
+        WeatherRiskViewMother.disease({
           remedies: [AnomalyRemedyMother.of('aceite-de-neem', ['preventive'])]
         })
       );

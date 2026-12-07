@@ -16,6 +16,7 @@ export type DailyWeatherDaysSeed = {
   to: string;
   temperatureOn?: (date: string) => Temperature;
   agronomic?: boolean;
+  humidHours?: number;
 };
 
 const COORDINATES = { latitude: 40.4168, longitude: -3.7038 };
@@ -27,10 +28,12 @@ const constantTemperature = (): Temperature => ({ min: 8, max: 18, mean: 13 });
 const measurementsOn = (
   date: string,
   temperatureOn: (date: string) => Temperature,
-  agronomic: boolean
+  agronomic: boolean,
+  humidHours: number | undefined
 ): RawMeasurements => ({
   temperature: temperatureOn(date),
   precipitationTotal: 1.2,
+  ...(humidHours !== undefined ? { humidHours } : {}),
   ...(agronomic ? { agronomy: AgronomicMeasurementsMother.stored() } : {})
 });
 
@@ -40,7 +43,8 @@ export const DailyWeatherRecordMother = {
     from,
     to,
     temperatureOn = constantTemperature,
-    agronomic = false
+    agronomic = false,
+    humidHours
   }: DailyWeatherDaysSeed): DailyWeatherRecord[] =>
     Array.from({ length: civilDaysInclusive(from, to) }, (_, index) => {
       const date = addCivilDays(from, index);
@@ -48,10 +52,26 @@ export const DailyWeatherRecordMother = {
         cell,
         date,
         coordinates: COORDINATES,
-        measurements: measurementsOn(date, temperatureOn, agronomic),
+        measurements: measurementsOn(
+          date,
+          temperatureOn,
+          agronomic,
+          humidHours
+        ),
         timezone: TIMEZONE,
         source: 'archive',
         clock: () => CAPTURED_AT
       });
+    }),
+
+  withHumidHours: (hours: number, date = '2026-11-01'): DailyWeatherRecord =>
+    DailyWeatherRecord.capture({
+      cell: 'ezdpye',
+      date,
+      coordinates: COORDINATES,
+      measurements: measurementsOn(date, constantTemperature, false, hours),
+      timezone: TIMEZONE,
+      source: 'archive',
+      clock: () => CAPTURED_AT
     })
 };

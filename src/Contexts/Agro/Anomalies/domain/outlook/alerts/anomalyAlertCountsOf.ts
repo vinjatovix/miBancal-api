@@ -8,11 +8,11 @@ type AlertEntry = Pick<CropRisk, 'affectedCrops' | 'attention'> & {
 
 type AlertingOutlook = {
   readonly emergenceWindows: readonly AlertEntry[];
-  readonly favourableConditions: readonly AlertEntry[];
+  readonly weatherRisks: readonly AlertEntry[];
 };
 
 const entriesWithCrops = (outlook: AlertingOutlook): readonly AlertEntry[] =>
-  [...outlook.emergenceWindows, ...outlook.favourableConditions].filter(
+  [...outlook.emergenceWindows, ...outlook.weatherRisks].filter(
     ({ affectedCrops }) => affectedCrops.length > 0
   );
 

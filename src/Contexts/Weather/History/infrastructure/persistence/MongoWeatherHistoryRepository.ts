@@ -44,25 +44,29 @@ const toSample = ({
 type DailyWeatherDocument = {
   date: string;
   temperature?: { min?: number; max?: number; mean?: number };
-  agronomy?: { relativeHumidity?: { mean?: number } };
+  humidHours?: number;
+  precipitationTotal?: number;
 };
 
 const WEATHER_PROJECTION = {
   ...TEMPERATURE_PROJECTION,
   'temperature.mean': 1,
-  'agronomy.relativeHumidity.mean': 1
+  humidHours: 1,
+  precipitationTotal: 1
 };
 
 const toWeatherSample = ({
   date,
   temperature,
-  agronomy
+  humidHours,
+  precipitationTotal
 }: DailyWeatherDocument): DailyWeatherSample =>
   dailyWeatherSample(date, {
     min: temperature?.min,
     max: temperature?.max,
     mean: temperature?.mean,
-    relativeHumidityMean: agronomy?.relativeHumidity?.mean
+    humidHours,
+    precipitation: precipitationTotal
   });
 
 export class MongoWeatherHistoryRepository

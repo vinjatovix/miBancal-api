@@ -86,14 +86,37 @@ export const WeatherCellMother = {
 
   midRecapture: (
     horizon: ArchiveHorizon,
-    recapturedTo: string,
-    overrides: WeatherCellOverrides = {}
+    recapturedFrom: string,
+    extendedFrom?: string
   ): WeatherCell =>
     WeatherCell.fromPrimitives({
-      ...completeFirstYear(horizon, overrides),
+      ...completeFirstYear(horizon, {}),
+      measurementSet: 2,
+      recapturedFrom,
+      ...(extendedFrom !== undefined ? { extendedFrom } : {})
+    }),
+
+  withPreviousMeasurementSet: (
+    horizon: ArchiveHorizon,
+    extendedFrom: string
+  ): WeatherCell =>
+    WeatherCell.fromPrimitives({
+      ...completeFirstYear(horizon, {}),
+      measurementSet: 2,
+      extendedFrom
+    }),
+
+  withLegacyRecaptureCursor: (
+    horizon: ArchiveHorizon,
+    recapturedTo: string
+  ): WeatherCell => {
+    const stored = {
+      ...completeFirstYear(horizon, {}),
       measurementSet: 1,
       recapturedTo
-    }),
+    };
+    return WeatherCell.fromPrimitives(stored);
+  },
 
   midExtension: (
     horizon: ArchiveHorizon,

@@ -79,7 +79,7 @@ Feature: Take over a reminder the system made or touched
       | a treatment linked to an anomaly | 5e000000-0000-4000-8000-000000000905 | treatment | a pending treatment reminder with id "5e000000-0000-4000-8000-000000000905" linked to anomaly "aphid" exists for the bed                          |
 
   Scenario: Sending the current type of a system treatment changes nothing
-    Given a pending system treatment with id "5e000000-0000-4000-8000-000000000906" for anomaly "aphid" raised by favourableConditions exists for the bed
+    Given a pending system treatment with id "5e000000-0000-4000-8000-000000000906" for anomaly "aphid" raised by weatherRisk exists for the bed
     When I use If-Match '"0"'
     And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000906" with body
       """

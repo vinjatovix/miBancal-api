@@ -15,9 +15,10 @@ import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepository
 import { AnomalyRepositoryMock } from '../../__mocks__/AnomalyRepositoryMock.js';
 import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../../domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../../domain/weatherRisk/RiskSeasonMother.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
 
 const USER = 'curator';
@@ -289,38 +290,42 @@ describe('UpdateAnomaly', () => {
     });
   });
 
-  describe('favourable conditions', () => {
-    it('lets an update holding only the conditions reach the aggregate', async () => {
-      const anomaly = AnomalyScenarios.domainBase();
+  describe('risk season and infection criteria', () => {
+    it('lets an update holding only the blocks reach the aggregate', async () => {
+      const anomaly = AnomalyScenarios.domainBase({ category: 'disease' });
       repository.addToStorage(anomaly);
-      const favourableConditions = FavourableConditionsMother.complete();
+      const riskSeason = RiskSeasonMother.summer();
+      const infectionCriteria = InfectionCriteriaMother.hutton();
 
       const updated = await useCase.execute(
-        { idOrSlug: anomaly.slug, favourableConditions },
+        { idOrSlug: anomaly.slug, riskSeason, infectionCriteria },
         USER,
         [0]
       );
 
-      expect(updated.favourableConditions).toStrictEqual(favourableConditions);
+      expect(updated.riskSeason).toStrictEqual(riskSeason);
+      expect(updated.infectionCriteria).toStrictEqual(infectionCriteria);
       repository.assertUpdateCalled();
     });
 
-    it('forwards a change to disorder together with the removal of the conditions', async () => {
-      const anomaly = AnomalyScenarios.diseaseWithFavourableConditions();
+    it('forwards a change to disorder together with the removal of both blocks', async () => {
+      const anomaly = AnomalyScenarios.diseaseWithInfectionCriteria();
       repository.addToStorage(anomaly);
 
       const updated = await useCase.execute(
         {
           idOrSlug: anomaly.slug,
           category: 'disorder',
-          favourableConditions: null
+          riskSeason: null,
+          infectionCriteria: null
         },
         USER,
         [0]
       );
 
       expect(updated.category).toBe('disorder');
-      expect(updated.favourableConditions).toBeUndefined();
+      expect(updated.riskSeason).toBeUndefined();
+      expect(updated.infectionCriteria).toBeUndefined();
       repository.assertUpdateCalled();
     });
   });

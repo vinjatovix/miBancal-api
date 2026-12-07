@@ -12,9 +12,10 @@ import {
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import { PestEmergenceMother } from '../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../../../../Contexts/Agro/Anomalies/domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../../../../Contexts/Agro/Anomalies/domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../../../../Contexts/Agro/Anomalies/domain/weatherRisk/RiskSeasonMother.js';
 import { SupportResourceBuilder } from '../../../../Contexts/Agro/shared/domain/supportResource/SupportResourceBuilder.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
@@ -539,142 +540,195 @@ describe('Anomaly requestSchemas', () => {
     });
   });
 
-  describe('favourable conditions in the create and update bodies', () => {
-    const { complete } = FavourableConditionsMother;
+  describe('risk season and infection criteria in the create and update bodies', () => {
+    const season = RiskSeasonMother.summer();
+    const criteria = InfectionCriteriaMother.hutton();
 
-    const createBody = (favourableConditions: unknown) => ({
+    const createBody = (blocks: Record<string, unknown>) => ({
       body: {
         ...AnomalyScenarios.createDtoBase({ category: 'disease' }),
-        favourableConditions
+        ...blocks
       }
     });
 
-    const createErrors = (favourableConditions: unknown) =>
-      errorsOf(createAnomalyRequest, createBody(favourableConditions));
+    const createErrors = (blocks: Record<string, unknown>) =>
+      errorsOf(createAnomalyRequest, createBody(blocks));
 
-    const updateParts = (favourableConditions: unknown): RequestParts => ({
+    const updateParts = (blocks: Record<string, unknown>): RequestParts => ({
       params: { idOrSlug: 'mildiu' },
-      body: { favourableConditions }
+      body: blocks
     });
 
-    const updateErrors = (favourableConditions: unknown) =>
-      errorsOf(updateAnomalyRequest, updateParts(favourableConditions));
+    const updateErrors = (blocks: Record<string, unknown>) =>
+      errorsOf(updateAnomalyRequest, updateParts(blocks));
 
-    it('should accept complete conditions on create', async () => {
+    it('should accept both blocks on create', async () => {
       const error = await validate(
         createAnomalyRequest,
-        createBody(FavourableConditionsMother.fullyStated())
+        createBody({
+          riskSeason: RiskSeasonMother.approximate(),
+          infectionCriteria: InfectionCriteriaMother.withPrecipitation(2)
+        })
       );
 
       expect(error).toBeUndefined();
     });
 
-    it('should let an empty humidity range through to the domain', async () => {
+    it.each(['riskSeason', 'infectionCriteria'])(
+      'should reject null %s on create',
+      async (block) => {
+        expect(await createErrors({ [block]: null })).toHaveProperty([block]);
+      }
+    );
+
+    it('should leave repeated months to the domain', async () => {
       const error = await validate(
         createAnomalyRequest,
-        createBody(complete({ humidity: {} }))
+        createBody({ riskSeason: { ...season, months: [5, 5] } })
       );
 
       expect(error).toBeUndefined();
-    });
-
-    it('should reject null on create', async () => {
-      expect(await createErrors(null)).toHaveProperty(['favourableConditions']);
     });
 
     it.each([
-      ['the conditions', { ...complete(), rain: 3 }],
+      ['riskSeason.months', { riskSeason: { ...season, months: [] } }],
       [
-        'the temperature range',
-        { ...complete(), temperature: { min: 1, max: 2, mean: 3 } }
+        'riskSeason.months',
+        {
+          riskSeason: {
+            ...season,
+            months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1]
+          }
+        }
+      ],
+      ['riskSeason.months.1', { riskSeason: { ...season, months: [4, 13] } }],
+      ['riskSeason.months.0', { riskSeason: { ...season, months: [4.5] } }],
+      [
+        'riskSeason.meanTemperature.min',
+        { riskSeason: { ...season, meanTemperature: { min: -5.1, max: 9 } } }
       ],
       [
-        'the humidity range',
-        { ...complete(), humidity: { min: 80, mean: 85 } }
+        'riskSeason.meanTemperature.max',
+        { riskSeason: { ...season, meanTemperature: { min: 1, max: 50.1 } } }
       ],
       [
-        'the wet-leaves requirement',
-        { ...complete(), wetLeaves: { minHours: 6, hours: 6 } }
+        'infectionCriteria.minimumTemperature',
+        { infectionCriteria: { ...criteria, minimumTemperature: 51 } }
+      ],
+      [
+        'infectionCriteria.humidHours',
+        { infectionCriteria: { ...criteria, humidHours: 25 } }
+      ],
+      [
+        'infectionCriteria.humidHours',
+        { infectionCriteria: { ...criteria, humidHours: 6.5 } }
+      ],
+      [
+        'infectionCriteria.consecutiveDays',
+        { infectionCriteria: { ...criteria, consecutiveDays: 4 } }
+      ],
+      [
+        'infectionCriteria.minimumPrecipitation',
+        { infectionCriteria: { ...criteria, minimumPrecipitation: 0 } }
+      ],
+      [
+        'infectionCriteria.minimumPrecipitation',
+        { infectionCriteria: { ...criteria, minimumPrecipitation: 100.1 } }
+      ],
+      [
+        'infectionCriteria.sources.0',
+        { infectionCriteria: { ...criteria, sources: ['  '] } }
       ]
-    ])('should reject an unknown key inside %s', async (_case, conditions) => {
-      const errors = await createErrors(conditions);
-
-      expect(Object.keys(errors).join()).toContain('favourableConditions');
-    });
-
-    it.each(['temperature', 'consecutiveDays'] as const)(
-      'should require %s on create',
-      async (field) => {
-        const { [field]: _omitted, ...incomplete } = complete();
-
-        expect(await createErrors(incomplete)).toHaveProperty([
-          `favourableConditions.${field}`
-        ]);
-      }
-    );
-
-    it.each([
-      ['min', { max: 20 }],
-      ['max', { min: 10 }]
-    ])('should require the temperature %s', async (bound, temperature) => {
-      expect(await createErrors({ ...complete(), temperature })).toHaveProperty(
-        [`favourableConditions.temperature.${bound}`]
-      );
+    ])('should reject a wrong %s', async (path, blocks) => {
+      expect(await createErrors(blocks)).toHaveProperty([path]);
     });
 
     it.each([
-      ['temperature.min', { temperature: { min: -5.1, max: 20 } }],
-      ['temperature.max', { temperature: { min: 10, max: 50.1 } }],
-      ['humidity.min', { humidity: { min: -1 } }],
-      ['humidity.max', { humidity: { max: 101 } }],
-      ['wetLeaves.minHours', { wetLeaves: { minHours: 0 } }],
-      ['wetLeaves.minHours', { wetLeaves: { minHours: 24.5 } }],
-      ['consecutiveDays', { consecutiveDays: 0 }],
-      ['consecutiveDays', { consecutiveDays: 8 }],
-      ['consecutiveDays', { consecutiveDays: 2.5 }],
-      ['approximate', { approximate: 'yes' }],
-      ['sources.0', { sources: ['   '] }]
-    ])('should reject a wrong %s', async (path, override) => {
-      expect(await createErrors({ ...complete(), ...override })).toHaveProperty(
-        [`favourableConditions.${path}`]
-      );
+      ['months', 'riskSeason'],
+      ['meanTemperature', 'riskSeason'],
+      ['humidHours', 'infectionCriteria'],
+      ['consecutiveDays', 'infectionCriteria']
+    ] as const)('should require %s of %s on create', async (field, block) => {
+      const full: Record<string, unknown> =
+        block === 'riskSeason' ? { ...season } : { ...criteria };
+      delete full[field];
+
+      expect(await createErrors({ [block]: full })).toHaveProperty([
+        `${block}.${field}`
+      ]);
     });
 
     it.each([
-      ['null conditions', null],
-      ['an empty object', {}],
-      ['a humidity range only', { humidity: { max: 95 } }],
-      ['null humidity', { humidity: null }],
-      ['null wet leaves', { wetLeaves: null }],
-      ['null approximate', { approximate: null }],
-      ['null sources', { sources: null }]
-    ])('should accept %s on update', async (_case, favourableConditions) => {
-      const error = await validate(
-        updateAnomalyRequest,
-        updateParts(favourableConditions)
+      ['the season', { riskSeason: { ...season, rain: 3 } }],
+      [
+        'the season band',
+        {
+          riskSeason: {
+            ...season,
+            meanTemperature: { min: 1, max: 2, mean: 3 }
+          }
+        }
+      ],
+      ['the criteria', { infectionCriteria: { ...criteria, wetLeaves: 6 } }]
+    ])('should reject an unknown key inside %s', async (_case, blocks) => {
+      const errors = await createErrors(blocks);
+
+      expect(Object.keys(errors).join()).toMatch(
+        /riskSeason|infectionCriteria/
       );
+    });
+
+    it('should reject the former favourable conditions as an unknown key', async () => {
+      expect(
+        Object.keys(
+          await createErrors({ favourableConditions: { consecutiveDays: 2 } })
+        ).join()
+      ).toContain('favourableConditions');
+      expect(
+        Object.keys(await updateErrors({ favourableConditions: null })).join()
+      ).toContain('favourableConditions');
+    });
+
+    it.each([
+      ['null blocks', { riskSeason: null, infectionCriteria: null }],
+      ['empty objects', { riskSeason: {}, infectionCriteria: {} }],
+      ['new months only', { riskSeason: { months: [3, 4] } }],
+      [
+        'nullable season keys',
+        { riskSeason: { approximate: null, sources: null } }
+      ],
+      [
+        'nullable criteria keys',
+        {
+          infectionCriteria: {
+            minimumTemperature: null,
+            meanTemperature: null,
+            minimumPrecipitation: null,
+            approximate: null,
+            sources: null
+          }
+        }
+      ]
+    ])('should accept %s on update', async (_case, blocks) => {
+      const error = await validate(updateAnomalyRequest, updateParts(blocks));
 
       expect(error).toBeUndefined();
     });
 
-    it.each(['temperature', 'consecutiveDays'])(
-      'should reject null %s on update',
-      async (field) => {
-        expect(await updateErrors({ [field]: null })).toHaveProperty([
-          `favourableConditions.${field}`
-        ]);
-      }
-    );
-
-    it('should reject an unknown key inside the update', async () => {
-      const errors = await updateErrors({ rain: 3 });
-
-      expect(Object.keys(errors).join()).toContain('favourableConditions');
+    it.each([
+      ['riskSeason', 'months'],
+      ['riskSeason', 'meanTemperature'],
+      ['infectionCriteria', 'humidHours'],
+      ['infectionCriteria', 'consecutiveDays']
+    ])('should reject null %s.%s on update', async (block, field) => {
+      expect(await updateErrors({ [block]: { [field]: null } })).toHaveProperty(
+        [`${block}.${field}`]
+      );
     });
 
-    it('should accept favourable conditions among the selected fields', async () => {
+    it('should accept both blocks among the selected fields', async () => {
       const error = await validate(listAnomaliesRequest, {
-        query: { fields: { anomalies: 'favourableConditions' } }
+        query: { fields: { anomalies: 'riskSeason,infectionCriteria' } }
       });
 
       expect(error).toBeUndefined();

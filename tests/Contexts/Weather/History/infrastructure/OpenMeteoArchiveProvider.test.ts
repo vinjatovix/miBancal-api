@@ -149,6 +149,7 @@ describe('OpenMeteoArchiveProvider', () => {
       'wind_speed_10m_max'
     ]);
     expect(query.get('hourly')?.split(',').sort()).toEqual([
+      'relative_humidity_2m',
       'soil_moisture_0_to_7cm',
       'soil_moisture_100_to_255cm',
       'soil_moisture_28_to_100cm',
@@ -160,7 +161,7 @@ describe('OpenMeteoArchiveProvider', () => {
     ]);
   });
 
-  it('requests only temperature and precipitation for the base scope', async () => {
+  it('requests only temperature, precipitation and hourly humidity for the base scope', async () => {
     const { urls, fetchFn } = recordingFetch();
 
     await buildProvider(fetchFn).fetchArchive(request('base'));
@@ -169,7 +170,7 @@ describe('OpenMeteoArchiveProvider', () => {
     expect(query.get('daily')).toBe(
       'temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum'
     );
-    expect(query.has('hourly')).toBe(false);
+    expect(query.get('hourly')).toBe('relative_humidity_2m');
   });
 
   it.each(['agronomic', 'base'] as const)(
@@ -189,7 +190,7 @@ describe('OpenMeteoArchiveProvider', () => {
   );
 
   it.each([
-    ['agronomic', 16.714],
+    ['agronomic', 17.357],
     ['base', 6.429]
   ] as const)(
     'prices a 90-day %s request by the provider cost rule',

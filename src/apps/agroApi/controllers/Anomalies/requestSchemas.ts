@@ -16,11 +16,13 @@ import {
   REMEDY_PURPOSES
 } from '../../../../Contexts/Agro/Anomalies/domain/entities/types/index.js';
 import {
-  CONSECUTIVE_DAYS_MAX,
-  HUMIDITY_RANGE,
-  TEMPERATURE_RANGE,
-  WET_LEAVES_MAX_HOURS
-} from '../../../../Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
+  INFECTION_CONSECUTIVE_DAYS,
+  INFECTION_HUMID_HOURS,
+  MINIMUM_PRECIPITATION_MAX,
+  SEASON_MONTH,
+  SEASON_MONTH_COUNT,
+  WEATHER_RISK_TEMPERATURE
+} from '../../../../Contexts/Agro/Anomalies/domain/weatherRisk/index.js';
 import type { QueryOptions } from '../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
@@ -123,52 +125,71 @@ const updateEmergenceSchema = z.object({
   sources: clearable(citationSourcesSchema)
 });
 
-// Minimum below maximum and a humidity bound present belong to the domain
-// `FavourableConditions`: it sees the resulting conditions, not the fragment.
-const favourableTemperatureSchema = z
+// Distinct months, a band minimum below its maximum and a temperature
+// requirement present belong to the domain blocks: they see the resulting
+// block, not the fragment.
+const weatherRiskTemperatureSchema = z
   .number()
-  .min(TEMPERATURE_RANGE.min)
-  .max(TEMPERATURE_RANGE.max);
+  .min(WEATHER_RISK_TEMPERATURE.min)
+  .max(WEATHER_RISK_TEMPERATURE.max);
 
-const favourableHumidityBoundSchema = z
-  .number()
-  .min(HUMIDITY_RANGE.min)
-  .max(HUMIDITY_RANGE.max);
-
-const favourableTemperatureRangeSchema = z.object({
-  min: favourableTemperatureSchema,
-  max: favourableTemperatureSchema
+const meanTemperatureBandSchema = z.object({
+  min: weatherRiskTemperatureSchema,
+  max: weatherRiskTemperatureSchema
 });
 
-const favourableHumidityRangeSchema = z.object({
-  min: favourableHumidityBoundSchema.exactOptional(),
-  max: favourableHumidityBoundSchema.exactOptional()
-});
+const seasonMonthsSchema = z
+  .array(z.number().int().min(SEASON_MONTH.min).max(SEASON_MONTH.max))
+  .min(SEASON_MONTH_COUNT.min)
+  .max(SEASON_MONTH_COUNT.max);
 
-const favourableWetLeavesSchema = z.object({
-  minHours: z.number().gt(0).max(WET_LEAVES_MAX_HOURS)
-});
-
-const favourableConsecutiveDaysSchema = z
+const humidHoursSchema = z
   .number()
   .int()
-  .min(1)
-  .max(CONSECUTIVE_DAYS_MAX);
+  .min(INFECTION_HUMID_HOURS.min)
+  .max(INFECTION_HUMID_HOURS.max);
 
-const createFavourableConditionsSchema = z.object({
-  temperature: favourableTemperatureRangeSchema,
-  humidity: favourableHumidityRangeSchema.exactOptional(),
-  wetLeaves: favourableWetLeavesSchema.exactOptional(),
-  consecutiveDays: favourableConsecutiveDaysSchema,
+const minimumPrecipitationSchema = z
+  .number()
+  .gt(0)
+  .max(MINIMUM_PRECIPITATION_MAX);
+
+const infectionConsecutiveDaysSchema = z
+  .number()
+  .int()
+  .min(INFECTION_CONSECUTIVE_DAYS.min)
+  .max(INFECTION_CONSECUTIVE_DAYS.max);
+
+const riskSeasonCreateSchema = z.object({
+  months: seasonMonthsSchema,
+  meanTemperature: meanTemperatureBandSchema,
   approximate: z.boolean().exactOptional(),
   sources: citationSourcesSchema.exactOptional()
 });
 
-const updateFavourableConditionsSchema = z.object({
-  temperature: favourableTemperatureRangeSchema.exactOptional(),
-  humidity: clearable(favourableHumidityRangeSchema),
-  wetLeaves: clearable(favourableWetLeavesSchema),
-  consecutiveDays: favourableConsecutiveDaysSchema.exactOptional(),
+const riskSeasonPatchSchema = z.object({
+  months: seasonMonthsSchema.exactOptional(),
+  meanTemperature: meanTemperatureBandSchema.exactOptional(),
+  approximate: clearable(z.boolean()),
+  sources: clearable(citationSourcesSchema)
+});
+
+const infectionCriteriaCreateSchema = z.object({
+  minimumTemperature: weatherRiskTemperatureSchema.exactOptional(),
+  meanTemperature: meanTemperatureBandSchema.exactOptional(),
+  humidHours: humidHoursSchema,
+  minimumPrecipitation: minimumPrecipitationSchema.exactOptional(),
+  consecutiveDays: infectionConsecutiveDaysSchema,
+  approximate: z.boolean().exactOptional(),
+  sources: citationSourcesSchema.exactOptional()
+});
+
+const infectionCriteriaPatchSchema = z.object({
+  minimumTemperature: clearable(weatherRiskTemperatureSchema),
+  meanTemperature: clearable(meanTemperatureBandSchema),
+  humidHours: humidHoursSchema.exactOptional(),
+  minimumPrecipitation: clearable(minimumPrecipitationSchema),
+  consecutiveDays: infectionConsecutiveDaysSchema.exactOptional(),
   approximate: clearable(z.boolean()),
   sources: clearable(citationSourcesSchema)
 });
@@ -196,7 +217,8 @@ const createAnomalyBody = z.object({
   confusedWith: listSchema(anomalySlugSchema).exactOptional(),
   remedies: remediesSchema.exactOptional(),
   emergence: createEmergenceSchema.exactOptional(),
-  favourableConditions: createFavourableConditionsSchema.exactOptional()
+  riskSeason: riskSeasonCreateSchema.exactOptional(),
+  infectionCriteria: infectionCriteriaCreateSchema.exactOptional()
 });
 
 export const createAnomalyRequest = {
@@ -223,7 +245,8 @@ const updateAnomalyBody = z.object({
   confusedWith: clearable(listSchema(anomalySlugSchema)),
   remedies: clearable(remediesSchema),
   emergence: clearable(updateEmergenceSchema),
-  favourableConditions: clearable(updateFavourableConditionsSchema)
+  riskSeason: clearable(riskSeasonPatchSchema),
+  infectionCriteria: clearable(infectionCriteriaPatchSchema)
 });
 
 export const updateAnomalyRequest = {

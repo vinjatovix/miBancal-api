@@ -28,47 +28,25 @@ const withinPast = (
   { from, today }: Pick<PastDaysSources, 'from' | 'today'>
 ): boolean => date >= from && date < today;
 
-const withLeafWetnessOf = (
-  sample: DailyWeatherSample,
-  provider: DailyWeatherSample | undefined
-): DailyWeatherSample => {
-  const leafWetnessProbabilityMean = provider?.leafWetnessProbabilityMean;
-
-  return leafWetnessProbabilityMean === undefined
-    ? sample
-    : { ...sample, leafWetnessProbabilityMean };
-};
-
 export const mergePastDays = (
   sources: PastDaysSources
 ): DailyWeatherSample[] => {
-  const providerByDay = new Map(
-    sources.provider.map((sample) => [sample.date, sample])
-  );
   const byDay = new Map<string, DailyWeatherSample>();
 
   for (const sample of [...sources.provider, ...sources.stored]) {
     if (withinPast(sample, sources)) byDay.set(sample.date, sample);
   }
 
-  return [...byDay.values()]
-    .map((sample) => withLeafWetnessOf(sample, providerByDay.get(sample.date)))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  return [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
 };
 
 const forecastDaySample = ({
   date,
   temperature: { min, max, mean },
-  relativeHumidity,
-  leafWetness
+  humidHours,
+  precipitation
 }: WeatherForecastDay): DailyWeatherSample =>
-  dailyWeatherSample(date, {
-    min,
-    max,
-    mean,
-    relativeHumidityMean: relativeHumidity?.mean,
-    leafWetnessProbabilityMean: leafWetness?.probabilityMean
-  });
+  dailyWeatherSample(date, { min, max, mean, humidHours, precipitation });
 
 export const providerSamples = (
   forecast: Pick<WeatherForecast, 'recentDays' | 'days'>

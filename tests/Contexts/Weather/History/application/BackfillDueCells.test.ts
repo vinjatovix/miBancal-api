@@ -281,7 +281,7 @@ describe('BackfillDueCells', () => {
       });
     });
 
-    it('re-captures only the most recent 365 days and stamps the current measurement set', async () => {
+    it('re-captures the whole window backwards, each chunk in its scope, and stamps the current measurement set', async () => {
       const legacy = WeatherCellMother.withLegacyMeasurementSet(HORIZON);
       const cells = cellsOf(
         WeatherCell.fromPrimitives({
@@ -290,20 +290,31 @@ describe('BackfillDueCells', () => {
           extendedFrom: HORIZON.fiveYearStart
         })
       );
-      const { backfill, provider } = buildRun({ cells });
+      const { backfill, provider, history } = buildRun({ cells });
 
       await backfill.execute();
 
-      const recaptured = provider.requests.filter(
+      const oldestDays = await history.findInRange(
+        'ezjmgt',
+        HORIZON.fiveYearStart,
+        HORIZON.fiveYearStart
+      );
+      expect(oldestDays.map(({ humidHours }) => humidHours)).toEqual([4]);
+      const agronomic = provider.requests.filter(
         ({ measurements }) => measurements === 'agronomic'
       );
-      expect(recaptured[0]?.from).toBe(day(-364));
-      expect(recaptured.at(-1)?.to).toBe(L);
+      const base = provider.requests.filter(
+        ({ measurements }) => measurements === 'base'
+      );
+      expect(agronomic[0]?.to).toBe(L);
+      expect(agronomic.at(-1)?.from).toBe(day(-500));
+      expect(base[0]?.to).toBe(day(-501));
+      expect(base.at(-1)?.from).toBe(HORIZON.fiveYearStart);
       expect(cells.stored('ezjmgt')?.toPrimitives()).toEqual(
         expect.objectContaining({ measurementSet: WEATHER_MEASUREMENT_SET })
       );
       expect(cells.stored('ezjmgt')?.toPrimitives()).not.toHaveProperty(
-        'recapturedTo'
+        'recapturedFrom'
       );
     });
   });
@@ -472,7 +483,7 @@ describe('BackfillDueCells', () => {
       expect(infoMessages(logger)).toEqual(
         expect.arrayContaining([
           'Weather backfill run started for 2 cells',
-          'Weather backfill run spent 173.8 calls; 4826.2 left in the daily budget; pending cells: new days 0, first year 0, re-capture 0, five-year extension 0'
+          'Weather backfill run spent 176.5 calls; 4823.5 left in the daily budget; pending cells: new days 0, first year 0, re-capture 0, five-year extension 0'
         ])
       );
       expect(warnMessages(logger)).toEqual([]);

@@ -2,8 +2,8 @@ import type { DailyTemperatureSample } from './DailyTemperatureSample.js';
 
 export type DailyWeatherSample = DailyTemperatureSample & {
   mean?: number;
-  relativeHumidityMean?: number;
-  leafWetnessProbabilityMean?: number;
+  humidHours?: number;
+  precipitation?: number;
 };
 
 export type DailyWeatherMeasurements = {
@@ -13,20 +13,12 @@ export type DailyWeatherMeasurements = {
 
 export const dailyWeatherSample = (
   date: string,
-  {
-    min,
-    max,
-    mean,
-    relativeHumidityMean,
-    leafWetnessProbabilityMean
-  }: DailyWeatherMeasurements
+  { min, max, mean, humidHours, precipitation }: DailyWeatherMeasurements
 ): DailyWeatherSample => ({
   date,
   ...(min !== undefined && { min }),
   ...(max !== undefined && { max }),
   ...(mean !== undefined && { mean }),
-  ...(relativeHumidityMean !== undefined && { relativeHumidityMean }),
-  ...(leafWetnessProbabilityMean !== undefined && {
-    leafWetnessProbabilityMean
-  })
+  ...(humidHours !== undefined && { humidHours }),
+  ...(precipitation !== undefined && { precipitation })
 });

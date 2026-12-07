@@ -4,8 +4,8 @@ import type {
   AnomalyReadRepository,
   AnomalyReadView,
   AnomalySparseView,
-  FavourableConditionsView,
-  PestEmergenceView
+  PestEmergenceView,
+  WeatherRiskView
 } from '../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import type { AnomalyFilter } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyFilter.js';
 import type { PaginatedResult } from '../../../../../src/shared/domain/query/interfaces/PaginatedResult.js';
@@ -29,8 +29,8 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
   private readonly findExistingSlugsMock = jest.fn();
   private readonly listActivePestEmergencesMock = jest.fn();
   private pestEmergences: PestEmergenceView[] = [];
-  private readonly listActiveFavourableConditionsMock = jest.fn();
-  private favourableConditions: FavourableConditionsView[] = [];
+  private readonly listActiveWeatherRisksMock = jest.fn();
+  private weatherRisks: WeatherRiskView[] = [];
   private readonly storage = new Map<string, AnomalyReadView>();
 
   async findById(
@@ -119,10 +119,10 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
     return [...this.pestEmergences];
   }
 
-  async listActiveFavourableConditions(): Promise<FavourableConditionsView[]> {
-    this.listActiveFavourableConditionsMock();
+  async listActiveWeatherRisks(): Promise<WeatherRiskView[]> {
+    this.listActiveWeatherRisksMock();
 
-    return [...this.favourableConditions];
+    return [...this.weatherRisks];
   }
 
   private bySlug(slug: string): AnomalyReadView | undefined {
@@ -157,8 +157,8 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
     this.pestEmergences = pests;
   }
 
-  givenFavourableConditions(...sheets: FavourableConditionsView[]): void {
-    this.favourableConditions = sheets;
+  givenWeatherRisks(...sheets: WeatherRiskView[]): void {
+    this.weatherRisks = sheets;
   }
 
   /* ---------- assertions ---------- */
@@ -167,8 +167,8 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
     return this.listActivePestEmergencesMock.mock.calls.length;
   }
 
-  get favourableConditionsReads(): number {
-    return this.listActiveFavourableConditionsMock.mock.calls.length;
+  get weatherRisksReads(): number {
+    return this.listActiveWeatherRisksMock.mock.calls.length;
   }
 
   assertFindBySlugHasBeenCalledWith(slug: string, options: unknown = {}): void {

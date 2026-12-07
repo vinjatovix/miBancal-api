@@ -9,6 +9,7 @@ export type DailyTemperature = {
 export type DailyMeasurements = {
   temperature: DailyTemperature;
   precipitationTotal?: number;
+  humidHours?: number;
   agronomy?: StoredAgronomicMeasurements;
 };
 

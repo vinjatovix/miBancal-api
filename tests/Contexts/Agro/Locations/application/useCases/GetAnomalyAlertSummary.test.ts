@@ -13,11 +13,13 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { AnomalyReadRepositoryMock } from '../../../Anomalies/__mocks__/AnomalyReadRepositoryMock.js';
 import { RemedySummaryReaderMock } from '../../../Anomalies/__mocks__/RemedySummaryReaderMock.js';
 import { PestEmergenceViewMother } from '../../../Anomalies/domain/emergence/PestEmergenceViewMother.js';
-import { FavourableConditionsViewMother } from '../../../Anomalies/domain/favourableConditions/FavourableConditionsViewMother.js';
 import { AnomalyRemedyMother } from '../../../Anomalies/domain/mothers/AnomalyRemedyMother.js';
+import { RiskSeasonMother } from '../../../Anomalies/domain/weatherRisk/RiskSeasonMother.js';
+import { WeatherRiskViewMother } from '../../../Anomalies/domain/weatherRisk/WeatherRiskViewMother.js';
 import { LivingCropsSetup } from '../../../PlantInstances/application/useCases/LivingCropsSetup.js';
 import { SiteWeatherReaderFake } from '../../../shared/__mocks__/SiteWeatherReaderFake.js';
 import {
+  day,
   SiteWeatherMother,
   temperatures
 } from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
@@ -28,9 +30,19 @@ const NOW_PEST = 'mosca-de-la-zanahoria';
 const SOON_PEST = 'gusano-de-alambre';
 const WATCH_PEST = 'pulgon';
 
+const HUMID_DAY = { min: 10, max: 20, humidHours: 8 };
+
+const humidMarchDays = new Map(
+  Array.from({ length: 26 }, (_, offset) => [
+    day('2026-03-01').addDays(offset).toString(),
+    HUMID_DAY
+  ])
+);
+
 const marchWeather = SiteWeatherMother.on('2026-03-10')
   .withForecast(temperatures(10, 20))
   .withConstantPast('2026-03-01', '2026-03-09', temperatures(10.07, 20))
+  .withDayWeather(humidMarchDays)
   .build();
 
 const weatherWithoutForecast = SiteWeatherMother.on('2026-03-10').build();
@@ -128,14 +140,12 @@ describe('GetAnomalyAlertSummary', () => {
     it('reads each catalog once and the weather once, with one need per location', async () => {
       const first = ownedSite();
       const second = ownedSite();
-      anomalies.givenFavourableConditions(
-        FavourableConditionsViewMother.base()
-      );
+      anomalies.givenWeatherRisks(WeatherRiskViewMother.disease());
 
       await useCase.execute(owner);
 
       expect(anomalies.pestEmergenceReads).toBe(1);
-      expect(anomalies.favourableConditionsReads).toBe(1);
+      expect(anomalies.weatherRisksReads).toBe(1);
       expect(weather.readCount).toBe(1);
       expect(
         weather.calls[0]?.map(({ siteId, coordinates, pastFrom }) => ({
@@ -244,7 +254,7 @@ describe('GetAnomalyAlertSummary', () => {
       await useCase.execute(owner);
 
       expect(anomalies.pestEmergenceReads).toBe(0);
-      expect(anomalies.favourableConditionsReads).toBe(0);
+      expect(anomalies.weatherRisksReads).toBe(0);
       expect(readBeds).not.toHaveBeenCalled();
       expect(weather.readCount).toBe(0);
     });
@@ -297,9 +307,12 @@ describe('GetAnomalyAlertSummary', () => {
         listLocationLivingCrops: crops.useCase(),
         clock
       });
-      anomalies.givenFavourableConditions(
-        FavourableConditionsViewMother.pest({ slug: NOW_PEST }),
-        FavourableConditionsViewMother.base({ slug: 'mildiu' })
+      anomalies.givenWeatherRisks(
+        WeatherRiskViewMother.pest({ slug: NOW_PEST }),
+        WeatherRiskViewMother.disease({
+          slug: 'mildiu',
+          riskSeason: RiskSeasonMother.allYear()
+        })
       );
     });
 

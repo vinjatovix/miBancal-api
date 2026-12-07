@@ -94,17 +94,25 @@ const emergenceResponseSchema = z.object({
   sources: listSchema(requiredLongTextResponseSchema).exactOptional()
 });
 
-const favourableConditionsResponseSchema = z.object({
-  temperature: z.object({ min: z.number(), max: z.number() }),
-  humidity: z
-    .object({
-      min: z.number().exactOptional(),
-      max: z.number().exactOptional()
-    })
-    .exactOptional(),
-  wetLeaves: z.object({ minHours: z.number() }).exactOptional(),
+const meanTemperatureBandResponseSchema = z.object({
+  min: z.number(),
+  max: z.number()
+});
+
+const riskSeasonResponseSchema = z.object({
+  months: z.array(z.number().int().min(1).max(12)).min(1).max(12),
+  meanTemperature: meanTemperatureBandResponseSchema,
+  approximate: z.literal(true).exactOptional(),
+  sources: listSchema(requiredLongTextResponseSchema).exactOptional()
+});
+
+const infectionCriteriaResponseSchema = z.object({
+  minimumTemperature: z.number().exactOptional(),
+  meanTemperature: meanTemperatureBandResponseSchema.exactOptional(),
+  humidHours: z.number().int().min(1),
+  minimumPrecipitation: z.number().positive().exactOptional(),
   consecutiveDays: z.number().int().min(1),
-  approximate: z.boolean().exactOptional(),
+  approximate: z.literal(true).exactOptional(),
   sources: listSchema(requiredLongTextResponseSchema).exactOptional()
 });
 
@@ -128,7 +136,8 @@ export const anomalyResponseSchema = z.object({
   confusedWith: listSchema(slugResponseSchema).exactOptional(),
   remedies: listSchema(anomalyRemedyResponseSchema).exactOptional(),
   emergence: emergenceResponseSchema.exactOptional(),
-  favourableConditions: favourableConditionsResponseSchema.exactOptional(),
+  riskSeason: riskSeasonResponseSchema.exactOptional(),
+  infectionCriteria: infectionCriteriaResponseSchema.exactOptional(),
   status: z.enum(['ACTIVE', 'DELETED']),
   deletedAt: z.iso.datetime().exactOptional(),
   metadata: metadataResponseSchema

@@ -5,10 +5,7 @@ export const CAUSE_KINDS = ['anomalyRisk', 'followUp'] as const;
 
 export type CauseKind = (typeof CAUSE_KINDS)[number];
 
-export const OUTLOOK_ENTRIES = [
-  'emergenceWindow',
-  'favourableConditions'
-] as const;
+export const OUTLOOK_ENTRIES = ['emergenceWindow', 'weatherRisk'] as const;
 
 export type OutlookEntry = (typeof OUTLOOK_ENTRIES)[number];
 

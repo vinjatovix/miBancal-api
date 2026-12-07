@@ -34,10 +34,7 @@ describe('ReminderCause', () => {
   });
 
   it.each<[string, ReminderCausePrimitives]>([
-    [
-      'an anomaly risk',
-      { kind: 'anomalyRisk', outlookEntry: 'favourableConditions' }
-    ],
+    ['an anomaly risk', { kind: 'anomalyRisk', outlookEntry: 'weatherRisk' }],
     [
       'a follow-up',
       { kind: 'followUp', previousReminderId: randomReminderId() }
@@ -59,14 +56,17 @@ describe('ReminderCause', () => {
     expect(errors).toHaveProperty(['cause.kind']);
   });
 
-  it('should reject an unknown outlook entry', () => {
-    const errors = invalidArgumentErrorsOf(() =>
-      ReminderCause.fromPrimitives({
-        kind: 'anomalyRisk',
-        outlookEntry: 'frost' as unknown as 'emergenceWindow'
-      })
-    );
+  it.each(['frost', 'favourableConditions'])(
+    'should reject the outlook entry %s',
+    (outlookEntry) => {
+      const errors = invalidArgumentErrorsOf(() =>
+        ReminderCause.fromPrimitives({
+          kind: 'anomalyRisk',
+          outlookEntry: outlookEntry as unknown as 'emergenceWindow'
+        })
+      );
 
-    expect(errors).toHaveProperty(['cause.outlookEntry']);
-  });
+      expect(errors).toHaveProperty(['cause.outlookEntry']);
+    }
+  );
 });
