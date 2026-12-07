@@ -1,16 +1,11 @@
 import type {
-  FavourableConditionsView,
-  PestEmergenceView
+  PestEmergenceView,
+  WeatherRiskView
 } from '../../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 import {
   assessEmergenceWindow,
   emergenceWindowToPrimitives
 } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
-import {
-  assessFavourableConditions,
-  favourableConditionsEntryToPrimitives,
-  outlookDays
-} from '../../../../../../src/Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
 import {
   type AnomalyOutlookInput,
   anomalyOutlookToPrimitives,
@@ -18,12 +13,17 @@ import {
   type OutlookCrop
 } from '../../../../../../src/Contexts/Agro/Anomalies/domain/outlook/index.js';
 import {
+  assessWeatherRisk,
+  outlookDays,
+  weatherRiskEntryToPrimitives
+} from '../../../../../../src/Contexts/Agro/Anomalies/domain/weatherRisk/index.js';
+import {
   SiteWeatherMother,
   temperatures
 } from '../../../shared/domain/siteWeather/SiteWeatherMother.js';
 import { PestEmergenceViewMother } from '../emergence/PestEmergenceViewMother.js';
-import { FavourableConditionsViewMother } from '../favourableConditions/FavourableConditionsViewMother.js';
 import { AnomalyRemedyMother } from '../mothers/AnomalyRemedyMother.js';
+import { WeatherRiskViewMother } from '../weatherRisk/WeatherRiskViewMother.js';
 import { OutlookCropMother } from './cropRisk/OutlookCropMother.js';
 
 const weather = SiteWeatherMother.on('2026-03-10')
@@ -36,14 +36,14 @@ const NO_REMEDY_NAMES: ReadonlyMap<string, string> = new Map();
 
 const outlookOf = (
   pests: PestEmergenceView[],
-  sheets: FavourableConditionsView[] = [],
+  weatherRisks: WeatherRiskView[] = [],
   crops: OutlookCrop[] = []
 ) =>
   assessAnomalyOutlook({
     hemisphere: 'north',
     weather,
     pests,
-    sheets,
+    weatherRisks,
     crops,
     remedyNames: NO_REMEDY_NAMES
   });
@@ -73,7 +73,7 @@ describe('anomaly outlook', () => {
       asOf: '2026-03-10',
       hemisphere: 'north',
       emergenceWindows: [],
-      favourableConditions: [],
+      weatherRisks: [],
       cropsWithoutAnomalyList: []
     });
   });
@@ -128,7 +128,7 @@ describe('anomaly outlook', () => {
           attention: 'now'
         }
       ],
-      favourableConditions: [],
+      weatherRisks: [],
       cropsWithoutAnomalyList: []
     });
   });
@@ -190,63 +190,67 @@ describe('anomaly outlook', () => {
     });
   });
 
-  it('lists one favourable-conditions entry per sheet, in read order, over the same days', () => {
+  it('lists one weather-risk entry per sheet, in read order, over the same days', () => {
     const outlook = outlookOf(
       [PestEmergenceViewMother.base()],
       [
-        FavourableConditionsViewMother.base({ slug: 'a-first' }),
-        FavourableConditionsViewMother.pest({ slug: 'b-second' })
+        WeatherRiskViewMother.disease({ slug: 'a-first' }),
+        WeatherRiskViewMother.pest({ slug: 'b-second' })
       ]
     );
 
     expect(outlook.emergenceWindows).toHaveLength(1);
-    expect(outlook.favourableConditions.map(({ slug }) => slug)).toEqual([
+    expect(outlook.weatherRisks.map(({ slug }) => slug)).toEqual([
       'a-first',
       'b-second'
     ]);
-    expect(outlook.favourableConditions.map(({ days }) => days.length)).toEqual(
-      [23, 23]
-    );
-    expect(outlook.favourableConditions[0]?.days[7]?.date).toEqual(
-      outlook.asOf
-    );
+    expect(outlook.weatherRisks.map(({ days }) => days.length)).toEqual([
+      23, 23
+    ]);
+    expect(outlook.weatherRisks[0]?.days[7]?.date).toEqual(outlook.asOf);
   });
 
-  it('lists a pest with a model and conditions in both lists', () => {
+  it('lists a pest with a model and a risk season in both lists', () => {
     const primitives = anomalyOutlookToPrimitives(
       outlookOf(
         [PestEmergenceViewMother.base({ slug: 'mosca' })],
-        [FavourableConditionsViewMother.pest({ slug: 'mosca' })]
+        [WeatherRiskViewMother.pest({ slug: 'mosca' })]
       )
     );
 
     expect(primitives).toMatchObject({
       emergenceWindows: [{ slug: 'mosca' }],
-      favourableConditions: [{ slug: 'mosca', category: 'pest' }]
+      weatherRisks: [{ slug: 'mosca', category: 'pest' }]
     });
   });
 
-  it('gives a southern site the same favourable-conditions entries, with no approximate mark for the hemisphere', () => {
-    const sheets = [FavourableConditionsViewMother.base()];
-    const north = assessAnomalyOutlook({
-      hemisphere: 'north',
-      weather,
-      pests: [],
-      sheets,
-      crops: [],
-      remedyNames: NO_REMEDY_NAMES
-    });
-    const south = assessAnomalyOutlook({
-      hemisphere: 'south',
-      weather,
-      pests: [],
-      sheets,
-      crops: [],
-      remedyNames: NO_REMEDY_NAMES
-    });
+  it('moves the season six months for a southern site and marks its entries approximate', () => {
+    const weatherRisks = [WeatherRiskViewMother.diseaseWithSeasonOnly()];
+    const outlookIn = (hemisphere: 'north' | 'south') =>
+      assessAnomalyOutlook({
+        hemisphere,
+        weather,
+        pests: [],
+        weatherRisks,
+        crops: [],
+        remedyNames: NO_REMEDY_NAMES
+      }).weatherRisks[0];
 
-    expect(south.favourableConditions).toEqual(north.favourableConditions);
-    expect(south.favourableConditions[0]?.approximate).toBe(false);
+    expect(outlookIn('north')).toMatchObject({
+      approximate: false,
+      attention: 'none'
+    });
+    expect(outlookIn('south')).toMatchObject({
+      approximate: true,
+      attention: 'watch'
+    });
+  });
+
+  it('lists an entry even when it threatens no crop', () => {
+    const outlook = outlookOf([], [WeatherRiskViewMother.pest()]);
+
+    expect(outlook.weatherRisks).toHaveLength(1);
+    expect(outlook.weatherRisks[0]?.affectedCrops).toEqual([]);
   });
 
   it('keeps the unavailable outlook to its status and reason', () => {
@@ -264,10 +268,10 @@ describe('anomaly outlook', () => {
     const otherPest = PestEmergenceViewMother.withModel(FROM_MARCH, {
       slug: 'gusano-de-alambre'
     });
-    const sheet = FavourableConditionsViewMother.base({
+    const sheet = WeatherRiskViewMother.disease({
       slug: 'mildiu-de-la-tomatera'
     });
-    const otherSheet = FavourableConditionsViewMother.pest({
+    const otherSheet = WeatherRiskViewMother.pest({
       slug: 'arana-roja'
     });
     const carrot = OutlookCropMother.of({
@@ -294,7 +298,7 @@ describe('anomaly outlook', () => {
       hemisphere: 'north',
       weather,
       pests: [pest, otherPest],
-      sheets: [sheet, otherSheet],
+      weatherRisks: [sheet, otherSheet],
       crops: [carrot, tomato, lettuce],
       remedyNames: NO_REMEDY_NAMES,
       ...overrides
@@ -303,7 +307,7 @@ describe('anomaly outlook', () => {
     const affectedIdsBySlug = (outlookInput: AnomalyOutlookInput) => {
       const outlook = assessAnomalyOutlook(outlookInput);
 
-      return [...outlook.emergenceWindows, ...outlook.favourableConditions].map(
+      return [...outlook.emergenceWindows, ...outlook.weatherRisks].map(
         ({ slug, affectedCrops }) => [
           slug,
           affectedCrops.map(({ plantInstanceId }) => plantInstanceId)
@@ -352,7 +356,7 @@ describe('anomaly outlook', () => {
       const withCrops = assessAnomalyOutlook(input());
       const withoutCrops = assessAnomalyOutlook(input({ crops: [] }));
       const attentionOf = (outlook: typeof withCrops) =>
-        [...outlook.emergenceWindows, ...outlook.favourableConditions].map(
+        [...outlook.emergenceWindows, ...outlook.weatherRisks].map(
           ({ attention }) => attention
         );
 
@@ -369,7 +373,7 @@ describe('anomaly outlook', () => {
             },
             otherPest
           ],
-          sheets: [
+          weatherRisks: [
             {
               ...sheet,
               remedies: [
@@ -386,7 +390,7 @@ describe('anomaly outlook', () => {
       );
 
       expect(
-        [...outlook.emergenceWindows, ...outlook.favourableConditions].map(
+        [...outlook.emergenceWindows, ...outlook.weatherRisks].map(
           ({ remedies }) => remedies
         )
       ).toEqual([
@@ -420,7 +424,7 @@ describe('anomaly outlook', () => {
                 remedies: [AnomalyRemedyMother.of('malla-antiinsectos')]
               }
             ],
-            sheets: [],
+            weatherRisks: [],
             remedyNames: new Map([['malla-antiinsectos', 'Malla antiinsectos']])
           })
         )
@@ -475,9 +479,14 @@ describe('anomaly outlook', () => {
             assessEmergenceWindow({ pest: view, weather, hemisphere: 'north' })
           )
         ),
-        favourableConditions: outlookInput.sheets.map((view) =>
-          favourableConditionsEntryToPrimitives(
-            assessFavourableConditions({ sheet: view, days, weather })
+        weatherRisks: outlookInput.weatherRisks.map((view) =>
+          weatherRiskEntryToPrimitives(
+            assessWeatherRisk({
+              sheet: view,
+              days,
+              weather,
+              hemisphere: 'north'
+            })
           )
         )
       });
@@ -487,9 +496,9 @@ describe('anomaly outlook', () => {
         'asOf',
         'cropsWithoutAnomalyList',
         'emergenceWindows',
-        'favourableConditions',
         'hemisphere',
-        'status'
+        'status',
+        'weatherRisks'
       ]);
     });
   });

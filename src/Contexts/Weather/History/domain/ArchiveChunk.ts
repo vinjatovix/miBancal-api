@@ -22,5 +22,6 @@ export const measurementsFor = (work: ArchiveWork): ArchiveMeasurements =>
 export const archiveChunk = (
   work: ArchiveWork,
   from: string,
-  to: string
-): ArchiveChunk => ({ work, from, to, measurements: measurementsFor(work) });
+  to: string,
+  measurements: ArchiveMeasurements = measurementsFor(work)
+): ArchiveChunk => ({ work, from, to, measurements });

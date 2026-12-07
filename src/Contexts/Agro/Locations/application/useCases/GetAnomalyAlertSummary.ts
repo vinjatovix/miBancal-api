@@ -1,7 +1,7 @@
 import type {
   AnomalyReadRepository,
-  FavourableConditionsView,
-  PestEmergenceView
+  PestEmergenceView,
+  WeatherRiskView
 } from '../../../Anomalies/application/queries/index.js';
 import {
   addAlertCounts,
@@ -49,7 +49,7 @@ type CropsAtSite = SitedLocation & {
 
 type AnomalyCatalog = {
   readonly pests: readonly PestEmergenceView[];
-  readonly sheets: readonly FavourableConditionsView[];
+  readonly weatherRisks: readonly WeatherRiskView[];
 };
 
 const NO_REMEDY_NAMES: ReadonlyMap<string, string> = new Map();
@@ -114,12 +114,12 @@ export class GetAnomalyAlertSummary {
     sited: readonly SitedLocation[],
     userId: string
   ): Promise<ReadonlyMap<string, AvailableAnomalyAlertLocation>> {
-    const [pests, sheets, sites] = await Promise.all([
+    const [pests, weatherRisks, sites] = await Promise.all([
       this.anomalyReadRepository.listActivePestEmergences(),
-      this.anomalyReadRepository.listActiveFavourableConditions(),
+      this.anomalyReadRepository.listActiveWeatherRisks(),
       this.withLivingCrops(sited, userId)
     ]);
-    const catalog = { pests, sheets };
+    const catalog = { pests, weatherRisks };
     const weatherBySite = await this.siteWeatherReader.read(
       this.weatherNeedsOf(sites, catalog)
     );
@@ -149,12 +149,17 @@ export class GetAnomalyAlertSummary {
 
   private weatherNeedsOf(
     sites: readonly CropsAtSite[],
-    { pests, sheets }: AnomalyCatalog
+    { pests, weatherRisks }: AnomalyCatalog
   ): SiteWeatherNeed[] {
     const now = this.clock();
 
     return sites.map(({ locationId, site: { coordinates, hemisphere } }) => {
-      const pastFrom = outlookPastFrom({ pests, sheets, hemisphere, now });
+      const pastFrom = outlookPastFrom({
+        pests,
+        weatherRisks,
+        hemisphere,
+        now
+      });
 
       return {
         siteId: locationId,
@@ -166,14 +171,14 @@ export class GetAnomalyAlertSummary {
 
   private availableItemOf(
     { locationId, site, crops }: CropsAtSite,
-    { pests, sheets }: AnomalyCatalog,
+    { pests, weatherRisks }: AnomalyCatalog,
     weatherBySite: ReadonlyMap<string, SiteWeather>
   ): AvailableAnomalyAlertLocation {
     const outlook = assessAnomalyOutlook({
       hemisphere: site.hemisphere,
       weather: requireSiteWeather(weatherBySite, locationId),
       pests,
-      sheets,
+      weatherRisks,
       crops,
       remedyNames: NO_REMEDY_NAMES
     });

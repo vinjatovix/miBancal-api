@@ -3,7 +3,9 @@ import {
   dailyAgronomyIdentifiers,
   dailyPrecipitationAt,
   dailyTemperatureAt,
+  humidHoursByDate,
   OPEN_METEO_BASE_DAILY_IDENTIFIERS,
+  OPEN_METEO_HUMID_HOURS_IDENTIFIER,
   readDailyAgronomy,
   reportedTimezone,
   SHARED_DAILY_AGRONOMY,
@@ -33,8 +35,14 @@ export const ARCHIVE_DAILY_IDENTIFIERS: ReadonlyArray<string> = [
   ...dailyAgronomyIdentifiers(SHARED_DAILY_AGRONOMY)
 ];
 
-export const ARCHIVE_HOURLY_IDENTIFIERS: ReadonlyArray<string> =
-  soilAgronomyIdentifiers(ARCHIVE_SOIL_AGRONOMY);
+export const ARCHIVE_BASE_HOURLY_IDENTIFIERS: ReadonlyArray<string> = [
+  OPEN_METEO_HUMID_HOURS_IDENTIFIER
+];
+
+export const ARCHIVE_HOURLY_IDENTIFIERS: ReadonlyArray<string> = [
+  ...ARCHIVE_BASE_HOURLY_IDENTIFIERS,
+  ...soilAgronomyIdentifiers(ARCHIVE_SOIL_AGRONOMY)
+];
 
 export type OpenMeteoArchivePayload = {
   timezone?: string;
@@ -42,14 +50,20 @@ export type OpenMeteoArchivePayload = {
   hourly?: OpenMeteoSeriesBlock;
 };
 
+type HourlyByDate = {
+  readonly soilOn: SoilAgronomyByDate;
+  readonly humidHours: ReadonlyMap<string, number>;
+};
+
 const buildDay = (
   daily: OpenMeteoSeriesBlock,
-  soilOn: SoilAgronomyByDate,
+  { soilOn, humidHours: humidHoursOn }: HourlyByDate,
   timezone: string | undefined,
   index: number
 ): ArchiveDay => {
   const date = daily.time?.[index] ?? '';
   const precipitationTotal = dailyPrecipitationAt(daily, index);
+  const humidHours = humidHoursOn.get(date);
   const agronomy = toStoredAgronomicMeasurements({
     ...readDailyAgronomy(SHARED_DAILY_AGRONOMY, daily, index),
     ...soilOn(date)
@@ -59,6 +73,7 @@ const buildDay = (
     date,
     temperature: dailyTemperatureAt(daily, index),
     ...(precipitationTotal !== undefined ? { precipitationTotal } : {}),
+    ...(humidHours !== undefined ? { humidHours } : {}),
     ...(agronomy !== undefined ? { agronomy } : {}),
     ...(timezone !== undefined ? { timezone } : {})
   };
@@ -68,10 +83,13 @@ export const mapOpenMeteoArchive = (
   payload: OpenMeteoArchivePayload
 ): ArchiveDay[] => {
   const daily = payload.daily ?? {};
-  const soilOn = soilAgronomyByDate(ARCHIVE_SOIL_AGRONOMY, payload.hourly);
+  const hourly: HourlyByDate = {
+    soilOn: soilAgronomyByDate(ARCHIVE_SOIL_AGRONOMY, payload.hourly),
+    humidHours: humidHoursByDate(payload.hourly)
+  };
   const timezone = reportedTimezone(payload.timezone);
 
   return (daily.time ?? []).map((_, index) =>
-    buildDay(daily, soilOn, timezone, index)
+    buildDay(daily, hourly, timezone, index)
   );
 };

@@ -1,9 +1,9 @@
 import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import type {
   AnomalyReadRepository,
-  FavourableConditionsView,
   PestEmergenceView,
-  RemedySummaryReader
+  RemedySummaryReader,
+  WeatherRiskView
 } from '../../../Anomalies/application/queries/index.js';
 import {
   anomalyOutlookToPrimitives,
@@ -72,14 +72,14 @@ export class GetLocationAnomalyOutlook {
     }
 
     const { coordinates, hemisphere } = site;
-    const [pests, sheets, crops] = await Promise.all([
+    const [pests, weatherRisks, crops] = await Promise.all([
       this.anomalyReadRepository.listActivePestEmergences(),
-      this.anomalyReadRepository.listActiveFavourableConditions(),
+      this.anomalyReadRepository.listActiveWeatherRisks(),
       this.listLocationLivingCrops.execute(location.id, userId)
     ]);
     const pastFrom = outlookPastFrom({
       pests,
-      sheets,
+      weatherRisks,
       hemisphere,
       now: this.clock()
     });
@@ -91,7 +91,7 @@ export class GetLocationAnomalyOutlook {
           ...(pastFrom !== undefined && { pastFrom })
         }
       ]),
-      this.remedyNamesOf([...pests, ...sheets])
+      this.remedyNamesOf([...pests, ...weatherRisks])
     ]);
 
     return anomalyOutlookToPrimitives(
@@ -99,7 +99,7 @@ export class GetLocationAnomalyOutlook {
         hemisphere,
         weather: requireSiteWeather(weatherBySite, location.id),
         pests,
-        sheets,
+        weatherRisks,
         crops,
         remedyNames
       })
@@ -107,7 +107,7 @@ export class GetLocationAnomalyOutlook {
   }
 
   private async remedyNamesOf(
-    views: readonly (PestEmergenceView | FavourableConditionsView)[]
+    views: readonly (PestEmergenceView | WeatherRiskView)[]
   ): Promise<ReadonlyMap<string, string>> {
     const slugs = remedySlugsOf(views);
     if (slugs.length === 0) return new Map();

@@ -16,6 +16,7 @@ describe('mapOpenMeteoArchive', () => {
       date: '2026-11-01',
       temperature: { min: 7.3, max: 20.4, mean: 13.6 },
       precipitationTotal: 0,
+      humidHours: 6,
       timezone: 'Europe/Madrid',
       agronomy: {
         et0: 2.34,
@@ -66,6 +67,26 @@ describe('mapOpenMeteoArchive', () => {
 
     expect(second?.agronomy).not.toHaveProperty('vpd');
     expect(JSON.stringify(mapFixture())).not.toContain('null');
+  });
+
+  it('counts the humid hours of each day from the hourly humidity', () => {
+    expect(mapFixture().map(({ humidHours }) => humidHours)).toEqual([
+      6,
+      undefined,
+      0
+    ]);
+  });
+
+  it('gives no humid hours to a day with a missing hour', () => {
+    expect(mapFixture()[1]).not.toHaveProperty('humidHours');
+  });
+
+  it('counts the humid hours of a base-only payload too', () => {
+    expect(
+      mapOpenMeteoArchive(openMeteoArchiveBaseFixture()).map(
+        ({ humidHours }) => humidHours
+      )
+    ).toEqual([6, undefined, 0]);
   });
 
   it('maps a base-only payload to days with temperature, precipitation and timezone and no agronomy', () => {

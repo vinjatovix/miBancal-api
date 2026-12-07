@@ -5,6 +5,7 @@ import type {
   WeatherArchiveProvider
 } from '../../../../../src/Contexts/Weather/History/domain/index.js';
 import {
+  ARCHIVE_BASE_HOURLY_IDENTIFIERS,
   ARCHIVE_DAILY_IDENTIFIERS,
   ARCHIVE_HOURLY_IDENTIFIERS
 } from '../../../../../src/Contexts/Weather/History/mappers/openMeteoArchiveMapper.js';
@@ -34,7 +35,9 @@ type Rejection = {
 const VARIABLES: Readonly<Record<ArchiveMeasurements, number>> = {
   agronomic:
     ARCHIVE_DAILY_IDENTIFIERS.length + ARCHIVE_HOURLY_IDENTIFIERS.length,
-  base: OPEN_METEO_BASE_DAILY_IDENTIFIERS.length
+  base:
+    OPEN_METEO_BASE_DAILY_IDENTIFIERS.length +
+    ARCHIVE_BASE_HOURLY_IDENTIFIERS.length
 };
 
 const TIMEZONE = 'Europe/Madrid';
@@ -114,6 +117,7 @@ export class RecordingWeatherArchiveProvider implements WeatherArchiveProvider {
       date,
       temperature: { min: 5, max: 15, mean: 10 },
       precipitationTotal: 1,
+      humidHours: 4,
       timezone: TIMEZONE,
       ...(measurements === 'agronomic' && this.withAgronomy
         ? { agronomy: AgronomicMeasurementsMother.stored() }

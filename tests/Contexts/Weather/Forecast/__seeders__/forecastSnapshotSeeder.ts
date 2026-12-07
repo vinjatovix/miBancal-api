@@ -25,6 +25,7 @@ export type ForecastSnapshotSeed = {
   freshness: ForecastSnapshotFreshness;
   withAgronomy?: boolean;
   withRetiredDegreeDays?: boolean;
+  humidHours?: number;
   recentDays?: DailyWeatherSample[];
   timezone?: string;
   dayAnchor?: number;
@@ -33,7 +34,7 @@ export type ForecastSnapshotSeed = {
 
 export type ForecastSnapshotContents = Pick<
   ForecastSnapshotSeed,
-  'withAgronomy' | 'withRetiredDegreeDays'
+  'withAgronomy' | 'withRetiredDegreeDays' | 'humidHours'
 >;
 
 const MILLISECONDS_PER_SECOND = 1000;
@@ -59,12 +60,14 @@ export const buildForecastSnapshotDay = (
   date: string,
   {
     withAgronomy = false,
-    withRetiredDegreeDays = false
+    withRetiredDegreeDays = false,
+    humidHours
   }: ForecastSnapshotContents
 ): RetiredDegreeDaysForecastDay => ({
   date,
   temperature: { min: 10, max: 20, mean: 15 },
   precipitation: 0.5,
+  ...(humidHours !== undefined ? { humidHours } : {}),
   ...(withAgronomy ? AgronomicMeasurementsMother.forecastStyle() : {}),
   ...(withRetiredDegreeDays ? { gdd: RETIRED_DEGREE_DAYS } : {})
 });
@@ -75,6 +78,7 @@ export const buildForecastSnapshot = ({
   freshness,
   withAgronomy = false,
   withRetiredDegreeDays = false,
+  humidHours,
   recentDays = [],
   timezone = SNAPSHOT_TIMEZONE,
   dayAnchor = Date.now(),
@@ -93,7 +97,8 @@ export const buildForecastSnapshot = ({
     days: Array.from({ length: OPEN_METEO_FORECAST_MAX_DAYS }, (_, offset) =>
       buildForecastSnapshotDay(civilDayFrom(dayAnchor, offset), {
         withAgronomy,
-        withRetiredDegreeDays
+        withRetiredDegreeDays,
+        ...(humidHours !== undefined ? { humidHours } : {})
       })
     )
   };

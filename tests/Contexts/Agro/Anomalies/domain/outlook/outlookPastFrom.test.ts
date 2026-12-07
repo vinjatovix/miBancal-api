@@ -1,7 +1,7 @@
 import { outlookPastFrom } from '../../../../../../src/Contexts/Agro/Anomalies/domain/outlook/index.js';
 import type { Hemisphere } from '../../../../../../src/Contexts/Agro/Locations/domain/entities/types/Hemisphere.js';
 import { PestEmergenceViewMother } from '../emergence/PestEmergenceViewMother.js';
-import { FavourableConditionsViewMother } from '../favourableConditions/FavourableConditionsViewMother.js';
+import { WeatherRiskViewMother } from '../weatherRisk/WeatherRiskViewMother.js';
 
 describe('outlookPastFrom', () => {
   const now = new Date('2026-06-21T12:00:00.000Z');
@@ -12,23 +12,23 @@ describe('outlookPastFrom', () => {
       { slug }
     );
 
-  const oneSheet = [FavourableConditionsViewMother.base({ slug: 'sheet' })];
+  const oneSheet = [WeatherRiskViewMother.pest({ slug: 'sheet' })];
 
   const pastFromOf = ({
     pests = [],
-    sheets = [],
+    weatherRisks = [],
     hemisphere = 'north',
     at = now
   }: {
     pests?: ReturnType<typeof countedFrom>[];
-    sheets?: typeof oneSheet;
+    weatherRisks?: typeof oneSheet;
     hemisphere?: Hemisphere;
     at?: Date;
   }): string | undefined =>
-    outlookPastFrom({ pests, sheets, hemisphere, now: at })?.toString();
+    outlookPastFrom({ pests, weatherRisks, hemisphere, now: at })?.toString();
 
-  it('starts the seven days shown before yesterday when only sheets with conditions exist', () => {
-    expect(pastFromOf({ sheets: oneSheet })).toBe('2026-06-13');
+  it('starts the seven days shown before yesterday when only weather-risk sheets exist', () => {
+    expect(pastFromOf({ weatherRisks: oneSheet })).toBe('2026-06-13');
   });
 
   it('starts at the earliest count-from day of the season of yesterday', () => {
@@ -40,13 +40,18 @@ describe('outlookPastFrom', () => {
   });
 
   it.each([
-    ['a count-from day earlier than the conditions need', 2, 1, '2026-02-01'],
-    ['a count-from day later than the conditions need', 6, 20, '2026-06-13']
+    [
+      'a count-from day earlier than the weather risks need',
+      2,
+      1,
+      '2026-02-01'
+    ],
+    ['a count-from day later than the weather risks need', 6, 20, '2026-06-13']
   ])('takes the earlier day with %s', (_case, month, dayOfMonth, expected) => {
     expect(
       pastFromOf({
         pests: [countedFrom(month, dayOfMonth, 'pest')],
-        sheets: oneSheet
+        weatherRisks: oneSheet
       })
     ).toBe(expected);
   });

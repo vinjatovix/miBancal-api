@@ -8,15 +8,18 @@ Feature: Which of my crops each pest and disease threatens, how urgently, and wh
     Given today is "2026-03-10"
     And a site "Huerta" at 40.4168, -3.7038
     And site "Huerta" recorded 4 to 8 °C from "2026-01-01" to "2026-03-09"
-    And site "Huerta" has a forecast of 10 to 20 °C for the next 16 days
+    And site "Huerta" has a forecast of 10 to 20 °C with 8 humid hours a day for the next 16 days
     And site "Huerta" has typical temperatures of 10 to 20 °C
     And a family exists
     And a seeded pest "mosca-de-la-zanahoria" with base 5 °C counted from month 1 day 1 has a single flight with the thresholds:
       | point | degreeDays |
       | start | 260        |
-    And a seeded disease "mildiu-de-la-tomatera" with the favourable conditions
+    And a seeded disease "mildiu-de-la-tomatera" with the weather risk
       """
-      { "temperature": { "min": 10, "max": 20 }, "consecutiveDays": 2 }
+      {
+        "riskSeason": { "months": [3, 4, 5, 6, 7, 8, 9, 10], "meanTemperature": { "min": 10, "max": 30 } },
+        "infectionCriteria": { "minimumTemperature": 10, "humidHours": 6, "consecutiveDays": 2 }
+      }
       """
     And a catalog plant "Zanahoria" names the anomalies "mosca-de-la-zanahoria"
     And a catalog plant "Tomate" names the anomalies "mildiu-de-la-tomatera"
@@ -37,7 +40,7 @@ Feature: Which of my crops each pest and disease threatens, how urgently, and wh
     And the outlook should list exactly the pests "mosca-de-la-col,mosca-de-la-zanahoria"
     And the outlook window of "mosca-de-la-zanahoria" should affect exactly the crops "Zanahorias"
     And the outlook window of "mosca-de-la-col" should affect exactly the crops ""
-    And the favourable conditions of "mildiu-de-la-tomatera" should affect exactly the crops "Tomatera"
+    And the weather risk of "mildiu-de-la-tomatera" should affect exactly the crops "Tomatera"
 
   Scenario: Two crops of the same plant in two beds are both listed, ordered by bed
     Given an outdoor garden bed "Norte" in site "Huerta"
@@ -203,7 +206,7 @@ Feature: Which of my crops each pest and disease threatens, how urgently, and wh
     And the response should not have an ETag
     And the outlook should list exactly the crops without an anomaly list "Lechugas"
     And the outlook window of "mosca-de-la-zanahoria" should affect exactly the crops "Zanahorias"
-    And the favourable conditions of "mildiu-de-la-tomatera" should affect exactly the crops ""
+    And the weather risk of "mildiu-de-la-tomatera" should affect exactly the crops ""
 
   Scenario: A crop whose plant names only anomalies without a weather model is in no list
     Given a seeded anomaly "clorosis" in category "disorder" without an emergence model
@@ -216,7 +219,7 @@ Feature: Which of my crops each pest and disease threatens, how urgently, and wh
     And the response should not have an ETag
     And the outlook should list exactly the crops without an anomaly list ""
     And the outlook window of "mosca-de-la-zanahoria" should affect exactly the crops ""
-    And the favourable conditions of "mildiu-de-la-tomatera" should affect exactly the crops ""
+    And the weather risk of "mildiu-de-la-tomatera" should affect exactly the crops ""
 
   Scenario: A greenhouse crop without an anomaly list is warned
     Given a catalog plant "Lechuga" without an anomaly list
@@ -234,5 +237,5 @@ Feature: Which of my crops each pest and disease threatens, how urgently, and wh
     And response matches OpenAPI contract
     And the response should not have an ETag
     And the outlook window of "mosca-de-la-zanahoria" should affect exactly the crops ""
-    And the favourable conditions of "mildiu-de-la-tomatera" should affect exactly the crops ""
+    And the weather risk of "mildiu-de-la-tomatera" should affect exactly the crops ""
     And the outlook should list exactly the crops without an anomaly list ""

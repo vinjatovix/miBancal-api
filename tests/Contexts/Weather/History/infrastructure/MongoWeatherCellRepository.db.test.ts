@@ -128,11 +128,12 @@ describe('MongoWeatherCellRepository (integration)', () => {
     expect(document?.extendedFrom).toBe('2024-01-01');
   });
 
-  it('removes the re-capture cursor once the re-capture has ended', async () => {
+  it('removes both re-capture cursors once the re-capture has ended', async () => {
     await cellsCollection().insertOne({
       ...storedDocument(),
       measurementSet: 1,
-      recapturedTo: '2026-10-01'
+      recapturedTo: '2026-10-01',
+      recapturedFrom: '2025-01-01'
     });
     const cell = WeatherCellMother.withCompleteFirstYear(HORIZON, {
       cell: CELL
@@ -142,21 +143,27 @@ describe('MongoWeatherCellRepository (integration)', () => {
 
     const document = await cellsCollection().findOne({ _id: CELL });
     expect(document).not.toHaveProperty('recapturedTo');
+    expect(document).not.toHaveProperty('recapturedFrom');
     expect(document?.measurementSet).toBe(WEATHER_MEASUREMENT_SET);
     expect(JSON.stringify(document)).not.toContain('null');
   });
 
-  it('keeps the re-capture cursor while the re-capture is in progress', async () => {
-    await cellsCollection().insertOne(storedDocument());
-    const cell = WeatherCellMother.midRecapture(HORIZON, '2026-06-30', {
+  it('keeps the backward cursor and drops the forward one while the re-capture is in progress', async () => {
+    await cellsCollection().insertOne({
+      ...storedDocument(),
+      recapturedTo: '2026-10-01'
+    });
+    const cell = WeatherCell.fromPrimitives({
+      ...WeatherCellMother.midRecapture(HORIZON, '2026-06-30').toPrimitives(),
       cell: CELL
     });
 
     await repository.saveCoverage(cell);
 
     const document = await cellsCollection().findOne({ _id: CELL });
-    expect(document?.recapturedTo).toBe('2026-06-30');
-    expect(document?.measurementSet).toBe(1);
+    expect(document?.recapturedFrom).toBe('2026-06-30');
+    expect(document).not.toHaveProperty('recapturedTo');
+    expect(document?.measurementSet).toBe(2);
   });
 
   it('never moves the request timestamps when it saves coverage', async () => {
@@ -205,9 +212,9 @@ describe('MongoWeatherCellRepository (integration)', () => {
       coveredFrom: '2025-11-01',
       coveredTo: '2026-10-27',
       lastBackfillAt: backfilledAt,
-      measurementSet: 1,
+      measurementSet: 2,
       extendedFrom: '2024-01-01',
-      recapturedTo: '2026-02-01'
+      recapturedFrom: '2025-02-01'
     });
 
     const [found] = await repository.findAll();
@@ -216,7 +223,7 @@ describe('MongoWeatherCellRepository (integration)', () => {
     expect(found?.toPrimitives()).toEqual(
       expect.objectContaining({
         extendedFrom: '2024-01-01',
-        recapturedTo: '2026-02-01'
+        recapturedFrom: '2025-02-01'
       })
     );
   });
@@ -232,7 +239,7 @@ describe('MongoWeatherCellRepository (integration)', () => {
 
     expect(found).toBeInstanceOf(WeatherCell);
     expect(found?.toPrimitives()).not.toHaveProperty('extendedFrom');
-    expect(found?.toPrimitives()).not.toHaveProperty('recapturedTo');
+    expect(found?.toPrimitives()).not.toHaveProperty('recapturedFrom');
     expect(JSON.stringify(found?.toPrimitives())).not.toContain('null');
   });
 });

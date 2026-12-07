@@ -173,7 +173,8 @@ const forecastAt = async (
   world: AgroWorld,
   siteName: string,
   temperaturesOn: (offset: number) => DailyTemperatures,
-  recentDays: RecentDays = NO_RECENT_DAYS
+  recentDays: RecentDays = NO_RECENT_DAYS,
+  humidHours?: number
 ): Promise<void> => {
   const coordinates = siteCoordinatesOf(world, siteName);
   const snapshot = buildForecastSnapshot({
@@ -193,7 +194,11 @@ const forecastAt = async (
     ...snapshot,
     days: snapshot.days.slice(0, FORECAST_DAYS).map((entry, offset) => {
       const { min, max } = temperaturesOn(offset);
-      return { ...entry, temperature: { min, max, mean: (min + max) / 2 } };
+      return {
+        ...entry,
+        temperature: { min, max, mean: (min + max) / 2 },
+        ...(humidHours !== undefined && { humidHours })
+      };
     })
   });
 };
@@ -484,6 +489,25 @@ Given(
   'site {string} has a forecast of {float} to {float} °C for the next 16 days',
   async function (this: AgroWorld, siteName: string, min: number, max: number) {
     await forecastAt(this, siteName, () => ({ min, max }));
+  }
+);
+
+Given(
+  'site {string} has a forecast of {float} to {float} °C with {int} humid hours a day for the next 16 days',
+  async function (
+    this: AgroWorld,
+    siteName: string,
+    min: number,
+    max: number,
+    humidHours: number
+  ) {
+    await forecastAt(
+      this,
+      siteName,
+      () => ({ min, max }),
+      NO_RECENT_DAYS,
+      humidHours
+    );
   }
 );
 

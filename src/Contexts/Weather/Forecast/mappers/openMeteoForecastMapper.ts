@@ -7,7 +7,9 @@ import {
   dailyAgronomyIdentifiers,
   dailyPrecipitationAt,
   dailyTemperatureAt,
+  humidHoursByDate,
   OPEN_METEO_BASE_DAILY_IDENTIFIERS,
+  OPEN_METEO_HUMID_HOURS_IDENTIFIER,
   readDailyAgronomy,
   reportedTimezone,
   SHARED_DAILY_AGRONOMY,
@@ -51,8 +53,10 @@ export const FORECAST_DAILY_IDENTIFIERS: ReadonlyArray<string> = [
   ...dailyAgronomyIdentifiers(FORECAST_DAILY_AGRONOMY)
 ];
 
-export const FORECAST_HOURLY_IDENTIFIERS: ReadonlyArray<string> =
-  soilAgronomyIdentifiers(FORECAST_SOIL_AGRONOMY);
+export const FORECAST_HOURLY_IDENTIFIERS: ReadonlyArray<string> = [
+  OPEN_METEO_HUMID_HOURS_IDENTIFIER,
+  ...soilAgronomyIdentifiers(FORECAST_SOIL_AGRONOMY)
+];
 
 export type OpenMeteoForecastPayload = {
   latitude?: number;
@@ -62,13 +66,19 @@ export type OpenMeteoForecastPayload = {
   hourly?: OpenMeteoSeriesBlock;
 };
 
+type HourlyByDate = {
+  soilOn: SoilAgronomyByDate;
+  humidHours: ReadonlyMap<string, number>;
+};
+
 const buildDay = (
   daily: OpenMeteoSeriesBlock,
-  soilOn: SoilAgronomyByDate,
+  { soilOn, humidHours: humidHoursOn }: HourlyByDate,
   index: number
 ): WeatherForecastDay => {
   const date = daily.time?.[index] ?? '';
   const precipitation = dailyPrecipitationAt(daily, index);
+  const humidHours = humidHoursOn.get(date);
   const agronomy = cleanAgronomicMeasurements({
     ...readDailyAgronomy(FORECAST_DAILY_AGRONOMY, daily, index),
     ...soilOn(date)
@@ -78,25 +88,25 @@ const buildDay = (
     date,
     temperature: dailyTemperatureAt(daily, index),
     ...(precipitation !== undefined ? { precipitation } : {}),
+    ...(humidHours !== undefined ? { humidHours } : {}),
     ...agronomy
   };
 };
 
 const buildRecentDay = (
   daily: OpenMeteoSeriesBlock,
+  humidHoursOn: ReadonlyMap<string, number>,
   index: number
 ): DailyWeatherSample => {
+  const date = daily.time?.[index] ?? '';
   const { min, max, mean } = dailyTemperatureAt(daily, index);
-  const agronomy = cleanAgronomicMeasurements(
-    readDailyAgronomy(FORECAST_DAILY_AGRONOMY, daily, index)
-  );
 
-  return dailyWeatherSample(daily.time?.[index] ?? '', {
+  return dailyWeatherSample(date, {
     min,
     max,
     mean,
-    relativeHumidityMean: agronomy?.relativeHumidity?.mean,
-    leafWetnessProbabilityMean: agronomy?.leafWetness?.probabilityMean
+    humidHours: humidHoursOn.get(date),
+    precipitation: dailyPrecipitationAt(daily, index)
   });
 };
 
@@ -109,7 +119,10 @@ export const mapOpenMeteoForecast = (
   pastDays = 0
 ): ProviderForecast => {
   const daily = payload.daily ?? {};
-  const soilOn = soilAgronomyByDate(FORECAST_SOIL_AGRONOMY, payload.hourly);
+  const hourly: HourlyByDate = {
+    soilOn: soilAgronomyByDate(FORECAST_SOIL_AGRONOMY, payload.hourly),
+    humidHours: humidHoursByDate(payload.hourly)
+  };
   const timezone = reportedTimezone(payload.timezone);
   const positions = (daily.time ?? []).map((_, index) => index);
 
@@ -121,9 +134,9 @@ export const mapOpenMeteoForecast = (
     ...(timezone !== undefined ? { timezone } : {}),
     recentDays: positions
       .slice(0, pastDays)
-      .map((index) => buildRecentDay(daily, index)),
+      .map((index) => buildRecentDay(daily, hourly.humidHours, index)),
     days: positions
       .slice(pastDays)
-      .map((index) => buildDay(daily, soilOn, index))
+      .map((index) => buildDay(daily, hourly, index))
   };
 };

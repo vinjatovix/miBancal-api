@@ -3,7 +3,7 @@ import type {
   AvailableAnomalyOutlook,
   OutlookCropItem,
   OutlookEmergenceEntry,
-  OutlookFavourableEntry
+  OutlookWeatherRiskEntry
 } from '../../../../../../src/Contexts/Agro/Anomalies/domain/outlook/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import {
@@ -38,19 +38,18 @@ export const windowEntry = (
   attention
 });
 
-export const favourableEntry = (
+export const weatherRiskEntry = (
   slug: string,
   attention: Attention,
   crops = 1
-): OutlookFavourableEntry => ({
+): OutlookWeatherRiskEntry => ({
   slug,
   name: slug,
   category: 'pest',
-  consecutiveDays: 2,
   approximate: false,
   daysWithoutWeather: 0,
   days: [],
-  stretches: [],
+  infectionEvents: [],
   affectedCrops: cropItems(crops),
   remedies: [],
   attention
@@ -59,16 +58,16 @@ export const favourableEntry = (
 export const AnomalyOutlookMother = {
   with: ({
     emergenceWindows = [],
-    favourableConditions = []
+    weatherRisks = []
   }: {
     emergenceWindows?: OutlookEmergenceEntry[];
-    favourableConditions?: OutlookFavourableEntry[];
+    weatherRisks?: OutlookWeatherRiskEntry[];
   }): AvailableAnomalyOutlook => ({
     status: 'available',
     asOf: date('2026-06-21'),
     hemisphere: 'north',
     emergenceWindows,
-    favourableConditions,
+    weatherRisks,
     cropsWithoutAnomalyList: []
   })
 };

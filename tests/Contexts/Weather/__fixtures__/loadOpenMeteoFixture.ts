@@ -48,10 +48,46 @@ const withLeadingDays = (
   };
 };
 
+const HOURS_PER_DAY = 24;
+const LOCAL_DATE_LENGTH = 'YYYY-MM-DD'.length;
+
+const withLeadingHours = (
+  hourly: OpenMeteoSeriesBlock,
+  count: number
+): OpenMeteoSeriesBlock => {
+  const time = hourly.time ?? [];
+  const firstDay = time[0]?.slice(0, LOCAL_DATE_LENGTH) ?? '';
+  const leadingTime = daysBefore(firstDay, count).flatMap((date) =>
+    time
+      .slice(0, HOURS_PER_DAY)
+      .map((instant) => `${date}${instant.slice(LOCAL_DATE_LENGTH)}`)
+  );
+  const series = Object.entries(hourly).filter(([key]) => key !== 'time');
+
+  return {
+    ...Object.fromEntries(
+      series.map(([key, values]) => [
+        key,
+        [
+          ...Array.from({ length: count }, () =>
+            (values ?? []).slice(0, HOURS_PER_DAY)
+          ).flat(),
+          ...(values ?? [])
+        ]
+      ])
+    ),
+    time: [...leadingTime, ...time]
+  };
+};
+
 export const openMeteoForecastFixtureWithPastDays = (
   count: number
 ): OpenMeteoForecastPayload => {
   const payload = openMeteoForecastFixture();
 
-  return { ...payload, daily: withLeadingDays(payload.daily ?? {}, count) };
+  return {
+    ...payload,
+    daily: withLeadingDays(payload.daily ?? {}, count),
+    hourly: withLeadingHours(payload.hourly ?? {}, count)
+  };
 };

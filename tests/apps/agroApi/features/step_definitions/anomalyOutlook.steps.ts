@@ -172,7 +172,7 @@ Then(
   async function (this: AgroWorld, asOf: string, hemisphere: string) {
     const {
       emergenceWindows,
-      favourableConditions,
+      weatherRisks,
       cropsWithoutAnomalyList,
       ...outlook
     } = await responseOutlook(this);
@@ -183,7 +183,7 @@ Then(
       hemisphere
     });
     assert.isArray(emergenceWindows);
-    assert.isArray(favourableConditions);
+    assert.isArray(weatherRisks);
     assert.isArray(cropsWithoutAnomalyList);
   }
 );

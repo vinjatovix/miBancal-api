@@ -14,9 +14,10 @@ import {
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { planOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../../domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../../domain/weatherRisk/RiskSeasonMother.js';
 
 let context: DbTestContext;
 let readRepository: AnomalyReadRepository;
@@ -236,14 +237,16 @@ describe('MongoAnomalyReadRepository reading emergence models', () => {
   });
 });
 
-describe('MongoAnomalyReadRepository listing favourable conditions', () => {
-  const humid = FavourableConditionsMother.humid();
-  const dry = FavourableConditionsMother.dry();
+describe('MongoAnomalyReadRepository listing weather risks', () => {
+  const summer = RiskSeasonMother.summer();
+  const allYear = RiskSeasonMother.allYear();
+  const hutton = InfectionCriteriaMother.hutton();
 
   const diseaseWithoutScientificName = (): Anomaly => {
-    const anomaly = AnomalyScenarios.diseaseWithFavourableConditions(humid, {
+    const anomaly = AnomalyScenarios.withRiskSeason(summer, {
       slug: 'botrytis',
-      name: 'Botritis'
+      name: 'Botritis',
+      category: 'disease'
     });
     anomaly.updateGuidance({ scientificName: null }, 'curator');
 
@@ -253,23 +256,22 @@ describe('MongoAnomalyReadRepository listing favourable conditions', () => {
   beforeEach(async () => {
     await context.reset();
     const anomalies = [
-      AnomalyScenarios.diseaseWithFavourableConditions(humid, {
+      AnomalyScenarios.diseaseWithInfectionCriteria(hutton, {
         slug: 'mildiu',
         name: 'Mildiu',
         scientificName: 'Phytophthora infestans'
       }),
       diseaseWithoutScientificName(),
-      AnomalyScenarios.domainBase({
+      AnomalyScenarios.withRiskSeason(allYear, {
         slug: 'arana-roja',
         name: 'Araña roja',
-        scientificName: 'Tetranychus urticae',
-        favourableConditions: dry
+        scientificName: 'Tetranychus urticae'
       }),
       AnomalyScenarios.domainBase({ slug: 'pulgon' }),
       AnomalyScenarios.domainDeleted({
         slug: 'oidio',
         category: 'disease',
-        favourableConditions: humid
+        riskSeason: summer
       })
     ];
     for (const anomaly of anomalies) {
@@ -279,63 +281,65 @@ describe('MongoAnomalyReadRepository listing favourable conditions', () => {
       AnomalyScenarios.mongoBase({
         slug: 'clorosis',
         category: 'disorder',
-        favourableConditions: humid
+        riskSeason: summer
       })
     );
   });
 
-  it('lists only the active diseases and pests holding conditions, by slug, with their conditions', async () => {
+  it('lists only the active diseases and pests holding a season, by slug, with both blocks', async () => {
     await expect(
-      readRepository.listActiveFavourableConditions()
+      readRepository.listActiveWeatherRisks()
     ).resolves.toStrictEqual([
       {
         slug: 'arana-roja',
         name: 'Araña roja',
         category: 'pest',
         scientificName: 'Tetranychus urticae',
-        favourableConditions: dry
+        riskSeason: allYear
       },
       {
         slug: 'botrytis',
         name: 'Botritis',
         category: 'disease',
-        favourableConditions: humid
+        riskSeason: summer
       },
       {
         slug: 'mildiu',
         name: 'Mildiu',
         category: 'disease',
         scientificName: 'Phytophthora infestans',
-        favourableConditions: humid
+        riskSeason: summer,
+        infectionCriteria: hutton
       }
     ]);
   });
 
   it('lists the stored remedy links of a sheet that has them, in stored order', async () => {
     await anomalyRepository.save(
-      AnomalyScenarios.diseaseWithFavourableConditions(humid, {
+      AnomalyScenarios.withRiskSeason(summer, {
         slug: 'alternaria',
         name: 'Alternaria',
+        category: 'disease',
         scientificName: 'Alternaria solani',
         remedies: AnomalyRemedyMother.mildiuList()
       })
     );
 
-    const sheets = await readRepository.listActiveFavourableConditions();
+    const sheets = await readRepository.listActiveWeatherRisks();
 
     expect(sheets.find(({ slug }) => slug === 'alternaria')).toStrictEqual({
       slug: 'alternaria',
       name: 'Alternaria',
       category: 'disease',
       scientificName: 'Alternaria solani',
-      favourableConditions: humid,
+      riskSeason: summer,
       remedies: AnomalyRemedyMother.mildiuList()
     });
   });
 
-  it('keeps the sheets holding only conditions out of the emergence models', async () => {
+  it('keeps the sheets holding only a season out of the emergence models', async () => {
     await anomalyRepository.save(
-      AnomalyScenarios.pestWithEmergenceAndFavourableConditions({
+      AnomalyScenarios.pestWithEmergenceAndRiskSeason({
         slug: 'mosca-de-la-zanahoria',
         name: 'Mosca de la zanahoria',
         scientificName: 'Psila rosae'

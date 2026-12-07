@@ -12,6 +12,7 @@ export type MongoDailyWeatherDocument = {
   date: string;
   temperature: DailyTemperature;
   precipitationTotal?: number;
+  humidHours?: number;
   agronomy?: StoredAgronomicMeasurements;
   timezone?: string;
   source: DailyWeatherSource;
@@ -28,6 +29,7 @@ export type MongoWeatherCellDocument = {
   lastBackfillAt?: Date;
   measurementSet?: number;
   extendedFrom?: string;
+  recapturedFrom?: string;
   recapturedTo?: string;
 };
 

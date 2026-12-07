@@ -176,7 +176,8 @@ describe('OutlookSiteWeatherReader', () => {
         cell: cellOf(MADRID),
         from: '2026-06-01',
         to: '2026-06-01',
-        agronomic: true
+        agronomic: true,
+        humidHours: 6
       })
     );
 
@@ -190,7 +191,8 @@ describe('OutlookSiteWeatherReader', () => {
       min: 8,
       max: 18,
       mean: 13,
-      relativeHumidityMean: 58
+      humidHours: 6,
+      precipitation: 1.2
     });
     expect(site?.weatherOn(day('2026-06-10'))).toEqual({ min: 12, max: 24 });
     expect(site?.weatherOn(day('2026-05-31'))).toBeUndefined();

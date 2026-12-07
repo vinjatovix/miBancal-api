@@ -18,17 +18,26 @@ import {
 } from '../../../shared/domain/supportResource/index.js';
 import type { AnomalyId } from '../AnomalyId.js';
 import type { PestEmergencePrimitives } from '../emergence/index.js';
-import type { FavourableConditionsPrimitives } from '../favourableConditions/index.js';
+import type {
+  InfectionCriteriaPrimitives,
+  RiskSeasonPrimitives
+} from '../weatherRisk/index.js';
 import {
   applyEmergenceChange,
   assertEmergenceFitsCategory,
   normalisedEmergence
 } from './anomalyEmergence.js';
 import {
-  applyFavourableConditionsChange,
-  assertFavourableConditionsFitCategory,
-  normalisedFavourableConditions
-} from './anomalyFavourableConditions.js';
+  applyInfectionCriteriaChange,
+  assertCriteriaHaveSeason,
+  assertInfectionCriteriaFitCategory,
+  normalisedInfectionCriteria
+} from './anomalyInfectionCriteria.js';
+import {
+  applyRiskSeasonChange,
+  assertRiskSeasonFitsCategory,
+  normalisedRiskSeason
+} from './anomalyRiskSeason.js';
 import { normaliseRemedies } from './normaliseRemedies.js';
 import {
   ANOMALY_CATEGORIES,
@@ -199,8 +208,12 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     return this.props.emergence;
   }
 
-  get favourableConditions(): FavourableConditionsPrimitives | undefined {
-    return this.props.favourableConditions;
+  get riskSeason(): RiskSeasonPrimitives | undefined {
+    return this.props.riskSeason;
+  }
+
+  get infectionCriteria(): InfectionCriteriaPrimitives | undefined {
+    return this.props.infectionCriteria;
   }
 
   get status(): AnomalyStatus {
@@ -255,7 +268,8 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
       metadata: props.metadata,
       ...Anomaly.normaliseGuidance(props),
       ...normalisedEmergence(category, props.emergence),
-      ...normalisedFavourableConditions(category, props.favourableConditions),
+      ...normalisedRiskSeason(category, props.riskSeason),
+      ...normalisedInfectionCriteria(category, props),
       ...(props.deletedAt !== undefined ? { deletedAt: props.deletedAt } : {})
     };
   }
@@ -336,7 +350,8 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
   ): void {
     this.assertActive();
     assertEmergenceFitsCategory(changes, this.props);
-    assertFavourableConditionsFitCategory(changes, this.props);
+    assertRiskSeasonFitsCategory(changes, this.props);
+    assertInfectionCriteriaFitCategory(changes, this.props);
 
     const draft: AnomalyProps = { ...this.props };
 
@@ -350,7 +365,9 @@ export class Anomaly extends AggregateRoot<AnomalyId> {
     applyNullable(draft, 'confusedWith', changes.confusedWith);
     applyNullable(draft, 'remedies', changes.remedies);
     applyEmergenceChange(draft, changes.emergence);
-    applyFavourableConditionsChange(draft, changes.favourableConditions);
+    applyRiskSeasonChange(draft, changes.riskSeason);
+    applyInfectionCriteriaChange(draft, changes.infectionCriteria);
+    assertCriteriaHaveSeason(changes, draft);
 
     const candidate = Anomaly.normalise(draft);
 

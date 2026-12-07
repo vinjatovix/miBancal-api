@@ -2,7 +2,7 @@ import { Given, Then } from '@cucumber/cucumber';
 import { assert } from 'chai';
 import request from 'supertest';
 
-import type { FavourableConditionsPrimitives } from '../../../../../src/Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
+import type { RiskSeasonPrimitives } from '../../../../../src/Contexts/Agro/Anomalies/domain/weatherRisk/index.js';
 import { PestEmergenceMother } from '../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
@@ -74,12 +74,11 @@ Given(
 );
 
 Given(
-  'a seeded pest {string} due soon with the favourable conditions',
+  'a seeded pest {string} due soon with the risk season',
   async function (this: AgroWorld, slug: string, docString: string) {
-    const anomaly = await suite().seeders.anomaly.withFavourableConditions(
+    const anomaly = await suite().seeders.anomaly.withRiskSeason(
       slug,
-      'pest',
-      JSON.parse(docString) as FavourableConditionsPrimitives,
+      JSON.parse(docString) as RiskSeasonPrimitives,
       { emergence: PestEmergenceMother.complete() }
     );
     this.namedIds.set(slug, anomaly.id);

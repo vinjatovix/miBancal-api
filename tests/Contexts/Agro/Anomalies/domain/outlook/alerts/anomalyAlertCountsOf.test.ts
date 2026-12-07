@@ -4,7 +4,7 @@ import {
 } from '../../../../../../../src/Contexts/Agro/Anomalies/domain/outlook/index.js';
 import {
   AnomalyOutlookMother,
-  favourableEntry,
+  weatherRiskEntry,
   windowEntry
 } from '../AnomalyOutlookMother.js';
 
@@ -12,7 +12,7 @@ describe('anomalyAlertCountsOf', () => {
   it('counts the anomalies at now and at soon that affect a crop', () => {
     const outlook = AnomalyOutlookMother.with({
       emergenceWindows: [windowEntry('a', 'now'), windowEntry('b', 'soon')],
-      favourableConditions: [favourableEntry('c', 'now')]
+      weatherRisks: [weatherRiskEntry('c', 'now')]
     });
 
     expect(anomalyAlertCountsOf(outlook)).toStrictEqual({ now: 2, soon: 1 });
@@ -21,7 +21,7 @@ describe('anomalyAlertCountsOf', () => {
   it('does not count an anomaly that affects no crop', () => {
     const outlook = AnomalyOutlookMother.with({
       emergenceWindows: [windowEntry('a', 'now', 0)],
-      favourableConditions: [favourableEntry('b', 'soon', 0)]
+      weatherRisks: [weatherRiskEntry('b', 'soon', 0)]
     });
 
     expect(anomalyAlertCountsOf(outlook)).toStrictEqual({ now: 0, soon: 0 });
@@ -32,7 +32,7 @@ describe('anomalyAlertCountsOf', () => {
     (attention) => {
       const outlook = AnomalyOutlookMother.with({
         emergenceWindows: [windowEntry('a', attention, 2)],
-        favourableConditions: [favourableEntry('b', attention, 2)]
+        weatherRisks: [weatherRiskEntry('b', attention, 2)]
       });
 
       expect(anomalyAlertCountsOf(outlook)).toStrictEqual({ now: 0, soon: 0 });
@@ -47,10 +47,10 @@ describe('anomalyAlertCountsOf', () => {
     expect(anomalyAlertCountsOf(outlook)).toStrictEqual({ now: 1, soon: 0 });
   });
 
-  it('counts an anomaly with a window and favourable conditions once, at its most urgent level', () => {
+  it('counts an anomaly with a window and a weather risk once, at its most urgent level', () => {
     const outlook = AnomalyOutlookMother.with({
       emergenceWindows: [windowEntry('a', 'now')],
-      favourableConditions: [favourableEntry('a', 'soon')]
+      weatherRisks: [weatherRiskEntry('a', 'soon')]
     });
 
     expect(anomalyAlertCountsOf(outlook)).toStrictEqual({ now: 1, soon: 0 });
@@ -59,7 +59,7 @@ describe('anomalyAlertCountsOf', () => {
   it('sets the level of an anomaly only from its entries that affect a crop', () => {
     const outlook = AnomalyOutlookMother.with({
       emergenceWindows: [windowEntry('a', 'now', 0)],
-      favourableConditions: [favourableEntry('a', 'soon')]
+      weatherRisks: [weatherRiskEntry('a', 'soon')]
     });
 
     expect(anomalyAlertCountsOf(outlook)).toStrictEqual({ now: 0, soon: 1 });

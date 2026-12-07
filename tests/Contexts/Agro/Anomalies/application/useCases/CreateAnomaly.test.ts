@@ -15,9 +15,10 @@ import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepository
 import { AnomalyRepositoryMock } from '../../__mocks__/AnomalyRepositoryMock.js';
 import { RemedySummaryReaderMock } from '../../__mocks__/RemedySummaryReaderMock.js';
 import { PestEmergenceMother } from '../../domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../../domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../../domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../../domain/weatherRisk/RiskSeasonMother.js';
 import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
 
 const USER = 'curator';
@@ -221,17 +222,19 @@ describe('CreateAnomaly', () => {
     ).toStrictEqual(emergence);
   });
 
-  it('stores the favourable conditions of a disease', async () => {
-    const favourableConditions = FavourableConditionsMother.fullyStated();
+  it('stores the risk season and infection criteria of a disease', async () => {
+    const riskSeason = RiskSeasonMother.summer();
+    const infectionCriteria = InfectionCriteriaMother.hutton();
     const dto = AnomalyScenarios.createDtoBase({
       category: 'disease',
-      favourableConditions
+      riskSeason,
+      infectionCriteria
     });
 
     const anomaly = await useCase.execute(dto, USER);
+    const stored = repository.getStoredPrimitives(anomaly.idValue);
 
-    expect(
-      repository.getStoredPrimitives(anomaly.idValue)?.favourableConditions
-    ).toStrictEqual(favourableConditions);
+    expect(stored?.riskSeason).toStrictEqual(riskSeason);
+    expect(stored?.infectionCriteria).toStrictEqual(infectionCriteria);
   });
 });

@@ -4,6 +4,7 @@ import type {
   RawAgronomicMeasurements,
   SoilDepth
 } from '../../domain/index.js';
+import { hourlyDailyCount } from './hourlyDailyCount.js';
 import { hourlyDailyMean } from './hourlyDailyMean.js';
 
 export type OpenMeteoValue = number | string | null;
@@ -55,6 +56,13 @@ export const OPEN_METEO_BASE_DAILY_IDENTIFIERS: ReadonlyArray<string> = [
   'temperature_2m_mean',
   'precipitation_sum'
 ];
+
+export const HUMID_HOURS_THRESHOLD = 90;
+
+export const OPEN_METEO_HUMID_HOURS_IDENTIFIER = 'relative_humidity_2m';
+
+const isHumidHour = (relativeHumidity: number): boolean =>
+  relativeHumidity >= HUMID_HOURS_THRESHOLD;
 
 const TEMPERATURE_IDENTIFIERS: Readonly<Record<keyof MinMaxMean, string>> = {
   min: 'temperature_2m_min',
@@ -141,6 +149,15 @@ const numericSeries = (
 ): Array<number | null> =>
   (block[identifier] ?? []).map((value) =>
     typeof value === 'number' ? value : null
+  );
+
+export const humidHoursByDate = (
+  hourly: OpenMeteoSeriesBlock | undefined
+): Map<string, number> =>
+  hourlyDailyCount(
+    hourly?.time ?? [],
+    numericSeries(hourly ?? {}, OPEN_METEO_HUMID_HOURS_IDENTIFIER),
+    isHumidHour
   );
 
 export type SoilAgronomyByDate = (date: string) => RawAgronomicMeasurements;

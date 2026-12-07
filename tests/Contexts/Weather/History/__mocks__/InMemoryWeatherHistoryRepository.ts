@@ -20,13 +20,15 @@ const sampleOf = ({
 const weatherSampleOf = ({
   date,
   temperature: { min, max, mean },
-  agronomy
+  humidHours,
+  precipitationTotal
 }: DailyWeatherRecord): DailyWeatherSample =>
   dailyWeatherSample(date, {
     min,
     max,
     mean,
-    relativeHumidityMean: agronomy?.relativeHumidity?.mean
+    humidHours,
+    precipitation: precipitationTotal
   });
 
 const byDate = (a: DailyWeatherRecord, b: DailyWeatherRecord): number =>

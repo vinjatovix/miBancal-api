@@ -4,6 +4,7 @@ import {
   ARCHIVE_WORK_PRIORITY,
   archiveChunk,
   type ArchiveChunk,
+  type ArchiveMeasurements,
   type ArchiveWork
 } from './ArchiveChunk.js';
 import {
@@ -12,7 +13,7 @@ import {
 } from './ArchiveHorizon.js';
 
 const LEGACY_WEATHER_MEASUREMENT_SET = 1;
-export const WEATHER_MEASUREMENT_SET = 2;
+export const WEATHER_MEASUREMENT_SET = 3;
 
 export type WeatherCellPrimitives = {
   cell: string;
@@ -24,7 +25,7 @@ export type WeatherCellPrimitives = {
   lastBackfillAt?: Date;
   measurementSet?: number;
   extendedFrom?: string;
-  recapturedTo?: string;
+  recapturedFrom?: string;
 };
 
 type CoverageEdges = {
@@ -43,10 +44,16 @@ const laterOf = (a: string, b: string): string => (a > b ? a : b);
 const earlierOf = (a: string, b: string): string => (a < b ? a : b);
 const oneYearBefore = (civilDay: string): string =>
   addCivilDays(civilDay, -(AGRONOMIC_WINDOW_DAYS - 1));
-const chunkStartingAt = (from: string, chunkDays: number): string =>
-  addCivilDays(from, chunkDays - 1);
 const chunkEndingAt = (to: string, chunkDays: number): string =>
   addCivilDays(to, -(chunkDays - 1));
+const isAgronomicDay = (day: string, edges: CoverageEdges): boolean =>
+  day >= edges.agronomicFrom;
+const recaptureBoundary = (edges: CoverageEdges, to: string): string =>
+  isAgronomicDay(to, edges) ? edges.agronomicFrom : edges.temperaturesFrom;
+const recaptureMeasurements = (
+  edges: CoverageEdges,
+  to: string
+): ArchiveMeasurements => (isAgronomicDay(to, edges) ? 'agronomic' : 'base');
 
 export class WeatherCell {
   private state: WeatherCellPrimitives;
@@ -223,19 +230,17 @@ export class WeatherCell {
     );
   }
 
-  private planRecapture(
-    { coveredTo, agronomicFrom }: CoverageEdges,
-    chunkDays: number
-  ): ArchiveChunk {
-    const { recapturedTo } = this.state;
-    const from =
-      recapturedTo === undefined
-        ? laterOf(agronomicFrom, oneYearBefore(coveredTo))
-        : addCivilDays(recapturedTo, 1);
+  private planRecapture(edges: CoverageEdges, chunkDays: number): ArchiveChunk {
+    const { recapturedFrom } = this.state;
+    const to =
+      recapturedFrom === undefined
+        ? edges.coveredTo
+        : addCivilDays(recapturedFrom, -1);
     return archiveChunk(
       'recapture',
-      from,
-      earlierOf(chunkStartingAt(from, chunkDays), coveredTo)
+      laterOf(chunkEndingAt(to, chunkDays), recaptureBoundary(edges, to)),
+      to,
+      recaptureMeasurements(edges, to)
     );
   }
 
@@ -265,11 +270,11 @@ export class WeatherCell {
   }
 
   private withRecapturedChunk(chunk: ArchiveChunk): WeatherCellPrimitives {
-    const { recapturedTo: _previous, ...rest } = this.state;
-    const reachesNewestDay = chunk.to >= (this.state.coveredTo ?? chunk.to);
-    if (reachesNewestDay) {
+    const { recapturedFrom: _previous, ...rest } = this.state;
+    const oldestDay = this.coverageEdges()?.temperaturesFrom ?? chunk.from;
+    if (chunk.from <= oldestDay) {
       return { ...rest, measurementSet: WEATHER_MEASUREMENT_SET };
     }
-    return { ...rest, recapturedTo: chunk.to };
+    return { ...rest, recapturedFrom: chunk.from };
   }
 }

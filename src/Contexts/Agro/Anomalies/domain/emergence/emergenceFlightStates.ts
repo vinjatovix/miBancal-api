@@ -1,5 +1,5 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
-import { PAST_DAYS_SHOWN } from '../favourableConditions/index.js';
+import { PAST_DAYS_SHOWN } from '../weatherRisk/index.js';
 import type {
   EmergenceFlightOutlook,
   EmergenceFlightState,

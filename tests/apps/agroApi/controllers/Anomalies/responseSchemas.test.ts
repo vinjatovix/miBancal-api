@@ -1,8 +1,9 @@
 import { anomalyResponseSchema } from '../../../../../src/apps/agroApi/controllers/Anomalies/responseSchemas.js';
 import { toAnomalyReadView } from '../../../../../src/Contexts/Agro/Anomalies/infrastructure/persistence/anomalyReadViewMapper.js';
 import { PestEmergenceMother } from '../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../../../../Contexts/Agro/Anomalies/domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyScenarios } from '../../../../Contexts/Agro/Anomalies/domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../../../../Contexts/Agro/Anomalies/domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../../../../Contexts/Agro/Anomalies/domain/weatherRisk/RiskSeasonMother.js';
 
 describe('anomalyResponseSchema', () => {
   it('keeps the emergence model with all its keys', () => {
@@ -40,15 +41,31 @@ describe('anomalyResponseSchema', () => {
     expect(anomalyResponseSchema.safeParse(view).success).toBe(false);
   });
 
-  it('keeps the favourable conditions with all their keys', () => {
-    const favourableConditions = FavourableConditionsMother.fullyStated();
+  it('keeps the risk season and infection criteria with all their keys', () => {
+    const riskSeason = RiskSeasonMother.approximate();
+    const infectionCriteria = {
+      ...InfectionCriteriaMother.withPrecipitation(2),
+      meanTemperature: { min: 12, max: 24 },
+      approximate: true as const
+    };
     const view = toAnomalyReadView(
-      AnomalyScenarios.storedBase({ category: 'disease', favourableConditions })
+      AnomalyScenarios.storedBase({
+        category: 'disease',
+        riskSeason,
+        infectionCriteria
+      })
     );
 
-    expect(
-      anomalyResponseSchema.parse(view).favourableConditions
-    ).toStrictEqual(favourableConditions);
+    const parsed = anomalyResponseSchema.parse(view);
+
+    expect(parsed.riskSeason).toStrictEqual(riskSeason);
+    expect(parsed.infectionCriteria).toStrictEqual(infectionCriteria);
+  });
+
+  it('has no favourable conditions key', () => {
+    expect(anomalyResponseSchema.shape).not.toHaveProperty(
+      'favourableConditions'
+    );
   });
 
   it('answers an anomaly without a model exactly as it is read', () => {

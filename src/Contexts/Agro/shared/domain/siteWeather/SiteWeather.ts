@@ -10,8 +10,8 @@ export type DayWeather = {
   readonly min?: number;
   readonly max?: number;
   readonly mean?: number;
-  readonly relativeHumidityMean?: number;
-  readonly leafWetnessProbabilityMean?: number;
+  readonly humidHours?: number;
+  readonly precipitation?: number;
 };
 
 export interface TypicalTemperatures {

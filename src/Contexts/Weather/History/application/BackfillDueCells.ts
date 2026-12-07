@@ -201,6 +201,7 @@ export class BackfillDueCells {
         ...(day.precipitationTotal !== undefined
           ? { precipitationTotal: day.precipitationTotal }
           : {}),
+        ...(day.humidHours !== undefined ? { humidHours: day.humidHours } : {}),
         ...(day.agronomy !== undefined ? { agronomy: day.agronomy } : {})
       },
       timezone: day.timezone,

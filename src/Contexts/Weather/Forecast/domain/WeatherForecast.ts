@@ -13,6 +13,7 @@ export type WeatherForecastDay = {
   date: string;
   temperature: WeatherTemperature;
   precipitation?: number;
+  humidHours?: number;
 } & AgronomicMeasurements;
 
 export const FORECAST_SOURCE = 'open-meteo';

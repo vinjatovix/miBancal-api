@@ -57,7 +57,7 @@ describe('GetWeatherOutlook', () => {
       timezone: 'UTC',
       dayAnchor: Date.parse('2026-06-11T08:00:00Z')
     });
-    cache.seed(`weather:forecast:v4:${CELL}`, snapshot);
+    cache.seed(`weather:forecast:v5:${CELL}`, snapshot);
 
     const result = await outlook.execute({ ...MADRID, from: '2026-06-09' });
 
@@ -101,9 +101,9 @@ describe('GetWeatherOutlook', () => {
     const result = await outlook.execute({ ...MADRID, from: '2026-06-06' });
 
     expect(result.past).toEqual([
-      { date: '2026-06-06', min: 8, max: 18, mean: 13 },
-      { date: '2026-06-07', min: 8, max: 18, mean: 13 },
-      { date: '2026-06-08', min: 8, max: 18, mean: 13 },
+      { date: '2026-06-06', min: 8, max: 18, mean: 13, precipitation: 1.2 },
+      { date: '2026-06-07', min: 8, max: 18, mean: 13, precipitation: 1.2 },
+      { date: '2026-06-08', min: 8, max: 18, mean: 13, precipitation: 1.2 },
       { date: '2026-06-09', min: 3, max: 4 }
     ]);
   });
@@ -122,7 +122,7 @@ describe('GetWeatherOutlook', () => {
     expect(temperaturesOnly).not.toHaveBeenCalled();
   });
 
-  it("gives past days their stored temperature and humidity and the provider's leaf wetness", async () => {
+  it('gives past days their stored measurements, and the provider days the missing ones', async () => {
     const { history, outlook } = fixture(
       providerAt({
         timezone: 'UTC',
@@ -132,16 +132,16 @@ describe('GetWeatherOutlook', () => {
             min: 1,
             max: 2,
             mean: 1.5,
-            relativeHumidityMean: 40,
-            leafWetnessProbabilityMean: 35
+            humidHours: 2,
+            precipitation: 0.1
           },
           {
             date: '2026-06-09',
             min: 3,
             max: 4,
             mean: 3.5,
-            relativeHumidityMean: 60,
-            leafWetnessProbabilityMean: 25
+            humidHours: 10,
+            precipitation: 6
           }
         ]
       }),
@@ -152,7 +152,8 @@ describe('GetWeatherOutlook', () => {
         cell: CELL,
         from: '2026-06-08',
         to: '2026-06-08',
-        agronomic: true
+        agronomic: true,
+        humidHours: 4
       })
     );
 
@@ -164,33 +165,34 @@ describe('GetWeatherOutlook', () => {
         min: 8,
         max: 18,
         mean: 13,
-        relativeHumidityMean: 58,
-        leafWetnessProbabilityMean: 35
+        humidHours: 4,
+        precipitation: 1.2
       },
       {
         date: '2026-06-09',
         min: 3,
         max: 4,
         mean: 3.5,
-        relativeHumidityMean: 60,
-        leafWetnessProbabilityMean: 25
+        humidHours: 10,
+        precipitation: 6
       }
     ]);
   });
 
-  it('gives forecast days their temperatures, humidity and leaf wetness', async () => {
+  it('gives forecast days their temperatures, humid hours and precipitation', async () => {
     const { cache, outlook } = fixture(
       undefined,
       clockAt('2026-06-11T08:00:00Z')
     );
     cache.seed(
-      `weather:forecast:v4:${CELL}`,
+      `weather:forecast:v5:${CELL}`,
       buildForecastSnapshot({
         cell: CELL,
         coordinates: MADRID,
         freshness: 'fresh',
         timezone: 'UTC',
         withAgronomy: true,
+        humidHours: 7,
         dayAnchor: Date.parse('2026-06-11T08:00:00Z')
       })
     );
@@ -202,8 +204,8 @@ describe('GetWeatherOutlook', () => {
       min: 10,
       max: 20,
       mean: 15,
-      relativeHumidityMean: 58,
-      leafWetnessProbabilityMean: 27
+      humidHours: 7,
+      precipitation: 0.5
     });
   });
 
@@ -242,9 +244,7 @@ describe('GetWeatherOutlook', () => {
       '2026-06-08',
       '2026-06-09'
     ]);
-    expect(
-      result.past.filter((day) => 'leafWetnessProbabilityMean' in day)
-    ).toEqual([]);
+    expect(result.past.filter((day) => 'humidHours' in day)).toEqual([]);
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(CELL));
   });

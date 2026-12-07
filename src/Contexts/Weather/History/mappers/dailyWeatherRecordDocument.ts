@@ -14,6 +14,9 @@ export const toDailyWeatherDocument = (
     ...(primitives.precipitationTotal !== undefined
       ? { precipitationTotal: primitives.precipitationTotal }
       : {}),
+    ...(primitives.humidHours !== undefined
+      ? { humidHours: primitives.humidHours }
+      : {}),
     ...(primitives.agronomy !== undefined
       ? { agronomy: primitives.agronomy }
       : {}),
@@ -35,6 +38,9 @@ export const fromDailyWeatherDocument = (
     temperature: document.temperature,
     ...(document.precipitationTotal !== undefined
       ? { precipitationTotal: document.precipitationTotal }
+      : {}),
+    ...(document.humidHours !== undefined
+      ? { humidHours: document.humidHours }
       : {}),
     ...(document.agronomy !== undefined ? { agronomy: document.agronomy } : {}),
     ...(document.timezone !== undefined ? { timezone: document.timezone } : {}),

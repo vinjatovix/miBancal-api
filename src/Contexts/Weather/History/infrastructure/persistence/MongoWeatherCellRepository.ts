@@ -17,7 +17,7 @@ type CoverageValue = string | number | Date;
 
 type CoverageUpdate = {
   $set: Record<string, CoverageValue>;
-  $unset?: { recapturedTo: '' };
+  $unset: { recapturedTo: ''; recapturedFrom?: '' };
 };
 
 const presentFields = (
@@ -35,7 +35,7 @@ const coverageUpdate = ({
   measurementSet,
   lastBackfillAt,
   extendedFrom,
-  recapturedTo
+  recapturedFrom
 }: WeatherCellPrimitives): CoverageUpdate => {
   const $set = presentFields({
     coveredFrom,
@@ -43,11 +43,11 @@ const coverageUpdate = ({
     measurementSet,
     lastBackfillAt,
     extendedFrom,
-    recapturedTo
+    recapturedFrom
   });
-  return recapturedTo === undefined
-    ? { $set, $unset: { recapturedTo: '' } }
-    : { $set };
+  return recapturedFrom === undefined
+    ? { $set, $unset: { recapturedTo: '', recapturedFrom: '' } }
+    : { $set, $unset: { recapturedTo: '' } };
 };
 
 const toPrimitives = (
@@ -72,8 +72,8 @@ const toPrimitives = (
   ...(document.extendedFrom !== undefined
     ? { extendedFrom: document.extendedFrom }
     : {}),
-  ...(document.recapturedTo !== undefined
-    ? { recapturedTo: document.recapturedTo }
+  ...(document.recapturedFrom !== undefined
+    ? { recapturedFrom: document.recapturedFrom }
     : {})
 });
 

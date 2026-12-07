@@ -8,7 +8,7 @@ Feature: How many pests and diseases threaten my crops now or soon, per location
     Given today is "2026-03-10"
     And a site "Huerta" at 40.4168, -3.7038
     And site "Huerta" recorded 4 to 8 °C from "2026-01-01" to "2026-03-09"
-    And site "Huerta" has a forecast of 10 to 20 °C for the next 16 days
+    And site "Huerta" has a forecast of 10 to 20 °C with 8 humid hours a day for the next 16 days
     And site "Huerta" has typical temperatures of 10 to 20 °C
     And a family exists
     And a seeded pest "polilla-de-la-patata" with base 5 °C counted from month 1 day 1 has a single flight with the thresholds:
@@ -25,9 +25,12 @@ Feature: How many pests and diseases threaten my crops now or soon, per location
     And a seeded pest "pulgon-negro" with base 5 °C counted from month 1 day 1 has a single flight with the thresholds:
       | point | degreeDays |
       | start | 100000     |
-    And a seeded disease "mildiu-de-la-tomatera" with the favourable conditions
+    And a seeded disease "mildiu-de-la-tomatera" with the weather risk
       """
-      { "temperature": { "min": 10, "max": 20 }, "consecutiveDays": 2 }
+      {
+        "riskSeason": { "months": [3, 4, 5, 6, 7, 8, 9, 10], "meanTemperature": { "min": 10, "max": 30 } },
+        "infectionCriteria": { "minimumTemperature": 10, "humidHours": 6, "consecutiveDays": 2 }
+      }
       """
     And a catalog plant "Patata" names the anomalies "polilla-de-la-patata"
     And a catalog plant "Zanahoria" names the anomalies "mosca-de-la-zanahoria"
@@ -93,14 +96,23 @@ Feature: How many pests and diseases threaten my crops now or soon, per location
     And the response should not have an ETag
     And the anomaly alerts of site "Huerta" should be 0 now and 1 soon
 
-  Scenario: A pest due soon whose favourable conditions are under way is counted once, now
-    Given a seeded pest "arana-roja" due soon with the favourable conditions
+  Scenario: A pest due soon that is also in season is counted once, soon
+    Given a seeded pest "arana-roja" due soon with the risk season
       """
-      { "temperature": { "min": 10, "max": 20 }, "consecutiveDays": 2 }
+      { "months": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "meanTemperature": { "min": 10, "max": 20 } }
       """
     And a catalog plant "Judía" names the anomalies "arana-roja"
     And an outdoor garden bed "Bancal" in site "Huerta"
     And a crop "Judías" of plant "Judía" grows in bed "Bancal"
+    When I send a GET user request to "/api/v1/anomaly-alerts"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response should not have an ETag
+    And the anomaly alerts of site "Huerta" should be 0 now and 1 soon
+
+  Scenario: A disease with an infection event under way that threatens a crop is counted now
+    Given an outdoor garden bed "Bancal" in site "Huerta"
+    And a crop "Tomatera" of plant "Tomate" grows in bed "Bancal"
     When I send a GET user request to "/api/v1/anomaly-alerts"
     Then the response status code should be 200
     And response matches OpenAPI contract

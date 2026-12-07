@@ -4,10 +4,28 @@ import type { CreateAnomalyDto } from '../../../../../../src/Contexts/Agro/Anoma
 import type { PestEmergencePrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/emergence/index.js';
 import type { AnomalyCategory } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyCategory.js';
 import type { AnomalyPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyPrimitives.js';
-import type { FavourableConditionsPrimitives } from '../../../../../../src/Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
+import type {
+  InfectionCriteriaPrimitives,
+  RiskSeasonPrimitives
+} from '../../../../../../src/Contexts/Agro/Anomalies/domain/weatherRisk/index.js';
 import { PestEmergenceMother } from '../../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../../../../../Contexts/Agro/Anomalies/domain/favourableConditions/FavourableConditionsMother.js';
+import { InfectionCriteriaMother } from '../../../../../Contexts/Agro/Anomalies/domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../../../../../Contexts/Agro/Anomalies/domain/weatherRisk/RiskSeasonMother.js';
 import { random } from '../../../../../Contexts/shared/fixtures/random.js';
+
+export type WeatherRiskBlocks = {
+  riskSeason: RiskSeasonPrimitives;
+  infectionCriteria?: InfectionCriteriaPrimitives;
+};
+
+const DEFAULT_PEST_RISK: WeatherRiskBlocks = {
+  riskSeason: RiskSeasonMother.summer()
+};
+
+const DEFAULT_DISEASE_RISK: WeatherRiskBlocks = {
+  riskSeason: RiskSeasonMother.summer(),
+  infectionCriteria: InfectionCriteriaMother.hutton()
+};
 
 export const AnomalySeeder = (httpServer: Server, token: string) => {
   return {
@@ -17,18 +35,39 @@ export const AnomalySeeder = (httpServer: Server, token: string) => {
     ): Promise<AnomalyPrimitives> {
       return this.create({ slug, category: 'pest', emergence });
     },
-    async withFavourableConditions(
+    async withRiskSeason(
       slug: string,
-      category: Exclude<AnomalyCategory, 'disorder'> = 'disease',
-      favourableConditions: FavourableConditionsPrimitives = FavourableConditionsMother.complete(),
+      riskSeason: RiskSeasonPrimitives = RiskSeasonMother.summer(),
       overrides: Partial<CreateAnomalyDto> = {}
     ): Promise<AnomalyPrimitives> {
       return this.create({
+        category: 'pest',
         ...overrides,
         slug,
-        category,
-        favourableConditions
+        riskSeason
       });
+    },
+    async withInfectionCriteria(
+      slug: string,
+      infectionCriteria: InfectionCriteriaPrimitives = InfectionCriteriaMother.hutton(),
+      riskSeason: RiskSeasonPrimitives = RiskSeasonMother.summer()
+    ): Promise<AnomalyPrimitives> {
+      return this.create({
+        slug,
+        category: 'disease',
+        riskSeason,
+        infectionCriteria
+      });
+    },
+    async withWeatherRisk(
+      slug: string,
+      category: Exclude<AnomalyCategory, 'disorder'>,
+      blocks: WeatherRiskBlocks = category === 'pest'
+        ? DEFAULT_PEST_RISK
+        : DEFAULT_DISEASE_RISK,
+      overrides: Partial<CreateAnomalyDto> = {}
+    ): Promise<AnomalyPrimitives> {
+      return this.create({ ...overrides, slug, category, ...blocks });
     },
     async create(
       overrides: Partial<CreateAnomalyDto> = {}

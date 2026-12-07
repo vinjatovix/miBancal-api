@@ -124,8 +124,8 @@ describe('toWeatherForecastResponse', () => {
           min: 4,
           max: 12,
           mean: 8,
-          relativeHumidityMean: 90,
-          leafWetnessProbabilityMean: 40
+          humidHours: 9,
+          precipitation: 4
         }
       ]
     };
@@ -134,5 +134,18 @@ describe('toWeatherForecastResponse', () => {
 
     expect(response).toStrictEqual(toWeatherForecastResponse(view));
     expect(response).not.toHaveProperty('recentDays');
+  });
+
+  it('never exposes the humid hours of a forecast day', () => {
+    const view = forecastView(new Set(WEATHER_VARIABLES));
+    const withHumidHours: ForecastView = {
+      ...view,
+      days: view.days.map((day) => ({ ...day, humidHours: 8 }))
+    };
+
+    const response = toWeatherForecastResponse(withHumidHours);
+
+    expect(JSON.stringify(response)).not.toContain('humidHours');
+    expect(response.days[0]).toHaveProperty('leafWetness');
   });
 });

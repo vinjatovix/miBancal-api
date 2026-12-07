@@ -111,7 +111,7 @@ export const storeCachedForecast = async (
       current
         .resolve<CacheRepository>('cacheRepository')
         .set(
-          `weather:forecast:v4:${snapshot.cell}`,
+          `weather:forecast:v5:${snapshot.cell}`,
           snapshot,
           CACHED_FORECAST_TTL_SECONDS
         )
@@ -138,8 +138,8 @@ export const storeTypicalTemperatures = async (
 export type DayMeasurements = {
   date: string;
   mean?: number;
-  relativeHumidityMean?: number;
-  leafWetnessProbabilityMean?: number;
+  humidHours?: number;
+  precipitation?: number;
 };
 
 export type StoredDayMeasurements = DayMeasurements & { mean: number };
@@ -153,6 +153,20 @@ const temperatureAround = (
     ? undefined
     : { min: mean - DAILY_SPREAD, max: mean + DAILY_SPREAD, mean };
 
+const storedMeasurements = ({
+  mean,
+  humidHours,
+  precipitation
+}: StoredDayMeasurements): {
+  temperature: { min: number; max: number; mean: number };
+  humidHours?: number;
+  precipitationTotal?: number;
+} => ({
+  temperature: { min: mean - DAILY_SPREAD, max: mean + DAILY_SPREAD, mean },
+  ...(humidHours !== undefined && { humidHours }),
+  ...(precipitation !== undefined && { precipitationTotal: precipitation })
+});
+
 export const storeDailyWeather = async (
   coordinates: SiteCoordinates,
   days: readonly StoredDayMeasurements[]
@@ -160,22 +174,15 @@ export const storeDailyWeather = async (
   const cell = cellOf(coordinates.latitude, coordinates.longitude);
 
   await storeWeatherDailyDocuments(
-    days.flatMap(({ date, mean, relativeHumidityMean }) =>
+    days.flatMap((day) =>
       buildWeatherDailyDocuments({
         cell,
         coordinates,
-        from: date,
-        to: date
-      }).map((document) => ({
+        from: day.date,
+        to: day.date
+      }).map(({ precipitationTotal: _seeded, ...document }) => ({
         ...document,
-        temperature: {
-          min: mean - DAILY_SPREAD,
-          max: mean + DAILY_SPREAD,
-          mean
-        },
-        ...(relativeHumidityMean !== undefined && {
-          agronomy: { relativeHumidity: { mean: relativeHumidityMean } }
-        })
+        ...storedMeasurements(day)
       }))
     )
   );
@@ -184,29 +191,25 @@ export const storeDailyWeather = async (
 const recentSample = ({
   date,
   mean,
-  relativeHumidityMean,
-  leafWetnessProbabilityMean
+  humidHours,
+  precipitation
 }: DayMeasurements): DailyWeatherSample =>
   dailyWeatherSample(date, {
     ...temperatureAround(mean),
-    relativeHumidityMean,
-    leafWetnessProbabilityMean
+    humidHours,
+    precipitation
   });
 
 const forecastDay = ({
   date,
   mean,
-  relativeHumidityMean,
-  leafWetnessProbabilityMean
+  humidHours,
+  precipitation
 }: DayMeasurements): WeatherForecastDay => ({
   date,
   temperature: temperatureAround(mean) ?? {},
-  ...(relativeHumidityMean !== undefined && {
-    relativeHumidity: { mean: relativeHumidityMean }
-  }),
-  ...(leafWetnessProbabilityMean !== undefined && {
-    leafWetness: { probabilityMean: leafWetnessProbabilityMean }
-  })
+  ...(humidHours !== undefined && { humidHours }),
+  ...(precipitation !== undefined && { precipitation })
 });
 
 export const storeForecastWeather = async (

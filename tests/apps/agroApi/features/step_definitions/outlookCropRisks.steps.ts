@@ -41,11 +41,11 @@ type EntryBody = {
 
 type OutlookBody = {
   emergenceWindows?: EntryBody[];
-  favourableConditions?: EntryBody[];
+  weatherRisks?: EntryBody[];
   cropsWithoutAnomalyList?: CropItemBody[];
 };
 
-type EntryList = 'emergenceWindows' | 'favourableConditions';
+type EntryList = 'emergenceWindows' | 'weatherRisks';
 
 const TERMINAL_CROP_FIELDS: Readonly<Record<string, Record<string, unknown>>> =
   {
@@ -183,7 +183,7 @@ const onlyEntryOf = async (
   const outlook = await responseOutlook(world);
   const entries = [
     ...(outlook.emergenceWindows ?? []),
-    ...(outlook.favourableConditions ?? [])
+    ...(outlook.weatherRisks ?? [])
   ].filter((entry) => entry.slug === slug);
   const [entry, ...others] = entries;
   if (entry === undefined || others.length > 0) {
@@ -284,9 +284,9 @@ Then(
 );
 
 Then(
-  'the favourable conditions of {string} should affect exactly the crops {string}',
+  'the weather risk of {string} should affect exactly the crops {string}',
   async function (this: AgroWorld, slug: string, cropNames: string) {
-    const { affectedCrops } = await entryIn(this, 'favourableConditions', slug);
+    const { affectedCrops } = await entryIn(this, 'weatherRisks', slug);
 
     await assertExactCrops(this, affectedCrops, cropNames);
   }

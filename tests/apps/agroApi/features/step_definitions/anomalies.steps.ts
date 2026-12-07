@@ -10,7 +10,6 @@ import {
   type AnomalyRemedyPrimitives,
   type RemedyPurpose
 } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/index.js';
-import type { FavourableConditionsPrimitives } from '../../../../../src/Contexts/Agro/Anomalies/domain/favourableConditions/index.js';
 import {
   SUPPORT_RESOURCE_TYPES,
   type SupportResourcePrimitives,
@@ -23,7 +22,8 @@ import {
 import { fromMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { isRecord } from '../../../../../src/shared/domain/utils/isRecord.js';
 import { PestEmergenceMother } from '../../../../Contexts/Agro/Anomalies/domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../../../../Contexts/Agro/Anomalies/domain/favourableConditions/FavourableConditionsMother.js';
+import { RiskSeasonMother } from '../../../../Contexts/Agro/Anomalies/domain/weatherRisk/RiskSeasonMother.js';
+import type { WeatherRiskBlocks } from '../shared/seeders/AnomalySeeder.js';
 import {
   assertDocumentUnchanged,
   currentResponse,
@@ -603,58 +603,56 @@ Then(
   }
 );
 
-type ConditionsCategory = 'disease' | 'pest';
+type WeatherRiskCategory = 'disease' | 'pest';
 
-const seedSheetWithConditions = async (
+const seedWeatherRiskSheet = async (
   world: AgroWorld,
   slug: string,
-  category: ConditionsCategory,
-  favourableConditions: FavourableConditionsPrimitives
+  category: WeatherRiskCategory,
+  blocks?: WeatherRiskBlocks
 ): Promise<void> => {
-  const anomaly = await suite().seeders.anomaly.withFavourableConditions(
+  const anomaly = await suite().seeders.anomaly.withWeatherRisk(
     slug,
     category,
-    favourableConditions
+    blocks
   );
   holdSeededAnomaly(world, { id: anomaly.id, slug: anomaly.slug });
 };
 
 Given(
-  'a seeded {word} {string} with favourable conditions',
-  async function (this: AgroWorld, category: ConditionsCategory, slug: string) {
-    await seedSheetWithConditions(
-      this,
-      slug,
-      category,
-      FavourableConditionsMother.complete()
-    );
+  'a seeded {word} {string} with a weather risk',
+  async function (
+    this: AgroWorld,
+    category: WeatherRiskCategory,
+    slug: string
+  ) {
+    await seedWeatherRiskSheet(this, slug, category);
   }
 );
 
 Given(
-  'a seeded {word} {string} with the favourable conditions',
+  'a seeded {word} {string} with the weather risk',
   async function (
     this: AgroWorld,
-    category: ConditionsCategory,
+    category: WeatherRiskCategory,
     slug: string,
     docString: string
   ) {
-    await seedSheetWithConditions(
+    await seedWeatherRiskSheet(
       this,
       slug,
       category,
-      JSON.parse(docString) as FavourableConditionsPrimitives
+      JSON.parse(docString) as WeatherRiskBlocks
     );
   }
 );
 
 Given(
-  'a seeded pest {string} with an emergence model and favourable conditions',
+  'a seeded pest {string} with an emergence model and a risk season',
   async function (this: AgroWorld, slug: string) {
-    const anomaly = await suite().seeders.anomaly.withFavourableConditions(
+    const anomaly = await suite().seeders.anomaly.withRiskSeason(
       slug,
-      'pest',
-      FavourableConditionsMother.complete(),
+      RiskSeasonMother.summer(),
       { emergence: PestEmergenceMother.complete() }
     );
     holdSeededAnomaly(this, { id: anomaly.id, slug: anomaly.slug });
@@ -662,29 +660,50 @@ Given(
 );
 
 Given(
-  'a seeded anomaly {string} in category {string} without favourable conditions',
+  'a seeded anomaly {string} in category {string} without a weather risk',
   async function (this: AgroWorld, slug: string, category: AnomalyCategory) {
     holdSeededAnomaly(this, await seedAnomaly({ slug, category }));
   }
 );
 
-Then(
-  'the response favourable conditions should be',
-  async function (this: AgroWorld, docString: string) {
-    const body = (await currentResponse(this)).body as {
-      favourableConditions?: unknown;
-    };
+type WeatherRiskBody = {
+  riskSeason?: unknown;
+  infectionCriteria?: unknown;
+};
 
-    assert.deepStrictEqual(body.favourableConditions, JSON.parse(docString));
+Then(
+  'the response risk season should be',
+  async function (this: AgroWorld, docString: string) {
+    const body = (await currentResponse(this)).body as WeatherRiskBody;
+
+    assert.deepStrictEqual(body.riskSeason, JSON.parse(docString));
   }
 );
 
 Then(
-  'the stored anomaly {string} should hold the favourable conditions',
+  'the response infection criteria should be',
+  async function (this: AgroWorld, docString: string) {
+    const body = (await currentResponse(this)).body as WeatherRiskBody;
+
+    assert.deepStrictEqual(body.infectionCriteria, JSON.parse(docString));
+  }
+);
+
+Then(
+  'the stored anomaly {string} should hold the risk season',
   async function (slug: string, docString: string) {
     const stored = await storedAnomalyBySlug(slug);
 
-    assert.deepStrictEqual(stored.favourableConditions, JSON.parse(docString));
+    assert.deepStrictEqual(stored.riskSeason, JSON.parse(docString));
+  }
+);
+
+Then(
+  'the stored anomaly {string} should hold the infection criteria',
+  async function (slug: string, docString: string) {
+    const stored = await storedAnomalyBySlug(slug);
+
+    assert.deepStrictEqual(stored.infectionCriteria, JSON.parse(docString));
   }
 );
 

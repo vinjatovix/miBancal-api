@@ -138,7 +138,7 @@ describe('GetForecast', () => {
     });
 
     await expect(
-      cache.get(`weather:forecast:v4:${forecast.cell}`)
+      cache.get(`weather:forecast:v5:${forecast.cell}`)
     ).resolves.not.toBeNull();
     await expect(
       cache.get(`weather:forecast:${forecast.cell}`)

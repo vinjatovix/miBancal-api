@@ -234,7 +234,7 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 - `UpdateLocation`: JSON Merge Patch; fields `null` unsets, omitted leaves unchanged; accepts `northAngle` and `canvasDimensions`; `additionalProperties: false`
 - `LocationSummary`: lightweight projection for embedding in related resources
 - `LocationLayoutResponse`: the location, its placed beds and its unplaced beds; no `companionGraph` ([Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)). `PlacedBedSummary.crops` (required) lists the bed's active crops as `LayoutCrop` (`id`, `plantId`, `position` only when set, `growthStatus`, `version`, and the required `enteredAt` of [Iteration 84x](../../roadmap.md#iteration-84x-the-day-each-crop-entered-its-bed-in-the-location-layout), the earliest `CropEndDay` a `harvested` or `dead` removal accepts; `additionalProperties: false`), seedbeds included; `UnplacedBedSummary` carries no crops. `PlacedBedSummary` and `UnplacedBedSummary` carry an optional `bedType` only when the bed states one. The `ETag` is `"<locationVersion>-<digest>"` (`"<locationVersion>"` without beds), the digest moving with any bed of the location or listed crop; it stays a valid `If-Match` for the bed-layout write
-- `AnomalyOutlook`: tagged union on `status` (`unavailable` | `available`) with one `EmergenceWindow` per pest model and one `FavourableConditionsEntry` (days marked `FavourableDay`, runs as `FavourableStretch`) per disease or pest with favourable conditions (Iteration 84h); no `ETag`
+- `AnomalyOutlook`: tagged union on `status` (`unavailable` | `available`) with one `EmergenceWindow` per pest model and one `WeatherRiskEntry` (days marked `WeatherRiskDay` with `inSeason` and, with criteria, `infection`; runs as `InfectionEvent`) per disease or pest with a risk season (Iteration 84aa, replacing the favourable-conditions entries of Iteration 84h); no `ETag`
 - `BedLayoutPlacementInput`: element schema for `PATCH /api/v1/locations/:id/beds-layout` array (`bedId`, `position: { x, y }`, `rotation`)
 
 ---
@@ -305,7 +305,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
   - PATCH /api/v1/anomalies/:id (admin | collaborator)
   - DELETE /api/v1/anomalies/:id (admin | collaborator)
   - remedies: `include=remedies` on both reads embeds each linked garden input; `filter[remedy][eq|in]=<garden-input slug>` on the listing finds the anomalies that link it (replaces the planned `GET /api/v1/anomalies/:id/treatments`, [Iteration 41](../../roadmap.md#iteration-41-map-therapeutic-links-in-anomaly-documents))
-  - favourable conditions (Iteration 84h): optional `favourableConditions` block (`FavourableConditions` with `FavourableTemperatureRange`, `FavourableHumidityRange`, `FavourableWetLeaves`, `FavourableConsecutiveDays`) on create, merge patch and every read, also as a sparse field; only on diseases and pests
+  - risk season and infection criteria (Iteration 84aa, replacing the `favourableConditions` block of Iteration 84h): optional `riskSeason` (`RiskSeason`, `MeanTemperatureBand`) on diseases and pests and `infectionCriteria` (`InfectionCriteria`) on diseases holding a season, on create, merge patch and every read, also as sparse fields; the former key is refused as unknown
 - garden-inputs (unifies remedies, treatments, repellents, organic fertilizers)
   - POST /api/v1/garden-inputs (admin | collaborator)
   - GET /api/v1/garden-inputs (public)

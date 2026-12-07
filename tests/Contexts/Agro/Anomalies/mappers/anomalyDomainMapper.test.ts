@@ -1,9 +1,10 @@
 import { Anomaly } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import { anomalyDomainMapper } from '../../../../../src/Contexts/Agro/Anomalies/mappers/anomalyDomainMapper.js';
 import { PestEmergenceMother } from '../domain/emergence/PestEmergenceMother.js';
-import { FavourableConditionsMother } from '../domain/favourableConditions/FavourableConditionsMother.js';
 import { AnomalyRemedyMother } from '../domain/mothers/AnomalyRemedyMother.js';
 import { AnomalyScenarios } from '../domain/mothers/AnomalyScenarios.js';
+import { InfectionCriteriaMother } from '../domain/weatherRisk/InfectionCriteriaMother.js';
+import { RiskSeasonMother } from '../domain/weatherRisk/RiskSeasonMother.js';
 
 describe('anomalyDomainMapper', () => {
   it('rebuilds an Anomaly from primitives (round-trip)', () => {
@@ -64,19 +65,21 @@ describe('anomalyDomainMapper', () => {
     expect(anomalyDomainMapper.toPrimitives(rebuilt)).toStrictEqual(primitives);
   });
 
-  it('round-trips favourable conditions', () => {
-    const favourableConditions = FavourableConditionsMother.fullyStated();
+  it('round-trips the risk season and infection criteria', () => {
     const primitives = anomalyDomainMapper.toPrimitives(
-      AnomalyScenarios.diseaseWithFavourableConditions(favourableConditions)
+      AnomalyScenarios.diseaseWithInfectionCriteria()
     );
 
     const rebuilt = anomalyDomainMapper.fromPrimitives(primitives);
 
-    expect(primitives.favourableConditions).toStrictEqual(favourableConditions);
+    expect(primitives.riskSeason).toStrictEqual(RiskSeasonMother.summer());
+    expect(primitives.infectionCriteria).toStrictEqual(
+      InfectionCriteriaMother.hutton()
+    );
     expect(anomalyDomainMapper.toPrimitives(rebuilt)).toStrictEqual(primitives);
   });
 
-  it.each(['remedies', 'emergence', 'favourableConditions'])(
+  it.each(['remedies', 'emergence', 'riskSeason', 'infectionCriteria'])(
     'has no %s key for an anomaly without it',
     (key) => {
       const primitives = anomalyDomainMapper.toPrimitives(

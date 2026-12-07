@@ -1,5 +1,6 @@
 import { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
 import type { Hemisphere } from '../../../Locations/domain/entities/types/Hemisphere.js';
+import { monthInOtherHemisphere } from '../hemisphereMonth.js';
 import { daysInMonth } from './daysInMonth.js';
 import type { EmergenceCountFromPrimitives } from './types/index.js';
 
@@ -13,8 +14,6 @@ const JANUARY = 1;
 const DECEMBER = 12;
 const FIRST_MONTH_OF_A_SOUTHERN_SEASON = 7;
 const LAST_MONTH_OF_A_SOUTHERN_SEASON = 6;
-const MONTHS_BETWEEN_HEMISPHERES = 6;
-const MONTHS_PER_YEAR = 12;
 
 const dayOf = (year: number, month: number, day: number): CalendarDate =>
   CalendarDate.of(year, month, day, FIELD);
@@ -44,8 +43,7 @@ const shiftedSixMonths = (
   season: EmergenceSeason,
   { month, day }: EmergenceCountFromPrimitives
 ): CalendarDate => {
-  const shifted =
-    ((month - 1 + MONTHS_BETWEEN_HEMISPHERES) % MONTHS_PER_YEAR) + 1;
+  const shifted = monthInOtherHemisphere(month);
   const { year } =
     shifted >= FIRST_MONTH_OF_A_SOUTHERN_SEASON ? season.start : season.end;
 

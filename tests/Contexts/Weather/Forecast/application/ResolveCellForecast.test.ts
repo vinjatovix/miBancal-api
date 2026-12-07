@@ -28,7 +28,7 @@ const CELL = GeographicCell.fromCoordinates(
   Coordinates.fromPrimitives({ latitude: 40.4168, longitude: -3.7038 }),
   6
 );
-const CACHE_KEY = `weather:forecast:v4:${CELL.value}`;
+const CACHE_KEY = `weather:forecast:v5:${CELL.value}`;
 
 type Fixture = {
   provider: ForecastProviderFake;

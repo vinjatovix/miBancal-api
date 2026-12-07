@@ -24,7 +24,7 @@ export type ResolveCellForecastDependencies = {
 };
 
 const forecastCacheKey = (cell: string): string =>
-  `weather:forecast:v4:${cell}`;
+  `weather:forecast:v5:${cell}`;
 
 export class ResolveCellForecast {
   private readonly forecastProvider: ForecastProvider;

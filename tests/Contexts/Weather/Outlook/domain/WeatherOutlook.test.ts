@@ -12,10 +12,11 @@ const sample = (
   max: number
 ): DailyWeatherSample => ({ date, min, max });
 
-const wet = (
+const humid = (
   value: DailyWeatherSample,
-  leafWetnessProbabilityMean: number
-): DailyWeatherSample => ({ ...value, leafWetnessProbabilityMean });
+  humidHours: number,
+  precipitation: number
+): DailyWeatherSample => ({ ...value, humidHours, precipitation });
 
 describe('mergePastDays', () => {
   const window = { from: '2026-06-01', today: '2026-06-05' };
@@ -71,45 +72,33 @@ describe('mergePastDays', () => {
     ]);
   });
 
-  it("copies the provider's leaf wetness onto the stored day of the same date", () => {
-    const merged = mergePastDays({
-      ...window,
-      stored: [{ ...sample('2026-06-02', 10, 20), relativeHumidityMean: 85 }],
-      provider: [
-        { ...wet(sample('2026-06-02', 1, 2), 40), relativeHumidityMean: 50 }
-      ]
-    });
-
-    expect(merged).toEqual([
-      {
-        ...sample('2026-06-02', 10, 20),
-        relativeHumidityMean: 85,
-        leafWetnessProbabilityMean: 40
-      }
-    ]);
-  });
-
-  it('leaves a stored day without leaf wetness when the provider has no such day', () => {
+  it('keeps a stored day whole over the provider day of the same date', () => {
     const merged = mergePastDays({
       ...window,
       stored: [sample('2026-06-02', 10, 20)],
-      provider: [wet(sample('2026-06-03', 1, 2), 40)]
+      provider: [humid(sample('2026-06-02', 1, 2), 8, 3)]
+    });
+
+    expect(merged).toEqual([sample('2026-06-02', 10, 20)]);
+  });
+
+  it('keeps the humid hours and precipitation of every source', () => {
+    const merged = mergePastDays({
+      ...window,
+      stored: [humid(sample('2026-06-02', 10, 20), 5, 1.2)],
+      provider: [humid(sample('2026-06-03', 1, 2), 9, 4)]
     });
 
     expect(merged).toEqual([
-      sample('2026-06-02', 10, 20),
-      wet(sample('2026-06-03', 1, 2), 40)
+      humid(sample('2026-06-02', 10, 20), 5, 1.2),
+      humid(sample('2026-06-03', 1, 2), 9, 4)
     ]);
   });
 });
 
 describe('providerSamples', () => {
   it('keeps the past days as they are and maps each forecast day', () => {
-    const recent = {
-      ...wet(sample('2026-06-09', 3, 4), 20),
-      mean: 3.5,
-      relativeHumidityMean: 70
-    };
+    const recent = { ...humid(sample('2026-06-09', 3, 4), 7, 0.4), mean: 3.5 };
 
     expect(
       providerSamples({
@@ -118,6 +107,8 @@ describe('providerSamples', () => {
           {
             date: '2026-06-10',
             temperature: { min: 10, max: 20, mean: 15 },
+            precipitation: 2.5,
+            humidHours: 11,
             relativeHumidity: { min: 60, max: 95, mean: 82 },
             leafWetness: { probabilityMean: 30 }
           },
@@ -131,8 +122,8 @@ describe('providerSamples', () => {
         min: 10,
         max: 20,
         mean: 15,
-        relativeHumidityMean: 82,
-        leafWetnessProbabilityMean: 30
+        humidHours: 11,
+        precipitation: 2.5
       },
       { date: '2026-06-11', min: 11 }
     ]);

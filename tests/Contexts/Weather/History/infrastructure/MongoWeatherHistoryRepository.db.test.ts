@@ -248,13 +248,14 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
     ]);
   });
 
-  it('reads the dates, temperatures and mean humidity of the stored days in range, by date', async () => {
+  it('reads the dates, temperatures, humid hours and precipitation of the stored days in range, by date', async () => {
     await repository.replaceDays([
       record(
         '2026-10-03',
         {
           temperature: { min: 7, max: 17, mean: 12 },
           precipitationTotal: 3,
+          humidHours: 9,
           agronomy: AgronomicMeasurementsMother.stored()
         },
         'Europe/Madrid'
@@ -272,15 +273,30 @@ describe('MongoWeatherHistoryRepository (integration)', () => {
 
     expect(samples).toStrictEqual([
       { date: '2026-10-01', min: 5, max: 15, mean: 10 },
-      { date: '2026-10-02', max: 16 },
+      { date: '2026-10-02', max: 16, precipitation: 1 },
       {
         date: '2026-10-03',
         min: 7,
         max: 17,
         mean: 12,
-        relativeHumidityMean: 58
+        humidHours: 9,
+        precipitation: 3
       }
     ]);
+  });
+
+  it('keeps the humid hours of a day through a replace and a range read', async () => {
+    await repository.replaceDays([
+      record('2026-10-05', {
+        temperature: { min: 6, max: 16 },
+        humidHours: 0
+      }),
+      record('2026-10-06', { temperature: { min: 6, max: 16 }, humidHours: 14 })
+    ]);
+
+    const days = await repository.findInRange(CELL, '2026-10-05', '2026-10-06');
+
+    expect(days.map(({ humidHours }) => humidHours)).toStrictEqual([0, 14]);
   });
 
   it('does nothing with an empty list of days', async () => {

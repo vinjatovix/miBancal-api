@@ -7,6 +7,7 @@ export type ArchiveDay = {
   date: string;
   temperature: DailyTemperature;
   precipitationTotal?: number;
+  humidHours?: number;
   agronomy?: StoredAgronomicMeasurements;
   timezone?: string;
 };

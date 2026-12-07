@@ -32,6 +32,7 @@ const recordOn = (date: string, timezone?: string): DailyWeatherRecord =>
     measurements: {
       temperature: { min: 7.4, max: 20.4, mean: 13.6 },
       precipitationTotal: 0.4,
+      humidHours: 7,
       agronomy: AgronomicMeasurementsMother.full()
     },
     timezone,
@@ -59,6 +60,14 @@ const historyResult = (
 });
 
 describe('toWeatherHistoryResponse', () => {
+  it('never exposes the humid hours of a stored day', () => {
+    const response = toWeatherHistoryResponse(
+      historyResult(PLANNING_SELECTION)
+    );
+
+    expect(JSON.stringify(response)).not.toContain('humidHours');
+  });
+
   it('keeps the previous day shape byte for byte without a selection', () => {
     const response = toWeatherHistoryResponse(
       historyResult(EMPTY_WEATHER_VARIABLE_SELECTION)

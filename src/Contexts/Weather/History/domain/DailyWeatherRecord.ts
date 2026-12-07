@@ -18,6 +18,7 @@ type RawTemperature = {
 export type RawMeasurements = {
   temperature?: RawTemperature;
   precipitationTotal?: number | null;
+  humidHours?: number | null;
   agronomy?: RawAgronomicMeasurements;
 };
 
@@ -27,6 +28,7 @@ export type DailyWeatherRecordPrimitives = {
   date: string;
   temperature: DailyTemperature;
   precipitationTotal?: number;
+  humidHours?: number;
   agronomy?: StoredAgronomicMeasurements;
   timezone?: string;
   source: DailyWeatherSource;
@@ -67,6 +69,11 @@ const cleanTemperature = (
   return temperature;
 };
 
+const hourCount = (value: number | null | undefined): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0
+    ? value
+    : undefined;
+
 const cleanTimezone = (timezone: string | undefined): string | undefined =>
   timezone !== undefined && timezone.length > 0 ? timezone : undefined;
 
@@ -76,6 +83,7 @@ export class DailyWeatherRecord {
   readonly date: string;
   readonly temperature: DailyTemperature;
   readonly precipitationTotal: number | undefined;
+  readonly humidHours: number | undefined;
   readonly agronomy: StoredAgronomicMeasurements | undefined;
   readonly timezone: string | undefined;
   readonly source: DailyWeatherSource;
@@ -87,6 +95,7 @@ export class DailyWeatherRecord {
     this.date = primitives.date;
     this.temperature = primitives.temperature;
     this.precipitationTotal = primitives.precipitationTotal;
+    this.humidHours = primitives.humidHours;
     this.agronomy = primitives.agronomy;
     this.timezone = primitives.timezone;
     this.source = primitives.source;
@@ -111,12 +120,14 @@ export class DailyWeatherRecord {
       capturedAt: clock()
     };
     const precipitationTotal = finite(measurements.precipitationTotal);
+    const humidHours = hourCount(measurements.humidHours);
     const agronomy = toStoredAgronomicMeasurements(measurements.agronomy);
     const cleanZone = cleanTimezone(timezone);
 
     return new DailyWeatherRecord({
       ...primitives,
       ...(precipitationTotal !== undefined ? { precipitationTotal } : {}),
+      ...(humidHours !== undefined ? { humidHours } : {}),
       ...(agronomy !== undefined ? { agronomy } : {}),
       ...(cleanZone !== undefined ? { timezone: cleanZone } : {})
     });
@@ -136,6 +147,7 @@ export class DailyWeatherRecord {
     return (
       Object.keys(this.temperature).length > 0 ||
       this.precipitationTotal !== undefined ||
+      this.humidHours !== undefined ||
       this.agronomy !== undefined
     );
   }
@@ -151,6 +163,7 @@ export class DailyWeatherRecord {
       ...(this.precipitationTotal !== undefined
         ? { precipitationTotal: this.precipitationTotal }
         : {}),
+      ...(this.humidHours !== undefined ? { humidHours: this.humidHours } : {}),
       ...(this.agronomy !== undefined ? { agronomy: this.agronomy } : {}),
       ...(this.timezone !== undefined ? { timezone: this.timezone } : {})
     };

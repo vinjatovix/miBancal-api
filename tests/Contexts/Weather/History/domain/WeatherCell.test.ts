@@ -4,6 +4,7 @@ import {
   ArchiveHorizon,
   WEATHER_MEASUREMENT_SET,
   type ArchiveChunk,
+  type ArchiveMeasurements,
   type ArchiveWork,
   type WeatherCell
 } from '../../../../../src/Contexts/Weather/History/domain/index.js';
@@ -22,12 +23,14 @@ const day = (offset: number): string => addCivilDays(L, offset);
 const horizonDaysLater = (days: number): ArchiveHorizon =>
   ArchiveHorizon.at(new Date(NOW.getTime() + days * MS_PER_DAY));
 
-const chunk = (work: ArchiveWork, from: string, to: string): ArchiveChunk => ({
-  work,
-  from,
-  to,
-  measurements: work === 'extension' ? 'base' : 'agronomic'
-});
+const chunk = (
+  work: ArchiveWork,
+  from: string,
+  to: string,
+  measurements: ArchiveMeasurements = work === 'extension'
+    ? 'base'
+    : 'agronomic'
+): ArchiveChunk => ({ work, from, to, measurements });
 
 const completeNext = (
   cell: WeatherCell,
@@ -47,7 +50,7 @@ const expectCoverageInvariants = (cell: WeatherCell): void => {
     coveredFrom = '',
     coveredTo = '',
     extendedFrom,
-    recapturedTo,
+    recapturedFrom,
     measurementSet
   } = cell.toPrimitives();
   const temperaturesFrom = extendedFrom ?? coveredFrom;
@@ -55,11 +58,11 @@ const expectCoverageInvariants = (cell: WeatherCell): void => {
   expect(temperaturesFrom <= coveredFrom).toBe(true);
   expect(coveredFrom <= coveredTo).toBe(true);
   expect(
-    recapturedTo === undefined ||
-      (coveredFrom <= recapturedTo && recapturedTo <= coveredTo)
+    recapturedFrom === undefined ||
+      (temperaturesFrom <= recapturedFrom && recapturedFrom <= coveredTo)
   ).toBe(true);
   expect(
-    recapturedTo === undefined ||
+    recapturedFrom === undefined ||
       (measurementSet ?? 1) < WEATHER_MEASUREMENT_SET
   ).toBe(true);
 };
@@ -194,42 +197,71 @@ describe('WeatherCell', () => {
       expect(next).toEqual(chunk('newDays', day(1), day(90)));
     });
 
-    it('starts a re-capture at the oldest day of the most recent year', () => {
+    it('starts a re-capture at the newest covered day', () => {
       const next = WeatherCellMother.withLegacyMeasurementSet(
         HORIZON
       ).nextChunk('recapture', HORIZON, CHUNK_DAYS);
 
-      expect(next).toEqual(chunk('recapture', day(-364), day(-275)));
+      expect(next).toEqual(chunk('recapture', day(-89), L));
     });
 
-    it('resumes a re-capture after the last re-captured day', () => {
+    it('resumes a re-capture backwards before the oldest re-captured day', () => {
       const next = WeatherCellMother.midRecapture(HORIZON, day(-100)).nextChunk(
         'recapture',
         HORIZON,
         CHUNK_DAYS
       );
 
-      expect(next).toEqual(chunk('recapture', day(-99), day(-10)));
+      expect(next).toEqual(chunk('recapture', day(-190), day(-101)));
     });
 
-    it('ends a re-capture at the newest covered day', () => {
-      const next = WeatherCellMother.midRecapture(HORIZON, day(-30)).nextChunk(
-        'recapture',
+    it('never lets a re-capture chunk cross the oldest agronomic day', () => {
+      const next = WeatherCellMother.midRecapture(
         HORIZON,
-        CHUNK_DAYS
-      );
+        day(-300),
+        day(-800)
+      ).nextChunk('recapture', HORIZON, CHUNK_DAYS);
 
-      expect(next).toEqual(chunk('recapture', day(-29), L));
+      expect(next).toEqual(chunk('recapture', day(-364), day(-301)));
     });
 
-    it('re-captures only the most recent 365 days of a cell whose coverage has grown', () => {
+    it('re-captures the days before the agronomic window with base measurements', () => {
+      const next = WeatherCellMother.midRecapture(
+        HORIZON,
+        day(-364),
+        day(-800)
+      ).nextChunk('recapture', HORIZON, CHUNK_DAYS);
+
+      expect(next).toEqual(chunk('recapture', day(-454), day(-365), 'base'));
+    });
+
+    it('ends a re-capture at the oldest stored day', () => {
+      const next = WeatherCellMother.midRecapture(
+        HORIZON,
+        day(-760),
+        day(-800)
+      ).nextChunk('recapture', HORIZON, CHUNK_DAYS);
+
+      expect(next).toEqual(chunk('recapture', day(-800), day(-761), 'base'));
+    });
+
+    it('starts at the newest covered day of a cell whose coverage has grown', () => {
       const later = horizonDaysLater(30);
       const cell = WeatherCellMother.withLegacyMeasurementSet(HORIZON);
       completeNext(cell, 'newDays', later);
 
       const next = cell.nextChunk('recapture', later, CHUNK_DAYS);
 
-      expect(next).toEqual(chunk('recapture', day(-334), day(-245)));
+      expect(next).toEqual(chunk('recapture', day(-59), day(30)));
+    });
+
+    it('ignores the forward cursor of an earlier re-capture', () => {
+      const next = WeatherCellMother.withLegacyRecaptureCursor(
+        HORIZON,
+        day(-100)
+      ).nextChunk('recapture', HORIZON, CHUNK_DAYS);
+
+      expect(next).toEqual(chunk('recapture', day(-89), L));
     });
 
     it('extends backwards from the oldest agronomic day with base measurements', () => {
@@ -299,7 +331,7 @@ describe('WeatherCell', () => {
         expect.objectContaining({
           coveredFrom: day(-89),
           coveredTo: L,
-          measurementSet: WEATHER_MEASUREMENT_SET,
+          measurementSet: 3,
           lastBackfillAt: COMPLETED_AT
         })
       );
@@ -333,18 +365,22 @@ describe('WeatherCell', () => {
 
       completeNext(cell, 'recapture');
 
-      expect(cell.toPrimitives().recapturedTo).toBe(day(-275));
+      expect(cell.toPrimitives().recapturedFrom).toBe(day(-89));
       expect(cell.toPrimitives()).not.toHaveProperty('measurementSet');
       expect(cell.toPrimitives().lastBackfillAt).toEqual(COMPLETED_AT);
     });
 
-    it('stamps the current measurement set and forgets the cursor when the re-capture ends', () => {
-      const cell = WeatherCellMother.midRecapture(HORIZON, day(-30));
+    it('stamps the current measurement set and forgets the cursor at the oldest stored day', () => {
+      const cell = WeatherCellMother.midRecapture(
+        HORIZON,
+        day(-760),
+        day(-800)
+      );
 
       completeNext(cell, 'recapture');
 
       expect(cell.toPrimitives().measurementSet).toBe(WEATHER_MEASUREMENT_SET);
-      expect(cell.toPrimitives()).not.toHaveProperty('recapturedTo');
+      expect(cell.toPrimitives()).not.toHaveProperty('recapturedFrom');
       expect(cell.needs('recapture', HORIZON)).toBe(false);
     });
 
@@ -380,8 +416,27 @@ describe('WeatherCell', () => {
       walkUntilDone(cell);
 
       expect(cell.toPrimitives().measurementSet).toBe(WEATHER_MEASUREMENT_SET);
-      expect(cell.toPrimitives()).not.toHaveProperty('recapturedTo');
+      expect(cell.toPrimitives()).not.toHaveProperty('recapturedFrom');
       expect(cell.hasFiveYearHistory(HORIZON)).toBe(true);
+    });
+
+    it('re-captures the whole five-year window of a cell on the previous set, newest first, each chunk in its scope', () => {
+      const cell = WeatherCellMother.withPreviousMeasurementSet(
+        HORIZON,
+        HORIZON.fiveYearStart
+      );
+
+      const walked = walkUntilDone(cell);
+
+      expect(walked.every(({ work }) => work === 'recapture')).toBe(true);
+      expect(walked[0]).toEqual(chunk('recapture', day(-89), L));
+      expect(walked.at(-1)?.from).toBe(HORIZON.fiveYearStart);
+      expect(
+        walked.every(({ from, to, measurements }) =>
+          measurements === 'agronomic' ? from >= day(-364) : to < day(-364)
+        )
+      ).toBe(true);
+      expect(cell.toPrimitives().measurementSet).toBe(WEATHER_MEASUREMENT_SET);
     });
 
     it.each([
