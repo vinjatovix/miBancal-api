@@ -492,7 +492,9 @@ Migrations MUST NOT:
 - modify application behavior directly
 - change or delete data to make an index buildable
 
-Each migration is a plain ESM `.js` file `<yyyyMMddHHmmss>-<kebab-case-name>.js` exporting `up(db)` and `down(db)`, with a sibling `.d.ts` declaring the minimal `db` shape it uses so its Jest tests can pass a fake database without `any`. Errors are thrown, never swallowed, and name the collection and index involved. Historical migrations are never edited.
+Each migration is a plain ESM `.js` file `<yyyyMMddHHmmss>-<kebab-case-name>.js` exporting `up(db)` and `down(db)`, with a sibling `.d.ts` declaring the `db` it takes, so database and acceptance tests can apply it to build the collections and indexes they need. Errors are thrown, never swallowed, and name the collection and index involved. Historical migrations are never edited.
+
+Migration scripts have no committed tests: once applied, a migration never changes, so a test of it guards nothing and breaks when the code around it moves on. A test written while developing a migration lives under `tests/migrations/` and is deleted before pushing; the `pre-push` hook refuses any file there other than the runner's `migrationsConfig.test.ts`. The real MongoDB behaviour of every migration is still exercised by the acceptance suite, which applies them all at start-up.
 
 ---
 

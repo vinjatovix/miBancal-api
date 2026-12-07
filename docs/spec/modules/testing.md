@@ -33,7 +33,7 @@ Unit tests now explicitly include:
 - `listQuerySchema` (operators by field type, value decoding, hints, one operator per field, sort, pagination, no echoed values) and the per-resource listing requests (`listPlantsRequest`, `listFamiliesRequest`)
 - request schemas per module (`controllers/<Module>/requestSchemas.test.ts`, Beds included)
 - `PlantQueryMapper` (every declared operator, `$or` clauses combined under `$and`) and the plant sort keys in `MongoPlantRepository`
-- migrations with a fake `db` (`tests/migrations/`)
+- the migrations runner configuration (`tests/migrations/migrationsConfig.test.ts`); migration scripts have no committed tests (see the persistence module)
 - DTO helpers:
   - buildPatch (path-based patch construction)
   - deepMerge (immutable merge utility)
