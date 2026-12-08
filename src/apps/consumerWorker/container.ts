@@ -7,6 +7,9 @@ import {
 } from 'awilix';
 import { Kafka } from 'kafkajs';
 
+import type { BedRepository } from '../../Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import { MongoBedRepository } from '../../Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { OrphanedCropSweeper } from '../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import type { PlantInstanceRepository } from '../../Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -19,6 +22,8 @@ import { PlantQueryMapper } from '../../Contexts/Agro/Plants/infrastructure/pers
 import { MongoPlantLikesCounterRepository } from '../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import { plantPersistenceMapper } from '../../Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
+import { DismissRemindersOnBedDeletedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
+import { DismissRemindersOnBedEmptiedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
 import type { ReminderRepository } from '../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import { MongoReminderRepository } from '../../Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
@@ -127,6 +132,10 @@ export function createConsumerContainer({
           plantInstancePersistenceMapper
         })
     ).singleton(),
+    bedRepository: asFunction(
+      ({ db: database }: ConsumerContainerCradle): BedRepository =>
+        new MongoBedRepository({ db: database, bedPersistenceMapper })
+    ).singleton(),
     reminderRepository: asFunction(
       ({ db: database }: ConsumerContainerCradle): ReminderRepository =>
         new MongoReminderRepository({
@@ -142,6 +151,12 @@ export function createConsumerContainer({
     ).singleton(),
     dismissRemindersOnCropRemovedConsumer: asClass(
       DismissRemindersOnCropRemovedConsumer
+    ).singleton(),
+    dismissRemindersOnBedDeletedConsumer: asClass(
+      DismissRemindersOnBedDeletedConsumer
+    ).singleton(),
+    dismissRemindersOnBedEmptiedConsumer: asClass(
+      DismissRemindersOnBedEmptiedConsumer
     ).singleton(),
     orphanedCropSweeper: asClass(OrphanedCropSweeper).singleton(),
     consumerDispatcher: asFunction(() =>

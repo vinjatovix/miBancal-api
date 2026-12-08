@@ -1,9 +1,9 @@
 import {
   type AppliedLogContext,
-  IdempotentDomainEventConsumer
+  IdempotentDomainEventConsumer,
+  parseEventPayload
 } from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
 import type {
   KafkaDomainEventEnvelope,
   ProcessedEventsRepository
@@ -48,23 +48,15 @@ export class RemoveCropsOnBedDeletedConsumer extends IdempotentDomainEventConsum
   }
 
   protected interpret(envelope: KafkaDomainEventEnvelope): BedCropCascade {
-    const parsed = bedDeletedPayloadSchema.safeParse(envelope.payload);
-    if (!parsed.success) {
-      throw new InvalidArgumentException(
-        `Malformed ${BedDeleted.EVENT_NAME} payload for event ${envelope.eventId}`,
-        Object.fromEntries(
-          parsed.error.issues.map((issue) => [
-            issue.path.map(String).join('.'),
-            issue.message
-          ])
-        )
-      );
-    }
+    const { ownerId, deletedBy } = parseEventPayload(
+      bedDeletedPayloadSchema,
+      envelope
+    );
 
     return {
       bedId: envelope.aggregateId,
-      ownerId: parsed.data.ownerId,
-      deletedBy: parsed.data.deletedBy,
+      ownerId,
+      deletedBy,
       removedAt: new Date(envelope.occurredAt)
     };
   }

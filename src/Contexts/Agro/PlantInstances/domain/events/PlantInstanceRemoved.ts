@@ -4,6 +4,7 @@ import type { CropEndReason } from '../entities/types/CropEndReason.js';
 export interface PlantInstanceRemovedPayload {
   readonly plantInstanceId: string;
   readonly ownerId: string;
+  readonly bedId: string;
   readonly reason: CropEndReason;
   readonly removedAt: string;
   readonly removedBy: string;

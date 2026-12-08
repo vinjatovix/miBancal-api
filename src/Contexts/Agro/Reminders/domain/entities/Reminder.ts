@@ -32,7 +32,7 @@ import type {
   SystemPlannedReminder
 } from './types/ReminderProps.js';
 import type { ReminderStatus } from './types/ReminderStatus.js';
-import type { ReminderType } from './types/ReminderType.js';
+import { isCropDependent, type ReminderType } from './types/ReminderType.js';
 import {
   type DismissalCode,
   fitsStatus,
@@ -203,6 +203,10 @@ export class Reminder extends AggregateRoot<ReminderId> {
 
   isPending(): boolean {
     return this.props.status === 'pending';
+  }
+
+  dependsOnCrops(): boolean {
+    return isCropDependent(this.props.type);
   }
 
   complete(actor: string, at: Date): void {

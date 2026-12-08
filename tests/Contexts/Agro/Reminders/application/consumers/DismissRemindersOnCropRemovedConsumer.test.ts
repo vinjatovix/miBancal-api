@@ -68,6 +68,7 @@ describe('DismissRemindersOnCropRemovedConsumer', () => {
       {
         plantInstanceId,
         ownerId,
+        bedId: random.uuid(),
         reason: CropEndReason.HARVESTED,
         removedAt: '2026-12-08T10:15:30.000Z',
         removedBy: 'gardener'
@@ -102,6 +103,9 @@ describe('DismissRemindersOnCropRemovedConsumer', () => {
 
     await consumer.handle(cropRemovedEnvelope());
 
+    reminderRepository.assertFindPendingForCropsHasBeenCalledWith(ownerId, [
+      plantInstanceId
+    ]);
     for (const before of reminders) {
       const seeded = before.toPrimitives();
 

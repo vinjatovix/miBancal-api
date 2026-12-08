@@ -2,20 +2,30 @@ import { Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 import type { Document } from 'mongodb';
 
+import { MongoBedRepository } from '../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import { bedDomainMapper } from '../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
+import { bedPersistenceMapper } from '../../../../../src/Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import {
   CropEndReason,
   type CropEnding
 } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { MongoPlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
+import { DismissRemindersOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
+import { DismissRemindersOnBedEmptiedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import {
   REMINDER_TYPES,
   type ReminderType
 } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
+import {
+  DISMISSAL_CODES,
+  type DismissalCode
+} from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ResolutionCode.js';
 import { MongoReminderRepository } from '../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
+import type { DomainEventConsumer } from '../../../../../src/Contexts/shared/application/consumers/index.js';
 import {
   fromMongoId,
   toMongoId
@@ -118,34 +128,63 @@ const seedForNamedCrop = async (
   );
 };
 
+const asDismissalCode = (value: string): DismissalCode => {
+  const code = DISMISSAL_CODES.find((known) => known === value);
+  assert.exists(code, `Unknown dismissal code "${value}"`);
+
+  return code;
+};
+
+const bedRepository = (): MongoBedRepository =>
+  new MongoBedRepository({
+    db: suite().client.db(),
+    bedPersistenceMapper
+  });
+
+const outbox = (): MongoOutboxRepository =>
+  new MongoOutboxRepository({ db: suite().client.db() });
+
 const plantInstanceRepository = (): MongoPlantInstanceRepository =>
   new MongoPlantInstanceRepository({
     db: suite().client.db(),
     plantInstancePersistenceMapper
   });
 
-const buildReminderDismissalConsumer =
-  (): DismissRemindersOnCropRemovedConsumer => {
-    const db = suite().client.db();
-    const logger = buildLogger('cucumberReminderDismissalConsumer');
-
-    return new DismissRemindersOnCropRemovedConsumer({
-      processedEventsRepository: new MongoProcessedEventsRepository({ db }),
-      reminderRepository: new MongoReminderRepository({
-        db,
-        reminderPersistenceMapper
-      }),
-      unitOfWork: new MongoUnitOfWork({ DBClient: suite().client, logger }),
-      logger,
-      clock: suite().clock.now
-    });
+const buildReminderConsumers = (): DomainEventConsumer[] => {
+  const db = suite().client.db();
+  const logger = buildLogger('cucumberReminderDismissalConsumer');
+  const shared = {
+    processedEventsRepository: new MongoProcessedEventsRepository({ db }),
+    reminderRepository: new MongoReminderRepository({
+      db,
+      reminderPersistenceMapper
+    }),
+    unitOfWork: new MongoUnitOfWork({ DBClient: suite().client, logger }),
+    logger,
+    clock: suite().clock.now
   };
 
+  return [
+    new DismissRemindersOnCropRemovedConsumer(shared),
+    new DismissRemindersOnBedDeletedConsumer({
+      ...shared,
+      plantInstanceRepository: plantInstanceRepository()
+    }),
+    new DismissRemindersOnBedEmptiedConsumer({
+      ...shared,
+      bedRepository: bedRepository(),
+      plantInstanceRepository: plantInstanceRepository()
+    })
+  ];
+};
+
 const consumeStagedEvents = async (): Promise<void> => {
-  const consumer = buildReminderDismissalConsumer();
+  const consumers = buildReminderConsumers();
 
   for (const envelope of await readStagedEnvelopes()) {
-    await consumer.handle(envelope); // NOSONAR: staged events are replayed in occurrence order, as the worker receives them
+    for (const consumer of consumers) {
+      await consumer.handle(envelope); // NOSONAR: staged events are replayed in occurrence order, as the worker receives them
+    }
   }
 };
 
@@ -211,21 +250,56 @@ Given(
   }
 );
 
+const seedForNamedBed = async (
+  world: AgroWorld,
+  bedName: string,
+  overrides: ReminderOverrides
+): Promise<void> => {
+  const bedId = named(world, bedName);
+  const bed = await storedBed(bedId);
+
+  await seedReminder(
+    world,
+    ReminderMother.pendingForBed({
+      userId: fromMongoId(bed.userId),
+      bedId,
+      ...overrides
+    })
+  );
+};
+
 Given(
   'a pending {word} reminder with id {string} exists for the bed {string}',
   async function (this: AgroWorld, type: string, id: string, bedName: string) {
-    const bedId = named(this, bedName);
-    const bed = await storedBed(bedId);
+    await seedForNamedBed(this, bedName, { id, type: asReminderType(type) });
+  }
+);
 
-    await seedReminder(
-      this,
-      ReminderMother.pendingForBed({
-        id,
-        userId: fromMongoId(bed.userId),
-        bedId,
-        type: asReminderType(type)
-      })
-    );
+Given(
+  'a completed reminder with id {string} exists for the bed {string}',
+  async function (this: AgroWorld, id: string, bedName: string) {
+    await seedForNamedBed(this, bedName, {
+      id,
+      status: 'completed',
+      resolvedAt: ReminderMother.RESOLVED_AT
+    });
+  }
+);
+
+Given(
+  'a dismissed reminder with id {string} and reason {string} exists for the bed {string}',
+  async function (
+    this: AgroWorld,
+    id: string,
+    reason: string,
+    bedName: string
+  ) {
+    await seedForNamedBed(this, bedName, {
+      id,
+      status: 'dismissed',
+      resolvedAt: ReminderMother.RESOLVED_AT,
+      dismissedReason: reason
+    });
   }
 );
 
@@ -289,9 +363,37 @@ Given(
     const current = crop.toPrimitives();
     crop.markAsRemoved(asCropEnding(reason), 'gardener', suite().clock.now());
     await repository.updateWithDiff(current, crop.toPrimitives());
-    await new MongoOutboxRepository({ db: suite().client.db() }).stage(
-      crop.pullDomainEvents()
-    );
+    await outbox().stage(crop.pullDomainEvents());
+  }
+);
+
+Given(
+  'a reminder with id {string} for the bed {string} was dismissed by the system as {word}',
+  async function (this: AgroWorld, id: string, bedName: string, code: string) {
+    const bedId = named(this, bedName);
+    const bed = await storedBed(bedId);
+    const reminder = ReminderMother.pendingForBed({
+      id,
+      userId: fromMongoId(bed.userId),
+      bedId
+    });
+    reminder.dismissBySystem(asDismissalCode(code), ReminderMother.SYSTEM_AT);
+
+    await seedReminder(this, reminder);
+  }
+);
+
+Given(
+  'the bed {string} was deleted with its deletion staged',
+  async function (this: AgroWorld, bedName: string) {
+    const repository = bedRepository();
+    const bed = await repository.findById(named(this, bedName));
+    assert.exists(bed, `Bed ${bedName} is not stored`);
+
+    const current = bedDomainMapper.toPrimitives(bed);
+    bed.markAsDeleted('gardener', suite().clock.now());
+    await repository.updateWithDiff(current, bedDomainMapper.toPrimitives(bed));
+    await outbox().stage(bed.pullDomainEvents());
   }
 );
 

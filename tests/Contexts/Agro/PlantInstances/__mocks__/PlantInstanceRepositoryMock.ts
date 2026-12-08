@@ -251,6 +251,45 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     return count;
   }
 
+  readonly retiredWithBedQueries: {
+    bedId: string;
+    userId: string;
+    deletedAt: Date;
+  }[] = [];
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async findIdsRetiredWithBed(
+    bedId: string,
+    userId: string,
+    deletedAt: Date
+  ): Promise<string[]> {
+    this.retiredWithBedQueries.push({ bedId, userId, deletedAt });
+    const wentAwayWithTheBed = (crop: PlantInstance): boolean =>
+      crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE ||
+      (crop.removedAt !== undefined && crop.removedAt >= deletedAt);
+
+    return Array.from(this.storage.values())
+      .filter(
+        (crop) =>
+          crop.userId === userId &&
+          crop.bedId === bedId &&
+          wentAwayWithTheBed(crop)
+      )
+      .map((crop) => crop.id);
+  }
+
+  assertFindIdsRetiredWithBedHasBeenCalledWith(
+    bedId: string,
+    userId: string,
+    deletedAt: Date
+  ): void {
+    expect(this.retiredWithBedQueries).toContainEqual({
+      bedId,
+      userId,
+      deletedAt
+    });
+  }
+
   addToStorage(instance: PlantInstance): void {
     this.storage.set(instance.id, instance);
   }

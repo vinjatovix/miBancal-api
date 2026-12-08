@@ -8,6 +8,7 @@ describe('PlantInstanceRemoved', () => {
   const payload = {
     plantInstanceId: random.uuid(),
     ownerId: random.uuid(),
+    bedId: random.uuid(),
     reason: CropEndReason.HARVESTED,
     removedAt: removedAt.toISOString(),
     removedBy: 'gardener'
@@ -20,7 +21,7 @@ describe('PlantInstanceRemoved', () => {
     );
   });
 
-  it('belongs to the removed crop and carries who removed it, when and why', () => {
+  it('belongs to the removed crop and carries its bed, who removed it, when and why', () => {
     const event = new PlantInstanceRemoved(payload, removedAt);
 
     expect(event.aggregateId).toBe(payload.plantInstanceId);

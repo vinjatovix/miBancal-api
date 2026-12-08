@@ -25,12 +25,17 @@ const planStagesOf = (node: unknown): PlanStage[] => {
   return [...own, ...children.flatMap(planStagesOf)];
 };
 
+export type FindExecution = {
+  stages: PlanStage[];
+  totalDocsExamined: number;
+};
+
 // Explains the cursor the repository really builds (filter, sort, skip and
 // limit), so the test fails when the repository query drifts from the index.
-export const planOfTheOnlyFind = async (
+export const executionOfTheOnlyFind = async (
   collectionName: string,
   run: () => Promise<unknown>
-): Promise<PlanStage[]> => {
+): Promise<FindExecution> => {
   const toArray = jest.spyOn(FindCursor.prototype, 'toArray');
   let contexts: unknown[];
 
@@ -50,9 +55,17 @@ export const planOfTheOnlyFind = async (
   expect(captured).toHaveLength(1);
   const [cursor] = captured;
   const explain = await cursor?.clone().explain('executionStats');
+  const executionStats = explain?.executionStats as
+    Record<string, unknown> | undefined;
 
-  return planStagesOf(
-    (explain?.executionStats as Record<string, unknown> | undefined)
-      ?.executionStages
-  );
+  return {
+    stages: planStagesOf(executionStats?.executionStages),
+    totalDocsExamined: Number(executionStats?.totalDocsExamined ?? 0)
+  };
 };
+
+export const planOfTheOnlyFind = async (
+  collectionName: string,
+  run: () => Promise<unknown>
+): Promise<PlanStage[]> =>
+  (await executionOfTheOnlyFind(collectionName, run)).stages;

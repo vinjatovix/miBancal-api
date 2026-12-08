@@ -1,9 +1,9 @@
 import {
   type AppliedLogContext,
-  IdempotentDomainEventConsumer
+  IdempotentDomainEventConsumer,
+  parseEventPayload
 } from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
 import type {
   KafkaDomainEventEnvelope,
   ProcessedEventsRepository
@@ -13,8 +13,8 @@ import {
   PlantInstanceRemoved,
   plantInstanceRemovedPayloadSchema
 } from '../../../PlantInstances/domain/events/index.js';
-import type { Reminder } from '../../domain/entities/Reminder.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
+import { dismissAllBySystem } from './dismissAllBySystem.js';
 
 export type DismissRemindersOnCropRemovedConsumerDependencies = {
   processedEventsRepository: ProcessedEventsRepository;
@@ -51,49 +51,27 @@ export class DismissRemindersOnCropRemovedConsumer extends IdempotentDomainEvent
   }
 
   protected interpret(envelope: KafkaDomainEventEnvelope): RemovedCrop {
-    const parsed = plantInstanceRemovedPayloadSchema.safeParse(
-      envelope.payload
+    const { ownerId } = parseEventPayload(
+      plantInstanceRemovedPayloadSchema,
+      envelope
     );
-    if (!parsed.success) {
-      throw new InvalidArgumentException(
-        `Malformed ${PlantInstanceRemoved.EVENT_NAME} payload for event ${envelope.eventId}`,
-        Object.fromEntries(
-          parsed.error.issues.map((issue) => [
-            issue.path.map(String).join('.'),
-            issue.message
-          ])
-        )
-      );
-    }
 
-    return {
-      ownerId: parsed.data.ownerId,
-      plantInstanceId: envelope.aggregateId
-    };
+    return { ownerId, plantInstanceId: envelope.aggregateId };
   }
 
   protected async apply(crop: RemovedCrop): Promise<AppliedLogContext> {
-    const pending = await this.reminderRepository.findPendingForCrop(
+    const pending = await this.reminderRepository.findPendingForCrops(
       crop.ownerId,
-      crop.plantInstanceId
+      [crop.plantInstanceId]
     );
-    const at = this.clock();
 
-    // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
-    for (const reminder of pending) {
-      await this.dismiss(reminder, at);
-    }
-
-    return { dismissedReminders: pending.length };
-  }
-
-  private async dismiss(reminder: Reminder, at: Date): Promise<void> {
-    const current = reminder.toPrimitives();
-    reminder.dismissBySystem('instanceRemoved', at);
-
-    await this.reminderRepository.updateWithDiff(
-      current,
-      reminder.toPrimitives()
-    );
+    return {
+      dismissedReminders: await dismissAllBySystem(
+        pending,
+        'instanceRemoved',
+        this.clock(),
+        this.reminderRepository
+      )
+    };
   }
 }

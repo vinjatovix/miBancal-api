@@ -591,4 +591,25 @@ describe('Reminder', () => {
       expect(reminder.version).toBe(4);
     });
   });
+
+  describe('dependsOnCrops', () => {
+    it.each([
+      ['watering', true],
+      ['pruning', true],
+      ['treatment', true],
+      ['harvest', true],
+      ['fertilization', false],
+      ['rotation', false],
+      ['transplant', false]
+    ] as const)(
+      'says whether %s needs a crop in the bed',
+      (type, needsCrop) => {
+        const reminder = ReminderMother.ofType(type);
+
+        const result = reminder.dependsOnCrops();
+
+        expect(result).toBe(needsCrop);
+      }
+    );
+  });
 });

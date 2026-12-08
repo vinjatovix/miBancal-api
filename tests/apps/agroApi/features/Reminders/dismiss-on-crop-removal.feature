@@ -153,7 +153,8 @@ Feature: Dismiss the reminders of a removed crop
       | version            | eq       | 1                        |
 
   Scenario: Removing a crop without reminders answers the same and leaves the agenda alone
-    Given a pending watering reminder with id "5e000000-0000-4000-8000-000000001061" exists for the bed "North"
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001061" exists for the bed "North"
     And I use If-Match '"0"'
     When I send a DELETE user request to "/api/v1/plant-instances/<c1>?reason=harvested"
     Then the response status code should be 204

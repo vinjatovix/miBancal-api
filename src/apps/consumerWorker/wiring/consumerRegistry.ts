@@ -17,7 +17,9 @@ export const CONSUMER_REGISTRATIONS: readonly DomainEventConsumerComponentKey[] 
   [
     'plantLikesCounterConsumer',
     'removeCropsOnBedDeletedConsumer',
-    'dismissRemindersOnCropRemovedConsumer'
+    'dismissRemindersOnCropRemovedConsumer',
+    'dismissRemindersOnBedDeletedConsumer',
+    'dismissRemindersOnBedEmptiedConsumer'
   ];
 
 export function buildConsumerDispatcher(

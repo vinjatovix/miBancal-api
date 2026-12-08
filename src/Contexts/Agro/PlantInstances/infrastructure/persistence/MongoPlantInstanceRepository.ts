@@ -316,6 +316,28 @@ export class MongoPlantInstanceRepository
     return documents.map((doc) => this.toDomain(doc));
   }
 
+  async findIdsRetiredWithBed(
+    bedId: string,
+    userId: string,
+    deletedAt: Date
+  ): Promise<string[]> {
+    const documents = await this.collection()
+      .find<Pick<MongoPlantInstanceDocument, '_id'>>(
+        {
+          userId: toMongoId(userId),
+          bedId: toMongoId(bedId),
+          $or: [
+            this.activeFilter(),
+            { removedAt: { $gte: deletedAt.toISOString() } }
+          ]
+        },
+        { ...this.sessionOptions(), projection: { _id: 1 } }
+      )
+      .toArray();
+
+    return documents.map((doc) => fromMongoId(doc._id));
+  }
+
   async markAllInBedAsRemoved(
     bedId: string,
     userId: string,

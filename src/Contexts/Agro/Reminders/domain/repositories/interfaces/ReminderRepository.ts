@@ -12,9 +12,10 @@ export interface ReminderRepository {
   listOwned(
     options: QueryOptions<ReminderFilter>
   ): Promise<PaginatedResult<Reminder>>;
-  findPendingForCrop(
+  findPendingForBed(userId: string, bedId: string): Promise<Reminder[]>;
+  findPendingForCrops(
     userId: string,
-    plantInstanceId: string
+    plantInstanceIds: string[]
   ): Promise<Reminder[]>;
   updateWithDiff(
     current: ReminderPrimitives,

@@ -19,6 +19,8 @@ export class ReminderRepositoryMock
   private readonly findOwnedByIdMock = jest.fn();
   private readonly listOwnedMock = jest.fn();
   private readonly deleteMock = jest.fn();
+  private readonly findPendingForBedMock = jest.fn();
+  private readonly findPendingForCropsMock = jest.fn();
   private deleteOutcome: boolean | undefined;
 
   async create(reminder: Reminder): Promise<void> {
@@ -64,18 +66,27 @@ export class ReminderRepositoryMock
     };
   }
 
-  async findPendingForCrop(
+  async findPendingForBed(userId: string, bedId: string): Promise<Reminder[]> {
+    this.findPendingForBedMock(userId, bedId);
+
+    return this.pendingOf(
+      userId,
+      (primitives) => primitives.scope === 'bed' && primitives.bedId === bedId
+    );
+  }
+
+  async findPendingForCrops(
     userId: string,
-    plantInstanceId: string
+    plantInstanceIds: string[]
   ): Promise<Reminder[]> {
-    return Array.from(this.storage.values())
-      .filter(
-        (reminder) =>
-          reminder.userId === userId &&
-          reminder.toPrimitives().plantInstanceId === plantInstanceId &&
-          reminder.isPending()
-      )
-      .map((reminder) => this.toDomain(this.toPrimitives(reminder)));
+    this.findPendingForCropsMock(userId, plantInstanceIds);
+
+    return this.pendingOf(
+      userId,
+      (primitives) =>
+        primitives.plantInstanceId !== undefined &&
+        plantInstanceIds.includes(primitives.plantInstanceId)
+    );
   }
 
   async delete(id: string, expectedVersion: number): Promise<boolean> {
@@ -92,6 +103,20 @@ export class ReminderRepositoryMock
 
   simulateConcurrentDelete(): void {
     this.deleteOutcome = false;
+  }
+
+  private pendingOf(
+    userId: string,
+    matches: (primitives: ReminderPrimitives) => boolean
+  ): Reminder[] {
+    return Array.from(this.storage.values())
+      .filter(
+        (reminder) =>
+          reminder.userId === userId &&
+          reminder.isPending() &&
+          matches(reminder.toPrimitives())
+      )
+      .map((reminder) => this.toDomain(this.toPrimitives(reminder)));
   }
 
   protected toDomain(primitives: ReminderPrimitives): Reminder {
@@ -120,5 +145,30 @@ export class ReminderRepositoryMock
 
   assertDeleteNotCalled(): void {
     expect(this.deleteMock).not.toHaveBeenCalled();
+  }
+
+  assertFindPendingForBedHasBeenCalledWith(
+    userId: string,
+    bedId: string
+  ): void {
+    expect(this.findPendingForBedMock).toHaveBeenCalledWith(userId, bedId);
+  }
+
+  assertFindPendingForBedNotCalled(): void {
+    expect(this.findPendingForBedMock).not.toHaveBeenCalled();
+  }
+
+  assertFindPendingForCropsHasBeenCalledWith(
+    userId: string,
+    plantInstanceIds: string[]
+  ): void {
+    expect(this.findPendingForCropsMock).toHaveBeenCalledWith(
+      userId,
+      plantInstanceIds
+    );
+  }
+
+  assertFindPendingForCropsNotCalled(): void {
+    expect(this.findPendingForCropsMock).not.toHaveBeenCalled();
   }
 }
