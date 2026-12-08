@@ -201,6 +201,23 @@ describe('assessWeatherRisk', () => {
       expect(entry.daysWithoutWeather).toBe(2);
     });
 
+    it('does not count a day without humid hours when the rule is on rain alone', () => {
+      const rainOnly = WeatherRiskViewMother.disease({
+        infectionCriteria: InfectionCriteriaMother.rainOnly(10)
+      });
+      const rainy: DayWeather = { mean: 17, min: 12, precipitation: 12 };
+      const withoutRain: DayWeather = { mean: 17, min: 12 };
+
+      const entryOf = (pattern: DayWeather[]): WeatherRiskEntry =>
+        assess(
+          rainOnly,
+          withForecastUntil(weatherFrom(FIRST_PAST_DAY, pattern), '2026-07-09')
+        );
+
+      expect(entryOf([rainy, rainy]).daysWithoutWeather).toBe(0);
+      expect(entryOf([rainy, withoutRain]).daysWithoutWeather).toBe(1);
+    });
+
     it('is approximate when the criteria are', () => {
       const entry = assess(
         WeatherRiskViewMother.disease({

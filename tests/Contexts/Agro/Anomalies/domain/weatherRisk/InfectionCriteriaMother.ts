@@ -1,6 +1,7 @@
 import type {
   InfectionCriteriaChanges,
-  InfectionCriteriaPrimitives
+  InfectionCriteriaPrimitives,
+  MeanTemperatureBandPrimitives
 } from '../../../../../../src/Contexts/Agro/Anomalies/domain/weatherRisk/index.js';
 
 const SOURCE = 'Hutton criteria, AHDB, Blight forecasting, 2017';
@@ -34,8 +35,20 @@ export const InfectionCriteriaMother = {
     return { ...rest, meanTemperature: { min, max } };
   },
 
+  withOpenMeanBand: (
+    band: MeanTemperatureBandPrimitives
+  ): InfectionCriteriaPrimitives => {
+    const { minimumTemperature: _omitted, ...rest } = criteria();
+    return { ...rest, meanTemperature: band };
+  },
+
   withPrecipitation: (millimetres = 2): InfectionCriteriaPrimitives =>
     criteria({ minimumPrecipitation: millimetres }),
+
+  rainOnly: (millimetres = 10): InfectionCriteriaPrimitives => {
+    const { humidHours: _omitted, ...rest } = criteria();
+    return { ...rest, minimumPrecipitation: millimetres };
+  },
 
   threeDays: (): InfectionCriteriaPrimitives =>
     criteria({ consecutiveDays: 3 }),
@@ -45,7 +58,8 @@ export const InfectionCriteriaMother = {
   approximate: (): InfectionCriteriaPrimitives =>
     criteria({ approximate: true }),
 
-  withoutHumidHours: (): InfectionCriteriaChanges => withoutKey('humidHours'),
+  withoutMoistureRequirement: (): InfectionCriteriaChanges =>
+    withoutKey('humidHours'),
 
   withoutConsecutiveDays: (): InfectionCriteriaChanges =>
     withoutKey('consecutiveDays'),

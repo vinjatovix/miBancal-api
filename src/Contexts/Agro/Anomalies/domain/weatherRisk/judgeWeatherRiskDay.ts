@@ -62,7 +62,9 @@ const requirementStates = (
   ...optionalRequirement(criteria.meanTemperature, (band) =>
     requirementOf(meanOf(weather), (mean) => isWithinBand(mean, band))
   ),
-  requirementOf(weather?.humidHours, (hours) => hours >= criteria.humidHours),
+  ...optionalRequirement(criteria.humidHours, (minimum) =>
+    requirementOf(weather?.humidHours, (hours) => hours >= minimum)
+  ),
   ...optionalRequirement(criteria.minimumPrecipitation, (minimum) =>
     requirementOf(weather?.precipitation, (rain) => rain >= minimum)
   )

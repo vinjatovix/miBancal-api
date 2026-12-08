@@ -247,6 +247,38 @@ Feature: Which diseases and pests are in season or have infection conditions at 
       | firstDay   | requirementMetOn | lastDay    | timing   |
       | 2026-06-15 | 2026-06-15       | 2026-06-15 | underWay |
 
+  Scenario: A rule on rain alone ignores the humid hours of the day
+    Given today is "2026-06-15"
+    And a seeded disease "mildiu" with the weather risk
+      """
+      {
+        "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 10, "max": 30 } },
+        "infectionCriteria": { "minimumTemperature": 10, "minimumPrecipitation": 10, "consecutiveDays": 1 }
+      }
+      """
+    And site "Huerta" has the weather:
+      | from       | to         | source   | mean | humidHours | precipitation |
+      | 2026-06-08 | 2026-06-14 | stored   | 20   |            | 0             |
+      | 2026-06-15 | 2026-06-15 | forecast | 20   |            | 12            |
+      | 2026-06-16 | 2026-06-16 | forecast | 20   |            | 5             |
+      | 2026-06-17 | 2026-06-17 | forecast | 20   |            |               |
+      | 2026-06-18 | 2026-06-30 | forecast | 20   |            | 0             |
+    When I send a GET user request to "/api/v1/locations/<Huerta>/anomaly-outlook"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the weather risk of "mildiu" should mark the days:
+      | from       | to         | inSeason | infection      |
+      | 2026-06-08 | 2026-06-14 | true     | notMet         |
+      | 2026-06-15 | 2026-06-15 | true     | met            |
+      | 2026-06-16 | 2026-06-16 | true     | notMet         |
+      | 2026-06-17 | 2026-06-17 | true     | withoutWeather |
+      | 2026-06-18 | 2026-06-30 | true     | notMet         |
+    And the weather risk of "mildiu" should report the infection events:
+      | firstDay   | requirementMetOn | lastDay    | timing   |
+      | 2026-06-15 | 2026-06-15       | 2026-06-15 | underWay |
+    And the weather risk of "mildiu" should count 1 days without weather
+    And the outlook attention of "mildiu" should be "now"
+
   # Out of season: nothing to watch
 
   Scenario: In January only the sheets whose season includes winter are watched
@@ -301,6 +333,26 @@ Feature: Which diseases and pests are in season or have infection conditions at 
       | from       | to         | inSeason |
       | 2026-01-08 | 2026-01-30 | false    |
     And the outlook attention of "caracoles-y-babosas" should be "none"
+
+  Scenario: A season with a minimum only is watched on every day warm enough
+    Given today is "2026-07-15"
+    And a seeded pest "mosca-blanca" with the weather risk
+      """
+      { "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 12.8 } } }
+      """
+    And site "Huerta" has the weather:
+      | from       | to         | source   | mean |
+      | 2026-07-08 | 2026-07-14 | stored   | 12   |
+      | 2026-07-15 | 2026-07-22 | forecast | 12.8 |
+      | 2026-07-23 | 2026-07-30 | forecast | 35   |
+    When I send a GET user request to "/api/v1/locations/<Huerta>/anomaly-outlook"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the weather risk of "mosca-blanca" should mark the days:
+      | from       | to         | inSeason |
+      | 2026-07-08 | 2026-07-14 | false    |
+      | 2026-07-15 | 2026-07-30 | true     |
+    And the outlook attention of "mosca-blanca" should be "watch"
 
   Scenario: A southern site moves the season six months and marks its entries approximate
     Given today is "2026-01-15"

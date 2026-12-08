@@ -356,5 +356,69 @@ describe('Anomaly persistence of resources, confusedWith and remedies', () => {
       });
       expect(holdsNoNullOrEmptyList(stored)).toBe(true);
     });
+
+    it('stores criteria on rain alone without humid hours and loads them back', async () => {
+      const rainOnly = InfectionCriteriaMother.rainOnly();
+      const anomaly = AnomalyScenarios.diseaseWithInfectionCriteria(rainOnly);
+      await repository.save(anomaly);
+
+      const stored = await readStored(anomaly.idValue);
+      const loaded = await repository.findById(anomaly.idValue);
+
+      expect(stored?.infectionCriteria).toStrictEqual(rainOnly);
+      expect(loaded?.infectionCriteria).toStrictEqual(rainOnly);
+    });
+
+    it('unsets the humid hours removed from criteria that keep the rain', async () => {
+      const anomaly = await storedWithBoth();
+
+      await updateAndWrite(anomaly, {
+        infectionCriteria: { humidHours: null }
+      });
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.infectionCriteria).not.toHaveProperty('humidHours');
+      expect(stored?.infectionCriteria).toHaveProperty(
+        'minimumPrecipitation',
+        2
+      );
+      expect(holdsNoNullOrEmptyList(stored)).toBe(true);
+    });
+
+    it('stores bands with one bound and loads them back', async () => {
+      const riskSeason = RiskSeasonMother.withMinimumOnly(12.8);
+      const infectionCriteria = InfectionCriteriaMother.withOpenMeanBand({
+        max: 25
+      });
+      const anomaly = AnomalyScenarios.diseaseWithInfectionCriteria(
+        infectionCriteria,
+        { riskSeason }
+      );
+      await repository.save(anomaly);
+
+      const stored = await readStored(anomaly.idValue);
+      const loaded = await repository.findById(anomaly.idValue);
+
+      expect(stored?.riskSeason).toStrictEqual(riskSeason);
+      expect(stored?.infectionCriteria).toStrictEqual(infectionCriteria);
+      expect(loaded?.riskSeason).toStrictEqual(riskSeason);
+      expect(loaded?.infectionCriteria).toStrictEqual(infectionCriteria);
+    });
+
+    it('unsets the bound left out when a closed band is replaced by an open one', async () => {
+      const anomaly = AnomalyScenarios.diseaseWithInfectionCriteria(
+        InfectionCriteriaMother.hutton(),
+        { riskSeason: RiskSeasonMother.withBand(10, 25) }
+      );
+      await repository.save(anomaly);
+
+      await updateAndWrite(anomaly, {
+        riskSeason: { meanTemperature: { min: 12 } }
+      });
+
+      const stored = await readStored(anomaly.idValue);
+      expect(stored?.riskSeason).toHaveProperty('meanTemperature', { min: 12 });
+      expect(holdsNoNullOrEmptyList(stored)).toBe(true);
+    });
   });
 });

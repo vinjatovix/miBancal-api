@@ -246,4 +246,88 @@ describe('judgeWeatherRiskDay', () => {
       expect(outcome(HUTTON_DAY)).toBe('withoutWeather');
     });
   });
+
+  describe('open bands', () => {
+    const WARM_ENOUGH = RiskSeasonMother.withMinimumOnly(12.8, {
+      months: [6, 7, 8]
+    });
+    const COOL_ENOUGH = RiskSeasonMother.withMaximumOnly(20, {
+      months: [6, 7, 8]
+    });
+
+    it.each([
+      [12.8, true],
+      [35, true],
+      [12.7, false]
+    ])(
+      'judges a mean of %d °C against a season with a minimum only as %s',
+      (mean, expected) => {
+        expect(inSeason({ weather: { mean }, riskSeason: WARM_ENOUGH })).toBe(
+          expected
+        );
+      }
+    );
+
+    it.each([
+      [20, true],
+      [20.1, false]
+    ])(
+      'judges a mean of %d °C against a season with a maximum only as %s',
+      (mean, expected) => {
+        expect(inSeason({ weather: { mean }, riskSeason: COOL_ENOUGH })).toBe(
+          expected
+        );
+      }
+    );
+
+    it('meets a criteria band with a minimum only on a hot day', () => {
+      expect(
+        judged({
+          weather: { mean: 30, humidHours: 8 },
+          infectionCriteria: InfectionCriteriaMother.withOpenMeanBand({
+            min: 10
+          })
+        }).day.infection
+      ).toBe('met');
+    });
+  });
+
+  describe('infection on a rule on rain alone', () => {
+    const RAIN_ONLY = InfectionCriteriaMother.rainOnly(10);
+    const RAINY_DAY: DayWeather = { min: 12, max: 22, precipitation: 12 };
+
+    const rainJudged = (weather: DayWeather): JudgedWeatherRiskDay =>
+      judged({ weather, infectionCriteria: RAIN_ONLY });
+
+    it('is met on a day of enough rain with no humid-hours figure, and the day has weather', () => {
+      const { day: judgedDay, withoutWeather } = rainJudged(RAINY_DAY);
+
+      expect(judgedDay.infection).toBe('met');
+      expect(withoutWeather).toBe(false);
+    });
+
+    it('ignores the humid hours of the day', () => {
+      expect(rainJudged({ ...RAINY_DAY, humidHours: 0 }).day.infection).toBe(
+        'met'
+      );
+    });
+
+    it('is not met on a day of too little rain', () => {
+      expect(rainJudged({ ...RAINY_DAY, precipitation: 5 }).day.infection).toBe(
+        'notMet'
+      );
+    });
+
+    it('is without weather when the rain figure is missing', () => {
+      expect(rainJudged({ min: 12, max: 22 }).day.infection).toBe(
+        'withoutWeather'
+      );
+    });
+
+    it('is not met when the rain fails even with the minimum missing', () => {
+      expect(rainJudged({ mean: 17, precipitation: 5 }).day.infection).toBe(
+        'notMet'
+      );
+    });
+  });
 });

@@ -48,6 +48,16 @@ export const RiskSeasonMother = {
   ): RiskSeasonPrimitives =>
     season({ meanTemperature: { min, max }, ...overrides }),
 
+  withMinimumOnly: (
+    min: number,
+    overrides: Partial<RiskSeasonPrimitives> = {}
+  ): RiskSeasonPrimitives => season({ meanTemperature: { min }, ...overrides }),
+
+  withMaximumOnly: (
+    max: number,
+    overrides: Partial<RiskSeasonPrimitives> = {}
+  ): RiskSeasonPrimitives => season({ meanTemperature: { max }, ...overrides }),
+
   approximate: (): RiskSeasonPrimitives => season({ approximate: true }),
 
   withoutMonths: (): RiskSeasonChanges => withoutKey('months'),

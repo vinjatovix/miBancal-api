@@ -47,10 +47,17 @@ describe('InfectionCriteria', () => {
       expect(created(criteria)).toStrictEqual(criteria);
     });
 
-    it('requires the humid hours', () => {
-      expect(refusedNew(InfectionCriteriaMother.withoutHumidHours())).toEqual([
-        'infectionCriteria.humidHours'
-      ]);
+    it('requires humid hours or a minimum precipitation', () => {
+      expect(
+        refusedNew(InfectionCriteriaMother.withoutMoistureRequirement())
+      ).toEqual(['infectionCriteria']);
+    });
+
+    it('accepts a rule on rain alone, with no humid hours', () => {
+      const rainOnly = InfectionCriteriaMother.rainOnly();
+
+      expect(created(rainOnly)).toStrictEqual(rainOnly);
+      expect(created(rainOnly)).not.toHaveProperty('humidHours');
     });
 
     it('requires the days in a row', () => {
@@ -70,6 +77,21 @@ describe('InfectionCriteria', () => {
         'meanTemperature',
         { min: 15, max: 25 }
       );
+    });
+  });
+
+  describe('open mean band', () => {
+    it('accepts a mean band with a maximum only', () => {
+      expect(
+        created(InfectionCriteriaMother.withOpenMeanBand({ max: 25 }))
+          .meanTemperature
+      ).toStrictEqual({ max: 25 });
+    });
+
+    it('refuses a mean band with no bound at the band', () => {
+      expect(refusedNew(InfectionCriteriaMother.withOpenMeanBand({}))).toEqual([
+        'infectionCriteria.meanTemperature'
+      ]);
     });
   });
 
@@ -165,6 +187,21 @@ describe('InfectionCriteria', () => {
     });
   });
 
+  describe('stored criteria', () => {
+    it('refuses loading criteria with no moisture requirement', () => {
+      const { humidHours: _omitted, ...withoutMoisture } =
+        InfectionCriteriaMother.hutton();
+
+      expect(
+        Object.keys(
+          invalidArgumentErrorsOf(() =>
+            InfectionCriteria.fromPrimitives(withoutMoisture)
+          )
+        )
+      ).toEqual(['infectionCriteria']);
+    });
+  });
+
   describe('update', () => {
     const stored = InfectionCriteriaMother.withPrecipitation(3);
 
@@ -194,6 +231,35 @@ describe('InfectionCriteria', () => {
           )
         )
       ).toEqual(['infectionCriteria']);
+    });
+
+    it('removes the humid hours on null when a minimum precipitation stays', () => {
+      const withRain = InfectionCriteriaMother.withPrecipitation(2);
+      const { humidHours: _removed, ...expected } = withRain;
+
+      expect(updated(withRain, { humidHours: null })).toStrictEqual(expected);
+    });
+
+    it('refuses removing the humid hours when they are the only moisture requirement', () => {
+      expect(
+        Object.keys(
+          invalidArgumentErrorsOf(() =>
+            InfectionCriteria.fromPrimitives(
+              InfectionCriteriaMother.hutton()
+            ).update({ humidHours: null })
+          )
+        )
+      ).toEqual(['infectionCriteria']);
+    });
+
+    it('accepts swapping the humid hours for a minimum precipitation in one change', () => {
+      const swapped = updated(InfectionCriteriaMother.hutton(), {
+        humidHours: null,
+        minimumPrecipitation: 10
+      });
+
+      expect(swapped).not.toHaveProperty('humidHours');
+      expect(swapped.minimumPrecipitation).toBe(10);
     });
 
     it('accepts swapping the minimum for a mean band in one change', () => {

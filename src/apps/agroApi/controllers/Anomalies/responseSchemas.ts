@@ -94,10 +94,12 @@ const emergenceResponseSchema = z.object({
   sources: listSchema(requiredLongTextResponseSchema).exactOptional()
 });
 
-const meanTemperatureBandResponseSchema = z.object({
-  min: z.number(),
-  max: z.number()
-});
+const meanTemperatureBandResponseSchema = z
+  .object({
+    min: z.number().exactOptional(),
+    max: z.number().exactOptional()
+  })
+  .refine(({ min, max }) => min !== undefined || max !== undefined);
 
 const riskSeasonResponseSchema = z.object({
   months: z.array(z.number().int().min(1).max(12)).min(1).max(12),
@@ -109,7 +111,7 @@ const riskSeasonResponseSchema = z.object({
 const infectionCriteriaResponseSchema = z.object({
   minimumTemperature: z.number().exactOptional(),
   meanTemperature: meanTemperatureBandResponseSchema.exactOptional(),
-  humidHours: z.number().int().min(1),
+  humidHours: z.number().int().min(1).exactOptional(),
   minimumPrecipitation: z.number().positive().exactOptional(),
   consecutiveDays: z.number().int().min(1),
   approximate: z.literal(true).exactOptional(),

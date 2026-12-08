@@ -4229,9 +4229,12 @@ components:
 
     MeanTemperatureBand:
       type: object
-      description: Band of the daily mean temperature in °C, bounds included; `min` must be below `max`.
-      required: [min, max]
+      description: >-
+        Band of the daily mean temperature in °C, bounds included. Holds a
+        minimum, a maximum or both; a bound left out is absent, never null.
+        With both, `min` must be below `max`. Replaced whole on update.
       additionalProperties: false
+      minProperties: 1
       properties:
         min:
           type: number
@@ -4283,10 +4286,11 @@ components:
         A published rule for infection periods. A day qualifies when, in a
         season month, it meets every requirement present; `consecutiveDays`
         qualifying days in a row form an infection event. At least one of
-        `minimumTemperature` or `meanTemperature`. Only on diseases that hold
-        a `riskSeason`. Optional fields are omitted when not set (never null
-        or empty).
-      required: [humidHours, consecutiveDays]
+        `minimumTemperature` or `meanTemperature`. At least one of
+        `humidHours` or `minimumPrecipitation`. Only on diseases that hold a
+        `riskSeason`. Optional fields are omitted when not set (never null or
+        empty).
+      required: [consecutiveDays]
       additionalProperties: false
       properties:
         minimumTemperature:
@@ -4551,15 +4555,17 @@ components:
         riskSeason:
           description: >-
             Only when `category` is `disease` or `pest`, otherwise 400 at
-            `riskSeason`. Rule breaches are refused at their path, such as
-            `riskSeason.months.2` or `riskSeason.meanTemperature.max`.
+            `riskSeason`. A band with no bound is refused at
+            `riskSeason.meanTemperature`; other rule breaches at their path,
+            such as `riskSeason.months.2` or `riskSeason.meanTemperature.max`.
           allOf:
             - $ref: '#/components/schemas/RiskSeason'
         infectionCriteria:
           description: >-
             Only when `category` is `disease` and the request also sends a
             `riskSeason`, otherwise 400 at `infectionCriteria`. Criteria with
-            neither `minimumTemperature` nor `meanTemperature` are refused at
+            neither `minimumTemperature` nor `meanTemperature`, or with neither
+            `humidHours` nor `minimumPrecipitation`, are refused at
             `infectionCriteria`; other breaches at their path, such as
             `infectionCriteria.humidHours`.
           allOf:
@@ -4696,7 +4702,8 @@ components:
             unless the same request sends `infectionCriteria: null`. An absent
             key keeps the stored value. When the sheet already has a season
             the object is merged into it: `months` and `meanTemperature`
-            replace the stored ones whole and cannot be null; `null` for
+            replace the stored ones whole and cannot be null (the band may
+            hold one bound, and a bound left out is removed); `null` for
             `approximate` or `sources` removes them (`approximate: false` and
             `sources: []` too). When it has none the object must include
             `months` and `meanTemperature`, otherwise 400 (`{}` included).
@@ -4734,14 +4741,16 @@ components:
           description: >-
             `infectionCriteria: null` removes the criteria (no-op when there
             are none). An absent key keeps the stored value. When the sheet
-            already has criteria the object is merged into them: `humidHours`
-            and `consecutiveDays` replace the stored values and cannot be
-            null; `meanTemperature` replaces the stored band whole; `null` for
-            `minimumTemperature`, `meanTemperature`, `minimumPrecipitation`,
-            `approximate` or `sources` removes them. When it has none the
-            object must include `humidHours` and `consecutiveDays`, otherwise
-            400. The resulting criteria need `minimumTemperature` or
-            `meanTemperature`, otherwise 400 at `infectionCriteria`. Only on
+            already has criteria the object is merged into them:
+            `consecutiveDays` replaces the stored value and cannot be null;
+            `meanTemperature` replaces the stored band whole; `null` for
+            `minimumTemperature`, `meanTemperature`, `humidHours`,
+            `minimumPrecipitation`, `approximate` or `sources` removes them.
+            When it has none the object must include `consecutiveDays`,
+            otherwise 400. The resulting criteria need a temperature
+            requirement (`minimumTemperature` or `meanTemperature`) and a
+            moisture requirement (`humidHours` or `minimumPrecipitation`),
+            otherwise 400 at `infectionCriteria`. Only on
             diseases holding a season, judged on the resulting sheet: criteria
             sent to a pest or a disorder, or to a sheet left without a season,
             are refused at `infectionCriteria`; a change of category of a sheet
@@ -4759,6 +4768,7 @@ components:
               nullable: true
             humidHours:
               type: integer
+              nullable: true
               minimum: 1
               maximum: 24
             minimumPrecipitation:
