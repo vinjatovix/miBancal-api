@@ -643,10 +643,69 @@ describe('Anomaly requestSchemas', () => {
       expect(await createErrors(blocks)).toHaveProperty([path]);
     });
 
+    it.each([[{ min: 12 }], [{ max: 30 }], [{}]])(
+      'should leave the band %j to the domain in both blocks, on create and on update',
+      async (band) => {
+        const blocks = {
+          riskSeason: { ...season, meanTemperature: band },
+          infectionCriteria: { ...criteria, meanTemperature: band }
+        };
+
+        expect(
+          await validate(createAnomalyRequest, createBody(blocks))
+        ).toBeUndefined();
+        expect(
+          await validate(updateAnomalyRequest, updateParts(blocks))
+        ).toBeUndefined();
+      }
+    );
+
+    it.each([
+      ['riskSeason.meanTemperature.max', { min: 12, max: null }],
+      ['riskSeason.meanTemperature.min', { min: 60 }]
+    ])('should reject a band bound at %s', async (path, band) => {
+      expect(
+        await createErrors({ riskSeason: { ...season, meanTemperature: band } })
+      ).toHaveProperty([path]);
+      expect(
+        await updateErrors({ riskSeason: { meanTemperature: band } })
+      ).toHaveProperty([path]);
+    });
+
+    it('should accept infection criteria without humid hours on create', async () => {
+      const error = await validate(
+        createAnomalyRequest,
+        createBody({ infectionCriteria: InfectionCriteriaMother.rainOnly() })
+      );
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject null humid hours on create', async () => {
+      expect(
+        await createErrors({
+          infectionCriteria: { ...criteria, humidHours: null }
+        })
+      ).toHaveProperty(['infectionCriteria.humidHours']);
+    });
+
+    it.each([0, 25])(
+      'should reject %d humid hours on create and on update',
+      async (hours) => {
+        expect(
+          await createErrors({
+            infectionCriteria: { ...criteria, humidHours: hours }
+          })
+        ).toHaveProperty(['infectionCriteria.humidHours']);
+        expect(
+          await updateErrors({ infectionCriteria: { humidHours: hours } })
+        ).toHaveProperty(['infectionCriteria.humidHours']);
+      }
+    );
+
     it.each([
       ['months', 'riskSeason'],
       ['meanTemperature', 'riskSeason'],
-      ['humidHours', 'infectionCriteria'],
       ['consecutiveDays', 'infectionCriteria']
     ] as const)('should require %s of %s on create', async (field, block) => {
       const full: Record<string, unknown> =
@@ -703,6 +762,7 @@ describe('Anomaly requestSchemas', () => {
           infectionCriteria: {
             minimumTemperature: null,
             meanTemperature: null,
+            humidHours: null,
             minimumPrecipitation: null,
             approximate: null,
             sources: null
@@ -718,7 +778,6 @@ describe('Anomaly requestSchemas', () => {
     it.each([
       ['riskSeason', 'months'],
       ['riskSeason', 'meanTemperature'],
-      ['infectionCriteria', 'humidHours'],
       ['infectionCriteria', 'consecutiveDays']
     ])('should reject null %s.%s on update', async (block, field) => {
       expect(await updateErrors({ [block]: { [field]: null } })).toHaveProperty(

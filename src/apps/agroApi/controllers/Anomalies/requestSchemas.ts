@@ -125,17 +125,17 @@ const updateEmergenceSchema = z.object({
   sources: clearable(citationSourcesSchema)
 });
 
-// Distinct months, a band minimum below its maximum and a temperature
-// requirement present belong to the domain blocks: they see the resulting
-// block, not the fragment.
+// Distinct months, a band holding at least one bound with its minimum below
+// its maximum, and a temperature and a moisture requirement present belong to
+// the domain blocks: they see the resulting block, not the fragment.
 const weatherRiskTemperatureSchema = z
   .number()
   .min(WEATHER_RISK_TEMPERATURE.min)
   .max(WEATHER_RISK_TEMPERATURE.max);
 
 const meanTemperatureBandSchema = z.object({
-  min: weatherRiskTemperatureSchema,
-  max: weatherRiskTemperatureSchema
+  min: weatherRiskTemperatureSchema.exactOptional(),
+  max: weatherRiskTemperatureSchema.exactOptional()
 });
 
 const seasonMonthsSchema = z
@@ -177,7 +177,7 @@ const riskSeasonPatchSchema = z.object({
 const infectionCriteriaCreateSchema = z.object({
   minimumTemperature: weatherRiskTemperatureSchema.exactOptional(),
   meanTemperature: meanTemperatureBandSchema.exactOptional(),
-  humidHours: humidHoursSchema,
+  humidHours: humidHoursSchema.exactOptional(),
   minimumPrecipitation: minimumPrecipitationSchema.exactOptional(),
   consecutiveDays: infectionConsecutiveDaysSchema,
   approximate: z.boolean().exactOptional(),
@@ -187,7 +187,7 @@ const infectionCriteriaCreateSchema = z.object({
 const infectionCriteriaPatchSchema = z.object({
   minimumTemperature: clearable(weatherRiskTemperatureSchema),
   meanTemperature: clearable(meanTemperatureBandSchema),
-  humidHours: humidHoursSchema.exactOptional(),
+  humidHours: clearable(humidHoursSchema),
   minimumPrecipitation: clearable(minimumPrecipitationSchema),
   consecutiveDays: infectionConsecutiveDaysSchema.exactOptional(),
   approximate: clearable(z.boolean()),

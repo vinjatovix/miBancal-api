@@ -1,1 +1,1 @@
-export type MeanTemperatureBandPrimitives = { min: number; max: number };
+export type MeanTemperatureBandPrimitives = { min?: number; max?: number };

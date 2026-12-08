@@ -832,17 +832,31 @@ describe('Anomaly aggregate', () => {
       });
     });
 
-    it('are refused at the missing field when new', () => {
+    it('are refused at the block when new without a moisture requirement', () => {
       expect(
         refusedPaths(
           AnomalyScenarios.withRiskSeason(RiskSeasonMother.summer(), {
             category: 'disease'
           }),
           {
-            infectionCriteria: InfectionCriteriaMother.withoutHumidHours()
+            infectionCriteria:
+              InfectionCriteriaMother.withoutMoistureRequirement()
           }
         )
-      ).toEqual(['infectionCriteria.humidHours']);
+      ).toEqual(['infectionCriteria']);
+    });
+
+    it('are refused at the missing field when new without the days in a row', () => {
+      expect(
+        refusedPaths(
+          AnomalyScenarios.withRiskSeason(RiskSeasonMother.summer(), {
+            category: 'disease'
+          }),
+          {
+            infectionCriteria: InfectionCriteriaMother.withoutConsecutiveDays()
+          }
+        )
+      ).toEqual(['infectionCriteria.consecutiveDays']);
     });
 
     it('change nothing when the stored criteria are sent again', () => {

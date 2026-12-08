@@ -291,6 +291,30 @@ Feature: Maintainers record the risk season and the infection criteria of a dise
       | [5]       | { "min": -6, "max": 20 } | riskSeason.meanTemperature.min |
       | [5]       | { "min": 10, "max": 51 } | riskSeason.meanTemperature.max |
       | [5]       | { "min": 20, "max": 20 } | riskSeason.meanTemperature.max |
+      | [5]       | {}                       | riskSeason.meanTemperature     |
+      | [5]       | { "min": 12, "max": null } | riskSeason.meanTemperature.max |
+      | [5]       | { "min": 60 }            | riskSeason.meanTemperature.min |
+
+  Scenario Outline: An invalid criteria band is refused naming the offending field
+    Given a seeded disease "mildiu" with the weather risk
+      """
+      { "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 10, "max": 30 } } }
+      """
+    And I record the current anomaly
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/anomalies/<anomalySlug>" with body
+      """
+      { "infectionCriteria": { "meanTemperature": <band>, "humidHours": 6, "consecutiveDays": 2 } }
+      """
+    Then the response status code should be 400
+    And the response errors should include "<field>"
+    And the anomaly should be unchanged
+    And response matches OpenAPI contract
+
+    Examples:
+      | band                       | field                                 |
+      | {}                         | infectionCriteria.meanTemperature     |
+      | { "max": null, "min": 12 } | infectionCriteria.meanTemperature.max |
 
   Scenario Outline: Invalid criteria are refused naming the offending field
     Given a seeded disease "mildiu" with the weather risk
@@ -339,6 +363,200 @@ Feature: Maintainers record the risk season and the infection criteria of a dise
     Then the response status code should be 400
     And the response errors should include "infectionCriteria"
     And the anomaly should be unchanged
+    And response matches OpenAPI contract
+
+  # Rules on rain alone
+
+  Scenario: A rule on rain alone is added to a disease with a season and returned without humid hours
+    Given a seeded disease "mildiu" with the weather risk
+      """
+      { "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 10, "max": 30 } } }
+      """
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/anomalies/<anomalySlug>" with body
+      """
+      { "infectionCriteria": { "minimumTemperature": 10, "minimumPrecipitation": 10, "consecutiveDays": 1 } }
+      """
+    Then the response status code should be 200
+    And the response infection criteria should be
+      """
+      { "minimumTemperature": 10, "minimumPrecipitation": 10, "consecutiveDays": 1 }
+      """
+    And the stored anomaly "mildiu" should hold the infection criteria
+      """
+      { "minimumTemperature": 10, "minimumPrecipitation": 10, "consecutiveDays": 1 }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Reading one sheet returns a rule on rain alone as stored
+    Given a seeded disease "mildiu" with the weather risk
+      """
+      {
+        "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 10, "max": 30 } },
+        "infectionCriteria": { "meanTemperature": { "min": 10 }, "minimumPrecipitation": 10, "consecutiveDays": 1 }
+      }
+      """
+    When I send a GET request to "/api/v1/anomalies/mildiu"
+    Then the response status code should be 200
+    And the response infection criteria should be
+      """
+      { "meanTemperature": { "min": 10 }, "minimumPrecipitation": 10, "consecutiveDays": 1 }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: A rule on rain alone can be selected among the requested fields
+    Given a seeded disease "mildiu" with the weather risk
+      """
+      {
+        "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 10, "max": 30 } },
+        "infectionCriteria": { "minimumTemperature": 10, "minimumPrecipitation": 10, "consecutiveDays": 1 }
+      }
+      """
+    When I send a GET request to "/api/v1/anomalies" with query string "fields[anomalies]=riskSeason,infectionCriteria"
+    Then the response status code should be 200
+    And each item should hold exactly the fields "id,riskSeason,infectionCriteria"
+    And every item should match:
+      | field                                  | operator | value |
+      | infectionCriteria.minimumPrecipitation | eq       | 10    |
+    And response matches OpenAPI contract
+
+  Scenario: Criteria with neither humid hours nor a minimum precipitation are refused at the block
+    Given a seeded disease "mildiu" with the weather risk
+      """
+      { "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 10, "max": 30 } } }
+      """
+    And I record the current anomaly
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/anomalies/<anomalySlug>" with body
+      """
+      { "infectionCriteria": { "minimumTemperature": 10, "consecutiveDays": 2 } }
+      """
+    Then the response status code should be 400
+    And the response errors should include "infectionCriteria"
+    And the anomaly should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: Null removes the humid hours of criteria that keep the rain
+    Given a seeded disease "mildiu" with the weather risk
+      """
+      {
+        "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 10, "max": 30 } },
+        "infectionCriteria": { "minimumTemperature": 10, "humidHours": 6, "minimumPrecipitation": 2, "consecutiveDays": 2 }
+      }
+      """
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/anomalies/<anomalySlug>" with body
+      """
+      { "infectionCriteria": { "humidHours": null } }
+      """
+    Then the response status code should be 200
+    And the response infection criteria should be
+      """
+      { "minimumTemperature": 10, "minimumPrecipitation": 2, "consecutiveDays": 2 }
+      """
+    And the stored anomaly "mildiu" should hold the infection criteria
+      """
+      { "minimumTemperature": 10, "minimumPrecipitation": 2, "consecutiveDays": 2 }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Removing the humid hours is refused when they are the only moisture requirement
+    Given a seeded disease "mildiu" with a weather risk
+    And I record the current anomaly
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/anomalies/<anomalySlug>" with body
+      """
+      { "infectionCriteria": { "humidHours": null } }
+      """
+    Then the response status code should be 400
+    And the response errors should include "infectionCriteria"
+    And the anomaly should be unchanged
+    And response matches OpenAPI contract
+
+  Scenario: The humid hours are swapped for a minimum precipitation in one request
+    Given a seeded disease "mildiu" with a weather risk
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/anomalies/<anomalySlug>" with body
+      """
+      { "infectionCriteria": { "humidHours": null, "minimumPrecipitation": 10 } }
+      """
+    Then the response status code should be 200
+    And the response infection criteria should be
+      """
+      {
+        "minimumTemperature": 10,
+        "minimumPrecipitation": 10,
+        "consecutiveDays": 2,
+        "sources": ["Hutton criteria, AHDB, Blight forecasting, 2017"]
+      }
+      """
+    And response matches OpenAPI contract
+
+  # Bands with one bound
+
+  Scenario: A season with a minimum only is stored and returned without a maximum
+    Given a seeded anomaly "septoriosis" in category "disease" without a weather risk
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/anomalies/<anomalySlug>" with body
+      """
+      { "riskSeason": { "months": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "meanTemperature": { "min": 12.8 } } }
+      """
+    Then the response status code should be 200
+    And the response risk season should be
+      """
+      { "months": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "meanTemperature": { "min": 12.8 } }
+      """
+    And the stored anomaly "septoriosis" should hold the risk season
+      """
+      { "months": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "meanTemperature": { "min": 12.8 } }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Reading the sheets returns a season with a minimum only as stored
+    Given a seeded pest "arana-roja" with the weather risk
+      """
+      { "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 12.8 } } }
+      """
+    When I send a GET request to "/api/v1/anomalies" with query string "fields[anomalies]=riskSeason"
+    Then the response status code should be 200
+    And each item should hold exactly the fields "id,riskSeason"
+    And every item should match:
+      | field                          | operator | value |
+      | riskSeason.meanTemperature.min | eq       | 12.8  |
+    And response matches OpenAPI contract
+
+  Scenario: Reading one sheet returns a season with a minimum only as stored
+    Given a seeded pest "arana-roja" with the weather risk
+      """
+      { "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 12.8 } } }
+      """
+    When I send a GET request to "/api/v1/anomalies/arana-roja"
+    Then the response status code should be 200
+    And the response risk season should be
+      """
+      { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 12.8 } }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: A closed band is replaced whole by a band with one bound
+    Given a seeded pest "arana-roja" with the weather risk
+      """
+      { "riskSeason": { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 10, "max": 25 } } }
+      """
+    And I use If-Match '"0"'
+    When I send a PATCH admin request to "/api/v1/anomalies/<anomalySlug>" with body
+      """
+      { "riskSeason": { "meanTemperature": { "min": 12 } } }
+      """
+    Then the response status code should be 200
+    And the response risk season should be
+      """
+      { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 12 } }
+      """
+    And the stored anomaly "arana-roja" should hold the risk season
+      """
+      { "months": [5, 6, 7, 8, 9], "meanTemperature": { "min": 12 } }
+      """
     And response matches OpenAPI contract
 
   Scenario: A sheet without a season reads exactly as before

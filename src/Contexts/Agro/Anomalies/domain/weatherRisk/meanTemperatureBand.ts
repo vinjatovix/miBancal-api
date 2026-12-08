@@ -7,31 +7,43 @@ import {
 
 const BAND_FIELD = 'meanTemperature';
 
+type BandBound = keyof MeanTemperatureBandPrimitives;
+
+const checkBound = (
+  value: number | undefined,
+  bound: BandBound,
+  rejection: ScopedRejection
+): void => {
+  if (value === undefined) return;
+  checkWithin(
+    value,
+    WEATHER_RISK_TEMPERATURE,
+    `${BAND_FIELD}.${bound}`,
+    '°C',
+    rejection
+  );
+};
+
 export const meanTemperatureBandOf = (
   { min, max }: MeanTemperatureBandPrimitives,
   rejection: ScopedRejection
 ): MeanTemperatureBandPrimitives => {
-  checkWithin(
-    min,
-    WEATHER_RISK_TEMPERATURE,
-    `${BAND_FIELD}.min`,
-    '°C',
-    rejection
-  );
-  checkWithin(
-    max,
-    WEATHER_RISK_TEMPERATURE,
-    `${BAND_FIELD}.max`,
-    '°C',
-    rejection
-  );
-  if (min >= max) {
+  if (min === undefined && max === undefined) {
+    rejection.reject(BAND_FIELD, 'needs a minimum or a maximum');
+  }
+  checkBound(min, 'min', rejection);
+  checkBound(max, 'max', rejection);
+  if (min !== undefined && max !== undefined && min >= max) {
     rejection.reject(`${BAND_FIELD}.max`, 'must be greater than the minimum');
   }
-  return { min, max };
+  return {
+    ...(min !== undefined && { min }),
+    ...(max !== undefined && { max })
+  };
 };
 
 export const isWithinBand = (
   value: number,
   { min, max }: MeanTemperatureBandPrimitives
-): boolean => value >= min && value <= max;
+): boolean =>
+  (min === undefined || value >= min) && (max === undefined || value <= max);

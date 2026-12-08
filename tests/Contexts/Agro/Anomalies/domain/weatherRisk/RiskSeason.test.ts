@@ -100,6 +100,26 @@ describe('RiskSeason', () => {
         'riskSeason.meanTemperature.max'
       ]);
     });
+
+    it('keeps a band with a minimum only', () => {
+      const season = created(RiskSeasonMother.withMinimumOnly(12.8));
+
+      expect(season.meanTemperature).toStrictEqual({ min: 12.8 });
+    });
+
+    it('loads a stored band with a maximum only', () => {
+      const stored = RiskSeasonMother.withMaximumOnly(20);
+
+      expect(RiskSeason.fromPrimitives(stored).toPrimitives()).toStrictEqual(
+        stored
+      );
+    });
+
+    it('refuses a band with no bound at the band', () => {
+      expect(refused({ meanTemperature: {} })).toEqual([
+        'riskSeason.meanTemperature'
+      ]);
+    });
   });
 
   describe('approximate flag and sources', () => {
@@ -156,6 +176,14 @@ describe('RiskSeason', () => {
         months: [3],
         meanTemperature: { min: 5, max: 9 }
       });
+    });
+
+    it('replaces a closed band whole with a band of one bound', () => {
+      const closed = RiskSeasonMother.withBand(10, 25);
+
+      expect(
+        updated(closed, { meanTemperature: { min: 12 } }).meanTemperature
+      ).toStrictEqual({ min: 12 });
     });
 
     it('removes the approximate flag and the sources on null', () => {

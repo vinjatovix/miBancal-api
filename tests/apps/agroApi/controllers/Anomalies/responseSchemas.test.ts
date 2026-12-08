@@ -62,6 +62,63 @@ describe('anomalyResponseSchema', () => {
     expect(parsed.infectionCriteria).toStrictEqual(infectionCriteria);
   });
 
+  it('keeps infection criteria without humid hours', () => {
+    const infectionCriteria = InfectionCriteriaMother.rainOnly();
+    const view = toAnomalyReadView(
+      AnomalyScenarios.storedBase({
+        category: 'disease',
+        riskSeason: RiskSeasonMother.summer(),
+        infectionCriteria
+      })
+    );
+
+    expect(anomalyResponseSchema.parse(view).infectionCriteria).toStrictEqual(
+      infectionCriteria
+    );
+  });
+
+  it('refuses infection criteria with zero humid hours', () => {
+    const view = {
+      ...toAnomalyReadView(
+        AnomalyScenarios.storedBase({ category: 'disease' })
+      ),
+      riskSeason: RiskSeasonMother.summer(),
+      infectionCriteria: InfectionCriteriaMother.hutton({ humidHours: 0 })
+    };
+
+    expect(anomalyResponseSchema.safeParse(view).success).toBe(false);
+  });
+
+  it('keeps bands with one bound', () => {
+    const riskSeason = RiskSeasonMother.withMinimumOnly(12.8);
+    const infectionCriteria = InfectionCriteriaMother.withOpenMeanBand({
+      max: 25
+    });
+    const view = toAnomalyReadView(
+      AnomalyScenarios.storedBase({
+        category: 'disease',
+        riskSeason,
+        infectionCriteria
+      })
+    );
+
+    const parsed = anomalyResponseSchema.parse(view);
+
+    expect(parsed.riskSeason).toStrictEqual(riskSeason);
+    expect(parsed.infectionCriteria).toStrictEqual(infectionCriteria);
+  });
+
+  it('refuses a band with no bound', () => {
+    const view = {
+      ...toAnomalyReadView(
+        AnomalyScenarios.storedBase({ category: 'disease' })
+      ),
+      riskSeason: RiskSeasonMother.summer({ meanTemperature: {} })
+    };
+
+    expect(anomalyResponseSchema.safeParse(view).success).toBe(false);
+  });
+
   it('has no favourable conditions key', () => {
     expect(anomalyResponseSchema.shape).not.toHaveProperty(
       'favourableConditions'

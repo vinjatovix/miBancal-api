@@ -21,7 +21,7 @@ import {
 type CriteriaDraft = {
   readonly minimumTemperature?: number | undefined;
   readonly meanTemperature?: MeanTemperatureBandPrimitives | undefined;
-  readonly humidHours: number;
+  readonly humidHours?: number | undefined;
   readonly minimumPrecipitation?: number | undefined;
   readonly consecutiveDays: number;
   readonly approximate?: boolean | undefined;
@@ -41,6 +41,23 @@ const assertHasTemperatureRequirement = ({
     );
   }
 };
+
+const assertHasMoistureRequirement = ({
+  humidHours,
+  minimumPrecipitation
+}: CriteriaDraft): void => {
+  if (humidHours === undefined && minimumPrecipitation === undefined) {
+    rejectBlock(BLOCK, 'needs humid hours or a minimum precipitation');
+  }
+};
+
+const humidHoursOf = (value: number): number =>
+  checkWholeWithin(
+    value,
+    INFECTION_HUMID_HOURS,
+    'humidHours',
+    infectionCriteriaRejection
+  );
 
 const minimumPrecipitationOf = (value: number): number => {
   if (
@@ -68,7 +85,7 @@ const minimumTemperatureOf = (value: number): number =>
 export class InfectionCriteria {
   private readonly minimumTemperature?: number;
   private readonly meanTemperature?: MeanTemperatureBandPrimitives;
-  private readonly humidHours: number;
+  private readonly humidHours?: number;
   private readonly minimumPrecipitation?: number;
   private readonly consecutiveDays: number;
   private readonly approximate: boolean;
@@ -76,6 +93,7 @@ export class InfectionCriteria {
 
   private constructor(draft: CriteriaDraft) {
     assertHasTemperatureRequirement(draft);
+    assertHasMoistureRequirement(draft);
     if (draft.minimumTemperature !== undefined) {
       this.minimumTemperature = minimumTemperatureOf(draft.minimumTemperature);
     }
@@ -85,12 +103,9 @@ export class InfectionCriteria {
         infectionCriteriaRejection
       );
     }
-    this.humidHours = checkWholeWithin(
-      draft.humidHours,
-      INFECTION_HUMID_HOURS,
-      'humidHours',
-      infectionCriteriaRejection
-    );
+    if (draft.humidHours !== undefined) {
+      this.humidHours = humidHoursOf(draft.humidHours);
+    }
     if (draft.minimumPrecipitation !== undefined) {
       this.minimumPrecipitation = minimumPrecipitationOf(
         draft.minimumPrecipitation
@@ -108,16 +123,13 @@ export class InfectionCriteria {
   }
 
   static fromChanges(changes: InfectionCriteriaChanges): InfectionCriteria {
-    const humidHours =
-      changes.humidHours ??
-      requiredForNewBlock(infectionCriteriaRejection, 'humidHours');
     const consecutiveDays =
       changes.consecutiveDays ??
       requiredForNewBlock(infectionCriteriaRejection, 'consecutiveDays');
     return new InfectionCriteria({
       minimumTemperature: changes.minimumTemperature ?? undefined,
       meanTemperature: changes.meanTemperature ?? undefined,
-      humidHours,
+      humidHours: changes.humidHours ?? undefined,
       minimumPrecipitation: changes.minimumPrecipitation ?? undefined,
       consecutiveDays,
       approximate: changes.approximate ?? undefined,
@@ -141,7 +153,7 @@ export class InfectionCriteria {
         changes.meanTemperature,
         this.meanTemperature
       ),
-      humidHours: changes.humidHours ?? this.humidHours,
+      humidHours: patchField(changes.humidHours, this.humidHours),
       minimumPrecipitation: patchField(
         changes.minimumPrecipitation,
         this.minimumPrecipitation
@@ -160,7 +172,7 @@ export class InfectionCriteria {
       ...(this.meanTemperature !== undefined && {
         meanTemperature: { ...this.meanTemperature }
       }),
-      humidHours: this.humidHours,
+      ...(this.humidHours !== undefined && { humidHours: this.humidHours }),
       ...(this.minimumPrecipitation !== undefined && {
         minimumPrecipitation: this.minimumPrecipitation
       }),

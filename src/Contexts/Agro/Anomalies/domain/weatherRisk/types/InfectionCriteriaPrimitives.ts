@@ -3,7 +3,7 @@ import type { MeanTemperatureBandPrimitives } from './MeanTemperatureBandPrimiti
 export type InfectionCriteriaPrimitives = {
   minimumTemperature?: number;
   meanTemperature?: MeanTemperatureBandPrimitives;
-  humidHours: number;
+  humidHours?: number;
   minimumPrecipitation?: number;
   consecutiveDays: number;
   approximate?: boolean;
@@ -13,7 +13,7 @@ export type InfectionCriteriaPrimitives = {
 export type InfectionCriteriaChanges = {
   minimumTemperature?: number | null;
   meanTemperature?: MeanTemperatureBandPrimitives | null;
-  humidHours?: number;
+  humidHours?: number | null;
   minimumPrecipitation?: number | null;
   consecutiveDays?: number;
   approximate?: boolean | null;

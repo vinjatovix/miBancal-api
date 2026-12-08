@@ -103,20 +103,25 @@ weatherRisks, cropsWithoutAnomalyList }`: one window per active pest with
     months before (July is matched as January), the same shift the emergence
     season uses. Southern entries are `approximate`; criteria are unchanged.
   - **`inSeason`**: a season month and a daily mean inside the season band,
-    bounds included. An unknown mean is not in season.
+    bounds included. A band may be open: with a minimum only, every mean at or
+    above it is inside; with a maximum only, every mean at or below it. An
+    unknown mean is not in season.
   - **`infection`**, present exactly when the sheet has criteria: `notMet` outside
-    the season months, whatever the weather; otherwise every requirement present
-    is checked (minimum ≥ `minimumTemperature`, mean in `meanTemperature`, humid
-    hours ≥ `humidHours`, precipitation ≥ `minimumPrecipitation`): any failed
-    requirement gives `notMet`, otherwise any missing measurement gives
-    `withoutWeather`, otherwise `met`.
+    the season months, whatever the weather; otherwise only the requirements the
+    criteria hold are checked (minimum ≥ `minimumTemperature`, mean in
+    `meanTemperature`, humid hours ≥ `humidHours`, precipitation ≥
+    `minimumPrecipitation`): any failed requirement gives `notMet`, otherwise a
+    missing measurement of a held requirement gives `withoutWeather`, otherwise
+    `met`. A measurement the criteria do not ask for never matters: a rule on
+    rain alone ignores the humid hours of the day, missing or not.
   - **`infectionEvents`**: each run of at least `consecutiveDays` `met` days, with
     `firstDay`, `requirementMetOn` (`firstDay` + `consecutiveDays` − 1),
     `lastDay` and a `timing` of `ended` (`lastDay` before `asOf`), `expected`
     (`firstDay` after `asOf`) or `underWay`; a `notMet` or `withoutWeather` day
     ends a run, and a run longer than needed is one event. Empty without criteria.
   - **`daysWithoutWeather`**: the days in a season month whose mean is unknown or
-    whose infection state is `withoutWeather`, each counted once.
+    whose infection state is `withoutWeather`, each counted once; a day lacking
+    only a measurement the criteria do not hold is not counted.
   - **`approximate`**: the season or the criteria are marked approximate, or the
     site is in the south.
   - Present `watch` as "in season: inspect", and an event as "infection
