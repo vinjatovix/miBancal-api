@@ -100,7 +100,8 @@ Created by the DDL-only migration `20261202120000-create-reminders-collection.js
 - **`reminders_userId_status_scheduledDate`** `{ userId: 1, status: 1, scheduledDate: 1, _id: 1 }`: serves the agenda filtered by state ("pending this week"), with its sort.
 - **`reminders_userId_scheduledDate`** `{ userId: 1, scheduledDate: 1, _id: 1 }`: serves the agenda with no state filter, with its sort.
 - **`reminders_userId_anomalySlug_status_scheduledDate`** `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }`, partial on `{ anomalySlug: { $exists: true } }`: serves `filter[anomaly]`, with or without a state filter. Created by the DDL-only migration `20261202130000-create-reminders-anomaly-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it). The `scheduledDate, _id` suffix, added to the decided `{ userId, anomalySlug, status }`, lets the outlook's query (several anomalies, pending, by due day) take its sort from the index; only linked reminders enter it.
-- The by-crop and by-bed lookups that the cascades of Iterations 81–82 need are not indexed yet.
+- **`reminders_userId_plantInstanceId_status_scheduledDate`** `{ userId: 1, plantInstanceId: 1, status: 1, scheduledDate: 1, _id: 1 }`, partial on `{ plantInstanceId: { $exists: true } }`: serves the crop-removal cascade (the owner's pending reminders of one crop, §6 rule 1) and the agenda's `filter[plantInstanceId]` with or without a state filter, with its sort. Created by the DDL-only migration `20261208120000-create-reminders-crop-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it). Only crop reminders enter it.
+- The by-bed lookup that the cascade of Iteration 82 needs is not indexed yet.
 
 ### 3.7 Final shape: origin, anomaly, cause, deferral and system resolution
 
@@ -166,8 +167,11 @@ Reminders are never generated in isolation. They are passively managed through a
 
 To protect data consistency and avoid ghost alerts, the system enforces automatic, database-level cascades:
 
-1. **PlantInstance Soft-Deletion `[TARGET STATE (Pending [Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion))]`:**
-   - When a `PlantInstance` is marked as deleted (`status = 'removed'`), any pending `Reminder` with `scope === 'instance'` targeting its ID is immediately updated to `'dismissed'` with `resolutionCode: 'instanceRemoved'`.
+1. **PlantInstance Soft-Deletion `[CURRENT STATE (Done in [Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion))]`:**
+   - When a gardener removes a crop, alone (`DELETE /api/v1/plant-instances/{id}`) or in a batch (`DELETE /api/v1/plant-instances/batch`), for any reason, the removal stages one `plant-instance.removed` event per crop in its own transaction ([event-bus.md](event-bus.md)). A refused removal stages nothing, and the removal answer is unchanged.
+   - The consumer `crop-removed-reminder-dismissal` (consumer worker) loads the owner's pending reminders of that crop through `reminders_userId_plantInstanceId_status_scheduledDate` and applies `dismissBySystem('instanceRemoved')` to each: `status: 'dismissed'`, `resolvedAt` and `metadata.updatedAt` at the consumer's clock, `metadata.updatedBy: 'system'`, version + 1, no `dismissedReason`. Completed and dismissed reminders are never loaded, so they stay as they are. The reminder is found by crop and owner, never by bed, so a reminder planned in a bed the crop has since left is dismissed too.
+   - The effect is applied once per event (`processed_events` claim in the same transaction). A reminder the gardener changes while the event is being applied makes the transaction conflict: the unit of work retries it and, if the conflict persists, the event goes back to the retry flow (`DomainConcurrentModificationException` is retryable), which re-reads it and skips it once it is no longer pending. After the dismissal the gardener keeps full control (§3.7): adding a `dismissedReason` keeps the code, reopening or completing removes it, and nothing dismisses it again.
+   - Not covered here: crops retired by the bed deletion cascade do not announce `plant-instance.removed`; their reminders are left to Iteration 82 (rule 2). No backfill for crops removed before this iteration.
 
 2. **Bed Deletion or Empty Bed `[TARGET STATE (Pending [Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion))]`:**
    - When a `Bed` is deleted, all pending Reminders linked to its `bedId` are automatically dismissed with `resolutionCode: 'bedRemoved'`.

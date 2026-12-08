@@ -5,6 +5,7 @@ import {
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { PlantInstanceRemoved } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
 import {
   DomainConflictException,
   InvalidArgumentException
@@ -80,6 +81,69 @@ describe('PlantInstance removal with a reason', () => {
     ).toThrow(DomainConflictException);
     expect(crop.endReason).toBe(CropEndReason.HARVESTED);
     expect(crop.endedAt?.toString()).toBe('2026-09-15');
+  });
+
+  describe('the removal announcement', () => {
+    it.each([
+      [CropEndReason.HARVESTED, harvestedOn('2026-09-15')],
+      [CropEndReason.DEAD, { reason: CropEndReason.DEAD }],
+      [CropEndReason.MISTAKE, { reason: CropEndReason.MISTAKE }]
+    ])(
+      'records exactly one removal of the crop ended as %s',
+      (reason, ending) => {
+        const crop = sownOn('2026-03-10');
+
+        crop.markAsRemoved(ending, 'remover', AT);
+
+        const events = crop.pullDomainEvents();
+        expect(events).toHaveLength(1);
+        expect(events[0]).toBeInstanceOf(PlantInstanceRemoved);
+        expect(events[0]?.aggregateId).toBe(crop.id);
+        expect(events[0]?.occurredAt).toEqual(AT);
+        expect(events[0]?.payload).toEqual({
+          plantInstanceId: crop.id,
+          ownerId: crop.userId,
+          reason,
+          removedAt: AT.toISOString(),
+          removedBy: 'remover'
+        });
+      }
+    );
+
+    it('records nothing when the crop is already removed', () => {
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED,
+        '2026-09-15'
+      );
+
+      expect(() =>
+        crop.markAsRemoved({ reason: CropEndReason.DEAD }, 'gardener', AT)
+      ).toThrow(DomainConflictException);
+      expect(crop.pullDomainEvents()).toEqual([]);
+    });
+
+    it('records nothing when the end day is out of range', () => {
+      const crop = sownOn('2026-03-10');
+
+      expect(() =>
+        crop.markAsRemoved(harvestedOn('2026-03-09'), 'gardener', AT)
+      ).toThrow(InvalidArgumentException);
+      expect(crop.pullDomainEvents()).toEqual([]);
+    });
+
+    it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
+      'records nothing when the growth status changes to %s without a removal',
+      (growthStatus) => {
+        const crop = PlantInstanceMother.withGrowthStatus(
+          CropGrowthStatus.GROWING
+        );
+
+        crop.updateDetails({ growthStatus }, 'gardener', AT);
+
+        expect(crop.instanceStatus).toBe(PlantInstanceLifecycleStatus.ACTIVE);
+        expect(crop.pullDomainEvents()).toEqual([]);
+      }
+    );
   });
 
   describe('the end day', () => {

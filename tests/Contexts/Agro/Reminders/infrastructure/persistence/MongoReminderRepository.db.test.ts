@@ -3,6 +3,7 @@ import { Binary, type Db } from 'mongodb';
 
 import { up as createRemindersCollection } from '../../../../../../migrations/scripts/20261202120000-create-reminders-collection.js';
 import { up as createRemindersAnomalyIndex } from '../../../../../../migrations/scripts/20261202130000-create-reminders-anomaly-index.js';
+import { up as createRemindersCropIndex } from '../../../../../../migrations/scripts/20261208120000-create-reminders-crop-index.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
@@ -86,6 +87,7 @@ describe('MongoReminderRepository', () => {
     db = context.db;
     await createRemindersCollection(db);
     await createRemindersAnomalyIndex(db);
+    await createRemindersCropIndex(db);
     repository =
       context.container.resolve<ReminderRepository>('reminderRepository');
   });
@@ -335,6 +337,120 @@ describe('MongoReminderRepository', () => {
       });
       expect(names).not.toContain('COLLSCAN');
       expect(names).not.toContain('SORT');
+    });
+  });
+
+  describe('findPendingForCrop', () => {
+    const idsOf = (found: Reminder[]): string[] =>
+      found.map((reminder) => reminder.id).sort((a, b) => a.localeCompare(b));
+
+    it('should return every pending reminder of the crop and none already resolved', async () => {
+      const userId = randomUserId();
+      const plantInstanceId = randomPlantInstanceId();
+      const bedId = randomBedId();
+      const pending = [
+        ReminderMother.forCrop(bedId, plantInstanceId, { userId }),
+        ReminderMother.forCrop(bedId, plantInstanceId, {
+          userId,
+          scheduledDate: '2026-12-20'
+        }),
+        ReminderMother.forCrop(bedId, plantInstanceId, {
+          userId,
+          type: 'fertilization'
+        })
+      ];
+      await createAll([
+        ...pending,
+        ReminderMother.forCrop(bedId, plantInstanceId, {
+          userId,
+          status: 'completed',
+          resolvedAt: ReminderMother.RESOLVED_AT
+        }),
+        ReminderMother.forCrop(bedId, plantInstanceId, {
+          userId,
+          status: 'dismissed',
+          resolvedAt: ReminderMother.RESOLVED_AT
+        })
+      ]);
+
+      const found = await repository.findPendingForCrop(
+        userId,
+        plantInstanceId
+      );
+
+      expect(idsOf(found)).toEqual(idsOf(pending));
+      expect(found.every((reminder) => reminder.isPending())).toBe(true);
+    });
+
+    it('should leave out reminders of other gardeners, of the bed and of other crops', async () => {
+      const userId = randomUserId();
+      const plantInstanceId = randomPlantInstanceId();
+      const bedId = randomBedId();
+      const own = ReminderMother.forCrop(bedId, plantInstanceId, { userId });
+      await createAll([
+        own,
+        ReminderMother.forCrop(bedId, plantInstanceId, {
+          userId: randomUserId()
+        }),
+        ReminderMother.forBed(bedId, { userId }),
+        ReminderMother.forCrop(bedId, randomPlantInstanceId(), { userId })
+      ]);
+
+      const found = await repository.findPendingForCrop(
+        userId,
+        plantInstanceId
+      );
+
+      expect(idsOf(found)).toEqual([own.id]);
+    });
+
+    it('should find a reminder of the crop planned in a bed it has left', async () => {
+      const userId = randomUserId();
+      const plantInstanceId = randomPlantInstanceId();
+      const plannedInOldBed = ReminderMother.forCrop(
+        randomBedId(),
+        plantInstanceId,
+        { userId }
+      );
+      await createAll([plannedInOldBed]);
+
+      const found = await repository.findPendingForCrop(
+        userId,
+        plantInstanceId
+      );
+
+      expect(idsOf(found)).toEqual([plannedInOldBed.id]);
+    });
+
+    it('should read the reminders of the crop from the crop index', async () => {
+      const userId = randomUserId();
+      const plantInstanceId = randomPlantInstanceId();
+      const otherCrops = Array.from({ length: 3000 }, (_, index) =>
+        reminderPersistenceMapper.toMongoDocument(
+          ReminderMother.pendingForCrop({
+            userId,
+            scheduledDate: CalendarDate.parse('2026-01-01', 'day')
+              .addDays(index % 365)
+              .toString()
+          })
+        )
+      );
+      await reminders().insertMany([
+        ...otherCrops,
+        reminderPersistenceMapper.toMongoDocument(
+          ReminderMother.pendingForCrop({ userId, plantInstanceId })
+        )
+      ]);
+
+      const stages = await planOfTheOnlyFind('reminders', () =>
+        repository.findPendingForCrop(userId, plantInstanceId)
+      );
+
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'reminders_userId_plantInstanceId_status_scheduledDate'
+      });
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
     });
   });
 

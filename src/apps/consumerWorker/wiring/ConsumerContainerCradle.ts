@@ -9,6 +9,8 @@ import type { PlantInstanceRepository } from '../../../Contexts/Agro/PlantInstan
 import type { PlantLikesCounterConsumer } from '../../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import type { PlantLikesCounterRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import type { PlantRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
+import type { DismissRemindersOnCropRemovedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
+import type { ReminderRepository } from '../../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import type {
   ConsumerDispatcher,
   DelayGate,
@@ -48,9 +50,12 @@ export type ConsumerContainerCradle = {
   plantRepository: PlantRepository;
   orphanedCropReader: OrphanedCropReader;
   plantInstanceRepository: PlantInstanceRepository;
+  reminderRepository: ReminderRepository;
+  clock: () => Date;
   unitOfWork: UnitOfWork;
   plantLikesCounterConsumer: PlantLikesCounterConsumer;
   removeCropsOnBedDeletedConsumer: RemoveCropsOnBedDeletedConsumer;
+  dismissRemindersOnCropRemovedConsumer: DismissRemindersOnCropRemovedConsumer;
   orphanedCropSweeper: OrphanedCropSweeper;
   consumerDispatcher: ConsumerDispatcher;
 };

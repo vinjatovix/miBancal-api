@@ -8,6 +8,8 @@ import { MongoPlantInstanceRepository } from '../../../src/Contexts/Agro/PlantIn
 import { PlantLikesCounterConsumer } from '../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import { MongoPlantLikesCounterRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import { DismissRemindersOnCropRemovedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
+import { MongoReminderRepository } from '../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import {
   ConsumerDispatcher,
   DelayGate,
@@ -159,6 +161,53 @@ describe('createConsumerContainer', () => {
     expect(handleSpy).toHaveBeenCalledTimes(1);
     expect(handleSpy).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'bed.deleted' })
+    );
+  });
+
+  it('registers the crop removal reminder dismissal with its repository and clock', () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    expect(container.resolve('reminderRepository')).toBeInstanceOf(
+      MongoReminderRepository
+    );
+    expect(container.resolve('clock')()).toBeInstanceOf(Date);
+    expect(
+      container.resolve('dismissRemindersOnCropRemovedConsumer')
+    ).toBeInstanceOf(DismissRemindersOnCropRemovedConsumer);
+  });
+
+  it('wires the reminder dismissal consumer into the resolved consumerDispatcher for crop removals', async () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    const reminderDismissalConsumer =
+      container.resolve<DismissRemindersOnCropRemovedConsumer>(
+        'dismissRemindersOnCropRemovedConsumer'
+      );
+    const handleSpy = jest
+      .spyOn(reminderDismissalConsumer, 'handle')
+      .mockResolvedValue(undefined);
+
+    await container.resolve<ConsumerDispatcher>('consumerDispatcher').dispatch({
+      eventId: '019318a0-0000-7000-8000-000000000001',
+      eventName: 'plant-instance.removed',
+      aggregateId: '00000000-0000-4000-8000-000000000001',
+      occurredAt: new Date().toISOString(),
+      payload: {}
+    });
+
+    expect(handleSpy).toHaveBeenCalledTimes(1);
+    expect(handleSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.removed' })
     );
   });
 

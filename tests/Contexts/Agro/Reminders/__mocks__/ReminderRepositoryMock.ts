@@ -64,6 +64,20 @@ export class ReminderRepositoryMock
     };
   }
 
+  async findPendingForCrop(
+    userId: string,
+    plantInstanceId: string
+  ): Promise<Reminder[]> {
+    return Array.from(this.storage.values())
+      .filter(
+        (reminder) =>
+          reminder.userId === userId &&
+          reminder.toPrimitives().plantInstanceId === plantInstanceId &&
+          reminder.isPending()
+      )
+      .map((reminder) => this.toDomain(this.toPrimitives(reminder)));
+  }
+
   async delete(id: string, expectedVersion: number): Promise<boolean> {
     this.deleteMock(id, expectedVersion);
 

@@ -409,6 +409,7 @@ Feature: Batch Plant Instances Operations
         And the bed stored version should be 1
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567820" should be removed
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567821" should be removed
+        And exactly 2 "plant-instance.removed" outbox records should be staged
 
     Scenario: Batch delete with stale version returns 412 and rolls back atomically
         Given a family exists
@@ -437,6 +438,7 @@ Feature: Batch Plant Instances Operations
         And response matches OpenAPI contract
         And the bed stored version should be 0
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567822" should be stored at 20, 20
+        And exactly 0 "plant-instance.removed" outbox records should be staged
 
     Scenario: Each crop of a batch removal keeps its own reason
         Given a family exists
@@ -461,6 +463,7 @@ Feature: Batch Plant Instances Operations
         And the stored crop "c2" should be removed with reason "dead", end day "2026-08-01" and growth status "dead"
         And the stored crop "c3" should be removed with reason "mistake", no end day and growth status "growing"
         And the beds "North" should be stored at version 1
+        And exactly 3 "plant-instance.removed" outbox records should be staged
 
     Scenario Outline: A batch removal with an item with <case> changes nothing
         Given a family exists
@@ -483,6 +486,7 @@ Feature: Batch Plant Instances Operations
         And the response errors should include "<field>"
         And the bed "North" should be stored at version 0 with its crops unchanged
         And the bed "North" should hold 2 active crops
+        And exactly 0 "plant-instance.removed" outbox records should be staged
 
         Examples:
             | case                         | second                                              | field           |

@@ -20,7 +20,10 @@ import { createBedId, type BedId } from '../../../Beds/domain/BedId.js';
 import { createPlantId, type PlantId } from '../../../Plants/domain/PlantId.js';
 import { bedEntryDayOf, type BedEntryDays } from '../bedEntryDay.js';
 import { boughtSeedlingAfter } from '../boughtSeedlingAfter.js';
-import { PlantInstanceTransplanted } from '../events/index.js';
+import {
+  PlantInstanceRemoved,
+  PlantInstanceTransplanted
+} from '../events/index.js';
 import { growthStatusAfterTransplant } from '../growthStatusAfterTransplant.js';
 import {
   createPlantInstanceId,
@@ -339,6 +342,18 @@ export class PlantInstance
       },
       actingUser,
       at
+    );
+    this.record(
+      new PlantInstanceRemoved(
+        {
+          plantInstanceId: this.id,
+          ownerId: this.props.userId,
+          reason: ending.reason,
+          removedAt: at.toISOString(),
+          removedBy: actingUser
+        },
+        at
+      )
     );
   }
 

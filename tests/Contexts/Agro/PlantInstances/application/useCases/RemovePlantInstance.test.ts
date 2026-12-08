@@ -5,17 +5,20 @@ import {
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { PlantInstanceRemoved } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import {
   createUserId,
   randomUserId
 } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import type { EventBus } from '../../../../../../src/Contexts/shared/application/eventBus/index.js';
 import {
   DomainConflictException,
   DomainNotFoundException,
   DomainStaleVersionException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import type { DomainEvent } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
@@ -29,6 +32,7 @@ describe('RemovePlantInstance', () => {
   let bedRepository: BedRepositoryMock;
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let unitOfWork: UnitOfWorkMock;
+  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
   let useCase: RemovePlantInstance;
 
   const user: UserSessionInfo = {
@@ -38,15 +42,30 @@ describe('RemovePlantInstance', () => {
     roles: ['user']
   };
 
+  function seedCrop(): PlantInstance {
+    const bed = BedFactory.fromUser(user);
+    bedRepository.addToStorage(bed);
+    const crop = PlantInstanceMother.create({
+      userId: createUserId(user.id),
+      bedId: bed.id
+    });
+    plantInstanceRepository.addToStorage(crop);
+
+    return crop;
+  }
+
   beforeEach(() => {
     bedRepository = new BedRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     unitOfWork = new UnitOfWorkMock();
+    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
+    const eventBus: EventBus = { publish, subscribe: jest.fn() };
 
     useCase = new RemovePlantInstance({
       bedRepository,
       plantInstanceRepository,
-      unitOfWork
+      unitOfWork,
+      eventBus
     });
   });
 
@@ -175,6 +194,7 @@ describe('RemovePlantInstance', () => {
         Object.keys((rejection as InvalidArgumentException).errors ?? {})
       ).toEqual(['endedAt']);
       expect(unitOfWork.runCount).toBe(0);
+      expect(publish).not.toHaveBeenCalled();
       expect(plantInstanceRepository.getStored(crop.id)?.instanceStatus).toBe(
         PlantInstanceLifecycleStatus.ACTIVE
       );
@@ -185,18 +205,6 @@ describe('RemovePlantInstance', () => {
   });
 
   describe('unit of work', () => {
-    function seedCrop(): PlantInstance {
-      const bed = BedFactory.fromUser(user);
-      bedRepository.addToStorage(bed);
-      const crop = PlantInstanceMother.create({
-        userId: createUserId(user.id),
-        bedId: bed.id
-      });
-      plantInstanceRepository.addToStorage(crop);
-
-      return crop;
-    }
-
     it('raises the bed version and removes the crop inside one unit', async () => {
       const crop = seedCrop();
       const raiseBed = unitOfWork.trace(
@@ -244,7 +252,61 @@ describe('RemovePlantInstance', () => {
         ).rejects.toBeInstanceOf(DomainStaleVersionException);
 
         expect(unitOfWork.runCount).toBe(0);
+        expect(publish).not.toHaveBeenCalled();
       }
     );
+  });
+
+  describe('announcing the removal', () => {
+    it('publishes the single removal inside the unit, after the crop write', async () => {
+      const crop = seedCrop();
+      const removeCrop = unitOfWork.trace(
+        'removeCrop',
+        plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
+      );
+      jest
+        .spyOn(plantInstanceRepository, 'updateWithDiff')
+        .mockImplementation(removeCrop);
+      publish.mockImplementation(
+        unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
+      );
+
+      await useCase.execute(crop.id, user, [crop.version], BY_MISTAKE);
+
+      expect(unitOfWork.tracedCalls).toEqual([
+        { name: 'removeCrop', insideUnit: true, unit: 1 },
+        { name: 'publish', insideUnit: true, unit: 1 }
+      ]);
+      expect(publish).toHaveBeenCalledTimes(1);
+      const published = publish.mock.calls[0]?.[0] ?? [];
+      expect(published).toHaveLength(1);
+      expect(published[0]).toBeInstanceOf(PlantInstanceRemoved);
+      expect(published[0]?.aggregateId).toBe(crop.id);
+      expect(published[0]?.payload).toMatchObject({
+        ownerId: user.id,
+        reason: CropEndReason.MISTAKE,
+        removedBy: user.username
+      });
+    });
+
+    it('announces the removal again when the unit retries its work', async () => {
+      const crop = seedCrop();
+      // The mock has no rollback, so a replayed bed raise would conflict.
+      jest
+        .spyOn(bedRepository, 'conditionalIncrementVersion')
+        .mockResolvedValue();
+      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+        await work();
+        return work();
+      });
+
+      await useCase.execute(crop.id, user, [crop.version], BY_MISTAKE);
+
+      expect(
+        publish.mock.calls.map(([events]) =>
+          events.map((event) => event.aggregateId)
+        )
+      ).toEqual([[crop.id], [crop.id]]);
+    });
   });
 });

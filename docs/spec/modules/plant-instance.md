@@ -129,6 +129,7 @@ Removing a crop is a soft delete that says why the crop leaves: `PlantInstance.m
 - **`harvested` / `dead`**: the end day `endedAt` defaults to the current UTC day. It may not be earlier than the day the crop entered its current bed (latest transplant day, else a bought seedling's `plantedAt`, else `sownAt`; one domain rule, `bedEntryDayOf`, which the location layout also uses to list it as each crop's `enteredAt`, so clients can bound the end day) nor a day that has not started anywhere on Earth (later than the UTC day of now + 14 h, so a client's local "today" is never refused); `400` on `endedAt` (`items.<i>.endedAt` in a batch, which then changes nothing). The reason becomes the crop's final `growthStatus` (a crop marked `harvested` may end as `dead`).
 - **`mistake`**: no end day (`endedAt` with it is refused), growth status unchanged; it never counts for rotation and the history leaves it out unless asked for.
 - A crop already removed is not found by the removal (`404`) and keeps its reason and day. The bed-deletion cascade stays a reasonless removal.
+- **Announced** ([Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion)): every accepted removal, single or batch, records `plant-instance.removed` (Sec. 7.3), staged in the outbox in the removal transaction, so the crop's pending reminders are dismissed ([reminders.md §6](./reminders.md#6-cascading-invalidation-rules)). A refused removal stages nothing; the answer (`204`, no body) is unchanged. The bed-deletion cascade and growth-status changes to `harvested` or `dead` announce nothing.
 - **No undo in this round**: a crop removed with the wrong reason or day is placed again as a new crop. The restore workflow below stays a target.
 - A crop marked `harvested` or `dead` by an update but not removed still takes its space (Sec. 5.1).
 
@@ -263,6 +264,7 @@ Spatial validation is delegated to SpatialService.
 ## 7.3 PlantInstance → Events
 
 - `plant-instance.transplanted` ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): recorded by `transplantTo`, one per moved crop, staged in the outbox in the same transaction as the move. Payload `{ plantInstanceId, ownerId, fromBedId, toBedId, transplantedAt, transplantedBy }`; partition key `plantInstanceId`. No consumer yet (see event-bus.md).
+- `plant-instance.removed` ([Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion)): recorded by `markAsRemoved`, one per removed crop and only when the removal is accepted, staged in the outbox in the same transaction as the single or batch removal. Payload `{ plantInstanceId, ownerId, reason, removedAt, removedBy }`; partition key `plantInstanceId`. Consumer: `crop-removed-reminder-dismissal` (see event-bus.md). Not recorded by the bed-deletion cascade, which writes outside the aggregate.
 - other events modify or annotate state over time (future)
 - PlantInstance does not own event logic
 
@@ -297,7 +299,7 @@ Spatial validation is delegated to SpatialService.
 ## Partial
 
 - lifecycle state machine not formalized
-- event integration: only `plant-instance.transplanted` is published so far
+- event integration: only `plant-instance.transplanted` and `plant-instance.removed` are published so far
 - persistence contract incomplete
 - validation rules still evolving
 - the existing `addPlantToBed.ts` use case and tests are written for the embedded model and must be completely re-architected.

@@ -13,6 +13,7 @@ Feature: Remove Plant Instance (Crop)
         Then the response status code should be 204
         And the bed stored version should be 1
         And the crop should be removed with reason "harvested", end day "2026-09-15" and growth status "harvested"
+        And exactly 1 "plant-instance.removed" outbox records should be staged
 
     Scenario: Removing a crop with stale If-Match returns 412
         Given a family exists
@@ -24,6 +25,7 @@ Feature: Remove Plant Instance (Crop)
         Then the response status code should be 412
         And response matches OpenAPI contract
         And the bed stored version should be 0
+        And exactly 0 "plant-instance.removed" outbox records should be staged
 
     Scenario: Removing a crop without If-Match returns 428
         Given a family exists
@@ -93,6 +95,7 @@ Feature: Remove Plant Instance (Crop)
         And the response errors should include "<field>"
         And the bed stored version should be 0
         And the bed should hold 1 active crops
+        And exactly 0 "plant-instance.removed" outbox records should be staged
 
         Examples:
             | case                                       | query                                    | field   |

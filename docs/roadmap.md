@@ -1940,11 +1940,13 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ## Iteration 81: Dismiss Reminders on PlantInstance Deletion
 
-**Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
+**Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [event-bus.md](spec/modules/event-bus.md), [plant-instance.md](spec/modules/plant-instance.md)
 
+- **Status**: ✅ Delivered (2026-12-08, branch `109-dismiss-reminders-crop-removal`, [spec](../specs/109-dismiss-reminders-crop-removal/spec.md)). The crop aggregate records `plant-instance.removed` on every accepted removal (single and batch, any reason), staged in the outbox in the removal transaction; the consumer `crop-removed-reminder-dismissal` (consumer worker) dismisses the crop's pending reminders with `instanceRemoved` through the new by-crop index (DDL-only migration `20261208120000-create-reminders-crop-index.js`). Removal answers unchanged. Rules in [reminders.md §6](spec/modules/reminders.md#6-cascading-invalidation-rules).
+  - **Scope narrowed** (decided in specify): the bed deletion cascade retires crops in bulk outside the aggregate and announces nothing, so the reminders of a deleted bed's crops are left to Iteration 82.
 - **Value delivered**: Prevents ghost alerts for plants that no longer exist.
-- **Definition of Done**: Soft-deleting a PlantInstance triggers cascading dismissal of its pending Reminders, with `resolutionCode: 'instanceRemoved'` ([reminders.md §3.7](spec/modules/reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution)); `dismissedReason` is left untouched. Adds the by-crop index left out by Iteration 79.
-- **Dependencies**: Iteration 80, Iteration 22.
+- **Definition of Done**: Removing a crop, alone or in a batch, dismisses its pending Reminders, with `resolutionCode: 'instanceRemoved'` ([reminders.md §3.7](spec/modules/reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution)); `dismissedReason` is left untouched. Adds the by-crop index left out by Iteration 79. The bed deletion cascade is left to Iteration 82.
+- **Dependencies**: Iteration 22, Iteration 79 (its final-shape amendment: `resolutionCode` and the system dismissal). It does not need Iteration 80, which was listed here before.
 - **Risks**: None.
 - **Prompt for /speckit.specify**:
   ```text
@@ -1959,6 +1961,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 - **Value delivered**: Cleans up schedules when entire physical structures are removed.
 - **Definition of Done**: Deleting a Bed dismisses all associated pending Reminders in cascade, with `resolutionCode: 'bedRemoved'`; a bed left with no living crop dismisses its crop-dependent bed reminders with `resolutionCode: 'bedEmptied'` (which types count as crop-dependent is settled in specify) ([reminders.md §3.7](spec/modules/reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution)). Adds the by-bed index left out by Iteration 79.
+  - **Left by Iteration 81**: the crops retired by the bed cascade do not announce `plant-instance.removed`, so their reminders are this iteration's. A crop transplanted into the deleted bed may have reminders planned in its earlier bed: looking only by `bedId` misses them; look by the bed's crops too (the by-crop index of Iteration 81 serves that).
 - **Dependencies**: Iteration 81.
 - **Risks**: None.
 - **Prompt for /speckit.specify**:

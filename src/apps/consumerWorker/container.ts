@@ -19,6 +19,10 @@ import { PlantQueryMapper } from '../../Contexts/Agro/Plants/infrastructure/pers
 import { MongoPlantLikesCounterRepository } from '../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import { plantPersistenceMapper } from '../../Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
+import { DismissRemindersOnCropRemovedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
+import type { ReminderRepository } from '../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
+import { MongoReminderRepository } from '../../Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
+import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import {
   DelayGate,
   FailureClassifier,
@@ -123,10 +127,21 @@ export function createConsumerContainer({
           plantInstancePersistenceMapper
         })
     ).singleton(),
+    reminderRepository: asFunction(
+      ({ db: database }: ConsumerContainerCradle): ReminderRepository =>
+        new MongoReminderRepository({
+          db: database,
+          reminderPersistenceMapper
+        })
+    ).singleton(),
+    clock: asValue(() => new Date()),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
     plantLikesCounterConsumer: asClass(PlantLikesCounterConsumer).singleton(),
     removeCropsOnBedDeletedConsumer: asClass(
       RemoveCropsOnBedDeletedConsumer
+    ).singleton(),
+    dismissRemindersOnCropRemovedConsumer: asClass(
+      DismissRemindersOnCropRemovedConsumer
     ).singleton(),
     orphanedCropSweeper: asClass(OrphanedCropSweeper).singleton(),
     consumerDispatcher: asFunction(() =>
