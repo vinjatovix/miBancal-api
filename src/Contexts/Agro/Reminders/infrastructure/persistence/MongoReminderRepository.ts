@@ -108,6 +108,24 @@ export class MongoReminderRepository
     return this.findAll({ ...options, sort: withDayOrder(options.sort) });
   }
 
+  async findPendingForCrop(
+    userId: string,
+    plantInstanceId: string
+  ): Promise<Reminder[]> {
+    const documents = await this.collection()
+      .find<MongoReminderDocument>(
+        {
+          userId: toMongoId(userId),
+          plantInstanceId: toMongoId(plantInstanceId),
+          status: 'pending'
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   public override async delete(
     id: string,
     expectedVersion: number

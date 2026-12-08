@@ -1,6 +1,8 @@
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
+import type { EventBus } from '../../../../shared/application/eventBus/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type { PlantInstancePrimitives } from '../../domain/entities/types/index.js';
 import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -21,21 +23,25 @@ export type RemovePlantInstanceBatchDependencies = {
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
   unitOfWork: UnitOfWork;
+  eventBus: EventBus;
 };
 
 export class RemovePlantInstanceBatch {
   private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly unitOfWork: UnitOfWork;
+  private readonly eventBus: EventBus;
 
   constructor({
     bedRepository,
     plantInstanceRepository,
-    unitOfWork
+    unitOfWork,
+    eventBus
   }: RemovePlantInstanceBatchDependencies) {
     this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.unitOfWork = unitOfWork;
+    this.eventBus = eventBus;
   }
 
   async execute(
@@ -50,20 +56,26 @@ export class RemovePlantInstanceBatch {
     });
 
     const at = new Date();
-    const diffs: Array<{
+    const removals: Array<{
       current: PlantInstancePrimitives;
-      updated: PlantInstancePrimitives;
+      crop: PlantInstance;
     }> = [];
 
     for (const [index, item] of input.items.entries()) {
       const crop = cropsMap.get(createPlantInstanceId(item.id))!;
-      const currentPrimitives = crop.toPrimitives();
+      const current = crop.toPrimitives();
       atBatchItem(index, () => {
         crop.markAsRemoved(parseCropEnding(item), user.username, at);
       });
-      const updatedPrimitives = crop.toPrimitives();
-      diffs.push({ current: currentPrimitives, updated: updatedPrimitives });
+      removals.push({ current, crop });
     }
+
+    const diffs = removals.map(({ current, crop }) => ({
+      current,
+      updated: crop.toPrimitives()
+    }));
+    // Pulled before `run` because the unit of work may retry its callback.
+    const events = removals.flatMap(({ crop }) => crop.pullDomainEvents());
 
     await this.unitOfWork.run(async () => {
       await this.bedRepository.conditionalIncrementVersion(bed.id, bed.version);
@@ -71,6 +83,7 @@ export class RemovePlantInstanceBatch {
       for (const { current, updated } of diffs) {
         await this.plantInstanceRepository.updateWithDiff(current, updated);
       }
+      await this.eventBus.publish(events);
     });
   }
 }

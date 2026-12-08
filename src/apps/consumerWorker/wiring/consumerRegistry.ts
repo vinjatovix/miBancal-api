@@ -14,7 +14,11 @@ export type DomainEventConsumerComponentKey = {
 }[keyof ConsumerContainerCradle];
 
 export const CONSUMER_REGISTRATIONS: readonly DomainEventConsumerComponentKey[] =
-  ['plantLikesCounterConsumer', 'removeCropsOnBedDeletedConsumer'];
+  [
+    'plantLikesCounterConsumer',
+    'removeCropsOnBedDeletedConsumer',
+    'dismissRemindersOnCropRemovedConsumer'
+  ];
 
 export function buildConsumerDispatcher(
   container: ConsumerContainer

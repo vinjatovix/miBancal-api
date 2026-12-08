@@ -59,10 +59,11 @@ const buildContainer = (
 };
 
 describe('consumerRegistry', () => {
-  it('registers the plant likes counter and the bed deletion crop cascade consumers', () => {
+  it('registers the plant likes counter, the bed deletion crop cascade and the crop removal reminder dismissal consumers', () => {
     expect(CONSUMER_REGISTRATIONS).toEqual([
       'plantLikesCounterConsumer',
-      'removeCropsOnBedDeletedConsumer'
+      'removeCropsOnBedDeletedConsumer',
+      'dismissRemindersOnCropRemovedConsumer'
     ]);
   });
 
@@ -77,6 +78,10 @@ describe('consumerRegistry', () => {
       removeCropsOnBedDeletedConsumer: buildConsumer(
         'bed-deleted-crop-cascade',
         ['bed.deleted']
+      ),
+      dismissRemindersOnCropRemovedConsumer: buildConsumer(
+        'crop-removed-reminder-dismissal',
+        ['plant-instance.removed']
       )
     };
     const { container, resolve } = buildContainer(consumersByKey, logger);
@@ -99,15 +104,21 @@ describe('consumerRegistry', () => {
     const cropCascadeConsumer = buildConsumer('bed-deleted-crop-cascade', [
       'bed.deleted'
     ]);
+    const reminderDismissalConsumer = buildConsumer(
+      'crop-removed-reminder-dismissal',
+      ['plant-instance.removed']
+    );
     const consumersByKey: Record<string, FakeConsumer> = {
       plantLikesCounterConsumer: plantLikesConsumer,
-      removeCropsOnBedDeletedConsumer: cropCascadeConsumer
+      removeCropsOnBedDeletedConsumer: cropCascadeConsumer,
+      dismissRemindersOnCropRemovedConsumer: reminderDismissalConsumer
     };
     const { container } = buildContainer(consumersByKey, logger);
     const dispatcher = buildConsumerDispatcher(container);
 
     await dispatcher.dispatch(buildEnvelope('plant.liked'));
     await dispatcher.dispatch(buildEnvelope('bed.deleted'));
+    await dispatcher.dispatch(buildEnvelope('plant-instance.removed'));
     await dispatcher.dispatch(buildEnvelope('unrelated.event'));
 
     expect(plantLikesConsumer.handle).toHaveBeenCalledTimes(1);
@@ -117,6 +128,10 @@ describe('consumerRegistry', () => {
     expect(cropCascadeConsumer.handle).toHaveBeenCalledTimes(1);
     expect(cropCascadeConsumer.handle).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'bed.deleted' })
+    );
+    expect(reminderDismissalConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(reminderDismissalConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.removed' })
     );
   });
 });
