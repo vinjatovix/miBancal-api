@@ -2,6 +2,7 @@ import type { AwilixContainer } from 'awilix';
 import type { Admin, Consumer, Kafka, Producer } from 'kafkajs';
 import type { Db, MongoClient } from 'mongodb';
 
+import type { BedRepository } from '../../../Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import type { RemoveCropsOnBedDeletedConsumer } from '../../../Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import type { OrphanedCropReader } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
 import type { OrphanedCropSweeper } from '../../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
@@ -9,6 +10,8 @@ import type { PlantInstanceRepository } from '../../../Contexts/Agro/PlantInstan
 import type { PlantLikesCounterConsumer } from '../../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import type { PlantLikesCounterRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import type { PlantRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
+import type { DismissRemindersOnBedDeletedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
+import type { DismissRemindersOnBedEmptiedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import type { DismissRemindersOnCropRemovedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
 import type { ReminderRepository } from '../../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import type {
@@ -50,12 +53,15 @@ export type ConsumerContainerCradle = {
   plantRepository: PlantRepository;
   orphanedCropReader: OrphanedCropReader;
   plantInstanceRepository: PlantInstanceRepository;
+  bedRepository: BedRepository;
   reminderRepository: ReminderRepository;
   clock: () => Date;
   unitOfWork: UnitOfWork;
   plantLikesCounterConsumer: PlantLikesCounterConsumer;
   removeCropsOnBedDeletedConsumer: RemoveCropsOnBedDeletedConsumer;
   dismissRemindersOnCropRemovedConsumer: DismissRemindersOnCropRemovedConsumer;
+  dismissRemindersOnBedDeletedConsumer: DismissRemindersOnBedDeletedConsumer;
+  dismissRemindersOnBedEmptiedConsumer: DismissRemindersOnBedEmptiedConsumer;
   orphanedCropSweeper: OrphanedCropSweeper;
   consumerDispatcher: ConsumerDispatcher;
 };

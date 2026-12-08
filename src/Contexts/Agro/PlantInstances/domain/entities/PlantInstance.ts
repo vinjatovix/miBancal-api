@@ -348,6 +348,7 @@ export class PlantInstance
         {
           plantInstanceId: this.id,
           ownerId: this.props.userId,
+          bedId: this.props.bedId,
           reason: ending.reason,
           removedAt: at.toISOString(),
           removedBy: actingUser

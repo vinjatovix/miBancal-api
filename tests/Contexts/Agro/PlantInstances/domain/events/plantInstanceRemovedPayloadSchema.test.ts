@@ -10,6 +10,7 @@ describe('plantInstanceRemovedPayloadSchema', () => {
     ...new PlantInstanceRemoved({
       plantInstanceId: random.uuid(),
       ownerId: random.uuid(),
+      bedId: random.uuid(),
       reason: CropEndReason.DEAD,
       removedAt: '2026-12-08T10:15:30.000Z',
       removedBy: 'gardener'
@@ -36,7 +37,8 @@ describe('plantInstanceRemovedPayloadSchema', () => {
   it.each([
     ['without the user who removed the crop', { removedBy: undefined }],
     ['with an empty remover', { removedBy: '' }],
-    ['without a reason', { reason: undefined }]
+    ['without a reason', { reason: undefined }],
+    ['produced before it named the bed', { bedId: undefined }]
   ])('keeps reading a payload %s, a field it does not read', (_case, gap) => {
     const result = plantInstanceRemovedPayloadSchema.safeParse({
       ...validPayload(),
@@ -49,7 +51,7 @@ describe('plantInstanceRemovedPayloadSchema', () => {
   it('keeps reading a payload that gained fields it does not know', () => {
     const result = plantInstanceRemovedPayloadSchema.safeParse({
       ...validPayload(),
-      bedId: random.uuid()
+      removalNote: 'pulled by hand'
     });
 
     expect(result.success).toBe(true);

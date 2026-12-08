@@ -1140,4 +1140,92 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       );
     });
   });
+
+  describe('findIdsRetiredWithBed', () => {
+    const userId = randomUserId();
+    const bedId = randomBedId();
+    const DELETED_AT = new Date('2026-12-08T10:15:30.000Z');
+    const BEFORE_DELETION = new Date('2026-12-01T09:00:00.000Z');
+
+    const retiredIds = async (): Promise<string[]> =>
+      (await repository.findIdsRetiredWithBed(bedId, userId, DELETED_AT)).sort(
+        (a, b) => a.localeCompare(b)
+      );
+
+    const sorted = (ids: string[]): string[] =>
+      [...ids].sort((a, b) => a.localeCompare(b));
+
+    it('returns the crops still in the bed and those removed with it', async () => {
+      const stillGrowing = PlantInstanceMother.create({ userId, bedId });
+      const removedWithTheBed = PlantInstanceMother.legacyRemoved({
+        userId,
+        bedId,
+        removedAt: DELETED_AT
+      });
+      const sweptLater = PlantInstanceMother.legacyRemoved({
+        userId,
+        bedId,
+        removedAt: new Date('2026-12-09T03:00:00.000Z')
+      });
+      await repository.saveMany([stillGrowing, removedWithTheBed, sweptLater]);
+
+      const found = await retiredIds();
+
+      expect(found).toEqual(
+        sorted([stillGrowing.id, removedWithTheBed.id, sweptLater.id])
+      );
+    });
+
+    it('returns a crop moved into the bed from another bed', async () => {
+      const movedIn = PlantInstanceMother.withTransplants(
+        [randomBedId(), bedId],
+        ['2026-04-15'],
+        { userId }
+      );
+      await repository.save(movedIn);
+
+      const found = await retiredIds();
+
+      expect(found).toEqual([movedIn.id]);
+    });
+
+    it('leaves out crops moved out, removed before the deletion, or of another gardener', async () => {
+      await repository.saveMany([
+        PlantInstanceMother.withTransplants(
+          [bedId, randomBedId()],
+          ['2026-04-15'],
+          { userId }
+        ),
+        PlantInstanceMother.removedWith(CropEndReason.HARVESTED, '2026-11-30', {
+          userId,
+          bedId,
+          removedAt: BEFORE_DELETION
+        }),
+        PlantInstanceMother.create({ userId: randomUserId(), bedId })
+      ]);
+
+      const found = await retiredIds();
+
+      expect(found).toEqual([]);
+    });
+
+    it('reads the crops of the bed through the bed index, never COLLSCAN', async () => {
+      await repository.saveMany([
+        PlantInstanceMother.create({ userId, bedId }),
+        ...Array.from({ length: 20 }, () =>
+          PlantInstanceMother.create({ userId, bedId: randomBedId() })
+        )
+      ]);
+
+      const plan = await planOfTheOnlyFind('plant_instances', () =>
+        repository.findIdsRetiredWithBed(bedId, userId, DELETED_AT)
+      );
+
+      expect(plan).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'plant_instances_user_bed_idx'
+      });
+      expect(plan.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+    });
+  });
 });

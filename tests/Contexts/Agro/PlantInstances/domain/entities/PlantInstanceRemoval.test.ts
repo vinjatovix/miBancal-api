@@ -103,12 +103,28 @@ describe('PlantInstance removal with a reason', () => {
         expect(events[0]?.payload).toEqual({
           plantInstanceId: crop.id,
           ownerId: crop.userId,
+          bedId: crop.bedId,
           reason,
           removedAt: AT.toISOString(),
           removedBy: 'remover'
         });
       }
     );
+
+    it('names the bed a moved crop was in when it was removed, not the one it left', () => {
+      const leftBed = randomBedId();
+      const currentBed = randomBedId();
+      const crop = PlantInstanceMother.withTransplants(
+        [leftBed, currentBed],
+        ['2026-04-15']
+      );
+
+      crop.markAsRemoved({ reason: CropEndReason.DEAD }, 'gardener', AT);
+
+      expect(crop.pullDomainEvents()[0]?.payload).toMatchObject({
+        bedId: currentBed
+      });
+    });
 
     it('records nothing when the crop is already removed', () => {
       const crop = PlantInstanceMother.removedWith(

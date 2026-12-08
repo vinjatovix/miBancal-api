@@ -108,22 +108,24 @@ export class MongoReminderRepository
     return this.findAll({ ...options, sort: withDayOrder(options.sort) });
   }
 
-  async findPendingForCrop(
-    userId: string,
-    plantInstanceId: string
-  ): Promise<Reminder[]> {
-    const documents = await this.collection()
-      .find<MongoReminderDocument>(
-        {
-          userId: toMongoId(userId),
-          plantInstanceId: toMongoId(plantInstanceId),
-          status: 'pending'
-        },
-        this.sessionOptions()
-      )
-      .toArray();
+  async findPendingForBed(userId: string, bedId: string): Promise<Reminder[]> {
+    return this.findAllPending({
+      userId: toMongoId(userId),
+      bedId: toMongoId(bedId),
+      scope: 'bed'
+    });
+  }
 
-    return documents.map((document) => this.toDomain(document));
+  async findPendingForCrops(
+    userId: string,
+    plantInstanceIds: string[]
+  ): Promise<Reminder[]> {
+    if (plantInstanceIds.length === 0) return [];
+
+    return this.findAllPending({
+      userId: toMongoId(userId),
+      plantInstanceId: { $in: plantInstanceIds.map((id) => toMongoId(id)) }
+    });
   }
 
   public override async delete(
@@ -131,5 +133,18 @@ export class MongoReminderRepository
     expectedVersion: number
   ): Promise<boolean> {
     return super.delete(id, expectedVersion);
+  }
+
+  private async findAllPending(
+    filter: Record<string, unknown>
+  ): Promise<Reminder[]> {
+    const documents = await this.collection()
+      .find<MongoReminderDocument>(
+        { ...filter, status: 'pending' },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
   }
 }

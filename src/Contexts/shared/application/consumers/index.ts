@@ -12,6 +12,7 @@ export {
   type IdempotentDomainEventConsumerDependencies
 } from './IdempotentDomainEventConsumer.js';
 export type { MessagePublisher, OutboundMessage } from './MessagePublisher.js';
+export { parseEventPayload } from './parseEventPayload.js';
 export type { RetryConfig, RetryLevelConfig } from './RetryConfig.js';
 export {
   LAST_ERROR_MAX_LENGTH,

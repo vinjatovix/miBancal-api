@@ -1,6 +1,7 @@
 import type { MongoClient } from 'mongodb';
 
 import { createConsumerContainer } from '../../../src/apps/consumerWorker/container.js';
+import { MongoBedRepository } from '../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { OrphanedCropSweeper } from '../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import { MongoOrphanedCropReader } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
@@ -8,11 +9,14 @@ import { MongoPlantInstanceRepository } from '../../../src/Contexts/Agro/PlantIn
 import { PlantLikesCounterConsumer } from '../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import { MongoPlantLikesCounterRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import { DismissRemindersOnBedDeletedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
+import { DismissRemindersOnBedEmptiedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
 import { MongoReminderRepository } from '../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import {
   ConsumerDispatcher,
   DelayGate,
+  type DomainEventConsumer,
   FailureClassifier,
   RetryContext,
   RetryPolicy,
@@ -122,7 +126,6 @@ describe('createConsumerContainer', () => {
     expect(container.resolve('orphanedCropReader')).toBeInstanceOf(
       MongoOrphanedCropReader
     );
-    expect(container.hasRegistration('bedRepository')).toBe(false);
     expect(container.resolve('plantInstanceRepository')).toBeInstanceOf(
       MongoPlantInstanceRepository
     );
@@ -131,36 +134,6 @@ describe('createConsumerContainer', () => {
     );
     expect(container.resolve('orphanedCropSweeper')).toBeInstanceOf(
       OrphanedCropSweeper
-    );
-  });
-
-  it('wires the crop cascade consumer into the resolved consumerDispatcher for bed deletions', async () => {
-    const container = createConsumerContainer({
-      db,
-      client,
-      logger,
-      consumerConfig
-    });
-
-    const cropCascadeConsumer =
-      container.resolve<RemoveCropsOnBedDeletedConsumer>(
-        'removeCropsOnBedDeletedConsumer'
-      );
-    const handleSpy = jest
-      .spyOn(cropCascadeConsumer, 'handle')
-      .mockResolvedValue(undefined);
-
-    await container.resolve<ConsumerDispatcher>('consumerDispatcher').dispatch({
-      eventId: '019318a0-0000-7000-8000-000000000000',
-      eventName: 'bed.deleted',
-      aggregateId: '00000000-0000-4000-8000-000000000000',
-      occurredAt: new Date().toISOString(),
-      payload: {}
-    });
-
-    expect(handleSpy).toHaveBeenCalledTimes(1);
-    expect(handleSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ eventName: 'bed.deleted' })
     );
   });
 
@@ -181,7 +154,7 @@ describe('createConsumerContainer', () => {
     ).toBeInstanceOf(DismissRemindersOnCropRemovedConsumer);
   });
 
-  it('wires the reminder dismissal consumer into the resolved consumerDispatcher for crop removals', async () => {
+  it('routes plant-instance.removed to both crop and bed emptying reminder dismissal consumers', async () => {
     const container = createConsumerContainer({
       db,
       client,
@@ -189,12 +162,17 @@ describe('createConsumerContainer', () => {
       consumerConfig
     });
 
-    const reminderDismissalConsumer =
-      container.resolve<DismissRemindersOnCropRemovedConsumer>(
-        'dismissRemindersOnCropRemovedConsumer'
-      );
-    const handleSpy = jest
-      .spyOn(reminderDismissalConsumer, 'handle')
+    const cropRemovedConsumer = container.resolve<DomainEventConsumer>(
+      'dismissRemindersOnCropRemovedConsumer'
+    );
+    const bedEmptiedConsumer = container.resolve<DomainEventConsumer>(
+      'dismissRemindersOnBedEmptiedConsumer'
+    );
+    const cropSpy = jest
+      .spyOn(cropRemovedConsumer, 'handle')
+      .mockResolvedValue(undefined);
+    const bedSpy = jest
+      .spyOn(bedEmptiedConsumer, 'handle')
       .mockResolvedValue(undefined);
 
     await container.resolve<ConsumerDispatcher>('consumerDispatcher').dispatch({
@@ -205,10 +183,114 @@ describe('createConsumerContainer', () => {
       payload: {}
     });
 
-    expect(handleSpy).toHaveBeenCalledTimes(1);
-    expect(handleSpy).toHaveBeenCalledWith(
+    expect(cropSpy).toHaveBeenCalledTimes(1);
+    expect(cropSpy).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'plant-instance.removed' })
     );
+    expect(bedSpy).toHaveBeenCalledTimes(1);
+    expect(bedSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.removed' })
+    );
+  });
+
+  it('routes plant-instance.transplanted only to bed emptying reminder dismissal and not to crop removal', async () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    const cropRemovedConsumer = container.resolve<DomainEventConsumer>(
+      'dismissRemindersOnCropRemovedConsumer'
+    );
+    const bedEmptiedConsumer = container.resolve<DomainEventConsumer>(
+      'dismissRemindersOnBedEmptiedConsumer'
+    );
+    const cropSpy = jest
+      .spyOn(cropRemovedConsumer, 'handle')
+      .mockResolvedValue(undefined);
+    const bedSpy = jest
+      .spyOn(bedEmptiedConsumer, 'handle')
+      .mockResolvedValue(undefined);
+
+    await container.resolve<ConsumerDispatcher>('consumerDispatcher').dispatch({
+      eventId: '019318a0-0000-7000-8000-000000000001',
+      eventName: 'plant-instance.transplanted',
+      aggregateId: '00000000-0000-4000-8000-000000000001',
+      occurredAt: new Date().toISOString(),
+      payload: {}
+    });
+
+    expect(bedSpy).toHaveBeenCalledTimes(1);
+    expect(bedSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.transplanted' })
+    );
+    expect(cropSpy).not.toHaveBeenCalled();
+  });
+
+  it('registers the bed emptying reminder dismissal with the bed repository', () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    expect(container.resolve('bedRepository')).toBeInstanceOf(
+      MongoBedRepository
+    );
+    expect(
+      container.resolve('dismissRemindersOnBedEmptiedConsumer')
+    ).toBeInstanceOf(DismissRemindersOnBedEmptiedConsumer);
+  });
+
+  it('registers the bed deletion reminder dismissal', () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    expect(
+      container.resolve('dismissRemindersOnBedDeletedConsumer')
+    ).toBeInstanceOf(DismissRemindersOnBedDeletedConsumer);
+  });
+
+  it('wires both bed deletion consumers into the resolved consumerDispatcher', async () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    const handlers = [
+      container.resolve<RemoveCropsOnBedDeletedConsumer>(
+        'removeCropsOnBedDeletedConsumer'
+      ),
+      container.resolve<DismissRemindersOnBedDeletedConsumer>(
+        'dismissRemindersOnBedDeletedConsumer'
+      )
+    ].map((consumer) =>
+      jest.spyOn(consumer, 'handle').mockResolvedValue(undefined)
+    );
+
+    await container.resolve<ConsumerDispatcher>('consumerDispatcher').dispatch({
+      eventId: '019318a0-0000-7000-8000-000000000002',
+      eventName: 'bed.deleted',
+      aggregateId: '00000000-0000-4000-8000-000000000002',
+      occurredAt: new Date().toISOString(),
+      payload: {}
+    });
+
+    for (const handle of handlers) {
+      expect(handle).toHaveBeenCalledTimes(1);
+      expect(handle).toHaveBeenCalledWith(
+        expect.objectContaining({ eventName: 'bed.deleted' })
+      );
+    }
   });
 
   it('registers and resolves the retry/DLQ routing components', () => {

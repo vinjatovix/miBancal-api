@@ -59,11 +59,13 @@ const buildContainer = (
 };
 
 describe('consumerRegistry', () => {
-  it('registers the plant likes counter, the bed deletion crop cascade and the crop removal reminder dismissal consumers', () => {
+  it('registers the plant likes counter, the bed deletion crop cascade and the reminder dismissal consumers', () => {
     expect(CONSUMER_REGISTRATIONS).toEqual([
       'plantLikesCounterConsumer',
       'removeCropsOnBedDeletedConsumer',
-      'dismissRemindersOnCropRemovedConsumer'
+      'dismissRemindersOnCropRemovedConsumer',
+      'dismissRemindersOnBedDeletedConsumer',
+      'dismissRemindersOnBedEmptiedConsumer'
     ]);
   });
 
@@ -82,6 +84,14 @@ describe('consumerRegistry', () => {
       dismissRemindersOnCropRemovedConsumer: buildConsumer(
         'crop-removed-reminder-dismissal',
         ['plant-instance.removed']
+      ),
+      dismissRemindersOnBedDeletedConsumer: buildConsumer(
+        'bed-deleted-reminder-dismissal',
+        ['bed.deleted']
+      ),
+      dismissRemindersOnBedEmptiedConsumer: buildConsumer(
+        'bed-emptied-reminder-dismissal',
+        ['plant-instance.removed', 'plant-instance.transplanted']
       )
     };
     const { container, resolve } = buildContainer(consumersByKey, logger);
@@ -108,10 +118,20 @@ describe('consumerRegistry', () => {
       'crop-removed-reminder-dismissal',
       ['plant-instance.removed']
     );
+    const bedReminderDismissalConsumer = buildConsumer(
+      'bed-deleted-reminder-dismissal',
+      ['bed.deleted']
+    );
+    const bedEmptiedConsumer = buildConsumer('bed-emptied-reminder-dismissal', [
+      'plant-instance.removed',
+      'plant-instance.transplanted'
+    ]);
     const consumersByKey: Record<string, FakeConsumer> = {
       plantLikesCounterConsumer: plantLikesConsumer,
       removeCropsOnBedDeletedConsumer: cropCascadeConsumer,
-      dismissRemindersOnCropRemovedConsumer: reminderDismissalConsumer
+      dismissRemindersOnCropRemovedConsumer: reminderDismissalConsumer,
+      dismissRemindersOnBedDeletedConsumer: bedReminderDismissalConsumer,
+      dismissRemindersOnBedEmptiedConsumer: bedEmptiedConsumer
     };
     const { container } = buildContainer(consumersByKey, logger);
     const dispatcher = buildConsumerDispatcher(container);
@@ -119,6 +139,7 @@ describe('consumerRegistry', () => {
     await dispatcher.dispatch(buildEnvelope('plant.liked'));
     await dispatcher.dispatch(buildEnvelope('bed.deleted'));
     await dispatcher.dispatch(buildEnvelope('plant-instance.removed'));
+    await dispatcher.dispatch(buildEnvelope('plant-instance.transplanted'));
     await dispatcher.dispatch(buildEnvelope('unrelated.event'));
 
     expect(plantLikesConsumer.handle).toHaveBeenCalledTimes(1);
@@ -132,6 +153,17 @@ describe('consumerRegistry', () => {
     expect(reminderDismissalConsumer.handle).toHaveBeenCalledTimes(1);
     expect(reminderDismissalConsumer.handle).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'plant-instance.removed' })
+    );
+    expect(bedReminderDismissalConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(bedReminderDismissalConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'bed.deleted' })
+    );
+    expect(bedEmptiedConsumer.handle).toHaveBeenCalledTimes(2);
+    expect(bedEmptiedConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.removed' })
+    );
+    expect(bedEmptiedConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.transplanted' })
     );
   });
 });

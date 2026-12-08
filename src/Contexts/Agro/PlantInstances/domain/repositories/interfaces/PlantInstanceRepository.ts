@@ -87,6 +87,11 @@ export interface PlantInstanceRepository {
   findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]>;
   /** The user's crops removed from the beds or transplanted out of them. */
   findEndedStaySources(params: EndedStaySourceParams): Promise<PlantInstance[]>;
+  findIdsRetiredWithBed(
+    bedId: string,
+    userId: string,
+    deletedAt: Date
+  ): Promise<string[]>;
   markAllInBedAsRemoved(
     bedId: string,
     userId: string,

@@ -1957,8 +1957,10 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ## Iteration 82: Dismiss Reminders on Bed Deletion
 
-**Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
+**Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [event-bus.md](spec/modules/event-bus.md), [bed.md](spec/modules/bed.md), [plant-instance.md](spec/modules/plant-instance.md)
 
+- **Status**: ✅ Delivered (2026-12-08, branch `110-dismiss-reminders-bed-deletion`, [spec](../specs/110-dismiss-reminders-bed-deletion/spec.md)). Two consumers in the consumer worker: `bed-deleted-reminder-dismissal` (on `bed.deleted`) dismisses with `bedRemoved` the bed's pending reminders and those of the crops that went away with it, wherever planned, whether the crop cascade has run or not; `bed-emptied-reminder-dismissal` (on `plant-instance.removed`, whose payload gains `bedId`, and `plant-instance.transplanted`) dismisses with `bedEmptied` the crop-dependent bed reminders (`watering`, `pruning`, `treatment`, `harvest`) of a still-active bed left with no active crop. New by-bed index (DDL-only migration `20261208130000-create-reminders-bed-index.js`). Endpoint answers unchanged. Rules in [reminders.md §6](spec/modules/reminders.md#6-cascading-invalidation-rules).
+  - **Left out**: no backfill of reminders of beds deleted or emptied before this iteration; a reopened reminder is only dismissed again by a later deletion or emptying.
 - **Value delivered**: Cleans up schedules when entire physical structures are removed.
 - **Definition of Done**: Deleting a Bed dismisses all associated pending Reminders in cascade, with `resolutionCode: 'bedRemoved'`; a bed left with no living crop dismisses its crop-dependent bed reminders with `resolutionCode: 'bedEmptied'` (which types count as crop-dependent is settled in specify) ([reminders.md §3.7](spec/modules/reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution)). Adds the by-bed index left out by Iteration 79.
   - **Left by Iteration 81**: the crops retired by the bed cascade do not announce `plant-instance.removed`, so their reminders are this iteration's. A crop transplanted into the deleted bed may have reminders planned in its earlier bed: looking only by `bedId` misses them; look by the bed's crops too (the by-crop index of Iteration 81 serves that).
