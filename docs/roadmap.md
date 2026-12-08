@@ -2610,7 +2610,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
     - Every season and criteria block cites its source and is approximate; no source gives months, so they hold the twelve. `mildiu-de-las-cucurbitaceas` now names `tristeza-del-pimiento` and `antracnosis-de-las-cucurbitaceas` as look-alikes (NC State Extension).
     - Waiting for a source naming their organism, these plants lost the grouped link and hold no sheet for it: safflower and foxtail millet (rust), tomatillo (anthracnose), pepino dulce (anthracnose and Phytophthora) and mung bean (Phytophthora).
     - The outlook of the test location lists 48 weather risks (37 before the split); every earlier entry stays the same.
-  - The dump of the curated catalog to dev and production stays pending, together with those of Iterations 84aa and 84ab. Before those environments take it, run there the reference check of Iteration 84p for `roya`, `antracnosis` and `phytophthora` (plants and sheets that name them).
+  - The curated catalog of Iterations 84aa, 84ab and 84ac (`anomalies` and `plants`) went to dev on 2026-12-08; production takes it with the release that ships this code, since two sheets need it (`septoriosis-del-apio` holds an open band, `mildiu-de-la-vid` criteria without humid hours). After each dump, run there the reference check of Iteration 84p for `roya`, `antracnosis` and `phytophthora` (plants and sheets that name them).
+  - Curation rounds stop here (owner, 2026-12-08): the remaining sources are left as proposals below and the roadmap moves on to the reminders.
 - **Value delivered**: published rules that the current blocks cannot hold go into the catalog as their sources state them, without invented figures.
 - **Definition of Done**:
   - **Humid hours optional** in `infectionCriteria`: a block needs at least one moisture requirement, humid hours or a minimum daily rain. This unblocks the "three tens" rule of grape downy mildew (≥ 10 °C and ≥ 10 mm of rain), whose sources give no hours.
@@ -2622,6 +2623,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - **Risk tied to the crop stage** (bud break, bloom) instead of fixed months, using each crop's thermal progress ([Iteration 84f](#iteration-84f-crop-thermal-progress--adaptive-harvest-projection)). Covers fire blight at bloom, shot-hole from bud break and the third "ten" of grape downy mildew (shoots of 10 cm). It also replaces month calendars that hold for one region only.
   - **Soil and hourly weather**: store soil temperature and moisture and hourly records (the provider offers both). Covers soil-borne diseases and pests (`fusarium`, `verticilium`, `rhizoctonia-solani`, wireworms, mole crickets, nematodes) and the published hourly models of `alternaria` (FAST, TOMCAST), `botrytis` and `oidio-de-la-vid`.
   - **Risk inherited from another sheet**: `virosis` (from its vectors) and `fumagina` (from the honeydew of aphids, whiteflies and scale insects).
+  - **Pending sources** (owner, 2026-12-08): a sourced temperature for `escarabajo-del-romero` (it has activity months only) and any weather model for `septoriosis-de-la-lechuga`; and a sheet for each crop left without one by the split, once a source names its organism: safflower and foxtail millet (rust), tomatillo (anthracnose), pepino dulce (anthracnose and Phytophthora) and mung bean (Phytophthora).
 - **Dependencies**: Iteration 84ab.
 
 ## Iteration 84j: Remove the Generic GDD from Weather Variables
