@@ -1,5 +1,6 @@
 import { toReminderResponse } from '../../../../../src/apps/agroApi/controllers/Reminders/reminderResponse.js';
 import { reminderResponseSchema } from '../../../../../src/apps/agroApi/controllers/Reminders/responseSchemas.js';
+import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { randomReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { ReminderMother } from '../../../../Contexts/Agro/Reminders/domain/mothers/ReminderMother.js';
@@ -18,19 +19,36 @@ const holdsNull = (value: unknown): boolean => {
 };
 
 describe('toReminderResponse', () => {
-  it('answers a bed reminder without a crop', () => {
+  it('answers a bed reminder without crops', () => {
     const body = asJson(ReminderMother.pendingForBed());
 
     expect(body).toMatchObject({ scope: 'bed' });
+    expect(body).not.toHaveProperty('plantInstanceIds');
     expect(body).not.toHaveProperty('plantInstanceId');
   });
 
-  it('answers a crop reminder with its crop', () => {
-    const reminder = ReminderMother.pendingForCrop();
+  it('answers a crop reminder with its set of crops', () => {
+    const reminder = ReminderMother.pendingForCrop({
+      plantInstanceIds: [randomPlantInstanceId(), randomPlantInstanceId()]
+    });
 
     expect(asJson(reminder)).toMatchObject({
-      scope: 'instance',
-      plantInstanceId: reminder.toPrimitives().plantInstanceId
+      scope: 'crops',
+      plantInstanceIds: reminder.target.plantInstanceIds
+    });
+  });
+
+  it('answers a reminder closed by the removal of its crops with its last set', () => {
+    const crop = randomPlantInstanceId();
+    const reminder = ReminderMother.pendingForCrop({
+      plantInstanceIds: [crop]
+    });
+    reminder.releaseCrops([crop], 'instanceRemoved', ReminderMother.SYSTEM_AT);
+
+    expect(asJson(reminder)).toMatchObject({
+      status: 'dismissed',
+      resolutionCode: 'instanceRemoved',
+      plantInstanceIds: [crop]
     });
   });
 

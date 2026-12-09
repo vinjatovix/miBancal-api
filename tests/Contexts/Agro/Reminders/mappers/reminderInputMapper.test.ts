@@ -23,63 +23,61 @@ const createInput = (
 describe('reminderInputMapper', () => {
   describe('toPlannedReminder', () => {
     it('should target the bed for a bed reminder', () => {
-      const planned = reminderInputMapper.toPlannedReminder(
-        createInput(),
-        undefined
-      );
+      const planned = reminderInputMapper.toPlannedReminder(createInput(), [
+        { id: randomPlantInstanceId(), bedId, growing: true }
+      ]);
 
       expect(planned.target.toPrimitives()).toEqual({ scope: 'bed', bedId });
     });
 
-    it('should target the crop for a crop reminder', () => {
-      const cropId = randomPlantInstanceId();
+    it('should target the crops in the order sent for a crop reminder', () => {
+      const ids = [randomPlantInstanceId(), randomPlantInstanceId()];
 
       const planned = reminderInputMapper.toPlannedReminder(
-        createInput({ scope: 'instance', plantInstanceId: cropId }),
-        { id: cropId, bedId, growing: true }
+        createInput({ scope: 'crops', plantInstanceIds: ids }),
+        [...ids].reverse().map((id) => ({ id, bedId, growing: true }))
       );
 
       expect(planned.target.toPrimitives()).toEqual({
-        scope: 'instance',
+        scope: 'crops',
         bedId,
-        plantInstanceId: cropId
+        plantInstanceIds: ids
       });
     });
 
     it('should build the anomaly link when a slug is sent', () => {
       const planned = reminderInputMapper.toPlannedReminder(
         createInput({ type: 'treatment', anomalySlug: ' aphid ' }),
-        undefined
+        []
       );
 
       expect(planned.anomalySlug?.value).toBe('aphid');
     });
 
     it('should leave the anomaly link out when no slug is sent', () => {
-      const planned = reminderInputMapper.toPlannedReminder(
-        createInput(),
-        undefined
-      );
+      const planned = reminderInputMapper.toPlannedReminder(createInput(), []);
 
       expect(planned).not.toHaveProperty('anomalySlug');
     });
 
-    it('should require the crop for a crop reminder', () => {
+    it('should require the crops for a crop reminder', () => {
       const errors = invalidArgumentErrorsOf(() =>
         reminderInputMapper.toPlannedReminder(
-          createInput({ scope: 'instance' }),
-          undefined
+          createInput({ scope: 'crops' }),
+          []
         )
       );
 
-      expect(errors).toHaveProperty('plantInstanceId');
+      expect(errors).toEqual({
+        plantInstanceIds: 'must hold at least one crop'
+      });
     });
 
     it('should reject a day that does not exist', () => {
       const errors = invalidArgumentErrorsOf(() =>
         reminderInputMapper.toPlannedReminder(
           createInput({ scheduledDate: '2026-02-30' }),
-          undefined
+          []
         )
       );
 

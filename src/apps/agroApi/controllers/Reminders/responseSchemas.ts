@@ -36,7 +36,7 @@ export const reminderResponseSchema = z.strictObject({
   userId: z.uuid(),
   scope: z.enum(REMINDER_SCOPES),
   bedId: z.uuid(),
-  plantInstanceId: z.uuid().exactOptional(),
+  plantInstanceIds: z.array(z.uuid()).min(1).exactOptional(),
   type: z.enum(REMINDER_TYPES),
   scheduledDate: z.iso.date(),
   status: z.enum(REMINDER_STATUSES),

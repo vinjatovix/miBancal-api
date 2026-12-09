@@ -218,3 +218,20 @@ Feature: Dismiss the crop work of a bed left without crops
       | status  | eq       | pending |
       | version | eq       | 2       |
     And the stored reminder "5e000000-0000-4000-8000-000000003121" should not have the fields "resolvedAt,resolutionCode"
+
+  Scenario: A set emptied by removing all its crops is closed by the removals, never by the emptying
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000003201" exists for the crops "c1,c2"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000003202" exists for the bed "North"
+    When I remove the crops "c1,c2" as harvested in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000003201" should match:
+      | field          | operator | value           |
+      | status         | eq       | dismissed       |
+      | resolutionCode | eq       | instanceRemoved |
+      | version        | eq       | 2               |
+    And the stored reminder "5e000000-0000-4000-8000-000000003202" should match:
+      | field          | operator | value      |
+      | status         | eq       | dismissed  |
+      | resolutionCode | eq       | bedEmptied |

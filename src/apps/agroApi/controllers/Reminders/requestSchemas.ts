@@ -5,6 +5,7 @@ import { REMINDER_STATUSES } from '../../../../Contexts/Agro/Reminders/domain/en
 import { REMINDER_TYPES } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 import { DISMISSAL_REASON_MAX_LENGTH } from '../../../../Contexts/Agro/Reminders/domain/value-objects/DismissalReason.js';
 import { REMINDER_NOTES_MAX_LENGTH } from '../../../../Contexts/Agro/Reminders/domain/value-objects/ReminderNotes.js';
+import { MAX_CROP_SET } from '../../../../Contexts/Agro/Reminders/domain/value-objects/ReminderTarget.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import { anomalySlugSchema } from '../../shared/anomalySlugSchema.js';
 import {
@@ -12,7 +13,9 @@ import {
   enumField,
   exactField,
   identifierField,
-  listQuerySchema
+  listField,
+  listQuerySchema,
+  uuidItem
 } from '../../shared/listQuerySchema.js';
 import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
 
@@ -32,12 +35,33 @@ const typeSchema = z.enum(REMINDER_TYPES);
 
 const daySchema = z.iso.date();
 
+const flagRepeats = (ids: string[], context: z.RefinementCtx): void => {
+  const seen = new Set<string>();
+
+  ids.forEach((id, index) => {
+    if (seen.has(id)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'is repeated',
+        path: [index]
+      });
+    }
+    seen.add(id);
+  });
+};
+
+const cropSetSchema = z
+  .array(z.uuid())
+  .min(1)
+  .max(MAX_CROP_SET)
+  .superRefine(flagRepeats);
+
 const createReminderBody = z
   .object({
     id: z.uuid(),
     scope: z.enum(REMINDER_SCOPES),
     bedId: z.uuid(),
-    plantInstanceId: z.uuid().exactOptional(),
+    plantInstanceIds: cropSetSchema.exactOptional(),
     type: typeSchema,
     scheduledDate: daySchema,
     notes: notesSchema.exactOptional(),
@@ -46,11 +70,11 @@ const createReminderBody = z
   .strict()
   .refine(
     (data) =>
-      (data.scope === 'instance') === (data.plantInstanceId !== undefined),
+      (data.scope === 'crops') === (data.plantInstanceIds !== undefined),
     {
       message:
-        'plantInstanceId is required for a crop reminder and not allowed for a bed reminder',
-      path: ['plantInstanceId']
+        'plantInstanceIds is required for a crop reminder and not allowed for a bed reminder',
+      path: ['plantInstanceIds']
     }
   )
   .refine(
@@ -76,7 +100,7 @@ const listRemindersQuery = listQuerySchema({
     status: enumField(REMINDER_STATUSES),
     type: enumField(REMINDER_TYPES),
     bedId: identifierField(),
-    plantInstanceId: identifierField(),
+    plantInstanceIds: listField(uuidItem),
     scheduledDate: dayRangeField(),
     anomaly: exactField(anomalySlugSchema)
   },

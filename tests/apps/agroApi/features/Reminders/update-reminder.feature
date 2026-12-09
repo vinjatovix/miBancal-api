@@ -129,7 +129,7 @@ Feature: Reschedule or correct a pending care task
 
     Examples:
       | field           | value    |
-      | scope           | instance |
+      | scope           | crops    |
       | bedId           | <bedId>  |
       | plantInstanceId | <cropId> |
 
@@ -151,3 +151,44 @@ Feature: Reschedule or correct a pending care task
       """
     Then the response status code should be 428
     And response matches OpenAPI contract
+
+  Scenario: The set of a crop reminder never changes through an edit
+    Given a crop exists in the bed
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000320" exists for the crop
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000320" with body
+      """
+      { "plantInstanceIds": ["<cropId>"] }
+      """
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "plantInstanceIds"
+    And the stored reminder "5e000000-0000-4000-8000-000000000320" should match:
+      | field              | operator | value    |
+      | scope              | eq       | crops    |
+      | plantInstanceIds.0 | eq       | <cropId> |
+      | version            | eq       | 0        |
+
+  Scenario: An edit made with the version read before the system shrank the set is refused
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And today is "2026-12-02"
+    And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000321" exists for the crops "c1,c2"
+    And the crop "c1" was removed as harvested with its removal staged
+    And the reminders consumer has processed staged events
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000321" with body
+      """
+      { "notes": "Water at dawn" }
+      """
+    Then the response status code should be 412
+    And response matches OpenAPI contract
+    And the stored reminder "5e000000-0000-4000-8000-000000000321" should match:
+      | field   | operator | value |
+      | version | eq       | 1     |
+      | notes   | absent   |       |
+    And the stored reminder "5e000000-0000-4000-8000-000000000321" should hold the crops "c2" in order

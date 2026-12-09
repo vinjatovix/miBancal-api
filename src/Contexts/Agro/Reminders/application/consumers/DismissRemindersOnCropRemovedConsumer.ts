@@ -14,7 +14,7 @@ import {
   plantInstanceRemovedPayloadSchema
 } from '../../../PlantInstances/domain/events/index.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
-import { dismissAllBySystem } from './dismissAllBySystem.js';
+import { releaseCropsBySystem } from './releaseCropsBySystem.js';
 
 export type DismissRemindersOnCropRemovedConsumerDependencies = {
   processedEventsRepository: ProcessedEventsRepository;
@@ -65,13 +65,17 @@ export class DismissRemindersOnCropRemovedConsumer extends IdempotentDomainEvent
       [crop.plantInstanceId]
     );
 
+    const released = await releaseCropsBySystem(
+      pending,
+      [crop.plantInstanceId],
+      'instanceRemoved',
+      this.clock(),
+      this.reminderRepository
+    );
+
     return {
-      dismissedReminders: await dismissAllBySystem(
-        pending,
-        'instanceRemoved',
-        this.clock(),
-        this.reminderRepository
-      )
+      dismissedReminders: released.dismissed,
+      shrunkReminders: released.shrunk
     };
   }
 }

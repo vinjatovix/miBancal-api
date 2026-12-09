@@ -28,10 +28,14 @@ import {
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 
 export type ReminderOverrides = Partial<
-  Omit<ReminderPrimitives, 'scope' | 'plantInstanceId' | 'metadata'>
+  Omit<ReminderPrimitives, 'scope' | 'plantInstanceIds' | 'metadata'>
 > & {
   createdAt?: Date;
   updatedAt?: Date;
+};
+
+export type CropReminderOverrides = ReminderOverrides & {
+  plantInstanceIds?: string[];
 };
 
 export type SystemReminderOverrides = {
@@ -77,14 +81,14 @@ export class ReminderMother {
   }
 
   static cropPrimitives(
-    overrides: ReminderOverrides & { plantInstanceId?: string } = {}
+    overrides: CropReminderOverrides = {}
   ): ReminderPrimitives {
-    const { plantInstanceId = randomPlantInstanceId(), ...rest } = overrides;
+    const { plantInstanceIds = [randomPlantInstanceId()], ...rest } = overrides;
 
     return {
       ...ReminderMother.bedPrimitives(rest),
-      scope: 'instance',
-      plantInstanceId
+      scope: 'crops',
+      plantInstanceIds
     };
   }
 
@@ -92,9 +96,7 @@ export class ReminderMother {
     return Reminder.fromPrimitives(ReminderMother.bedPrimitives(overrides));
   }
 
-  static pendingForCrop(
-    overrides: ReminderOverrides & { plantInstanceId?: string } = {}
-  ): Reminder {
+  static pendingForCrop(overrides: CropReminderOverrides = {}): Reminder {
     return Reminder.fromPrimitives(ReminderMother.cropPrimitives(overrides));
   }
 
@@ -141,9 +143,17 @@ export class ReminderMother {
     plantInstanceId: PlantInstanceId,
     overrides: ReminderOverrides = {}
   ): Reminder {
+    return ReminderMother.forCrops(bedId, [plantInstanceId], overrides);
+  }
+
+  static forCrops(
+    bedId: BedId,
+    plantInstanceIds: readonly PlantInstanceId[],
+    overrides: ReminderOverrides = {}
+  ): Reminder {
     return ReminderMother.pendingForCrop({
       bedId,
-      plantInstanceId,
+      plantInstanceIds: [...plantInstanceIds],
       ...overrides
     });
   }

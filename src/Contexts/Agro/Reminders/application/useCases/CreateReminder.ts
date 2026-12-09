@@ -45,9 +45,9 @@ export class CreateReminder {
       input.bedId
     );
 
-    const crop = await this.findCrop(input);
+    const crops = await this.findCrops(input);
     const reminder = Reminder.plan(
-      reminderInputMapper.toPlannedReminder(input, crop),
+      reminderInputMapper.toPlannedReminder(input, crops),
       actor,
       this.clock()
     );
@@ -58,23 +58,21 @@ export class CreateReminder {
     return reminder;
   }
 
-  private async findCrop(
-    input: CreateReminderInput
-  ): Promise<CropView | undefined> {
-    if (input.scope === 'bed' || input.plantInstanceId === undefined) {
-      return undefined;
+  private async findCrops(input: CreateReminderInput): Promise<CropView[]> {
+    if (input.scope === 'bed' || input.plantInstanceIds === undefined) {
+      return [];
     }
 
-    const crop = ensureFound(
-      await this.plantInstanceRepository.findOwnedActiveById(
-        input.plantInstanceId,
-        input.userId
-      ),
-      'PlantInstance',
-      input.plantInstanceId
+    const crops = await this.plantInstanceRepository.findOwnedActiveByIds(
+      input.plantInstanceIds,
+      input.userId
     );
 
-    return { id: crop.id, bedId: crop.bedId, growing: crop.isLiving() };
+    return crops.map((crop) => ({
+      id: crop.id,
+      bedId: crop.bedId,
+      growing: crop.isLiving()
+    }));
   }
 
   private async ensureActiveAnomaly(slug: string | undefined): Promise<void> {

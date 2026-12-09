@@ -45,8 +45,9 @@ Feature: Dismiss the reminders of a deleted bed
       | dismissedReason    | absent   |                          |
       | version            | eq       | 1                        |
       | metadata.updatedBy | eq       | system                   |
-      | scope              | eq       | instance                 |
-      | plantInstanceId    | eq       | <c1>                     |
+      | scope              | eq       | crops                    |
+      | plantInstanceIds.0 | eq       | <c1>                     |
+      | plantInstanceIds.1 | absent   |                          |
       | bedId              | eq       | <North>                  |
       | type               | eq       | pruning                  |
     And the stored reminder "5e000000-0000-4000-8000-000000002001" should hold no null
@@ -80,11 +81,11 @@ Feature: Dismiss the reminders of a deleted bed
     When the crop cascade consumer processes staged events
     And the reminders consumer processes staged events
     Then the stored reminder "5e000000-0000-4000-8000-000000002021" should match:
-      | field           | operator | value      |
-      | status          | eq       | dismissed  |
-      | resolutionCode  | eq       | bedRemoved |
-      | bedId           | eq       | <South>    |
-      | plantInstanceId | eq       | <tomato>   |
+      | field              | operator | value      |
+      | status             | eq       | dismissed  |
+      | resolutionCode     | eq       | bedRemoved |
+      | bedId              | eq       | <South>    |
+      | plantInstanceIds.0 | eq       | <tomato>   |
 
   Scenario: A deletion refused for a stale version dismisses nothing
     Given a pending watering reminder with id "5e000000-0000-4000-8000-000000002031" exists for the bed "North"
@@ -314,3 +315,56 @@ Feature: Dismiss the reminders of a deleted bed
       | status  | eq       | pending |
       | version | eq       | 2       |
     And the stored reminder "5e000000-0000-4000-8000-000000002151" should not have the fields "resolvedAt,resolutionCode"
+
+  Scenario: Deleting a bed dismisses a set whose crops all went with it, keeping the set as it was
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a growing crop "c3" sown on "2026-03-10" grows in bed "North" at 80, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000002201" exists for the crops "c3,c1,c2"
+    And a pending fertilization reminder with id "5e000000-0000-4000-8000-000000002202" exists for the bed "North"
+    And I use If-Match '"0"'
+    When I send a DELETE user request to "/api/v1/beds/<North>"
+    Then the response status code should be 204
+    When the crop cascade consumer processes staged events
+    And the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000002201" should match:
+      | field              | operator | value                    |
+      | status             | eq       | dismissed                |
+      | resolutionCode     | eq       | bedRemoved               |
+      | resolvedAt         | eq       | 2026-12-02T12:00:00.000Z |
+      | dismissedReason    | absent   |                          |
+      | version            | eq       | 1                        |
+      | metadata.updatedBy | eq       | system                   |
+    And the stored reminder "5e000000-0000-4000-8000-000000002201" should hold the crops "c3,c1,c2" in order
+    And the stored reminder "5e000000-0000-4000-8000-000000002202" should match:
+      | field          | operator | value      |
+      | status         | eq       | dismissed  |
+      | resolutionCode | eq       | bedRemoved |
+
+  Scenario: A set keeps the crop that had already moved to another bed when its bed is deleted
+    Given a raised_bed bed "South" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "South" at 20, 20
+    And a pending reminder with id "5e000000-0000-4000-8000-000000002211" for the crops "c1,c2" was planned in bed "North"
+    And I use If-Match '"0"'
+    When I send a DELETE user request to "/api/v1/beds/<North>"
+    Then the response status code should be 204
+    When the crop cascade consumer processes staged events
+    And the reminders consumer processes staged events
+    And the reminders consumer processes staged events again
+    Then the stored reminder "5e000000-0000-4000-8000-000000002211" should match:
+      | field              | operator | value                    |
+      | status             | eq       | pending                  |
+      | resolutionCode     | absent   |                          |
+      | bedId              | eq       | <North>                  |
+      | version            | eq       | 1                        |
+      | metadata.updatedBy | eq       | system                   |
+      | metadata.updatedAt | eq       | 2026-12-02T12:00:00.000Z |
+    And the stored reminder "5e000000-0000-4000-8000-000000002211" should hold the crops "c2" in order
+
+  Scenario: A deletion refused for a stale version leaves a set as it was
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000002221" exists for the crops "c1,c2"
+    And I use If-Match '"5"'
+    When I send a DELETE user request to "/api/v1/beds/<North>"
+    Then the response status code should be 412
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000002221" should be unchanged since it was seeded
