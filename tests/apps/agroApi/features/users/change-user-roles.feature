@@ -271,3 +271,17 @@ Feature: Admin changes another account's roles
         Then the response status code should be 200
         And the response should have ETag '"0"'
         And response matches OpenAPI contract
+
+    Scenario: A role change never shows the account's terms acceptance
+        Given a user-only account with a terms acceptance exists
+        And I use If-Match '"0"'
+        When I send a PATCH admin request to "/api/v1/users/<userId>/roles" with body
+            """
+            {
+                "add": ["admin"]
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should hold exactly the fields "id,roles,metadata"
+        And the response body should hold no terms acceptance

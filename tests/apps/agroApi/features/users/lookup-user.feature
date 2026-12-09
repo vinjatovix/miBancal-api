@@ -63,3 +63,11 @@ Feature: Admin looks up an account by email or username
         When I look up by email and username as an administrator
         Then the response status code should be 400
         And response matches OpenAPI contract
+
+    Scenario: A looked-up account never shows its terms acceptance
+        Given a user-only account with a terms acceptance exists
+        When I look up the account by its email as an administrator
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should hold exactly the fields "id,username,email,roles"
+        And the response body should hold no terms acceptance

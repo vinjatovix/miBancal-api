@@ -1,4 +1,4 @@
-import { Given, When } from '@cucumber/cucumber';
+import { Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
 import { API_PREFIXES } from '../../../../../src/apps/agroApi/routes/shared/apiPrefixes.js';
@@ -6,9 +6,29 @@ import type { AuthRepository } from '../../../../../src/Contexts/Auth/domain/rep
 import { UserRoles } from '../../../../../src/Contexts/Auth/domain/value-objects/UserRoles.js';
 import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/EncrypterTool.js';
 import { UserMother } from '../../../../Contexts/Auth/domain/mothers/UserMother.js';
-import { prepareRequest, suite, type AgroWorld } from './utils/index.js';
+import {
+  currentResponse,
+  prepareRequest,
+  suite,
+  type AgroWorld
+} from './utils/index.js';
 
 const LOOKUP_ROUTE = `${API_PREFIXES.users}/lookup`;
+const TERMS_KEYS = new Set([
+  'termsAcceptance',
+  'acceptedTermsVersion',
+  'acceptedAt'
+]);
+
+const keysAtAnyDepth = (value: unknown): string[] => {
+  if (Array.isArray(value)) return value.flatMap(keysAtAnyDepth);
+  if (value === null || typeof value !== 'object') return [];
+
+  return Object.entries(value).flatMap(([key, nested]) => [
+    key,
+    ...keysAtAnyDepth(nested)
+  ]);
+};
 
 const authRepository = (): AuthRepository =>
   suite().container.resolve<AuthRepository>('authRepository');
@@ -26,11 +46,18 @@ const store = async (roles: string[]): Promise<void> => {
   );
 };
 
-const seedTarget = async (world: AgroWorld, roles: string[]): Promise<void> => {
-  const user = UserMother.create({
+const seedTarget = async (
+  world: AgroWorld,
+  roles: string[],
+  { withTermsAcceptance = false }: { withTermsAcceptance?: boolean } = {}
+): Promise<void> => {
+  const created = UserMother.create({
     roles: new UserRoles(roles),
     emailValidated: true
   });
+  const user = withTermsAcceptance
+    ? UserMother.withTermsAcceptance(created)
+    : created;
   const outcome = await authRepository().create(user);
   assert.strictEqual(
     outcome,
@@ -58,6 +85,22 @@ const lookup = (
 Given('a user-only account exists', async function (this: AgroWorld) {
   await seedTarget(this, ['user']);
 });
+
+Given(
+  'a user-only account with a terms acceptance exists',
+  async function (this: AgroWorld) {
+    await seedTarget(this, ['user'], { withTermsAcceptance: true });
+  }
+);
+
+Then(
+  'the response body should hold no terms acceptance',
+  async function (this: AgroWorld) {
+    const keys = keysAtAnyDepth((await currentResponse(this)).body);
+
+    assert.isEmpty(keys.filter((key) => TERMS_KEYS.has(key)));
+  }
+);
 
 Given('a collaborator account exists', async function (this: AgroWorld) {
   await seedTarget(this, ['user', 'collaborator']);

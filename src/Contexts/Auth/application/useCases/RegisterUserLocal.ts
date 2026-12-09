@@ -25,6 +25,7 @@ import {
   USERNAME_TAKEN_MESSAGE
 } from '../messages.js';
 import type { AccountNotifier } from '../notifications/index.js';
+import type { TermsOfUse } from '../services/index.js';
 
 const logger = buildLogger('registerUser');
 
@@ -35,6 +36,7 @@ type Applicant = {
   email: Email;
   username: Username;
   password: PasswordHash;
+  termsVersion: string;
 };
 
 /**
@@ -49,6 +51,7 @@ export type RegisterUserLocalDependencies = {
   oneTimeToken: OneTimeTokenTool;
   accountNotifier: AccountNotifier;
   unitOfWork: UnitOfWork;
+  termsOfUse: TermsOfUse;
 };
 
 /**
@@ -62,19 +65,22 @@ export class RegisterUserLocal {
   private readonly oneTimeToken: OneTimeTokenTool;
   private readonly accountNotifier: AccountNotifier;
   private readonly unitOfWork: UnitOfWork;
+  private readonly termsOfUse: TermsOfUse;
 
   constructor({
     authRepository,
     encrypter,
     oneTimeToken,
     accountNotifier,
-    unitOfWork
+    unitOfWork,
+    termsOfUse
   }: RegisterUserLocalDependencies) {
     this.authRepository = authRepository;
     this.encrypter = encrypter;
     this.oneTimeToken = oneTimeToken;
     this.accountNotifier = accountNotifier;
     this.unitOfWork = unitOfWork;
+    this.termsOfUse = termsOfUse;
   }
 
   async run(request: RegisterUserRequest): Promise<void> {
@@ -109,6 +115,7 @@ export class RegisterUserLocal {
   private async validateApplicant(
     request: RegisterUserRequest
   ): Promise<Applicant> {
+    this.termsOfUse.ensureCurrent(request.acceptedTermsVersion);
     const plainPassword = new PlainPassword(request.password);
     this.validatePasswordConfirmation(request.password, request.repeatPassword);
     const id = createUserId(request.id);
@@ -119,12 +126,15 @@ export class RegisterUserLocal {
       id,
       email,
       username,
-      password: new PasswordHash(await this.encrypter.hash(plainPassword.value))
+      password: new PasswordHash(
+        await this.encrypter.hash(plainPassword.value)
+      ),
+      termsVersion: request.acceptedTermsVersion
     };
   }
 
   private newRegistration(
-    { id, email, username, password }: Applicant,
+    { id, email, username, password, termsVersion }: Applicant,
     at: Date
   ): Registration {
     const { token, tokenHash } = this.oneTimeToken.generate();
@@ -134,6 +144,7 @@ export class RegisterUserLocal {
       username,
       password,
       activationToken: EmailToken.activation(tokenHash, at),
+      termsVersion,
       at
     });
 

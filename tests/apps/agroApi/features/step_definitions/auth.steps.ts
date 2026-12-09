@@ -268,6 +268,24 @@ Given(
 );
 
 Given(
+  'an active account without terms acceptance exists with email {string}',
+  async function (this: AgroWorld, email: string) {
+    await seedAccount(this, 'active', { email, withoutTermsAcceptance: true });
+  }
+);
+
+Given(
+  'an active account without terms acceptance exists with email {string} and password {string}',
+  async function (this: AgroWorld, email: string, password: string) {
+    await seedAccount(this, 'active', {
+      email,
+      password,
+      withoutTermsAcceptance: true
+    });
+  }
+);
+
+Given(
   'a pending account exists with email {string} and password {string}',
   async function (this: AgroWorld, email: string, password: string) {
     await seedAccount(this, 'pending', { email, password });
@@ -445,6 +463,50 @@ Then(
     assert.notInclude(JSON.stringify(user), emailed);
   }
 );
+
+Then(
+  'the stored user {string} should hold the terms acceptance {string} made at its creation',
+  async function (this: AgroWorld, email: string, version: string) {
+    const user = await storedUser(email);
+    const metadata = user.metadata as { createdAt?: unknown };
+
+    assert.deepEqual(user.termsAcceptance, {
+      version,
+      acceptedAt: metadata.createdAt
+    });
+    assert.instanceOf(metadata.createdAt, Date);
+  }
+);
+
+Then(
+  'the stored user {string} should hold no terms acceptance',
+  async function (this: AgroWorld, email: string) {
+    assert.notProperty(await storedUser(email), 'termsAcceptance');
+  }
+);
+
+Then(
+  'the stored user {string} should keep the recorded terms acceptance',
+  async function (this: AgroWorld, email: string) {
+    assert.exists(this.storedDocument, 'No stored user was recorded');
+    assert.exists(
+      this.storedDocument.termsAcceptance,
+      `${email} was recorded without terms acceptance`
+    );
+    assert.deepEqual(
+      (await storedUser(email)).termsAcceptance,
+      this.storedDocument.termsAcceptance
+    );
+  }
+);
+
+Then('the Google provider should not have been contacted', function () {
+  assert.strictEqual(suite().fakes.google.callCount, 0);
+});
+
+Then('the GitHub provider should not have been contacted', function () {
+  assert.strictEqual(suite().fakes.github.callCount, 0);
+});
 
 Then(
   'the stored user {string} should be unchanged',
@@ -805,6 +867,17 @@ Then(
     const claims = decodeClaims(await tokenInResponse(this));
 
     assert.strictEqual(claims.id, seededUser(this, email).id);
+  }
+);
+
+Then(
+  'the auth token in the response should carry no terms acceptance',
+  async function (this: AgroWorld) {
+    const claims = decodeClaims(await tokenInResponse(this));
+
+    assert.isEmpty(
+      Object.keys(claims).filter((key) => /terms|accepted/i.test(key))
+    );
   }
 );
 

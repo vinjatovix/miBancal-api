@@ -11,6 +11,7 @@ import {
   AccountNotifierMock,
   AuthRepositoryMock
 } from '../../__mocks__/index.js';
+import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
 
 const CASES = [
@@ -47,7 +48,8 @@ describe('ProviderUserResolver', () => {
         provider,
         providerUserId,
         email: 'resolve-user@aa.com',
-        invalidAuthorizationMessage
+        invalidAuthorizationMessage,
+        termsVersion: CURRENT_TERMS_VERSION
       };
 
       it('should return the account matched by provider id, without writing or emailing', async () => {
@@ -105,6 +107,43 @@ describe('ProviderUserResolver', () => {
           expect(created.username.value).toBe('newuser');
           expect(result).toBe(created);
           notifier.assertNothingSent();
+        });
+
+        it('should record the accepted terms at the creation time of the new account', async () => {
+          repository.setSearchResult(null);
+
+          await resolver.resolve(request);
+
+          const created = repository.createdUser().toPrimitives();
+          expect(created.termsAcceptance).toEqual({
+            version: CURRENT_TERMS_VERSION,
+            acceptedAt: created.metadata.createdAt
+          });
+        });
+
+        it('should keep the terms acceptance of an account linked by email', async () => {
+          const active = UserMother.withTermsAcceptance(UserMother.active());
+          const before = active.toPrimitives();
+          repository.setSearchResult(active);
+
+          await resolver.resolve({
+            ...request,
+            email: active.email.value,
+            termsVersion: 'another-version'
+          });
+
+          const [, to] = repository.lastUpdate();
+          expect(to.termsAcceptance).toEqual(before.termsAcceptance);
+        });
+
+        it('should add no terms acceptance to an account linked by email that had none', async () => {
+          const legacy = UserMother.withoutTermsAcceptance(UserMother.active());
+          repository.setSearchResult(legacy);
+
+          await resolver.resolve({ ...request, email: legacy.email.value });
+
+          const [, to] = repository.lastUpdate();
+          expect(to).not.toHaveProperty('termsAcceptance');
         });
 
         it('should try another username starting with the base when it is taken', async () => {

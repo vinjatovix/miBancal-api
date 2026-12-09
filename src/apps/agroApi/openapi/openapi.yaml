@@ -73,6 +73,12 @@ paths:
         the username are checked before the email: a taken id or username is a
         `409` that does not depend on the email. Every attempt counts towards the
         rate limit (5 per IP every 15 minutes).
+
+        `acceptedTermsVersion` must be the terms version currently published; it
+        is checked before any account lookup, so a wrong version is the same
+        `400` whatever the email. When this request creates the account (or
+        replaces an expired pending one), the API records that version and the
+        creation time as the acceptance; nothing is recorded otherwise.
       requestBody:
         required: true
         content:
@@ -84,8 +90,9 @@ paths:
           description: >
             Accepted. No body. Activate the account from the emailed link, then
             call `/auth/login`.
-        # Request shape or password rules only; never says that the email
-        # already has an account.
+        # Request shape, password rules, or `acceptedTermsVersion` missing,
+        # empty, not a string, or not the current terms version (checked before
+        # any account lookup); never says that the email already has an account.
         '400':
           $ref: '#/components/responses/ValidationError'
         # "User with id <id> already exists" or "Username already in use".
@@ -227,6 +234,12 @@ paths:
         owner is emailed that Google was linked. Two simultaneous first
         sign-ins of the same person both succeed on the same account.
 
+        `acceptedTermsVersion` must be the terms version currently published; it
+        is checked before Google is contacted and before any account lookup. Only
+        a first sign-in that creates the account records that version and the
+        creation time as the acceptance; signing in to or linking an existing
+        account records nothing.
+
         Always answers the usual `{ token }`, identical to a password login.
         Every untrusted token gets the same `401`. Failed attempts count
         toward the authentication rate limit.
@@ -247,6 +260,9 @@ paths:
                 properties:
                   token:
                     type: string
+        # Request shape, or `acceptedTermsVersion` missing, empty, not a string,
+        # or not the current terms version. Checked before any account lookup
+        # and before the provider is contacted.
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -297,6 +313,13 @@ paths:
         Two simultaneous first sign-ins of the same person both succeed on the
         same account.
 
+        `acceptedTermsVersion` must be the terms version currently published; it
+        is checked before GitHub is contacted (so the authorization code is not
+        used up) and before any account lookup. Only a first sign-in that creates
+        the account records that version and the creation time as the
+        acceptance; signing in to or linking an existing account records
+        nothing.
+
         Always answers the usual `{ token }`, identical to a password or Google
         login. Every untrusted sign-in gets the same `401`. Failed attempts
         count toward the authentication rate limit.
@@ -317,6 +340,9 @@ paths:
                 properties:
                   token:
                     type: string
+        # Request shape (including any unknown field), or `acceptedTermsVersion`
+        # missing, empty, not a string, or not the current terms version.
+        # Checked before any account lookup and before the provider is contacted.
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -5313,10 +5339,23 @@ components:
         password:
           type: string
 
+    AcceptedTermsVersion:
+      type: string
+      minLength: 1
+      example: '2026-12-01'
+      description: >
+        The version of the terms of use the person accepted, as published by the
+        front end. It must equal exactly the version currently published (no
+        trimming, no case change); any other value is a `400`. When this request
+        creates the account, the API records this version and the creation time
+        as the acceptance; signing in to or linking an existing account records
+        nothing. The record is never returned.
+
     RegisterUserRequest:
       type: object
       additionalProperties: false
-      required: [id, email, username, password, repeatPassword]
+      required:
+        [id, email, username, password, repeatPassword, acceptedTermsVersion]
       properties:
         id:
           type: string
@@ -5336,6 +5375,8 @@ components:
           minLength: 8
           maxLength: 64
           description: Must equal `password`.
+        acceptedTermsVersion:
+          $ref: '#/components/schemas/AcceptedTermsVersion'
 
     ActivateAccountRequest:
       type: object
@@ -5382,15 +5423,17 @@ components:
     AuthenticateWithGoogleRequest:
       type: object
       additionalProperties: false
-      required: [idToken]
+      required: [idToken, acceptedTermsVersion]
       properties:
         idToken:
           type: string
+        acceptedTermsVersion:
+          $ref: '#/components/schemas/AcceptedTermsVersion'
 
     AuthenticateWithGithubRequest:
       type: object
       additionalProperties: false
-      required: [code, codeVerifier]
+      required: [code, codeVerifier, acceptedTermsVersion]
       properties:
         code:
           type: string
@@ -5398,6 +5441,8 @@ components:
         codeVerifier:
           type: string
           description: The PKCE code verifier the client generated for this authorization.
+        acceptedTermsVersion:
+          $ref: '#/components/schemas/AcceptedTermsVersion'
 
     UpdatePasswordRequest:
       type: object

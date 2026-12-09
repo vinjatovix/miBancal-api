@@ -32,4 +32,8 @@ export class GoogleIdTokenVerifierMock implements GoogleIdTokenVerifierTool {
   assertVerifyIdTokenHasBeenCalledWith(expected: string): void {
     expect(this.verifyIdTokenMock).toHaveBeenCalledWith(expected);
   }
+
+  assertNotContacted(): void {
+    expect(this.verifyIdTokenMock).not.toHaveBeenCalled();
+  }
 }

@@ -2870,6 +2870,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Definition of Done**:
   - `GET /api/v1/users/me/export` (authenticated) returns a single JSON document with the account's own fields (`email`, `username`, linked SSO providers, `createdAt`) and, inline or as a signed download link, the user's owned `Bed`, `PlantInstance`, `Event`, `SeedBatch` and `Reminder` records.
   - No other user's data, and no internal-only fields (password hash, refresh tokens, internal status), is ever included in the export.
+  - The export includes the account's `termsAcceptance` (`version`, `acceptedAt`) when it has one ([Iteration 93](#iteration-93-record-terms-acceptance-at-sign-up)): it is the user's own data, though no other response returns it.
   - Large accounts are handled without blocking the request thread for an unbounded time (stream the response or cap/paginate collections consistently with existing list endpoints).
   - Covered by a unit test per mapper and an ATDD scenario asserting the export's shape and that sensitive fields are absent.
 - **Dependencies**: None beyond the existing per-aggregate repositories; independent of Iteration 91 (can ship before or after it).
@@ -2882,4 +2883,28 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Add `GET /api/v1/users/me/export` that returns the authenticated user's own account fields
   plus all of their owned Beds, PlantInstances, Events, SeedBatches and Reminders as structured JSON,
   explicitly excluding internal-only fields (password hash, refresh tokens, status).
+  ```
+
+## Iteration 93: Record Terms Acceptance at Sign-Up
+
+**Spec Module(s)**: [auth.md](spec/modules/auth.md)
+
+- **Status**: ✅ Delivered (2026-12-09, branch `112-terms-acceptance-signup`). See [auth.md §3.6](spec/modules/auth.md#36-terms-acceptance-at-sign-up-currently-implemented-iteration-93).
+- **Value delivered**: Every account created from now on keeps a record of which version of the terms of use its owner accepted and when, so the project can show it if it is ever challenged. The field is write-only: the app never reads it and no response returns it.
+- **Definition of Done**:
+  - The `User` aggregate gets an optional `termsAcceptance: { version, acceptedAt }`. `acceptedAt` is set by the server at the moment the account is created; the client never sends a date.
+  - `POST /auth/register` requires `acceptedTermsVersion`. It must equal the current terms version from configuration (for example `TERMS_VERSION`); any other value is a `400`, so a stored version always names a text that was published. The check runs before any lookup, like the other request rules of registration.
+  - `POST /auth/google` and `POST /auth/github` require `acceptedTermsVersion` on every call, with the same check. It is stored only when the sign-in creates the account (`User.registerWithProvider`); signing in to an existing account or linking a provider to it stores nothing. The client cannot know beforehand whether a sign-in will create an account, and a GitHub `code` is single-use, so asking for the acceptance in a second request after the first one fails is not possible.
+  - Replacing an expired pending registration stores the acceptance of the new registration.
+  - The existing accounts (the owner's and one more, in local and dev) are left without the field; no migration and no backfill. A date made up afterwards would have no legal value.
+  - No read view, profile or lookup response returns the field. The personal data export of Iteration 92 includes it, since it is the user's own data.
+  - OpenAPI documents the new required field on the three request bodies.
+- **Breaking change**: the three request bodies gain a required field. The GitHub body is strict and rejects unknown fields, so the front end cannot send the field before the back end accepts it: both deploy together (there are no production users yet).
+- **Out of scope**: asking existing users to accept a new version of the terms, storing the IP or user agent of the acceptance (personal data with no use here), and consent to optional processing such as marketing.
+- **Dependencies**: none.
+- **Prompt for /speckit.specify**:
+  ```text
+  RECORD TERMS ACCEPTANCE AT SIGN-UP
+  WHY: For legal protection the project must be able to show which version of the terms of use each user accepted and when.
+  WHAT: Require acceptedTermsVersion on local registration and on Google and GitHub sign-in, check it equals the current terms version from configuration (400 otherwise), and store termsAcceptance { version, acceptedAt } on the User only when the account is created, with acceptedAt set by the server. The field is write-only: no response returns it. Existing accounts are not backfilled.
   ```

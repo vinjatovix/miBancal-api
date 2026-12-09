@@ -35,15 +35,17 @@ const providerLabel = (provider: AuthProvider): string =>
 
 /**
  * One provider sign-in to resolve. `provider` and `providerUserId` identify the
- * external identity, `email` the one provided by the provider, and
+ * external identity, `email` the one provided by the provider,
  * `invalidAuthorizationMessage` the uniform `401` text for this provider when
- * the email belongs to an account linked to a different id of it.
+ * the email belongs to an account linked to a different id of it, and
+ * `termsVersion` the accepted terms, recorded only if the account is created.
  */
 export type ResolveProviderUser = {
   provider: AuthProvider;
   providerUserId: string;
   email: string;
   invalidAuthorizationMessage: string;
+  termsVersion: string;
 };
 
 export type ProviderUserResolverDependencies = {
@@ -200,6 +202,7 @@ export class ProviderUserResolver {
         email,
         username,
         method,
+        termsVersion: request.termsVersion,
         at: now
       });
       const outcome = await this.authRepository.create(user);

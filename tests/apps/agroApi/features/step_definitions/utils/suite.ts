@@ -45,6 +45,10 @@ export interface SuiteResources {
   readonly tokens: Readonly<Record<SuiteRole, string>>;
   readonly ids: Readonly<Record<SuiteRole, string>>;
   readonly usernames: Readonly<Record<SuiteRole, string>>;
+  readonly fakes: Readonly<{
+    google: FakeGoogleIdTokenVerifier;
+    github: FakeGithubIdentityProvider;
+  }>;
   readonly seeders: Readonly<{
     plant: ReturnType<typeof PlantSeeder>;
     family: ReturnType<typeof FamilySeeder>;
@@ -97,10 +101,14 @@ const buildSuite = async (): Promise<SuiteResources> => {
   );
 
   const clock = new SuiteClock();
+  const fakes = {
+    google: new FakeGoogleIdTokenVerifier(),
+    github: new FakeGithubIdentityProvider()
+  };
   const overrides: NameAndRegistrationPair<ContainerCradle> = {
     clock: asValue(clock.now),
-    googleIdTokenVerifier: asValue(new FakeGoogleIdTokenVerifier()),
-    githubIdentityProvider: asValue(new FakeGithubIdentityProvider())
+    googleIdTokenVerifier: asValue(fakes.google),
+    githubIdentityProvider: asValue(fakes.github)
   };
 
   const container = await createAppContainer({
@@ -163,6 +171,7 @@ const buildSuite = async (): Promise<SuiteResources> => {
     tokens,
     ids,
     usernames,
+    fakes,
     seeders: {
       family: FamilySeeder(httpServer, tokens.admin),
       plant: PlantSeeder(httpServer, tokens.admin),

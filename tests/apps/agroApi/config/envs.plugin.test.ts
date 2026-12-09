@@ -60,13 +60,23 @@ describe('envs plugin', () => {
     });
   });
 
+  it('should load with the current terms version', () => {
+    process.env.TERMS_VERSION = '2026-12-01';
+
+    expect(loadEnvs()).toMatchObject({
+      TERMS_VERSION: '2026-12-01'
+    });
+  });
+
   it.each([
     ['GITHUB_CLIENT_ID', 'empty', ''],
     ['GITHUB_CLIENT_ID', 'absent', undefined],
     ['GITHUB_CLIENT_SECRET', 'empty', ''],
     ['GITHUB_CLIENT_SECRET', 'absent', undefined],
     ['GITHUB_REDIRECT_URI', 'empty', ''],
-    ['GITHUB_REDIRECT_URI', 'absent', undefined]
+    ['GITHUB_REDIRECT_URI', 'absent', undefined],
+    ['TERMS_VERSION', 'empty', ''],
+    ['TERMS_VERSION', 'absent', undefined]
   ])(
     'should refuse to load with %s %s, naming the setting',
     (key, _case, value) => {

@@ -137,7 +137,8 @@ import type { SiteWeatherReader } from '../../../Contexts/Agro/shared/applicatio
 import type { AccountNotifier } from '../../../Contexts/Auth/application/notifications/index.js';
 import type {
   ProviderUserResolver,
-  SessionTokenIssuer
+  SessionTokenIssuer,
+  TermsOfUse
 } from '../../../Contexts/Auth/application/services/index.js';
 import type {
   ActivateAccount,
@@ -324,6 +325,8 @@ export type ContainerCradle = {
   accountNotifier: AccountNotifier;
   providerUserResolver: ProviderUserResolver;
   sessionTokenIssuer: SessionTokenIssuer;
+  currentTermsVersion: string;
+  termsOfUse: TermsOfUse;
   frontendBaseUrl: string;
   googleClientId: string;
   githubClientId: string;

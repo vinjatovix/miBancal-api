@@ -36,6 +36,8 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'accountNotifier',
   'providerUserResolver',
   'sessionTokenIssuer',
+  'currentTermsVersion',
+  'termsOfUse',
   'frontendBaseUrl',
   'googleClientId',
   'githubClientId',

@@ -8,7 +8,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-001|google.new%40aa.com|true|Google%20New"
+        "idToken": "test-google|google-sub-001|google.new%40aa.com|true|Google%20New",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -19,7 +20,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-new-002|google.fresh%40aa.com|true"
+        "idToken": "test-google|google-sub-new-002|google.fresh%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -33,7 +35,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-ana|ana%40aa.com|true"
+        "idToken": "test-google|google-sub-ana|ana%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -45,7 +48,8 @@ Feature: Authenticate with Google
     When I send 2 concurrent anonymous POST requests to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-twice|google.twice%40aa.com|true"
+        "idToken": "test-google|google-sub-twice|google.twice%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then all responses should have status 200
@@ -57,7 +61,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-claims|google.claims%40aa.com|true"
+        "idToken": "test-google|google-sub-claims|google.claims%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -71,7 +76,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-returning|google.new%40aa.com|true"
+        "idToken": "test-google|google-sub-returning|google.new%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -86,7 +92,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-pending|google.pending%40aa.com|true|Google%20Pending"
+        "idToken": "test-google|google-sub-pending|google.pending%40aa.com|true|Google%20Pending",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -102,7 +109,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-link-001|google.link%40aa.com|true|Google%20Linked"
+        "idToken": "test-google|google-sub-link-001|google.link%40aa.com|true|Google%20Linked",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -117,7 +125,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-linked|google.linked%40aa.com|true|Google%20Linked"
+        "idToken": "test-google|google-sub-linked|google.linked%40aa.com|true|Google%20Linked",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -131,7 +140,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-intruder|google.owned%40aa.com|true"
+        "idToken": "test-google|google-sub-intruder|google.owned%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 401
@@ -148,7 +158,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google-unavailable"
+        "idToken": "test-google-unavailable",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 503
@@ -164,7 +175,8 @@ Feature: Authenticate with Google
     Given a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "invalid-google-token"
+        "idToken": "invalid-google-token",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 401
@@ -180,7 +192,8 @@ Feature: Authenticate with Google
     Given a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": "test-google|google-sub-777|google.unverified%40aa.com|false|Google%20Unverified"
+        "idToken": "test-google|google-sub-777|google.unverified%40aa.com|false|Google%20Unverified",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 401
@@ -196,7 +209,8 @@ Feature: Authenticate with Google
     When a POST request to "/api/v1/auth/google" with body
       """
       {
-        "idToken": 123
+        "idToken": 123,
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -208,7 +222,8 @@ Feature: Authenticate with Google
       """
       {
         "idToken": "invalid-google-token",
-        "extra": true
+        "extra": true,
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -222,4 +237,108 @@ Feature: Authenticate with Google
       """
     Then the response status code should be 400
     And the response errors should include "idToken"
+    And the response errors should include "acceptedTermsVersion"
     And response matches OpenAPI contract
+
+  Scenario: A first Google sign-in records the accepted terms at the creation of the account
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-terms|google.terms%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored user "google.terms@aa.com" should hold the terms acceptance "2026-12-01" made at its creation
+    And the auth token in the response should carry no terms acceptance
+
+  Scenario: Linking Google to an account keeps its terms acceptance
+    Given an active account exists with email "google.terms.link@aa.com"
+    And the stored user "google.terms.link@aa.com" is recorded
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-terms-link|google.terms.link%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored user "google.terms.link@aa.com" should keep Google identity "google-sub-terms-link"
+    And the stored user "google.terms.link@aa.com" should keep the recorded terms acceptance
+
+  Scenario: Linking Google to an account without terms acceptance records none
+    Given an active account without terms acceptance exists with email "google.terms.legacy@aa.com"
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-terms-legacy|google.terms.legacy%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored user "google.terms.legacy@aa.com" should keep Google identity "google-sub-terms-legacy"
+    And the stored user "google.terms.legacy@aa.com" should hold no terms acceptance
+
+  Scenario: A returning Google user with a recorded acceptance changes nothing
+    Given an account linked to Google identity "google-sub-terms-back" exists with email "google.terms.back@aa.com"
+    And the stored user "google.terms.back@aa.com" is recorded
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-terms-back|google.terms.back%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored user "google.terms.back@aa.com" should be unchanged
+
+  Scenario: A terms version other than the current one is refused before Google is contacted
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-terms-old|google.terms.old%40aa.com|true",
+        "acceptedTermsVersion": "2026-06-01"
+      }
+      """
+    Then the response status code should be 400
+    And the response body should be
+      """
+      {
+        "message": "The accepted terms version is not the current one"
+      }
+      """
+    And response matches OpenAPI contract
+    And 0 users should be stored with email "google.terms.old@aa.com"
+    And the Google provider should not have been contacted
+
+  Scenario: A wrong terms version is refused for a known Google identity and nothing changes
+    Given an account linked to Google identity "google-sub-terms-known" exists with email "google.terms.known@aa.com"
+    And the stored user "google.terms.known@aa.com" is recorded
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-terms-known|google.terms.known%40aa.com|true",
+        "acceptedTermsVersion": "2026-06-01"
+      }
+      """
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the stored user "google.terms.known@aa.com" should be unchanged
+    And the Google provider should not have been contacted
+
+  Scenario: A missing terms version is refused before Google is contacted
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-terms-none|google.terms.none%40aa.com|true"
+      }
+      """
+    Then the response status code should be 400
+    And the response errors should include "acceptedTermsVersion"
+    And response matches OpenAPI contract
+    And 0 users should be stored with email "google.terms.none@aa.com"
+    And the Google provider should not have been contacted

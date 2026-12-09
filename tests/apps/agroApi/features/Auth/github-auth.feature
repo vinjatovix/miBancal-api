@@ -9,7 +9,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|1000001|github.new%40aa.com",
-        "codeVerifier": "pkce-new"
+        "codeVerifier": "pkce-new",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -24,7 +25,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|1000002|ana%40aa.com",
-        "codeVerifier": "pkce-ana"
+        "codeVerifier": "pkce-ana",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -37,7 +39,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|1000003|github.twice%40aa.com",
-        "codeVerifier": "pkce-twice"
+        "codeVerifier": "pkce-twice",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then all responses should have status 200
@@ -49,7 +52,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|1000004|github.token%40aa.com",
-        "codeVerifier": "pkce-token"
+        "codeVerifier": "pkce-token",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -61,7 +65,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github-rejected",
-        "codeVerifier": "pkce-rejected"
+        "codeVerifier": "pkce-rejected",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 401
@@ -79,7 +84,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github-no-verified-email",
-        "codeVerifier": "pkce-no-email"
+        "codeVerifier": "pkce-no-email",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 401
@@ -96,7 +102,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github-unavailable",
-        "codeVerifier": "pkce-unavailable"
+        "codeVerifier": "pkce-unavailable",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 503
@@ -112,7 +119,8 @@ Feature: Authenticate with GitHub
     When a POST request to "/api/v1/auth/github" with body
       """
       {
-        "code": "test-github|1000010|github.missing%40aa.com"
+        "code": "test-github|1000010|github.missing%40aa.com",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -124,7 +132,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": 123,
-        "codeVerifier": "pkce-wrong-type"
+        "codeVerifier": "pkce-wrong-type",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -137,12 +146,14 @@ Feature: Authenticate with GitHub
       {
         "code": "test-github-rejected",
         "codeVerifier": "pkce-extra",
-        "extra": true
+        "extra": true,
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
     And the response body matches "Unknown field" for field "errors.extra"
     And response matches OpenAPI contract
+    And the GitHub provider should not have been contacted
 
   Scenario: Empty body
     When a POST request to "/api/v1/auth/github" with body
@@ -151,6 +162,7 @@ Feature: Authenticate with GitHub
       """
     Then the response status code should be 400
     And the response errors should include "code"
+    And the response errors should include "acceptedTermsVersion"
     And response matches OpenAPI contract
 
   Scenario: A returning GitHub user signs in again with nothing changed
@@ -160,7 +172,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|2000001|github.return%40aa.com",
-        "codeVerifier": "pkce-return"
+        "codeVerifier": "pkce-return",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -177,7 +190,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|2000002|github.newmail%40aa.com",
-        "codeVerifier": "pkce-newmail"
+        "codeVerifier": "pkce-newmail",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -194,7 +208,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|2000003|github.login%40aa.com",
-        "codeVerifier": "pkce-login"
+        "codeVerifier": "pkce-login",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -209,7 +224,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|3000001|github.pending%40aa.com",
-        "codeVerifier": "pkce-pending"
+        "codeVerifier": "pkce-pending",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -226,7 +242,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|3000002|github.link%40aa.com",
-        "codeVerifier": "pkce-link"
+        "codeVerifier": "pkce-link",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 200
@@ -245,7 +262,8 @@ Feature: Authenticate with GitHub
       """
       {
         "code": "test-github|3999999|github.owned%40aa.com",
-        "codeVerifier": "pkce-intruder"
+        "codeVerifier": "pkce-intruder",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 401
@@ -257,3 +275,98 @@ Feature: Authenticate with GitHub
       """
     And response matches OpenAPI contract
     And the stored user "github.owned@aa.com" should be unchanged
+
+  Scenario: A first GitHub sign-in records the accepted terms at the creation of the account
+    When a POST request to "/api/v1/auth/github" with body
+      """
+      {
+        "code": "test-github|4000001|github.terms%40aa.com",
+        "codeVerifier": "pkce-terms",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored user "github.terms@aa.com" should hold the terms acceptance "2026-12-01" made at its creation
+    And the auth token in the response should carry no terms acceptance
+
+  Scenario: Linking GitHub to an account keeps its terms acceptance
+    Given an active account exists with email "github.terms.link@aa.com"
+    And the stored user "github.terms.link@aa.com" is recorded
+    When a POST request to "/api/v1/auth/github" with body
+      """
+      {
+        "code": "test-github|4000002|github.terms.link%40aa.com",
+        "codeVerifier": "pkce-terms-link",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored user "github.terms.link@aa.com" should keep GitHub identity "4000002"
+    And the stored user "github.terms.link@aa.com" should keep the recorded terms acceptance
+
+  Scenario: Linking GitHub to an account without terms acceptance records none
+    Given an active account without terms acceptance exists with email "github.terms.legacy@aa.com"
+    When a POST request to "/api/v1/auth/github" with body
+      """
+      {
+        "code": "test-github|4000003|github.terms.legacy%40aa.com",
+        "codeVerifier": "pkce-terms-legacy",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored user "github.terms.legacy@aa.com" should keep GitHub identity "4000003"
+    And the stored user "github.terms.legacy@aa.com" should hold no terms acceptance
+
+  Scenario: A terms version other than the current one is refused before GitHub is contacted
+    When a POST request to "/api/v1/auth/github" with body
+      """
+      {
+        "code": "test-github|4000004|github.terms.old%40aa.com",
+        "codeVerifier": "pkce-terms-old",
+        "acceptedTermsVersion": "2026-06-01"
+      }
+      """
+    Then the response status code should be 400
+    And the response body should be
+      """
+      {
+        "message": "The accepted terms version is not the current one"
+      }
+      """
+    And response matches OpenAPI contract
+    And 0 users should be stored with email "github.terms.old@aa.com"
+    And the GitHub provider should not have been contacted
+
+  Scenario: A wrong terms version is refused for a known GitHub identity and nothing changes
+    Given an account linked to GitHub identity "4000005" exists with email "github.terms.known@aa.com"
+    And the stored user "github.terms.known@aa.com" is recorded
+    When a POST request to "/api/v1/auth/github" with body
+      """
+      {
+        "code": "test-github|4000005|github.terms.known%40aa.com",
+        "codeVerifier": "pkce-terms-known",
+        "acceptedTermsVersion": "2026-06-01"
+      }
+      """
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the stored user "github.terms.known@aa.com" should be unchanged
+    And the GitHub provider should not have been contacted
+
+  Scenario: A missing terms version is refused before GitHub is contacted
+    When a POST request to "/api/v1/auth/github" with body
+      """
+      {
+        "code": "test-github|4000006|github.terms.none%40aa.com",
+        "codeVerifier": "pkce-terms-none"
+      }
+      """
+    Then the response status code should be 400
+    And the response errors should include "acceptedTermsVersion"
+    And response matches OpenAPI contract
+    And 0 users should be stored with email "github.terms.none@aa.com"
+    And the GitHub provider should not have been contacted

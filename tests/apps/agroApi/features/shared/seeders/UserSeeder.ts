@@ -18,6 +18,10 @@ import type {
   EncrypterTool,
   OneTimeTokenTool
 } from '../../../../../../src/Contexts/shared/plugins/index.js';
+import {
+  CURRENT_TERMS_VERSION,
+  UserMother
+} from '../../../../../Contexts/Auth/domain/mothers/index.js';
 import { random } from '../../../../../Contexts/shared/fixtures/random.js';
 
 /** Password of every seeded account with a local password. */
@@ -92,6 +96,8 @@ export type UserSeedOptions = Partial<
   githubUserId?: string;
   /** Adds a password reset token to the account, whatever its state. */
   resetToken?: SeededResetToken;
+  /** Stores the account as created before sign-up recorded the accepted terms. */
+  withoutTermsAcceptance?: boolean;
 };
 
 export type UserSeederDependencies = {
@@ -124,6 +130,7 @@ export const UserSeeder = ({
         tokenHash,
         expiresAt
       }),
+      termsVersion: CURRENT_TERMS_VERSION,
       at: issuedAt
     });
 
@@ -215,7 +222,11 @@ export const UserSeeder = ({
           ? undefined
           : issueResetToken(user, options.resetToken);
 
-      const outcome = await authRepository.create(user);
+      const outcome = await authRepository.create(
+        options.withoutTermsAcceptance === true
+          ? UserMother.withoutTermsAcceptance(user)
+          : user
+      );
       if (outcome !== 'created') {
         throw new TypeError(`UserSeeder: ${seed.email} is already stored`);
       }
