@@ -1,7 +1,7 @@
 @reminders
 Feature: Plan a care reminder
   As a gardener
-  I want to plan a care task for one of my beds or one of my living crops
+  I want to plan a care task for one of my beds or for some of the living crops of a bed
   So that I know what to do and on which day
 
   Background:
@@ -35,7 +35,7 @@ Feature: Plan a care reminder
         "version": 0
       }
       """
-    And the response body should not have the fields "plantInstanceId,resolvedAt,dismissedReason"
+    And the response body should not have the fields "plantInstanceIds,resolvedAt,dismissedReason"
     And the stored reminder "5e000000-0000-4000-8000-000000000001" should hold no null
     When I send a GET user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000001"
     Then the response status code should be 200
@@ -52,15 +52,15 @@ Feature: Plan a care reminder
       }
       """
 
-  Scenario: Plan a reminder for a living crop
+  Scenario: Plan a reminder for a single living crop as a set of one
     Given a crop exists in the bed
     When I send a POST user request to "/api/v1/reminders" with body
       """
       {
         "id": "5e000000-0000-4000-8000-000000000002",
-        "scope": "instance",
+        "scope": "crops",
         "bedId": "<bedId>",
-        "plantInstanceId": "<cropId>",
+        "plantInstanceIds": ["<cropId>"],
         "type": "pruning",
         "scheduledDate": "2026-12-06"
       }
@@ -71,9 +71,9 @@ Feature: Plan a care reminder
     And the response body should contain
       """
       {
-        "scope": "instance",
+        "scope": "crops",
         "bedId": "<bedId>",
-        "plantInstanceId": "<cropId>",
+        "plantInstanceIds": ["<cropId>"],
         "type": "pruning",
         "status": "pending"
       }
@@ -127,29 +127,33 @@ Feature: Plan a care reminder
 
     Examples:
       | case                       | body                                                                                                                                                                              |
-      | crop scope without crop    | { "id": "5e000000-0000-4000-8000-000000000010", "scope": "instance", "bedId": "<bedId>", "type": "watering", "scheduledDate": "2026-12-05" }                                     |
-      | bed scope naming a crop    | { "id": "5e000000-0000-4000-8000-000000000010", "scope": "bed", "bedId": "<bedId>", "plantInstanceId": "<cropId>", "type": "watering", "scheduledDate": "2026-12-05" }          |
+      | crop scope without crop    | { "id": "5e000000-0000-4000-8000-000000000010", "scope": "crops", "bedId": "<bedId>", "type": "watering", "scheduledDate": "2026-12-05" }                                     |
+      | bed scope naming a crop    | { "id": "5e000000-0000-4000-8000-000000000010", "scope": "bed", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>"], "type": "watering", "scheduledDate": "2026-12-05" }          |
       | unknown type               | { "id": "5e000000-0000-4000-8000-000000000010", "scope": "bed", "bedId": "<bedId>", "type": "mowing", "scheduledDate": "2026-12-05" }                                           |
       | blank notes                | { "id": "5e000000-0000-4000-8000-000000000010", "scope": "bed", "bedId": "<bedId>", "type": "watering", "scheduledDate": "2026-12-05", "notes": "   " }                          |
       | day that does not exist    | { "id": "5e000000-0000-4000-8000-000000000010", "scope": "bed", "bedId": "<bedId>", "type": "watering", "scheduledDate": "2026-02-30" }                                         |
       | server-owned status        | { "id": "5e000000-0000-4000-8000-000000000010", "scope": "bed", "bedId": "<bedId>", "type": "watering", "scheduledDate": "2026-12-05", "status": "completed" }                   |
 
-  Scenario: Refuse a crop that lives in another bed
+  Scenario: Refuse a crop that lives in another bed, naming it by its position
     Given a crop exists in the bed
     And a bed exists
     When I send a POST user request to "/api/v1/reminders" with body
       """
       {
         "id": "5e000000-0000-4000-8000-000000000011",
-        "scope": "instance",
+        "scope": "crops",
         "bedId": "<bedId>",
-        "plantInstanceId": "<cropId>",
+        "plantInstanceIds": ["<cropId>"],
         "type": "watering",
         "scheduledDate": "2026-12-05"
       }
       """
     Then the response status code should be 400
     And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "errors": { "plantInstanceIds.0": "must live in the reminder bed" } }
+      """
     And no reminder should be stored with id "5e000000-0000-4000-8000-000000000011"
 
   Scenario: A bed of another gardener is not found
@@ -205,15 +209,19 @@ Feature: Plan a care reminder
       """
       {
         "id": "5e000000-0000-4000-8000-000000000015",
-        "scope": "instance",
+        "scope": "crops",
         "bedId": "<bedId>",
-        "plantInstanceId": "5e0000c0-0000-4000-8000-000000000001",
+        "plantInstanceIds": ["5e0000c0-0000-4000-8000-000000000001"],
         "type": "watering",
         "scheduledDate": "2026-12-05"
       }
       """
     Then the response status code should be 404
     And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "errors": { "plantInstanceIds.0": "not found" } }
+      """
     And no reminder should be stored with id "5e000000-0000-4000-8000-000000000015"
 
   Scenario: A crop of another gardener is not found
@@ -222,15 +230,19 @@ Feature: Plan a care reminder
       """
       {
         "id": "5e000000-0000-4000-8000-000000000016",
-        "scope": "instance",
+        "scope": "crops",
         "bedId": "<bedId>",
-        "plantInstanceId": "5e0000c0-0000-4000-8000-000000000002",
+        "plantInstanceIds": ["5e0000c0-0000-4000-8000-000000000002"],
         "type": "watering",
         "scheduledDate": "2026-12-05"
       }
       """
     Then the response status code should be 404
     And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "errors": { "plantInstanceIds.0": "not found" } }
+      """
     And no reminder should be stored with id "5e000000-0000-4000-8000-000000000016"
 
   Scenario Outline: A crop that no longer grows cannot get a reminder (<growth>)
@@ -239,15 +251,19 @@ Feature: Plan a care reminder
       """
       {
         "id": "5e000000-0000-4000-8000-000000000017",
-        "scope": "instance",
+        "scope": "crops",
         "bedId": "<bedId>",
-        "plantInstanceId": "<cropId>",
+        "plantInstanceIds": ["<cropId>"],
         "type": "harvest",
         "scheduledDate": "2026-12-05"
       }
       """
     Then the response status code should be 409
     And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "errors": { "plantInstanceIds.0": "no longer grows: it is harvested or dead" } }
+      """
     And no reminder should be stored with id "5e000000-0000-4000-8000-000000000017"
 
     Examples:
@@ -287,3 +303,195 @@ Feature: Plan a care reminder
       """
     Then the response status code should be 401
     And response matches OpenAPI contract
+
+  Scenario: Plan one reminder for every carrot of a bed and read it back
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And 14 growing crops "carrots" sown on "2026-03-10" grow in bed "North"
+    When I plan a watering reminder with id "5e000000-0000-4000-8000-000000000101" on "2026-12-15" for the crops "carrots" of bed "North"
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    And the response should have ETag '"0"'
+    And the response body should contain
+      """
+      {
+        "id": "5e000000-0000-4000-8000-000000000101",
+        "scope": "crops",
+        "bedId": "<North>",
+        "type": "watering",
+        "scheduledDate": "2026-12-15",
+        "status": "pending",
+        "origin": "user",
+        "version": 0
+      }
+      """
+    And the response reminder should hold the crops "carrots" in order
+    And the stored reminder "5e000000-0000-4000-8000-000000000101" should match:
+      | field              | operator | value       |
+      | scope              | eq       | crops       |
+      | bedId              | eq       | <North>     |
+      | status             | eq       | pending     |
+      | origin             | eq       | user        |
+      | version            | eq       | 0           |
+      | metadata.createdBy | exists   |             |
+      | plantInstanceId    | absent   |             |
+    And the stored reminder "5e000000-0000-4000-8000-000000000101" should hold the crops "carrots" in order
+    And the stored reminder "5e000000-0000-4000-8000-000000000101" should hold no null
+    When I send a GET user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000101"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response should have ETag '"0"'
+    And the response reminder should hold the crops "carrots" in order
+
+  Scenario: Plan one reminder for crops of several species, kept in the order sent
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And 2 growing crops "carrots" sown on "2026-03-10" grow in bed "North"
+    And a plant with min spacing 10 exists
+    And a growing crop "lettuce" sown on "2026-03-10" grows in bed "North" at 70, 70
+    When I plan a watering reminder with id "5e000000-0000-4000-8000-000000000102" on "2026-12-15" for the crops "carrots.2,lettuce,carrots.1" of bed "North"
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    And the response reminder should hold the crops "carrots.2,lettuce,carrots.1" in order
+
+  Scenario: Plan a treatment for crops linked to an active anomaly
+    Given a seeded anomaly "aphid" exists
+    And a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And 2 growing crops "tomatoes" sown on "2026-03-10" grow in bed "North"
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      {
+        "id": "5e000000-0000-4000-8000-000000000103",
+        "scope": "crops",
+        "bedId": "<North>",
+        "plantInstanceIds": ["<tomatoes.1>", "<tomatoes.2>"],
+        "type": "treatment",
+        "scheduledDate": "2026-12-15",
+        "anomalySlug": "aphid"
+      }
+      """
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "scope": "crops", "type": "treatment", "anomalySlug": "aphid" }
+      """
+    And the response reminder should hold the crops "tomatoes" in order
+
+  Scenario Outline: Refuse a crop set whose shape is wrong (<case>)
+    Given a crop exists in the bed
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      <body>
+      """
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "<key>"
+    And no reminder should be stored with id "5e000000-0000-4000-8000-000000000110"
+
+    Examples:
+      | case                     | key                | body                                                                                                                                                                                                         |
+      | empty set                | plantInstanceIds   | { "id": "5e000000-0000-4000-8000-000000000110", "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": [], "type": "watering", "scheduledDate": "2026-12-05" }                                         |
+      | repeated crop            | plantInstanceIds.1 | { "id": "5e000000-0000-4000-8000-000000000110", "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>", "<cropId>"], "type": "watering", "scheduledDate": "2026-12-05" }                   |
+      | entry that is not a UUID | plantInstanceIds.1 | { "id": "5e000000-0000-4000-8000-000000000110", "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>", "nope"], "type": "watering", "scheduledDate": "2026-12-05" }                       |
+      | retired single scope     | scope              | { "id": "5e000000-0000-4000-8000-000000000110", "scope": "instance", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>"], "type": "watering", "scheduledDate": "2026-12-05" }                            |
+      | retired single field     | plantInstanceId    | { "id": "5e000000-0000-4000-8000-000000000110", "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>"], "plantInstanceId": "<cropId>", "type": "watering", "scheduledDate": "2026-12-05" } |
+
+  Scenario: Refuse a set larger than the limit
+    When I plan a watering reminder with id "5e000000-0000-4000-8000-000000000111" for 1001 unknown crops of the bed
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "plantInstanceIds"
+    And no reminder should be stored with id "5e000000-0000-4000-8000-000000000111"
+
+  Scenario: A missing bed is refused before any crop is checked
+    Given a crop exists in the bed
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      { "id": "5e000000-0000-4000-8000-000000000112", "scope": "crops", "bedId": "5e0000be-0000-4000-8000-0000000000fe", "plantInstanceIds": ["5e0000c0-0000-4000-8000-0000000000fe"], "type": "watering", "scheduledDate": "2026-12-05" }
+      """
+    Then the response status code should be 404
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "message": "Bed not found: 5e0000be-0000-4000-8000-0000000000fe" }
+      """
+    And no reminder should be stored with id "5e000000-0000-4000-8000-000000000112"
+
+  Scenario: A set with crops of several faults names only the missing ones first
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a raised_bed bed "South" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "kept" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "elsewhere" sown on "2026-03-10" grows in bed "South" at 20, 20
+    And a harvested crop "picked" sown on "2026-03-10" grows in bed "North" at 50, 50
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      { "id": "5e000000-0000-4000-8000-000000000113", "scope": "crops", "bedId": "<North>", "plantInstanceIds": ["<kept>", "<elsewhere>", "5e0000c0-0000-4000-8000-0000000000fd", "<picked>"], "type": "watering", "scheduledDate": "2026-12-05" }
+      """
+    Then the response status code should be 404
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "errors": { "plantInstanceIds.2": "not found" } }
+      """
+    And the response errors should not include "plantInstanceIds.1"
+    And the response errors should not include "plantInstanceIds.3"
+    And no reminder should be stored with id "5e000000-0000-4000-8000-000000000113"
+
+  Scenario: Without missing crops, crops in another bed are named before harvested ones
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a raised_bed bed "South" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "kept" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "elsewhere" sown on "2026-03-10" grows in bed "South" at 20, 20
+    And a harvested crop "picked" sown on "2026-03-10" grows in bed "North" at 50, 50
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      { "id": "5e000000-0000-4000-8000-000000000114", "scope": "crops", "bedId": "<North>", "plantInstanceIds": ["<kept>", "<picked>", "<elsewhere>"], "type": "watering", "scheduledDate": "2026-12-05" }
+      """
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "errors": { "plantInstanceIds.2": "must live in the reminder bed" } }
+      """
+    And the response errors should not include "plantInstanceIds.1"
+    And no reminder should be stored with id "5e000000-0000-4000-8000-000000000114"
+
+  Scenario: With every crop in the bed, each harvested or dead crop is named
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "kept" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a harvested crop "picked" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a dead crop "lost" sown on "2026-03-10" grows in bed "North" at 80, 80
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      { "id": "5e000000-0000-4000-8000-000000000115", "scope": "crops", "bedId": "<North>", "plantInstanceIds": ["<picked>", "<kept>", "<lost>"], "type": "watering", "scheduledDate": "2026-12-05" }
+      """
+    Then the response status code should be 409
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      {
+        "errors": {
+          "plantInstanceIds.0": "no longer grows: it is harvested or dead",
+          "plantInstanceIds.2": "no longer grows: it is harvested or dead"
+        }
+      }
+      """
+    And the response errors should not include "plantInstanceIds.1"
+    And no reminder should be stored with id "5e000000-0000-4000-8000-000000000115"

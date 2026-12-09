@@ -1,7 +1,7 @@
 import { CalendarDate } from '../../../../shared/domain/value-objects/CalendarDate.js';
 import { createUserId } from '../../../Auth/domain/UserId.js';
-import { InvalidArgumentException } from '../../../shared/domain/errors/index.js';
 import { createBedId } from '../../Beds/domain/BedId.js';
+import { createPlantInstanceId } from '../../PlantInstances/domain/PlantInstanceId.js';
 import type { CreateReminderInput } from '../application/useCases/interfaces/CreateReminderInput.js';
 import type { UpdateReminderInput } from '../application/useCases/interfaces/UpdateReminderInput.js';
 import type { ReminderChanges } from '../domain/entities/types/ReminderChanges.js';
@@ -27,31 +27,28 @@ const nullableNotes = (value: string | null): ReminderNotes | null =>
 
 const targetOf = (
   input: CreateReminderInput,
-  crop: CropView | undefined
+  crops: readonly CropView[]
 ): ReminderTarget => {
   const bedId = createBedId(input.bedId);
 
   if (input.scope === 'bed') return ReminderTarget.bed(bedId);
 
-  if (crop === undefined) {
-    throw new InvalidArgumentException(
-      'plantInstanceId is required when the scope is instance',
-      { plantInstanceId: 'is required when the scope is instance' }
-    );
-  }
-
-  return ReminderTarget.crop(bedId, crop);
+  return ReminderTarget.crops(
+    bedId,
+    (input.plantInstanceIds ?? []).map((id) => createPlantInstanceId(id)),
+    crops
+  );
 };
 
 export const reminderInputMapper: ReminderInputMapper = {
   toPlannedReminder(
     input: CreateReminderInput,
-    crop: CropView | undefined
+    crops: readonly CropView[]
   ): PlannedReminder {
     return {
       id: createReminderId(input.id),
       userId: createUserId(input.userId),
-      target: targetOf(input, crop),
+      target: targetOf(input, crops),
       type: input.type,
       scheduledDate: dueDay(input.scheduledDate),
       ...(input.notes !== undefined && {

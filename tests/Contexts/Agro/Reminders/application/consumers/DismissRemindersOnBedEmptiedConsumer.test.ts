@@ -292,13 +292,11 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
     expect(statusOf(watering)).toBe('pending');
   });
 
-  it('never touches the reminders of crops', async () => {
-    const cropReminder = ReminderMother.forCrop(
+  it('never touches the reminders of crop sets', async () => {
+    const cropReminder = ReminderMother.forCrops(
       bedId,
-      randomPlantInstanceId(),
-      {
-        userId: ownerId
-      }
+      [randomPlantInstanceId(), randomPlantInstanceId()],
+      { userId: ownerId }
     );
     reminderRepository.addToStorage(cropReminder);
 

@@ -5,6 +5,7 @@ import type { PaginatedResult } from '../../../../../shared/domain/query/interfa
 import type { QueryOptions } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { SortOptions } from '../../../../../shared/domain/query/interfaces/SortOptions.js';
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
+import type { UnknownRecord } from '../../../../../shared/domain/types/UnknownRecord.js';
 import { MongoCrudRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoCrudRepository.js';
 import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import type { Reminder } from '../../domain/entities/Reminder.js';
@@ -87,6 +88,21 @@ export class MongoReminderRepository
     };
   }
 
+  protected override normalizePatch(diff: UnknownRecord): {
+    set: UnknownRecord;
+    unset: Record<string, ''>;
+  } {
+    const patch = super.normalizePatch(diff);
+
+    if (Array.isArray(patch.set.plantInstanceIds)) {
+      patch.set.plantInstanceIds = (patch.set.plantInstanceIds as string[]).map(
+        (id) => toMongoId(id)
+      );
+    }
+
+    return patch;
+  }
+
   async create(reminder: Reminder): Promise<void> {
     const document = this.toMongoDocument(reminder);
 
@@ -124,7 +140,7 @@ export class MongoReminderRepository
 
     return this.findAllPending({
       userId: toMongoId(userId),
-      plantInstanceId: { $in: plantInstanceIds.map((id) => toMongoId(id)) }
+      plantInstanceIds: { $in: plantInstanceIds.map((id) => toMongoId(id)) }
     });
   }
 

@@ -17,6 +17,7 @@ import type { PlantInstanceRepository } from '../../../PlantInstances/domain/rep
 import type { Reminder } from '../../domain/entities/Reminder.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
 import { dismissAllBySystem } from './dismissAllBySystem.js';
+import { releaseCropsBySystem } from './releaseCropsBySystem.js';
 
 export type DismissRemindersOnBedDeletedConsumerDependencies = {
   processedEventsRepository: ProcessedEventsRepository;
@@ -80,14 +81,26 @@ export class DismissRemindersOnBedDeletedConsumer extends IdempotentDomainEventC
       );
     const cropReminders = await this.pendingForCrops(bed.ownerId, retiredCrops);
 
-    const dismissedReminders = await dismissAllBySystem(
-      [...bedReminders, ...cropReminders],
+    const at = this.clock();
+    const dismissedBedReminders = await dismissAllBySystem(
+      bedReminders,
       'bedRemoved',
-      this.clock(),
+      at,
+      this.reminderRepository
+    );
+    const released = await releaseCropsBySystem(
+      cropReminders,
+      retiredCrops,
+      'bedRemoved',
+      at,
       this.reminderRepository
     );
 
-    return { dismissedReminders, retiredCrops: retiredCrops.length };
+    return {
+      dismissedReminders: dismissedBedReminders + released.dismissed,
+      shrunkReminders: released.shrunk,
+      retiredCrops: retiredCrops.length
+    };
   }
 
   private async pendingForCrops(

@@ -1,8 +1,8 @@
 @reminders
-Feature: Dismiss the reminders of a removed crop
+Feature: Release a removed crop from its reminders
   As a gardener
-  I want the pending reminders of a crop I remove to leave my agenda by themselves
-  So that I am not asked to care for a crop that is no longer in the garden
+  I want a crop I remove to leave the pending reminders that cover it, and a reminder to leave my agenda once none of its crops is left
+  So that I am not asked to care for crops that are no longer in the garden
 
   Background:
     Given a family exists
@@ -12,7 +12,7 @@ Feature: Dismiss the reminders of a removed crop
     And today is "2026-12-02"
     And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
 
-  Scenario Outline: Removing a crop as <reason> dismisses its pending reminders on behalf of the system
+  Scenario Outline: Removing the only crop of a reminder as <reason> dismisses it on behalf of the system
     Given a pending watering reminder with id "5e000000-0000-4000-8000-000000001001" exists for the crop "c1"
     And a pending pruning reminder with id "5e000000-0000-4000-8000-000000001002" exists for the crop "c1"
     And I use If-Match '"0"'
@@ -30,8 +30,9 @@ Feature: Dismiss the reminders of a removed crop
       | metadata.updatedBy | eq       | system                   |
       | metadata.updatedAt | eq       | 2026-12-02T12:00:00.000Z |
       | metadata.createdBy | eq       | test-grower              |
-      | scope              | eq       | instance                 |
-      | plantInstanceId    | eq       | <c1>                     |
+      | scope              | eq       | crops                    |
+      | plantInstanceIds.0 | eq       | <c1>                     |
+      | plantInstanceIds.1 | absent   |                          |
       | bedId              | eq       | <North>                  |
       | type               | eq       | watering                 |
       | scheduledDate      | eq       | 2026-12-05               |
@@ -86,20 +87,20 @@ Feature: Dismiss the reminders of a removed crop
     And exactly 3 "plant-instance.removed" outbox records should be staged
     When the reminders consumer processes staged events
     Then the stored reminder "5e000000-0000-4000-8000-000000001021" should match:
-      | field           | operator | value           |
-      | status          | eq       | dismissed       |
-      | resolutionCode  | eq       | instanceRemoved |
-      | plantInstanceId | eq       | <c1>            |
+      | field              | operator | value           |
+      | status             | eq       | dismissed       |
+      | resolutionCode     | eq       | instanceRemoved |
+      | plantInstanceIds.0 | eq       | <c1>            |
     And the stored reminder "5e000000-0000-4000-8000-000000001022" should match:
-      | field           | operator | value           |
-      | status          | eq       | dismissed       |
-      | resolutionCode  | eq       | instanceRemoved |
-      | plantInstanceId | eq       | <c2>            |
+      | field              | operator | value           |
+      | status             | eq       | dismissed       |
+      | resolutionCode     | eq       | instanceRemoved |
+      | plantInstanceIds.0 | eq       | <c2>            |
     And the stored reminder "5e000000-0000-4000-8000-000000001023" should match:
-      | field           | operator | value           |
-      | status          | eq       | dismissed       |
-      | resolutionCode  | eq       | instanceRemoved |
-      | plantInstanceId | eq       | <c3>            |
+      | field              | operator | value           |
+      | status             | eq       | dismissed       |
+      | resolutionCode     | eq       | instanceRemoved |
+      | plantInstanceIds.0 | eq       | <c3>            |
 
   Scenario: A refused batch removal dismisses nothing
     Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
@@ -187,11 +188,11 @@ Feature: Dismiss the reminders of a removed crop
     Then the response status code should be 204
     When the reminders consumer processes staged events
     Then the stored reminder "5e000000-0000-4000-8000-000000001081" should match:
-      | field           | operator | value           |
-      | status          | eq       | dismissed       |
-      | resolutionCode  | eq       | instanceRemoved |
-      | bedId           | eq       | <South>         |
-      | plantInstanceId | eq       | <tomato>        |
+      | field              | operator | value           |
+      | status             | eq       | dismissed       |
+      | resolutionCode     | eq       | instanceRemoved |
+      | bedId              | eq       | <South>         |
+      | plantInstanceIds.0 | eq       | <tomato>        |
 
   Scenario: Another gardener's reminders are left alone
     Given a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234561090" exists for another user
@@ -275,3 +276,146 @@ Feature: Dismiss the reminders of a removed crop
       | resolvedAt | eq       | 2026-12-03T12:00:00.000Z |
     And the stored reminder "5e000000-0000-4000-8000-000000001121" should not have the fields "resolutionCode"
     And the stored reminder "5e000000-0000-4000-8000-000000001121" should hold no null
+
+  Scenario Outline: Removing one crop of a set as <reason> takes it out and keeps the reminder pending
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a growing crop "c3" sown on "2026-03-10" grows in bed "North" at 80, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001201" exists for the crops "c1,c2,c3"
+    And I use If-Match '"0"'
+    When I send a DELETE user request to "/api/v1/plant-instances/<c1>?reason=<reason>"
+    Then the response status code should be 204
+    And exactly 1 "plant-instance.removed" outbox records should be staged
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000001201" should match:
+      | field              | operator | value                    |
+      | status             | eq       | pending                  |
+      | scope              | eq       | crops                    |
+      | resolvedAt         | absent   |                          |
+      | resolutionCode     | absent   |                          |
+      | version            | eq       | 1                        |
+      | metadata.updatedBy | eq       | system                   |
+      | metadata.updatedAt | eq       | 2026-12-02T12:00:00.000Z |
+      | bedId              | eq       | <North>                  |
+      | type               | eq       | watering                 |
+    And the stored reminder "5e000000-0000-4000-8000-000000001201" should hold the crops "c2,c3" in order
+    And the stored reminder "5e000000-0000-4000-8000-000000001201" should hold no null
+
+    Examples:
+      | reason    |
+      | harvested |
+      | dead      |
+      | mistake   |
+
+  Scenario: Removing the last crop left in a shrunk set dismisses the reminder, keeping that crop
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001211" exists for the crops "c1,c2"
+    And the crop "c1" was removed as harvested with its removal staged
+    And the reminders consumer has processed staged events
+    And I use If-Match '"0"'
+    When I send a DELETE user request to "/api/v1/plant-instances/<c2>?reason=dead"
+    Then the response status code should be 204
+    When the reminders consumer processes staged events again
+    Then the stored reminder "5e000000-0000-4000-8000-000000001211" should match:
+      | field           | operator | value                    |
+      | status          | eq       | dismissed                |
+      | resolutionCode  | eq       | instanceRemoved          |
+      | resolvedAt      | eq       | 2026-12-02T12:00:00.000Z |
+      | dismissedReason | absent   |                          |
+      | version         | eq       | 2                        |
+    And the stored reminder "5e000000-0000-4000-8000-000000001211" should hold the crops "c2" in order
+
+  Scenario: Removing every crop of a set in one batch dismisses it whatever the order the removals arrive in
+    Given 14 growing crops "carrots" sown on "2026-03-10" grow in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001221" exists for the crops "carrots"
+    When I remove the crops "carrots" as harvested in one batch
+    Then the response status code should be 204
+    And exactly 14 "plant-instance.removed" outbox records should be staged
+    When the reminders consumer processes staged events in shuffled order
+    Then the stored reminder "5e000000-0000-4000-8000-000000001221" should match:
+      | field              | operator | value           |
+      | status             | eq       | dismissed       |
+      | resolutionCode     | eq       | instanceRemoved |
+      | plantInstanceIds.0 | exists   |                 |
+      | plantInstanceIds.1 | absent   |                 |
+      | version            | eq       | 14              |
+
+  Scenario: Removing part of a set in one batch leaves exactly the other crops, in their order
+    Given 10 growing crops "removed" sown on "2026-03-10" grow in bed "North"
+    And 4 growing crops "kept" sown on "2026-03-10" grow in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001231" exists for the crops "kept.1,removed,kept.2,kept.3,kept.4"
+    When I remove the crops "removed" as harvested in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events in shuffled order
+    Then the stored reminder "5e000000-0000-4000-8000-000000001231" should match:
+      | field   | operator | value   |
+      | status  | eq       | pending |
+      | version | eq       | 10      |
+    And the stored reminder "5e000000-0000-4000-8000-000000001231" should hold the crops "kept" in order
+
+  Scenario: One removal shrinks every set holding the crop and dismisses the set it was alone in
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a growing crop "c3" sown on "2026-03-10" grows in bed "North" at 80, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001241" exists for the crops "c1,c2"
+    And a pending pruning reminder with id "5e000000-0000-4000-8000-000000001242" exists for the crops "c3,c1"
+    And a pending harvest reminder with id "5e000000-0000-4000-8000-000000001243" exists for the crops "c1"
+    And I use If-Match '"0"'
+    When I send a DELETE user request to "/api/v1/plant-instances/<c1>?reason=harvested"
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000001241" should match:
+      | field  | operator | value   |
+      | status | eq       | pending |
+    And the stored reminder "5e000000-0000-4000-8000-000000001241" should hold the crops "c2" in order
+    And the stored reminder "5e000000-0000-4000-8000-000000001242" should match:
+      | field  | operator | value   |
+      | status | eq       | pending |
+    And the stored reminder "5e000000-0000-4000-8000-000000001242" should hold the crops "c3" in order
+    And the stored reminder "5e000000-0000-4000-8000-000000001243" should match:
+      | field          | operator | value           |
+      | status         | eq       | dismissed       |
+      | resolutionCode | eq       | instanceRemoved |
+    And the stored reminder "5e000000-0000-4000-8000-000000001243" should hold the crops "c1" in order
+
+  Scenario: A crop only marked as harvested stays in its sets
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001251" exists for the crops "c1,c2"
+    And I use If-Match '"0"'
+    When I send a PATCH user request to "/api/v1/plant-instances/<c1>" with body
+      """
+      { "growthStatus": "harvested" }
+      """
+    Then the response status code should be 200
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000001251" should be unchanged since it was seeded
+
+  Scenario: A refused batch removal leaves a set as it was
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001261" exists for the crops "c1,c2"
+    When I send a DELETE user request to "/api/v1/plant-instances/batch" with body
+      """
+      {
+          "items": [
+              { "id": "<c1>", "version": 0, "reason": "harvested" },
+              { "id": "<c2>", "version": 3, "reason": "harvested" }
+          ]
+      }
+      """
+    Then the response status code should be 412
+    And exactly 0 "plant-instance.removed" outbox records should be staged
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000001261" should be unchanged since it was seeded
+
+  Scenario: Consuming the same removal from a set again changes nothing further
+    Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001271" exists for the crops "c1,c2"
+    And I use If-Match '"0"'
+    When I send a DELETE user request to "/api/v1/plant-instances/<c1>?reason=dead"
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    And the reminders consumer processes staged events again
+    Then the stored reminder "5e000000-0000-4000-8000-000000001271" should match:
+      | field   | operator | value   |
+      | status  | eq       | pending |
+      | version | eq       | 1       |
+    And the stored reminder "5e000000-0000-4000-8000-000000001271" should hold the crops "c2" in order
+

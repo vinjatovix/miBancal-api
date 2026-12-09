@@ -1,5 +1,6 @@
 import { Binary } from 'mongodb';
 
+import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
@@ -14,7 +15,20 @@ describe('reminderPersistenceMapper', () => {
     expect(document._id).toBeInstanceOf(Binary);
     expect(document.userId).toBeInstanceOf(Binary);
     expect(document.bedId).toBeInstanceOf(Binary);
-    expect(document.plantInstanceId).toBeInstanceOf(Binary);
+    expect(document.plantInstanceIds?.[0]).toBeInstanceOf(Binary);
+  });
+
+  it('should store the crop set as UUID binaries in its order and read it back', () => {
+    const ids = [randomPlantInstanceId(), randomPlantInstanceId()];
+    const reminder = ReminderMother.pendingForCrop({ plantInstanceIds: ids });
+
+    const document = reminderPersistenceMapper.toMongoDocument(reminder);
+
+    expect(document.plantInstanceIds).toEqual(ids.map((id) => toMongoId(id)));
+    expect(
+      reminderPersistenceMapper.fromMongoDocument(document).target
+        .plantInstanceIds
+    ).toEqual(ids);
   });
 
   it('should leave absent optional fields out of a bed reminder document', () => {
@@ -22,6 +36,7 @@ describe('reminderPersistenceMapper', () => {
       ReminderMother.pendingForBed()
     );
 
+    expect(document).not.toHaveProperty('plantInstanceIds');
     expect(document).not.toHaveProperty('plantInstanceId');
     expect(document).not.toHaveProperty('resolvedAt');
     expect(document).not.toHaveProperty('dismissedReason');

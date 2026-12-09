@@ -39,6 +39,13 @@ import {
   type ResolutionCode
 } from './types/ResolutionCode.js';
 
+export type CropReleaseCode = Extract<
+  DismissalCode,
+  'instanceRemoved' | 'bedRemoved'
+>;
+
+export type CropReleaseOutcome = 'dismissed' | 'shrunk' | 'untouched';
+
 const sameText = (
   current: { value: string } | undefined,
   next: { value: string } | null
@@ -84,8 +91,10 @@ export class Reminder extends AggregateRoot<ReminderId> {
       target: ReminderTarget.fromPrimitives({
         scope: primitives.scope,
         bedId: createBedId(primitives.bedId),
-        ...(primitives.plantInstanceId !== undefined && {
-          plantInstanceId: createPlantInstanceId(primitives.plantInstanceId)
+        ...(primitives.plantInstanceIds !== undefined && {
+          plantInstanceIds: primitives.plantInstanceIds.map(
+            createPlantInstanceId
+          )
         })
       }),
       type: primitives.type,
@@ -336,6 +345,27 @@ export class Reminder extends AggregateRoot<ReminderId> {
       SYSTEM_ACTOR,
       at
     );
+  }
+
+  releaseCrops(
+    cropIds: readonly string[],
+    code: CropReleaseCode,
+    at: Date
+  ): CropReleaseOutcome {
+    this.assertPendingForSystem();
+
+    const release = this.props.target.release(cropIds);
+
+    switch (release.kind) {
+      case 'untouched':
+        return 'untouched';
+      case 'emptied':
+        this.dismissBySystem(code, at);
+        return 'dismissed';
+      case 'shrunk':
+        this.commit({ target: release.target }, SYSTEM_ACTOR, at);
+        return 'shrunk';
+    }
   }
 
   syncVersion(outcome: WriteOutcome): void {

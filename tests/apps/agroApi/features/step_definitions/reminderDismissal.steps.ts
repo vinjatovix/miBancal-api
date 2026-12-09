@@ -40,6 +40,7 @@ import {
 } from '../../../../Contexts/Agro/Reminders/domain/mothers/ReminderMother.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
+  cropIdsOf,
   rawCollection,
   readStagedEnvelopes,
   seedCropInCurrentBed,
@@ -110,22 +111,42 @@ const seedReminder = async (
   seededReminders.set(world, seeded);
 };
 
-const seedForNamedCrop = async (
+const seedForNamedCrops = async (
   world: AgroWorld,
-  cropName: string,
+  crops: string,
   overrides: ReminderOverrides
 ): Promise<void> => {
-  const plantInstanceId = named(world, cropName);
-  const ownership = await storedCropOwnership(plantInstanceId);
+  const plantInstanceIds = cropIdsOf(world, crops);
+  const [first] = plantInstanceIds;
+  assert.exists(first, 'A crop reminder needs at least one crop');
+  const ownership = await storedCropOwnership(first);
 
   await seedReminder(
     world,
     ReminderMother.pendingForCrop({
       ...ownership,
-      plantInstanceId,
+      plantInstanceIds,
       ...overrides
     })
   );
+};
+
+// A fixed seed keeps a failing order reproducible while still mixing the
+// events away from the order they were staged in.
+const shuffled = <T>(items: readonly T[]): T[] => {
+  const result = [...items];
+  let seed = 0x2f_6b_1d_3a;
+  const next = (): number => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return seed / 2_147_483_648;
+  };
+
+  for (let index = result.length - 1; index > 0; index--) {
+    const swap = Math.floor(next() * (index + 1));
+    [result[index], result[swap]] = [result[swap] as T, result[index] as T];
+  }
+
+  return result;
 };
 
 const asDismissalCode = (value: string): DismissalCode => {
@@ -178,17 +199,29 @@ const buildReminderConsumers = (): DomainEventConsumer[] => {
   ];
 };
 
-const consumeStagedEvents = async (): Promise<void> => {
+const consumeEnvelopes = async (
+  envelopes: Awaited<ReturnType<typeof readStagedEnvelopes>>
+): Promise<void> => {
   const consumers = buildReminderConsumers();
 
-  for (const envelope of await readStagedEnvelopes()) {
+  for (const envelope of envelopes) {
     for (const consumer of consumers) {
-      await consumer.handle(envelope); // NOSONAR: staged events are replayed in occurrence order, as the worker receives them
+      await consumer.handle(envelope); // NOSONAR: staged events are replayed one at a time, as the worker receives them
     }
   }
 };
 
+const consumeStagedEvents = async (): Promise<void> =>
+  consumeEnvelopes(await readStagedEnvelopes());
+
 When('the reminders consumer processes staged events', consumeStagedEvents);
+
+When(
+  'the reminders consumer processes staged events in shuffled order',
+  async function () {
+    await consumeEnvelopes(shuffled(await readStagedEnvelopes()));
+  }
+);
 
 When(
   'the reminders consumer processes staged events again',
@@ -201,16 +234,30 @@ Given(
 );
 
 Given(
+  'a pending {word} reminder with id {string} exists for the crops {string}',
+  async function (this: AgroWorld, type: string, id: string, crops: string) {
+    await seedForNamedCrops(this, crops, { id, type: asReminderType(type) });
+  }
+);
+
+Given(
+  'a pending reminder with id {string} for the crops {string} was planned in bed {string}',
+  async function (this: AgroWorld, id: string, crops: string, bedName: string) {
+    await seedForNamedCrops(this, crops, { id, bedId: named(this, bedName) });
+  }
+);
+
+Given(
   'a pending {word} reminder with id {string} exists for the crop {string}',
   async function (this: AgroWorld, type: string, id: string, cropName: string) {
-    await seedForNamedCrop(this, cropName, { id, type: asReminderType(type) });
+    await seedForNamedCrops(this, cropName, { id, type: asReminderType(type) });
   }
 );
 
 Given(
   'a completed reminder with id {string} exists for the crop {string}',
   async function (this: AgroWorld, id: string, cropName: string) {
-    await seedForNamedCrop(this, cropName, {
+    await seedForNamedCrops(this, cropName, {
       id,
       status: 'completed',
       resolvedAt: ReminderMother.RESOLVED_AT
@@ -226,7 +273,7 @@ Given(
     reason: string,
     cropName: string
   ) {
-    await seedForNamedCrop(this, cropName, {
+    await seedForNamedCrops(this, cropName, {
       id,
       status: 'dismissed',
       resolvedAt: ReminderMother.RESOLVED_AT,
@@ -243,7 +290,7 @@ Given(
     cropName: string,
     bedName: string
   ) {
-    await seedForNamedCrop(this, cropName, {
+    await seedForNamedCrops(this, cropName, {
       id,
       bedId: named(this, bedName)
     });
@@ -311,7 +358,11 @@ Given(
 
     await seedReminder(
       this,
-      ReminderMother.pendingForCrop({ id, ...ownership, plantInstanceId })
+      ReminderMother.pendingForCrop({
+        id,
+        ...ownership,
+        plantInstanceIds: [plantInstanceId]
+      })
     );
   }
 );
@@ -376,6 +427,23 @@ Given(
       id,
       userId: fromMongoId(bed.userId),
       bedId
+    });
+    reminder.dismissBySystem(asDismissalCode(code), ReminderMother.SYSTEM_AT);
+
+    await seedReminder(this, reminder);
+  }
+);
+
+Given(
+  'a reminder with id {string} for the crops {string} was dismissed by the system as {word}',
+  async function (this: AgroWorld, id: string, crops: string, code: string) {
+    const plantInstanceIds = cropIdsOf(this, crops);
+    const [first] = plantInstanceIds;
+    assert.exists(first, 'A crop reminder needs at least one crop');
+    const reminder = ReminderMother.pendingForCrop({
+      id,
+      ...(await storedCropOwnership(first)),
+      plantInstanceIds
     });
     reminder.dismissBySystem(asDismissalCode(code), ReminderMother.SYSTEM_AT);
 

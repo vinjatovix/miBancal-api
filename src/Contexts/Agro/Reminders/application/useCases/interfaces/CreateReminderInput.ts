@@ -6,7 +6,7 @@ export type CreateReminderInput = {
   userId: string;
   scope: ReminderScope;
   bedId: string;
-  plantInstanceId?: string;
+  plantInstanceIds?: string[];
   type: ReminderType;
   scheduledDate: string;
   notes?: string;

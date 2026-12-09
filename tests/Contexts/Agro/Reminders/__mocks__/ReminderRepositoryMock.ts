@@ -84,8 +84,9 @@ export class ReminderRepositoryMock
     return this.pendingOf(
       userId,
       (primitives) =>
-        primitives.plantInstanceId !== undefined &&
-        plantInstanceIds.includes(primitives.plantInstanceId)
+        primitives.plantInstanceIds?.some((id) =>
+          plantInstanceIds.includes(id)
+        ) ?? false
     );
   }
 

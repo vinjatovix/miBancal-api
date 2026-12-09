@@ -83,10 +83,10 @@ describe('DismissRemindersOnCropRemovedConsumer', () => {
     };
   };
 
-  const pendingCropReminder = (): Reminder => {
+  const pendingCropReminder = (others: string[] = []): Reminder => {
     const reminder = ReminderMother.pendingForCrop({
       userId: ownerId,
-      plantInstanceId
+      plantInstanceIds: [plantInstanceId, ...others]
     });
     reminderRepository.addToStorage(reminder);
 
@@ -98,7 +98,30 @@ describe('DismissRemindersOnCropRemovedConsumer', () => {
     expect([...consumer.eventNames]).toEqual(['plant-instance.removed']);
   });
 
-  it('dismisses every pending reminder of the removed crop on behalf of the system', async () => {
+  it('takes the removed crop out of a set that holds other crops, keeping it pending', async () => {
+    const [first, second] = [random.uuid(), random.uuid()];
+    const reminder = pendingCropReminder([first]);
+    const seeded = ReminderMother.pendingForCrop({
+      userId: ownerId,
+      plantInstanceIds: [second, plantInstanceId]
+    });
+    reminderRepository.addToStorage(seeded);
+    const before = reminder.toPrimitives();
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect(reminderRepository.getStored(reminder.id)?.toPrimitives()).toEqual({
+      ...before,
+      plantInstanceIds: [first],
+      version: before.version + 1,
+      metadata: { ...before.metadata, updatedBy: 'system', updatedAt: NOW }
+    });
+    expect(
+      reminderRepository.getStored(seeded.id)?.target.plantInstanceIds
+    ).toEqual([second]);
+  });
+
+  it('dismisses every pending reminder whose set held only the removed crop, keeping it', async () => {
     const reminders = [pendingCropReminder(), pendingCropReminder()];
 
     await consumer.handle(cropRemovedEnvelope());
@@ -120,9 +143,9 @@ describe('DismissRemindersOnCropRemovedConsumer', () => {
     }
   });
 
-  it('writes each reminder once inside the claim unit and reports how many it dismissed', async () => {
+  it('writes each reminder once inside the claim unit and reports how many it dismissed and shrank', async () => {
     pendingCropReminder();
-    pendingCropReminder();
+    pendingCropReminder([random.uuid()]);
     const dismiss = unitOfWork.trace(
       'dismiss',
       reminderRepository.updateWithDiff.bind(reminderRepository)
@@ -141,7 +164,8 @@ describe('DismissRemindersOnCropRemovedConsumer', () => {
     expect(unitOfWork.runCount).toBe(1);
     expect(claim).toHaveBeenCalledWith(CONSUMER_NAME, envelope.eventId);
     expect(logger.info).toHaveBeenCalledWith('Domain event applied', {
-      dismissedReminders: 2,
+      dismissedReminders: 1,
+      shrunkReminders: 1,
       eventId: envelope.eventId,
       eventName: envelope.eventName,
       aggregateId: envelope.aggregateId
@@ -158,7 +182,7 @@ describe('DismissRemindersOnCropRemovedConsumer', () => {
     expect(claim).toHaveBeenCalledWith(CONSUMER_NAME, envelope.eventId);
     expect(logger.info).toHaveBeenCalledWith(
       'Domain event applied',
-      expect.objectContaining({ dismissedReminders: 0 })
+      expect.objectContaining({ dismissedReminders: 0, shrunkReminders: 0 })
     );
   });
 

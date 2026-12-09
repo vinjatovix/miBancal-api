@@ -112,6 +112,7 @@ const storeForCurrentBed = async (
 
 const asComparableText = (value: unknown): unknown => {
   if (value instanceof Binary) return fromMongoId(value);
+  if (Array.isArray(value)) return value.map(asComparableText);
   if (value instanceof Date) return value.toISOString();
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     return Object.fromEntries(
@@ -161,7 +162,7 @@ Given(
       ReminderMother.pendingForCrop({
         id,
         ...ownership,
-        plantInstanceId: this.cropId,
+        plantInstanceIds: [this.cropId],
         type: asReminderType(type)
       })
     );

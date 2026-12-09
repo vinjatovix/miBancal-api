@@ -12,7 +12,7 @@ export type ReminderPrimitives = {
   userId: string;
   scope: ReminderScope;
   bedId: string;
-  plantInstanceId?: string;
+  plantInstanceIds?: string[];
   type: ReminderType;
   scheduledDate: string;
   status: ReminderStatus;

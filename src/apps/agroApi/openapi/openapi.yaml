@@ -2952,6 +2952,9 @@ paths:
         page. `filter[anomaly]` (one slug with `eq`, or a list with `in`)
         returns the reminders linked to that anomaly, matched as stored; the
         catalog is not checked, so a retired anomaly is still found.
+        `filter[plantInstanceIds][has]` (one crop) or
+        `filter[plantInstanceIds][hasAny]` (several) returns the crop reminders
+        whose set holds that crop or any of them, each reminder once.
       security:
         - bearerAuth: []
       parameters:
@@ -3005,10 +3008,12 @@ paths:
       summary: Plan a reminder
       description: >
         Owner-scoped. The bed must be one of the owner's active beds and, for a
-        crop reminder, the crop must be one of the owner's active crops, living
-        in that bed and still growing. A bed or crop that is missing, foreign,
-        soft-deleted or removed → 404; a crop in another bed → 400; a harvested
-        or dead crop or a reused id → 409. `anomalySlug` links a treatment to
+        crop reminder, every crop must be one of the owner's active crops,
+        living in that bed and still growing. A missing, foreign or soft-deleted
+        bed → 404, before any crop is checked. Missing, foreign or removed crops
+        → 404; crops in another bed → 400; harvested or dead crops → 409; in
+        that order, each refusal naming every crop of its kind as
+        `plantInstanceIds.<index>`. A reused id → 409. `anomalySlug` links a treatment to
         the anomaly it fights: it is accepted only with `type: treatment` and
         must name an active anomaly, otherwise 400 (also for a blank, malformed
         or `null` slug). `origin`, `cause`, `deferral` and `resolutionCode` are
@@ -9225,7 +9230,7 @@ components:
 
     ReminderScope:
       type: string
-      enum: [bed, instance]
+      enum: [bed, crops]
 
     ReminderType:
       type: string
@@ -9375,10 +9380,16 @@ components:
         userId: { type: string, format: uuid }
         scope: { $ref: '#/components/schemas/ReminderScope' }
         bedId: { type: string, format: uuid }
-        plantInstanceId:
-          type: string
-          format: uuid
-          description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { type: string, format: uuid }
+          description: >
+            Present exactly when `scope` is `crops`: the crops of the bed the
+            reminder covers, in the order sent, less the crops removed since. A
+            single plant is a set of one. Never empty: a reminder dismissed because
+            its crops were removed keeps the last ones.
         type: { $ref: '#/components/schemas/ReminderType' }
         scheduledDate:
           type: string
@@ -9418,10 +9429,15 @@ components:
         id: { type: string, format: uuid }
         scope: { $ref: '#/components/schemas/ReminderScope' }
         bedId: { type: string, format: uuid }
-        plantInstanceId:
-          type: string
-          format: uuid
-          description: Required when `scope` is `instance`; rejected when `scope` is `bed`.
+        plantInstanceIds:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: >
+            Required when `scope` is `crops`; rejected when `scope` is `bed`. Crops
+            of the reminder's bed, of one or several species.
         type: { $ref: '#/components/schemas/ReminderType' }
         scheduledDate: { type: string, format: date }
         notes: { $ref: '#/components/schemas/ReminderNotes' }
@@ -9436,7 +9452,7 @@ components:
       additionalProperties: false
       description: >
         JSON Merge Patch. An omitted field is left unchanged and `null` clears an
-        optional field. `{}` is a no-op. The scope, bed and crop never change.
+        optional field. `{}` is a no-op. The scope, bed and set never change.
         `scheduledDate`, `type` and `notes` change only while the reminder is
         pending, or in the same request that reopens or resolves it. A string
         `dismissedReason` is accepted only with `status: dismissed` or on a
@@ -9494,14 +9510,17 @@ components:
           properties:
             eq: { type: string, format: uuid }
             in: { $ref: '#/components/schemas/FilterTextList' }
-        plantInstanceId:
+        plantInstanceIds:
           type: object
           additionalProperties: false
           minProperties: 1
           maxProperties: 1
+          description: >
+            Reminders whose set holds the crop (`has`) or any of the crops
+            (`hasAny`). Each reminder is returned once.
           properties:
-            eq: { type: string, format: uuid }
-            in: { $ref: '#/components/schemas/FilterTextList' }
+            has: { type: string, format: uuid }
+            hasAny: { $ref: '#/components/schemas/FilterTextList' }
         scheduledDate:
           type: object
           additionalProperties: false

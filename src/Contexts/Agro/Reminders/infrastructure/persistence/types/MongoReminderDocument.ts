@@ -14,7 +14,7 @@ export type MongoReminderDocument = {
   userId: MongoUuid;
   scope: ReminderPrimitives['scope'];
   bedId: MongoUuid;
-  plantInstanceId?: MongoUuid;
+  plantInstanceIds?: MongoUuid[];
   type: ReminderPrimitives['type'];
   scheduledDate: string;
   status: ReminderPrimitives['status'];

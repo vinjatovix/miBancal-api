@@ -40,6 +40,9 @@ describe('CreateReminder', () => {
     ...overrides
   });
 
+  const cropInput = (plantInstanceIds: string[]): CreateReminderInput =>
+    bedInput({ scope: 'crops', plantInstanceIds });
+
   const addCrop = async (
     overrides: Parameters<typeof PlantInstanceMother.create>[0] = {}
   ) => {
@@ -95,16 +98,49 @@ describe('CreateReminder', () => {
     );
   });
 
-  it('should plan a crop reminder for a living crop in the bed', async () => {
+  it('should plan a crop reminder for living crops of the bed, in the order sent', async () => {
+    const [first, second, third] = [
+      await addCrop(),
+      await addCrop(),
+      await addCrop()
+    ];
+    const ids = [third.id, first.id, second.id];
+
+    const reminder = await useCase.execute(cropInput(ids), ACTOR);
+
+    expect(reminder.target.scope).toBe('crops');
+    expect(reminder.target.plantInstanceIds).toEqual(ids);
+    expect(reminders.getStoredPrimitives(reminder.id)).toMatchObject({
+      scope: 'crops',
+      plantInstanceIds: ids
+    });
+  });
+
+  it('should read the whole set in one query scoped to the owner', async () => {
+    const ids = [(await addCrop()).id, (await addCrop()).id];
+
+    await useCase.execute(cropInput(ids), ACTOR);
+
+    expect(crops.activeByIdsQueries).toEqual([{ ids, userId }]);
+  });
+
+  it('should never read crops for a bed reminder', async () => {
+    await useCase.execute(bedInput(), ACTOR);
+
+    expect(crops.activeByIdsQueries).toEqual([]);
+  });
+
+  it('should plan a treatment for crops linked to an active anomaly', async () => {
+    anomalies.givenActive('aphid');
     const crop = await addCrop();
 
     const reminder = await useCase.execute(
-      bedInput({ scope: 'instance', plantInstanceId: crop.id }),
+      { ...cropInput([crop.id]), type: 'treatment', anomalySlug: 'aphid' },
       ACTOR
     );
 
-    expect(reminder.target.plantInstanceId).toBe(crop.id);
-    expect(reminder.target.scope).toBe('instance');
+    expect(reminder.anomalySlug).toBe('aphid');
+    expect(reminder.target.plantInstanceIds).toEqual([crop.id]);
   });
 
   it.each([
@@ -117,39 +153,59 @@ describe('CreateReminder', () => {
     reminders.assertNothingCreated();
   });
 
-  it('should answer not found for a missing crop', async () => {
+  it('should answer not found for a missing bed before reading any crop', async () => {
+    const crop = await addCrop();
+
     const create = useCase.execute(
-      bedInput({ scope: 'instance', plantInstanceId: randomReminderId() }),
+      { ...cropInput([crop.id]), bedId: randomBedId() },
       ACTOR
     );
 
     await expect(create).rejects.toBeInstanceOf(DomainNotFoundException);
-    reminders.assertNothingCreated();
+    expect(crops.activeByIdsQueries).toEqual([]);
   });
 
-  it('should reject a crop that lives in another bed', async () => {
-    const crop = await addCrop({ bedId: randomBedId() });
+  it('should answer not found naming each missing crop', async () => {
+    const crop = await addCrop();
 
     const create = useCase.execute(
-      bedInput({ scope: 'instance', plantInstanceId: crop.id }),
+      cropInput([crop.id, randomReminderId()]),
       ACTOR
     );
 
+    await expect(create).rejects.toBeInstanceOf(DomainNotFoundException);
+    await expect(create).rejects.toHaveProperty(['errors'], {
+      'plantInstanceIds.1': 'not found'
+    });
+    reminders.assertNothingCreated();
+  });
+
+  it('should reject crops that live in another bed', async () => {
+    const crop = await addCrop({ bedId: randomBedId() });
+
+    const create = useCase.execute(cropInput([crop.id]), ACTOR);
+
     await expect(create).rejects.toBeInstanceOf(InvalidArgumentException);
+    await expect(create).rejects.toHaveProperty([
+      'errors',
+      'plantInstanceIds.0'
+    ]);
     reminders.assertNothingCreated();
   });
 
   it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
     'should reject a %s crop as a conflict',
     async (growthStatus) => {
-      const crop = await addCrop({ growthStatus });
+      const living = await addCrop();
+      const ended = await addCrop({ growthStatus });
 
-      const create = useCase.execute(
-        bedInput({ scope: 'instance', plantInstanceId: crop.id }),
-        ACTOR
-      );
+      const create = useCase.execute(cropInput([living.id, ended.id]), ACTOR);
 
       await expect(create).rejects.toBeInstanceOf(DomainConflictException);
+      await expect(create).rejects.toHaveProperty([
+        'errors',
+        'plantInstanceIds.1'
+      ]);
       reminders.assertNothingCreated();
     }
   );

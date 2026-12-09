@@ -1,4 +1,5 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { SystemPlannedReminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderProps.js';
 import type { ReminderType } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
@@ -169,6 +170,66 @@ describe('Reminder system operations', () => {
     );
   });
 
+  describe('releasing crops', () => {
+    const crops = (count: number): string[] =>
+      Array.from({ length: count }, () => randomPlantInstanceId());
+
+    it('should take the crops out of the set and keep it pending', () => {
+      const [a, b, c] = [
+        randomPlantInstanceId(),
+        randomPlantInstanceId(),
+        randomPlantInstanceId()
+      ];
+      const reminder = ReminderMother.pendingForCrop({
+        plantInstanceIds: [a, b, c],
+        notes: 'north side'
+      });
+      const before = reminder.toPrimitives();
+
+      const outcome = reminder.releaseCrops([b], 'instanceRemoved', AT);
+
+      expect(outcome).toBe('shrunk');
+      expect(reminder.toPrimitives()).toEqual({
+        ...before,
+        plantInstanceIds: [a, c],
+        metadata: { ...before.metadata, updatedAt: AT, updatedBy: SYSTEM_ACTOR }
+      });
+    });
+
+    it.each(['instanceRemoved', 'bedRemoved'] as const)(
+      'should dismiss the reminder with %s when its last crops go, keeping them',
+      (code) => {
+        const ids = crops(2);
+        const reminder = ReminderMother.pendingForCrop({
+          plantInstanceIds: ids
+        });
+
+        const outcome = reminder.releaseCrops(ids, code, AT);
+
+        expect(outcome).toBe('dismissed');
+        expect(reminder.status).toBe('dismissed');
+        expect(reminder.resolvedAt).toEqual(AT);
+        expect(reminder.resolutionCode).toBe(code);
+        expect(reminder.dismissedReason).toBeUndefined();
+        expect(reminder.target.plantInstanceIds).toEqual(ids);
+        expect(reminder.metadata.updatedBy).toBe(SYSTEM_ACTOR);
+      }
+    );
+
+    it.each([
+      ['a set without the crop', () => ReminderMother.pendingForCrop()],
+      ['a bed reminder', () => ReminderMother.pendingForBed()]
+    ])('should leave %s untouched', (_case, build) => {
+      const reminder = build();
+      const before = reminder.toPrimitives();
+
+      const outcome = reminder.releaseCrops(crops(1), 'instanceRemoved', AT);
+
+      expect(outcome).toBe('untouched');
+      expect(reminder.toPrimitives()).toEqual(before);
+    });
+  });
+
   describe.each(closedReminders)('on a %s reminder', (_status, build) => {
     it.each([
       [
@@ -179,6 +240,11 @@ describe('Reminder system operations', () => {
       [
         'dismissing',
         (reminder: Reminder) => reminder.dismissBySystem('riskSubsided', AT)
+      ],
+      [
+        'releasing crops',
+        (reminder: Reminder) =>
+          reminder.releaseCrops([randomPlantInstanceId()], 'bedRemoved', AT)
       ]
     ])('should refuse %s and change nothing', (_action, act) => {
       const reminder = build();

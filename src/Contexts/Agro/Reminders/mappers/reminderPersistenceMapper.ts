@@ -28,30 +28,30 @@ const causeToMongo = (cause: ReminderCausePrimitives): MongoReminderCause =>
 
 export const reminderPersistenceMapper: ReminderPersistenceMapper = {
   fromMongoDocument(document: MongoReminderDocument): Reminder {
-    const { _id, userId, bedId, plantInstanceId, cause, ...fields } = document;
+    const { _id, userId, bedId, plantInstanceIds, cause, ...fields } = document;
 
     return Reminder.fromPrimitives({
       ...fields,
       id: fromMongoId(_id),
       userId: fromMongoId(userId),
       bedId: fromMongoId(bedId),
-      ...(plantInstanceId !== undefined && {
-        plantInstanceId: fromMongoId(plantInstanceId)
+      ...(plantInstanceIds !== undefined && {
+        plantInstanceIds: plantInstanceIds.map((id) => fromMongoId(id))
       }),
       ...(cause !== undefined && { cause: causeFromMongo(cause) })
     });
   },
 
   toMongoDocument(reminder: Reminder): MongoReminderDocument {
-    const { id, userId, bedId, plantInstanceId, cause, ...fields } =
+    const { id, userId, bedId, plantInstanceIds, cause, ...fields } =
       reminder.toPrimitives();
 
     return {
       _id: toMongoId(id),
       userId: toMongoId(userId),
       bedId: toMongoId(bedId),
-      ...(plantInstanceId !== undefined && {
-        plantInstanceId: toMongoId(plantInstanceId)
+      ...(plantInstanceIds !== undefined && {
+        plantInstanceIds: plantInstanceIds.map((id) => toMongoId(id))
       }),
       ...(cause !== undefined && { cause: causeToMongo(cause) }),
       ...fields

@@ -4,7 +4,8 @@ import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/Bed
 import { BedDeleted } from '../../../../../../src/Contexts/Agro/Beds/domain/events/index.js';
 import {
   createPlantInstanceId,
-  type PlantInstanceId
+  type PlantInstanceId,
+  randomPlantInstanceId
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { DismissRemindersOnBedDeletedConsumer } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
@@ -160,6 +161,38 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
     for (const reminder of reminders) expectDismissedAsBedRemoved(reminder);
   });
 
+  it('dismisses a set whose crops all went away with the bed, keeping the set as it was', async () => {
+    const crops = [cropStillInTheBed(), cropRemovedWithTheBed()];
+    const reminder = stored(
+      ReminderMother.forCrops(bedId, crops, { userId: ownerId })
+    );
+
+    await consumer.handle(bedDeletedEnvelope());
+
+    expectDismissedAsBedRemoved(reminder);
+    expect(
+      reminderRepository.getStored(reminder.id)?.target.plantInstanceIds
+    ).toEqual(crops);
+  });
+
+  it('shrinks a set to the crops moved to another bed before the deletion', async () => {
+    const retired = cropStillInTheBed();
+    const moved = randomPlantInstanceId();
+    const reminder = stored(
+      ReminderMother.forCrops(bedId, [retired, moved], { userId: ownerId })
+    );
+    const seeded = reminder.toPrimitives();
+
+    await consumer.handle(bedDeletedEnvelope());
+
+    expect(reminderRepository.getStored(reminder.id)?.toPrimitives()).toEqual({
+      ...seeded,
+      plantInstanceIds: [moved],
+      version: seeded.version + 1,
+      metadata: { ...seeded.metadata, updatedBy: 'system', updatedAt: NOW }
+    });
+  });
+
   it('asks for the crops that went away with the bed at the deletion instant, then for their reminders', async () => {
     const first = cropStillInTheBed();
     const second = cropRemovedWithTheBed();
@@ -184,10 +217,15 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
     reminderRepository.assertFindPendingForCropsNotCalled();
   });
 
-  it('writes each reminder once inside the claim unit and reports what it dismissed', async () => {
+  it('writes each reminder once inside the claim unit and reports what it dismissed and shrank', async () => {
     const crop = cropStillInTheBed();
     stored(ReminderMother.forBed(bedId, { userId: ownerId }));
     stored(ReminderMother.forCrop(bedId, crop, { userId: ownerId }));
+    stored(
+      ReminderMother.forCrops(bedId, [crop, randomPlantInstanceId()], {
+        userId: ownerId
+      })
+    );
     const dismiss = unitOfWork.trace(
       'dismiss',
       reminderRepository.updateWithDiff.bind(reminderRepository)
@@ -201,12 +239,14 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
 
     expect(unitOfWork.tracedCalls).toEqual([
       { name: 'dismiss', insideUnit: true, unit: 1 },
+      { name: 'dismiss', insideUnit: true, unit: 1 },
       { name: 'dismiss', insideUnit: true, unit: 1 }
     ]);
     expect(unitOfWork.runCount).toBe(1);
     expect(claim).toHaveBeenCalledWith(CONSUMER_NAME, envelope.eventId);
     expect(logger.info).toHaveBeenCalledWith('Domain event applied', {
       dismissedReminders: 2,
+      shrunkReminders: 1,
       retiredCrops: 1,
       eventId: envelope.eventId,
       eventName: envelope.eventName,
@@ -224,7 +264,11 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
     expect(claim).toHaveBeenCalledWith(CONSUMER_NAME, envelope.eventId);
     expect(logger.info).toHaveBeenCalledWith(
       'Domain event applied',
-      expect.objectContaining({ dismissedReminders: 0, retiredCrops: 0 })
+      expect.objectContaining({
+        dismissedReminders: 0,
+        shrunkReminders: 0,
+        retiredCrops: 0
+      })
     );
   });
 

@@ -228,7 +228,7 @@ Feature: Mark a care task as done or dismiss it
     And response matches OpenAPI contract
     And the response body should contain
       """
-      { "plantInstanceId": "5e0000c0-0000-4000-8000-000000000201", "status": "pending" }
+      { "scope": "crops", "plantInstanceIds": ["5e0000c0-0000-4000-8000-000000000201"], "status": "pending" }
       """
 
   Scenario: A reminder for a removed crop can still be completed
@@ -259,3 +259,56 @@ Feature: Mark a care task as done or dismiss it
       | field      | operator | value   |
       | status     | eq       | pending |
       | resolvedAt | absent   |         |
+
+  Scenario Outline: Reopening a reminder closed by the system as <code> gives it back with the same set
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a reminder with id "<id>" for the crops "c1,c2" was dismissed by the system as <code>
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/<id>" with body
+      """
+      { "status": "pending" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "status": "pending", "scope": "crops", "version": 1 }
+      """
+    And the response reminder should hold the crops "c1,c2" in order
+    And the response body should not have the fields "resolvedAt,resolutionCode"
+
+    Examples:
+      | code            | id                                   |
+      | instanceRemoved | 5e000000-0000-4000-8000-000000000230 |
+      | bedRemoved      | 5e000000-0000-4000-8000-000000000231 |
+
+  Scenario: Completing and deleting a crop reminder work as for any reminder
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000232" exists for the crops "c1,c2"
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000232" with body
+      """
+      { "status": "completed" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "status": "completed", "scope": "crops" }
+      """
+    When I use If-Match '"1"'
+    And I send a DELETE user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000232"
+    Then the response status code should be 204
+    And no reminder should be stored with id "5e000000-0000-4000-8000-000000000232"
+    When I send a GET user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000232"
+    Then the response status code should be 404

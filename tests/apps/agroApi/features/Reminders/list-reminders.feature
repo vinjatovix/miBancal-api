@@ -1,7 +1,7 @@
 @reminders
 Feature: See my care agenda
   As a gardener
-  I want to list my reminders by state, type, bed, crop and due day
+  I want to list my reminders by state, type, bed, crops and due day
   So that I can see what needs doing and when
 
   Background:
@@ -73,17 +73,65 @@ Feature: See my care agenda
       | bedId | eq       | <bedId> |
     And the listed "scheduledDate" should be "2026-12-03"
 
-  Scenario: Filter by crop
-    Given a crop exists in the bed
-    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000102" exists for the crop
-    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000103" exists for the bed
-    When I send a GET user request to "/api/v1/reminders?filter[plantInstanceId][eq]=<cropId>"
+  Scenario: Filter by one crop lists every set that holds it
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "C" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "D" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000120" exists for the crops "C,D"
+    And a pending pruning reminder with id "5e000000-0000-4000-8000-000000000121" exists for the crops "C"
+    And a pending harvest reminder with id "5e000000-0000-4000-8000-000000000122" exists for the crops "D"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000123" exists for the bed "North"
+    When I send a GET user request to "/api/v1/reminders?filter[plantInstanceIds][has]=<C>"
     Then the response status code should be 200
     And response matches OpenAPI contract
     And every item should match:
-      | field           | operator | value    |
-      | plantInstanceId | eq       | <cropId> |
-    And the listed "id" should be "5e000000-0000-4000-8000-000000000102"
+      | field            | operator | value |
+      | scope            | eq       | crops |
+      | plantInstanceIds | hasAny   | <C>   |
+    And the listed "id" should be exactly "5e000000-0000-4000-8000-000000000120,5e000000-0000-4000-8000-000000000121" in any order
+
+  Scenario: Filter by several crops lists a set holding more than one of them once
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "C" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "D" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a growing crop "E" sown on "2026-03-10" grows in bed "North" at 80, 80
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000130" exists for the crops "C,D"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000131" exists for the crops "E"
+    When I send a GET user request to "/api/v1/reminders?filter[plantInstanceIds][hasAny]=<C>,<D>"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the listed "id" should be "5e000000-0000-4000-8000-000000000130"
+
+  Scenario: Filter by bed lists the crop reminders among the bed's reminders
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "C" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000140" exists for the crops "C"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000141" exists for the bed "North"
+    When I send a GET user request to "/api/v1/reminders?filter[bedId][eq]=<North>"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the listed "id" should be exactly "5e000000-0000-4000-8000-000000000140,5e000000-0000-4000-8000-000000000141" in any order
+
+  Scenario Outline: The retired crop filters are refused (<filter>)
+    Given a crop exists in the bed
+    When I send a GET user request to "/api/v1/reminders?<filter>=<cropId>"
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "<key>"
+
+    Examples:
+      | filter                       | key                          |
+      | filter[plantInstanceId][eq]  | filter.plantInstanceId       |
+      | filter[plantInstanceIds][in] | filter.plantInstanceIds.in   |
 
   Scenario: Filter by a due-day range, both bounds included
     Given reminders exist on the days "2026-11-30,2026-12-01,2026-12-04,2026-12-07,2026-12-08"

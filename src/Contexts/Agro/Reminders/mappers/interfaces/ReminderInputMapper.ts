@@ -7,7 +7,7 @@ import type { CropView } from '../../domain/value-objects/ReminderTarget.js';
 export interface ReminderInputMapper {
   toPlannedReminder(
     input: CreateReminderInput,
-    crop: CropView | undefined
+    crops: readonly CropView[]
   ): PlannedReminder;
   toChanges(input: UpdateReminderInput): ReminderChanges;
 }

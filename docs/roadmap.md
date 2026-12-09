@@ -1973,6 +1973,22 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Implement a cascading Kafka consumer rule to dismiss all bed-scoped and associated instance-scoped Reminders when a Bed is deleted.
   ```
 
+## Iteration 82b: Reminders for a Set of Crops in One Bed
+
+**Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [event-bus.md](spec/modules/event-bus.md)
+
+- **Status**: ✅ Delivered (2026-12-09, branch `111-reminder-crop-groups`, [spec](../specs/111-reminder-crop-groups/spec.md)). Requested by agro-front feature 071 ("one crop" target and reminders for a selection on the plan).
+- **Delivered**:
+  - A reminder targets its bed (`scope: 'bed'`) or a set of 1 to 1000 distinct crops of that bed, of one or several species (`scope: 'crops'`, `plantInstanceIds`, order kept); a single plant is a set of one. The single-crop target (`scope: 'instance'`, `plantInstanceId`) is retired from the API, the domain and storage.
+  - Creation reads the set in one query and refuses missing (404), other-bed (400) and no-longer-growing (409) crops, in that order, naming every crop of the reported kind as `plantInstanceIds.<index>`; repeats are refused by the body schema at the repeat's index.
+  - Agenda: `filter[plantInstanceIds][has|hasAny]` replaces `filter[plantInstanceId]`, served by the new multikey index `reminders_userId_plantInstanceIds_status_scheduledDate` (migration `20261209121000-replace-reminders-crop-index.js`, which drops the single-crop index of Iteration 81).
+  - Reactions: `crop-removed-reminder-dismissal` and `bed-deleted-reminder-dismissal` take the removed or retired crops out of every pending set holding them (`Reminder.releaseCrops`); the reminder whose last crop goes is dismissed with `instanceRemoved` or `bedRemoved` and keeps that last crop. Each removal is applied once whatever the order of a batch's events; concurrent releases of one reminder conflict on the version and are retried. Removal and deletion answers unchanged.
+  - Conversion: migration `20261209120000-reminders-crop-sets.js` turned the stored crop reminders into sets of one (version + 1, actor `system`); its `down` refuses while any set holds more than one crop.
+  - **Breaking change for agro-front 071**: `scope: 'crops'` and `plantInstanceIds` on create and read, the new crop filter, the error keys `plantInstanceIds.<index>`; converted reminders get a new `ETag`.
+- **Left out**: recurrence, sets that grow (crops sown later never join), editing the target after creation, sets spanning several beds, and dismissing again a reminder reopened after its crops left.
+- **Value delivered**: one task for a set of plants instead of one card per plant, kept in step with the crops that are removed.
+- **Dependencies**: Iterations 81 and 82.
+
 ## Iteration 83: Integrate Open-Meteo Forecasts with Redis GeoHash
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)

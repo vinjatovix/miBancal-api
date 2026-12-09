@@ -1,3 +1,4 @@
+import { MAX_CROP_BATCH_ITEMS } from '../../../../../src/apps/agroApi/controllers/PlantInstances/requestSchemas.js';
 import {
   createReminderRequest,
   deleteReminderRequest,
@@ -10,6 +11,7 @@ import {
   type RequestSchemas
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { REMINDER_TYPES } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
+import { MAX_CROP_SET } from '../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderTarget.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import {
   buildRequest,
@@ -54,6 +56,8 @@ const UNKNOWN_FIELD = 'Unknown field';
 const REMINDER_ID = '0b5d1c3e-8f1a-4c2b-9d3e-7a6b5c4d3e2f';
 const BED_ID = '11111111-1111-4111-8111-111111111111';
 const CROP_ID = '22222222-2222-4222-8222-222222222222';
+const OTHER_CROP_ID = '33333333-3333-4333-8333-333333333333';
+const THIRD_CROP_ID = '44444444-4444-4444-8444-444444444444';
 const MALFORMED_DAYS = ['2026-02-30', '2026-3-1', '2026-03-01T08:00:00Z'];
 const params = { id: REMINDER_ID };
 
@@ -67,15 +71,26 @@ const bedReminder = {
 
 const cropReminder = {
   ...bedReminder,
-  scope: 'instance',
-  plantInstanceId: CROP_ID
+  scope: 'crops',
+  plantInstanceIds: [CROP_ID]
 };
+
+const cropIds = (count: number): string[] =>
+  Array.from(
+    { length: count },
+    (_, index) =>
+      `00000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`
+  );
 
 describe('reminder request schemas', () => {
   describe('creation', () => {
     it.each([
       ['a bed reminder', bedReminder],
-      ['a crop reminder', cropReminder],
+      ['a crop reminder for one crop', cropReminder],
+      [
+        'a crop reminder for the largest set',
+        { ...cropReminder, plantInstanceIds: cropIds(MAX_CROP_SET) }
+      ],
       ['a reminder with notes', { ...bedReminder, notes: 'Use rain water' }],
       [
         'a reminder due in the past',
@@ -87,20 +102,87 @@ describe('reminder request schemas', () => {
       ).resolves.toBeUndefined();
     });
 
-    it('refuses a crop reminder without its crop', async () => {
-      const { plantInstanceId: _omitted, ...body } = cropReminder;
+    it('refuses a crop reminder without its crops', async () => {
+      const { plantInstanceIds: _omitted, ...body } = cropReminder;
 
       const errors = await errorsOf(createReminderRequest, { body });
 
-      expect(errors).toHaveProperty(['plantInstanceId']);
+      expect(errors).toHaveProperty(['plantInstanceIds']);
     });
 
-    it('refuses a bed reminder that names a crop', async () => {
+    it('refuses a bed reminder that names crops', async () => {
       const errors = await errorsOf(createReminderRequest, {
-        body: { ...bedReminder, plantInstanceId: CROP_ID }
+        body: { ...bedReminder, plantInstanceIds: [CROP_ID] }
       });
 
-      expect(errors).toHaveProperty(['plantInstanceId']);
+      expect(errors).toHaveProperty(['plantInstanceIds']);
+    });
+
+    it.each([
+      ['an empty set', []],
+      ['a set larger than the limit', cropIds(MAX_CROP_SET + 1)]
+    ])('refuses %s', async (_label, plantInstanceIds) => {
+      const errors = await errorsOf(createReminderRequest, {
+        body: { ...cropReminder, plantInstanceIds }
+      });
+
+      expect(errors).toHaveProperty(['plantInstanceIds']);
+    });
+
+    it('refuses an entry that is not a UUID at its position', async () => {
+      const errors = await errorsOf(createReminderRequest, {
+        body: { ...cropReminder, plantInstanceIds: [CROP_ID, 'not-a-uuid'] }
+      });
+
+      expect(errors).toHaveProperty(['plantInstanceIds.1']);
+    });
+
+    it('names every repeat after its first occurrence', async () => {
+      const errors = await errorsOf(createReminderRequest, {
+        body: {
+          ...cropReminder,
+          plantInstanceIds: [
+            CROP_ID,
+            OTHER_CROP_ID,
+            CROP_ID,
+            THIRD_CROP_ID,
+            OTHER_CROP_ID
+          ]
+        }
+      });
+
+      expect(errors).toEqual({
+        'plantInstanceIds.2': 'is repeated',
+        'plantInstanceIds.4': 'is repeated'
+      });
+    });
+
+    it('refuses the retired single-crop scope', async () => {
+      const errors = await errorsOf(createReminderRequest, {
+        body: { ...cropReminder, scope: 'instance' }
+      });
+
+      expect(errors).toHaveProperty(['scope']);
+    });
+
+    it('refuses the retired single-crop field', async () => {
+      const errors = await errorsOf(createReminderRequest, {
+        body: { ...cropReminder, plantInstanceId: CROP_ID }
+      });
+
+      expect(errors).toHaveProperty(['plantInstanceId'], UNKNOWN_FIELD);
+    });
+
+    it('allows as many crops in a reminder as in a crop batch', async () => {
+      expect(MAX_CROP_SET).toBe(MAX_CROP_BATCH_ITEMS);
+      await expect(
+        validate(createReminderRequest, {
+          body: {
+            ...cropReminder,
+            plantInstanceIds: cropIds(MAX_CROP_BATCH_ITEMS)
+          }
+        })
+      ).resolves.toBeUndefined();
     });
 
     it.each([
@@ -231,7 +313,8 @@ describe('reminder request schemas', () => {
       ['status', { eq: 'pending' }],
       ['type', { in: 'watering,pruning' }],
       ['bedId', { eq: BED_ID }],
-      ['plantInstanceId', { eq: CROP_ID }],
+      ['plantInstanceIds', { has: CROP_ID }],
+      ['plantInstanceIds', { hasAny: `${CROP_ID},${OTHER_CROP_ID}` }],
       ['scheduledDate', { gte: '2026-12-01', lte: '2026-12-07' }],
       ['anomaly', { eq: 'aphid' }],
       ['anomaly', { in: 'aphid,powdery-mildew' }]
@@ -268,6 +351,30 @@ describe('reminder request schemas', () => {
       });
 
       expect(errors).toHaveProperty([`filter.${field}.${operator}`]);
+    });
+
+    it('refuses a crop filter item that is not a UUID', async () => {
+      const errors = await errorsOf(listRemindersRequest, {
+        query: { filter: { plantInstanceIds: { hasAny: `${CROP_ID},nope` } } }
+      });
+
+      expect(errors).toHaveProperty(['filter.plantInstanceIds.hasAny.1']);
+    });
+
+    it('refuses the retired single-crop filter', async () => {
+      const errors = await errorsOf(listRemindersRequest, {
+        query: { filter: { plantInstanceId: { eq: CROP_ID } } }
+      });
+
+      expect(errors).toEqual({ 'filter.plantInstanceId': UNKNOWN_FIELD });
+    });
+
+    it('refuses the crop filter with in, pointing at hasAny', async () => {
+      const errors = await errorsOf(listRemindersRequest, {
+        query: { filter: { plantInstanceIds: { in: CROP_ID } } }
+      });
+
+      expect(errors['filter.plantInstanceIds.in']).toContain('hasAny');
     });
 
     it('refuses more anomalies than the list limit', async () => {
@@ -367,6 +474,7 @@ describe('reminder request schemas', () => {
     it.each([
       'scope',
       'bedId',
+      'plantInstanceIds',
       'plantInstanceId',
       'userId',
       'resolvedAt',

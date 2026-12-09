@@ -86,11 +86,15 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     return detached(instance);
   }
 
+  readonly activeByIdsQueries: Array<{ ids: string[]; userId: string }> = [];
+
   // eslint-disable-next-line @typescript-eslint/require-await
   async findOwnedActiveByIds(
     ids: string[],
     userId: string
   ): Promise<PlantInstance[]> {
+    this.activeByIdsQueries.push({ ids, userId });
+
     return Array.from(this.storage.values())
       .filter(
         (c) =>

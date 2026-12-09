@@ -32,9 +32,20 @@ describe('reminderDomainMapper', () => {
       ReminderMother.pendingForBed()
     );
 
-    expect(primitives).not.toHaveProperty('plantInstanceId');
+    expect(primitives).not.toHaveProperty('plantInstanceIds');
     expect(primitives).not.toHaveProperty('resolvedAt');
     expect(primitives).not.toHaveProperty('dismissedReason');
     expect(primitives).not.toHaveProperty('notes');
+  });
+
+  it('should give a crop reminder its scope and set', () => {
+    const reminder = ReminderMother.pendingForCrop();
+
+    const primitives = reminderDomainMapper.toPrimitives(reminder);
+
+    expect(primitives.scope).toBe('crops');
+    expect(primitives.plantInstanceIds).toEqual(
+      reminder.target.plantInstanceIds
+    );
   });
 });
