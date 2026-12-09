@@ -1,11 +1,14 @@
 import {
   AuthenticateWithGithub,
   ProviderUserResolver,
-  SessionTokenIssuer
+  SessionTokenIssuer,
+  TERMS_VERSION_NOT_CURRENT_MESSAGE,
+  TermsOfUse
 } from '../../../../../src/Contexts/Auth/application/index.js';
 import {
   DomainServiceUnavailableException,
-  DomainUnauthorizedException
+  DomainUnauthorizedException,
+  InvalidArgumentException
 } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import { GITHUB_UNAVAILABLE_MESSAGE } from '../../../../../src/Contexts/shared/plugins/index.js';
 import {
@@ -14,11 +17,16 @@ import {
   EncrypterAdapterMock,
   GithubIdentityProviderMock
 } from '../../__mocks__/index.js';
+import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 
 const IDENTITY = { userId: '1234567', email: 'github.new@aa.com' };
 
 describe('AuthenticateWithGithub', () => {
-  const request = { code: 'github-code', codeVerifier: 'pkce-verifier' };
+  const request = {
+    code: 'github-code',
+    codeVerifier: 'pkce-verifier',
+    acceptedTermsVersion: CURRENT_TERMS_VERSION
+  };
 
   let encrypter: EncrypterAdapterMock;
   let repository: AuthRepositoryMock;
@@ -41,7 +49,8 @@ describe('AuthenticateWithGithub', () => {
     authenticateWithGithub = new AuthenticateWithGithub({
       githubIdentityProvider: provider,
       providerUserResolver: resolver,
-      sessionTokenIssuer: issuer
+      sessionTokenIssuer: issuer,
+      termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
   });
 
@@ -61,7 +70,8 @@ describe('AuthenticateWithGithub', () => {
       provider: 'github',
       providerUserId: IDENTITY.userId,
       email: IDENTITY.email,
-      invalidAuthorizationMessage: 'Invalid GitHub authorization'
+      invalidAuthorizationMessage: 'Invalid GitHub authorization',
+      termsVersion: CURRENT_TERMS_VERSION
     });
     const created = repository.createdUser();
     expect(created.email.value).toBe(IDENTITY.email);
@@ -73,7 +83,27 @@ describe('AuthenticateWithGithub', () => {
         providerUserId: IDENTITY.userId
       })
     ]);
+    expect(created.toPrimitives().termsAcceptance?.version).toBe(
+      CURRENT_TERMS_VERSION
+    );
     notifier.assertNothingSent();
+  });
+
+  it('should refuse a terms version other than the current one before contacting GitHub or reading any account', async () => {
+    const searchByProviderSpy = jest.spyOn(repository, 'searchByProvider');
+    const searchSpy = jest.spyOn(repository, 'search');
+
+    const result = authenticateWithGithub.run({
+      ...request,
+      acceptedTermsVersion: '2026-06-01'
+    });
+
+    await expect(result).rejects.toThrow(InvalidArgumentException);
+    await expect(result).rejects.toThrow(TERMS_VERSION_NOT_CURRENT_MESSAGE);
+    provider.assertNotContacted();
+    expect(searchByProviderSpy).not.toHaveBeenCalled();
+    expect(searchSpy).not.toHaveBeenCalled();
+    repository.assertNotWritten();
   });
 
   it('should map a null identity to a 401 without writing', async () => {

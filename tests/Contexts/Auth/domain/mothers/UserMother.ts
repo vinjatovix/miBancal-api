@@ -20,6 +20,10 @@ import {
 import { EmailMother } from '../../../shared/domain/mothers/EmailMother.js';
 import { random } from '../../../shared/fixtures/index.js';
 import { EmailTokenMother } from './EmailTokenMother.js';
+import {
+  CURRENT_TERMS_VERSION,
+  TermsAcceptanceMother
+} from './TermsAcceptanceMother.js';
 import { UserRolesMother } from './UserRolesMother.js';
 
 type PendingOptions = {
@@ -116,6 +120,7 @@ export class UserMother {
         EmailTokenMother.activation({
           expiresAt: new Date(registeredAt.getTime() + 60 * 60 * 1000)
         }),
+      termsVersion: CURRENT_TERMS_VERSION,
       at: registeredAt
     });
   }
@@ -216,6 +221,26 @@ export class UserMother {
     const user = UserMother.googleOnly(providerUserId);
     user.issueEmailToken(token, new Date());
     return user;
+  }
+
+  /** `user` holding a terms acceptance made at its creation. */
+  static withTermsAcceptance(user: User = UserMother.active()): User {
+    const primitives = user.toPrimitives();
+
+    return User.fromPrimitives({
+      ...primitives,
+      termsAcceptance: TermsAcceptanceMother.at(
+        primitives.metadata.createdAt
+      ).toPrimitives()
+    });
+  }
+
+  /** `user` as stored before sign-up recorded the accepted terms. */
+  static withoutTermsAcceptance(user: User = UserMother.active()): User {
+    const { termsAcceptance: _termsAcceptance, ...primitives } =
+      user.toPrimitives();
+
+    return User.fromPrimitives(primitives);
   }
 
   static randomUsername(): Username {

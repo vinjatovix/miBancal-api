@@ -43,4 +43,8 @@ export class GithubIdentityProviderMock implements GithubIdentityProviderTool {
   ): void {
     expect(this.fetchIdentityMock).toHaveBeenCalledWith(code, codeVerifier);
   }
+
+  assertNotContacted(): void {
+    expect(this.fetchIdentityMock).not.toHaveBeenCalled();
+  }
 }

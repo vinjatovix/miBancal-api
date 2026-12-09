@@ -52,6 +52,7 @@ function loadEnvs() {
       .get('GITHUB_REDIRECT_URI')
       .required()
       .asUrlString(),
+    TERMS_VERSION: env.get('TERMS_VERSION').required().asString(),
     BCRYPT_SALT_ROUNDS: env
       .get('BCRYPT_SALT_ROUNDS')
       .default('12')

@@ -19,12 +19,14 @@ import {
   PASSWORD_RESET_THROTTLE_WINDOW_MS,
   PASSWORD_RESET_TOKEN_TTL_MS,
   PasswordHash,
+  TermsAcceptance,
   UserAuthMethod,
   Username,
   UserRoles
 } from '../value-objects/index.js';
 import type {
   EmailTokenPrimitives,
+  TermsAcceptancePrimitives,
   UserAuthMethodPrimitives
 } from '../value-objects/types/index.js';
 import type { UserPrimitives } from './types/UserPrimitives.js';
@@ -49,6 +51,7 @@ type UserState = {
   emailTokens: EmailToken[];
   roles: UserRoles;
   metadata: Metadata;
+  termsAcceptance?: TermsAcceptance;
   version: number;
 };
 
@@ -73,6 +76,7 @@ export class User
     emailTokens,
     roles,
     metadata,
+    termsAcceptance,
     version
   }: {
     id: UserId;
@@ -84,6 +88,7 @@ export class User
     emailTokens?: EmailToken[];
     roles: UserRoles;
     metadata: Metadata;
+    termsAcceptance?: TermsAcceptance | undefined;
     version?: number | undefined;
   }) {
     super(id);
@@ -108,6 +113,7 @@ export class User
         tokens,
         roles,
         metadata,
+        termsAcceptance,
         version
       })
     );
@@ -122,6 +128,7 @@ export class User
     tokens,
     roles,
     metadata,
+    termsAcceptance,
     version
   }: {
     email: Email;
@@ -132,6 +139,7 @@ export class User
     tokens: EmailToken[];
     roles: UserRoles;
     metadata: Metadata;
+    termsAcceptance?: TermsAcceptance | undefined;
     version?: number | undefined;
   }): UserState {
     const state: UserState = {
@@ -145,16 +153,21 @@ export class User
       version: version ?? 0
     };
     if (localPassword !== undefined) state.password = localPassword;
+    if (termsAcceptance !== undefined) state.termsAcceptance = termsAcceptance;
     return state;
   }
 
-  /** A new PENDING account with its local password and one activation token. */
+  /**
+   * A new PENDING account with its local password, one activation token and
+   * the terms version accepted at its creation.
+   */
   static register({
     id,
     email,
     username,
     password,
     activationToken,
+    termsVersion,
     at
   }: {
     id: UserId;
@@ -162,6 +175,7 @@ export class User
     username: Username;
     password: PasswordHash;
     activationToken: EmailToken;
+    termsVersion: string;
     at: Date;
   }): User {
     if (activationToken.purpose !== 'activation') {
@@ -179,25 +193,32 @@ export class User
       authMethods: [UserAuthMethod.local(password, at)],
       emailTokens: [activationToken],
       roles: new UserRoles(['user']),
-      metadata: Metadata.create(username.value, at)
+      metadata: Metadata.create(username.value, at),
+      termsAcceptance: new TermsAcceptance({
+        version: termsVersion,
+        acceptedAt: at
+      })
     });
   }
 
   /**
    * A new account created by signing in with an external provider: its email
-   * is validated by the provider, it has no password and no email tokens.
+   * is validated by the provider, it has no password and no email tokens, and
+   * it holds the terms version accepted at its creation.
    */
   static registerWithProvider({
     id,
     email,
     username,
     method,
+    termsVersion,
     at
   }: {
     id: UserId;
     email: Email;
     username: Username;
     method: UserAuthMethod;
+    termsVersion: string;
     at: Date;
   }): User {
     if (method.provider === 'local') {
@@ -213,7 +234,11 @@ export class User
       emailValidated: true,
       authMethods: [method],
       roles: new UserRoles(['user']),
-      metadata: Metadata.create(username.value, at)
+      metadata: Metadata.create(username.value, at),
+      termsAcceptance: new TermsAcceptance({
+        version: termsVersion,
+        acceptedAt: at
+      })
     });
   }
 
@@ -227,6 +252,7 @@ export class User
     emailTokens,
     roles,
     metadata,
+    termsAcceptance,
     version
   }: {
     id: string;
@@ -238,6 +264,7 @@ export class User
     emailTokens?: EmailTokenPrimitives[];
     roles: string[];
     metadata: MetadataPrimitives;
+    termsAcceptance?: TermsAcceptancePrimitives | undefined;
     version?: number | undefined;
   }): User {
     return new User({
@@ -258,6 +285,9 @@ export class User
       }),
       roles: new UserRoles(roles),
       metadata: Metadata.fromPrimitives(metadata),
+      ...(termsAcceptance !== undefined && {
+        termsAcceptance: TermsAcceptance.fromPrimitives(termsAcceptance)
+      }),
       // A stored document without a version is read as 0.
       version: version ?? 0
     });
@@ -343,7 +373,7 @@ export class User
   }
 
   toPrimitives(): UserPrimitives {
-    const { password, emailTokens } = this.state;
+    const { password, emailTokens, termsAcceptance } = this.state;
 
     return {
       id: this.id,
@@ -357,6 +387,9 @@ export class User
       }),
       roles: this.roles.toPrimitives(),
       metadata: this.metadata.toPrimitives(),
+      ...(termsAcceptance !== undefined && {
+        termsAcceptance: termsAcceptance.toPrimitives()
+      }),
       version: this.version
     };
   }

@@ -32,6 +32,7 @@ import type {
   EmailTokenPrimitives,
   EmailTokenPurpose
 } from '../../domain/value-objects/types/EmailTokenPrimitives.js';
+import type { TermsAcceptancePrimitives } from '../../domain/value-objects/types/TermsAcceptancePrimitives.js';
 import type { UserAuthMethodPrimitives } from '../../domain/value-objects/types/UserAuthMethodPrimitives.js';
 import { Username } from '../../domain/value-objects/Username.js';
 import type {
@@ -51,6 +52,7 @@ export interface AuthDocument {
   emailTokens?: EmailTokenPrimitives[];
   roles: string[];
   metadata: MetadataPrimitives;
+  termsAcceptance?: TermsAcceptancePrimitives;
   version?: number;
 }
 
@@ -445,6 +447,9 @@ export class MongoAuthRepository
           }),
           roles: document.roles,
           metadata: document.metadata,
+          ...(document.termsAcceptance !== undefined && {
+            termsAcceptance: document.termsAcceptance
+          }),
           ...(document.version !== undefined && { version: document.version })
         })
       : null;

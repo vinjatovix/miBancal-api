@@ -135,6 +135,17 @@ One person has one `User`, whatever the ways they sign in: each one is an entry 
 
 A user whose password was removed by rule 2 signs in through the provider only, until they set a new one with the password reset (`ResetPassword`, §3.1, [Iteration 26b](../../roadmap.md#iteration-26b-implement-password-reset-by-email)). A reset also validates the email, so the real owner of a pre-hijacked account takes it back with it.
 
+### 3.6 Terms Acceptance at Sign-Up _(CURRENTLY IMPLEMENTED, [Iteration 93](../../roadmap.md#iteration-93-record-terms-acceptance-at-sign-up))_
+
+Every account created from now on keeps which version of the terms of use its owner accepted, and when.
+
+- **Request field.** `POST /auth/register`, `POST /auth/google` and `POST /auth/github` require `acceptedTermsVersion` on every call. The GitHub body stays strict, so front end and back end deploy together.
+- **Check order.** The request schema (Zod) checks only the shape: a non-empty string. The equality with the published version is a business rule in the application service `TermsOfUse.ensureCurrent`, the first step of `RegisterUserLocal`, `AuthenticateWithGoogle` and `AuthenticateWithGithub`: it runs before any account lookup and before the password hash, Google's token check or GitHub's code exchange. A wrong version is a `400` with `The accepted terms version is not the current one`, the same whatever the email, and a GitHub `code` is not used up by it. The comparison is exact: no trimming, no case change.
+- **Configuration.** `TERMS_VERSION` holds the published version. It is opaque (no format is imposed), required, and has no default: the application refuses to start when it is unset or empty. Set it in every environment (local `.env`, dev, prod) before deploying the version that requires it, and deploy the front end at the same time.
+- **Record.** `User.register` and `User.registerWithProvider` take the version and store `termsAcceptance { version, acceptedAt }` with `acceptedAt` equal to `metadata.createdAt`; the client never sends a date. It is stored only when the account is created: replacing an expired pending registration stores the new registration's acceptance, while signing in to an existing account, linking a provider to it, or the retry after a lost creation race store nothing. No other method of the aggregate sets, replaces or removes it.
+- **Write-only.** No response and no session token carries it: the user views (`userResponse.ts`) and the token claims (`SessionTokenIssuer`) pick their fields by hand, and acceptance tests check that profile, lookup and role answers hold exactly their fields. The personal data export ([Iteration 92](../../roadmap.md#iteration-92-implement-personal-data-export-gdpr-right-to-portability)) will include it.
+- **Existing accounts** keep no `termsAcceptance` (the key is absent, never `null`); there is no migration and no backfill, since a date made up afterwards would have no legal value. No IP address or user agent is stored.
+
 ---
 
 ## 4. JWT & AUTHENTICATION CONTRACT

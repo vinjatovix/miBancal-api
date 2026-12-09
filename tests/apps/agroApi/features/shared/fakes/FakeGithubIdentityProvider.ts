@@ -29,10 +29,22 @@ export const githubCodeFor = (userId: string, email: string): string =>
  * The `codeVerifier` is accepted and ignored, mirroring the real PKCE flow.
  */
 export class FakeGithubIdentityProvider implements GithubIdentityProviderTool {
+  private calls = 0;
+
+  get callCount(): number {
+    return this.calls;
+  }
+
+  resetCalls(): void {
+    this.calls = 0;
+  }
+
   fetchIdentity(
     code: string,
     _codeVerifier: string
   ): Promise<Nullable<GithubIdentity>> {
+    this.calls += 1;
+
     if (code === UNAVAILABLE_TEST_CODE) {
       return Promise.reject(
         new DomainServiceUnavailableException(GITHUB_UNAVAILABLE_MESSAGE)

@@ -28,7 +28,8 @@ import { OutlookSiteWeatherReader } from '../../Contexts/Agro/shared/infrastruct
 import { MailerAccountNotifier } from '../../Contexts/Auth/application/notifications/index.js';
 import {
   ProviderUserResolver,
-  SessionTokenIssuer
+  SessionTokenIssuer,
+  TermsOfUse
 } from '../../Contexts/Auth/application/services/index.js';
 import type { CacheRepository } from '../../Contexts/shared/application/cache/index.js';
 import type { Mailer } from '../../Contexts/shared/application/mailer/index.js';
@@ -136,6 +137,8 @@ export function buildExplicitRegistrations({
     accountNotifier: asClass(MailerAccountNotifier).singleton(),
     providerUserResolver: asClass(ProviderUserResolver).singleton(),
     sessionTokenIssuer: asClass(SessionTokenIssuer).singleton(),
+    currentTermsVersion: asValue(envs.TERMS_VERSION),
+    termsOfUse: asClass(TermsOfUse).singleton(),
     frontendBaseUrl: asValue(envs.FRONTEND_BASE_URL),
     googleClientId: asValue(envs.GOOGLE_CLIENT_ID),
     githubClientId: asValue(envs.GITHUB_CLIENT_ID),

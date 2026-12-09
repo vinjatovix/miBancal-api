@@ -11,6 +11,10 @@ import {
 } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import { EmailMother } from '../../shared/domain/mothers/EmailMother.js';
 import { EmailTokenMother } from './mothers/EmailTokenMother.js';
+import {
+  CURRENT_TERMS_VERSION,
+  TermsAcceptanceMother
+} from './mothers/TermsAcceptanceMother.js';
 import { UserMother } from './mothers/UserMother.js';
 
 const REGISTERED_AT = new Date('2026-10-16T08:00:00.000Z');
@@ -66,6 +70,7 @@ describe('User', () => {
       email: EmailMother.random(),
       username,
       method,
+      termsVersion: CURRENT_TERMS_VERSION,
       at: REGISTERED_AT
     });
 
@@ -90,6 +95,14 @@ describe('User', () => {
       });
     });
 
+    it('should record the accepted terms at the creation time', () => {
+      expect(user.toPrimitives().termsAcceptance).toEqual({
+        version: CURRENT_TERMS_VERSION,
+        acceptedAt: user.metadata.createdAt
+      });
+      expect(user.metadata.createdAt).toEqual(REGISTERED_AT);
+    });
+
     it('should refuse a local method', () => {
       const password = UserMother.randomPasswordHash();
 
@@ -99,6 +112,7 @@ describe('User', () => {
           email: EmailMother.random(),
           username,
           method: UserAuthMethod.local(password, REGISTERED_AT),
+          termsVersion: CURRENT_TERMS_VERSION,
           at: REGISTERED_AT
         })
       ).toThrow(InvalidArgumentException);
@@ -117,6 +131,7 @@ describe('User', () => {
       username,
       password,
       activationToken: token,
+      termsVersion: CURRENT_TERMS_VERSION,
       at: REGISTERED_AT
     });
 
@@ -148,6 +163,14 @@ describe('User', () => {
       });
     });
 
+    it('should record the accepted terms at the creation time', () => {
+      expect(user.toPrimitives().termsAcceptance).toEqual({
+        version: CURRENT_TERMS_VERSION,
+        acceptedAt: user.metadata.createdAt
+      });
+      expect(user.metadata.createdAt).toEqual(REGISTERED_AT);
+    });
+
     it('should refuse a token of another purpose', () => {
       expect(() =>
         User.register({
@@ -156,6 +179,7 @@ describe('User', () => {
           username,
           password,
           activationToken: EmailTokenMother.passwordReset(),
+          termsVersion: CURRENT_TERMS_VERSION,
           at: REGISTERED_AT
         })
       ).toThrow(InvalidArgumentException);
@@ -537,6 +561,27 @@ describe('User', () => {
       expect(UserMother.googleOnly().toPrimitives()).not.toHaveProperty(
         'password'
       );
+    });
+
+    it('should keep the terms acceptance of a stored account', () => {
+      const termsAcceptance =
+        TermsAcceptanceMother.at(REGISTERED_AT).toPrimitives();
+
+      const restored = User.fromPrimitives({
+        ...UserMother.active().toPrimitives(),
+        termsAcceptance
+      });
+
+      expect(restored.toPrimitives().termsAcceptance).toEqual(termsAcceptance);
+    });
+
+    it('should omit the terms acceptance of an account stored without one', () => {
+      const { termsAcceptance: _termsAcceptance, ...stored } =
+        UserMother.active().toPrimitives();
+
+      const primitives = User.fromPrimitives(stored).toPrimitives();
+
+      expect('termsAcceptance' in primitives).toBe(false);
     });
   });
 });

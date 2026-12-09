@@ -17,7 +17,19 @@ export const UNAVAILABLE_TEST_TOKEN = 'test-google-unavailable';
  * answers `null`.
  */
 export class FakeGoogleIdTokenVerifier implements GoogleIdTokenVerifierTool {
+  private calls = 0;
+
+  get callCount(): number {
+    return this.calls;
+  }
+
+  resetCalls(): void {
+    this.calls = 0;
+  }
+
   verifyIdToken(idToken: string): Promise<Nullable<GoogleIdTokenPayload>> {
+    this.calls += 1;
+
     if (idToken === UNAVAILABLE_TEST_TOKEN) {
       return Promise.reject(
         new DomainServiceUnavailableException(GOOGLE_UNAVAILABLE_MESSAGE)

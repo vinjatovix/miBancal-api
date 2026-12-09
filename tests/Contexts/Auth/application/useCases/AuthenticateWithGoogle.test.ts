@@ -1,11 +1,14 @@
 import {
   AuthenticateWithGoogle,
   ProviderUserResolver,
-  SessionTokenIssuer
+  SessionTokenIssuer,
+  TERMS_VERSION_NOT_CURRENT_MESSAGE,
+  TermsOfUse
 } from '../../../../../src/Contexts/Auth/application/index.js';
 import {
   DomainServiceUnavailableException,
-  DomainUnauthorizedException
+  DomainUnauthorizedException,
+  InvalidArgumentException
 } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import { GOOGLE_UNAVAILABLE_MESSAGE } from '../../../../../src/Contexts/shared/plugins/index.js';
 import {
@@ -14,10 +17,14 @@ import {
   EncrypterAdapterMock,
   GoogleIdTokenVerifierMock
 } from '../../__mocks__/index.js';
+import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
 
 describe('AuthenticateWithGoogle', () => {
-  const request = { idToken: 'google-id-token' };
+  const request = {
+    idToken: 'google-id-token',
+    acceptedTermsVersion: CURRENT_TERMS_VERSION
+  };
 
   let encrypter: EncrypterAdapterMock;
   let repository: AuthRepositoryMock;
@@ -45,7 +52,8 @@ describe('AuthenticateWithGoogle', () => {
     authenticateWithGoogle = new AuthenticateWithGoogle({
       googleIdTokenVerifier: verifier,
       providerUserResolver: resolver,
-      sessionTokenIssuer: issuer
+      sessionTokenIssuer: issuer,
+      termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
   });
 
@@ -63,9 +71,38 @@ describe('AuthenticateWithGoogle', () => {
       provider: 'google',
       providerUserId: 'google-sub-1',
       email: 'google-user@aa.com',
-      invalidAuthorizationMessage: 'Invalid Google token'
+      invalidAuthorizationMessage: 'Invalid Google token',
+      termsVersion: CURRENT_TERMS_VERSION
     });
     expect(issueSpy).toHaveBeenCalledWith(storedUser);
+  });
+
+  it('should refuse a terms version other than the current one before contacting Google or reading any account', async () => {
+    const searchByProviderSpy = jest.spyOn(repository, 'searchByProvider');
+    const searchSpy = jest.spyOn(repository, 'search');
+
+    const result = authenticateWithGoogle.run({
+      ...request,
+      acceptedTermsVersion: '2026-06-01'
+    });
+
+    await expect(result).rejects.toThrow(InvalidArgumentException);
+    await expect(result).rejects.toThrow(TERMS_VERSION_NOT_CURRENT_MESSAGE);
+    verifier.assertNotContacted();
+    expect(searchByProviderSpy).not.toHaveBeenCalled();
+    expect(searchSpy).not.toHaveBeenCalled();
+    repository.assertNotWritten();
+  });
+
+  it('should record the current terms version on the account it creates', async () => {
+    repository.setSearchByProviderResult(null);
+    repository.setSearchResult(null);
+
+    await authenticateWithGoogle.run(request);
+
+    expect(
+      repository.createdUser().toPrimitives().termsAcceptance?.version
+    ).toBe(CURRENT_TERMS_VERSION);
   });
 
   it('should throw without resolving when the Google token is invalid', async () => {

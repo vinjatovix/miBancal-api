@@ -26,6 +26,7 @@ import {
   type DbTestContext
 } from '../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { EmailTokenMother } from '../../domain/mothers/EmailTokenMother.js';
+import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
 
 let context: DbTestContext;
@@ -114,6 +115,32 @@ describe('MongoAuthRepository', () => {
       expect(stored).not.toHaveProperty('id');
       expect(stored?.emailTokens).toEqual(user.toPrimitives().emailTokens);
       expect(await repository.search(user.email.value)).toEqual(user);
+    });
+
+    it('should store the terms acceptance with its date equal to the creation time', async () => {
+      const user = UserMother.withTermsAcceptance();
+
+      await repository.create(user);
+
+      const stored = await rawUser(user);
+      expect(stored?.termsAcceptance).toEqual({
+        version: CURRENT_TERMS_VERSION,
+        acceptedAt: user.metadata.createdAt
+      });
+      expect(stored?.metadata).toMatchObject({
+        createdAt: user.metadata.createdAt
+      });
+      expect(await repository.search(user.email.value)).toEqual(user);
+    });
+
+    it('should load an account stored without terms acceptance', async () => {
+      const user = UserMother.withoutTermsAcceptance();
+
+      await repository.create(user);
+
+      const loaded = await repository.search(user.email.value);
+      expect(loaded?.toPrimitives()).not.toHaveProperty('termsAcceptance');
+      expect(await rawUser(user)).not.toHaveProperty('termsAcceptance');
     });
 
     it('should answer emailTaken when the email is already stored', async () => {
@@ -685,6 +712,50 @@ describe('MongoAuthRepository', () => {
       await expect(
         repository.updateRoles(before, user.toPrimitives())
       ).rejects.toThrow(DomainNotFoundException);
+    });
+  });
+
+  describe('terms acceptance', () => {
+    const storedAcceptance = async (user: User): Promise<unknown> =>
+      (await rawUser(user))?.termsAcceptance;
+
+    it('should keep the stored acceptance after an activation', async () => {
+      const token = EmailTokenMother.activation();
+      const user = UserMother.withTermsAcceptance(
+        UserMother.pending({ token })
+      );
+      await repository.create(user);
+      const stored = await storedAcceptance(user);
+      const before = user.toPrimitives();
+      user.activate(token.tokenHash, new Date());
+
+      await repository.update(before, user.toPrimitives());
+
+      expect(stored).toBeDefined();
+      expect(await storedAcceptance(user)).toEqual(stored);
+    });
+
+    it('should keep the stored acceptance after a role change', async () => {
+      const user = UserMother.withTermsAcceptance();
+      await repository.create(user);
+      const stored = await storedAcceptance(user);
+      const before = user.toPrimitives();
+      user.changeRoles(['admin'], [], 'acting-admin', new Date());
+
+      await repository.updateRoles(before, user.toPrimitives());
+
+      expect(await storedAcceptance(user)).toEqual(stored);
+    });
+
+    it('should add no acceptance when updating an account stored without one', async () => {
+      const user = UserMother.withoutTermsAcceptance();
+      await repository.create(user);
+      const before = user.toPrimitives();
+      user.changePassword(UserMother.otherPasswordHash(), new Date());
+
+      await repository.update(before, user.toPrimitives());
+
+      expect(await rawUser(user)).not.toHaveProperty('termsAcceptance');
     });
   });
 });

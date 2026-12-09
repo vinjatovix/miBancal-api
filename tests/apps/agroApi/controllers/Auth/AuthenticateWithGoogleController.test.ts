@@ -6,7 +6,8 @@ import { googleAuthRequest } from '../../../../../src/apps/agroApi/controllers/A
 import {
   AuthenticateWithGoogle,
   ProviderUserResolver,
-  SessionTokenIssuer
+  SessionTokenIssuer,
+  TermsOfUse
 } from '../../../../../src/Contexts/Auth/application/index.js';
 import {
   AccountNotifierMock,
@@ -14,6 +15,7 @@ import {
   EncrypterAdapterMock,
   GoogleIdTokenVerifierMock
 } from '../../../../Contexts/Auth/__mocks__/index.js';
+import { CURRENT_TERMS_VERSION } from '../../../../Contexts/Auth/domain/mothers/index.js';
 
 import {
   buildNext,
@@ -42,7 +44,8 @@ describe('AuthenticateWithGoogleController', () => {
       }),
       sessionTokenIssuer: new SessionTokenIssuer({
         encrypter: new EncrypterAdapterMock({ login: true })
-      })
+      }),
+      termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
     controller = new AuthenticateWithGoogleController({
       authenticateWithGoogle
