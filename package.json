@@ -142,5 +142,10 @@
     "winston-daily-rotate-file": "^5.0.0",
     "winston-mongodb": "^7.0.1",
     "zod": "^4.6.7"
+  },
+  "overrides": {
+    "winston-mongodb": {
+      "mongodb": "$mongodb"
+    }
   }
 }
