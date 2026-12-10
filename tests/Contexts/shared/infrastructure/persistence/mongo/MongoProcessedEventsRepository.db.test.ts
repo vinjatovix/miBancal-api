@@ -203,7 +203,8 @@ describe('MongoProcessedEventsRepository (integration)', () => {
       await processedEvents.dropIndex(TTL_INDEX);
       await processedEvents.createIndex(
         { processedAt: 1 },
-        { name: 'claims_expire_hourly', expireAfterSeconds: 3600 }
+        { name: 'claims_expire_hourly', expireAfterSeconds: 3600 },
+        undefined
       );
 
       await expect(repository.claimTtlSeconds()).resolves.toBe(3600);
@@ -214,7 +215,8 @@ describe('MongoProcessedEventsRepository (integration)', () => {
       await processedEvents.dropIndex(TTL_INDEX);
       await processedEvents.createIndex(
         { consumer: 1 },
-        { name: 'unrelated_ttl', expireAfterSeconds: 3600 }
+        { name: 'unrelated_ttl', expireAfterSeconds: 3600 },
+        undefined
       );
 
       await expect(repository.claimTtlSeconds()).resolves.toBeUndefined();
