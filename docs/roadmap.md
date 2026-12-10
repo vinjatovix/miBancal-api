@@ -1165,7 +1165,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
 - **Value delivered**: Completes the telemetry pipeline, feeding data to the PLG stack.
-- **Definition of Done**: Winston transport is fully wired to stream structured JSON logs to the `agro.app.logs` topic.
+- **Definition of Done**: Winston transport is fully wired to stream structured JSON logs to the `agro.app.logs` topic. The file and MongoDB transports are then deactivated in production; if no environment keeps the MongoDB transport, the `winston-mongodb` dependency and its `overrides` entry in `package.json` are removed.
 - **Dependencies**: Iteration 44.
 - **Risks**: None.
 - **Prompt for /speckit.specify**:

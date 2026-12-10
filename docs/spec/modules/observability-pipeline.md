@@ -36,7 +36,7 @@ The system's technical telemetry and diagnostic logs follow this streaming path:
 
 To prevent diagnostic log writing from competing with transactional database queries (MongoDB) or degrading HTTP server latencies:
 
-- In production, local file-system logging (`File` transport) and direct database logging (`winston-mongodb`) are deactivated.
+- In production, local file-system logging (`File` transport) and direct database logging (`winston-mongodb`) are deactivated. `[TARGET STATE (Pending [Iteration 45](../../roadmap.md#iteration-45-stream-telemetry-to-kafka-app-logs-topic))]` Today every environment except `test` writes to daily rotated files and to the `logs` collection (90-day TTL); development also logs to the console.
 - All technical logs are dispatched asynchronously to Kafka in a structured JSON format, guaranteeing a virtual $0\text{ms}$ write latency on the main HTTP request thread. `[TARGET STATE (Pending [Iteration 45](../../roadmap.md#iteration-45-stream-telemetry-to-kafka-app-logs-topic))]`
 
 ### 3.2 Rate-Limiting Protection (Kafka Buffering)
