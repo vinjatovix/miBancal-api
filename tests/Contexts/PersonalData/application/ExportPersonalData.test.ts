@@ -272,6 +272,30 @@ describe('ExportPersonalData', () => {
       expect(document.account).not.toHaveProperty('termsAcceptance');
     });
 
+    it('exports when the owner asked for the account to be deleted', async () => {
+      const requestedAt = new Date('2026-12-10T08:00:00.000Z');
+      const user = account(
+        UserMother.pendingDeletion(
+          UserMother.withTermsAcceptance(),
+          requestedAt
+        )
+      );
+
+      const document = await exportFor(user.id);
+
+      expect(document.account.deletionRequestedAt).toBe(
+        requestedAt.toISOString()
+      );
+    });
+
+    it('leaves out the deletion request of an account that never asked', async () => {
+      const user = account();
+
+      const document = await exportFor(user.id);
+
+      expect(document.account).not.toHaveProperty('deletionRequestedAt');
+    });
+
     it('fails with not found when the account no longer exists', async () => {
       authRepository.setSearchByIdResult(null);
 

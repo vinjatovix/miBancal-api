@@ -85,6 +85,7 @@ export class ProviderUserResolver {
     );
 
     if (existingByProvider) {
+      this.ensureMaySignIn(existingByProvider, request);
       logger.info(
         `User <${existingByProvider.username.value}> logged in with ${providerLabel(request.provider)}`
       );
@@ -103,6 +104,7 @@ export class ProviderUserResolver {
       return this.createUser(request, { isRetry });
     }
 
+    this.ensureMaySignIn(existingByEmail, request);
     const linked = await this.linkProvider(existingByEmail, request);
     if (linked) return existingByEmail;
 
@@ -112,6 +114,18 @@ export class ProviderUserResolver {
     }
 
     return this.resolveByEmail(request, { isRetry: true });
+  }
+
+  /**
+   * Refuses, before any write, an account waiting to be erased: it may not
+   * start a session, and its email may not get a new account until erased.
+   */
+  private ensureMaySignIn(user: User, request: ResolveProviderUser): void {
+    if (user.isPendingDeletion()) {
+      throw new DomainUnauthorizedException(
+        request.invalidAuthorizationMessage
+      );
+    }
   }
 
   /**

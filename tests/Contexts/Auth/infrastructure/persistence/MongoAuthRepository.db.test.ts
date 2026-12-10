@@ -10,7 +10,8 @@ import { up as createAccountIndexes } from '../../../../../migrations/scripts/20
 import { up as createEmailTokenIndex } from '../../../../../migrations/scripts/20261016120000-create-users-email-token-index.js';
 import { up as createProviderUserIdIndex } from '../../../../../migrations/scripts/20261017120000-create-users-provider-user-id-index.js';
 import { up as createRolesIndexAndGuard } from '../../../../../migrations/scripts/20261018120000-users-roles-index-and-admin-guard.js';
-import type { User } from '../../../../../src/Contexts/Auth/domain/entities/User.js';
+import { up as createDeletionRequestedIndex } from '../../../../../migrations/scripts/20261210120000-create-users-deletion-requested-index.js';
+import { User } from '../../../../../src/Contexts/Auth/domain/entities/User.js';
 import type { AuthRepository } from '../../../../../src/Contexts/Auth/domain/repositories/interfaces/AuthRepository.js';
 import { UserRoles } from '../../../../../src/Contexts/Auth/domain/value-objects/UserRoles.js';
 import { MongoAuthRepository } from '../../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
@@ -25,6 +26,7 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { planOfTheOnlyFind } from '../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { EmailTokenMother } from '../../domain/mothers/EmailTokenMother.js';
 import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
@@ -92,6 +94,7 @@ describe('MongoAuthRepository', () => {
     await createEmailTokenIndex(db);
     await createProviderUserIdIndex(db);
     await createRolesIndexAndGuard(db);
+    await createDeletionRequestedIndex(db);
 
     repository = context.container.resolve<AuthRepository>('authRepository');
     unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
@@ -712,6 +715,133 @@ describe('MongoAuthRepository', () => {
       await expect(
         repository.updateRoles(before, user.toPrimitives())
       ).rejects.toThrow(DomainNotFoundException);
+    });
+  });
+
+  describe('deletion request', () => {
+    const FIRST_REQUEST = new Date('2026-12-10T08:00:00.000Z');
+    const SECOND_REQUEST = new Date('2026-12-10T08:00:05.000Z');
+
+    it('should store no deletion request key for an account that never asked', async () => {
+      const user = UserMother.active();
+
+      await repository.create(user);
+
+      expect(await rawUser(user)).not.toHaveProperty('deletionRequestedAt');
+    });
+
+    it('should store the request time and read it back', async () => {
+      const user = UserMother.active();
+      await repository.create(user);
+      const before = user.toPrimitives();
+      user.requestDeletion(FIRST_REQUEST);
+
+      const outcome = await repository.update(before, user.toPrimitives());
+
+      expect(outcome).toBe('written');
+      expect((await rawUser(user))?.deletionRequestedAt).toEqual(FIRST_REQUEST);
+      expect((await repository.searchById(user.id))?.isPendingDeletion()).toBe(
+        true
+      );
+    });
+
+    it('should keep the first request time when a concurrent request read the same state', async () => {
+      const user = UserMother.active();
+      await repository.create(user);
+      const before = user.toPrimitives();
+      const first = User.fromPrimitives(before);
+      first.requestDeletion(FIRST_REQUEST);
+      const second = User.fromPrimitives(before);
+      second.requestDeletion(SECOND_REQUEST);
+
+      const outcomes = [
+        await repository.update(before, first.toPrimitives()),
+        await repository.update(before, second.toPrimitives())
+      ];
+
+      expect(outcomes).toEqual(['written', 'stale']);
+      expect((await rawUser(user))?.deletionRequestedAt).toEqual(FIRST_REQUEST);
+    });
+  });
+
+  describe('accounts due for erasure', () => {
+    const CUTOFF = new Date('2026-12-10T10:00:00.000Z');
+    const minutesFromCutoff = (minutes: number): Date =>
+      new Date(CUTOFF.getTime() + minutes * 60_000);
+
+    const storeAsked = async (at: Date): Promise<User> => {
+      const user = UserMother.pendingDeletion(UserMother.active(), at);
+      await repository.create(user);
+      return user;
+    };
+
+    const storeNeverAsked = async (): Promise<User> => {
+      const user = UserMother.active();
+      await repository.create(user);
+      return user;
+    };
+
+    it('should list only accounts that asked at or before the cutoff, oldest first', async () => {
+      const latest = await storeAsked(CUTOFF);
+      const oldest = await storeAsked(minutesFromCutoff(-30));
+      await storeAsked(minutesFromCutoff(1));
+      await storeNeverAsked();
+
+      const ids = await repository.findIdsDueForErasure(CUTOFF, 100);
+
+      expect(ids).toEqual([oldest.id, latest.id]);
+    });
+
+    it('should list at most the requested number of accounts', async () => {
+      await storeAsked(minutesFromCutoff(-3));
+      await storeAsked(minutesFromCutoff(-2));
+      await storeAsked(minutesFromCutoff(-1));
+
+      expect(await repository.findIdsDueForErasure(CUTOFF, 2)).toHaveLength(2);
+    });
+
+    it('should look up due accounts with the partial index, never a collection scan', async () => {
+      await storeAsked(minutesFromCutoff(-5));
+      await storeNeverAsked();
+
+      const stages = await planOfTheOnlyFind('users', () =>
+        repository.findIdsDueForErasure(CUTOFF, 100)
+      );
+
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'users_deletionRequestedAt'
+      });
+    });
+
+    it('should delete an account that is due and say so', async () => {
+      const user = await storeAsked(minutesFromCutoff(-1));
+
+      const deleted = await repository.deleteIfDueForErasure(user.id, CUTOFF);
+
+      expect(deleted).toBe(true);
+      expect(await rawUser(user)).toBeNull();
+    });
+
+    it.each([
+      ['asked after the cutoff', () => storeAsked(minutesFromCutoff(1))],
+      ['never asked', storeNeverAsked]
+    ])('should keep an account that %s', async (_case, store) => {
+      const user = await store();
+
+      const deleted = await repository.deleteIfDueForErasure(user.id, CUTOFF);
+
+      expect(deleted).toBe(false);
+      expect(await rawUser(user)).not.toBeNull();
+    });
+
+    it('should answer false for an account already gone', async () => {
+      const user = UserMother.active();
+
+      expect(await repository.deleteIfDueForErasure(user.id, CUTOFF)).toBe(
+        false
+      );
     });
   });
 

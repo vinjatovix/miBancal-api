@@ -59,6 +59,7 @@ describe('PlantLikesCounterConsumer', () => {
     const plantLikesCounterRepository: PlantLikesCounterRepository = {
       increment,
       decrement,
+      decrementMany: jest.fn(),
       getLikesCount,
       getLikesCounts
     };

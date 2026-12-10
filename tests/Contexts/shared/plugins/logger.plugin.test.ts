@@ -1,6 +1,20 @@
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
 
-type TransportOptions = { silent?: boolean; filename?: string };
+type TransportOptions = {
+  silent?: boolean;
+  filename?: string;
+  level?: string;
+  maxFiles?: string;
+  utc?: boolean;
+  expireAfterSeconds?: number;
+  collection?: string;
+};
+
+type LoadedLogger = {
+  winston: FakeWinston;
+  dailyRotateFile: jest.Mock;
+  attachMongoTransport: (client: unknown) => void;
+};
 
 type FakeLoggerInstance = {
   add: jest.Mock;
@@ -46,21 +60,38 @@ const createFakeWinston = (): FakeWinston => {
   };
 };
 
-const loadLoggerWith = (environment: Environment): FakeWinston => {
+const loadLogger = (environment: Environment): LoadedLogger => {
   const winston = createFakeWinston();
+  const dailyRotateFile = jest.fn();
+  let loaded: Omit<LoadedLogger, 'winston' | 'dailyRotateFile'> | undefined;
 
   jest.isolateModules(() => {
     jest.doMock('winston', () => ({ __esModule: true, default: winston }));
     jest.doMock('winston-mongodb', () => ({}));
+    jest.doMock('winston-daily-rotate-file', () => ({
+      __esModule: true,
+      default: dailyRotateFile
+    }));
     jest.doMock(ENVS_MODULE, () => ({ getLoggerEnv: () => environment }));
-    const { buildLogger } = jest.requireActual<{
+    const module = jest.requireActual<{
       buildLogger: (s: string) => AppLogger;
+      attachMongoTransport: (client: unknown) => void;
     }>(LOGGER_MODULE);
-    buildLogger('test').info('trigger');
+    module.buildLogger('test').info('trigger');
+    loaded = { attachMongoTransport: module.attachMongoTransport };
   });
 
-  return winston;
+  if (loaded === undefined) throw new TypeError('The logger did not load');
+  return { winston, dailyRotateFile, ...loaded };
 };
+
+const loadLoggerWith = (environment: Environment): FakeWinston =>
+  loadLogger(environment).winston;
+
+const rotatedFileOptions = (dailyRotateFile: jest.Mock): TransportOptions[] =>
+  dailyRotateFile.mock.calls.map(([options]: [TransportOptions]) => options);
+
+const NINETY_DAYS_IN_SECONDS = 90 * 24 * 60 * 60;
 
 const consoleOptions = (winston: FakeWinston): TransportOptions[] =>
   winston.transports.Console.mock.calls.map(
@@ -77,6 +108,15 @@ describe('logger plugin transports', () => {
       const winston = loadLoggerWith({ NODE_ENV: 'test', TEST_LOGS: false });
 
       expect(winston.transports.File).not.toHaveBeenCalled();
+    });
+
+    it('should build no rotated file transport', () => {
+      const { dailyRotateFile } = loadLogger({
+        NODE_ENV: 'test',
+        TEST_LOGS: false
+      });
+
+      expect(dailyRotateFile).not.toHaveBeenCalled();
     });
 
     it('should keep the console silent by default', () => {
@@ -98,13 +138,14 @@ describe('logger plugin transports', () => {
   });
 
   describe('under development', () => {
-    it('should build both file transports and a printing console', () => {
-      const winston = loadLoggerWith({
+    it('should build both rotated file transports and a printing console', () => {
+      const { winston, dailyRotateFile } = loadLogger({
         NODE_ENV: 'development',
         TEST_LOGS: false
       });
 
-      expect(winston.transports.File).toHaveBeenCalledTimes(2);
+      expect(dailyRotateFile).toHaveBeenCalledTimes(2);
+      expect(winston.transports.File).not.toHaveBeenCalled();
       expect(consoleOptions(winston)).toEqual([
         expect.objectContaining({ silent: false })
       ]);
@@ -112,14 +153,55 @@ describe('logger plugin transports', () => {
   });
 
   describe('under production', () => {
-    it('should build both file transports and no console', () => {
-      const winston = loadLoggerWith({
+    it('should build both rotated file transports and no console', () => {
+      const { winston, dailyRotateFile } = loadLogger({
         NODE_ENV: 'production',
         TEST_LOGS: false
       });
 
-      expect(winston.transports.File).toHaveBeenCalledTimes(2);
+      expect(dailyRotateFile).toHaveBeenCalledTimes(2);
       expect(winston.transports.Console).not.toHaveBeenCalled();
+    });
+
+    it('should write one file per UTC day for info and for errors, kept 89 days', () => {
+      const { dailyRotateFile } = loadLogger({
+        NODE_ENV: 'production',
+        TEST_LOGS: false
+      });
+
+      expect(rotatedFileOptions(dailyRotateFile)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            filename: 'logs/info-%DATE%.log',
+            maxFiles: '89d',
+            utc: true
+          }),
+          expect.objectContaining({
+            filename: 'logs/error-%DATE%.log',
+            level: 'error',
+            maxFiles: '89d',
+            utc: true
+          })
+        ])
+      );
+    });
+  });
+
+  describe('log retention', () => {
+    it('should let the database expire stored logs after the same 90 days', () => {
+      const { winston, attachMongoTransport } = loadLogger({
+        NODE_ENV: 'production',
+        TEST_LOGS: false
+      });
+
+      attachMongoTransport({});
+
+      expect(winston.transports.MongoDB).toHaveBeenCalledWith(
+        expect.objectContaining({
+          collection: 'logs',
+          expireAfterSeconds: NINETY_DAYS_IN_SECONDS
+        })
+      );
     });
   });
 

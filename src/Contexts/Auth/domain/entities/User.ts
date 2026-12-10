@@ -52,13 +52,15 @@ type UserState = {
   roles: UserRoles;
   metadata: Metadata;
   termsAcceptance?: TermsAcceptance;
+  deletionRequestedAt?: Date;
   version: number;
 };
 
 /**
- * PENDING while the email is not validated, ACTIVE once it is. A `local`
- * method exists if and only if `password` exists; at most one email token per
- * purpose; ACTIVE accounts carry no activation token.
+ * PENDING while the email is not validated, ACTIVE once it is, PENDING ERASURE
+ * once the owner asks for the deletion (no way back). A `local` method exists
+ * if and only if `password` exists; at most one email token per purpose;
+ * ACTIVE accounts carry no activation token.
  */
 export class User
   extends AggregateRoot<UserId>
@@ -77,6 +79,7 @@ export class User
     roles,
     metadata,
     termsAcceptance,
+    deletionRequestedAt,
     version
   }: {
     id: UserId;
@@ -89,6 +92,7 @@ export class User
     roles: UserRoles;
     metadata: Metadata;
     termsAcceptance?: TermsAcceptance | undefined;
+    deletionRequestedAt?: Date | undefined;
     version?: number | undefined;
   }) {
     super(id);
@@ -114,6 +118,7 @@ export class User
         roles,
         metadata,
         termsAcceptance,
+        deletionRequestedAt,
         version
       })
     );
@@ -129,6 +134,7 @@ export class User
     roles,
     metadata,
     termsAcceptance,
+    deletionRequestedAt,
     version
   }: {
     email: Email;
@@ -140,6 +146,7 @@ export class User
     roles: UserRoles;
     metadata: Metadata;
     termsAcceptance?: TermsAcceptance | undefined;
+    deletionRequestedAt?: Date | undefined;
     version?: number | undefined;
   }): UserState {
     const state: UserState = {
@@ -154,6 +161,9 @@ export class User
     };
     if (localPassword !== undefined) state.password = localPassword;
     if (termsAcceptance !== undefined) state.termsAcceptance = termsAcceptance;
+    if (deletionRequestedAt !== undefined) {
+      state.deletionRequestedAt = deletionRequestedAt;
+    }
     return state;
   }
 
@@ -253,6 +263,7 @@ export class User
     roles,
     metadata,
     termsAcceptance,
+    deletionRequestedAt,
     version
   }: {
     id: string;
@@ -265,6 +276,7 @@ export class User
     roles: string[];
     metadata: MetadataPrimitives;
     termsAcceptance?: TermsAcceptancePrimitives | undefined;
+    deletionRequestedAt?: Date | undefined;
     version?: number | undefined;
   }): User {
     return new User({
@@ -287,6 +299,9 @@ export class User
       metadata: Metadata.fromPrimitives(metadata),
       ...(termsAcceptance !== undefined && {
         termsAcceptance: TermsAcceptance.fromPrimitives(termsAcceptance)
+      }),
+      ...(deletionRequestedAt !== undefined && {
+        deletionRequestedAt: new Date(deletionRequestedAt)
       }),
       // A stored document without a version is read as 0.
       version: version ?? 0
@@ -327,6 +342,10 @@ export class User
 
   get version(): number {
     return this.state.version;
+  }
+
+  get deletionRequestedAt(): Date | undefined {
+    return this.state.deletionRequestedAt;
   }
 
   /** After a write, advances the in-memory version so the `ETag` matches storage. */
@@ -373,7 +392,8 @@ export class User
   }
 
   toPrimitives(): UserPrimitives {
-    const { password, emailTokens, termsAcceptance } = this.state;
+    const { password, emailTokens, termsAcceptance, deletionRequestedAt } =
+      this.state;
 
     return {
       id: this.id,
@@ -390,6 +410,7 @@ export class User
       ...(termsAcceptance !== undefined && {
         termsAcceptance: termsAcceptance.toPrimitives()
       }),
+      ...(deletionRequestedAt !== undefined && { deletionRequestedAt }),
       version: this.version
     };
   }
@@ -538,9 +559,23 @@ export class User
     return !this.state.emailValidated && !this.hasUnexpiredActivation(at);
   }
 
-  /** Only an ACTIVE account can log in or refresh, in every mode. */
+  /**
+   * Records the owner's request to delete the account. Asking again keeps the
+   * first request time and changes nothing.
+   */
+  requestDeletion(at: Date): void {
+    if (this.isPendingDeletion()) return;
+
+    this.commit({ deletionRequestedAt: at }, at);
+  }
+
+  isPendingDeletion(): boolean {
+    return this.state.deletionRequestedAt !== undefined;
+  }
+
+  /** Only an ACTIVE account not waiting to be erased can log in or refresh. */
   canStartSession(): boolean {
-    return this.state.emailValidated;
+    return this.state.emailValidated && !this.isPendingDeletion();
   }
 
   private securePendingAccount(method: UserAuthMethod, at: Date): void {

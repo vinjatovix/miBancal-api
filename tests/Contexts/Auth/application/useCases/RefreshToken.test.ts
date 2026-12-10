@@ -47,7 +47,8 @@ describe('RefreshToken', () => {
 
   it.each([
     ['the account no longer exists', () => null],
-    ['the email is not validated', () => UserMother.pending()]
+    ['the email is not validated', () => UserMother.pending()],
+    ['the account is waiting to be deleted', () => UserMother.pendingDeletion()]
   ])('should refuse like a bad token when %s', async (_case, found) => {
     repository.setSearchByIdResult(found());
 

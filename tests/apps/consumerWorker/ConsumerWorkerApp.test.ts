@@ -56,10 +56,23 @@ const CONSUMER_CONFIG = {
   },
   reconciliation: {
     sweepIntervalMs: 300000
+  },
+  accountErasure: {
+    intervalMs: 3600000,
+    sessionLifetimeMs: 7200000
   }
 };
 
 type SweepOutcome = { beds: number; crops: number };
+
+type ErasureOutcome = {
+  erasedAccounts: number;
+  deletedRecords: number;
+  keptAccounts: number;
+  failedAccounts: number;
+};
+
+type Schedule = { tick: () => void; intervalMs: number; cancel: jest.Mock };
 
 const flushPromises = (): Promise<void> =>
   new Promise((resolve) => {
@@ -125,6 +138,14 @@ const buildHarness = () => {
       .fn<Promise<SweepOutcome>, []>()
       .mockResolvedValue({ beds: 0, crops: 0 })
   };
+  const eraseDueAccounts = {
+    execute: jest.fn<Promise<ErasureOutcome>, []>().mockResolvedValue({
+      erasedAccounts: 0,
+      deletedRecords: 0,
+      keptAccounts: 0,
+      failedAccounts: 0
+    })
+  };
   const processedEventsRepository = {
     claimTtlSeconds: jest
       .fn<Promise<number | undefined>, []>()
@@ -140,7 +161,8 @@ const buildHarness = () => {
     retryContext,
     messagePublisher,
     kafkaRetryProducer,
-    orphanedCropSweeper
+    orphanedCropSweeper,
+    eraseDueAccounts
   };
 
   const close = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
@@ -159,15 +181,29 @@ const buildHarness = () => {
 
   const logger = buildLogger();
   const scheduleDelay = jest.fn<void, [() => void, number]>();
-  const cancelSweepSchedule = jest.fn();
+  const schedules: Schedule[] = [];
   const scheduleInterval = jest
     .fn<{ cancel: () => void }, [() => void, number]>()
-    .mockReturnValue({ cancel: cancelSweepSchedule });
+    .mockImplementation((tick, intervalMs) => {
+      const cancel = jest.fn();
+      schedules.push({ tick, intervalMs, cancel });
+      return { cancel };
+    });
+  const scheduleEvery = (intervalMs: number): Schedule => {
+    const schedule = schedules.find((entry) => entry.intervalMs === intervalMs);
+    if (!schedule)
+      throw new TypeError(`Nothing was scheduled every ${intervalMs} ms`);
+    return schedule;
+  };
+  const sweepSchedule = (): Schedule =>
+    scheduleEvery(CONSUMER_CONFIG.reconciliation.sweepIntervalMs);
+  const erasureSchedule = (): Schedule =>
+    scheduleEvery(CONSUMER_CONFIG.accountErasure.intervalMs);
   const sweepTick = (): void => {
-    const tick = scheduleInterval.mock.calls[0]?.[0];
-    if (!tick)
-      throw new TypeError('The reconciliation sweep was not scheduled');
-    tick();
+    sweepSchedule().tick();
+  };
+  const erasureTick = (): void => {
+    erasureSchedule().tick();
   };
 
   const app = new ConsumerWorkerApp({
@@ -217,9 +253,12 @@ const buildHarness = () => {
     close,
     scheduleDelay,
     scheduleInterval,
-    cancelSweepSchedule,
+    sweepSchedule,
+    erasureSchedule,
     sweepTick,
+    erasureTick,
     orphanedCropSweeper,
+    eraseDueAccounts,
     processedEventsRepository,
     resolveOffset,
     triggerBatch
@@ -443,7 +482,6 @@ describe('ConsumerWorkerApp', () => {
 
       await app.start();
 
-      expect(scheduleInterval).toHaveBeenCalledTimes(1);
       expect(scheduleInterval).toHaveBeenCalledWith(
         expect.any(Function),
         CONSUMER_CONFIG.reconciliation.sweepIntervalMs
@@ -512,13 +550,8 @@ describe('ConsumerWorkerApp', () => {
     });
 
     it('cancels the schedule and lets a running sweep finish before closing Mongo on stop', async () => {
-      const {
-        app,
-        close,
-        cancelSweepSchedule,
-        sweepTick,
-        orphanedCropSweeper
-      } = buildHarness();
+      const { app, close, sweepSchedule, sweepTick, orphanedCropSweeper } =
+        buildHarness();
       let finishSweep: ((outcome: SweepOutcome) => void) | undefined;
       orphanedCropSweeper.sweep.mockReturnValueOnce(
         new Promise<SweepOutcome>((resolve) => {
@@ -531,10 +564,81 @@ describe('ConsumerWorkerApp', () => {
       const stopping = app.stop();
       await flushPromises();
 
-      expect(cancelSweepSchedule).toHaveBeenCalledTimes(1);
+      expect(sweepSchedule().cancel).toHaveBeenCalledTimes(1);
       expect(close).not.toHaveBeenCalled();
 
       finishSweep?.({ beds: 0, crops: 0 });
+      await stopping;
+
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('account erasure', () => {
+    it('schedules the erasure at its configured cadence without running it at start', async () => {
+      const { app, scheduleInterval, eraseDueAccounts } = buildHarness();
+
+      await app.start();
+
+      expect(scheduleInterval).toHaveBeenCalledWith(
+        expect.any(Function),
+        CONSUMER_CONFIG.accountErasure.intervalMs
+      );
+      expect(eraseDueAccounts.execute).not.toHaveBeenCalled();
+    });
+
+    it('erases the due accounts on every tick and logs the counts', async () => {
+      const { app, logger, erasureTick, eraseDueAccounts } = buildHarness();
+      const outcome = {
+        erasedAccounts: 1,
+        deletedRecords: 12,
+        keptAccounts: 0,
+        failedAccounts: 0
+      };
+      eraseDueAccounts.execute.mockResolvedValue(outcome);
+      await app.start();
+
+      erasureTick();
+      await flushPromises();
+
+      expect(eraseDueAccounts.execute).toHaveBeenCalledTimes(1);
+      expect(logger.info).toHaveBeenCalledWith(
+        'Account erasure completed',
+        outcome
+      );
+    });
+
+    it('cancels both tasks and lets a running erasure finish before closing Mongo on stop', async () => {
+      const {
+        app,
+        close,
+        sweepSchedule,
+        erasureSchedule,
+        erasureTick,
+        eraseDueAccounts
+      } = buildHarness();
+      let finishErasure: ((outcome: ErasureOutcome) => void) | undefined;
+      eraseDueAccounts.execute.mockReturnValueOnce(
+        new Promise<ErasureOutcome>((resolve) => {
+          finishErasure = resolve;
+        })
+      );
+      await app.start();
+      erasureTick();
+
+      const stopping = app.stop();
+      await flushPromises();
+
+      expect(sweepSchedule().cancel).toHaveBeenCalledTimes(1);
+      expect(erasureSchedule().cancel).toHaveBeenCalledTimes(1);
+      expect(close).not.toHaveBeenCalled();
+
+      finishErasure?.({
+        erasedAccounts: 0,
+        deletedRecords: 0,
+        keptAccounts: 0,
+        failedAccounts: 0
+      });
       await stopping;
 
       expect(close).toHaveBeenCalledTimes(1);

@@ -2379,6 +2379,33 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/users/me:
+    delete:
+      tags: [Users]
+      summary: Ask for the requester's account and all their data to be erased
+      description: >
+        Records that the authenticated user wants their account deleted and
+        answers at once. From that moment the account cannot start a session
+        (password, Google, GitHub) or renew one; those attempts get the same
+        401 as any account that cannot sign in. Sessions already issued stay
+        valid until they expire. Once every one of them has expired (the
+        session lifetime, two hours by default), a background job permanently
+        deletes the account and everything it owns: gardens, beds, crops,
+        reminders, bookmarks and plant likes. Final: there is no undo. Asking
+        again keeps the time of the first request. Only ever concerns the
+        requester; no body, no confirmation field.
+      operationId: requestAccountDeletion
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: >
+            The request is recorded (or was already recorded). No body.
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/users/me/export:
     get:
       tags: [Users]
@@ -9730,6 +9757,12 @@ components:
           properties:
             version: { type: string, minLength: 1 }
             acceptedAt: { type: string, format: date-time }
+        deletionRequestedAt:
+          type: string
+          format: date-time
+          description: >
+            When the owner asked for the account to be deleted. Present only
+            while the account is waiting to be erased.
 
     ExportedRecordStatus:
       type: string

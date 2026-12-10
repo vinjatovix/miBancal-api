@@ -11,3 +11,4 @@ export * from './GetUserProfile.js';
 export * from './RefreshToken.js';
 export * from './UpdatePasswordLocal.js';
 export * from './UpdateUserProfile.js';
+export * from './RequestAccountDeletion.js';

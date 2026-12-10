@@ -469,6 +469,15 @@ Then(
 );
 
 Then(
+  'the exported account should show the deletion asked at {string}',
+  async function (this: AgroWorld, at: string) {
+    const account = (await exportBody(this)).account as ExportEntry;
+
+    assert.strictEqual(account.deletionRequestedAt, new Date(at).toISOString());
+  }
+);
+
+Then(
   'every section of the export should be empty',
   async function (this: AgroWorld) {
     const body = await exportBody(this);

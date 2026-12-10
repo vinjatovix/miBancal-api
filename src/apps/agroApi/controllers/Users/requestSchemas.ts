@@ -70,6 +70,11 @@ export const exportPersonalDataRequest = {
   body: emptyBody
 } satisfies RequestSchemas;
 
+export const requestAccountDeletionRequest = {
+  query: emptyQuery,
+  body: emptyBody
+} satisfies RequestSchemas;
+
 export const getUserProfileRequest = {
   query: emptyQuery,
   body: emptyBody

@@ -235,6 +235,15 @@ export class UserMother {
     });
   }
 
+  /** `user` after its owner asked, at `at`, for the account to be deleted. */
+  static pendingDeletion(
+    user: User = UserMother.active(),
+    at: Date = new Date()
+  ): User {
+    user.requestDeletion(at);
+    return user;
+  }
+
   /** `user` as stored before sign-up recorded the accepted terms. */
   static withoutTermsAcceptance(user: User = UserMother.active()): User {
     const { termsAcceptance: _termsAcceptance, ...primitives } =

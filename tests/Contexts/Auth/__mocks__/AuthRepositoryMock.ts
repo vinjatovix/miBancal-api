@@ -54,6 +54,14 @@ export class AuthRepositoryMock implements AuthRepository {
     Promise<boolean>,
     [User, Date]
   >();
+  private readonly findIdsDueForErasureMock = jest.fn<
+    Promise<string[]>,
+    [Date, number]
+  >();
+  private readonly deleteIfDueForErasureMock = jest.fn<
+    Promise<boolean>,
+    [string, Date]
+  >();
   private readonly searchMock = jest.fn<Nullable<User>, [string]>();
   private readonly searchByIdMock = jest.fn<Nullable<User>, [string]>();
   private readonly searchByEmailTokenMock = jest.fn<
@@ -80,6 +88,8 @@ export class AuthRepositoryMock implements AuthRepository {
     this.countByRoleMock.mockResolvedValue(2);
     this.reserveMinimumHolderGuardMock.mockResolvedValue(undefined);
     this.deleteIfReplaceableMock.mockResolvedValue(true);
+    this.findIdsDueForErasureMock.mockResolvedValue([]);
+    this.deleteIfDueForErasureMock.mockResolvedValue(true);
     this.searchByIdMock.mockReturnValue(null);
     this.searchByUsernameMock.mockReturnValue(null);
     this.searchByEmailTokenMock.mockReturnValue(null);
@@ -164,6 +174,44 @@ export class AuthRepositoryMock implements AuthRepository {
 
   deleteIfReplaceable(user: User, at: Date): Promise<boolean> {
     return this.deleteIfReplaceableMock(user, at);
+  }
+
+  findIdsDueForErasure(
+    requestedBefore: Date,
+    limit: number
+  ): Promise<string[]> {
+    return this.findIdsDueForErasureMock(requestedBefore, limit);
+  }
+
+  deleteIfDueForErasure(id: string, requestedBefore: Date): Promise<boolean> {
+    return this.deleteIfDueForErasureMock(id, requestedBefore);
+  }
+
+  setIdsDueForErasure(ids: string[]): void {
+    this.findIdsDueForErasureMock.mockResolvedValue(ids);
+  }
+
+  setDeleteIfDueForErasureResult(deleted: boolean): void {
+    this.deleteIfDueForErasureMock.mockResolvedValue(deleted);
+  }
+
+  assertDueAccountsAskedWith(requestedBefore: Date, limit: number): void {
+    expect(this.findIdsDueForErasureMock).toHaveBeenCalledWith(
+      requestedBefore,
+      limit
+    );
+  }
+
+  /** Ids passed to `deleteIfDueForErasure`, in call order. */
+  accountsDeletedIfDue(): string[] {
+    return this.deleteIfDueForErasureMock.mock.calls.map(([id]) => id);
+  }
+
+  assertDeletedIfDue(id: string, requestedBefore: Date): void {
+    expect(this.deleteIfDueForErasureMock).toHaveBeenCalledWith(
+      id,
+      requestedBefore
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await

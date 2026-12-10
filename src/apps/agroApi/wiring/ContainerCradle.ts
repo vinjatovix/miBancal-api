@@ -151,6 +151,7 @@ import type {
   LookupUser,
   RefreshToken,
   RegisterUserLocal,
+  RequestAccountDeletion,
   ResetPassword,
   UpdatePasswordLocal,
   UpdateUserProfile
@@ -288,6 +289,7 @@ import type {
   ExportPersonalDataController,
   GetUserProfileController,
   LookupUserController,
+  RequestAccountDeletionController,
   UpdateUserProfileController
 } from '../controllers/Users/index.js';
 import type {
@@ -393,6 +395,7 @@ export type ContainerCradle = {
   exportPersonalData: ExportPersonalData;
   getUserProfile: GetUserProfile;
   lookupUser: LookupUser;
+  requestAccountDeletion: RequestAccountDeletion;
   updateUserProfile: UpdateUserProfile;
   createFamily: CreateFamily;
   getFamilyById: GetFamilyById;
@@ -478,6 +481,7 @@ export type ContainerCradle = {
   exportPersonalDataController: ExportPersonalDataController;
   getUserProfileController: GetUserProfileController;
   lookupUserController: LookupUserController;
+  requestAccountDeletionController: RequestAccountDeletionController;
   updateUserProfileController: UpdateUserProfileController;
   createFamilyController: CreateFamilyController;
   getAllFamiliesController: GetAllFamiliesController;

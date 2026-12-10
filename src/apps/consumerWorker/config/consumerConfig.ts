@@ -5,7 +5,9 @@ import type {
   RetryConfig,
   RetryLevelConfig
 } from '../../../Contexts/shared/application/consumers/index.js';
+import { createError } from '../../../shared/errors/index.js';
 import { loadEnvFile } from '../../../shared/infrastructure/config/loadEnvFile.js';
+import { readSessionDuration } from '../../../shared/infrastructure/config/sessionDuration.js';
 
 const DEFAULT_TOPIC_RETENTION_SECONDS = 604800; // 7 days
 
@@ -15,6 +17,8 @@ const DEFAULT_RETRY_TOPIC_LABELS = '5s,30s,5m';
 const DEFAULT_RETRY_CLIENT_ID = 'agro-domain-events-consumer-producer';
 
 const DEFAULT_RECONCILIATION_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+const DEFAULT_ACCOUNT_ERASURE_INTERVAL_MS = 60 * 60 * 1000;
 
 const splitCsv = (value: string): string[] =>
   value
@@ -127,6 +131,27 @@ const buildReconciliationConfig = (): { sweepIntervalMs: number } => {
   return { sweepIntervalMs };
 };
 
+const buildAccountErasureConfig = (): {
+  intervalMs: number;
+  sessionLifetimeMs: number;
+} => {
+  const intervalMs = env
+    .get('CONSUMER_ACCOUNT_ERASURE_INTERVAL_MS')
+    .default(String(DEFAULT_ACCOUNT_ERASURE_INTERVAL_MS))
+    .asIntPositive();
+
+  if (intervalMs === 0) {
+    throw createError.internal(
+      'CONSUMER_ACCOUNT_ERASURE_INTERVAL_MS must be greater than zero'
+    );
+  }
+
+  return {
+    intervalMs,
+    sessionLifetimeMs: readSessionDuration().durationMs
+  };
+};
+
 function loadConsumerConfig() {
   loadEnvFile();
 
@@ -170,6 +195,8 @@ function loadConsumerConfig() {
 
   const reconciliation = buildReconciliationConfig();
 
+  const accountErasure = buildAccountErasureConfig();
+
   return {
     kafka: {
       brokers,
@@ -179,7 +206,8 @@ function loadConsumerConfig() {
     },
     topicRetentionSeconds,
     retry,
-    reconciliation
+    reconciliation,
+    accountErasure
   };
 }
 

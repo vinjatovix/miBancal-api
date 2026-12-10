@@ -11,6 +11,10 @@ export class PlantLikesCounterReaderFake implements PlantLikesCounterRepository 
     return Promise.resolve();
   }
 
+  public decrementMany(): Promise<void> {
+    return Promise.resolve();
+  }
+
   public getLikesCount(plantId: string): Promise<number> {
     return Promise.resolve(this.counts.get(plantId) ?? 0);
   }

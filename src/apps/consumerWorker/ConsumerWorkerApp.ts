@@ -6,7 +6,6 @@ import type {
 } from 'kafkajs';
 import type { MongoClient } from 'mongodb';
 
-import type { OrphanedCropSweeper } from '../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import {
   ConsumerDispatchFailure,
   type ConsumerDispatcher,
@@ -35,6 +34,11 @@ import {
   type ConsumerContainer,
   type CreateConsumerContainerDeps
 } from './container.js';
+import {
+  PeriodicTask,
+  type ScheduleInterval,
+  scheduleWithSetInterval
+} from './PeriodicTask.js';
 
 type MessageAction =
   | { kind: 'resolve' }
@@ -59,13 +63,6 @@ type MessageContext = {
 
 export type ScheduleDelay = (callback: () => void, delayMs: number) => void;
 
-export type ScheduledInterval = { cancel: () => void };
-
-export type ScheduleInterval = (
-  callback: () => void,
-  intervalMs: number
-) => ScheduledInterval;
-
 export type ConsumerWorkerAppDependencies = {
   logger: AppLogger;
   connect?: () => Promise<MongoClient>;
@@ -73,15 +70,6 @@ export type ConsumerWorkerAppDependencies = {
   consumerConfig?: ConsumerConfig;
   scheduleDelay?: ScheduleDelay;
   scheduleInterval?: ScheduleInterval;
-};
-
-const scheduleWithSetInterval: ScheduleInterval = (callback, intervalMs) => {
-  const timer = setInterval(callback, intervalMs);
-  return {
-    cancel: () => {
-      clearInterval(timer);
-    }
-  };
 };
 
 export class ConsumerWorkerApp {
@@ -97,8 +85,7 @@ export class ConsumerWorkerApp {
   private client?: MongoClient;
   private consumer?: Consumer;
   private retryProducer?: Producer;
-  private reconciliationSchedule: ScheduledInterval | undefined;
-  private runningSweep: Promise<void> | undefined;
+  private periodicTasks: PeriodicTask[] = [];
 
   constructor({
     logger,
@@ -166,16 +153,15 @@ export class ConsumerWorkerApp {
       eachBatch: (payload) => this.processBatch(payload, routing)
     });
 
-    this.scheduleReconciliationSweep(container.resolve('orphanedCropSweeper'));
+    this.startPeriodicTasks(container);
 
     this.logger.info('Consumer worker started; listening for domain events');
   }
 
   public async stop(): Promise<void> {
     try {
-      this.reconciliationSchedule?.cancel();
-      this.reconciliationSchedule = undefined;
-      await this.runningSweep;
+      await Promise.all(this.periodicTasks.map((task) => task.stop()));
+      this.periodicTasks = [];
       if (this.consumer) {
         await this.consumer.disconnect();
         this.logger.info('Kafka consumer disconnected');
@@ -217,35 +203,38 @@ export class ConsumerWorkerApp {
     }
   }
 
-  private scheduleReconciliationSweep(sweeper: OrphanedCropSweeper): void {
-    const { sweepIntervalMs } = this.consumerConfig.reconciliation;
-    this.reconciliationSchedule = this.scheduleInterval(() => {
-      this.runReconciliationSweep(sweeper);
-    }, sweepIntervalMs);
-    this.logger.info(
-      `Reconciliation sweep scheduled every ${sweepIntervalMs} ms`
-    );
+  private startPeriodicTasks(container: ConsumerContainer): void {
+    const sweeper = container.resolve('orphanedCropSweeper');
+    const eraseDueAccounts = container.resolve('eraseDueAccounts');
+
+    this.periodicTasks = [
+      this.periodicTask(
+        'Reconciliation sweep',
+        this.consumerConfig.reconciliation.sweepIntervalMs,
+        () => sweeper.sweep()
+      ),
+      this.periodicTask(
+        'Account erasure',
+        this.consumerConfig.accountErasure.intervalMs,
+        () => eraseDueAccounts.execute()
+      )
+    ];
+
+    for (const task of this.periodicTasks) task.start();
   }
 
-  private runReconciliationSweep(sweeper: OrphanedCropSweeper): void {
-    if (this.runningSweep) {
-      this.logger.warn(
-        'Reconciliation sweep still running; skipping this tick'
-      );
-      return;
-    }
-
-    this.runningSweep = sweeper
-      .sweep()
-      .then((outcome) => {
-        this.logger.info('Reconciliation sweep completed', outcome);
-      })
-      .catch((error: unknown) => {
-        this.logger.error('Reconciliation sweep failed', error);
-      })
-      .finally(() => {
-        this.runningSweep = undefined;
-      });
+  private periodicTask(
+    name: string,
+    intervalMs: number,
+    run: () => Promise<Record<string, unknown>>
+  ): PeriodicTask {
+    return new PeriodicTask({
+      name,
+      intervalMs,
+      run,
+      logger: this.logger,
+      scheduleInterval: this.scheduleInterval
+    });
   }
 
   private subscriptionTopics(): string[] {

@@ -5,6 +5,7 @@ import {
   exportPersonalDataRequest,
   getUserProfileRequest,
   lookupUserRequest,
+  requestAccountDeletionRequest,
   updateUserProfileRequest
 } from '../../controllers/Users/requestSchemas.js';
 import {
@@ -35,6 +36,13 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(exportPersonalDataRequest),
     userApiInvoker('exportPersonalData')
+  );
+
+  router.delete(
+    `${prefix}/me`,
+    auth,
+    validateRequest(requestAccountDeletionRequest),
+    userApiInvoker('requestAccountDeletion')
   );
 
   router.get(

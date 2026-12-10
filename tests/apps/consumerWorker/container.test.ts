@@ -13,6 +13,9 @@ import { DismissRemindersOnBedDeletedConsumer } from '../../../src/Contexts/Agro
 import { DismissRemindersOnBedEmptiedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
 import { MongoReminderRepository } from '../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
+import { MongoAuthRepository } from '../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
+import { EraseDueAccounts } from '../../../src/Contexts/PersonalData/application/index.js';
+import { MongoOwnedRecordsEraser } from '../../../src/Contexts/PersonalData/infrastructure/index.js';
 import {
   ConsumerDispatcher,
   DelayGate,
@@ -80,6 +83,10 @@ describe('createConsumerContainer', () => {
     },
     reconciliation: {
       sweepIntervalMs: 300000
+    },
+    accountErasure: {
+      intervalMs: 3_600_000,
+      sessionLifetimeMs: 5_400_000
     }
   };
 
@@ -134,6 +141,28 @@ describe('createConsumerContainer', () => {
     );
     expect(container.resolve('orphanedCropSweeper')).toBeInstanceOf(
       OrphanedCropSweeper
+    );
+  });
+
+  it('registers the account erasure with the accounts, the owned records and the configured session lifetime', () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    expect(container.resolve('authRepository')).toBeInstanceOf(
+      MongoAuthRepository
+    );
+    expect(container.resolve('ownedRecordsEraser')).toBeInstanceOf(
+      MongoOwnedRecordsEraser
+    );
+    expect(container.resolve('sessionLifetimeMs')).toBe(
+      consumerConfig.accountErasure.sessionLifetimeMs
+    );
+    expect(container.resolve('eraseDueAccounts')).toBeInstanceOf(
+      EraseDueAccounts
     );
   });
 
