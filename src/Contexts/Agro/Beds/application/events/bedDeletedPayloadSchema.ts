@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { UuidValidator } from '../../../../shared/domain/valueObject/index.js';
-import type { BedDeletedPayload } from './BedDeleted.js';
+import type { BedDeletedPayload } from '../../domain/events/index.js';
 
 // Bound to the producer's payload, so renaming a field there fails to compile
 // here instead of dead-lettering every bed deletion.

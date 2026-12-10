@@ -28,6 +28,15 @@ Contract-driven REST API for agricultural asset management.
   1. **External dependencies** (from `package.json`): Node.js built-ins, then npm packages, **all alphabetical**.
   2. **Barrel imports** (from `index.ts` files): Distant/parent contexts/domains, **alphabetical**.
   3. **Direct sibling imports**: Same directory files, **alphabetical**. Prefer barrel imports for distant contexts to avoid circular dependencies.
+- **Enforced by lint:** `npm run lint` runs ESLint and then `npm run lint:conventions` (`scripts/validate-conventions.ts`), and the `pre-push` hook and CI run it. It refuses:
+  - framework, validation, Mongo driver, `infrastructure`, `application`, `apps`, DTO and mapper imports in any `domain/` folder (type imports too), and persistence or repository imports in Spatial;
+  - raw `Error` (`new Error`, `Error()`) anywhere in `src/`;
+  - an exported function or public method in `src/` without an explicit return type;
+  - snake_case identifiers or unquoted keys in `src/` and `tests/` (external names go as string values in a wire-name table at the provider boundary, or in a test fixture factory), and `_` in any file name;
+  - driver values or the db test context in a no-db test, and `createAppContainer` in a db test;
+  - a suppression that is not line-scoped, names no rule or has no `-- <rationale>`, and one that suppresses nothing;
+  - spec, plan or task ids in Jest and Gherkin titles (pattern in `scripts/conventionPatterns.json`), and `--forceExit` in any `package.json` script.
+- **Stays to review:** no persisted `null`, comments that say why and not what, `Given` steps that build state without calling the API, factories instead of inline test objects, no business rules in request validation, PATCH semantics, and exact error strings in test assertions.
 
 ## Before Modifying Code
 

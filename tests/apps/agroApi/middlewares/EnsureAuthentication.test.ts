@@ -17,12 +17,15 @@ describe('EnsureAuthentication.run', () => {
     debug: jest.fn()
   };
 
+  const verifyToken: jest.MockedFunction<EncrypterTool['verifyToken']> =
+    jest.fn();
+
   const encrypter: jest.Mocked<EncrypterTool> = {
     hash: jest.fn(),
     compare: jest.fn(),
     simulateCompare: jest.fn(),
     generateToken: jest.fn(),
-    verifyToken: jest.fn(),
+    verifyToken,
     refreshToken: jest.fn()
   };
 
@@ -69,8 +72,7 @@ describe('EnsureAuthentication.run', () => {
 
     await EnsureAuthentication.run({ logger, encrypter }, req, res, next);
 
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    expect(encrypter.verifyToken).toHaveBeenCalledWith('token');
+    expect(verifyToken).toHaveBeenCalledWith('token');
     expect(logger.warn).toHaveBeenCalled();
     expect(next).toHaveBeenCalled();
   });

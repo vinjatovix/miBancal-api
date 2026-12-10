@@ -1,11 +1,11 @@
 import {
   EventAlreadyClaimedException,
-  type KafkaDomainEventEnvelope,
   type ProcessedEventsRepository
 } from '../../domain/events/index.js';
 import type { AppLogger } from '../../plugins/index.js';
 import type { UnitOfWork } from '../interfaces/index.js';
 import type { DomainEventConsumer } from './DomainEventConsumer.js';
+import type { KafkaDomainEventEnvelope } from './KafkaDomainEventEnvelope.js';
 
 export type AppliedLogContext = Readonly<Record<string, unknown>>;
 

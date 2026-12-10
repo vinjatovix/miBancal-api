@@ -1,4 +1,4 @@
-import { bedDeletedPayloadSchema } from '../../../../../../src/Contexts/Agro/Beds/domain/events/index.js';
+import { bedDeletedPayloadSchema } from '../../../../../../src/Contexts/Agro/Beds/application/events/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
 
 describe('bedDeletedPayloadSchema', () => {

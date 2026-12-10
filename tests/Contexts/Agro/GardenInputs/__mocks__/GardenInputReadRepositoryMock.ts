@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   GardenInputField,
   GardenInputReadRepository,
@@ -36,48 +35,48 @@ export class GardenInputReadRepositoryMock implements GardenInputReadRepository 
   private readonly findExistingSlugsMock = jest.fn();
   private readonly storage = new Map<string, GardenInputReadView>();
 
-  async findById(
+  findById(
     id: string,
     options: ReadOptions<GardenInputField> = {}
   ): Promise<Nullable<GardenInputSparseView>> {
     this.findByIdMock(id, options);
     const view = this.storage.get(id);
 
-    return view ? this.select(view, options) : null;
+    return Promise.resolve(view ? this.select(view, options) : null);
   }
 
-  async findActiveById(
+  findActiveById(
     id: string,
     options: ReadOptions<GardenInputField> = {}
   ): Promise<Nullable<GardenInputSparseView>> {
     this.findActiveByIdMock(id, options);
     const view = this.storage.get(id);
 
-    return view && view.status !== 'deleted'
-      ? this.select(view, options)
-      : null;
+    return Promise.resolve(
+      view && view.status !== 'deleted' ? this.select(view, options) : null
+    );
   }
 
-  async findBySlug(
+  findBySlug(
     slug: string,
     options: ReadOptions<GardenInputField> = {}
   ): Promise<Nullable<GardenInputSparseView>> {
     this.findBySlugMock(slug, options);
     const view = this.bySlug(slug);
 
-    return view ? this.select(view, options) : null;
+    return Promise.resolve(view ? this.select(view, options) : null);
   }
 
-  async findActiveBySlug(
+  findActiveBySlug(
     slug: string,
     options: ReadOptions<GardenInputField> = {}
   ): Promise<Nullable<GardenInputSparseView>> {
     this.findActiveBySlugMock(slug, options);
     const view = this.bySlug(slug);
 
-    return view && view.status !== 'deleted'
-      ? this.select(view, options)
-      : null;
+    return Promise.resolve(
+      view && view.status !== 'deleted' ? this.select(view, options) : null
+    );
   }
 
   private matchesFilter(
@@ -92,7 +91,7 @@ export class GardenInputReadRepositoryMock implements GardenInputReadRepository 
     );
   }
 
-  async findAll(
+  findAll(
     options?: Omit<QueryOptions<GardenInputFilter, GardenInputField>, 'include'>
   ): Promise<PaginatedResult<GardenInputSparseView>> {
     this.findAllMock(options);
@@ -103,7 +102,7 @@ export class GardenInputReadRepositoryMock implements GardenInputReadRepository 
 
     const data = views.map((view) => this.select(view, options ?? {}));
 
-    return {
+    return Promise.resolve({
       data,
       pagination: {
         page: 1,
@@ -111,12 +110,10 @@ export class GardenInputReadRepositoryMock implements GardenInputReadRepository 
         totalPages: data.length > 0 ? 1 : 0,
         totalItems: data.length
       }
-    };
+    });
   }
 
-  async findExistingSlugs(
-    slugs: readonly string[]
-  ): Promise<readonly string[]> {
+  findExistingSlugs(slugs: readonly string[]): Promise<readonly string[]> {
     this.findExistingSlugsMock(slugs);
 
     const active = new Set(
@@ -125,21 +122,31 @@ export class GardenInputReadRepositoryMock implements GardenInputReadRepository 
         .map((view) => view.slug)
     );
 
-    return [...new Set(slugs)].filter((slug) => active.has(slug));
+    return Promise.resolve(
+      [...new Set(slugs)].filter((slug) => active.has(slug))
+    );
   }
 
-  async findActiveSummariesBySlugs(
+  findActiveSummariesBySlugs(
     slugs: readonly string[]
   ): Promise<readonly GardenInputSummary[]> {
-    return [...new Set(slugs)].flatMap((slug) => {
-      const view = this.bySlug(slug);
-      if (view === undefined || view.status === 'deleted') return [];
+    return Promise.resolve(
+      [...new Set(slugs)].flatMap((slug) => {
+        const view = this.bySlug(slug);
+        if (view === undefined || view.status === 'deleted') return [];
 
-      const { id, name, category, actions } = view;
-      return [
-        { id, slug, name, category, ...(actions !== undefined && { actions }) }
-      ];
-    });
+        const { id, name, category, actions } = view;
+        return [
+          {
+            id,
+            slug,
+            name,
+            category,
+            ...(actions !== undefined && { actions })
+          }
+        ];
+      })
+    );
   }
 
   private bySlug(slug: string): GardenInputReadView | undefined {

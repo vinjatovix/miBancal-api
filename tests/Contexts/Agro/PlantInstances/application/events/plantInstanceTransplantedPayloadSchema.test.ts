@@ -1,7 +1,5 @@
-import {
-  PlantInstanceTransplanted,
-  plantInstanceTransplantedPayloadSchema
-} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
+import { plantInstanceTransplantedPayloadSchema } from '../../../../../../src/Contexts/Agro/PlantInstances/application/events/index.js';
+import { PlantInstanceTransplanted } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
 
 describe('plantInstanceTransplantedPayloadSchema', () => {

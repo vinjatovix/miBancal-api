@@ -1,20 +1,25 @@
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
 
-import { kafkaDomainEventEnvelopeSchema } from '../../../../../src/Contexts/shared/domain/events/KafkaDomainEventEnvelope.js';
+import { kafkaDomainEventEnvelopeSchema } from '../../../../../src/Contexts/shared/application/consumers/index.js';
+
+const envelopeWith = (
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> => ({
+  eventId: uuidv7(),
+  eventName: 'plant.liked',
+  aggregateId: uuidv4(),
+  occurredAt: new Date().toISOString(),
+  payload: {
+    plantId: uuidv4(),
+    userId: uuidv4(),
+    likedAt: new Date().toISOString()
+  },
+  ...overrides
+});
 
 describe('kafkaDomainEventEnvelopeSchema', () => {
   it('accepts a valid domain event envelope with UUIDv7 eventId', () => {
-    const validEnvelope = {
-      eventId: uuidv7(),
-      eventName: 'plant.liked',
-      aggregateId: uuidv4(),
-      occurredAt: new Date().toISOString(),
-      payload: {
-        plantId: uuidv4(),
-        userId: uuidv4(),
-        likedAt: new Date().toISOString()
-      }
-    };
+    const validEnvelope = envelopeWith();
 
     const parsed = kafkaDomainEventEnvelopeSchema.parse(validEnvelope);
 
@@ -30,16 +35,7 @@ describe('kafkaDomainEventEnvelopeSchema', () => {
     ],
     ['eventName is empty', () => ({ eventName: '' })]
   ])('rejects an envelope when %s', (_, mutate) => {
-    const invalidEnvelope = {
-      eventId: uuidv7(),
-      eventName: 'plant.liked',
-      aggregateId: uuidv4(),
-      occurredAt: new Date().toISOString(),
-      payload: {
-        plantId: uuidv4()
-      },
-      ...mutate()
-    };
+    const invalidEnvelope = envelopeWith(mutate());
 
     expect(() =>
       kafkaDomainEventEnvelopeSchema.parse(invalidEnvelope)
@@ -47,16 +43,10 @@ describe('kafkaDomainEventEnvelopeSchema', () => {
   });
 
   it('accepts an envelope with additional payload attributes', () => {
-    const validEnvelope = {
-      eventId: uuidv7(),
+    const validEnvelope = envelopeWith({
       eventName: 'plant.unliked',
-      aggregateId: uuidv4(),
-      occurredAt: new Date().toISOString(),
-      payload: {
-        plantId: uuidv4(),
-        customAttribute: 'extra-info'
-      }
-    };
+      payload: { plantId: uuidv4(), customAttribute: 'extra-info' }
+    });
 
     const parsed = kafkaDomainEventEnvelopeSchema.parse(validEnvelope);
 

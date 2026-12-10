@@ -5,6 +5,7 @@ import {
   GITHUB_UNAVAILABLE_MESSAGE,
   GithubIdentityProviderAdapter
 } from '../../../../src/Contexts/shared/plugins/index.js';
+import { githubTokenResponse } from './__fixtures__/identityProviderPayloads.js';
 
 type FetchFn = (
   input: string | URL | Request,
@@ -48,7 +49,7 @@ describe('GithubIdentityProviderAdapter', () => {
   /** Queues the exchange, the user read and the emails read, in call order. */
   const queueHappyPath = (id: number, email: string): void => {
     fetchMock
-      .mockResolvedValueOnce(jsonResponse({ access_token: ACCESS_TOKEN }))
+      .mockResolvedValueOnce(jsonResponse(githubTokenResponse(ACCESS_TOKEN)))
       .mockResolvedValueOnce(jsonResponse({ id }))
       .mockResolvedValueOnce(
         jsonResponse([
@@ -109,7 +110,7 @@ describe('GithubIdentityProviderAdapter', () => {
 
     it('should answer null when the identity read is unauthorized', async () => {
       fetchMock
-        .mockResolvedValueOnce(jsonResponse({ access_token: ACCESS_TOKEN }))
+        .mockResolvedValueOnce(jsonResponse(githubTokenResponse(ACCESS_TOKEN)))
         .mockResolvedValueOnce(jsonResponse({}, { status: 401 }));
 
       const identity = await adapter.fetchIdentity(CODE, CODE_VERIFIER);
@@ -119,7 +120,7 @@ describe('GithubIdentityProviderAdapter', () => {
 
     it('should answer null when no email is both primary and verified', async () => {
       fetchMock
-        .mockResolvedValueOnce(jsonResponse({ access_token: ACCESS_TOKEN }))
+        .mockResolvedValueOnce(jsonResponse(githubTokenResponse(ACCESS_TOKEN)))
         .mockResolvedValueOnce(jsonResponse({ id: 55 }))
         .mockResolvedValueOnce(
           jsonResponse([
@@ -176,7 +177,7 @@ describe('GithubIdentityProviderAdapter', () => {
 
     it('should throw on a secondary-rate-limit 403 with no remaining quota', async () => {
       fetchMock
-        .mockResolvedValueOnce(jsonResponse({ access_token: ACCESS_TOKEN }))
+        .mockResolvedValueOnce(jsonResponse(githubTokenResponse(ACCESS_TOKEN)))
         .mockResolvedValueOnce(
           jsonResponse(
             {},

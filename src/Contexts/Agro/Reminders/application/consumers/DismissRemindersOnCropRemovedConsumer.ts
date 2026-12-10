@@ -1,18 +1,14 @@
 import {
   type AppliedLogContext,
   IdempotentDomainEventConsumer,
+  type KafkaDomainEventEnvelope,
   parseEventPayload
 } from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import type {
-  KafkaDomainEventEnvelope,
-  ProcessedEventsRepository
-} from '../../../../shared/domain/events/index.js';
+import type { ProcessedEventsRepository } from '../../../../shared/domain/events/index.js';
 import type { AppLogger } from '../../../../shared/plugins/index.js';
-import {
-  PlantInstanceRemoved,
-  plantInstanceRemovedPayloadSchema
-} from '../../../PlantInstances/domain/events/index.js';
+import { plantInstanceRemovedPayloadSchema } from '../../../PlantInstances/application/events/index.js';
+import { PlantInstanceRemoved } from '../../../PlantInstances/domain/events/index.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
 import { releaseCropsBySystem } from './releaseCropsBySystem.js';
 

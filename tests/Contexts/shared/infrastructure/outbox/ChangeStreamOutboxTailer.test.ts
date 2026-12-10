@@ -200,7 +200,7 @@ const forwardedIds = (forward: {
 }): string[] => forward.mock.calls.map((call) => call[0].eventId);
 
 describe('ChangeStreamOutboxTailer', () => {
-  describe('live forwarding (US1)', () => {
+  describe('live forwarding', () => {
     it('forwards an observed insert carrying the full outbox record', async () => {
       const collection = new FakeOutboxCollection([
         { inserts: [insert('id-1', { _data: 't1' })] }
@@ -272,7 +272,7 @@ describe('ChangeStreamOutboxTailer', () => {
     });
   });
 
-  describe('dispatch marking (US3)', () => {
+  describe('dispatch marking', () => {
     it('marks the record dispatched after a successful forward', async () => {
       const collection = new FakeOutboxCollection([
         { inserts: [insert('id-1', { _data: 't1' })] }
@@ -324,7 +324,7 @@ describe('ChangeStreamOutboxTailer', () => {
     });
   });
 
-  describe('restart resume (US2)', () => {
+  describe('restart resume', () => {
     it('resumes the live watch from the stored resume token when present', async () => {
       const token = { _data: 'stored-token' };
       const collection = new FakeOutboxCollection([{ inserts: [] }]);
@@ -349,7 +349,7 @@ describe('ChangeStreamOutboxTailer', () => {
     });
   });
 
-  describe('fallback catch-up (US2 recovery ordering)', () => {
+  describe('fallback catch-up recovery ordering', () => {
     it('opens the fresh live watch before draining the backlog, then watches from now', async () => {
       const collection = new FakeOutboxCollection(
         [{ throwError: mongoError(286) }, { inserts: [] }],

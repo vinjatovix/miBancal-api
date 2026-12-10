@@ -696,7 +696,7 @@ describe('MongoPlantReadRepository', () => {
     );
   });
 
-  describe('genus filter (US1)', () => {
+  describe('genus filter', () => {
     beforeAll(async () => {
       await client
         .db()

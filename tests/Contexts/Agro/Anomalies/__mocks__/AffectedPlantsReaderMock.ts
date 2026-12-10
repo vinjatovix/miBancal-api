@@ -1,14 +1,13 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type { AffectedPlantsReader } from '../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 
 export class AffectedPlantsReaderMock implements AffectedPlantsReader {
   private readonly countActiveNamingMock = jest.fn();
   private activePlantCount = 0;
 
-  async countActiveNaming(anomalySlug: string): Promise<number> {
+  countActiveNaming(anomalySlug: string): Promise<number> {
     this.countActiveNamingMock(anomalySlug);
 
-    return this.activePlantCount;
+    return Promise.resolve(this.activePlantCount);
   }
 
   /* ---------- givens ---------- */

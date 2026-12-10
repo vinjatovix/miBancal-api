@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   PlantCatalogNames,
   PlantField,
@@ -32,7 +31,7 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
   private readonly storage = new Map<string, PlantReadView>();
   private readonly slugIndex = new Map<string, PlantReadView>();
 
-  async findById(
+  findById(
     id: string,
     options: ReadOptions<PlantField> = {}
   ): Promise<Nullable<PlantSparseView>> {
@@ -40,10 +39,10 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
 
     const view = this.storage.get(id);
 
-    return view ? this.select(view, options) : null;
+    return Promise.resolve(view ? this.select(view, options) : null);
   }
 
-  async findActiveById(
+  findActiveById(
     id: string,
     options: ReadOptions<PlantField> = {}
   ): Promise<Nullable<PlantSparseView>> {
@@ -51,12 +50,12 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
 
     const view = this.storage.get(id);
 
-    return view && view.status !== 'DELETED'
-      ? this.select(view, options)
-      : null;
+    return Promise.resolve(
+      view && view.status !== 'DELETED' ? this.select(view, options) : null
+    );
   }
 
-  async findBySlug(
+  findBySlug(
     slug: string,
     options: ReadOptions<PlantField> = {}
   ): Promise<Nullable<PlantSparseView>> {
@@ -64,10 +63,10 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
 
     const view = this.slugIndex.get(slug);
 
-    return view ? this.select(view, options) : null;
+    return Promise.resolve(view ? this.select(view, options) : null);
   }
 
-  async findActiveBySlug(
+  findActiveBySlug(
     slug: string,
     options: ReadOptions<PlantField> = {}
   ): Promise<Nullable<PlantSparseView>> {
@@ -75,12 +74,12 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
 
     const view = this.slugIndex.get(slug);
 
-    return view && view.status !== 'DELETED'
-      ? this.select(view, options)
-      : null;
+    return Promise.resolve(
+      view && view.status !== 'DELETED' ? this.select(view, options) : null
+    );
   }
 
-  async findAll(
+  findAll(
     options?: Omit<QueryOptions<PlantFilter, PlantField>, 'include'>
   ): Promise<PaginatedResult<PlantSparseView>> {
     this.findAllMock(options);
@@ -89,7 +88,7 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
       this.select(view, options ?? {})
     );
 
-    return {
+    return Promise.resolve({
       data,
       pagination: {
         page: 1,
@@ -97,12 +96,10 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
         totalPages: data.length > 0 ? 1 : 0,
         totalItems: data.length
       }
-    };
+    });
   }
 
-  async findSummariesByIds(
-    ids: readonly string[]
-  ): Promise<readonly PlantSummary[]> {
+  findSummariesByIds(ids: readonly string[]): Promise<readonly PlantSummary[]> {
     this.findSummariesByIdsMock(ids);
 
     const idSet = new Set(ids);
@@ -131,39 +128,43 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
       }
     }
 
-    return result;
+    return Promise.resolve(result);
   }
 
-  async findTaxonomiesByIds(
+  findTaxonomiesByIds(
     ids: readonly string[]
   ): Promise<readonly PlantTaxonomy[]> {
     this.findTaxonomiesByIdsMock(ids);
 
     const idSet = new Set(ids);
 
-    return [...this.storage.values()]
-      .filter((view) => idSet.has(view.id) && view.status !== 'DELETED')
-      .map(({ id, identity }) => ({
-        id,
-        scientificName: identity.scientificName,
-        ...(typeof identity.family === 'string' && {
-          familyId: identity.family
-        })
-      }));
+    return Promise.resolve(
+      [...this.storage.values()]
+        .filter((view) => idSet.has(view.id) && view.status !== 'DELETED')
+        .map(({ id, identity }) => ({
+          id,
+          scientificName: identity.scientificName,
+          ...(typeof identity.family === 'string' && {
+            familyId: identity.family
+          })
+        }))
+    );
   }
 
-  async findNamesByIds(
+  findNamesByIds(
     ids: readonly string[]
   ): Promise<readonly PlantCatalogNames[]> {
     const idSet = new Set(ids);
 
-    return [...this.storage.values()]
-      .filter((view) => idSet.has(view.id))
-      .map(({ id, identity }) => ({
-        id,
-        name: identity.name.primary,
-        scientificName: identity.scientificName
-      }));
+    return Promise.resolve(
+      [...this.storage.values()]
+        .filter((view) => idSet.has(view.id))
+        .map(({ id, identity }) => ({
+          id,
+          name: identity.name.primary,
+          scientificName: identity.scientificName
+        }))
+    );
   }
 
   private select(

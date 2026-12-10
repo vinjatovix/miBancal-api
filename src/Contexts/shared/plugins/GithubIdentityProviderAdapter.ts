@@ -24,6 +24,31 @@ const FORBIDDEN = 403;
 const TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR_FLOOR = 500;
 
+const GITHUB_TOKEN_REQUEST_FIELDS = {
+  clientId: 'client_id',
+  clientSecret: 'client_secret',
+  codeVerifier: 'code_verifier',
+  redirectUri: 'redirect_uri'
+} as const;
+
+type GithubTokenRequest = {
+  clientId: string;
+  clientSecret: string;
+  code: string;
+  codeVerifier: string;
+  redirectUri: string;
+};
+
+const toGithubTokenRequestBody = (
+  request: GithubTokenRequest
+): Record<string, string> => ({
+  [GITHUB_TOKEN_REQUEST_FIELDS.clientId]: request.clientId,
+  [GITHUB_TOKEN_REQUEST_FIELDS.clientSecret]: request.clientSecret,
+  code: request.code,
+  [GITHUB_TOKEN_REQUEST_FIELDS.codeVerifier]: request.codeVerifier,
+  [GITHUB_TOKEN_REQUEST_FIELDS.redirectUri]: request.redirectUri
+});
+
 export type GithubIdentityProviderAdapterDependencies = {
   githubClientId: string;
   githubClientSecret: string;
@@ -143,13 +168,15 @@ export class GithubIdentityProviderAdapter implements GithubIdentityProviderTool
         'Content-Type': 'application/json',
         'User-Agent': USER_AGENT
       },
-      body: JSON.stringify({
-        client_id: this.githubClientId,
-        client_secret: this.githubClientSecret,
-        code,
-        code_verifier: codeVerifier,
-        redirect_uri: this.githubRedirectUri
-      })
+      body: JSON.stringify(
+        toGithubTokenRequestBody({
+          clientId: this.githubClientId,
+          clientSecret: this.githubClientSecret,
+          code,
+          codeVerifier,
+          redirectUri: this.githubRedirectUri
+        })
+      )
     });
 
     if (isUnavailable(response)) {

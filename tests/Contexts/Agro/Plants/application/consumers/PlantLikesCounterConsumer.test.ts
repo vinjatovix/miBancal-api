@@ -3,11 +3,9 @@ import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
 import { PlantLikesCounterConsumer } from '../../../../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import type { PlantLikesCounterRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
+import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
-import type {
-  KafkaDomainEventEnvelope,
-  ProcessedEventsRepository
-} from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import type { ProcessedEventsRepository } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
 
 describe('PlantLikesCounterConsumer', () => {

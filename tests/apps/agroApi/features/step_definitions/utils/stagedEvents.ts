@@ -1,4 +1,4 @@
-import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/shared/application/consumers/index.js';
 import { suite } from './suite.js';
 
 export const readStagedEnvelopes = async (): Promise<

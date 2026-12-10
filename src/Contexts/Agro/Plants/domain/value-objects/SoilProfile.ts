@@ -6,11 +6,11 @@ import type { SoilProfileProps } from './interfaces/SoilProfileProps.js';
 export class SoilProfile implements Serializable<SoilProfilePrimitives> {
   constructor(private readonly props: SoilProfileProps) {}
 
-  get ph() {
+  get ph(): Range {
     return this.props.ph;
   }
 
-  get availableDepthCm() {
+  get availableDepthCm(): Range {
     return this.props.availableDepthCm;
   }
 

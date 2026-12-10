@@ -6,6 +6,7 @@ import {
 } from '../../shared/domain/index.js';
 import { OPEN_METEO_BASE_DAILY_IDENTIFIERS } from '../../shared/infrastructure/openMeteo/openMeteoAgronomy.js';
 import { openMeteoCallCost } from '../../shared/infrastructure/openMeteo/openMeteoCallCost.js';
+import { toOpenMeteoQuery } from '../../shared/infrastructure/openMeteo/openMeteoQuery.js';
 import type {
   ArchiveDay,
   ArchiveMeasurements,
@@ -116,16 +117,18 @@ export class OpenMeteoArchiveProvider implements WeatherArchiveProvider {
     this.logger.info(
       `Requesting weather archive from Open-Meteo for coordinates ${latitude}, ${longitude} from ${from} to ${to} (${measurements} measurements)`
     );
-    const query = new URLSearchParams({
-      latitude: String(latitude),
-      longitude: String(longitude),
-      start_date: from,
-      end_date: to,
-      ...variableQuery(SCOPE_IDENTIFIERS[measurements]),
-      temperature_unit: 'celsius',
-      precipitation_unit: 'mm',
-      timezone: 'auto'
-    });
+    const query = new URLSearchParams(
+      toOpenMeteoQuery({
+        latitude: String(latitude),
+        longitude: String(longitude),
+        startDate: from,
+        endDate: to,
+        ...variableQuery(SCOPE_IDENTIFIERS[measurements]),
+        temperatureUnit: 'celsius',
+        precipitationUnit: 'mm',
+        timezone: 'auto'
+      })
+    );
 
     try {
       return await this.fetchFn(`${this.archiveUrl}?${query.toString()}`, {

@@ -2,7 +2,7 @@ import { InMemoryEventBusAdapter } from '../../../../../src/Contexts/shared/infr
 import { TestDomainEventMother } from '../../domain/events/TestDomainEventMother.js';
 
 describe('InMemoryEventBusAdapter', () => {
-  it('invokes a subscribed handler when its event is published (C-01/C-03)', async () => {
+  it('invokes a subscribed handler when its event is published', async () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
     const handler = jest.fn().mockResolvedValue(undefined);
@@ -14,7 +14,7 @@ describe('InMemoryEventBusAdapter', () => {
     expect(handler).toHaveBeenCalledWith(event);
   });
 
-  it('invokes handlers for one event name in registration order (C-04)', async () => {
+  it('invokes handlers for one event name in registration order', async () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
     const calls: string[] = [];
@@ -34,7 +34,7 @@ describe('InMemoryEventBusAdapter', () => {
     expect(calls).toEqual(['first', 'second']);
   });
 
-  it('dispatches a batch of events in the order provided (C-02)', async () => {
+  it('dispatches a batch of events in the order provided', async () => {
     const bus = new InMemoryEventBusAdapter();
     const firstEvent = TestDomainEventMother.create({ eventName: 'a.one' });
     const secondEvent = TestDomainEventMother.create({ eventName: 'a.two' });
@@ -53,7 +53,7 @@ describe('InMemoryEventBusAdapter', () => {
     expect(seen).toEqual(['a.one', 'a.two']);
   });
 
-  it('resolves invoking nothing when publishing an empty batch (C-06)', async () => {
+  it('resolves invoking nothing when publishing an empty batch', async () => {
     const bus = new InMemoryEventBusAdapter();
     const handler = jest.fn().mockResolvedValue(undefined);
     bus.subscribe('plant.watered', handler);
@@ -62,14 +62,14 @@ describe('InMemoryEventBusAdapter', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('resolves invoking nothing and raising nothing for an event with no subscribers (C-07)', async () => {
+  it('resolves invoking nothing and raising nothing for an event with no subscribers', async () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'nobody.listens' });
 
     await expect(bus.publish([event])).resolves.toBeUndefined();
   });
 
-  it('resolves only after all invoked handlers have completed (C-05)', async () => {
+  it('resolves only after all invoked handlers have completed', async () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
     let completed = false;
@@ -83,7 +83,7 @@ describe('InMemoryEventBusAdapter', () => {
     expect(completed).toBe(true);
   });
 
-  it('rejects and stops later handlers for the event when a handler rejects (C-08, fail-fast)', async () => {
+  it('rejects and stops later handlers for the event when a handler rejects (fail-fast)', async () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
     const failure = new Error('handler failed');
@@ -97,7 +97,7 @@ describe('InMemoryEventBusAdapter', () => {
     expect(laterHandler).not.toHaveBeenCalled();
   });
 
-  it('does not run events published after the one whose handler rejected (C-08, fail-fast)', async () => {
+  it('does not run events published after the one whose handler rejected (fail-fast)', async () => {
     const bus = new InMemoryEventBusAdapter();
     const firstEvent = TestDomainEventMother.create({ eventName: 'a.one' });
     const secondEvent = TestDomainEventMother.create({ eventName: 'a.two' });
@@ -111,7 +111,7 @@ describe('InMemoryEventBusAdapter', () => {
     expect(secondHandler).not.toHaveBeenCalled();
   });
 
-  it('does not de-duplicate repeated identical subscriptions (C-09)', async () => {
+  it('does not de-duplicate repeated identical subscriptions', async () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
     const handler = jest.fn().mockResolvedValue(undefined);

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   AnomalyField,
   AnomalyReadRepository,
@@ -33,51 +32,51 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
   private weatherRisks: WeatherRiskView[] = [];
   private readonly storage = new Map<string, AnomalyReadView>();
 
-  async findById(
+  findById(
     id: string,
     options: ReadOptions<AnomalyField> = {}
   ): Promise<Nullable<AnomalySparseView>> {
     this.findByIdMock(id, options);
     const view = this.storage.get(id);
 
-    return view ? this.select(view, options) : null;
+    return Promise.resolve(view ? this.select(view, options) : null);
   }
 
-  async findActiveById(
+  findActiveById(
     id: string,
     options: ReadOptions<AnomalyField> = {}
   ): Promise<Nullable<AnomalySparseView>> {
     this.findActiveByIdMock(id, options);
     const view = this.storage.get(id);
 
-    return view && view.status !== 'DELETED'
-      ? this.select(view, options)
-      : null;
+    return Promise.resolve(
+      view && view.status !== 'DELETED' ? this.select(view, options) : null
+    );
   }
 
-  async findBySlug(
+  findBySlug(
     slug: string,
     options: ReadOptions<AnomalyField> = {}
   ): Promise<Nullable<AnomalySparseView>> {
     this.findBySlugMock(slug, options);
     const view = this.bySlug(slug);
 
-    return view ? this.select(view, options) : null;
+    return Promise.resolve(view ? this.select(view, options) : null);
   }
 
-  async findActiveBySlug(
+  findActiveBySlug(
     slug: string,
     options: ReadOptions<AnomalyField> = {}
   ): Promise<Nullable<AnomalySparseView>> {
     this.findActiveBySlugMock(slug, options);
     const view = this.bySlug(slug);
 
-    return view && view.status !== 'DELETED'
-      ? this.select(view, options)
-      : null;
+    return Promise.resolve(
+      view && view.status !== 'DELETED' ? this.select(view, options) : null
+    );
   }
 
-  async findAll(
+  findAll(
     options?: Omit<QueryOptions<AnomalyFilter, AnomalyField>, 'include'>
   ): Promise<PaginatedResult<AnomalySparseView>> {
     this.findAllMock(options);
@@ -88,7 +87,7 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
     );
     const data = views.map((view) => this.select(view, options ?? {}));
 
-    return {
+    return Promise.resolve({
       data,
       pagination: {
         page: 1,
@@ -96,12 +95,10 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
         totalPages: data.length > 0 ? 1 : 0,
         totalItems: data.length
       }
-    };
+    });
   }
 
-  async findExistingSlugs(
-    slugs: readonly string[]
-  ): Promise<readonly string[]> {
+  findExistingSlugs(slugs: readonly string[]): Promise<readonly string[]> {
     this.findExistingSlugsMock(slugs);
 
     const active = new Set(
@@ -110,19 +107,21 @@ export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
         .map((view) => view.slug)
     );
 
-    return [...new Set(slugs)].filter((slug) => active.has(slug));
+    return Promise.resolve(
+      [...new Set(slugs)].filter((slug) => active.has(slug))
+    );
   }
 
-  async listActivePestEmergences(): Promise<PestEmergenceView[]> {
+  listActivePestEmergences(): Promise<PestEmergenceView[]> {
     this.listActivePestEmergencesMock();
 
-    return [...this.pestEmergences];
+    return Promise.resolve([...this.pestEmergences]);
   }
 
-  async listActiveWeatherRisks(): Promise<WeatherRiskView[]> {
+  listActiveWeatherRisks(): Promise<WeatherRiskView[]> {
     this.listActiveWeatherRisksMock();
 
-    return [...this.weatherRisks];
+    return Promise.resolve([...this.weatherRisks]);
   }
 
   private bySlug(slug: string): AnomalyReadView | undefined {

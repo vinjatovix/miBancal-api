@@ -1,5 +1,3 @@
-import { MongoClient } from 'mongodb';
-
 import type { MongoConfig } from '../../../../../src/shared/infrastructure/persistence/mongo/interfaces/index.js';
 import { MongoClientFactory } from '../../../../../src/shared/infrastructure/persistence/mongo/MongoClientFactory.js';
 
@@ -12,6 +10,10 @@ const close = jest.fn(() => Promise.resolve());
 jest.mock('mongodb', () => ({
   MongoClient: jest.fn(() => ({ connect, close, db }))
 }));
+
+const { MongoClient: mockMongoClient } = jest.requireMock<{
+  MongoClient: jest.Mock;
+}>('mongodb');
 
 const buildConfig = (): MongoConfig => ({
   connection: 'mongodb',
@@ -52,7 +54,7 @@ describe('MongoClientFactory', () => {
 
     expect(second).toBe(first);
     expect(connect).not.toHaveBeenCalled();
-    expect(jest.mocked(MongoClient)).toHaveBeenCalledTimes(1);
+    expect(mockMongoClient).toHaveBeenCalledTimes(1);
   });
 
   afterAll(async () => {

@@ -5,7 +5,7 @@ export function walkDiff(
   updated: UnknownRecord,
   path: string,
   visit: (k: string, c: unknown, u: unknown, p: string) => void
-) {
+): void {
   const keys = new Set([...Object.keys(current), ...Object.keys(updated)]);
 
   for (const key of keys) {

@@ -1,4 +1,4 @@
-import type { KafkaDomainEventEnvelope } from '../../domain/events/index.js';
+import type { KafkaDomainEventEnvelope } from './KafkaDomainEventEnvelope.js';
 
 export interface DomainEventConsumer {
   readonly name: string;

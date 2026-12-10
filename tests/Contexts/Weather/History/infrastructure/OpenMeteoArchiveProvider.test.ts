@@ -16,6 +16,7 @@ import {
   type FakeLogger
 } from '../../../shared/infrastructure/mailer/fakeLogger.js';
 import { openMeteoArchiveFixture } from '../../__fixtures__/loadOpenMeteoFixture.js';
+import { openMeteoDailyBlock } from '../../__fixtures__/openMeteoResponses.js';
 
 const ARCHIVE_URL = 'https://archive.test/v1/archive';
 
@@ -78,12 +79,12 @@ describe('OpenMeteoArchiveProvider', () => {
   it('requests the daily archive for the date range in metric units', async () => {
     const { urls, fetchFn } = recordingFetch(() =>
       jsonResponse({
-        daily: {
+        daily: openMeteoDailyBlock({
           time: ['2026-10-01'],
-          temperature_2m_max: [18],
-          temperature_2m_min: [7],
-          precipitation_sum: [2]
-        }
+          temperatureMax: [18],
+          temperatureMin: [7],
+          precipitationSum: [2]
+        })
       })
     );
 
@@ -105,12 +106,12 @@ describe('OpenMeteoArchiveProvider', () => {
   it('omits measurements the archive leaves out', async () => {
     const fetchFn = respondingFetch(() =>
       jsonResponse({
-        daily: {
+        daily: openMeteoDailyBlock({
           time: ['2026-10-02'],
-          temperature_2m_max: [19],
-          temperature_2m_min: [null],
-          precipitation_sum: [null]
-        }
+          temperatureMax: [19],
+          temperatureMin: [null],
+          precipitationSum: [null]
+        })
       })
     );
 

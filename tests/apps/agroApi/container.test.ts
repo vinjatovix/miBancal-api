@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { asValue, Lifetime } from 'awilix';
-import { MongoClient } from 'mongodb';
 
 import {
   EXPLICIT_NAMES,
@@ -22,13 +21,17 @@ import {
   GoogleIdTokenVerifierAdapter
 } from '../../../src/Contexts/shared/plugins/index.js';
 import { GoogleIdTokenVerifierMock } from '../../Contexts/Auth/__mocks__/index.js';
+import {
+  fakeDb,
+  fakeMongoClient
+} from '../../shared/infrastructure/persistence/mongo/fakeMongoHandles.js';
 import { SOURCE_ROOT } from '../../shared/sourceRoot.js';
 import { FakeGithubIdentityProvider } from './features/shared/fakes/FakeGithubIdentityProvider.js';
 
 describe('container wiring', () => {
   it('registers every discovered component plus the explicit registrations', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const container = await createAppContainer({
       db,
       client,
@@ -48,8 +51,8 @@ describe('container wiring', () => {
   });
 
   it('matches all registration names with ContainerCradle type properties', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const container = await createAppContainer({
       db,
       client,
@@ -71,8 +74,8 @@ describe('container wiring', () => {
   });
 
   it('resolves every singleton from root and every scoped from scope without errors', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const container = await createAppContainer({
       db,
       client,
@@ -103,8 +106,8 @@ describe('container wiring', () => {
   });
 
   it('adheres to naming conventions for all discovered components', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const container = await createAppContainer({
       db,
       client,
@@ -124,8 +127,8 @@ describe('container wiring', () => {
   });
 
   it('resolves an override instead of the scanned component', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const fake = new GoogleIdTokenVerifierMock();
     const container = await createAppContainer({
       db,
@@ -138,8 +141,8 @@ describe('container wiring', () => {
   });
 
   it('resolves the real Google verifier without overrides', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const container = await createAppContainer({
       db,
       client,
@@ -152,8 +155,8 @@ describe('container wiring', () => {
   });
 
   it('resolves the GitHub override instead of the scanned provider', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const fake = new FakeGithubIdentityProvider();
     const container = await createAppContainer({
       db,
@@ -166,8 +169,8 @@ describe('container wiring', () => {
   });
 
   it('resolves the real GitHub provider without overrides', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const container = await createAppContainer({
       db,
       client,
@@ -180,8 +183,8 @@ describe('container wiring', () => {
   });
 
   it('resolves the mailer as the in-memory recorder in test mode', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const container = await createAppContainer({
       db,
       client,
@@ -192,8 +195,8 @@ describe('container wiring', () => {
   });
 
   it('resolves eventBus as a singleton OutboxEventBusAdapter over the in-process bus', async () => {
-    const client = new MongoClient('mongodb://localhost:27017');
-    const db = client.db('test');
+    const client = fakeMongoClient();
+    const db = fakeDb();
     const container = await createAppContainer({
       db,
       client,

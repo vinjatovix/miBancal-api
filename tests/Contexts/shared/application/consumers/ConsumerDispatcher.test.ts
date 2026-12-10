@@ -2,9 +2,9 @@ import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
 
 import {
   ConsumerDispatcher,
-  ConsumerDispatchFailure
+  ConsumerDispatchFailure,
+  type KafkaDomainEventEnvelope
 } from '../../../../../src/Contexts/shared/application/consumers/index.js';
-import type { KafkaDomainEventEnvelope } from '../../../../../src/Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/index.js';
 
 type FakeConsumer = {

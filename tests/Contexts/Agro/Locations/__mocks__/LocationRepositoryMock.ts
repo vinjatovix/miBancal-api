@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
-
 import type { Location } from '../../../../../src/Contexts/Agro/Locations/domain/entities/Location.js';
 import type { LocationPrimitives } from '../../../../../src/Contexts/Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import type { LocationRepository } from '../../../../../src/Contexts/Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
@@ -19,21 +17,20 @@ export class LocationRepositoryMock
     await this.save(location);
   }
 
-  async findOwnedActiveById(
-    id: string,
-    userId: string
-  ): Promise<Nullable<Location>> {
+  findOwnedActiveById(id: string, userId: string): Promise<Nullable<Location>> {
     this.findOwnedActiveByIdMock(id, userId);
     this.readCalls.findOwnedActiveById += 1;
 
     const location = this.storage.get(id);
 
-    return location && this.isActive(location) && location.userId === userId
-      ? this.toDomain(this.toPrimitives(location))
-      : null;
+    return Promise.resolve(
+      location && this.isActive(location) && location.userId === userId
+        ? this.toDomain(this.toPrimitives(location))
+        : null
+    );
   }
 
-  async conditionalIncrementVersion(
+  conditionalIncrementVersion(
     id: string,
     expectedVersion: number
   ): Promise<void> {
@@ -43,14 +40,17 @@ export class LocationRepositoryMock
       !this.isActive(location) ||
       location.version !== expectedVersion
     ) {
-      throw new Error(`Location was modified concurrently: ${id}`);
+      return Promise.reject(
+        new Error(`Location was modified concurrently: ${id}`)
+      );
     }
     const primitives = this.toPrimitives(location);
     primitives.version += 1;
     this.storage.set(id, this.toDomain(primitives));
+    return Promise.resolve();
   }
 
-  async findActiveByNameForOwner(
+  findActiveByNameForOwner(
     userId: string,
     name: string
   ): Promise<Nullable<Location>> {
@@ -63,34 +63,37 @@ export class LocationRepositoryMock
         location.name.toLocaleLowerCase('es') === name.toLocaleLowerCase('es')
     );
 
-    return match ? this.toDomain(this.toPrimitives(match)) : null;
+    return Promise.resolve(
+      match ? this.toDomain(this.toPrimitives(match)) : null
+    );
   }
 
-  async findOwnedByIds(ids: string[], userId: string): Promise<Location[]> {
+  findOwnedByIds(ids: string[], userId: string): Promise<Location[]> {
     this.findOwnedByIdsMock(ids, userId);
     const idSet = new Set(ids);
 
-    return Array.from(this.storage.values())
-      .filter(
-        (location) => idSet.has(location.id) && location.userId === userId
-      )
-      .map((location) => this.toDomain(this.toPrimitives(location)));
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (location) => idSet.has(location.id) && location.userId === userId
+        )
+        .map((location) => this.toDomain(this.toPrimitives(location)))
+    );
   }
 
   findOwnedByIdsCalls(): Array<[string[], string]> {
     return this.findOwnedByIdsMock.mock.calls as Array<[string[], string]>;
   }
 
-  async findActiveByIdsForOwner(
-    ids: string[],
-    userId: string
-  ): Promise<Location[]> {
+  findActiveByIdsForOwner(ids: string[], userId: string): Promise<Location[]> {
     const idSet = new Set(ids);
-    return Array.from(this.storage.values()).filter(
-      (location) =>
-        idSet.has(location.id) &&
-        location.userId === userId &&
-        this.isActive(location)
+    return Promise.resolve(
+      Array.from(this.storage.values()).filter(
+        (location) =>
+          idSet.has(location.id) &&
+          location.userId === userId &&
+          this.isActive(location)
+      )
     );
   }
 
@@ -102,10 +105,12 @@ export class LocationRepositoryMock
     );
   }
 
-  async findAllOwnedBy(userId: string): Promise<Location[]> {
-    return Array.from(this.storage.values())
-      .filter((location) => location.userId === userId)
-      .map((location) => this.toDomain(this.toPrimitives(location)));
+  findAllOwnedBy(userId: string): Promise<Location[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter((location) => location.userId === userId)
+        .map((location) => this.toDomain(this.toPrimitives(location)))
+    );
   }
 
   protected toDomain(primitives: LocationPrimitives): Location {

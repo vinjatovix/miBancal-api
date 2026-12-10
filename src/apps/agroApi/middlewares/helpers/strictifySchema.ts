@@ -132,6 +132,8 @@ const strictifyLazy: Handler = (schema, walk) => {
 
 // Exhaustive on purpose: a type added by a future Zod release fails the build
 // instead of silently keeping its nested objects non-strict.
+const ZOD_TEMPLATE_LITERAL = 'template_literal';
+
 const HANDLERS: Record<KnownDef['type'], Handler> = {
   // Containers
   object: strictifyObject,
@@ -163,7 +165,7 @@ const HANDLERS: Record<KnownDef['type'], Handler> = {
   void: keep,
   literal: keep,
   enum: keep,
-  template_literal: keep,
+  [ZOD_TEMPLATE_LITERAL]: keep,
   nan: keep,
   file: keep,
   custom: keep,

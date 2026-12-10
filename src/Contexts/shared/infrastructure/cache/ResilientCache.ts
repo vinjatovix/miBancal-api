@@ -1,4 +1,5 @@
 import type { Nullable } from '../../../../shared/domain/types/Nullable.js';
+import { createError } from '../../../../shared/errors/index.js';
 import type { CacheRepository } from '../../application/cache/index.js';
 import type { AppLogger } from '../../plugins/index.js';
 
@@ -139,7 +140,7 @@ export class ResilientCache implements CacheRepository {
   private withTimeout<R>(promise: Promise<R>): Promise<R> {
     return new Promise<R>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error('cache backend timeout'));
+        reject(createError.internal('cache backend timeout'));
       }, this.timeoutMs);
       promise.then(
         (value) => {
@@ -148,7 +149,9 @@ export class ResilientCache implements CacheRepository {
         },
         (error: unknown) => {
           clearTimeout(timer);
-          reject(error instanceof Error ? error : new Error(String(error)));
+          reject(
+            error instanceof Error ? error : createError.internal(String(error))
+          );
         }
       );
     });

@@ -5,6 +5,10 @@ import {
   openMeteoForecastFixture,
   openMeteoForecastFixtureWithPastDays
 } from '../../__fixtures__/loadOpenMeteoFixture.js';
+import {
+  openMeteoDailyBlock,
+  openMeteoHourlyBlock
+} from '../../__fixtures__/openMeteoResponses.js';
 
 const MADRID = { latitude: 40.4168, longitude: -3.7038 };
 
@@ -125,16 +129,18 @@ describe('mapOpenMeteoForecast', () => {
           ...payload,
           daily: {
             ...daily,
-            temperature_2m_mean: [
-              null,
-              ...(daily.temperature_2m_mean ?? []).slice(1)
-            ],
-            precipitation_sum: [
-              null,
-              ...(daily.precipitation_sum ?? []).slice(1)
-            ]
+            ...openMeteoDailyBlock({
+              temperatureMean: [
+                null,
+                ...(daily.temperature_2m_mean ?? []).slice(1)
+              ],
+              precipitationSum: [
+                null,
+                ...(daily.precipitation_sum ?? []).slice(1)
+              ]
+            })
           },
-          hourly: { time: [], relative_humidity_2m: [] }
+          hourly: openMeteoHourlyBlock({ time: [], relativeHumidity: [] })
         },
         MADRID,
         1

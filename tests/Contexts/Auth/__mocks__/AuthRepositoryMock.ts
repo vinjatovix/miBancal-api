@@ -159,9 +159,8 @@ export class AuthRepositoryMock implements AuthRepository {
     return this.updateProfileMock(before, after);
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async searchByUsername(username: string): Promise<Nullable<User>> {
-    return this.searchByUsernameMock(username);
+  searchByUsername(username: string): Promise<Nullable<User>> {
+    return Promise.resolve(this.searchByUsernameMock(username));
   }
 
   countByRole(role: UserRole): Promise<number> {
@@ -214,35 +213,30 @@ export class AuthRepositoryMock implements AuthRepository {
     );
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async search(email: string): Promise<Nullable<User>> {
-    return this.searchMock(email);
+  search(email: string): Promise<Nullable<User>> {
+    return Promise.resolve(this.searchMock(email));
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async searchById(id: string): Promise<Nullable<User>> {
-    return this.searchByIdMock(id);
+  searchById(id: string): Promise<Nullable<User>> {
+    return Promise.resolve(this.searchByIdMock(id));
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async searchByEmailToken(
+  searchByEmailToken(
     purpose: EmailTokenPurpose,
     tokenHash: string
   ): Promise<Nullable<User>> {
-    return this.searchByEmailTokenMock(purpose, tokenHash);
+    return Promise.resolve(this.searchByEmailTokenMock(purpose, tokenHash));
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async searchByProvider(
+  searchByProvider(
     provider: AuthProvider,
     providerUserId: string
   ): Promise<Nullable<User>> {
-    return this.searchByProviderMock(provider, providerUserId);
+    return Promise.resolve(this.searchByProviderMock(provider, providerUserId));
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findByQuery(query: UserQuery): Promise<Partial<User>[]> {
-    return this.findByQueryMock(query);
+  findByQuery(query: UserQuery): Promise<Partial<User>[]> {
+    return Promise.resolve(this.findByQueryMock(query));
   }
 
   setIsFindable(exists: boolean): void {

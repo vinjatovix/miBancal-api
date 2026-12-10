@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type { Anomaly } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import type { AnomalyPrimitives } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyPrimitives.js';
 import { AnomalyStatus } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyStatus.js';
@@ -14,26 +13,30 @@ export class AnomalyRepositoryMock
   protected readonly findBySlugMock = jest.fn();
   protected readonly findActiveBySlugMock = jest.fn();
 
-  async findBySlug(slug: string): Promise<Nullable<Anomaly>> {
+  findBySlug(slug: string): Promise<Nullable<Anomaly>> {
     this.findBySlugMock(slug);
 
     const anomaly = Array.from(this.storage.values()).find(
       (a) => a.slug === slug
     );
 
-    return anomaly ? this.toDomain(this.toPrimitives(anomaly)) : null;
+    return Promise.resolve(
+      anomaly ? this.toDomain(this.toPrimitives(anomaly)) : null
+    );
   }
 
-  async findActiveBySlug(slug: string): Promise<Nullable<Anomaly>> {
+  findActiveBySlug(slug: string): Promise<Nullable<Anomaly>> {
     this.findActiveBySlugMock(slug);
 
     const anomaly = Array.from(this.storage.values()).find(
       (a) => a.slug === slug
     );
 
-    return anomaly && this.isActive(anomaly)
-      ? this.toDomain(this.toPrimitives(anomaly))
-      : null;
+    return Promise.resolve(
+      anomaly && this.isActive(anomaly)
+        ? this.toDomain(this.toPrimitives(anomaly))
+        : null
+    );
   }
 
   protected toDomain(primitives: AnomalyPrimitives): Anomaly {

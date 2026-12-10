@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { UuidValidator } from '../valueObject/UuidValidator.js';
+import { UuidValidator } from '../../domain/valueObject/UuidValidator.js';
 
 export const kafkaDomainEventEnvelopeSchema = z.object({
   eventId: z.string().refine((id) => UuidValidator.isValidV7(id), {

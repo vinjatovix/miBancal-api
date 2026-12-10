@@ -64,7 +64,7 @@ export const trimmedLongTextSchema = z
 export const requiredLongTextSchema = trimmedLongTextSchema.min(1);
 
 /** A bounded list of `item`. */
-export const listSchema = <T extends z.ZodType>(item: T) =>
+export const listSchema = <T extends z.ZodType>(item: T): z.ZodArray<T> =>
   z.array(item).max(REQUEST_LIMITS.listItems);
 
 export const degreeDayBaseTemperatureSchema = z
@@ -102,7 +102,7 @@ export const boundedRecordSchema = <
 >(
   key: K,
   value: V
-) =>
+): z.ZodRecord<K, V> =>
   z
     .record(key, value)
     .refine(

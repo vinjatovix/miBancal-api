@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   RemedySummaryReader,
   RemedySummaryView
@@ -10,24 +9,26 @@ export class RemedySummaryReaderMock implements RemedySummaryReader {
   private readonly existingSlugs = new Set<string>();
   private readonly summaries = new Map<string, RemedySummaryView>();
 
-  async findExistingSlugs(
-    slugs: readonly string[]
-  ): Promise<readonly string[]> {
+  findExistingSlugs(slugs: readonly string[]): Promise<readonly string[]> {
     this.findExistingSlugsMock(slugs);
 
-    return [...new Set(slugs)].filter((slug) => this.existingSlugs.has(slug));
+    return Promise.resolve(
+      [...new Set(slugs)].filter((slug) => this.existingSlugs.has(slug))
+    );
   }
 
-  async findActiveSummariesBySlugs(
+  findActiveSummariesBySlugs(
     slugs: readonly string[]
   ): Promise<readonly RemedySummaryView[]> {
     this.findActiveSummariesBySlugsMock(slugs);
 
-    return [...new Set(slugs)].flatMap((slug) => {
-      const summary = this.summaries.get(slug);
+    return Promise.resolve(
+      [...new Set(slugs)].flatMap((slug) => {
+        const summary = this.summaries.get(slug);
 
-      return summary ? [summary] : [];
-    });
+        return summary ? [summary] : [];
+      })
+    );
   }
 
   /* ---------- givens ---------- */

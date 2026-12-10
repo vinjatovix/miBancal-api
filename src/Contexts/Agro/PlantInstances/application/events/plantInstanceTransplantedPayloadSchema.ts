@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { UuidValidator } from '../../../../shared/domain/valueObject/index.js';
-import type { PlantInstanceTransplantedPayload } from './PlantInstanceTransplanted.js';
+import type { PlantInstanceTransplantedPayload } from '../../domain/events/index.js';
 
 // Bound to the producer's payload, so renaming a field there fails to compile
 // here instead of dead-lettering every move. Only the fields the consumer

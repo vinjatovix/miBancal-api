@@ -2,12 +2,10 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { RemoveCropsOnBedDeletedConsumer } from '../../../../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { InvalidArgumentException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
-import type {
-  KafkaDomainEventEnvelope,
-  ProcessedEventsRepository
-} from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import type { ProcessedEventsRepository } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
 

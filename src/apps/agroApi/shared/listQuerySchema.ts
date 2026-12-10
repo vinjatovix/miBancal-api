@@ -21,7 +21,24 @@ const DAY_RANGE = "Use 'gte', 'lte' or both";
 /** Decodes one query-string entry into a typed value. */
 type ItemSchema<T> = z.ZodType<T, string>;
 
-const trimmed = <T>(item: z.ZodType<T, string>) => z.string().trim().pipe(item);
+/** One query-string value decoded by an item schema. */
+type StringItem<T> = z.ZodPipe<z.ZodString, ItemSchema<T>>;
+
+type Operator<S extends z.ZodType> = z.ZodExactOptional<S>;
+
+type Hint = Operator<z.ZodNever>;
+
+/** The schema `z.object` builds for `Shape`. */
+type ObjectSchema<Shape extends z.core.$ZodLooseShape> = ReturnType<
+  typeof z.object<Shape>
+>;
+
+type OperatorField<Shape extends z.core.$ZodLooseShape> = z.ZodExactOptional<
+  z.ZodObject<Shape>
+>;
+
+const trimmed = <T>(item: z.ZodType<T, string>): StringItem<T> =>
+  z.string().trim().pipe(item);
 
 /** Trimmed text, `1..200` characters. */
 export const textItem = z.string().trim().min(1).max(REQUEST_LIMITS.shortText);
@@ -30,7 +47,7 @@ export const uuidItem = trimmed(z.uuid());
 
 export const enumItem = <const T extends readonly [string, ...string[]]>(
   values: T
-) => trimmed(z.enum(values));
+): StringItem<T[number]> => trimmed(z.enum(values));
 
 /** A finite decimal number: digits with an optional sign and fraction. */
 export const decimalItem = trimmed(
@@ -61,9 +78,12 @@ export const booleanItem = trimmed(
 // Single-value operators take one string; a repeated key (array) or a nested
 // object (`eq[$ne]=x`) is a type error. A comma in `eq`/`has` hints at the
 // list operator of the field.
-const single = <T>(item: ItemSchema<T>) => z.string().pipe(item);
+const single = <T>(item: ItemSchema<T>): StringItem<T> => z.string().pipe(item);
 
-const singleWithoutComma = <T>(item: ItemSchema<T>, hint: string) =>
+const singleWithoutComma = <T>(
+  item: ItemSchema<T>,
+  hint: string
+): StringItem<T> =>
   z
     .string()
     .refine((value) => !value.includes(','), { message: hint })
@@ -80,19 +100,34 @@ export const listEntries = z
       .filter((entry) => entry.length > 0)
   );
 
+type ListOf<T> = z.ZodPipe<typeof listEntries, z.ZodArray<ItemSchema<T>>>;
+
+/** `eq` and `in` on a scalar, which answers list operators with a hint. */
+type ScalarField<T> = OperatorField<{
+  has: Hint;
+  hasAny: Hint;
+  eq: Operator<StringItem<T>>;
+  in: Operator<ListOf<T>>;
+}>;
+
+type EqualityField<T> = OperatorField<{ eq: Operator<StringItem<T>> }>;
+
 // List operators take a comma-separated string or a repeated key. Entries are
 // trimmed and blanks dropped; an invalid entry is reported at its index.
 const list = <T>(
   item: ItemSchema<T>,
   maxItems: number = REQUEST_LIMITS.listItems
-) => listEntries.pipe(z.array(item).min(1).max(maxItems));
+): ListOf<T> => listEntries.pipe(z.array(item).min(1).max(maxItems));
 
 // An operator of the wrong kind for the field: always rejected with a hint.
-const hint = (message: string) => z.never({ error: message }).exactOptional();
+const hint = (message: string): Hint =>
+  z.never({ error: message }).exactOptional();
 
 // Exactly one operator (OpenAPI `minProperties`/`maxProperties: 1`). Skipped
 // when the operators already failed, so an unknown operator reports only itself.
-const oneOperator = <T extends z.ZodObject>(operators: T) =>
+const oneOperator = <T extends z.ZodObject>(
+  operators: T
+): z.ZodExactOptional<T> =>
   operators
     .refine((value) => Object.keys(value).length === 1, {
       message: ONE_OPERATOR,
@@ -108,7 +143,15 @@ const scalarHints = {
 };
 
 /** Text: `eq`, `in`, `contains`, `startsWith`, `endsWith`. */
-export const textField = () =>
+export const textField = (): OperatorField<{
+  has: Hint;
+  hasAny: Hint;
+  eq: Operator<StringItem<string>>;
+  in: Operator<ListOf<string>>;
+  contains: Operator<StringItem<string>>;
+  startsWith: Operator<StringItem<string>>;
+  endsWith: Operator<StringItem<string>>;
+}> =>
   oneOperator(
     z.object({
       eq: singleWithoutComma(textItem, USE_IN).exactOptional(),
@@ -125,7 +168,7 @@ type IdentifierFieldOptions = { readonly maxItems?: number };
 /** Identifier (UUID): `eq`, `in`. */
 export const identifierField = ({
   maxItems = REQUEST_LIMITS.listItems
-}: IdentifierFieldOptions = {}) =>
+}: IdentifierFieldOptions = {}): ScalarField<string> =>
   oneOperator(
     z.object({
       eq: singleWithoutComma(uuidItem, USE_IN).exactOptional(),
@@ -135,7 +178,7 @@ export const identifierField = ({
   );
 
 /** An exact scalar of `item`: `eq`, `in`. */
-export const exactField = <T>(item: ItemSchema<T>) =>
+export const exactField = <T>(item: ItemSchema<T>): ScalarField<T> =>
   oneOperator(
     z.object({
       eq: singleWithoutComma(item, USE_IN).exactOptional(),
@@ -147,7 +190,7 @@ export const exactField = <T>(item: ItemSchema<T>) =>
 /** One of the declared values: `eq`, `in`. */
 export const enumField = <const T extends readonly [string, ...string[]]>(
   values: T
-) =>
+): ScalarField<T[number]> =>
   oneOperator(
     z.object({
       eq: singleWithoutComma(enumItem(values), USE_IN).exactOptional(),
@@ -157,7 +200,13 @@ export const enumField = <const T extends readonly [string, ...string[]]>(
   );
 
 /** A list of `item`: `has` (one value is in the list), `hasAny`. */
-export const listField = <T>(item: ItemSchema<T>) =>
+export const listField = <T>(
+  item: ItemSchema<T>
+): OperatorField<{
+  has: Operator<StringItem<T>>;
+  hasAny: Operator<ListOf<T>>;
+  in: Hint;
+}> =>
   oneOperator(
     z.object({
       has: singleWithoutComma(item, USE_HAS_ANY).exactOptional(),
@@ -167,7 +216,7 @@ export const listField = <T>(item: ItemSchema<T>) =>
   );
 
 /** A numeric range matched against one value: `eq`. */
-export const rangeField = () =>
+export const rangeField = (): EqualityField<number> =>
   oneOperator(
     z.object({
       eq: single(decimalItem).exactOptional()
@@ -175,14 +224,17 @@ export const rangeField = () =>
   );
 
 /** A boolean flag: `eq` only; a plant without the flag never matches. */
-export const booleanField = () =>
+export const booleanField = (): EqualityField<boolean> =>
   oneOperator(
     z.object({
       eq: single(booleanItem).exactOptional()
     })
   );
 
-export const dayRangeField = () =>
+export const dayRangeField = (): OperatorField<{
+  gte: Operator<StringItem<string>>;
+  lte: Operator<StringItem<string>>;
+}> =>
   z
     .object({
       gte: single(dayItem).exactOptional(),
@@ -214,11 +266,32 @@ const paginationSchema = (maxPageSize: number) =>
 
 type Names = readonly [string, ...string[]];
 
+type Selection<T extends Names> = z.ZodPipe<
+  z.ZodPipe<typeof listEntries, z.ZodArray<z.ZodString>>,
+  z.ZodTransform<readonly T[number][], string[]>
+>;
+
+type FieldNames<T extends Names> = readonly Exclude<T[number], 'id'>[];
+
+type FieldSelection<T extends Names> = z.ZodPipe<
+  Selection<T>,
+  z.ZodTransform<FieldNames<T>, readonly T[number][]>
+>;
+
+type Fieldset<Type extends string, T extends Names> = z.ZodObject<
+  Record<Type, FieldSelection<T>>
+>;
+
+type FieldsetSchema<Type extends string, T extends Names> = z.ZodPipe<
+  Fieldset<Type, T>,
+  z.ZodTransform<FieldNames<T>, z.output<Fieldset<Type, T>>>
+>;
+
 // A selection of declared names (fields, relations): same list syntax as the
 // list operators. Names are case-sensitive and checked as a whole list, so the
 // issue is reported at the parameter; the output holds each name once, in
 // declared order, whatever the request order or repetition.
-const selection = <const T extends Names>(names: T) => {
+const selection = <const T extends Names>(names: T): Selection<T> => {
   const known = new Set<string>(names);
 
   return listEntries
@@ -245,8 +318,8 @@ export const fieldsetSchema = <
 >(
   type: Type,
   names: T
-) => {
-  type Fields = readonly Exclude<T[number], 'id'>[];
+): FieldsetSchema<Type, T> => {
+  type Fields = FieldNames<T>;
 
   const fields = selection(names).transform((selected): Fields =>
     selected.filter((name): name is Exclude<T[number], 'id'> => name !== 'id')
@@ -258,8 +331,9 @@ export const fieldsetSchema = <
 };
 
 /** JSON:API include: `include=a,b` → the declared relations named. */
-export const includeSchema = <const T extends Names>(relations: T) =>
-  selection(relations);
+export const includeSchema = <const T extends Names>(
+  relations: T
+): Selection<T> => selection(relations);
 
 type SelectionCapabilities<F extends z.ZodType, I extends z.ZodType> = {
   fields?: F;
@@ -294,9 +368,45 @@ export const readQuerySchema = <
   I extends z.ZodType = never
 >(
   capabilities: SelectionCapabilities<F, I>
-) => z.object(selectionShape(capabilities));
+): ObjectSchema<SelectionShape<F, I>> => z.object(selectionShape(capabilities));
 
 type FilterShape = Record<string, z.ZodType>;
+
+type ListQueryShape<
+  F extends FilterShape,
+  K extends Names,
+  FS extends z.ZodType,
+  IS extends z.ZodType
+> = {
+  filter: z.ZodExactOptional<ObjectSchema<F>>;
+  sort: z.ZodExactOptional<
+    z.ZodRecord<
+      z.ZodEnum<z.core.util.ToEnum<K[number]>> & z.core.$partial,
+      typeof sortDirectionSchema
+    >
+  >;
+  pagination: ReturnType<typeof paginationSchema>;
+} & SelectionShape<FS, IS>;
+
+type ListQueryOutput<
+  F extends FilterShape,
+  K extends Names,
+  FS extends z.ZodType,
+  IS extends z.ZodType
+> = z.output<ObjectSchema<ListQueryShape<F, K, FS, IS>>>;
+
+type ListQuerySchema<
+  F extends FilterShape,
+  K extends Names,
+  FS extends z.ZodType,
+  IS extends z.ZodType
+> = z.ZodPipe<
+  ObjectSchema<ListQueryShape<F, K, FS, IS>>,
+  z.ZodTransform<
+    Awaited<ListQueryOutput<F, K, FS, IS>>,
+    ListQueryOutput<F, K, FS, IS>
+  >
+>;
 
 // `sort` with no key sorts nothing: it is left out of the output.
 const withoutEmptySort = <Q>(query: Q): Q => {
@@ -335,7 +445,7 @@ export const listQuerySchema = <
   sortableKeys,
   maxPageSize = LIST_LIMITS.maxPageSize,
   ...capabilities
-}: ListQueryCapabilities<F, K, FS, IS>) =>
+}: ListQueryCapabilities<F, K, FS, IS>): ListQuerySchema<F, K, FS, IS> =>
   z
     .object({
       filter: z.object(filter).exactOptional(),

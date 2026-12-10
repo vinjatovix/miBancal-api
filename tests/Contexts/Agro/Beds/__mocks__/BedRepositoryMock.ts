@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
-
 import type { Bed } from '../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedFilter } from '../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
@@ -17,68 +15,73 @@ export class BedRepositoryMock
   private readonly findOwnedActiveByIdsMock = jest.fn();
   private readonly findOwnedByIdsMock = jest.fn();
 
-  async findOwnedActiveById(
-    id: string,
-    userId: string
-  ): Promise<Nullable<Bed>> {
+  findOwnedActiveById(id: string, userId: string): Promise<Nullable<Bed>> {
     this.findOwnedActiveByIdMock(id, userId);
     this.readCalls.findOwnedActiveById += 1;
 
     const bed = this.storage.get(id);
 
-    return bed && this.isActive(bed) && bed.userId === userId
-      ? this.toDomain(this.toPrimitives(bed))
-      : null;
+    return Promise.resolve(
+      bed && this.isActive(bed) && bed.userId === userId
+        ? this.toDomain(this.toPrimitives(bed))
+        : null
+    );
   }
 
-  async findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]> {
+  findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]> {
     this.findOwnedActiveByIdsMock(ids, userId);
 
-    return [...new Set(ids)]
-      .map((id) => this.storage.get(id))
-      .filter(
-        (bed): bed is Bed =>
-          bed !== undefined && this.isActive(bed) && bed.userId === userId
-      )
-      .map((bed) => this.toDomain(this.toPrimitives(bed)));
+    return Promise.resolve(
+      [...new Set(ids)]
+        .map((id) => this.storage.get(id))
+        .filter(
+          (bed): bed is Bed =>
+            bed !== undefined && this.isActive(bed) && bed.userId === userId
+        )
+        .map((bed) => this.toDomain(this.toPrimitives(bed)))
+    );
   }
 
-  async findOwnedByIds(ids: string[], userId: string): Promise<Bed[]> {
+  findOwnedByIds(ids: string[], userId: string): Promise<Bed[]> {
     this.findOwnedByIdsMock(ids, userId);
 
-    return [...new Set(ids)]
-      .map((id) => this.storage.get(id))
-      .filter((bed): bed is Bed => bed !== undefined && bed.userId === userId)
-      .map((bed) => this.toDomain(this.toPrimitives(bed)));
+    return Promise.resolve(
+      [...new Set(ids)]
+        .map((id) => this.storage.get(id))
+        .filter((bed): bed is Bed => bed !== undefined && bed.userId === userId)
+        .map((bed) => this.toDomain(this.toPrimitives(bed)))
+    );
   }
 
-  async findAllOwnedBy(userId: string): Promise<Bed[]> {
-    return Array.from(this.storage.values())
-      .filter((bed) => bed.userId === userId)
-      .map((bed) => this.toDomain(this.toPrimitives(bed)));
+  findAllOwnedBy(userId: string): Promise<Bed[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter((bed) => bed.userId === userId)
+        .map((bed) => this.toDomain(this.toPrimitives(bed)))
+    );
   }
 
   findOwnedByIdsCalls(): Array<[string[], string]> {
     return this.findOwnedByIdsMock.mock.calls as Array<[string[], string]>;
   }
 
-  async conditionalIncrementVersion(
+  conditionalIncrementVersion(
     id: string,
     expectedVersion: number
   ): Promise<void> {
     const bed = this.storage.get(id);
     if (!bed || !this.isActive(bed) || bed.version !== expectedVersion) {
-      throw new DomainConflictException(
-        `Bed was modified concurrently: ${id}`,
-        {
+      return Promise.reject(
+        new DomainConflictException(`Bed was modified concurrently: ${id}`, {
           conflictType: 'concurrentModification',
           bedId: id
-        }
+        })
       );
     }
     const primitives = this.toPrimitives(bed);
     primitives.version += 1;
     this.storage.set(id, this.toDomain(primitives));
+    return Promise.resolve();
   }
 
   findByUserId(userId: string, filter?: BedFilter): Promise<Bed[]> {
@@ -103,7 +106,7 @@ export class BedRepositoryMock
     return Promise.resolve(beds);
   }
 
-  async updateLayouts(beds: Bed[]): Promise<void> {
+  updateLayouts(beds: Bed[]): Promise<void> {
     for (const bed of beds) {
       const stored = this.storage.get(bed.id);
       if (stored) {
@@ -112,6 +115,7 @@ export class BedRepositoryMock
         this.storage.set(bed.id, this.toDomain(primitives));
       }
     }
+    return Promise.resolve();
   }
 
   protected toDomain(primitives: BedPrimitives): Bed {

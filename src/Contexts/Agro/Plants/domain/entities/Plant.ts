@@ -84,19 +84,19 @@ export class Plant extends AggregateRoot<PlantId> {
     }
   }
 
-  get identity() {
+  get identity(): PlantProps['identity'] {
     return this.props.identity;
   }
 
-  get traits() {
+  get traits(): PlantProps['traits'] {
     return this.props.traits;
   }
 
-  get phenology() {
+  get phenology(): PlantProps['phenology'] {
     return this.props.phenology;
   }
 
-  get knowledge() {
+  get knowledge(): PlantProps['knowledge'] {
     return this.props.knowledge;
   }
 

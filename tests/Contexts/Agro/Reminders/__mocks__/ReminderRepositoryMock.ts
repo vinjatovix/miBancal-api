@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
-
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderFilter } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderFilter.js';
 import type { ReminderPrimitives } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
@@ -23,29 +21,32 @@ export class ReminderRepositoryMock
   private readonly findPendingForCropsMock = jest.fn();
   private deleteOutcome: boolean | undefined;
 
-  async create(reminder: Reminder): Promise<void> {
+  create(reminder: Reminder): Promise<void> {
     this.createMock(reminder);
 
     if (this.storage.has(reminder.id)) {
-      throw new DomainConflictException(
-        `Reminder already exists: ${reminder.id}`
+      return Promise.reject(
+        new DomainConflictException(`Reminder already exists: ${reminder.id}`)
       );
     }
 
     this.addToStorage(reminder);
+    return Promise.resolve();
   }
 
-  async findOwnedById(id: string, userId: string): Promise<Nullable<Reminder>> {
+  findOwnedById(id: string, userId: string): Promise<Nullable<Reminder>> {
     this.findOwnedByIdMock(id, userId);
 
     const reminder = this.storage.get(id);
 
-    return reminder && reminder.userId === userId
-      ? this.toDomain(this.toPrimitives(reminder))
-      : null;
+    return Promise.resolve(
+      reminder && reminder.userId === userId
+        ? this.toDomain(this.toPrimitives(reminder))
+        : null
+    );
   }
 
-  async listOwned(
+  listOwned(
     options: QueryOptions<ReminderFilter>
   ): Promise<PaginatedResult<Reminder>> {
     this.listOwnedMock(options);
@@ -55,7 +56,7 @@ export class ReminderRepositoryMock
       (reminder) => reminder.userId === owner
     );
 
-    return {
+    return Promise.resolve({
       data,
       pagination: {
         totalItems: data.length,
@@ -63,49 +64,56 @@ export class ReminderRepositoryMock
         limit: options.pagination?.limit ?? data.length,
         totalPages: 1
       }
-    };
+    });
   }
 
-  async findAllOwnedBy(userId: string): Promise<Reminder[]> {
-    return Array.from(this.storage.values())
-      .filter((reminder) => reminder.userId === userId)
-      .map((reminder) => this.toDomain(this.toPrimitives(reminder)));
-  }
-
-  async findPendingForBed(userId: string, bedId: string): Promise<Reminder[]> {
-    this.findPendingForBedMock(userId, bedId);
-
-    return this.pendingOf(
-      userId,
-      (primitives) => primitives.scope === 'bed' && primitives.bedId === bedId
+  findAllOwnedBy(userId: string): Promise<Reminder[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter((reminder) => reminder.userId === userId)
+        .map((reminder) => this.toDomain(this.toPrimitives(reminder)))
     );
   }
 
-  async findPendingForCrops(
+  findPendingForBed(userId: string, bedId: string): Promise<Reminder[]> {
+    this.findPendingForBedMock(userId, bedId);
+
+    return Promise.resolve(
+      this.pendingOf(
+        userId,
+        (primitives) => primitives.scope === 'bed' && primitives.bedId === bedId
+      )
+    );
+  }
+
+  findPendingForCrops(
     userId: string,
     plantInstanceIds: string[]
   ): Promise<Reminder[]> {
     this.findPendingForCropsMock(userId, plantInstanceIds);
 
-    return this.pendingOf(
-      userId,
-      (primitives) =>
-        primitives.plantInstanceIds?.some((id) =>
-          plantInstanceIds.includes(id)
-        ) ?? false
+    return Promise.resolve(
+      this.pendingOf(
+        userId,
+        (primitives) =>
+          primitives.plantInstanceIds?.some((id) =>
+            plantInstanceIds.includes(id)
+          ) ?? false
+      )
     );
   }
 
-  async delete(id: string, expectedVersion: number): Promise<boolean> {
+  delete(id: string, expectedVersion: number): Promise<boolean> {
     this.deleteMock(id, expectedVersion);
 
-    if (this.deleteOutcome !== undefined) return this.deleteOutcome;
+    if (this.deleteOutcome !== undefined)
+      return Promise.resolve(this.deleteOutcome);
 
     const reminder = this.storage.get(id);
-    if (reminder?.version !== expectedVersion) return false;
+    if (reminder?.version !== expectedVersion) return Promise.resolve(false);
 
     this.storage.delete(id);
-    return true;
+    return Promise.resolve(true);
   }
 
   simulateConcurrentDelete(): void {

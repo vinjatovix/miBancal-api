@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   PlantRelationField,
   PlantRelationReadRepository,
@@ -41,12 +40,12 @@ export class PlantRelationReadRepositoryMock implements PlantRelationReadReposit
     }
   }
 
-  async findById(id: string): Promise<Nullable<PlantRelationReadView>> {
+  findById(id: string): Promise<Nullable<PlantRelationReadView>> {
     this.findByIdMock(id);
-    return this.storage.get(id) ?? null;
+    return Promise.resolve(this.storage.get(id) ?? null);
   }
 
-  async findAll(
+  findAll(
     options?: Omit<
       QueryOptions<PlantRelationFilter, PlantRelationField>,
       'include'
@@ -67,7 +66,7 @@ export class PlantRelationReadRepositoryMock implements PlantRelationReadReposit
     const totalPages = Math.ceil(totalItems / limit) || 1;
     const data = items.slice((page - 1) * limit, page * limit);
 
-    return {
+    return Promise.resolve({
       data,
       pagination: {
         page,
@@ -75,7 +74,7 @@ export class PlantRelationReadRepositoryMock implements PlantRelationReadReposit
         totalPages,
         totalItems
       }
-    };
+    });
   }
 
   private applyFilters(

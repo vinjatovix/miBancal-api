@@ -1,18 +1,14 @@
 import {
   type AppliedLogContext,
   IdempotentDomainEventConsumer,
+  type KafkaDomainEventEnvelope,
   parseEventPayload
 } from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import type {
-  KafkaDomainEventEnvelope,
-  ProcessedEventsRepository
-} from '../../../../shared/domain/events/index.js';
+import type { ProcessedEventsRepository } from '../../../../shared/domain/events/index.js';
 import type { AppLogger } from '../../../../shared/plugins/index.js';
-import {
-  BedDeleted,
-  bedDeletedPayloadSchema
-} from '../../../Beds/domain/events/index.js';
+import { bedDeletedPayloadSchema } from '../../../Beds/application/events/index.js';
+import { BedDeleted } from '../../../Beds/domain/events/index.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 
 export type RemoveCropsOnBedDeletedConsumerDependencies = {

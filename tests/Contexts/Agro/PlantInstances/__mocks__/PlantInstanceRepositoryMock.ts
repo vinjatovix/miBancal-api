@@ -40,23 +40,22 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
   public saveCalls: PlantInstance[] = [];
   public saveManyCalls: PlantInstance[][] = [];
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async save(instance: PlantInstance): Promise<void> {
+  save(instance: PlantInstance): Promise<void> {
     this.saveCalls.push(instance);
     this.storage.set(instance.id, instance);
+    return Promise.resolve();
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async saveMany(instances: PlantInstance[]): Promise<void> {
+  saveMany(instances: PlantInstance[]): Promise<void> {
     this.saveManyCalls.push(instances);
     for (const instance of instances) {
       this.saveCalls.push(instance);
       this.storage.set(instance.id, instance);
     }
+    return Promise.resolve();
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async updateWithDiff(
+  updateWithDiff(
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives
   ): Promise<WriteOutcome> {
@@ -67,11 +66,10 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
         version: current.version + 1
       })
     );
-    return 'written';
+    return Promise.resolve('written');
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findOwnedActiveById(
+  findOwnedActiveById(
     id: string,
     userId: string
   ): Promise<Nullable<PlantInstance>> {
@@ -81,34 +79,34 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
       instance.userId !== userId ||
       instance.instanceStatus !== PlantInstanceLifecycleStatus.ACTIVE
     ) {
-      return null;
+      return Promise.resolve(null);
     }
-    return detached(instance);
+    return Promise.resolve(detached(instance));
   }
 
   readonly activeByIdsQueries: Array<{ ids: string[]; userId: string }> = [];
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findOwnedActiveByIds(
+  findOwnedActiveByIds(
     ids: string[],
     userId: string
   ): Promise<PlantInstance[]> {
     this.activeByIdsQueries.push({ ids, userId });
 
-    return Array.from(this.storage.values())
-      .filter(
-        (c) =>
-          ids.includes(c.id) &&
-          c.userId === userId &&
-          c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
-      )
-      .map(detached);
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (c) =>
+            ids.includes(c.id) &&
+            c.userId === userId &&
+            c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+        )
+        .map(detached)
+    );
   }
 
   readonly listedWith: ListPlantInstancesParams[] = [];
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async listOwnedActive(
+  listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>> {
     this.listedWith.push(params);
@@ -124,7 +122,7 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     if (plantIds) {
       list = list.filter((c) => plantIds.includes(c.plantId));
     }
-    return {
+    return Promise.resolve({
       data: list.map(detached),
       pagination: {
         page: params.pagination.page ?? 1,
@@ -132,22 +130,23 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
         totalPages: 1,
         totalItems: list.length
       }
-    };
+    });
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findActiveByBedIds(
+  findActiveByBedIds(
     bedIds: string[],
     userId: string
   ): Promise<PlantInstance[]> {
-    return Array.from(this.storage.values())
-      .filter(
-        (c) =>
-          c.userId === userId &&
-          bedIds.includes(c.bedId) &&
-          c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
-      )
-      .map(detached);
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (c) =>
+            c.userId === userId &&
+            bedIds.includes(c.bedId) &&
+            c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+        )
+        .map(detached)
+    );
   }
 
   async findActiveRefsByBedIds(
@@ -158,8 +157,7 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     return crops.map((crop) => ({ id: crop.id, bedId: crop.bedId }));
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findActiveOutlinesByBedIds(
+  findActiveOutlinesByBedIds(
     bedIds: string[],
     userId: string
   ): Promise<PlantInstanceOutline[]> {
@@ -169,49 +167,48 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
         bedIds.includes(c.bedId) &&
         c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
     );
-    return crops.map((crop) => {
-      const plantedAt = crop.boughtSeedling?.plantedAt;
-      const { transplantedAt } = crop;
+    return Promise.resolve(
+      crops.map((crop) => {
+        const plantedAt = crop.boughtSeedling?.plantedAt;
+        const { transplantedAt } = crop;
 
-      return {
-        id: crop.id,
-        bedId: crop.bedId,
-        plantId: crop.plantId,
-        ...(crop.position && {
-          position: { x: crop.position.x, y: crop.position.y }
-        }),
-        growthStatus: crop.growthStatus,
-        version: crop.version,
-        sownAt: crop.sownAt.toString(),
-        ...(plantedAt !== undefined && {
-          boughtSeedlingPlantedAt: plantedAt.toString()
-        }),
-        ...(transplantedAt !== undefined && {
-          transplantedAt: transplantedAt.toString()
-        })
-      };
-    });
+        return {
+          id: crop.id,
+          bedId: crop.bedId,
+          plantId: crop.plantId,
+          ...(crop.position && {
+            position: { x: crop.position.x, y: crop.position.y }
+          }),
+          growthStatus: crop.growthStatus,
+          version: crop.version,
+          sownAt: crop.sownAt.toString(),
+          ...(plantedAt !== undefined && {
+            boughtSeedlingPlantedAt: plantedAt.toString()
+          }),
+          ...(transplantedAt !== undefined && {
+            transplantedAt: transplantedAt.toString()
+          })
+        };
+      })
+    );
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findActiveByBedId(
-    bedId: string,
-    userId: string
-  ): Promise<PlantInstance[]> {
-    return Array.from(this.storage.values())
-      .filter(
-        (c) =>
-          c.userId === userId &&
-          c.bedId === bedId &&
-          c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
-      )
-      .map(detached);
+  findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (c) =>
+            c.userId === userId &&
+            c.bedId === bedId &&
+            c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+        )
+        .map(detached)
+    );
   }
 
   readonly endedStaySourcesQueries: EndedStaySourceParams[] = [];
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findEndedStaySources(
+  findEndedStaySources(
     params: EndedStaySourceParams
   ): Promise<PlantInstance[]> {
     this.endedStaySourcesQueries.push(params);
@@ -222,20 +219,21 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     const transplantedOutOfBeds = (crop: PlantInstance): boolean =>
       crop.transplants.some((move) => bedIds.includes(move.fromBedId));
 
-    return Array.from(this.storage.values())
-      .filter(
-        (crop) =>
-          crop.userId === userId &&
-          (includeMistakes || crop.endReason !== CropEndReason.MISTAKE) &&
-          (enteredNotAfter === undefined ||
-            crop.sownAt.toString() <= enteredNotAfter) &&
-          (removedFromBeds(crop) || transplantedOutOfBeds(crop))
-      )
-      .map(detached);
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (crop) =>
+            crop.userId === userId &&
+            (includeMistakes || crop.endReason !== CropEndReason.MISTAKE) &&
+            (enteredNotAfter === undefined ||
+              crop.sownAt.toString() <= enteredNotAfter) &&
+            (removedFromBeds(crop) || transplantedOutOfBeds(crop))
+        )
+        .map(detached)
+    );
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async markAllInBedAsRemoved(
+  markAllInBedAsRemoved(
     bedId: string,
     userId: string,
     removedAt: Date,
@@ -252,7 +250,7 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
         count++;
       }
     }
-    return count;
+    return Promise.resolve(count);
   }
 
   readonly retiredWithBedQueries: {
@@ -261,8 +259,7 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     deletedAt: Date;
   }[] = [];
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findIdsRetiredWithBed(
+  findIdsRetiredWithBed(
     bedId: string,
     userId: string,
     deletedAt: Date
@@ -272,21 +269,24 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
       crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE ||
       (crop.removedAt !== undefined && crop.removedAt >= deletedAt);
 
-    return Array.from(this.storage.values())
-      .filter(
-        (crop) =>
-          crop.userId === userId &&
-          crop.bedId === bedId &&
-          wentAwayWithTheBed(crop)
-      )
-      .map((crop) => crop.id);
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (crop) =>
+            crop.userId === userId &&
+            crop.bedId === bedId &&
+            wentAwayWithTheBed(crop)
+        )
+        .map((crop) => crop.id)
+    );
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findAllOwnedBy(userId: string): Promise<PlantInstance[]> {
-    return Array.from(this.storage.values())
-      .filter((crop) => crop.userId === userId)
-      .map(detached);
+  findAllOwnedBy(userId: string): Promise<PlantInstance[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter((crop) => crop.userId === userId)
+        .map(detached)
+    );
   }
 
   assertFindIdsRetiredWithBedHasBeenCalledWith(

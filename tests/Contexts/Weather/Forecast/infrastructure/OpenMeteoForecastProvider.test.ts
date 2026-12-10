@@ -8,6 +8,7 @@ import {
   openMeteoForecastFixture,
   openMeteoForecastFixtureWithPastDays
 } from '../../__fixtures__/loadOpenMeteoFixture.js';
+import { openMeteoDailyBlock } from '../../__fixtures__/openMeteoResponses.js';
 
 const FORECAST_URL = 'https://provider.test/v1/forecast';
 
@@ -37,13 +38,13 @@ describe('OpenMeteoForecastProvider', () => {
       requestedUrl = url;
       return Promise.resolve(
         jsonResponse({
-          daily: {
+          daily: openMeteoDailyBlock({
             time: ['2026-11-20'],
-            temperature_2m_max: [15.2],
-            temperature_2m_min: [5.1],
-            temperature_2m_mean: [10],
-            precipitation_sum: [0]
-          }
+            temperatureMax: [15.2],
+            temperatureMin: [5.1],
+            temperatureMean: [10],
+            precipitationSum: [0]
+          })
         })
       );
     }) as unknown as typeof fetch;
@@ -65,12 +66,12 @@ describe('OpenMeteoForecastProvider', () => {
     const fetchFn = (() =>
       Promise.resolve(
         jsonResponse({
-          daily: {
+          daily: openMeteoDailyBlock({
             time: ['2026-11-20', '2026-11-21'],
-            temperature_2m_max: [15.2, 16],
-            temperature_2m_min: [5.1, null],
-            precipitation_sum: [0, null]
-          }
+            temperatureMax: [15.2, 16],
+            temperatureMin: [5.1, null],
+            precipitationSum: [0, null]
+          })
         })
       )) as unknown as typeof fetch;
 

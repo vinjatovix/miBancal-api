@@ -1,5 +1,3 @@
-import { Binary } from 'mongodb';
-
 import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
@@ -8,14 +6,20 @@ import { ReminderMother } from '../domain/mothers/ReminderMother.js';
 
 describe('reminderPersistenceMapper', () => {
   it('should store every identifier as a UUID binary', () => {
-    const reminder = ReminderMother.pendingForCrop();
+    const plantInstanceId = randomPlantInstanceId();
+    const reminder = ReminderMother.pendingForCrop({
+      plantInstanceIds: [plantInstanceId]
+    });
+    const primitives = reminder.toPrimitives();
 
     const document = reminderPersistenceMapper.toMongoDocument(reminder);
 
-    expect(document._id).toBeInstanceOf(Binary);
-    expect(document.userId).toBeInstanceOf(Binary);
-    expect(document.bedId).toBeInstanceOf(Binary);
-    expect(document.plantInstanceIds?.[0]).toBeInstanceOf(Binary);
+    expect(document._id).toStrictEqual(toMongoId(primitives.id));
+    expect(document.userId).toStrictEqual(toMongoId(primitives.userId));
+    expect(document.bedId).toStrictEqual(toMongoId(primitives.bedId));
+    expect(document.plantInstanceIds?.[0]).toStrictEqual(
+      toMongoId(plantInstanceId)
+    );
   });
 
   it('should store the crop set as UUID binaries in its order and read it back', () => {
