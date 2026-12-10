@@ -45,6 +45,7 @@ export type ExportedAccount = {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly termsAcceptance?: ExportedTermsAcceptance;
+  readonly deletionRequestedAt?: string;
 };
 
 export type ExportedRecordStatus = 'active' | 'deleted';

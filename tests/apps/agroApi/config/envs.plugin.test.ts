@@ -90,6 +90,18 @@ describe('envs plugin', () => {
     }
   );
 
+  it('should hand a valid session lifetime on unchanged', () => {
+    process.env.JWT_DEFAULT_DURATION = '90m';
+
+    expect(loadEnvs()).toMatchObject({ JWT_DEFAULT_DURATION: '90m' });
+  });
+
+  it('should refuse a session lifetime the workers could read differently', () => {
+    process.env.JWT_DEFAULT_DURATION = '2 hours';
+
+    expect(loadEnvs).toThrow(/JWT_DEFAULT_DURATION/);
+  });
+
   it('should default TRUST_PROXY_HOPS to 2 when absent', () => {
     delete process.env.TRUST_PROXY_HOPS;
 

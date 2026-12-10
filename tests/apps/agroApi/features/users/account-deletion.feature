@@ -1,0 +1,203 @@
+@users @account-deletion
+Feature: Account deletion
+  As a gardener
+  I want to delete my account and everything it holds
+  So that the app keeps nothing about me once I leave
+
+  Scenario: A signed-in gardener asks to delete their account
+    Given an active account exists with email "delete.me@aa.com"
+    And a session token for the account "delete.me@aa.com"
+    When I send a DELETE logged-in request to "/api/v1/users/me"
+    Then the response status code should be 202
+    And the response body should be empty
+    And response matches OpenAPI contract
+    And the stored account "delete.me@aa.com" should be waiting to be deleted
+
+  Scenario: Asking again keeps the time of the first request
+    Given an active account exists with email "delete.twice@aa.com"
+    And a session token for the account "delete.twice@aa.com"
+    And the account "delete.twice@aa.com" asked to be deleted at "2026-12-10T08:00:00.000Z"
+    When I send a DELETE logged-in request to "/api/v1/users/me"
+    Then the response status code should be 202
+    And response matches OpenAPI contract
+    And the stored account "delete.twice@aa.com" should have asked to be deleted at "2026-12-10T08:00:00.000Z"
+
+  Scenario: Asking to delete an account needs a session
+    Given an active account exists with email "delete.anonymous@aa.com"
+    When I send a DELETE request to "/api/v1/users/me"
+    Then the response status code should be 401
+    And response matches OpenAPI contract
+    And the stored account "delete.anonymous@aa.com" should not be waiting to be deleted
+
+  Scenario: An account waiting to be deleted cannot log in with its password
+    Given an active account exists with email "delete.login@aa.com" and password "#aD3fe2.0%"
+    And the account "delete.login@aa.com" asked to be deleted at "2026-12-10T08:00:00.000Z"
+    When a POST request to "/api/v1/auth/login" with body
+      """
+      {
+        "email": "delete.login@aa.com",
+        "password": "#aD3fe2.0%"
+      }
+      """
+    Then the response status code should be 401
+    And the response body should be
+      """
+      {
+        "message": "Invalid credentials"
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: An account waiting to be deleted cannot renew its session
+    Given an active account exists with email "delete.refresh@aa.com"
+    And a session token for the account "delete.refresh@aa.com"
+    And the account "delete.refresh@aa.com" asked to be deleted at "2026-12-10T08:00:00.000Z"
+    When a POST logged-in request to "/api/v1/auth/refresh" with body
+      """
+      {}
+      """
+    Then the response status code should be 401
+    And the response body should be
+      """
+      {
+        "message": "Invalid token"
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: An account waiting to be deleted cannot sign in with Google
+    Given an account linked to Google identity "google-sub-deleting" exists with email "delete.google@aa.com"
+    And the account "delete.google@aa.com" asked to be deleted at "2026-12-10T08:00:00.000Z"
+    And the stored user "delete.google@aa.com" is recorded
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-deleting|delete.google%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 401
+    And the response body should be
+      """
+      {
+        "message": "Invalid Google token"
+      }
+      """
+    And response matches OpenAPI contract
+    And the stored user "delete.google@aa.com" should be unchanged
+
+  Scenario: An account waiting to be deleted cannot sign in with GitHub
+    Given an account linked to GitHub identity "4000004" exists with email "delete.github@aa.com"
+    And the account "delete.github@aa.com" asked to be deleted at "2026-12-10T08:00:00.000Z"
+    And the stored user "delete.github@aa.com" is recorded
+    When a POST request to "/api/v1/auth/github" with body
+      """
+      {
+        "code": "test-github|4000004|delete.github%40aa.com",
+        "codeVerifier": "pkce-deleting",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 401
+    And the response body should be
+      """
+      {
+        "message": "Invalid GitHub authorization"
+      }
+      """
+    And response matches OpenAPI contract
+    And the stored user "delete.github@aa.com" should be unchanged
+
+  Scenario: A provider sign-in with the email of an account waiting to be deleted creates no account
+    Given an active account exists with email "delete.taken@aa.com"
+    And the account "delete.taken@aa.com" asked to be deleted at "2026-12-10T08:00:00.000Z"
+    And the stored user "delete.taken@aa.com" is recorded
+    When a POST request to "/api/v1/auth/google" with body
+      """
+      {
+        "idToken": "test-google|google-sub-newcomer|delete.taken%40aa.com|true",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 401
+    And response matches OpenAPI contract
+    And 1 user should be stored with email "delete.taken@aa.com"
+    And the stored user "delete.taken@aa.com" should be unchanged
+
+  Scenario: Once its sessions have expired, the account and everything it owns are erased
+    Given I am signed in as a gardener
+    And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
+    And the gardener owns an active bed and a bed deleted at "2026-11-16T10:00:00.000Z"
+    And the gardener owns a growing crop and a crop harvested on "2026-09-15"
+    And the gardener owns a pending, a completed and a dismissed reminder
+    And a family exists
+    And a plant exists
+    And the gardener grows, bookmarked and liked the plant
+    And the plant has 3 likes
+    And another gardener owns a garden, a bed, a crop, a reminder, a bookmark and a like
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    When the account erasure runs
+    Then the signed-in gardener should hold no record in any personal data collection
+    And the signed-in account should no longer be stored
+    And the other gardener should still hold a record in every personal data collection
+    And the stored plant likesCount should be 2
+
+  Scenario: An account whose sessions may still be valid is not erased yet
+    Given I am signed in as a gardener
+    And the gardener owns a pending, a completed and a dismissed reminder
+    And the signed-in account asked to be deleted within the last session lifetime
+    When the account erasure runs
+    Then the signed-in account should still be stored
+    And the signed-in gardener should still hold 3 records in "reminders"
+
+  Scenario: An erasure stopped half-way is finished by the next run
+    Given I am signed in as a gardener
+    And the gardener owns an active bed and a bed deleted at "2026-11-16T10:00:00.000Z"
+    And the gardener owns a pending, a completed and a dismissed reminder
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the beds of the signed-in gardener were already erased
+    When the account erasure runs
+    Then the signed-in gardener should hold no record in any personal data collection
+    And the signed-in account should no longer be stored
+
+  Scenario: An account that owns nothing is erased on its own
+    Given I am signed in as a gardener
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+
+  Scenario: The email and username of an erased account can register again
+    Given an active account with email "erased.again@aa.com" and username "erasedagain" asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    When a POST request to "/api/v1/auth/register" with body
+      """
+      {
+        "id": "5f0b7f2e-6a3c-4d7e-9b1a-2c3d4e5f6a7b",
+        "username": "erasedagain",
+        "email": "erased.again@aa.com",
+        "password": "#aD3fe2.0%",
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 202
+    And response matches OpenAPI contract
+    And the account stored with email "erased.again@aa.com" should have the id "5f0b7f2e-6a3c-4d7e-9b1a-2c3d4e5f6a7b"
+
+  Scenario: Erasing an account keeps the catalog entries it wrote, with their authorship
+    Given I am signed in as a gardener
+    And a family exists
+    And a plant exists
+    And the plant was created and last edited by the signed-in gardener
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+    And the plant should still be stored as created and last edited by the erased gardener
+
+  Scenario: Stored application logs expire after the log retention of 90 days
+    When the indexes of the migrated "logs" collection are read
+    Then the index "timestamp_1" should expire documents after 90 days, the log retention of the code
+
+  Scenario: Stored change events expire after the log retention of 90 days
+    When the indexes of the migrated "outbox" collection are read
+    Then the index "outbox_createdAt_ttl" should expire documents after 90 days, the log retention of the code

@@ -85,6 +85,21 @@ describe('ProviderUserResolver', () => {
         notifier.assertNothingSent();
       });
 
+      it('should refuse the account matched by provider id while it waits to be deleted', async () => {
+        repository.setSearchByProviderResult(
+          UserMother.pendingDeletion(
+            UserMother.activeLinkedTo(provider, providerUserId)
+          )
+        );
+
+        const result = resolver.resolve(request);
+
+        await expect(result).rejects.toThrow(DomainUnauthorizedException);
+        await expect(result).rejects.toThrow(invalidAuthorizationMessage);
+        repository.assertNotWritten();
+        notifier.assertNothingSent();
+      });
+
       describe('when no account has the provider id', () => {
         beforeEach(() => {
           repository.setSearchByProviderResult(null);
@@ -256,6 +271,21 @@ describe('ProviderUserResolver', () => {
           await expect(result).rejects.toThrow(DomainUnauthorizedException);
           await expect(result).rejects.toThrow(invalidAuthorizationMessage);
           repository.assertNotWritten();
+        });
+
+        it('should refuse an account found by email while it waits to be deleted, linking and creating nothing', async () => {
+          const pending = UserMother.pendingDeletion(UserMother.active());
+          repository.setSearchResult(pending);
+
+          const result = resolver.resolve({
+            ...request,
+            email: pending.email.value
+          });
+
+          await expect(result).rejects.toThrow(DomainUnauthorizedException);
+          await expect(result).rejects.toThrow(invalidAuthorizationMessage);
+          repository.assertNotWritten();
+          notifier.assertNothingSent();
         });
 
         it('should read the account again and link it once more after a stale write', async () => {

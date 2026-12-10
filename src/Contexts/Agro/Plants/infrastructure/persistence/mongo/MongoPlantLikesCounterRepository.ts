@@ -52,6 +52,22 @@ export class MongoPlantLikesCounterRepository
     );
   }
 
+  async decrementMany(plantIds: readonly string[]): Promise<void> {
+    if (plantIds.length === 0) return;
+
+    await this.handleMongoError(() =>
+      this.collection().bulkWrite(
+        plantIds.map((plantId) => ({
+          updateOne: {
+            filter: { _id: toMongoId(plantId), likesCount: { $gt: 0 } },
+            update: { $inc: { likesCount: -1 } }
+          }
+        })),
+        { ordered: false, ...this.sessionOptions() }
+      )
+    );
+  }
+
   getLikesCount(plantId: string): Promise<number> {
     return this.handleMongoError(async () => {
       const document = await this.collection().findOne<LikesCountDocument>(

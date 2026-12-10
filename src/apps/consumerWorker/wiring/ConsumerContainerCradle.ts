@@ -14,6 +14,9 @@ import type { DismissRemindersOnBedDeletedConsumer } from '../../../Contexts/Agr
 import type { DismissRemindersOnBedEmptiedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import type { DismissRemindersOnCropRemovedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
 import type { ReminderRepository } from '../../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
+import type { AuthRepository } from '../../../Contexts/Auth/domain/repositories/interfaces/AuthRepository.js';
+import type { EraseDueAccounts } from '../../../Contexts/PersonalData/application/index.js';
+import type { OwnedRecordsEraser } from '../../../Contexts/PersonalData/domain/index.js';
 import type {
   ConsumerDispatcher,
   DelayGate,
@@ -63,6 +66,10 @@ export type ConsumerContainerCradle = {
   dismissRemindersOnBedDeletedConsumer: DismissRemindersOnBedDeletedConsumer;
   dismissRemindersOnBedEmptiedConsumer: DismissRemindersOnBedEmptiedConsumer;
   orphanedCropSweeper: OrphanedCropSweeper;
+  authRepository: AuthRepository;
+  ownedRecordsEraser: OwnedRecordsEraser;
+  sessionLifetimeMs: number;
+  eraseDueAccounts: EraseDueAccounts;
   consumerDispatcher: ConsumerDispatcher;
 };
 

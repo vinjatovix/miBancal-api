@@ -1,6 +1,7 @@
 import env from 'env-var';
 
 import { loadEnvFile } from '../../../../shared/infrastructure/config/loadEnvFile.js';
+import { readSessionDuration } from '../../../../shared/infrastructure/config/sessionDuration.js';
 
 function loadEnvs() {
   loadEnvFile();
@@ -36,10 +37,7 @@ function loadEnvs() {
     MONGO_PASSWORD: env.get('MONGO_PASSWORD').required().asString(),
     MONGO_REPLICA_SET: env.get('MONGO_REPLICA_SET').required().asString(),
     JWT_SECRET: env.get('JWT_SECRET').required().asString(),
-    JWT_DEFAULT_DURATION: env
-      .get('JWT_DEFAULT_DURATION')
-      .default('2h')
-      .asString(),
+    JWT_DEFAULT_DURATION: readSessionDuration().duration,
     FRONTEND_BASE_URL: env
       .get('FRONTEND_BASE_URL')
       .required()

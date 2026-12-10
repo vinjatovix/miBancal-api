@@ -535,9 +535,54 @@ describe('User', () => {
   describe('canStartSession', () => {
     it.each([
       ['pending', UserMother.pending(), false],
-      ['active', UserMother.active(), true]
+      ['active', UserMother.active(), true],
+      [
+        'active and waiting to be deleted',
+        UserMother.pendingDeletion(UserMother.active()),
+        false
+      ],
+      [
+        'pending and waiting to be deleted',
+        UserMother.pendingDeletion(UserMother.pending()),
+        false
+      ]
     ])('%s account: %s', (_state, user, expected) => {
       expect(user.canStartSession()).toBe(expected);
+    });
+  });
+
+  describe('requestDeletion', () => {
+    it('should record when the owner asked and refresh the audit metadata', () => {
+      const user = UserMother.active();
+
+      user.requestDeletion(LATER);
+
+      expect(user.deletionRequestedAt).toEqual(LATER);
+      expect(user.metadata.updatedAt).toEqual(LATER);
+      expect(user.metadata.updatedBy).toBe(user.username.value);
+    });
+
+    it('should keep the first request time when asked again', () => {
+      const user = UserMother.pendingDeletion(
+        UserMother.active(),
+        REGISTERED_AT
+      );
+      const metadataBefore = user.metadata.toPrimitives();
+
+      user.requestDeletion(LATER);
+
+      expect(user.deletionRequestedAt).toEqual(REGISTERED_AT);
+      expect(user.metadata.toPrimitives()).toEqual(metadataBefore);
+    });
+  });
+
+  describe('isPendingDeletion', () => {
+    it('should be false until the owner asks for the deletion', () => {
+      expect(UserMother.active().isPendingDeletion()).toBe(false);
+    });
+
+    it('should be true once the owner asked for the deletion', () => {
+      expect(UserMother.pendingDeletion().isPendingDeletion()).toBe(true);
     });
   });
 
@@ -561,6 +606,21 @@ describe('User', () => {
       expect(UserMother.googleOnly().toPrimitives()).not.toHaveProperty(
         'password'
       );
+    });
+
+    it('should omit the deletion request time of an account that never asked', () => {
+      expect(UserMother.active().toPrimitives()).not.toHaveProperty(
+        'deletionRequestedAt'
+      );
+    });
+
+    it('should keep the deletion request time across primitives', () => {
+      const user = UserMother.pendingDeletion(UserMother.active(), LATER);
+
+      const restored = User.fromPrimitives(user.toPrimitives());
+
+      expect(restored.toPrimitives().deletionRequestedAt).toEqual(LATER);
+      expect(restored.isPendingDeletion()).toBe(true);
     });
 
     it('should keep the terms acceptance of a stored account', () => {

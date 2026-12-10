@@ -28,6 +28,9 @@ import { DismissRemindersOnCropRemovedConsumer } from '../../Contexts/Agro/Remin
 import type { ReminderRepository } from '../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import { MongoReminderRepository } from '../../Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
+import { MongoAuthRepository } from '../../Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
+import { EraseDueAccounts } from '../../Contexts/PersonalData/application/index.js';
+import { MongoOwnedRecordsEraser } from '../../Contexts/PersonalData/infrastructure/index.js';
 import {
   DelayGate,
   FailureClassifier,
@@ -159,6 +162,13 @@ export function createConsumerContainer({
       DismissRemindersOnBedEmptiedConsumer
     ).singleton(),
     orphanedCropSweeper: asClass(OrphanedCropSweeper).singleton(),
+    authRepository: asClass(MongoAuthRepository).singleton(),
+    ownedRecordsEraser: asClass(MongoOwnedRecordsEraser).singleton(),
+    sessionLifetimeMs: asFunction(
+      ({ consumerConfig: config }: ConsumerContainerCradle) =>
+        config.accountErasure.sessionLifetimeMs
+    ).singleton(),
+    eraseDueAccounts: asClass(EraseDueAccounts).singleton(),
     consumerDispatcher: asFunction(() =>
       buildConsumerDispatcher(container)
     ).singleton()

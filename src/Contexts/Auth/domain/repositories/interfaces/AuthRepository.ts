@@ -87,6 +87,18 @@ export interface AuthRepository {
    */
   deleteIfReplaceable(user: User, at: Date): Promise<boolean>;
 
+  /**
+   * Ids of at most `limit` accounts whose owner asked for the deletion at or
+   * before `requestedBefore`, oldest request first.
+   */
+  findIdsDueForErasure(requestedBefore: Date, limit: number): Promise<string[]>;
+
+  /**
+   * Deletes the account only while its deletion request is still at or
+   * before `requestedBefore`. Answers whether it deleted it.
+   */
+  deleteIfDueForErasure(id: string, requestedBefore: Date): Promise<boolean>;
+
   search(email: string): Promise<Nullable<User>>;
 
   searchById(id: string): Promise<Nullable<User>>;

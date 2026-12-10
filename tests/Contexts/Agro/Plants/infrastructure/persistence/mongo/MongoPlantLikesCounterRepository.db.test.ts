@@ -1,5 +1,5 @@
 import { asClass } from 'awilix';
-import type { Binary, Db } from 'mongodb';
+import { type Binary, Collection, type Db } from 'mongodb';
 import type { PlantLikesCounterRepository } from '../../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import { MongoPlantLikesCounterRepository } from '../../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { toMongoId } from '../../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
@@ -117,6 +117,39 @@ describe('MongoPlantLikesCounterRepository (integration)', () => {
       await repository.decrement(plantId);
 
       expect(await storedLikesCount()).toBeUndefined();
+    });
+  });
+
+  describe('decrementMany', () => {
+    const likesCountOf = async (id: string): Promise<number | undefined> =>
+      (
+        await db
+          .collection<{ _id: string | Binary; likesCount?: number }>('plants')
+          .findOne({ _id: toMongoId(id) })
+      )?.likesCount;
+
+    it('lowers each listed plant by one, never below zero, and leaves the others alone', async () => {
+      const liked = random.uuid();
+      const unliked = random.uuid();
+      const other = random.uuid();
+      await insertPlantWithId(liked, 3);
+      await insertPlantWithId(unliked, 0);
+      await insertPlantWithId(other, 5);
+
+      await repository.decrementMany([liked, unliked]);
+
+      expect(await likesCountOf(liked)).toBe(2);
+      expect(await likesCountOf(unliked)).toBe(0);
+      expect(await likesCountOf(other)).toBe(5);
+    });
+
+    it('sends nothing to the database for an empty list', async () => {
+      const bulkWriteSpy = jest.spyOn(Collection.prototype, 'bulkWrite');
+
+      await repository.decrementMany([]);
+
+      expect(bulkWriteSpy).not.toHaveBeenCalled();
+      bulkWriteSpy.mockRestore();
     });
   });
 

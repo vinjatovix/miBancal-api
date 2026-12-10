@@ -53,6 +53,7 @@ export interface AuthDocument {
   roles: string[];
   metadata: MetadataPrimitives;
   termsAcceptance?: TermsAcceptancePrimitives;
+  deletionRequestedAt?: Date;
   version?: number;
 }
 
@@ -235,6 +236,44 @@ export class MongoAuthRepository
               $elemMatch: { purpose: 'activation', expiresAt: { $gt: at } }
             }
           }
+        },
+        this.sessionOptions()
+      )
+    );
+
+    return result.deletedCount === 1;
+  }
+
+  async findIdsDueForErasure(
+    requestedBefore: Date,
+    limit: number
+  ): Promise<string[]> {
+    // `$exists: true` matches the partial filter of users_deletionRequestedAt,
+    // so the planner can use that index.
+    const documents = await this.collection()
+      .find<Pick<AuthDocument, '_id'>>(
+        { deletionRequestedAt: { $exists: true, $lte: requestedBefore } },
+        {
+          projection: { _id: 1 },
+          sort: { deletionRequestedAt: 1 },
+          limit,
+          ...this.sessionOptions()
+        }
+      )
+      .toArray();
+
+    return documents.map((document) => fromMongoId(document._id));
+  }
+
+  async deleteIfDueForErasure(
+    id: string,
+    requestedBefore: Date
+  ): Promise<boolean> {
+    const result = await this.handleMongoError(() =>
+      this.collection().deleteOne(
+        {
+          _id: toMongoId(id),
+          deletionRequestedAt: { $lte: requestedBefore }
         },
         this.sessionOptions()
       )
@@ -449,6 +488,9 @@ export class MongoAuthRepository
           metadata: document.metadata,
           ...(document.termsAcceptance !== undefined && {
             termsAcceptance: document.termsAcceptance
+          }),
+          ...(document.deletionRequestedAt !== undefined && {
+            deletionRequestedAt: document.deletionRequestedAt
           }),
           ...(document.version !== undefined && { version: document.version })
         })

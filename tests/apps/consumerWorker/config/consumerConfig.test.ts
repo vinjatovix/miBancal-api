@@ -25,7 +25,9 @@ const CONSUMER_KEYS = [
   'CONSUMER_RETRY_CLIENT_ID',
   'KAFKA_TOPIC_PARTITIONS',
   'KAFKA_TOPIC_REPLICATION_FACTOR',
-  'CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS'
+  'CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS',
+  'CONSUMER_ACCOUNT_ERASURE_INTERVAL_MS',
+  'JWT_DEFAULT_DURATION'
 ] as const;
 
 const snapshot = new Map<string, string | undefined>();
@@ -267,5 +269,50 @@ describe('consumerConfig', () => {
         );
       }
     );
+  });
+
+  describe('account erasure slice', () => {
+    it('erases every hour after a two-hour session lifetime by default', () => {
+      clearConsumerEnv();
+      process.env.KAFKA_BROKERS = 'localhost:9092';
+
+      expect(getConsumerConfig().accountErasure).toEqual({
+        intervalMs: 3_600_000,
+        sessionLifetimeMs: 7_200_000
+      });
+    });
+
+    it('honours an explicit interval and session lifetime', () => {
+      clearConsumerEnv();
+      process.env.KAFKA_BROKERS = 'localhost:9092';
+      process.env.CONSUMER_ACCOUNT_ERASURE_INTERVAL_MS = '60000';
+      process.env.JWT_DEFAULT_DURATION = '15m';
+
+      expect(getConsumerConfig().accountErasure).toEqual({
+        intervalMs: 60_000,
+        sessionLifetimeMs: 900_000
+      });
+    });
+
+    it.each(['0', '-1', 'hourly'])(
+      'rejects an erasure interval of %s',
+      (interval) => {
+        clearConsumerEnv();
+        process.env.KAFKA_BROKERS = 'localhost:9092';
+        process.env.CONSUMER_ACCOUNT_ERASURE_INTERVAL_MS = interval;
+
+        expect(() => getConsumerConfig()).toThrow(
+          /CONSUMER_ACCOUNT_ERASURE_INTERVAL_MS/
+        );
+      }
+    );
+
+    it('rejects a session lifetime it could read differently from the API', () => {
+      clearConsumerEnv();
+      process.env.KAFKA_BROKERS = 'localhost:9092';
+      process.env.JWT_DEFAULT_DURATION = '2 hours';
+
+      expect(() => getConsumerConfig()).toThrow(/JWT_DEFAULT_DURATION/);
+    });
   });
 });

@@ -1,5 +1,6 @@
 import type { MongoClient } from 'mongodb';
 import winston from 'winston';
+import DailyRotateFile from 'winston-daily-rotate-file';
 import 'winston-mongodb';
 import { getLoggerEnv } from './loggerEnv.js';
 
@@ -20,9 +21,15 @@ export interface AppLogger {
 
 const { combine, timestamp, json } = winston.format;
 
+/** How long any application log entry is kept, in files and in the database. */
+export const LOG_RETENTION_SECONDS = 90 * 24 * 60 * 60;
+
 const DIRECTORY = 'logs';
-const ERRORS_FILENAME = `${DIRECTORY}/error-logs.log`;
-const INFO_FILENAME = `${DIRECTORY}/info-logs.log`;
+const ERRORS_FILENAME = `${DIRECTORY}/error-%DATE%.log`;
+const INFO_FILENAME = `${DIRECTORY}/info-%DATE%.log`;
+// A day's file holds entries up to a day old when it is closed, so keeping
+// 89 files means no entry outlives LOG_RETENTION_SECONDS.
+const LOG_FILES_KEPT = '89d';
 
 const serviceName = (service: unknown): string => {
   if (typeof service === 'string') return service;
@@ -46,14 +53,18 @@ const buildConsoleTransport = (
     )
   });
 
-// A File transport opens its file as soon as it is built, so tests never build one.
-const buildFileTransports = (): winston.transports.FileTransportInstance[] => [
-  new winston.transports.File({
+// A file transport opens its file as soon as it is built, so tests never build one.
+const buildFileTransports = (): DailyRotateFile[] => [
+  new DailyRotateFile({
     filename: ERRORS_FILENAME,
-    level: 'error'
+    level: 'error',
+    utc: true,
+    maxFiles: LOG_FILES_KEPT
   }),
-  new winston.transports.File({
-    filename: INFO_FILENAME
+  new DailyRotateFile({
+    filename: INFO_FILENAME,
+    utc: true,
+    maxFiles: LOG_FILES_KEPT
   })
 ];
 
@@ -88,6 +99,7 @@ export const attachMongoTransport = (client: MongoClient): void => {
     new winston.transports.MongoDB({
       db: Promise.resolve(client),
       collection: DIRECTORY,
+      expireAfterSeconds: LOG_RETENTION_SECONDS,
       format: combine(timestamp(), json())
     })
   );
