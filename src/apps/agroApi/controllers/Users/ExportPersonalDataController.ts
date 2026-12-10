@@ -31,7 +31,12 @@ export class ExportPersonalDataController extends HttpController {
       });
 
       res.set('Cache-Control', 'no-store');
-      res.attachment(personalDataExportFileName(document.exportedAt));
+      // Set by hand so the contract's quoted filename does not hinge on how
+      // the content-disposition library decides to quote it.
+      res.set(
+        'Content-Disposition',
+        `attachment; filename="${personalDataExportFileName(document.exportedAt)}"`
+      );
       res.status(this.status()).json(document);
     } catch (error) {
       next(error);
