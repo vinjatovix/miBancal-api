@@ -23,6 +23,7 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'affectedPlantsReader',
   'familySummaryReader',
   'plantAnomalyListReader',
+  'plantNameReader',
   'plantRotationTraitsReader',
   'plantSummaryReader',
   'remedySummaryReader',

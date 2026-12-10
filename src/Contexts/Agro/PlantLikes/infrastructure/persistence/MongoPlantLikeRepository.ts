@@ -81,4 +81,14 @@ export class MongoPlantLikeRepository
       ? null
       : this.persistenceMapper.fromMongoDocument(document);
   }
+
+  async findAllOwnedBy(userId: string): Promise<PlantLike[]> {
+    const documents = await this.collection()
+      .find<MongoPlantLikeDocument>({ userId: toMongoId(userId) })
+      .toArray();
+
+    return documents.map((document) =>
+      this.persistenceMapper.fromMongoDocument(document)
+    );
+  }
 }

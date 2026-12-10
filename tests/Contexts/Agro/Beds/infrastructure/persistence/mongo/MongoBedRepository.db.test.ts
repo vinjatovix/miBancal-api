@@ -281,6 +281,40 @@ describe('MongoBedRepository', () => {
     });
   });
 
+  describe('findAllOwnedBy', () => {
+    it("returns every bed of the owner, deleted and unplaced ones included, and none of another user's", async () => {
+      const userId = randomUserId();
+      const active = BedFactory.create({ userId });
+      const deleted = BedFactory.create({
+        userId,
+        deleted: true,
+        deletedAt: new Date()
+      });
+      const unplaced = BedFactory.create({ userId, locationId: null });
+      const foreign = BedFactory.create();
+      for (const bed of [active, deleted, unplaced, foreign]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findAllOwnedBy(userId);
+
+      expect(
+        found.map((bed) => bed.id).sort((a, b) => a.localeCompare(b))
+      ).toEqual(
+        [active.id, deleted.id, unplaced.id].sort((a, b) => a.localeCompare(b))
+      );
+      expect(found.find((bed) => bed.id === deleted.id)?.isDeleted).toBe(true);
+    });
+
+    it('returns an empty list for a user who owns no bed', async () => {
+      await repository.save(BedFactory.create());
+
+      await expect(repository.findAllOwnedBy(randomUserId())).resolves.toEqual(
+        []
+      );
+    });
+  });
+
   describe('exists', () => {
     it('should return true if bed exists', async () => {
       const bed = BedFactory.create();

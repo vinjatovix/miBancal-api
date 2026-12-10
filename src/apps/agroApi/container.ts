@@ -102,6 +102,7 @@ export function buildExplicitRegistrations({
     familySummaryReader: aliasTo('familyReadRepository'),
     plantAnomalyListReader: aliasTo('plantReadRepository'),
     plantRotationTraitsReader: aliasTo('plantReadRepository'),
+    plantNameReader: aliasTo('plantReadRepository'),
     plantSummaryReader: aliasTo('plantReadRepository'),
     remedySummaryReader: aliasTo('gardenInputReadRepository'),
     mailer: asValue<Mailer>(

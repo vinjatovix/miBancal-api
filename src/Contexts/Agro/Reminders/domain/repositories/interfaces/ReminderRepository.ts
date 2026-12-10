@@ -12,6 +12,8 @@ export interface ReminderRepository {
   listOwned(
     options: QueryOptions<ReminderFilter>
   ): Promise<PaginatedResult<Reminder>>;
+  /** Every reminder of the owner, whatever its status, in no particular order. */
+  findAllOwnedBy(userId: string): Promise<Reminder[]>;
   findPendingForBed(userId: string, bedId: string): Promise<Reminder[]>;
   findPendingForCrops(
     userId: string,

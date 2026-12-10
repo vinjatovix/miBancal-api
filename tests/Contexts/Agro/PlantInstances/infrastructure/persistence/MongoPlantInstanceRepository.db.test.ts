@@ -1015,6 +1015,41 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  describe('findAllOwnedBy', () => {
+    it("returns every crop of the owner, removed ones included, and none of another user's", async () => {
+      const userId = randomUserId();
+      const active = PlantInstanceMother.create({ userId });
+      const harvested = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED,
+        PlantInstanceMother.DEFAULT_ENDED_AT,
+        { userId }
+      );
+      const foreign = PlantInstanceMother.create();
+      await repository.saveMany([active, harvested, foreign]);
+
+      const found = await repository.findAllOwnedBy(userId);
+
+      expect(
+        found.map(({ id }) => id).sort((a, b) => a.localeCompare(b))
+      ).toEqual([active.id, harvested.id].sort((a, b) => a.localeCompare(b)));
+      expect(
+        found.find(({ id }) => id === harvested.id)?.toPrimitives()
+      ).toMatchObject({
+        instanceStatus: harvested.instanceStatus,
+        endReason: CropEndReason.HARVESTED,
+        endedAt: PlantInstanceMother.DEFAULT_ENDED_AT
+      });
+    });
+
+    it('returns an empty list for a user who owns no crop', async () => {
+      await repository.save(PlantInstanceMother.create());
+
+      await expect(repository.findAllOwnedBy(randomUserId())).resolves.toEqual(
+        []
+      );
+    });
+  });
+
   describe('findEndedStaySources', () => {
     const userId = randomUserId();
     const bedId = randomBedId();

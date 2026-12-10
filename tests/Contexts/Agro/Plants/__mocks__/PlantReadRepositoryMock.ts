@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/require-await */
 import type {
+  PlantCatalogNames,
   PlantField,
   PlantReadRepository,
   PlantReadView,
@@ -148,6 +149,20 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
         ...(typeof identity.family === 'string' && {
           familyId: identity.family
         })
+      }));
+  }
+
+  async findNamesByIds(
+    ids: readonly string[]
+  ): Promise<readonly PlantCatalogNames[]> {
+    const idSet = new Set(ids);
+
+    return [...this.storage.values()]
+      .filter((view) => idSet.has(view.id))
+      .map(({ id, identity }) => ({
+        id,
+        name: identity.name.primary,
+        scientificName: identity.scientificName
       }));
   }
 

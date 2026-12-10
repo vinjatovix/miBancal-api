@@ -1,0 +1,185 @@
+@users @personal-data-export
+Feature: Personal data export
+  As a gardener
+  I want to download a copy of all the data the app holds about me
+  So that I can keep it or take it to another service
+
+  Scenario: The export holds the account and every record the gardener owns, in every state
+    Given I am signed in as a gardener
+    And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
+    And the gardener owns an active bed and a bed deleted at "2026-11-16T10:00:00.000Z"
+    And the gardener owns a growing crop and a crop harvested on "2026-09-15"
+    And the gardener owns a pending, a completed and a dismissed reminder
+    And a family exists
+    And a plant exists
+    And the gardener grows, bookmarked and liked the plant
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the export holds the account of the signed-in gardener
+    And the export section "locations" lists exactly "active garden, deleted garden"
+    And the export section "beds" lists exactly "active bed, deleted bed"
+    And the export section "crops" lists exactly "growing crop, harvested crop, plant crop"
+    And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
+    And the export section "bookmarks" names exactly the plant
+    And the export section "plantLikes" names exactly the plant
+
+  Scenario: Deleted gardens and beds are marked deleted with their deletion time
+    Given I am signed in as a gardener
+    And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
+    And the gardener owns an active bed and a bed deleted at "2026-11-16T10:00:00.000Z"
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "deleted garden" of section "locations" should contain
+      """
+      { "status": "deleted", "deletedAt": "2026-11-15T10:00:00.000Z" }
+      """
+    And the export entry "active garden" of section "locations" should contain
+      """
+      { "status": "active" }
+      """
+    And the export entry "deleted bed" of section "beds" should contain
+      """
+      { "status": "deleted", "deletedAt": "2026-11-16T10:00:00.000Z" }
+      """
+    And the export entry "active bed" of section "beds" should not have the field "deletedAt"
+    And response matches OpenAPI contract
+
+  Scenario: An ended crop appears next to the growing one with how and when it ended
+    Given I am signed in as a gardener
+    And the gardener owns a growing crop and a crop harvested on "2026-09-15"
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "harvested crop" of section "crops" should contain
+      """
+      {
+        "instanceStatus": "removed",
+        "growthStatus": "harvested",
+        "endReason": "harvested",
+        "endedAt": "2026-09-15"
+      }
+      """
+    And the export entry "growing crop" of section "crops" should contain
+      """
+      { "instanceStatus": "active" }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Reminders appear in every status with their resolution
+    Given I am signed in as a gardener
+    And the gardener owns a pending, a completed and a dismissed reminder
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "pending reminder" of section "reminders" should contain
+      """
+      { "status": "pending" }
+      """
+    And the export entry "completed reminder" of section "reminders" should contain
+      """
+      { "status": "completed", "resolvedAt": "2026-12-04T10:00:00.000Z" }
+      """
+    And the export entry "dismissed reminder" of section "reminders" should contain
+      """
+      { "status": "dismissed", "dismissedReason": "Too much rain" }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: A recent account exports the terms it accepted at sign-up
+    Given I am signed in as a gardener
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the exported account should hold the current terms acceptance
+    And response matches OpenAPI contract
+
+  Scenario: An older account without a recorded terms acceptance still exports
+    Given I am signed in as a gardener whose account predates the terms acceptance
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the exported account should hold no terms acceptance
+    And response matches OpenAPI contract
+
+  Scenario: A new gardener gets the account and every section empty
+    Given I am signed in as a gardener
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And every section of the export should be empty
+    And response matches OpenAPI contract
+
+  Scenario: The export needs a session
+    When I send a GET request to "/api/v1/users/me/export"
+    Then the response status code should be 401
+    And response matches OpenAPI contract
+
+  Scenario: The answer is offered as a dated file that no cache keeps
+    Given today is "2026-12-10"
+    And I am signed in as a gardener
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export should be offered as the file "agro-data-export-2026-12-10.json"
+    And the response header "Cache-Control" should include "no-store"
+    And the response should not have an ETag
+    And response matches OpenAPI contract
+
+  Scenario: A browser on an allowed origin can read the file name
+    Given I am signed in as a gardener
+    When I send a GET logged-in request to "/api/v1/users/me/export" from origin "http://localhost:3377"
+    Then the response status code should be 200
+    And the response header "Access-Control-Expose-Headers" should include "Content-Disposition"
+    And response matches OpenAPI contract
+
+  Scenario: The export never holds another gardener's records
+    Given another gardener owns a garden, a bed, a crop, a reminder, a bookmark and a like
+    And I am signed in as a gardener
+    And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
+    And the gardener owns a pending, a completed and a dismissed reminder
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "locations" lists exactly "active garden, deleted garden"
+    And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
+    And no record of the other gardener should appear in the export
+    And response matches OpenAPI contract
+
+  Scenario: Credentials, tokens, provider ids, versions and owner ids never leave the server
+    Given I am signed in as a gardener with a pending password reset and a linked Google account
+    And the gardener owns an active bed and a bed deleted at "2026-11-16T10:00:00.000Z"
+    And the gardener owns a pending, a completed and a dismissed reminder
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the exported account should list the sign-in methods "local, google"
+    And the export section "beds" lists exactly "active bed, deleted bed"
+    And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
+    And no key named "password, emailTokens, providerUserId, version, userId, createdBy, updatedBy" should appear anywhere in the export besides the version of the accepted terms
+    And response matches OpenAPI contract
+
+  Scenario: Crops, bookmarks and likes name their plant and nothing else from the catalog
+    Given I am signed in as a gardener
+    And a family exists
+    And a plant exists with primary name "Tomate" and scientific name "solanum lycopersicum"
+    And the gardener grows, bookmarked and liked the plant
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And every crop, bookmark and like of the export should name the plant with its catalog names only
+    And response matches OpenAPI contract
+
+  Scenario: A soft-deleted plant keeps its names in the export
+    Given I am signed in as a gardener
+    And a family exists
+    And a soft-deleted plant exists
+    And the gardener grows, bookmarked and liked the plant
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And every crop, bookmark and like of the export should name the plant with its catalog names only
+    And response matches OpenAPI contract
+
+  Scenario: A plant the catalog no longer holds is named by its id only
+    Given I am signed in as a gardener
+    And the gardener liked a plant the catalog does not hold
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the like of the unknown plant should name it by its id only
+    And response matches OpenAPI contract
+
+  Scenario: Every collection keyed by user belongs to the personal data inventory
+    When the collections of the migrated database are inspected
+    Then every collection with an index led by "userId" should belong to the personal data inventory
+    And every collection of the personal data inventory should exist

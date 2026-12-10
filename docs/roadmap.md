@@ -31,7 +31,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 14 — Reminders Engine         | 79 ✅ (stateful reminders, their CRUD and their final shape) · 80–86 ⬜, except 83, 84, 84b, 84c, 84d, 84e, 84f, 84g, 84h, 84i, 84j, 84k, 84l, 84n, 84o, 84p, 84q, 84s, 84t, 84u, 84v, 84w, 84x, 84y, 84z, 84aa, 84ab ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, crop thermal progress, generic GDD removed, favourable weather conditions, five-year climatology, bought seedlings, spring emergence windows for pests, plant susceptibility lists, one-shot weather run, disease sheets split by organism, crop risks in the outlook, consistent plant anomaly links, anomaly alert summary, crop batch contract for the plan editor, batch catalogue reads for the location layout, crops in the location layout, crop removal with a reason and ended-crop history, the day each crop entered its bed in the layout, every flight of the season in pest emergence windows, every flight curated, risk season and infection events, weather risks for the remaining diseases and pests) · 84ac ✅ (optional humid hours, open temperature bands and the rust, anthracnose and Phytophthora sheets split by organism) · 87–90, 90b ✅ (companions, id filter — delivered by 84u, genus, slug, legacy plant slugs) | 🟡      |
 | GDPR                          | 91, 92 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | ⬜      |
 
-**Blocking the most work:** Phase 7 (the event bus). Its async consumers (69, 76, 80–82) and GDPR deletion (91) all sit behind it. See the sequencing note at the head of Phase 7.
+**Blocking the most work:** Phase 7 (the event bus). Its async consumers (69, 76, 80–82) sit behind it. See the sequencing note at the head of Phase 7.
 
 ---
 
@@ -2839,50 +2839,54 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 - **Status**: Not started.
 - **Value delivered**: Lets a user permanently erase their account and all personal data, closing the legal gap identified before taking the product to production (GDPR Art. 17 / LOPDGDD, since the app targets users in the EU). Today there is no `DELETE` path for a user account anywhere in the API.
-- **Definition of Done**: matches auth.md §7.1 "Account Deletion & Right to be Forgotten (GDPR) `[TARGET STATE]`" exactly:
-  - `DELETE /api/v1/users/me` (authenticated) sets the caller's `User.status` to `pending_deletion` and immediately deletes all of that user's `RefreshToken` documents, so their session dies within the access token's TTL (no Redis blacklist needed).
-  - A background worker (Kafka consumer or scheduled job) picks up `pending_deletion` users and hard-deletes their owned `Bed`, `PlantInstance`, `Event`, `SeedBatch` and `Reminder` documents in bounded sequential batches (e.g. 100 per transaction), publishing a `Deleted` domain event per aggregate type so other consumers (reminders, analytics) stay synchronized.
-  - Once every dependency is cleared, the worker hard-deletes the `User` document itself.
-  - `canStartSession()` (and login/refresh) reject a `pending_deletion` user with the same uniform `401` used for other blocked states, so a deletion in flight cannot be used to re-authenticate.
-  - Access token TTL is confirmed to be short-lived (≈15 min) so a token issued just before deletion cannot outlive the cascade by much.
-  - Covered by: a unit test per new `User`/worker method, an ATDD scenario for `DELETE /api/v1/users/me` (200, token immediately rejected afterwards), and a worker test asserting the batched cascade and the final hard delete, using a fake collection like the existing migration tests.
-- **Out of scope here**: anonymizing instead of hard-deleting, admin-triggered deletion of another user's account, and the data-export feature (see Iteration 92).
-- **Dependencies**: Iteration 8 (User aggregate/metadata conventions), existing Kafka outbox/consumer infrastructure (Iteration 76/80 cascades are the closest prior art for batched Kafka-driven deletion).
-- **Risks**: a crashed worker mid-cascade leaving a user `pending_deletion` with partially deleted data — needs the batch job to be safely resumable/idempotent per aggregate type; a race between a legitimate in-flight request and the cascade starting.
+- **Definition of Done**: matches [auth.md §7.1](spec/modules/auth.md#71-account-deletion--right-to-be-forgotten-gdpr-target-state):
+  - `DELETE /api/v1/users/me` (authenticated) records the deletion request on the `User` through a `User` method (an optional `deletionRequestedAt`, set by the server; `User` has no `status` field, its state comes from its fields) and answers `202`: the erasure itself is asynchronous.
+  - From that moment `canStartSession()` is false, so login (password, Google, GitHub) and `POST /auth/refresh` answer the same uniform `401` as other blocked accounts. There are no stored refresh tokens to revoke: refresh re-signs a still-valid access token after checking `canStartSession()`, so rejecting it there ends the session.
+  - The access token keeps its current lifetime (`JWT_DEFAULT_DURATION`, `2h` by default). The front end only refreshes on a timer while the tab is open, so a 15-minute token would log users out every time they come back after a short absence. Instead, the erasure waits out that lifetime: a user is erased only once `deletionRequestedAt` is older than `JWT_DEFAULT_DURATION`, so every token issued before the request has already expired and no late write can leave orphaned data behind after the erasure.
+  - A scheduled sweep in the existing worker process picks up the users that are due and hard-deletes everything they own, filtered by `userId`, in bounded batches (e.g. 100 per short transaction): `locations`, `beds`, `plant_instances` (active and ended crops), `reminders`, `user_bookmarks` and `plant_likes`. Last, it hard-deletes the `User` document. No domain event is published per deleted document: every owner-scoped collection is purged, so no consumer is left to keep in sync.
+  - The sweep is resumable: a crash mid-way leaves the user still due, and the next run deletes what is left, collection by collection, without failing on what is already gone.
+  - Covered by: unit tests for the new `User` method and `canStartSession()`, an ATDD scenario for `DELETE /api/v1/users/me` (`202`, then login and refresh rejected), and a `*.db.test.ts` for the sweep (waits out the token lifetime, deletes every owned collection, resumes after a partial run, never touches another user's data).
+- **Out of scope here**: cancelling a deletion request, admin-triggered deletion of another user's account, a per-request account check or a token blacklist, and the data export (see Iteration 92).
+- **Open decision for `/speckit.clarify`**: the shared catalog (`plants`, `anomalies`, `garden_inputs`, `families`, `plant_relations`) keeps the username of whoever wrote each entry in `metadata.createdBy` / `metadata.updatedBy`. Those documents are not the user's and cannot be deleted; decide whether erasing an account replaces its username there with a neutral marker. Only maintainers write the catalog today.
+- **Dependencies**: Iteration 8 (User aggregate and metadata conventions). The worker process and batched-deletion patterns already exist ([Iteration 51b](#iteration-51b-migrate-bed-deletion-crop-cascade-to-async-kafka-consumer), [Iteration 82](#iteration-82-dismiss-reminders-on-bed-deletion)). Best shipped after Iteration 92, whose inventory of owned data it reuses: the erasure sweep belongs in the `PersonalData` context and deletes by `USER_OWNED_COLLECTIONS`, guarded by the same acceptance check.
+- **Risks**: a collection owned by the user that the inventory misses and is never purged; the outbox and the Kafka topic keep events whose payload names the user until their own retention expires; the application `logs` collection names the user (sign-in, registration, activation, password changes), can only be searched by free text and has no expiry today, so erasing or expiring those entries must be decided here.
 - **Prompt for /speckit.specify**:
   ```text
   IMPLEMENT ACCOUNT DELETION & RIGHT TO BE FORGOTTEN (GDPR)
   WHY: The app will have real users in the EU before launch and currently has no way to delete an
   account or its personal data, which is a GDPR Article 17 obligation, not an optional nicety.
-  WHAT: Add `DELETE /api/v1/users/me` that marks the user `pending_deletion` and immediately revokes
-  all of their refresh tokens. Add a background worker that hard-deletes all of that user's owned
-  data (Beds, PlantInstances, Events, SeedBatches, Reminders) in bounded batches, publishing a
-  `Deleted` Kafka event per aggregate type, and finally hard-deletes the User document. Reject login
-  and token refresh for `pending_deletion` users. Follow auth.md §7.1 exactly for the design.
+  WHAT: Add `DELETE /api/v1/users/me` (202) that records the deletion request on the User; from then
+  on login and token refresh are rejected with the uniform 401. Keep the access token lifetime as it
+  is. A scheduled, resumable sweep in the worker erases a user once the request is older than the
+  access token lifetime: it hard-deletes in bounded batches, by userId, their locations, beds, crops
+  (active and ended), reminders, bookmarks and plant likes, and finally the User document. No domain
+  event per deleted document. Follow auth.md §7.1.
   ```
 
 ## Iteration 92: Implement Personal Data Export (GDPR Right to Portability)
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md)
 
-- **Status**: Not started.
+- **Status**: ✅ Delivered (2026-12-10, branch `114-personal-data-export`). See [auth.md §3.7](spec/modules/auth.md#37-personal-data-export-currently-implemented-iteration-92). Shipped: `GET /api/v1/users/me/export` in the new `PersonalData` context, with every record in every state, catalog plants named by id and names (soft-deleted plants included), an allowlist of exported fields, `Content-Disposition` with a dated file name, `Cache-Control: no-store` and no `ETag`; the shared inventory `USER_OWNED_RECORD_KINDS` / `USER_OWNED_COLLECTIONS` with an acceptance guard over the migrated database; owner-scoped `findAllOwnedBy` reads on the five repositories and the `PlantNameReader` port.
 - **Value delivered**: Lets a user download the personal data the app holds about them in a structured, machine-readable format, satisfying GDPR Article 20 (data portability) alongside Iteration 91's deletion flow.
 - **Definition of Done**:
-  - `GET /api/v1/users/me/export` (authenticated) returns a single JSON document with the account's own fields (`email`, `username`, linked SSO providers, `createdAt`) and, inline or as a signed download link, the user's owned `Bed`, `PlantInstance`, `Event`, `SeedBatch` and `Reminder` records.
-  - No other user's data, and no internal-only fields (password hash, refresh tokens, internal status), is ever included in the export.
+  - `GET /api/v1/users/me/export` (authenticated) returns one JSON document in the response body (no stored file, no signed link: there is no file storage) with the account's own fields (`email`, `username`, linked sign-in providers, `roles`, `createdAt`) and every record the user owns, filtered by `userId`: `locations`, `beds`, `plant_instances` (active and ended crops, with their removal reason), `reminders` (all states), `user_bookmarks` and `plant_likes`.
   - The export includes the account's `termsAcceptance` (`version`, `acceptedAt`) when it has one ([Iteration 93](#iteration-93-record-terms-acceptance-at-sign-up)): it is the user's own data, though no other response returns it.
-  - Large accounts are handled without blocking the request thread for an unbounded time (stream the response or cap/paginate collections consistently with existing list endpoints).
-  - Covered by a unit test per mapper and an ATDD scenario asserting the export's shape and that sensitive fields are absent.
-- **Dependencies**: None beyond the existing per-aggregate repositories; independent of Iteration 91 (can ship before or after it).
-- **Risks**: accidentally leaking another user's data through a missed `userId` filter on one of the five aggregate types; response size growing unbounded for power users.
+  - No other user's data and no internal-only field (password hash, email activation or reset tokens, document `version`) is ever included. Catalog entries the user bookmarked or liked appear by reference (id and name), not as full catalog documents.
+  - The answer is offered as a file to download (`Content-Disposition: attachment`, dated file name with no personal data, header exposed through CORS). Application logs and the event outbox are operational records, not data the user provided, and are not exported.
+  - The response size follows from a home garden's scale (hundreds of crops, not millions), so a single response without pagination is enough; it reads each collection once, never one query per record.
+  - Covered by unit tests for the export mapping and an ATDD scenario asserting the contract shape, that sensitive fields are absent and that another user's records never appear.
+- **Dependencies**: None beyond the existing per-aggregate repositories. Ship it before Iteration 91: its inventory of owned collections is the list that Iteration 91 erases.
+- **Risks**: leaking another user's data through a missed `userId` filter on one of the six collections; a collection that gains user data later and is not added to the export.
 - **Prompt for /speckit.specify**:
   ```text
   IMPLEMENT PERSONAL DATA EXPORT (GDPR RIGHT TO PORTABILITY)
   WHY: Users have a legal right to receive a copy of their personal data in a portable format, and
   the app currently has no such endpoint.
-  WHAT: Add `GET /api/v1/users/me/export` that returns the authenticated user's own account fields
-  plus all of their owned Beds, PlantInstances, Events, SeedBatches and Reminders as structured JSON,
-  explicitly excluding internal-only fields (password hash, refresh tokens, status).
+  WHAT: Add `GET /api/v1/users/me/export` that returns, as one JSON response, the authenticated user's
+  account fields (email, username, sign-in providers, roles, createdAt, terms acceptance) plus all of
+  their locations, beds, crops (active and ended), reminders, bookmarks and plant likes, explicitly
+  excluding internal-only fields (password hash, email tokens, document version).
   ```
 
 ## Iteration 93: Record Terms Acceptance at Sign-Up

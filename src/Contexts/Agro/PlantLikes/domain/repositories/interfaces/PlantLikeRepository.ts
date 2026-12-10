@@ -26,4 +26,6 @@ export interface PlantLikeRepository {
    * `likedAt` on the idempotent `200` like path.
    */
   find(userId: string, plantId: string): Promise<Nullable<PlantLike>>;
+  /** Every like of the owner, in no particular order, outside any transaction. */
+  findAllOwnedBy(userId: string): Promise<PlantLike[]>;
 }
