@@ -514,6 +514,38 @@ describe('MongoReminderRepository', () => {
     });
   });
 
+  describe('findAllOwnedBy', () => {
+    it("returns every reminder of the owner, whatever its status, and none of another user's", async () => {
+      const userId = randomUserId();
+      const own = [
+        ReminderMother.pendingForBed({ userId }),
+        ReminderMother.completed({ userId }),
+        ReminderMother.dismissed({ userId })
+      ];
+      await createAll([
+        ...own,
+        ReminderMother.pendingForBed({ userId: randomUserId() })
+      ]);
+
+      const found = await repository.findAllOwnedBy(userId);
+
+      expect(idsOf(found)).toEqual(idsOf(own));
+      expect(
+        found
+          .map((reminder) => reminder.status)
+          .sort((a, b) => a.localeCompare(b))
+      ).toEqual(['completed', 'dismissed', 'pending']);
+    });
+
+    it('returns an empty list for a user who owns no reminder', async () => {
+      await createAll([ReminderMother.pendingForBed()]);
+
+      await expect(repository.findAllOwnedBy(randomUserId())).resolves.toEqual(
+        []
+      );
+    });
+  });
+
   describe('findPendingForBed', () => {
     it('should return every pending bed reminder of the bed, of any type, and none resolved nor of its crops', async () => {
       const userId = randomUserId();

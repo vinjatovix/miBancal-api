@@ -66,6 +66,12 @@ export class ReminderRepositoryMock
     };
   }
 
+  async findAllOwnedBy(userId: string): Promise<Reminder[]> {
+    return Array.from(this.storage.values())
+      .filter((reminder) => reminder.userId === userId)
+      .map((reminder) => this.toDomain(this.toPrimitives(reminder)));
+  }
+
   async findPendingForBed(userId: string, bedId: string): Promise<Reminder[]> {
     this.findPendingForBedMock(userId, bedId);
 

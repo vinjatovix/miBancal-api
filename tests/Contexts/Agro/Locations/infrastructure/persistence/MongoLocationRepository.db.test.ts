@@ -289,6 +289,38 @@ describe('MongoLocationRepository', () => {
     });
   });
 
+  describe('findAllOwnedBy', () => {
+    it("returns every location of the owner, deleted ones included, and none of another user's", async () => {
+      const userId = randomUserId();
+      const active = LocationFactory.domainBase({
+        userId,
+        name: LocationFactory.randomName()
+      });
+      const deleted = LocationFactory.deleted({
+        userId,
+        name: LocationFactory.randomName()
+      });
+      const foreign = LocationFactory.domainBase({});
+      for (const location of [active, deleted, foreign]) {
+        await repository.create(location);
+      }
+
+      const found = await repository.findAllOwnedBy(userId);
+
+      expect(
+        found.map((location) => location.id).sort((a, b) => a.localeCompare(b))
+      ).toEqual([active.id, deleted.id].sort((a, b) => a.localeCompare(b)));
+    });
+
+    it('returns an empty list for a user who owns no location', async () => {
+      await repository.create(LocationFactory.domainBase({}));
+
+      await expect(repository.findAllOwnedBy(randomUserId())).resolves.toEqual(
+        []
+      );
+    });
+  });
+
   describe('query index execution analysis', () => {
     it('reads locations by id through an index, never COLLSCAN', async () => {
       const userId = randomUserId();

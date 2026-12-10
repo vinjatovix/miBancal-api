@@ -1,0 +1,123 @@
+import type { BedRepository } from '../../../Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import { bedDomainMapper } from '../../../Agro/Beds/mappers/bedDomainMapper.js';
+import type { UserBookmarksRepository } from '../../../Agro/Bookmarks/domain/repositories/interfaces/UserBookmarksRepository.js';
+import type { LocationRepository } from '../../../Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
+import { locationDomainMapper } from '../../../Agro/Locations/mappers/locationDomainMapper.js';
+import type { PlantInstanceRepository } from '../../../Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import type { PlantLikeRepository } from '../../../Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
+import type { ReminderRepository } from '../../../Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
+import type { AuthRepository } from '../../../Auth/domain/repositories/interfaces/AuthRepository.js';
+import { createUserId } from '../../../Auth/domain/UserId.js';
+import { ensureFound } from '../../../shared/application/utils/ensureFound.js';
+import {
+  referencedPlantIds,
+  toAccountExport,
+  toPersonalDataSections,
+  type OwnedRecords,
+  type PlantNamesById
+} from '../exportSections.js';
+import type { PlantNameReader } from '../queries/index.js';
+import {
+  PERSONAL_DATA_EXPORT_FORMAT_VERSION,
+  type PersonalDataExport
+} from '../types/index.js';
+
+export type ExportPersonalDataRequest = {
+  userId: string;
+};
+
+export type ExportPersonalDataDependencies = {
+  authRepository: AuthRepository;
+  locationRepository: LocationRepository;
+  bedRepository: BedRepository;
+  plantInstanceRepository: PlantInstanceRepository;
+  reminderRepository: ReminderRepository;
+  userBookmarksRepository: UserBookmarksRepository;
+  plantLikeRepository: PlantLikeRepository;
+  plantNameReader: PlantNameReader;
+  clock: () => Date;
+};
+
+export class ExportPersonalData {
+  private readonly authRepository: AuthRepository;
+  private readonly locationRepository: LocationRepository;
+  private readonly bedRepository: BedRepository;
+  private readonly plantInstanceRepository: PlantInstanceRepository;
+  private readonly reminderRepository: ReminderRepository;
+  private readonly userBookmarksRepository: UserBookmarksRepository;
+  private readonly plantLikeRepository: PlantLikeRepository;
+  private readonly plantNameReader: PlantNameReader;
+  private readonly clock: () => Date;
+
+  constructor({
+    authRepository,
+    locationRepository,
+    bedRepository,
+    plantInstanceRepository,
+    reminderRepository,
+    userBookmarksRepository,
+    plantLikeRepository,
+    plantNameReader,
+    clock
+  }: ExportPersonalDataDependencies) {
+    this.authRepository = authRepository;
+    this.locationRepository = locationRepository;
+    this.bedRepository = bedRepository;
+    this.plantInstanceRepository = plantInstanceRepository;
+    this.reminderRepository = reminderRepository;
+    this.userBookmarksRepository = userBookmarksRepository;
+    this.plantLikeRepository = plantLikeRepository;
+    this.plantNameReader = plantNameReader;
+    this.clock = clock;
+  }
+
+  async execute({
+    userId
+  }: ExportPersonalDataRequest): Promise<PersonalDataExport> {
+    const exportedAt = this.clock().toISOString();
+    const [user, records] = await Promise.all([
+      this.authRepository.searchById(userId),
+      this.ownedRecords(userId)
+    ]);
+    const account = ensureFound(user, 'User', userId).toPrimitives();
+    const names = await this.namesOf(referencedPlantIds(records));
+
+    return {
+      exportedAt,
+      formatVersion: PERSONAL_DATA_EXPORT_FORMAT_VERSION,
+      account: toAccountExport(account),
+      ...toPersonalDataSections(records, names)
+    };
+  }
+
+  private async ownedRecords(userId: string): Promise<OwnedRecords> {
+    const [locations, beds, crops, reminders, bookmarks, plantLikes] =
+      await Promise.all([
+        this.locationRepository.findAllOwnedBy(userId),
+        this.bedRepository.findAllOwnedBy(userId),
+        this.plantInstanceRepository.findAllOwnedBy(userId),
+        this.reminderRepository.findAllOwnedBy(userId),
+        this.userBookmarksRepository.findByUserId(createUserId(userId)),
+        this.plantLikeRepository.findAllOwnedBy(userId)
+      ]);
+
+    return {
+      locations: locations.map((location) =>
+        locationDomainMapper.toPrimitives(location)
+      ),
+      beds: beds.map((bed) => bedDomainMapper.toPrimitives(bed)),
+      crops: crops.map((crop) => crop.toPrimitives()),
+      reminders: reminders.map((reminder) => reminder.toPrimitives()),
+      bookmarks: bookmarks?.toPrimitives() ?? null,
+      plantLikes: plantLikes.map((like) => like.toPrimitives())
+    };
+  }
+
+  private async namesOf(plantIds: readonly string[]): Promise<PlantNamesById> {
+    if (plantIds.length === 0) return new Map();
+
+    const names = await this.plantNameReader.findNamesByIds(plantIds);
+
+    return new Map(names.map((entry) => [entry.id, entry]));
+  }
+}

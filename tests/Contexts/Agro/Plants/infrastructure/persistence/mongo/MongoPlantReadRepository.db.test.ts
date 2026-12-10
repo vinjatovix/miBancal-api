@@ -568,6 +568,56 @@ describe('MongoPlantReadRepository', () => {
     });
   });
 
+  describe('findNamesByIds', () => {
+    const namesOf = (plant: Plant) => {
+      const { name, scientificName } = plant.identity.toPrimitives();
+
+      return { id: plant.id, name: name.primary, scientificName };
+    };
+
+    const byId = <T extends { id: string }>(items: readonly T[]): T[] =>
+      [...items].sort((a, b) => a.id.localeCompare(b.id));
+
+    it('returns the id and both names of active and deleted plants among the ids', async () => {
+      const active = PlantFactory.random();
+      const retired = deleted(PlantFactory.random());
+      await saveAll([active, retired, PlantFactory.random()]);
+
+      const names = await readRepository.findNamesByIds([
+        active.id,
+        retired.id
+      ]);
+
+      expect(byId(names)).toEqual(byId([namesOf(active), namesOf(retired)]));
+    });
+
+    it('omits unknown ids and ids that are not UUIDs', async () => {
+      const plant = PlantFactory.random();
+      await saveAll([plant]);
+
+      const names = await readRepository.findNamesByIds([
+        plant.id,
+        random.uuid(),
+        'not-a-uuid'
+      ]);
+
+      expect(names).toEqual([namesOf(plant)]);
+    });
+
+    it('returns one entry for an id sent several times', async () => {
+      const plant = PlantFactory.random();
+      await saveAll([plant]);
+
+      const names = await readRepository.findNamesByIds([plant.id, plant.id]);
+
+      expect(names).toEqual([namesOf(plant)]);
+    });
+
+    it('returns an empty list when no id is given', async () => {
+      await expect(readRepository.findNamesByIds([])).resolves.toEqual([]);
+    });
+  });
+
   describe('pages read in parallel', () => {
     const PAGE_SIZE = 2;
     const byName = new Intl.Collator('es', { sensitivity: 'accent' });

@@ -78,6 +78,14 @@ export class MongoBedRepository
     return documents.map((doc) => this.toDomain(doc as MongoBedDocument));
   }
 
+  async findAllOwnedBy(userId: string): Promise<Bed[]> {
+    const documents = await this.collection()
+      .find<MongoBedDocument>({ userId: toMongoId(userId) })
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   async findOwnedActiveById(
     id: string,
     userId: string

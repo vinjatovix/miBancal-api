@@ -157,6 +157,10 @@ import type {
 } from '../../../Contexts/Auth/application/useCases/index.js';
 import type { MongoAuthRepository } from '../../../Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import type { CheckHealth } from '../../../Contexts/health/application/useCases/CheckHealth.js';
+import type {
+  ExportPersonalData,
+  PlantNameReader
+} from '../../../Contexts/PersonalData/application/index.js';
 import type { BackgroundTasks } from '../../../Contexts/shared/application/background/index.js';
 import type { CacheRepository } from '../../../Contexts/shared/application/cache/index.js';
 import type { EventBus } from '../../../Contexts/shared/application/eventBus/index.js';
@@ -281,6 +285,7 @@ import type {
 } from '../controllers/Reminders/index.js';
 import type {
   ChangeUserRolesController,
+  ExportPersonalDataController,
   GetUserProfileController,
   LookupUserController,
   UpdateUserProfileController
@@ -313,6 +318,7 @@ export type ContainerCradle = {
   familySummaryReader: FamilySummaryReader & PlantRelationFamilySummaryReader;
   plantAnomalyListReader: PlantAnomalyListReader;
   plantRotationTraitsReader: PlantRotationTraitsReader;
+  plantNameReader: PlantNameReader;
   plantSummaryReader: PlantSummaryReader;
   remedySummaryReader: RemedySummaryReader;
   mailer: Mailer;
@@ -384,6 +390,7 @@ export type ContainerCradle = {
   refreshToken: RefreshToken;
   updatePasswordLocal: UpdatePasswordLocal;
   changeUserRoles: ChangeUserRoles;
+  exportPersonalData: ExportPersonalData;
   getUserProfile: GetUserProfile;
   lookupUser: LookupUser;
   updateUserProfile: UpdateUserProfile;
@@ -468,6 +475,7 @@ export type ContainerCradle = {
   refreshTokenController: RefreshTokenController;
   updatePasswordLocalController: UpdatePasswordLocalController;
   changeUserRolesController: ChangeUserRolesController;
+  exportPersonalDataController: ExportPersonalDataController;
   getUserProfileController: GetUserProfileController;
   lookupUserController: LookupUserController;
   updateUserProfileController: UpdateUserProfileController;

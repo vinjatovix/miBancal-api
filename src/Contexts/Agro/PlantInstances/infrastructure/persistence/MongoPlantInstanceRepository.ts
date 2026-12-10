@@ -186,6 +186,14 @@ export class MongoPlantInstanceRepository
     return documents.map((doc) => this.toDomain(doc));
   }
 
+  async findAllOwnedBy(userId: string): Promise<PlantInstance[]> {
+    const documents = await this.collection()
+      .find<MongoPlantInstanceDocument>({ userId: toMongoId(userId) })
+      .toArray();
+
+    return documents.map((doc) => this.toDomain(doc));
+  }
+
   async listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>> {

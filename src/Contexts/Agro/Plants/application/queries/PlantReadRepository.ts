@@ -5,6 +5,7 @@ import type {
 } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { PlantFilter } from '../../domain/entities/types/PlantFilter.js';
+import type { PlantCatalogNames } from './PlantCatalogNames.js';
 import type { PlantField, PlantSparseView } from './PlantReadView.js';
 import type { PlantSummary } from './PlantSummary.js';
 import type { PlantTaxonomy } from './PlantTaxonomy.js';
@@ -51,4 +52,9 @@ export interface PlantReadRepository {
   findTaxonomiesByIds(
     ids: readonly string[]
   ): Promise<readonly PlantTaxonomy[]>;
+  /**
+   * The names of the stored plants among `ids`, deleted ones included, in one
+   * read. Unknown ids, and ids that are not UUIDs, are simply missing.
+   */
+  findNamesByIds(ids: readonly string[]): Promise<readonly PlantCatalogNames[]>;
 }

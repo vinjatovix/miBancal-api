@@ -65,6 +65,11 @@ export const lookupUserRequest = {
   body: emptyBody
 } satisfies RequestSchemas;
 
+export const exportPersonalDataRequest = {
+  query: emptyQuery,
+  body: emptyBody
+} satisfies RequestSchemas;
+
 export const getUserProfileRequest = {
   query: emptyQuery,
   body: emptyBody

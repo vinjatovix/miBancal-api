@@ -102,6 +102,12 @@ export class LocationRepositoryMock
     );
   }
 
+  async findAllOwnedBy(userId: string): Promise<Location[]> {
+    return Array.from(this.storage.values())
+      .filter((location) => location.userId === userId)
+      .map((location) => this.toDomain(this.toPrimitives(location)));
+  }
+
   protected toDomain(primitives: LocationPrimitives): Location {
     return locationDomainMapper.fromPrimitives(primitives);
   }

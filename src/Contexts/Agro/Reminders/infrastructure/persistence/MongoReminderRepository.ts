@@ -124,6 +124,14 @@ export class MongoReminderRepository
     return this.findAll({ ...options, sort: withDayOrder(options.sort) });
   }
 
+  async findAllOwnedBy(userId: string): Promise<Reminder[]> {
+    const documents = await this.collection()
+      .find<MongoReminderDocument>({ userId: toMongoId(userId) })
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   async findPendingForBed(userId: string, bedId: string): Promise<Reminder[]> {
     return this.findAllPending({
       userId: toMongoId(userId),

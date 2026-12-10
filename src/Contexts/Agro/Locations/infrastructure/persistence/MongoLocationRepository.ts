@@ -176,4 +176,12 @@ export class MongoLocationRepository
 
     return documents.map((document) => this.toDomain(document));
   }
+
+  async findAllOwnedBy(userId: string): Promise<Location[]> {
+    const documents = await this.collection()
+      .find<MongoLocationDocument>({ userId: toMongoId(userId) })
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
 }

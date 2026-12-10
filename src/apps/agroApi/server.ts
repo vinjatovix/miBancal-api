@@ -28,7 +28,7 @@ const buildCorsOptions = (allowedOriginsConfig: string): cors.CorsOptions => {
     origin: allowedOrigins,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
     // `allowedHeaders` stays unset so requested headers (incl. If-Match) are reflected.
-    exposedHeaders: ['ETag'],
+    exposedHeaders: ['ETag', 'Content-Disposition'],
     credentials: true
   };
 };

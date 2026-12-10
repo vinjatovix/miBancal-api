@@ -2,6 +2,7 @@ import type { Router } from 'express';
 
 import {
   changeUserRolesRequest,
+  exportPersonalDataRequest,
   getUserProfileRequest,
   lookupUserRequest,
   updateUserProfileRequest
@@ -20,13 +21,20 @@ const prefix = API_PREFIXES.users;
 
 export const registerRoutes: RegisterRoutes = (router: Router): void => {
   // Registered before `/:userId/roles` so fixed path segments (`lookup`,
-  // `profile`) are never captured as a `:userId`.
+  // `me`, `profile`) are never captured as a `:userId`.
   router.get(
     `${prefix}/lookup`,
     auth,
     isAdmin,
     validateRequest(lookupUserRequest),
     userApiInvoker('lookupUser')
+  );
+
+  router.get(
+    `${prefix}/me/export`,
+    auth,
+    validateRequest(exportPersonalDataRequest),
+    userApiInvoker('exportPersonalData')
   );
 
   router.get(

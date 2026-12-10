@@ -66,6 +66,8 @@ export interface PlantInstanceRepository {
     userId: string
   ): Promise<Nullable<PlantInstance>>;
   findOwnedActiveByIds(ids: string[], userId: string): Promise<PlantInstance[]>;
+  /** Every crop of the owner, removed ones included, in no particular order. */
+  findAllOwnedBy(userId: string): Promise<PlantInstance[]>;
   listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>>;

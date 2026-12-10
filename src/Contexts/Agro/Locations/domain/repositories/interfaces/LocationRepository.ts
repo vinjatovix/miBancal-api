@@ -25,6 +25,8 @@ export interface LocationRepository {
   ): Promise<Nullable<Location>>;
   /** Active locations of the owner, ordered by name under the `es`/strength-1 collation, then by id. */
   findByUserId(userId: string): Promise<Location[]>;
+  /** Every location of the owner, deleted ones included, in no particular order. */
+  findAllOwnedBy(userId: string): Promise<Location[]>;
   findAll(
     options?: QueryOptions<LocationFilter>
   ): Promise<PaginatedResult<Location>>;

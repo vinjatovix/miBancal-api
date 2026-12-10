@@ -4,11 +4,12 @@ Feature: Cross-origin access to version headers
   As a front-end client on an allowed origin
   I want to read the ETag and send If-Match cross-origin
 
-  Scenario: The ETag header is exposed to allowed origins
+  Scenario: The ETag and Content-Disposition headers are exposed to allowed origins
     Given a family exists
     When I send a GET request to "/api/v1/families/<familyId>" from origin "http://localhost:3377"
     Then the response status code should be 200
     And the response header "Access-Control-Expose-Headers" should include "ETag"
+    And the response header "Access-Control-Expose-Headers" should include "Content-Disposition"
     And the response ETag should match the body version
     And response matches OpenAPI contract
 

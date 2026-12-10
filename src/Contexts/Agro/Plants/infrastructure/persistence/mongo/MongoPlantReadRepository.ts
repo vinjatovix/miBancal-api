@@ -19,6 +19,7 @@ import {
 } from '../../../../../shared/infrastructure/persistence/mongo/MongoReadRepository.js';
 import { withIdTieBreak } from '../../../../../shared/infrastructure/persistence/mongo/withIdTieBreak.js';
 import type {
+  PlantCatalogNames,
   PlantField,
   PlantReadRepository,
   PlantReadView,
@@ -323,6 +324,30 @@ export class MongoPlantReadRepository
             ...(doc.image.source && { source: doc.image.source })
           }
         : null
+    }));
+  }
+
+  async findNamesByIds(
+    ids: readonly string[]
+  ): Promise<readonly PlantCatalogNames[]> {
+    const mongoIds = [...new Set(ids)].filter(validateUuid).map(toMongoId);
+    if (mongoIds.length === 0) return [];
+
+    const filter: UnknownRecord = { _id: { $in: mongoIds } };
+    const documents = await this.collection()
+      .find<StoredPlantDocument>(filter, {
+        projection: {
+          _id: 1,
+          'identity.name.primary': 1,
+          'identity.scientificName': 1
+        }
+      })
+      .toArray();
+
+    return documents.map((doc) => ({
+      id: fromMongoId(doc._id),
+      name: doc.identity.name.primary,
+      scientificName: doc.identity.scientificName
     }));
   }
 }

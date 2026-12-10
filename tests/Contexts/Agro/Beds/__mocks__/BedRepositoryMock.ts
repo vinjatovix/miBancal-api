@@ -52,6 +52,12 @@ export class BedRepositoryMock
       .map((bed) => this.toDomain(this.toPrimitives(bed)));
   }
 
+  async findAllOwnedBy(userId: string): Promise<Bed[]> {
+    return Array.from(this.storage.values())
+      .filter((bed) => bed.userId === userId)
+      .map((bed) => this.toDomain(this.toPrimitives(bed)));
+  }
+
   findOwnedByIdsCalls(): Array<[string[], string]> {
     return this.findOwnedByIdsMock.mock.calls as Array<[string[], string]>;
   }

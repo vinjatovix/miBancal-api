@@ -282,6 +282,13 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
       .map((crop) => crop.id);
   }
 
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async findAllOwnedBy(userId: string): Promise<PlantInstance[]> {
+    return Array.from(this.storage.values())
+      .filter((crop) => crop.userId === userId)
+      .map(detached);
+  }
+
   assertFindIdsRetiredWithBedHasBeenCalledWith(
     bedId: string,
     userId: string,

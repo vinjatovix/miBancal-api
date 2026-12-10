@@ -2379,6 +2379,41 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/users/me/export:
+    get:
+      tags: [Users]
+      summary: Download a copy of all the personal data the app holds about the requester
+      description: >
+        Returns, as one JSON document offered as a file to download, the
+        authenticated user's account details and every record they own:
+        gardens (locations), beds, crops, reminders, bookmarks and plant
+        likes, in every state the app keeps them (deleted gardens and beds,
+        ended crops, reminders in every status). Catalog plants appear by
+        reference (id and names). Credentials, email tokens, external
+        provider account ids and document versions are never included.
+        Computed on each request and never stored; no pagination, no ETag,
+        and marked so that no cache keeps a copy. Only ever concerns the
+        requester: there is no way to export another user's data.
+      operationId: exportPersonalData
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The requester's personal data export.
+          headers:
+            Content-Disposition:
+              $ref: '#/components/headers/PersonalDataExportDisposition'
+            Cache-Control:
+              $ref: '#/components/headers/NoStoreCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonalDataExport'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/users/{userId}/roles:
     patch:
       tags: [Users]
@@ -3302,6 +3337,22 @@ components:
         pattern: '^"(0|[1-9][0-9]*)(?:-(0|[1-9][0-9]*))?"$'
         example: '"4"'
 
+    PersonalDataExportDisposition:
+      description: >
+        Offers the answer as a file named with the UTC day it was produced.
+        The name holds no personal data. Exposed to browsers through CORS.
+      required: true
+      schema:
+        type: string
+        pattern: '^attachment; filename="agro-data-export-\d{4}-\d{2}-\d{2}\.json"$'
+        example: 'attachment; filename="agro-data-export-2026-12-10.json"'
+
+    NoStoreCacheControl:
+      description: No browser or intermediary may keep a copy of the answer.
+      required: true
+      schema:
+        type: string
+        enum: [no-store]
   parameters:
     PlantInstanceInclude:
       name: include
@@ -9591,6 +9642,252 @@ components:
       properties:
         scheduledDate: { $ref: '#/components/schemas/SortDirection' }
 
+    PersonalDataExport:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          exportedAt,
+          formatVersion,
+          account,
+          locations,
+          beds,
+          crops,
+          reminders,
+          bookmarks,
+          plantLikes
+        ]
+      properties:
+        exportedAt:
+          type: string
+          format: date-time
+          description: When the export was produced (UTC).
+        formatVersion:
+          type: integer
+          enum: [1]
+          description: Version of this document's format; raised on any breaking change.
+        account:
+          $ref: '#/components/schemas/ExportedAccount'
+        locations:
+          type: array
+          items: { $ref: '#/components/schemas/ExportedLocation' }
+        beds:
+          type: array
+          items: { $ref: '#/components/schemas/ExportedBed' }
+        crops:
+          type: array
+          items: { $ref: '#/components/schemas/ExportedCrop' }
+        reminders:
+          type: array
+          items: { $ref: '#/components/schemas/ExportedReminder' }
+        bookmarks:
+          type: array
+          items: { $ref: '#/components/schemas/ExportedBookmark' }
+        plantLikes:
+          type: array
+          items: { $ref: '#/components/schemas/ExportedPlantLike' }
+
+    ExportedAccount:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          email,
+          username,
+          emailValidated,
+          signInMethods,
+          roles,
+          createdAt,
+          updatedAt
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        username: { type: string }
+        emailValidated: { type: boolean }
+        signInMethods:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [provider, linkedAt]
+            properties:
+              provider:
+                { type: string, enum: [local, google, github, facebook] }
+              linkedAt: { type: string, format: date-time }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/Role' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        termsAcceptance:
+          description: Absent on accounts created before sign-up recorded the accepted terms.
+          type: object
+          additionalProperties: false
+          required: [version, acceptedAt]
+          properties:
+            version: { type: string, minLength: 1 }
+            acceptedAt: { type: string, format: date-time }
+
+    ExportedRecordStatus:
+      type: string
+      enum: [active, deleted]
+
+    ExportedLocation:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        northAngle: { type: number }
+        status: { $ref: '#/components/schemas/ExportedRecordStatus' }
+        deletedAt:
+          type: string
+          format: date-time
+          description: Present only when `status` is `deleted`.
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ExportedBed:
+      type: object
+      additionalProperties: false
+      required: [id, name, width, height, depth, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        locationId:
+          type: string
+          format: uuid
+          description: Absent when the bed is not placed in a garden.
+        name: { type: string }
+        width: { type: number }
+        height: { type: number }
+        depth: { type: number }
+        latitude: { type: number }
+        longitude: { type: number }
+        position: { $ref: '#/components/schemas/BedPosition' }
+        rotation: { type: number }
+        netOrientation: { type: number }
+        environment: { $ref: '#/components/schemas/BedEnvironment' }
+        bedType: { $ref: '#/components/schemas/BedType' }
+        status: { $ref: '#/components/schemas/ExportedRecordStatus' }
+        deletedAt:
+          type: string
+          format: date-time
+          description: Present only when `status` is `deleted`.
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CatalogPlantReference:
+      type: object
+      additionalProperties: false
+      required: [id]
+      description: >
+        A catalog plant named by the user's record. `name` and
+        `scientificName` are present while the catalog still holds the
+        plant (soft-deleted plants included).
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        scientificName: { type: string }
+
+    ExportedCrop:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          bedId,
+          plant,
+          growthStatus,
+          instanceStatus,
+          sownAt,
+          createdAt,
+          updatedAt
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        bedId:
+          type: string
+          format: uuid
+          description: Exported as stored, even if the bed no longer exists.
+        plant: { $ref: '#/components/schemas/CatalogPlantReference' }
+        position: { $ref: '#/components/schemas/Coordinates' }
+        growthStatus: { $ref: '#/components/schemas/CropGrowthStatus' }
+        instanceStatus:
+          { $ref: '#/components/schemas/PlantInstanceLifecycleStatus' }
+        sownAt: { $ref: '#/components/schemas/CalendarDate' }
+        boughtSeedling: { $ref: '#/components/schemas/BoughtSeedling' }
+        transplantedAt: { $ref: '#/components/schemas/CalendarDate' }
+        transplants:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/TransplantRecord' }
+        removedAt: { type: string, format: date-time }
+        endReason: { $ref: '#/components/schemas/CropEndReason' }
+        endedAt: { $ref: '#/components/schemas/CalendarDate' }
+        variety: { type: string }
+        notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ExportedReminder:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          scope,
+          bedId,
+          type,
+          scheduledDate,
+          status,
+          origin,
+          createdAt,
+          updatedAt
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        scope: { $ref: '#/components/schemas/ReminderScope' }
+        bedId: { type: string, format: uuid }
+        plantInstanceIds:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/ReminderType' }
+        scheduledDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/ReminderStatus' }
+        resolvedAt: { type: string, format: date-time }
+        dismissedReason:
+          { $ref: '#/components/schemas/ReminderDismissedReason' }
+        resolutionCode: { $ref: '#/components/schemas/ReminderResolutionCode' }
+        notes: { $ref: '#/components/schemas/ReminderNotes' }
+        origin: { $ref: '#/components/schemas/ReminderOrigin' }
+        anomalySlug: { $ref: '#/components/schemas/ReminderAnomalySlug' }
+        cause: { $ref: '#/components/schemas/ReminderCause' }
+        deferral: { $ref: '#/components/schemas/ReminderDeferral' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ExportedBookmark:
+      type: object
+      additionalProperties: false
+      required: [plant, bookmarkedAt]
+      properties:
+        plant: { $ref: '#/components/schemas/CatalogPlantReference' }
+        bookmarkedAt: { type: string, format: date-time }
+
+    ExportedPlantLike:
+      type: object
+      additionalProperties: false
+      required: [plant, likedAt]
+      properties:
+        plant: { $ref: '#/components/schemas/CatalogPlantReference' }
+        likedAt: { type: string, format: date-time }
   responses:
     UnprocessableEntityError:
       description: >

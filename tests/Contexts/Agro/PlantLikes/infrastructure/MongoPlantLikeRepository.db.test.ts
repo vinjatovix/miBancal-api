@@ -108,6 +108,35 @@ describe('MongoPlantLikeRepository (integration)', () => {
     });
   });
 
+  describe('findAllOwnedBy', () => {
+    const otherPlantId = '6ba7b810-9dad-11d1-80b4-00c04fd430c3';
+
+    it("returns every like of the owner and none of another user's", async () => {
+      const first = PlantLikeMother.of(userId, plantId);
+      const second = PlantLikeMother.of(userId, otherPlantId);
+      for (const like of [
+        first,
+        second,
+        PlantLikeMother.of(otherUserId, plantId)
+      ]) {
+        await likeRepository.add(like);
+      }
+
+      const found = await likeRepository.findAllOwnedBy(userId);
+
+      expect(
+        found.map((like) => like.plantId).sort((a, b) => a.localeCompare(b))
+      ).toEqual([plantId, otherPlantId].sort((a, b) => a.localeCompare(b)));
+      expect(found.every((like) => like.userId === userId)).toBe(true);
+    });
+
+    it('returns an empty list for a user who liked nothing', async () => {
+      await likeRepository.add(PlantLikeMother.of(otherUserId, plantId));
+
+      await expect(likeRepository.findAllOwnedBy(userId)).resolves.toEqual([]);
+    });
+  });
+
   describe('concurrency', () => {
     it('stores distinct likes when different users like the same plant concurrently', async () => {
       const userLike = PlantLikeMother.of(userId, plantId);
