@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   PlantSummaryReader,
   PlantSummaryView
@@ -8,16 +7,18 @@ export class PlantSummaryReaderMock implements PlantSummaryReader {
   readonly findSummariesByIdsMock = jest.fn();
   private readonly summaries = new Map<string, PlantSummaryView>();
 
-  async findSummariesByIds(
+  findSummariesByIds(
     ids: readonly string[]
   ): Promise<readonly PlantSummaryView[]> {
     this.findSummariesByIdsMock(ids);
 
-    return ids.flatMap((id) => {
-      const summary = this.summaries.get(id);
+    return Promise.resolve(
+      ids.flatMap((id) => {
+        const summary = this.summaries.get(id);
 
-      return summary ? [summary] : [];
-    });
+        return summary ? [summary] : [];
+      })
+    );
   }
 
   add(...summaries: PlantSummaryView[]): void {

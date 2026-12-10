@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   FamilySummaryReader,
   FamilySummaryView
@@ -16,10 +15,10 @@ export class PlantRelationFamilySummaryReaderMock implements FamilySummaryReader
     }
   }
 
-  async findById(id: string): Promise<Nullable<FamilySummaryView>> {
+  findById(id: string): Promise<Nullable<FamilySummaryView>> {
     this.findByIdMock(id);
 
-    return this.storage.get(id) ?? null;
+    return Promise.resolve(this.storage.get(id) ?? null);
   }
 
   assertNotCalled(): void {

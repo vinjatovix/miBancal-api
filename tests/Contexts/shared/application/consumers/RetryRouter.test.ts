@@ -3,6 +3,7 @@ import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
 import {
   ConsumerDispatchFailure,
   FailureClassifier,
+  type KafkaDomainEventEnvelope,
   LAST_ERROR_MAX_LENGTH,
   type MessagePublisher,
   type OutboundMessage,
@@ -12,7 +13,6 @@ import {
   RetryRouter
 } from '../../../../../src/Contexts/shared/application/consumers/index.js';
 import { InvalidArgumentException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
-import type { KafkaDomainEventEnvelope } from '../../../../../src/Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/index.js';
 import { buildRetryConfig } from './retryConfig.fixture.js';
 

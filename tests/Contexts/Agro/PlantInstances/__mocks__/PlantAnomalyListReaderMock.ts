@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   PlantAnomalyList,
   PlantAnomalyListReader
@@ -8,16 +7,18 @@ export class PlantAnomalyListReaderMock implements PlantAnomalyListReader {
   readonly findAnomalyListsByIdsMock = jest.fn();
   private readonly lists = new Map<string, PlantAnomalyList>();
 
-  async findAnomalyListsByIds(
+  findAnomalyListsByIds(
     ids: readonly string[]
   ): Promise<readonly PlantAnomalyList[]> {
     this.findAnomalyListsByIdsMock(ids);
 
-    return ids.flatMap((id) => {
-      const list = this.lists.get(id);
+    return Promise.resolve(
+      ids.flatMap((id) => {
+        const list = this.lists.get(id);
 
-      return list ? [list] : [];
-    });
+        return list ? [list] : [];
+      })
+    );
   }
 
   given(...lists: PlantAnomalyList[]): void {

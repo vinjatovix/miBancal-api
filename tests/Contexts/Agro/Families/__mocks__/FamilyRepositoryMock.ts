@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type { Family } from '../../../../../src/Contexts/Agro/Families/domain/entities/Family.js';
 import type { FamilyRepository } from '../../../../../src/Contexts/Agro/Families/domain/repositories/interfaces/FamilyRepository.js';
 import type { FamilyPrimitives } from '../../../../../src/Contexts/Agro/Families/domain/types/FamilyPrimitives.js';
@@ -11,14 +10,16 @@ export class FamilyRepositoryMock
   implements FamilyRepository
 {
   protected readonly findBySlugMock = jest.fn();
-  async findBySlug(slug: string): Promise<Nullable<Family>> {
+  findBySlug(slug: string): Promise<Nullable<Family>> {
     this.findBySlugMock(slug);
 
     const family = Array.from(this.storage.values()).find(
       (f) => f.slug === slug
     );
 
-    return family ? this.toDomain(this.toPrimitives(family)) : null;
+    return Promise.resolve(
+      family ? this.toDomain(this.toPrimitives(family)) : null
+    );
   }
 
   protected toDomain(primitives: FamilyPrimitives): Family {

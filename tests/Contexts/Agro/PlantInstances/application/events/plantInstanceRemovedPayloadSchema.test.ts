@@ -1,8 +1,6 @@
+import { plantInstanceRemovedPayloadSchema } from '../../../../../../src/Contexts/Agro/PlantInstances/application/events/index.js';
 import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
-import {
-  PlantInstanceRemoved,
-  plantInstanceRemovedPayloadSchema
-} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
+import { PlantInstanceRemoved } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
 
 describe('plantInstanceRemovedPayloadSchema', () => {

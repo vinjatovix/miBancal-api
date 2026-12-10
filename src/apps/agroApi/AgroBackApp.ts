@@ -1,3 +1,4 @@
+import type * as http from 'node:http';
 import type { MongoClient, Db } from 'mongodb';
 import type { AppLogger } from '../../Contexts/shared/plugins/logger.plugin.js';
 import {
@@ -72,7 +73,7 @@ export class AgroBackApp {
     }
   }
 
-  get httpServer() {
+  get httpServer(): http.Server | undefined {
     return this.server?.getHTTPServer();
   }
 

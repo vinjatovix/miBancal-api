@@ -157,7 +157,7 @@ afterAll(async () => {
 });
 
 describe('ChangeStreamOutboxTailer (real change stream)', () => {
-  describe('live forwarding (US1)', () => {
+  describe('live forwarding', () => {
     it('forwards live inserts exactly once, in ascending _id order, with full payload', async () => {
       const forwarder = new RecordingForwarder();
       const tailer = buildTailer(forwarder);
@@ -180,7 +180,7 @@ describe('ChangeStreamOutboxTailer (real change stream)', () => {
       });
     });
 
-    it('never forwards inserts from a rolled-back transaction (US1.3)', async () => {
+    it('never forwards inserts from a rolled-back transaction', async () => {
       const forwarder = new RecordingForwarder();
       const tailer = buildTailer(forwarder);
       const started = tailer.start();
@@ -230,7 +230,7 @@ describe('ChangeStreamOutboxTailer (real change stream)', () => {
     });
   });
 
-  describe('restart resume (US2)', () => {
+  describe('restart resume', () => {
     it('resumes from the stored token without replaying already-forwarded events', async () => {
       const forwarderA = new RecordingForwarder();
       const tailerA = buildTailer(forwarderA);
@@ -257,7 +257,7 @@ describe('ChangeStreamOutboxTailer (real change stream)', () => {
     });
   });
 
-  describe('rotated-oplog fallback and resilience (US3)', () => {
+  describe('rotated-oplog fallback and resilience', () => {
     it('serves the fallback catch-up query with an index scan and no in-memory sort', async () => {
       await insertOutbox();
       await insertOutbox();

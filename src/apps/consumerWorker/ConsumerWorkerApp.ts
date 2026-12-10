@@ -7,20 +7,19 @@ import type {
 import type { MongoClient } from 'mongodb';
 
 import {
-  ConsumerDispatchFailure,
   type ConsumerDispatcher,
+  ConsumerDispatchFailure,
   type DelayGate,
+  type KafkaDomainEventEnvelope,
+  kafkaDomainEventEnvelopeSchema,
   type MessageHeaders,
   type MessagePublisher,
   type RetryContext,
   type RetryRouter
 } from '../../Contexts/shared/application/consumers/index.js';
-import {
-  type KafkaDomainEventEnvelope,
-  kafkaDomainEventEnvelopeSchema,
-  type ProcessedEventsRepository
-} from '../../Contexts/shared/domain/events/index.js';
+import { type ProcessedEventsRepository } from '../../Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
+import { createError } from '../../shared/errors/index.js';
 import {
   DBClientFactory,
   DBConfigFactory
@@ -197,7 +196,7 @@ export class ConsumerWorkerApp {
     }
 
     if (claimTtlSeconds < topicRetentionSeconds) {
-      throw new Error(
+      throw createError.internal(
         `Processed-event claims expire after ${claimTtlSeconds} s, before the ${topicRetentionSeconds} s topic retention declared in KAFKA_TOPIC_RETENTION_SECONDS: a redelivered event could be applied twice`
       );
     }

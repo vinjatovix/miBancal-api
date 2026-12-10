@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type { PlantRelation } from '../../../../../src/Contexts/Agro/PlantRelations/domain/entities/PlantRelation.js';
 import type { PlantRelationRepository } from '../../../../../src/Contexts/Agro/PlantRelations/domain/repositories/interfaces/PlantRelationRepository.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
@@ -22,7 +21,7 @@ export class PlantRelationRepositoryMock implements PlantRelationRepository {
     }
   }
 
-  async save(relation: PlantRelation): Promise<void> {
+  save(relation: PlantRelation): Promise<void> {
     this.saveMock(relation);
     for (const existing of this.storage.values()) {
       if (
@@ -33,62 +32,73 @@ export class PlantRelationRepositoryMock implements PlantRelationRepository {
         existing.target.value === relation.target.value &&
         existing.mechanism === relation.mechanism
       ) {
-        throw new DomainConflictException(
-          `PlantRelation already exists between source '${relation.source.value ?? relation.source.scope}' and target '${relation.target.value ?? relation.target.scope}' with mechanism '${relation.mechanism}'`
+        return Promise.reject(
+          new DomainConflictException(
+            `PlantRelation already exists between source '${relation.source.value ?? relation.source.scope}' and target '${relation.target.value ?? relation.target.scope}' with mechanism '${relation.mechanism}'`
+          )
         );
       }
     }
     this.storage.set(relation.id, relation);
+    return Promise.resolve();
   }
 
-  async findById(id: string): Promise<Nullable<PlantRelation>> {
+  findById(id: string): Promise<Nullable<PlantRelation>> {
     this.findByIdMock(id);
-    return this.storage.get(id) ?? null;
+    return Promise.resolve(this.storage.get(id) ?? null);
   }
 
-  async findBySourcePlant(sourcePlantId: string): Promise<PlantRelation[]> {
+  findBySourcePlant(sourcePlantId: string): Promise<PlantRelation[]> {
     this.findBySourcePlantMock(sourcePlantId);
-    return [...this.storage.values()].filter(
-      // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
-      (r) => r.sourcePlantId === sourcePlantId
+    return Promise.resolve(
+      [...this.storage.values()].filter(
+        // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
+        (r) => r.sourcePlantId === sourcePlantId
+      )
     );
   }
 
-  async findByTargetPlant(targetPlantId: string): Promise<PlantRelation[]> {
+  findByTargetPlant(targetPlantId: string): Promise<PlantRelation[]> {
     this.findByTargetPlantMock(targetPlantId);
-    return [...this.storage.values()].filter(
-      // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
-      (r) => r.targetPlantId === targetPlantId
+    return Promise.resolve(
+      [...this.storage.values()].filter(
+        // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
+        (r) => r.targetPlantId === targetPlantId
+      )
     );
   }
 
-  async findBetweenPlants(
+  findBetweenPlants(
     sourcePlantId: string,
     targetPlantId: string
   ): Promise<PlantRelation[]> {
     this.findBetweenPlantsMock(sourcePlantId, targetPlantId);
-    return [...this.storage.values()].filter(
-      (r) =>
-        // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
-        r.sourcePlantId === sourcePlantId && r.targetPlantId === targetPlantId
+    return Promise.resolve(
+      [...this.storage.values()].filter(
+        (r) =>
+          // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
+          r.sourcePlantId === sourcePlantId && r.targetPlantId === targetPlantId
+      )
     );
   }
 
-  async findForPlantPair(
+  findForPlantPair(
     plantAId: string,
     plantBId: string
   ): Promise<PlantRelation[]> {
     this.findForPlantPairMock(plantAId, plantBId);
-    return [...this.storage.values()].filter(
-      (r) =>
-        // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
-        (r.sourcePlantId === plantAId && r.targetPlantId === plantBId) ||
-        // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
-        (r.sourcePlantId === plantBId && r.targetPlantId === plantAId)
+    return Promise.resolve(
+      [...this.storage.values()].filter(
+        (r) =>
+          // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
+          (r.sourcePlantId === plantAId && r.targetPlantId === plantBId) ||
+          // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
+          (r.sourcePlantId === plantBId && r.targetPlantId === plantAId)
+      )
     );
   }
 
-  async findApplicableForTaxa(criteria: {
+  findApplicableForTaxa(criteria: {
     readonly plantIds: readonly string[];
     readonly genera: readonly string[];
     readonly familyIds: readonly string[];
@@ -127,21 +137,23 @@ export class PlantRelationRepositoryMock implements PlantRelationRepository {
       return false;
     };
 
-    return [...this.storage.values()].filter(
-      (r) => matchesSource(r) && matchesTarget(r)
+    return Promise.resolve(
+      [...this.storage.values()].filter(
+        (r) => matchesSource(r) && matchesTarget(r)
+      )
     );
   }
 
-  async delete(id: string, expectedVersion?: number): Promise<boolean> {
+  delete(id: string, expectedVersion?: number): Promise<boolean> {
     this.deleteMock(id, expectedVersion);
     const existing = this.storage.get(id);
     if (!existing) {
-      return false;
+      return Promise.resolve(false);
     }
     if (expectedVersion !== undefined && existing.version !== expectedVersion) {
-      return false;
+      return Promise.resolve(false);
     }
-    return this.storage.delete(id);
+    return Promise.resolve(this.storage.delete(id));
   }
 
   assertSaveHasBeenCalledWith(relation: PlantRelation): void {

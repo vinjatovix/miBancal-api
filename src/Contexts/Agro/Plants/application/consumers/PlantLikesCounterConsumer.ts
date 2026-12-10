@@ -1,12 +1,10 @@
 import {
   type AppliedLogContext,
-  IdempotentDomainEventConsumer
+  IdempotentDomainEventConsumer,
+  type KafkaDomainEventEnvelope
 } from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import type {
-  KafkaDomainEventEnvelope,
-  ProcessedEventsRepository
-} from '../../../../shared/domain/events/index.js';
+import type { ProcessedEventsRepository } from '../../../../shared/domain/events/index.js';
 import type { AppLogger } from '../../../../shared/plugins/index.js';
 import type { PlantLikesCounterRepository } from '../../domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import type { PlantRepository } from '../../domain/repositories/interfaces/PlantRepository.js';

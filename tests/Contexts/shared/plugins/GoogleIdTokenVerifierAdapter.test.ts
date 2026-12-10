@@ -6,6 +6,7 @@ import {
 
 import { DomainServiceUnavailableException } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import { GoogleIdTokenVerifierAdapter } from '../../../../src/Contexts/shared/plugins/index.js';
+import { googleIdTokenPayload } from './__fixtures__/identityProviderPayloads.js';
 
 const CLIENT_ID = 'web-client-id.apps.googleusercontent.com';
 const ID_TOKEN = 'header.payload.signature';
@@ -46,12 +47,14 @@ describe('GoogleIdTokenVerifierAdapter', () => {
     verifySpy = jest
       .spyOn(OAuth2Client.prototype, 'verifySignedJwtWithCertsAsync')
       .mockResolvedValue(
-        ticketFor({
-          sub: 'google-sub',
-          email: 'person@example.com',
-          email_verified: true,
-          name: 'A Person'
-        })
+        ticketFor(
+          googleIdTokenPayload({
+            sub: 'google-sub',
+            email: 'person@example.com',
+            emailVerified: true,
+            name: 'A Person'
+          })
+        )
       );
     adapter = new GoogleIdTokenVerifierAdapter({ googleClientId: CLIENT_ID });
   });

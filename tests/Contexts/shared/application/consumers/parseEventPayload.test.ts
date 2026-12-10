@@ -1,9 +1,11 @@
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
 
-import { parseEventPayload } from '../../../../../src/Contexts/shared/application/consumers/index.js';
+import {
+  type KafkaDomainEventEnvelope,
+  parseEventPayload
+} from '../../../../../src/Contexts/shared/application/consumers/index.js';
 import { InvalidArgumentException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
-import type { KafkaDomainEventEnvelope } from '../../../../../src/Contexts/shared/domain/events/index.js';
 import { random } from '../../../shared/fixtures/random.js';
 
 const schema = z.object({ ownerId: z.uuid(), count: z.number() });

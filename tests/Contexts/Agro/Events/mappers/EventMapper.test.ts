@@ -1,5 +1,4 @@
-import { EventMapper } from '../../../../../../src/Contexts/Agro/Events/domain/mappers/EventMapper.js';
-import type { DomainEvent } from '../../../../../../src/Contexts/Agro/Events/domain/types/DomainEvent.js';
+import type { DomainEvent } from '../../../../../src/Contexts/Agro/Events/domain/types/DomainEvent.js';
 import type {
   FertilizationEventDocument,
   HarvestEventDocument,
@@ -7,8 +6,9 @@ import type {
   TransplantEventDocument,
   TreatmentEventDocument,
   WateringEventDocument
-} from '../../../../../../src/Contexts/Agro/Events/infrastructure/persistence/types/EventDocument.js';
-import { EventFactory } from '../mothers/EventFactory.js';
+} from '../../../../../src/Contexts/Agro/Events/infrastructure/persistence/types/EventDocument.js';
+import { EventMapper } from '../../../../../src/Contexts/Agro/Events/mappers/EventMapper.js';
+import { EventFactory } from '../domain/mothers/EventFactory.js';
 
 describe('EventMapper', () => {
   describe('toDomain', () => {

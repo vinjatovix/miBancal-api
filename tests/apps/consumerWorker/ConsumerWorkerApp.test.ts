@@ -275,7 +275,7 @@ const validEnvelope = (): string =>
   });
 
 describe('ConsumerWorkerApp', () => {
-  describe('startup (W-05)', () => {
+  describe('startup', () => {
     it('connects the retry producer, ensures retry/DLQ topics, and subscribes to main + retry topics only', async () => {
       const { app, kafkaConsumer, kafkaRetryProducer, messagePublisher } =
         buildHarness();

@@ -4,14 +4,12 @@ import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstance
 import { PlantInstanceRemoved } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
+import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/shared/application/consumers/index.js';
 import {
   DomainConcurrentModificationException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
-import type {
-  KafkaDomainEventEnvelope,
-  ProcessedEventsRepository
-} from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import type { ProcessedEventsRepository } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';

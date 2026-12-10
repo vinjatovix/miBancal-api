@@ -30,7 +30,7 @@ const parseDelays = (raw: string): number[] =>
   splitCsv(raw).map((token) => {
     const delay = Number(token);
     if (!Number.isInteger(delay) || delay <= 0) {
-      throw new Error(
+      throw createError.internal(
         `CONSUMER_RETRY_DELAYS_MS must list positive integers, received "${token}"`
       );
     }
@@ -42,7 +42,7 @@ const assertStrictlyAscending = (delays: readonly number[]): void => {
     const previous = delays[index - 1] ?? 0;
     const current = delays[index] ?? 0;
     if (current <= previous) {
-      throw new Error(
+      throw createError.internal(
         `CONSUMER_RETRY_DELAYS_MS must be strictly ascending, received ${delays.join(',')}`
       );
     }
@@ -54,7 +54,7 @@ const assertStrictlyAscending = (delays: readonly number[]): void => {
 const assertLadderEndsWithinSweepGrace = (delays: readonly number[]): void => {
   const ladderMs = delays.reduce((total, delay) => total + delay, 0);
   if (ladderMs >= CASCADE_GRACE_PERIOD_MS) {
-    throw new Error(
+    throw createError.internal(
       `CONSUMER_RETRY_DELAYS_MS must add up to less than the ${CASCADE_GRACE_PERIOD_MS} ms reconciliation sweep grace period, received ${ladderMs} ms`
     );
   }
@@ -80,7 +80,7 @@ const buildRetryConfig = (mainTopic: string): RetryConfig => {
   );
 
   if (delays.length !== maxRetries || labels.length !== maxRetries) {
-    throw new Error(
+    throw createError.internal(
       `CONSUMER_MAX_RETRIES (${maxRetries}) must match the number of retry delays (${delays.length}) and labels (${labels.length})`
     );
   }
@@ -123,7 +123,7 @@ const buildReconciliationConfig = (): { sweepIntervalMs: number } => {
     .asIntPositive();
 
   if (sweepIntervalMs === 0) {
-    throw new Error(
+    throw createError.internal(
       'CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS must be greater than zero'
     );
   }
@@ -164,7 +164,9 @@ function loadConsumerConfig() {
     .filter((broker) => broker.length > 0);
 
   if (brokers.length === 0) {
-    throw new Error('KAFKA_BROKERS must contain at least one valid broker');
+    throw createError.internal(
+      'KAFKA_BROKERS must contain at least one valid broker'
+    );
   }
 
   const topic = env.get('KAFKA_TOPIC').default('agro.domain.events').asString();

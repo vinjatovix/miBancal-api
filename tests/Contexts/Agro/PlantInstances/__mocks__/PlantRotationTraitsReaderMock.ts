@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   PlantRotationTraits,
   PlantRotationTraitsReader
@@ -8,16 +7,18 @@ export class PlantRotationTraitsReaderMock implements PlantRotationTraitsReader 
   readonly receivedIds: Array<readonly string[]> = [];
   private readonly traits = new Map<string, PlantRotationTraits>();
 
-  async findRotationTraitsByIds(
+  findRotationTraitsByIds(
     ids: readonly string[]
   ): Promise<readonly PlantRotationTraits[]> {
     this.receivedIds.push(ids);
 
-    return ids.flatMap((id) => {
-      const traits = this.traits.get(id);
+    return Promise.resolve(
+      ids.flatMap((id) => {
+        const traits = this.traits.get(id);
 
-      return traits ? [traits] : [];
-    });
+        return traits ? [traits] : [];
+      })
+    );
   }
 
   given(...traits: PlantRotationTraits[]): void {

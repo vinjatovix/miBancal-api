@@ -1,10 +1,10 @@
-import type { KafkaDomainEventEnvelope } from '../../domain/events/index.js';
 import type { AppLogger } from '../../plugins/index.js';
 import {
   ConsumerDispatchFailure,
   type ConsumerFailure
 } from './ConsumerDispatchFailure.js';
 import type { DomainEventConsumer } from './DomainEventConsumer.js';
+import type { KafkaDomainEventEnvelope } from './KafkaDomainEventEnvelope.js';
 
 export type ConsumerDispatcherDependencies = {
   consumers: readonly DomainEventConsumer[];

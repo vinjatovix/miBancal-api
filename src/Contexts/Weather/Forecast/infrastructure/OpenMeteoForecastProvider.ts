@@ -1,5 +1,6 @@
 import type { AppLogger } from '../../../shared/plugins/index.js';
 import { WeatherProviderUnavailableError } from '../../shared/domain/index.js';
+import { toOpenMeteoQuery } from '../../shared/infrastructure/openMeteo/openMeteoQuery.js';
 import type {
   ForecastProvider,
   ForecastRequest,
@@ -71,17 +72,19 @@ export class OpenMeteoForecastProvider implements ForecastProvider {
     this.logger.info(
       `Requesting weather forecast from Open-Meteo for coordinates ${latitude}, ${longitude}`
     );
-    const query = new URLSearchParams({
-      latitude: String(latitude),
-      longitude: String(longitude),
-      daily: FORECAST_DAILY_IDENTIFIERS.join(','),
-      hourly: FORECAST_HOURLY_IDENTIFIERS.join(','),
-      temperature_unit: 'celsius',
-      precipitation_unit: 'mm',
-      timezone: 'auto',
-      forecast_days: String(days),
-      past_days: String(pastDays)
-    });
+    const query = new URLSearchParams(
+      toOpenMeteoQuery({
+        latitude: String(latitude),
+        longitude: String(longitude),
+        daily: FORECAST_DAILY_IDENTIFIERS.join(','),
+        hourly: FORECAST_HOURLY_IDENTIFIERS.join(','),
+        temperatureUnit: 'celsius',
+        precipitationUnit: 'mm',
+        timezone: 'auto',
+        forecastDays: String(days),
+        pastDays: String(pastDays)
+      })
+    );
 
     try {
       return await this.fetchFn(`${this.forecastUrl}?${query.toString()}`, {

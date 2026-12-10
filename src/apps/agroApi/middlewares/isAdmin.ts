@@ -7,7 +7,11 @@ type RequestWithContainer = Request & {
   container: AppContainer;
 };
 
-export const isAdmin = (req: Request, res: Response, next: NextFunction) => {
+export const isAdmin = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
   const container = (req as RequestWithContainer).container;
 
   return EnsureAuthentication.isAdministrator(

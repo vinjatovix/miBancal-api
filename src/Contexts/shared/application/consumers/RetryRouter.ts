@@ -1,7 +1,7 @@
-import type { KafkaDomainEventEnvelope } from '../../domain/events/index.js';
 import type { AppLogger } from '../../plugins/index.js';
 import type { ConsumerDispatchFailure } from './ConsumerDispatchFailure.js';
 import type { FailureClassifier } from './FailureClassifier.js';
+import type { KafkaDomainEventEnvelope } from './KafkaDomainEventEnvelope.js';
 import type { MessagePublisher } from './MessagePublisher.js';
 import {
   LAST_ERROR_MAX_LENGTH,

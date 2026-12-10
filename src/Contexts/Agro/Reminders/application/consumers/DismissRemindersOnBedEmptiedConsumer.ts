@@ -1,20 +1,20 @@
 import {
   type AppliedLogContext,
   IdempotentDomainEventConsumer,
+  type KafkaDomainEventEnvelope,
   parseEventPayload
 } from '../../../../shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import type {
-  KafkaDomainEventEnvelope,
-  ProcessedEventsRepository
-} from '../../../../shared/domain/events/index.js';
+import type { ProcessedEventsRepository } from '../../../../shared/domain/events/index.js';
 import type { AppLogger } from '../../../../shared/plugins/index.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import {
-  PlantInstanceRemoved,
   plantInstanceRemovedFromBedPayloadSchema,
-  PlantInstanceTransplanted,
   plantInstanceTransplantedPayloadSchema
+} from '../../../PlantInstances/application/events/index.js';
+import {
+  PlantInstanceRemoved,
+  PlantInstanceTransplanted
 } from '../../../PlantInstances/domain/events/index.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';

@@ -1,6 +1,7 @@
 import { UUID } from 'bson';
 import { MongoClient } from 'mongodb';
 
+import { createError } from '../../../errors/index.js';
 import type { MongoConfig } from './interfaces/index.js';
 
 export class MongoClientFactory {
@@ -33,7 +34,7 @@ export class MongoClientFactory {
     attempt = 1
   ): Promise<MongoClient> {
     if (!config.connectionString) {
-      throw new Error(
+      throw createError.internal(
         `MongoClientFactory: connectionString is missing in config: ${JSON.stringify(config)}`
       );
     }
@@ -43,7 +44,7 @@ export class MongoClientFactory {
       process.env.JEST_WORKER_ID !== undefined;
 
     if (isTesting && config.connectionString.includes('mongodb.net')) {
-      throw new Error(
+      throw createError.internal(
         'MongoClientFactory: Connecting to Mongo Atlas (mongodb.net) in a test environment is strictly forbidden to prevent accidental data loss.'
       );
     }

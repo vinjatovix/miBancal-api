@@ -4,6 +4,7 @@ import { type Db, MongoServerError } from 'mongodb';
 import type { Nullable } from '../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../shared/domain/types/UnknownRecord.js';
 import { isRecord } from '../../../../shared/domain/utils/isRecord.js';
+import { createError } from '../../../../shared/errors/index.js';
 import {
   DomainConflictException,
   DomainNotFoundException,
@@ -219,7 +220,7 @@ export class MongoAuthRepository
       );
 
     if (result.matchedCount === 0) {
-      throw new Error(
+      throw createError.internal(
         `Missing <${role}> guard in ${ROLE_GUARDS_COLLECTION}: run the roles migration`
       );
     }

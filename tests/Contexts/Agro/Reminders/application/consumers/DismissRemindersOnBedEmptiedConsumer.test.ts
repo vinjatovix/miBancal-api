@@ -14,14 +14,12 @@ import { DismissRemindersOnBedEmptiedConsumer } from '../../../../../../src/Cont
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderType } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/shared/application/consumers/index.js';
 import {
   DomainConcurrentModificationException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
-import type {
-  KafkaDomainEventEnvelope,
-  ProcessedEventsRepository
-} from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import type { ProcessedEventsRepository } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';

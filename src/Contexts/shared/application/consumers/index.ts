@@ -11,6 +11,10 @@ export {
   IdempotentDomainEventConsumer,
   type IdempotentDomainEventConsumerDependencies
 } from './IdempotentDomainEventConsumer.js';
+export {
+  type KafkaDomainEventEnvelope,
+  kafkaDomainEventEnvelopeSchema
+} from './KafkaDomainEventEnvelope.js';
 export type { MessagePublisher, OutboundMessage } from './MessagePublisher.js';
 export { parseEventPayload } from './parseEventPayload.js';
 export type { RetryConfig, RetryLevelConfig } from './RetryConfig.js';

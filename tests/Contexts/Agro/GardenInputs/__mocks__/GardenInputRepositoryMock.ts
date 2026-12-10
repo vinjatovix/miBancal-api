@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type { GardenInput } from '../../../../../src/Contexts/Agro/GardenInputs/domain/entities/GardenInput.js';
 import type { GardenInputPrimitives } from '../../../../../src/Contexts/Agro/GardenInputs/domain/entities/types/GardenInputPrimitives.js';
 import type { GardenInputRepository } from '../../../../../src/Contexts/Agro/GardenInputs/domain/repositories/interfaces/GardenInputRepository.js';
@@ -13,26 +12,30 @@ export class GardenInputRepositoryMock
   protected readonly findBySlugMock = jest.fn();
   protected readonly findActiveBySlugMock = jest.fn();
 
-  async findBySlug(slug: string): Promise<Nullable<GardenInput>> {
+  findBySlug(slug: string): Promise<Nullable<GardenInput>> {
     this.findBySlugMock(slug);
 
     const input = Array.from(this.storage.values()).find(
       (a) => a.slug === slug
     );
 
-    return input ? this.toDomain(this.toPrimitives(input)) : null;
+    return Promise.resolve(
+      input ? this.toDomain(this.toPrimitives(input)) : null
+    );
   }
 
-  async findActiveBySlug(slug: string): Promise<Nullable<GardenInput>> {
+  findActiveBySlug(slug: string): Promise<Nullable<GardenInput>> {
     this.findActiveBySlugMock(slug);
 
     const input = Array.from(this.storage.values()).find(
       (a) => a.slug === slug
     );
 
-    return input && this.isActive(input)
-      ? this.toDomain(this.toPrimitives(input))
-      : null;
+    return Promise.resolve(
+      input && this.isActive(input)
+        ? this.toDomain(this.toPrimitives(input))
+        : null
+    );
   }
 
   protected toDomain(primitives: GardenInputPrimitives): GardenInput {

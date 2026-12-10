@@ -8,8 +8,10 @@ import {
   buildConsumerDispatcher,
   CONSUMER_REGISTRATIONS
 } from '../../../../src/apps/consumerWorker/wiring/consumerRegistry.js';
-import { ConsumerDispatcher } from '../../../../src/Contexts/shared/application/consumers/index.js';
-import type { KafkaDomainEventEnvelope } from '../../../../src/Contexts/shared/domain/events/index.js';
+import {
+  ConsumerDispatcher,
+  type KafkaDomainEventEnvelope
+} from '../../../../src/Contexts/shared/application/consumers/index.js';
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/index.js';
 
 type FakeConsumer = {
