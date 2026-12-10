@@ -703,7 +703,11 @@ describe('MongoPlantReadRepository', () => {
         .collection('plants')
         .createIndex(
           { 'identity.genus': 1 },
-          { name: 'plants_genus_idx', collation: { locale: 'es', strength: 2 } }
+          {
+            name: 'plants_genus_idx',
+            collation: { locale: 'es', strength: 2 }
+          },
+          undefined
         );
     });
 

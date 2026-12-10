@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { UUID } from 'bson';
 import { MongoClient } from 'mongodb';
 
@@ -54,7 +55,10 @@ export class MongoClientFactory {
         ignoreUndefined: true,
         pkFactory: {
           createPk: () => new UUID().toBinary()
-        }
+        },
+        // The driver otherwise loads `os` with a dynamic import(), which
+        // fails inside Jest and breaks the handshake (upstream NODE-7832).
+        runtimeAdapters: { os }
       });
 
       await client.connect();
