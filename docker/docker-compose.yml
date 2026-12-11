@@ -90,6 +90,26 @@ services:
       agro-api-kafka:
         condition: service_healthy
 
+  agro-api-lgtm:
+    image: grafana/otel-lgtm:0.42.0
+    container_name: agro-api-lgtm
+    # Bound to this machine only: the image's Grafana lets anonymous visitors
+    # in as Admin.
+    ports:
+      - '127.0.0.1:${LGTM_GRAFANA_PORT:-3030}:3000'
+      - '127.0.0.1:${LGTM_OTLP_HTTP_PORT:-4318}:4318'
+    volumes:
+      - agro_api_lgtm_data:/data
+      - ./grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
+      - ./grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/api/health']
+      interval: 10s
+      start_period: 30s
+      timeout: 5s
+      retries: 5
+
 volumes:
   agro_api_mongo_data:
   agro_api_redis_data:
+  agro_api_lgtm_data:

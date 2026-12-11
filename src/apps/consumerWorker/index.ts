@@ -1,3 +1,4 @@
+import { stopTelemetry } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import { buildLogger } from '../../Contexts/shared/plugins/index.js';
 import { ConsumerWorkerApp } from './ConsumerWorkerApp.js';
 
@@ -13,9 +14,11 @@ async function shutdown(signal: string): Promise<void> {
   logger.info(`Received ${signal}; shutting down the consumer worker`);
   try {
     await app.stop();
+    await stopTelemetry();
     process.exit(0);
   } catch (err) {
     logger.error('Error during consumer worker shutdown', err);
+    await stopTelemetry();
     process.exit(1);
   }
 }

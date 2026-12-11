@@ -33,4 +33,4 @@ EXPOSE 3000
 
 USER appuser
 
-CMD ["node", "dist/src/index.js"]
+CMD ["node", "--import", "./dist/src/apps/agroApi/instrumentation.js", "dist/src/index.js"]
