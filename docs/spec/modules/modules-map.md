@@ -411,22 +411,22 @@ Rules:
 
 ---
 
-### 3.20 Observability & Telemetry Pipeline `[TARGET STATE (Pending Iterations [48](../../roadmap.md#iteration-48-implement-mongodb-change-stream-tailer-for-outbox) & [43](../../roadmap.md#iteration-43-implement-winston-kafka-transport))]`
+### 3.20 Observability & Telemetry Pipeline `[TARGET STATE (Pending [Phase 6](../../roadmap.md#phase-6-observability), Iterations 43–45)]`
 
 ```sh
 /modules/observability-pipeline.md
 ```
 
-- Winston Kafka Transport adapter (equipped with bounded buffers).
-- Ingestion agent and router (Vector or Promtail).
-- Time-series log database (Grafana Loki).
-- Interactive dashboard server (Grafana).
+- OpenTelemetry Node SDK in every process (logs through a Winston transport, metrics, traces).
+- OTLP endpoint (local `grafana/otel-lgtm` container; managed Grafana endpoint in production).
+- Loki (logs), Prometheus (metrics), Tempo (traces).
+- Grafana (dashboards, alerts, links between traces and logs).
 
 Rules:
 
 - Purely an infrastructure and systems telemetry module.
-- Strictly prohibited from containing business logic, agronomic rules, or accessing MongoDB.
-- Its data transport lifecycle must be 100% asynchronous and non-blocking.
+- Strictly prohibited from containing business logic or agronomic rules; it reads MongoDB only for the outbox lag metric.
+- Exporting is asynchronous and fail-silent: telemetry never blocks start-up or a request.
 
 ---
 
@@ -525,9 +525,9 @@ EventBus → Application (defines Port)
 EventBus Adapters (InMemory / Kafka) → EventBus (implements Port)
 Outbox Publisher → MongoDB (tails outbox via Change Stream)
 Outbox Publisher → EventBus (dispatches to Kafka)
-Winston Kafka Transport → Kafka App Logs Topic
-Vector Agent → Kafka App Logs Topic ➔ Loki
-Grafana → Loki
+API & Workers → OTLP Endpoint (OpenTelemetry SDK: logs, metrics, traces)
+OTLP Endpoint → Loki / Prometheus / Tempo
+Grafana → Loki / Prometheus / Tempo
 ```
 
 ---
