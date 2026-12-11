@@ -1,3 +1,4 @@
+import { metrics } from '@opentelemetry/api';
 import type { MongoClient } from 'mongodb';
 
 import { createConsumerContainer } from '../../../src/apps/consumerWorker/container.js';
@@ -18,6 +19,7 @@ import { EraseDueAccounts } from '../../../src/Contexts/PersonalData/application
 import { MongoOwnedRecordsEraser } from '../../../src/Contexts/PersonalData/infrastructure/index.js';
 import {
   ConsumerDispatcher,
+  ConsumerDispatchFailure,
   DelayGate,
   type DomainEventConsumer,
   FailureClassifier,
@@ -29,6 +31,12 @@ import { KafkaMessagePublisher } from '../../../src/Contexts/shared/infrastructu
 import { MongoProcessedEventsRepository } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
+import {
+  buildInMemoryMeter,
+  type CollectedValuePoint,
+  type InMemoryMeter,
+  isHistogramPoint
+} from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/inMemoryMetrics.js';
 
 describe('createConsumerContainer', () => {
   const logger: AppLogger = {
@@ -374,5 +382,113 @@ describe('createConsumerContainer', () => {
     expect(handleSpy).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'plant.liked' })
     );
+  });
+
+  describe('retry counts', () => {
+    const RETRY_METRIC = 'agro.consumer.retry.messages';
+    const CONSUMED_EVENT_NAMES = [
+      'plant.liked',
+      'plant.unliked',
+      'bed.deleted',
+      'plant-instance.removed',
+      'plant-instance.transplanted'
+    ];
+    let inMemory: InMemoryMeter;
+
+    beforeEach(() => {
+      inMemory = buildInMemoryMeter();
+      metrics.setGlobalMeterProvider(inMemory.provider);
+    });
+
+    afterEach(() => {
+      metrics.disable();
+    });
+
+    const retrySeries = async (): Promise<CollectedValuePoint[]> => {
+      const metric = await inMemory.collectMetric(RETRY_METRIC);
+      return (metric?.points ?? []).filter(
+        (point): point is CollectedValuePoint => !isHistogramPoint(point)
+      );
+    };
+
+    const retrySeriesPoint = (
+      eventName: string,
+      level: string,
+      value: number
+    ): CollectedValuePoint => ({
+      attributes: { 'agro.event.name': eventName, 'agro.retry.level': level },
+      value
+    });
+
+    const buildRetryableRoute = (
+      eventName: string
+    ): Parameters<RetryRouter['route']>[0] => {
+      const aggregateId = '00000000-0000-4000-8000-000000000000';
+      return {
+        sourceTopic: consumerConfig.kafka.topic,
+        key: aggregateId,
+        value: Buffer.from('{}'),
+        headers: {},
+        attempt: 0,
+        corrupt: false,
+        failure: new ConsumerDispatchFailure([
+          {
+            consumer: 'plant-likes-counter',
+            error: new TypeError('mongo timeout')
+          }
+        ]),
+        envelope: {
+          eventId: '019318a0-0000-7000-8000-000000000000',
+          eventName,
+          aggregateId,
+          occurredAt: new Date().toISOString(),
+          payload: {}
+        },
+        now: new Date()
+      };
+    };
+
+    it('starts at zero for exactly the consumed event names and the configured retry levels', async () => {
+      const container = createConsumerContainer({
+        db,
+        client,
+        logger,
+        consumerConfig
+      });
+
+      container.resolve('retryRouter');
+
+      const expected = CONSUMED_EVENT_NAMES.flatMap((eventName) =>
+        consumerConfig.retry.levels.map(({ label }) =>
+          retrySeriesPoint(eventName, label, 0)
+        )
+      );
+      const series = await retrySeries();
+      expect(series).toHaveLength(expected.length);
+      expect(series).toEqual(expect.arrayContaining(expected));
+    });
+
+    it('counts a retry the resolved router publishes under its event name and level', async () => {
+      const container = createConsumerContainer({
+        db,
+        client,
+        logger,
+        consumerConfig
+      });
+      jest
+        .spyOn(
+          container.resolve<KafkaMessagePublisher>('messagePublisher'),
+          'send'
+        )
+        .mockResolvedValue(undefined);
+
+      await container
+        .resolve<RetryRouter>('retryRouter')
+        .route(buildRetryableRoute('plant.liked'));
+
+      expect(await retrySeries()).toContainEqual(
+        retrySeriesPoint('plant.liked', '5s', 1)
+      );
+    });
   });
 });

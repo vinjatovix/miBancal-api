@@ -95,11 +95,34 @@ describe('stopTelemetry', () => {
     process.env = buildExportingTelemetryEnv();
     const { startTelemetry, stopTelemetry } = loadTelemetry();
     const fake = buildFakeTelemetrySdk();
-    await startTelemetry({ serviceName: 'consumer-worker' }, fake.loadSdk);
+    await startTelemetry(
+      { serviceName: 'consumer-worker', metrics: false },
+      fake.loadSdk
+    );
 
     await stopTelemetry();
     await stopTelemetry();
 
+    expect(fake.shutdown).toHaveBeenCalledTimes(1);
+  });
+
+  it('should stop logs and metrics within five seconds with a single shutdown that never ends', async () => {
+    process.env = buildExportingTelemetryEnv();
+    const { startTelemetry, stopTelemetry } = loadTelemetry();
+    const fake = buildFakeTelemetrySdk();
+    fake.shutdown.mockImplementation(() => new Promise<void>(() => undefined));
+    await startTelemetry(
+      { serviceName: 'agro-api', metrics: true },
+      fake.loadSdk
+    );
+    expect(fake.nodeSdkConfigurations[0]?.metricReaders).toHaveLength(1);
+
+    const isSettled = trackSettlement(stopTelemetry());
+
+    await jest.advanceTimersByTimeAsync(4999);
+    expect(isSettled()).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(isSettled()).toBe(true);
     expect(fake.shutdown).toHaveBeenCalledTimes(1);
   });
 });

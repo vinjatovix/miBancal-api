@@ -1,3 +1,12 @@
+export * from './agroMeter.js';
+export {
+  OtelConsumerFailureMetrics,
+  type OtelConsumerFailureMetricsDependencies
+} from './OtelConsumerFailureMetrics.js';
+export {
+  OutboxLagGauge,
+  type OutboxLagGaugeDependencies
+} from './OutboxLagGauge.js';
 export {
   startTelemetry,
   type StartedTelemetry,

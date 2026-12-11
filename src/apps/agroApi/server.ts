@@ -7,11 +7,13 @@ import qs from 'qs';
 
 import migrations from '../../../migrations/index.js';
 import type { BackgroundTasks } from '../../Contexts/shared/application/background/index.js';
+import { agroMeter } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/logger.plugin.js';
 import { getEnvs } from './config/plugins/envs.plugin.js';
 import type { AppContainer } from './container.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import {
+  createHttpServerMetricsMiddleware,
   createRequestLoggerMiddleware,
   globalLimiter
 } from './middlewares/index.js';
@@ -57,6 +59,9 @@ export class Server {
     this.container = container;
     this.logger = logger;
 
+    // First, so the rate limiter's and the body parser's rejections are
+    // measured too.
+    this.express.use(createHttpServerMetricsMiddleware(agroMeter()));
     this.express.use(cors(buildCorsOptions(envs.ALLOWED_ORIGINS)));
     this.express.use(globalLimiter);
     this.express.use(express.json({ limit: envs.JSON_BODY_LIMIT }));

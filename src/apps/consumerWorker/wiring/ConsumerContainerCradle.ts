@@ -19,6 +19,7 @@ import type { EraseDueAccounts } from '../../../Contexts/PersonalData/applicatio
 import type { OwnedRecordsEraser } from '../../../Contexts/PersonalData/domain/index.js';
 import type {
   ConsumerDispatcher,
+  ConsumerFailureMetrics,
   DelayGate,
   FailureClassifier,
   MessagePublisher,
@@ -51,6 +52,7 @@ export type ConsumerContainerCradle = {
   retryContext: RetryContext;
   delayGate: DelayGate;
   retryRouter: RetryRouter;
+  consumerFailureMetrics: ConsumerFailureMetrics;
   processedEventsRepository: ProcessedEventsRepository;
   plantLikesCounterRepository: PlantLikesCounterRepository;
   plantRepository: PlantRepository;

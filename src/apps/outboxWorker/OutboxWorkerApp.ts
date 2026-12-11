@@ -6,6 +6,7 @@ import type {
   OutboxWatchdog
 } from '../../Contexts/shared/application/outbox/index.js';
 import { isConnectableEventForwarder } from '../../Contexts/shared/application/outbox/index.js';
+import type { OutboxLagGauge } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
 import {
   DBClientFactory,
@@ -36,6 +37,7 @@ export class OutboxWorkerApp {
   private client?: MongoClient;
   private tailer?: OutboxTailer;
   private watchdog?: OutboxWatchdog;
+  private lagGauge?: OutboxLagGauge;
   private connectableForwarder?: ConnectableEventForwarder;
 
   constructor({
@@ -66,6 +68,8 @@ export class OutboxWorkerApp {
     });
     this.tailer = container.resolve('outboxTailer');
     this.watchdog = container.resolve('watchdog');
+    this.lagGauge = container.resolve('outboxLagGauge');
+    this.lagGauge.start();
 
     const eventForwarder = container.resolve('eventForwarder');
     if (isConnectableEventForwarder(eventForwarder)) {
@@ -81,6 +85,8 @@ export class OutboxWorkerApp {
   }
 
   public async stop(): Promise<void> {
+    this.lagGauge?.stop();
+
     if (this.watchdog) {
       this.watchdog.stop();
       this.logger.info('Outbox watchdog stopped');

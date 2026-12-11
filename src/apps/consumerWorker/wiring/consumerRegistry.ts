@@ -22,6 +22,16 @@ export const CONSUMER_REGISTRATIONS: readonly DomainEventConsumerComponentKey[] 
     'dismissRemindersOnBedEmptiedConsumer'
   ];
 
+export function consumedEventNames(
+  container: ConsumerContainer
+): ReadonlySet<string> {
+  return new Set(
+    CONSUMER_REGISTRATIONS.flatMap((key) => [
+      ...container.resolve(key).eventNames
+    ])
+  );
+}
+
 export function buildConsumerDispatcher(
   container: ConsumerContainer
 ): ConsumerDispatcher {

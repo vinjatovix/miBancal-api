@@ -56,7 +56,7 @@ const ENVS_MODULE = '../../../../src/Contexts/shared/plugins/loggerEnv.js';
 const LOGGER_MODULE =
   '../../../../src/Contexts/shared/plugins/logger.plugin.js';
 const TELEMETRY_MODULE =
-  '../../../../src/Contexts/shared/infrastructure/telemetry/index.js';
+  '../../../../src/Contexts/shared/infrastructure/telemetry/telemetryEnv.js';
 const OTLP_TRANSPORT_MODULE = '@opentelemetry/winston-transport';
 
 const OTLP_ENTRY_FORMAT = { name: 'otlp entry format' };

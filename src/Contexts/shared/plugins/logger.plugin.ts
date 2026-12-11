@@ -4,7 +4,8 @@ import winston from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import 'winston-mongodb';
 
-import { isLogExportEnabled } from '../infrastructure/telemetry/index.js';
+// Not the telemetry barrel: its metric adapters depend on the logger.
+import { isLogExportEnabled } from '../infrastructure/telemetry/telemetryEnv.js';
 import { formatConsoleLine } from './consoleLineFormat.js';
 import { getLoggerEnv } from './loggerEnv.js';
 import { otlpEntryFormat } from './otlpEntryFormat.js';
