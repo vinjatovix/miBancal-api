@@ -2,7 +2,7 @@
 
 ## Final Goal
 
-Deliver a secure, high-performance, and event-driven permaculture backend utilizing Domain-Driven Design. The system will evolve through strictly self-contained, deployable increments. It will support robust spatial algorithms (coordinate and SFG grid layouts, vertical strata, microclimates), an ecological companion graph, private seed inventories, adaptive meteorological care reminders, and chronological cultivation logs. All cross-module side-effects will scale safely via ACID outbox transactions and resilient Kafka telemetry, guaranteeing zero data ghosting.
+Deliver a secure, high-performance, and event-driven permaculture backend utilizing Domain-Driven Design. The system will evolve through strictly self-contained, deployable increments. It will support robust spatial algorithms (coordinate and SFG grid layouts, vertical strata, microclimates), an ecological companion graph, private seed inventories, adaptive meteorological care reminders, and chronological cultivation logs. All cross-module side-effects will scale safely via ACID outbox transactions, guaranteeing zero data ghosting. Every process will be observable through OpenTelemetry logs, metrics and traces.
 
 ---
 
@@ -20,7 +20,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 3 — Taxonomy & Social         | 31, 33, 34 ✅ · **32 ⬜ (no DeleteFamily route)**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 🟡      |
 | 4 — Botanical Enhancements    | 35, 37, 38 ✅ · **36 ⬜ (southern-hemisphere shift)**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 🟡      |
 | 5 — Organics & Diagnostics    | 39, 40, 41 ✅ · 41b ✅ · **42 ⬜ (no dilution calculator)**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 🟡      |
-| 6 — Telemetry                 | 44 🟡 (PII masking partial) · **43, 45 ⬜ (no Kafka dep installed)**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | ⬜      |
+| 6 — Observability             | 43, 43b, 43c, 44, 45 ⬜ (OpenTelemetry → Grafana stack, [ADR 0006](adr/0006-opentelemetry-and-grafana-observability.md); only the request logger masks the `token` query parameter)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | ⬜      |
 | **7 — Distributed Event Bus** | **45b ✅ · 45c ✅ · 45d ✅ · 46 ✅ · 47 ✅ · 48 ✅ (Change Stream tailer) · 48b ✅ (watchdog self-exit) · 49 ✅ (Kafka routing by partition key) · 49b ✅ (Local Kafka Web UI) · 50 ✅ (consumer idempotence TTL — first Kafka consumer live) · 50b ✅ (consumer dispatch registry & fan-out) · 51 ✅ (progressive retry & DLQ) · 51b ✅ (async bed-deletion crop cascade) · 51c ✅ (consumer seam hardening) · 45e ⬜**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 🟡      |
 | 8 — Inventory                 | 52–55 ⬜ (no `SeedBatch`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | ⬜      |
 | 9 — Spatial Engine Core       | 56, 59, 60 ✅ · 57, 58 🟡 (verify SFG snap / volumetric)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 🟡      |
@@ -1128,51 +1128,83 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ---
 
-# Phase 6: Telemetry
+# Phase 6: Observability
 
-## Iteration 43: Implement Winston Kafka Transport
+> **Revised 2026-12-11 ([ADR 0006](adr/0006-opentelemetry-and-grafana-observability.md)).** The earlier plan streamed logs through a Kafka topic (`agro.app.logs`) to Vector and Loki. It is replaced by OpenTelemetry instrumentation that sends logs, metrics and traces to the Grafana stack (Loki, Prometheus, Tempo). Iterations 43–45 keep their numbers with new scope; 43b and 43c are new.
+
+## Iteration 43: Ship Structured Logs to Loki Through OpenTelemetry
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
-- **Value delivered**: Offloads high-volume application logging from the HTTP thread to prevent response delays.
-- **Definition of Done**: A custom Winston logging transport is built with a bounded in-memory ring buffer (fail-silent policy).
+- **Value delivered**: Every process's logs can be searched, filtered and charted in Grafana instead of read from files or from the `logs` collection.
+- **Definition of Done**: `docker/docker-compose.yml` runs a `grafana/otel-lgtm` container (Grafana, Loki, Prometheus, Tempo and an OTLP endpoint) with `npm run docker:infra`. Each process (API, outbox worker, consumer worker, weather worker) starts the OpenTelemetry Node SDK with its own `service.name` and sends its Winston entries as OTLP log records; the exporter is off in `test` and when no endpoint is configured. The request logger writes method, route, status, duration and request id as fields, not only inside the message text. Loki indexes only its default OTLP labels (`service_name` and fixed resource attributes such as the environment); the level is structured metadata, not a label. A Grafana dashboard stored in the repo shows log volume and errors per service and the slowest routes, and a runbook in `docs/runbooks/` lists the LogQL queries it uses. The file and MongoDB transports stay until Iteration 45.
 - **Dependencies**: None.
-- **Risks**: High memory consumption if the ring buffer size is too large.
+- **Risks**: Labels with many distinct values (user ids, request ids) degrade Loki; they go as fields or structured metadata. The SDK must load before the app's modules, which changes each process's start command.
 - **Prompt for /speckit.specify**:
   ```text
-  IMPLEMENT WINSTON KAFKA TRANSPORT
-  WHY: Writing logs synchronously blocks execution. Telemetry outages must never crash the server.
-  WHAT: Implement a Winston Kafka transport with a bounded, fail-silent ring buffer that silently drops logs if Kafka is unreachable.
+  SHIP STRUCTURED LOGS TO LOKI THROUGH OPENTELEMETRY
+  WHY: Logs in rotated files and in a Mongo collection cannot be searched across processes, charted or alerted on.
+  WHAT: Run the grafana/otel-lgtm stack locally, start the OpenTelemetry SDK in every process, send Winston logs over OTLP to Loki with structured request fields, and ship a dashboard and a LogQL runbook.
+  ```
+
+## Iteration 43b: Expose Request and Outbox Metrics to Prometheus
+
+**Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md), [event-bus.md](spec/modules/event-bus.md)
+
+- **Value delivered**: Request rate, error rate and latency per route, and the delay of the outbox, are visible and can raise alerts.
+- **Definition of Done**: The API exports the OpenTelemetry HTTP server metrics (request count and duration by method, route and status), including requests rejected before the request logger (the global rate limiter's `429`, and the `400` and `413` from a malformed or oversized JSON body), which leave no log line today. The outbox worker exports the outbox lag (age of the oldest unpublished event) and the consumer worker the number of events sent to retry and to the DLQ. A dashboard stored in the repo shows rate, errors and duration per route and the outbox lag, and Grafana alert rules fire when the outbox lag passes its threshold or a message reaches the DLQ.
+- **Dependencies**: Iteration 43.
+- **Risks**: Raw URLs as metric attributes multiply the series; only the route template is recorded.
+- **Prompt for /speckit.specify**:
+  ```text
+  EXPOSE REQUEST AND OUTBOX METRICS TO PROMETHEUS
+  WHY: Logs do not show rates and latencies, and the outbox lag the event bus spec requires has nowhere to live.
+  WHAT: Export HTTP server metrics, outbox lag and retry/DLQ counters over OpenTelemetry, with a dashboard and alert rules in Grafana.
+  ```
+
+## Iteration 43c: Trace a Request Through the Outbox and Kafka to Its Consumers
+
+**Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md), [event-bus.md](spec/modules/event-bus.md)
+
+- **Value delivered**: One trace shows a request, its database work, the event it staged, its publication to Kafka and the consumers that handled it, with a link from each span to its logs.
+- **Definition of Done**: The API and the workers trace Express, the MongoDB driver and kafkajs with the OpenTelemetry instrumentations. The trace context is stored with each outbox event, injected into the Kafka message headers by the relay and forwarded by the retry topics, so the consumer's spans join the request's trace. Every log entry carries `trace_id` and `span_id`, and Grafana links Tempo traces to Loki logs.
+- **Dependencies**: Iteration 43.
+- **Risks**: The change stream breaks the automatic context propagation between the request and the relay; without the stored context the consumer starts a new trace. Tracing every request costs storage; sampling is decided in the spec.
+- **Prompt for /speckit.specify**:
+  ```text
+  TRACE A REQUEST THROUGH THE OUTBOX AND KAFKA TO ITS CONSUMERS
+  WHY: When a side effect fails or is slow, nothing connects it to the request that caused it.
+  WHAT: Instrument Express, MongoDB and kafkajs with OpenTelemetry, carry the trace context through the outbox document and the Kafka headers, and link traces to logs in Grafana.
   ```
 
 ## Iteration 44: Add PII Masking Formatters for Telemetry
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
-- **Value delivered**: Strictly protects user privacy and IP coordinates in telemetry logs.
-- **Definition of Done**: Winston formatters apply regex masking on keywords (password, token, position) before dispatching.
-- **Dependencies**: Iteration 43.
-- **Risks**: Over-aggressive masking hiding useful diagnostic data.
+- **Value delivered**: Passwords, tokens, emails and exact coordinates never leave the process in a log record, a span attribute or a metric.
+- **Definition of Done**: A Winston formatter masks the values of keys matching password, token, authorization, email and position or coordinates before any transport, and the same rules apply to span attributes. Today only the `token` query parameter is masked, in the request logger. Tests prove each sensitive key is masked at every log level.
+- **Dependencies**: None; it must be delivered before Iteration 45 sends data outside the machine.
+- **Risks**: Over-aggressive masking hides useful diagnostic data.
 - **Prompt for /speckit.specify**:
   ```text
   ADD PII MASKING FORMATTERS FOR TELEMETRY
-  WHY: Personally identifiable information and exact coordinates must never leak to brokers.
-  WHAT: Build Winston regex formatters to dynamically mask passwords, tokens, and location fields in diagnostic logs.
+  WHY: Personally identifiable information and exact coordinates must never leak to an observability backend.
+  WHAT: Build a Winston formatter and span attribute rules that mask passwords, tokens, emails and location fields before any log or trace leaves the process.
   ```
 
-## Iteration 45: Stream Telemetry to Kafka App Logs Topic
+## Iteration 45: Export Telemetry From Production and Retire the File and MongoDB Log Transports
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
-- **Value delivered**: Completes the telemetry pipeline, feeding data to the PLG stack.
-- **Definition of Done**: Winston transport is fully wired to stream structured JSON logs to the `agro.app.logs` topic. The file and MongoDB transports are then deactivated in production; if no environment keeps the MongoDB transport, the `winston-mongodb` dependency and its `overrides` entry in `package.json` are removed.
-- **Dependencies**: Iteration 44.
-- **Risks**: None.
+- **Value delivered**: Production logs, metrics and traces reach a managed Grafana stack, and logging stops writing into the transactional database.
+- **Definition of Done**: The services of both Railway environments (dev and prod) export over OTLP to one managed stack (Grafana Cloud's free tier, unless the spec finds a better fit), configured only through the standard OpenTelemetry variables, set as shared variables per environment: same endpoint, one access token per environment, and `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=dev|prod`. `NODE_ENV` never tells the environments apart. Dashboards filter by environment, alert rules fire for prod only, and the trace sampling rate is set per environment. The file and MongoDB transports are removed in every environment; the console transport writes JSON lines that Railway's log viewer keeps showing. The `winston-mongodb` dependency and its `overrides` entry in `package.json` are removed, and the `logs` collection is dropped by a migration.
+- **Dependencies**: Iterations 43 and 44.
+- **Risks**: The free tier's ingestion limits; the spec sizes the volume and the sampling against them.
 - **Prompt for /speckit.specify**:
   ```text
-  STREAM TELEMETRY TO KAFKA APP LOGS TOPIC
-  WHY: The PLG stack requires a stable, rate-limited Kafka buffer to ingest system logs.
-  WHAT: Configure and wire the Winston Kafka transport to actively push sanitized logs to the `agro.app.logs` topic.
+  EXPORT TELEMETRY FROM PRODUCTION AND RETIRE THE FILE AND MONGODB LOG TRANSPORTS
+  WHY: Production telemetry must reach Grafana, and diagnostic logs must stop competing with transactional writes in MongoDB.
+  WHAT: Point the production OTLP exporters at a managed Grafana endpoint, remove the file and MongoDB transports and the winston-mongodb dependency, and drop the logs collection.
   ```
 
 ---
