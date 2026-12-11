@@ -92,17 +92,21 @@ const getRootLogger = (): winston.Logger => {
   return rootLoggerInstance;
 };
 
+export const buildMongoTransport = (client: MongoClient): winston.transport =>
+  new winston.transports.MongoDB({
+    db: Promise.resolve(client),
+    collection: DIRECTORY,
+    expireAfterSeconds: LOG_RETENTION_SECONDS,
+    // The client is the app's own connection: without this, removing the
+    // transport or a failed collection setup would close it.
+    leaveConnectionOpen: true,
+    format: combine(timestamp(), json())
+  });
+
 export const attachMongoTransport = (client: MongoClient): void => {
   if (getLoggerEnv().NODE_ENV === 'test') return;
 
-  getRootLogger().add(
-    new winston.transports.MongoDB({
-      db: Promise.resolve(client),
-      collection: DIRECTORY,
-      expireAfterSeconds: LOG_RETENTION_SECONDS,
-      format: combine(timestamp(), json())
-    })
-  );
+  getRootLogger().add(buildMongoTransport(client));
 };
 
 export const detachMongoTransport = (): void => {
