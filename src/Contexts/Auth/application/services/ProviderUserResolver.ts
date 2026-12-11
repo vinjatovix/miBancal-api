@@ -25,14 +25,6 @@ import type { AccountNotifier } from '../notifications/index.js';
 const logger = buildLogger('providerUserResolver');
 const NUMBERED_USERNAME_TRIES = 3;
 
-const PROVIDER_LABELS: Partial<Record<AuthProvider, string>> = {
-  google: 'Google',
-  github: 'GitHub'
-};
-
-const providerLabel = (provider: AuthProvider): string =>
-  PROVIDER_LABELS[provider] ?? provider;
-
 /**
  * One provider sign-in to resolve. `provider` and `providerUserId` identify the
  * external identity, `email` the one provided by the provider,
@@ -86,9 +78,10 @@ export class ProviderUserResolver {
 
     if (existingByProvider) {
       this.ensureMaySignIn(existingByProvider, request);
-      logger.info(
-        `User <${existingByProvider.username.value}> logged in with ${providerLabel(request.provider)}`
-      );
+      logger.info('User logged in', {
+        username: existingByProvider.username.value,
+        provider: request.provider
+      });
       return existingByProvider;
     }
 
@@ -165,9 +158,10 @@ export class ProviderUserResolver {
       this.accountNotifier.providerLinked(user.email, request.provider, now);
     }
 
-    logger.info(
-      `User <${user.username.value}> linked ${providerLabel(request.provider)} authentication`
-    );
+    logger.info('Authentication provider linked', {
+      username: user.username.value,
+      provider: request.provider
+    });
     return true;
   }
 
@@ -182,9 +176,10 @@ export class ProviderUserResolver {
     const created = await this.insertUser(new Email(request.email), request);
 
     if (created) {
-      logger.info(
-        `Created user <${created.username.value}> with ${providerLabel(request.provider)} authentication`
-      );
+      logger.info('User created', {
+        username: created.username.value,
+        provider: request.provider
+      });
       return created;
     }
 

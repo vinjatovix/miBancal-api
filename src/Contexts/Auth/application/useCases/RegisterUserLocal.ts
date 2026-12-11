@@ -157,7 +157,7 @@ export class RegisterUserLocal {
     if (outcome === 'emailTaken') return;
 
     this.accountNotifier.activation(user.email, token);
-    logger.info(`User <${user.username.value}> registered`);
+    logger.info('User registered', { username: user.username.value });
   }
 
   /**
@@ -191,7 +191,9 @@ export class RegisterUserLocal {
     if (!replaced) return;
 
     this.accountNotifier.activation(user.email, token);
-    logger.info(`User <${user.username.value}> registered again`);
+    logger.info('User registered again after the activation expired', {
+      username: user.username.value
+    });
   }
 
   /**

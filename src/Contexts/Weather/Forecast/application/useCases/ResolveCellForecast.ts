@@ -65,7 +65,7 @@ export class ResolveCellForecast {
     const cached = await this.cacheRepository.get<WeatherForecast>(key);
 
     if (cached !== null && !this.isExpired(cached)) {
-      this.logger.info(`Weather forecast cache hit for cell ${cell.value}`);
+      this.logger.debug('Weather forecast cache hit', { cell: cell.value });
       return cached;
     }
 
@@ -85,9 +85,9 @@ export class ResolveCellForecast {
       return await coalesce(key, () => this.loadAndStore(cell, key));
     } catch (error) {
       if (error instanceof WeatherProviderUnavailableError && cached !== null) {
-        this.logger.warn(
-          `Serving stale weather forecast for cell ${cell.value}`
-        );
+        this.logger.warn('Serving stale weather forecast', undefined, {
+          cell: cell.value
+        });
         return { ...cached, stale: true };
       }
       throw error;
@@ -123,7 +123,7 @@ export class ResolveCellForecast {
       forecast,
       this.ttlSeconds + this.graceSeconds
     );
-    this.logger.info(`Weather forecast fetched for cell ${cell.value}`);
+    this.logger.info('Weather forecast fetched', { cell: cell.value });
 
     return forecast;
   }
@@ -134,8 +134,10 @@ export class ResolveCellForecast {
         cell: cell.value,
         coordinates: cell.coordinates.toPrimitives()
       });
-    } catch {
-      this.logger.warn(`Could not register weather cell ${cell.value}`);
+    } catch (error) {
+      this.logger.warn('Could not register weather cell', error, {
+        cell: cell.value
+      });
     }
   }
 }

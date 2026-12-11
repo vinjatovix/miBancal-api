@@ -82,7 +82,7 @@ export class OpenMeteoArchiveProvider implements WeatherArchiveProvider {
     const response = await this.requestArchive(request);
 
     if (response.status === HTTP_TOO_MANY_REQUESTS) {
-      this.logger.error('Open-Meteo archive request rejected: rate limited');
+      this.logger.warn('Open-Meteo archive request rejected: rate limited');
       throw new WeatherProviderRateLimitedError();
     }
     if (!response.ok) {
@@ -114,9 +114,13 @@ export class OpenMeteoArchiveProvider implements WeatherArchiveProvider {
     measurements
   }: ArchiveRequest): Promise<Response> {
     const { latitude, longitude } = coordinates.toPrimitives();
-    this.logger.info(
-      `Requesting weather archive from Open-Meteo for coordinates ${latitude}, ${longitude} from ${from} to ${to} (${measurements} measurements)`
-    );
+    this.logger.debug('Requesting weather archive from Open-Meteo', {
+      latitude,
+      longitude,
+      from,
+      to,
+      measurements
+    });
     const query = new URLSearchParams(
       toOpenMeteoQuery({
         latitude: String(latitude),
@@ -140,7 +144,9 @@ export class OpenMeteoArchiveProvider implements WeatherArchiveProvider {
   }
 
   private unavailable(detail: string): WeatherProviderUnavailableError {
-    this.logger.error(`Open-Meteo archive request failed: ${detail}`);
+    this.logger.error('Open-Meteo archive request failed', undefined, {
+      detail
+    });
     return new WeatherProviderUnavailableError();
   }
 }

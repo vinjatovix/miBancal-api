@@ -143,9 +143,7 @@ export class ConsumerWorkerApp {
 
     const topics = this.subscriptionTopics();
     await this.consumer.subscribe({ topics, fromBeginning: false });
-    this.logger.info(
-      `Kafka consumer subscribed to topics ${topics.join(', ')}`
-    );
+    this.logger.info('Kafka consumer subscribed', { topics });
 
     await this.consumer.run({
       eachBatchAutoResolve: false,

@@ -43,6 +43,6 @@ export class RequestAccountDeletion {
     // `stale` means a concurrent request stored its time first.
     if (outcome !== 'written') return;
 
-    this.logger.info(`Account <${userId}> asked to be deleted`);
+    this.logger.info('Account deletion requested', { userId });
   }
 }

@@ -65,7 +65,7 @@ describe('request logger middleware', () => {
 
       expect(logger.info).toHaveBeenCalledTimes(1);
       expect(logger.info.mock.calls[0]?.[0]).toMatch(
-        /^\[request\] 127\.0\.0\.1 200 GET \/api\/v1\/beds\/:id \d+\.\d{2}ms ua="unknown" requestId=none$/
+        /^\[request\] 127\.0\.0\.1 200 GET \/api\/v1\/beds\/123 \d+\.\d{2}ms ua="unknown" requestId=none$/
       );
     });
 
@@ -87,6 +87,24 @@ describe('request logger middleware', () => {
         [STATUS_CODE]: 204,
         [ABORTED]: false
       });
+    });
+
+    it('should write the path the client asked for, not the route template', () => {
+      const { logger, response } = handle(
+        buildFakeRequest({
+          path: '/tomato',
+          originalUrl: '/api/v1/plants/tomato?include=family',
+          baseUrl: '/api/v1/plants',
+          routePath: '/:idOrSlug'
+        })
+      );
+
+      response.emit('finish');
+
+      expect(logger.info.mock.calls[0]?.[0]).toContain(
+        ' GET /api/v1/plants/tomato?include=family '
+      );
+      expect(infoAttributes(logger)[ROUTE]).toBe('/api/v1/plants/:idOrSlug');
     });
 
     it('should join the mount path and the route path into the template', () => {

@@ -106,10 +106,12 @@ export class OutboxWatchdog {
   }
 
   private handleStoppedTailer(status: OutboxTailerStatus): void {
-    this.logger.error('Outbox worker tailer stopped unexpectedly', {
+    this.logger.error('Outbox worker tailer stopped unexpectedly', undefined, {
       running: false,
       lastForwardedId: status.lastForwardedId,
-      lastProgressAt: status.lastForwardedAt ?? status.startedAt
+      lastProgressAt: (
+        status.lastForwardedAt ?? status.startedAt
+      )?.toISOString()
     });
     this.exit(1);
   }
@@ -146,12 +148,18 @@ export class OutboxWatchdog {
     const elapsed = now - referenceAt;
 
     if (elapsed > this.config.stallTimeoutMs) {
-      this.logger.error('Outbox worker forwarding stalled with pending work', {
-        elapsedMs: elapsed,
-        stallTimeoutMs: this.config.stallTimeoutMs,
-        lastForwardedId: status.lastForwardedId,
-        lastProgressAt: status.lastForwardedAt ?? status.startedAt
-      });
+      this.logger.error(
+        'Outbox worker forwarding stalled with pending work',
+        undefined,
+        {
+          elapsedMs: elapsed,
+          stallTimeoutMs: this.config.stallTimeoutMs,
+          lastForwardedId: status.lastForwardedId,
+          lastProgressAt: (
+            status.lastForwardedAt ?? status.startedAt
+          )?.toISOString()
+        }
+      );
       this.exit(1);
     }
   }

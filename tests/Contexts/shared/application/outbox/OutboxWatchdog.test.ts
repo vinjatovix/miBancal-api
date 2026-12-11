@@ -133,11 +133,12 @@ describe('OutboxWatchdog - User Story 1: Stall Recovery', () => {
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(
       'Outbox worker forwarding stalled with pending work',
+      undefined,
       expect.objectContaining({
         elapsedMs: 31000,
         stallTimeoutMs: 30000,
         lastForwardedId: '01932f30-0000-7000-8000-000000000001',
-        lastProgressAt: new Date('2026-11-15T10:00:05.000Z')
+        lastProgressAt: '2026-11-15T10:00:05.000Z'
       })
     );
   });
@@ -277,10 +278,11 @@ describe('OutboxWatchdog - User Story 3: Stopped-Tailer and Graceful Shutdown', 
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(
       'Outbox worker tailer stopped unexpectedly',
+      undefined,
       expect.objectContaining({
         running: false,
         lastForwardedId: '01932f30-0000-7000-8000-000000000001',
-        lastProgressAt: new Date('2026-11-15T10:00:05.000Z')
+        lastProgressAt: '2026-11-15T10:00:05.000Z'
       })
     );
   });

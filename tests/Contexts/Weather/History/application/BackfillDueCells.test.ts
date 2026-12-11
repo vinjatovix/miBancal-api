@@ -113,6 +113,17 @@ const infoMessages = (logger: FakeLogger): string[] =>
 const warnMessages = (logger: FakeLogger): string[] =>
   logger.warn.mock.calls.map(([message]) => message);
 
+const loggedFields = (
+  calls: unknown[][],
+  message: string
+): Record<string, unknown> | undefined =>
+  calls.find(([logged]) => logged === message)?.at(-1) as
+    Record<string, unknown> | undefined;
+
+const RUN_ENDED = 'Weather backfill run ended';
+const NEW_DAYS_PENDING =
+  'Weather backfill run ended with new days still pending';
+
 const datesRequested = (provider: RecordingWeatherArchiveProvider): string[] =>
   provider.requests.flatMap(({ from, to }) =>
     Array.from({ length: civilDaysInclusive(from, to) }, (_, index) =>
@@ -430,11 +441,7 @@ describe('BackfillDueCells', () => {
       expect(warnMessages(logger)).toContain(
         'Weather archive rate limited by the provider; archive requests stop for this run'
       );
-      expect(
-        infoMessages(logger).some((message) =>
-          message.startsWith('Weather backfill run spent')
-        )
-      ).toBe(true);
+      expect(infoMessages(logger)).toContain(RUN_ENDED);
     });
 
     it('skips the rest of a cell after another failure, counts its cost and goes on with the next cell', async () => {
@@ -458,8 +465,10 @@ describe('BackfillDueCells', () => {
 
       await backfill.execute();
 
-      expect(warnMessages(logger)).toContain(
-        `Weather backfill skipped for cell a (firstYear ${day(-179)}…${day(-90)})`
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Weather backfill skipped for a cell',
+        expect.any(WeatherProviderUnavailableError),
+        { cell: 'a', work: 'firstYear', from: day(-179), to: day(-90) }
       );
       expect(cells.stored('a')?.toPrimitives().coveredFrom).toBe(day(-89));
       expect(ledger.entries().filter(({ cell }) => cell === 'a')).toHaveLength(
@@ -480,12 +489,17 @@ describe('BackfillDueCells', () => {
 
       await backfill.execute();
 
-      expect(infoMessages(logger)).toEqual(
-        expect.arrayContaining([
-          'Weather backfill run started for 2 cells',
-          'Weather backfill run spent 176.5 calls; 4823.5 left in the daily budget; pending cells: new days 0, first year 0, re-capture 0, five-year extension 0'
-        ])
-      );
+      expect(
+        loggedFields(logger.info.mock.calls, 'Weather backfill run started')
+      ).toEqual({ cells: 2 });
+      expect(loggedFields(logger.info.mock.calls, RUN_ENDED)).toEqual({
+        callsSpent: 176.5,
+        callsLeftToday: 4823.5,
+        cellsPendingNewDays: 0,
+        cellsPendingFirstYear: 0,
+        cellsPendingRecapture: 0,
+        cellsPendingExtension: 0
+      });
       expect(warnMessages(logger)).toEqual([]);
     });
 
@@ -501,12 +515,14 @@ describe('BackfillDueCells', () => {
 
       await backfill.execute();
 
-      expect(infoMessages(logger)).toContain(
-        'Weather backfill run spent 0.0 calls; 1.0 left in the daily budget; pending cells: new days 1, first year 0, re-capture 0, five-year extension 0'
-      );
-      expect(warnMessages(logger)).toContain(
-        'Weather backfill run ended with new days still pending for 1 cells'
-      );
+      expect(loggedFields(logger.info.mock.calls, RUN_ENDED)).toMatchObject({
+        callsSpent: 0,
+        callsLeftToday: 1,
+        cellsPendingNewDays: 1
+      });
+      expect(loggedFields(logger.warn.mock.calls, NEW_DAYS_PENDING)).toEqual({
+        cells: 1
+      });
     });
 
     it('warns about pending new days without blaming the budget when the provider fails', async () => {
@@ -521,12 +537,12 @@ describe('BackfillDueCells', () => {
 
       await backfill.execute();
 
-      expect(warnMessages(logger)).toContain(
-        'Weather backfill run ended with new days still pending for 1 cells'
+      expect(loggedFields(logger.warn.mock.calls, NEW_DAYS_PENDING)).toEqual({
+        cells: 1
+      });
+      expect(new Set(warnMessages(logger))).toEqual(
+        new Set(['Weather backfill skipped for a cell', NEW_DAYS_PENDING])
       );
-      expect(
-        warnMessages(logger).some((message) => message.includes('budget'))
-      ).toBe(false);
     });
   });
 

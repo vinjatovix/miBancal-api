@@ -173,8 +173,9 @@ describe('EraseDueAccounts', () => {
     expect(authRepository.accountsDeletedIfDue()).toEqual([healthy]);
     expect(outcome).toMatchObject({ erasedAccounts: 1, failedAccounts: 1 });
     expect(logger.error).toHaveBeenCalledWith(
-      `Account <${failing}> could not be erased`,
-      failure
+      'Account could not be erased',
+      failure,
+      { userId: failing }
     );
   });
 
@@ -200,7 +201,8 @@ describe('EraseDueAccounts', () => {
 
     await eraseDueAccounts.execute();
 
-    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining(userId), {
+    expect(logger.info).toHaveBeenCalledWith('Account erased', {
+      userId,
       deletedByKind
     });
   });

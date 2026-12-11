@@ -81,6 +81,6 @@ export class ResetPassword {
     }
 
     this.accountNotifier.passwordChanged(user.email);
-    logger.info(`User <${user.username.value}> reset password`);
+    logger.info('Password reset', { username: user.username.value });
   }
 }

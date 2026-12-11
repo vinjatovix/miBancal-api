@@ -91,14 +91,18 @@ export class RefreshDueClimatologies {
 
     if (climatology === undefined) {
       this.logger.warn(
-        `Weather climatology not computed for cell ${cell}: a calendar day has no samples`
+        'Weather climatology not computed: a calendar day has no samples',
+        undefined,
+        { cell }
       );
       return;
     }
 
     await this.cellClimatologyRepository.save(climatology);
-    this.logger.info(
-      `Weather climatology computed for cell ${cell} over ${period.from}…${period.to}`
-    );
+    this.logger.info('Weather climatology computed', {
+      cell,
+      from: period.from,
+      to: period.to
+    });
   }
 }

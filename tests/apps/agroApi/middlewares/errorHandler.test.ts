@@ -15,6 +15,7 @@ import {
 } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
 import { createError, HttpError } from '../../../../src/shared/errors/index.js';
+import { buildFakeRequest } from './fixtures/requestLoggerFakes.js';
 
 class MockAppLogger implements AppLogger {
   debug = jest.fn();
@@ -41,7 +42,11 @@ describe('errorHandler middleware', () => {
       json: jest.fn().mockReturnThis(),
       set: jest.fn().mockReturnThis()
     };
-    req = {} as Request;
+    req = buildFakeRequest({
+      method: 'POST',
+      path: '/api/v1/beds/42',
+      routePath: '/api/v1/beds/:id'
+    });
     next = jest.fn() as NextFunction;
     res = mockRes as unknown as Response;
   });
@@ -80,7 +85,12 @@ describe('errorHandler middleware', () => {
 
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Unexpected error at error handler',
-      error
+      error,
+      expect.objectContaining({
+        'http.request.method': 'POST',
+        'http.route': '/api/v1/beds/:id',
+        'url.path': '/api/v1/beds/42'
+      })
     );
     expect(mockRes.status).toHaveBeenCalledWith(
       httpStatus.INTERNAL_SERVER_ERROR
@@ -247,7 +257,12 @@ describe('errorHandler middleware', () => {
 
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Unexpected error at error handler',
-      error
+      error,
+      expect.objectContaining({
+        'http.request.method': 'POST',
+        'http.route': '/api/v1/beds/:id',
+        'url.path': '/api/v1/beds/42'
+      })
     );
     expect(mockRes.status).toHaveBeenCalledWith(
       httpStatus.INTERNAL_SERVER_ERROR
@@ -269,7 +284,12 @@ describe('errorHandler middleware', () => {
 
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Unexpected error at error handler',
-      error
+      error,
+      expect.objectContaining({
+        'http.request.method': 'POST',
+        'http.route': '/api/v1/beds/:id',
+        'url.path': '/api/v1/beds/42'
+      })
     );
     expect(mockRes.status).toHaveBeenCalledWith(
       httpStatus.INTERNAL_SERVER_ERROR

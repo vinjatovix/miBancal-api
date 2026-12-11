@@ -92,7 +92,9 @@ export class GetWeatherOutlook {
     } catch (error) {
       if (error instanceof WeatherProviderUnavailableError) {
         this.logger.warn(
-          `Weather outlook for cell ${cell.value} continues without a forecast`
+          'Weather outlook continues without a forecast',
+          undefined,
+          { cell: cell.value }
         );
         return undefined;
       }

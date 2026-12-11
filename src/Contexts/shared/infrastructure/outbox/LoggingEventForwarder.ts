@@ -16,11 +16,12 @@ export class LoggingEventForwarder implements EventForwarder {
   }
 
   public forward(record: OutboxRecord): Promise<void> {
-    this.logger.info(
-      `Forwarded outbox event ${record.eventId} ` +
-        `(${record.eventName}) for aggregate ${record.aggregateId} ` +
-        `occurred at ${record.occurredAt.toISOString()}`
-    );
+    this.logger.info('Outbox event forwarded', {
+      eventId: record.eventId,
+      eventName: record.eventName,
+      aggregateId: record.aggregateId,
+      occurredAt: record.occurredAt.toISOString()
+    });
 
     return Promise.resolve();
   }

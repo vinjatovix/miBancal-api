@@ -49,21 +49,23 @@ Only two **labels**:
 
 Everything else is **structured metadata**: filter it after the selector (`{…} | field="value"`), never inside the braces. Dots in OTLP names become underscores.
 
-| Field in Loki                                                 | What it holds                                                                    |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `detected_level`                                              | `debug`, `info`, `warn` or `error` (`severity_text` holds the same value)        |
-| `component`                                                   | the logger's name (`agroAPI`, `outboxWorker`, a controller…)                     |
-| `exception_type`, `exception_message`, `exception_stacktrace` | the error logged with a `warn` or `error` entry                                  |
-| any meta key                                                  | the extra fields the code passed, nested maps flattened with `_`                 |
-| `http_request_method`                                         | request logs: `GET`, `POST`…                                                     |
-| `http_route`                                                  | request logs: route template (`/api/v1/beds/:id`), or `unmatched` with no route  |
-| `http_response_status_code`                                   | request logs: status sent                                                        |
-| `http_server_request_duration_ms`                             | request logs: duration in milliseconds, two decimals                             |
-| `request_id`                                                  | request logs: the `x-request-id` header; absent when the request did not send it |
-| `http_request_aborted`                                        | request logs: `true` when the client cut the request before the response ended   |
-| `host_*`, `process_*`                                         | machine and process that wrote the entry                                         |
+| Field in Loki                                                 | What it holds                                                                      |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `detected_level`                                              | `debug`, `info`, `warn` or `error` (`severity_text` holds the same value)          |
+| `component`                                                   | the logger's name (`agroAPI`, `outboxWorker`, a controller…)                       |
+| `exception_type`, `exception_message`, `exception_stacktrace` | the error logged with a `warn` or `error` entry                                    |
+| any meta key                                                  | the extra fields the code passed, nested maps flattened with `_`                   |
+| `http_request_method`                                         | request logs: `GET`, `POST`…                                                       |
+| `http_route`                                                  | request logs: route template (`/api/v1/beds/:id`), or `unmatched` with no route    |
+| `http_response_status_code`                                   | request logs: status sent                                                          |
+| `http_server_request_duration_ms`                             | request logs: duration in milliseconds, two decimals                               |
+| `request_id`                                                  | request logs: the `x-request-id` header; absent when the request did not send it   |
+| `http_request_aborted`                                        | request logs: `true` when the client cut the request before the response ended     |
+| `url_path`, `client_address`                                  | authentication rejections and unexpected API errors: path without query, client IP |
+| `reason`                                                      | authentication rejections: `missing_bearer`, `invalid_token`, `insufficient_role`… |
+| `host_*`, `process_*`                                         | machine and process that wrote the entry                                           |
 
-No field holds the URL or the query string; the message text keeps the URL with `token` redacted, as in the files.
+No field holds the URL or the query string. The message text holds the path the client asked for (`/api/v1/plants/tomato`, not the template) and its query with `token` redacted, as in the files.
 
 ## Queries
 
@@ -94,6 +96,20 @@ Grafana → **Drilldown** → **Logs** lists one tile per service. **Show logs**
 The filters are kept in the URL, so a search can be bookmarked or shared. **Open in Explore** shows the LogQL query they build.
 
 ### Everyday questions
+
+Messages are fixed text and the data goes in fields, so filter by field rather than by text: `| cell="u33dc"`, `| userId="…"`, `| eventId="…"`.
+
+Every authentication rejection, with its reason:
+
+```logql
+{service_name="agro-api"} |= "Authentication rejected" | reason!=""
+```
+
+Unexpected API errors with the request that caused them:
+
+```logql
+{service_name="agro-api"} | detected_level="error" | url_path!=""
+```
 
 Every error of one process, with its `exception_*` fields:
 

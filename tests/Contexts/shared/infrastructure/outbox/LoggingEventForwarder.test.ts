@@ -28,11 +28,12 @@ describe('LoggingEventForwarder', () => {
     await forwarder.forward(record);
 
     expect(logger.info).toHaveBeenCalledTimes(1);
-    const message = logger.info.mock.calls[0]?.[0];
-    expect(message).toContain(record.eventId);
-    expect(message).toContain(record.eventName);
-    expect(message).toContain(record.aggregateId);
-    expect(message).toContain(record.occurredAt.toISOString());
+    expect(logger.info).toHaveBeenCalledWith(expect.any(String), {
+      eventId: record.eventId,
+      eventName: record.eventName,
+      aggregateId: record.aggregateId,
+      occurredAt: record.occurredAt.toISOString()
+    });
   });
 
   it('produces no side effects beyond logging (no warn/error)', async () => {

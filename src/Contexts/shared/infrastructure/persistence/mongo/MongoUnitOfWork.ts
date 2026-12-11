@@ -79,10 +79,10 @@ export class MongoUnitOfWork implements UnitOfWork {
 
         if (budget.attempt >= MAX_ATTEMPTS) {
           // Logged here: the 409 it may become no longer carries the cause.
-          this.logger.warn(
-            `Transaction gave up after ${budget.attempt} attempts with ${TRANSIENT_TRANSACTION_ERROR}`,
-            error
-          );
+          this.logger.warn('Transaction gave up', error, {
+            attempts: budget.attempt,
+            errorLabel: TRANSIENT_TRANSACTION_ERROR
+          });
           throw this.toExhaustedError(error);
         }
 
@@ -155,9 +155,9 @@ export class MongoUnitOfWork implements UnitOfWork {
   }
 
   private logRetry(label: string, budget: AttemptBudget, error: unknown): void {
-    this.logger.warn(
-      `Transaction attempt ${budget.attempt} failed with ${label}; retrying`,
-      error
-    );
+    this.logger.warn('Transaction attempt failed; retrying', error, {
+      attempt: budget.attempt,
+      errorLabel: label
+    });
   }
 }

@@ -102,11 +102,14 @@ export class ResendMailer implements Mailer {
     }
 
     if (!isResendSuccess(body)) {
-      this.logger.info(`Email sent to ${domain} (no id)`);
+      this.logger.info('Email sent', { recipientDomain: domain });
       return {};
     }
 
-    this.logger.info(`Email sent to ${domain} (id ${body.id})`);
+    this.logger.info('Email sent', {
+      recipientDomain: domain,
+      messageId: body.id
+    });
     return { messageId: body.id };
   }
 
@@ -130,9 +133,11 @@ export class ResendMailer implements Mailer {
     reason: MailDeliveryReason,
     detail = 'no response'
   ): MailDeliveryException {
-    this.logger.error(
-      `Email to ${recipientDomain} failed: ${reason} (${detail})`
-    );
+    this.logger.error('Email delivery failed', undefined, {
+      recipientDomain,
+      reason,
+      detail
+    });
     return new MailDeliveryException({ reason, recipientDomain });
   }
 }

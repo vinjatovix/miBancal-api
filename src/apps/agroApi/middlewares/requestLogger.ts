@@ -5,9 +5,11 @@ import {
   type TelemetryAttributes,
   withTelemetryAttributes
 } from '../../../Contexts/shared/plugins/telemetryFields.js';
-
-const REDACTED_VALUE = '[REDACTED]';
-const SENSITIVE_QUERY_PARAMS = new Set(['token']);
+import {
+  getClientAddress,
+  getLoggableUrl,
+  getRouteTemplate
+} from './helpers/index.js';
 
 const REQUEST_ATTRIBUTE_NAMES = {
   method: 'http.request.method',
@@ -17,68 +19,6 @@ const REQUEST_ATTRIBUTE_NAMES = {
   requestId: 'request.id',
   aborted: 'http.request.aborted'
 } as const;
-
-// Never starts with `/`, so it cannot clash with a route template.
-const UNMATCHED_ROUTE = 'unmatched';
-
-const getClientIp = (req: Request): string => {
-  const forwardedFor = req.headers['x-forwarded-for'];
-  const headerIp = Array.isArray(forwardedFor)
-    ? forwardedFor[0]
-    : forwardedFor?.split(',')[0]?.trim();
-
-  return headerIp ?? req.ip ?? req.socket.remoteAddress ?? 'unknown';
-};
-
-const getRegisteredRoutePath = (req: Request): string | undefined => {
-  const routePath: unknown = (req.route as { path?: unknown } | undefined)
-    ?.path;
-
-  return typeof routePath === 'string' ? routePath : undefined;
-};
-
-const getRoutePath = (req: Request): string => {
-  const routePath = getRegisteredRoutePath(req);
-
-  if (routePath !== undefined) {
-    return `${req.baseUrl}${routePath}` || req.path;
-  }
-
-  return req.path;
-};
-
-const getRouteTemplate = (req: Request): string => {
-  const routePath = getRegisteredRoutePath(req);
-
-  return routePath === undefined
-    ? UNMATCHED_ROUTE
-    : `${req.baseUrl}${routePath}`;
-};
-
-const getSanitizedQueryString = (req: Request): string => {
-  const originalUrl = req.originalUrl;
-  const queryIndex = originalUrl.indexOf('?');
-
-  if (queryIndex === -1) {
-    return '';
-  }
-
-  const searchParams = new URLSearchParams(originalUrl.slice(queryIndex + 1));
-
-  for (const key of searchParams.keys()) {
-    if (SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
-      searchParams.set(key, REDACTED_VALUE);
-    }
-  }
-
-  const queryString = searchParams.toString();
-
-  return queryString ? `?${queryString}` : '';
-};
-
-const getLoggableUrl = (req: Request): string => {
-  return `${getRoutePath(req)}${getSanitizedQueryString(req)}`;
-};
 
 const getRequestSource = (req: Request): string => {
   const parts = [
@@ -94,7 +34,7 @@ const buildLogMessage = (
   res: Response,
   elapsedMs: number
 ): string => {
-  const clientIp = getClientIp(req);
+  const clientIp = getClientAddress(req);
   const userAgent = req.get('user-agent') ?? 'unknown';
   const requestId = req.get('x-request-id') ?? 'none';
   const url = getLoggableUrl(req);

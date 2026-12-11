@@ -11,8 +11,8 @@ import {
   WeatherProviderUnavailableError
 } from '../../../../../src/Contexts/Weather/shared/domain/index.js';
 import {
+  everythingLogged,
   fakeLogger,
-  loggedMessages,
   type FakeLogger
 } from '../../../shared/infrastructure/mailer/fakeLogger.js';
 import { openMeteoArchiveFixture } from '../../__fixtures__/loadOpenMeteoFixture.js';
@@ -251,10 +251,9 @@ describe('OpenMeteoArchiveProvider', () => {
       request('agronomic')
     );
 
-    for (const message of loggedMessages(logger)) {
-      expect(message).not.toContain(ARCHIVE_URL);
-      expect(message).not.toContain('start_date=');
-      expect(message).not.toContain('daily=');
-    }
+    const logged = everythingLogged(logger);
+    expect(logged).not.toContain(ARCHIVE_URL);
+    expect(logged).not.toContain('start_date=');
+    expect(logged).not.toContain('daily=');
   });
 });
