@@ -137,12 +137,10 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     expect(session.abortTransaction).toHaveBeenCalledTimes(1);
     expect(session.commitTransaction).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringMatching(
-        new RegExp(`attempt 1.*${TRANSIENT_TRANSACTION_LABEL}`)
-      ),
-      transient
-    );
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), transient, {
+      attempt: 1,
+      errorLabel: TRANSIENT_TRANSACTION_LABEL
+    });
   });
 
   it('gives up after 3 attempts and rethrows the last transient driver error', async () => {
@@ -160,7 +158,10 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     expect(session.abortTransaction).toHaveBeenCalledTimes(3);
     expect(session.commitTransaction).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledTimes(3);
-    expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), last);
+    expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), last, {
+      attempts: 3,
+      errorLabel: TRANSIENT_TRANSACTION_LABEL
+    });
     expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
@@ -185,7 +186,11 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
       errors: { conflictType: 'concurrentModification' }
     });
     expect(work).toHaveBeenCalledTimes(3);
-    expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), conflict);
+    expect(logger.warn).toHaveBeenLastCalledWith(
+      expect.any(String),
+      conflict,
+      expect.objectContaining({ attempts: 3 })
+    );
   });
 
   it('retries only the commit when its result is unknown', async () => {
@@ -201,8 +206,12 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     expect(work).toHaveBeenCalledTimes(1);
     expect(session.commitTransaction).toHaveBeenCalledTimes(2);
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining(UNKNOWN_COMMIT_RESULT_LABEL),
-      unknownCommit
+      expect.any(String),
+      unknownCommit,
+      {
+        attempt: 1,
+        errorLabel: UNKNOWN_COMMIT_RESULT_LABEL
+      }
     );
   });
 

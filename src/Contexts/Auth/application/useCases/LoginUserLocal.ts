@@ -57,7 +57,10 @@ export class LoginUserLocal {
       throw new DomainUnauthorizedException(TOKEN_GENERATION_ERROR_MESSAGE);
     }
 
-    logger.info(`User <${storedUser.username.value}> logged in`);
+    logger.info('User logged in', {
+      username: storedUser.username.value,
+      provider: 'local'
+    });
     return token;
   }
 }

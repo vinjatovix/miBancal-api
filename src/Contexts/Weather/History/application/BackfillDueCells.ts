@@ -38,7 +38,7 @@ const byRequestOrder = (a: WeatherCell, b: WeatherCell): number =>
   a.firstRequestedAt.getTime() - b.firstRequestedAt.getTime() ||
   a.cell.localeCompare(b.cell);
 
-const oneDecimal = (value: number): string => value.toFixed(1);
+const roundToTenths = (value: number): number => Math.round(value * 10) / 10;
 
 export class BackfillDueCells {
   private readonly weatherArchiveProvider: WeatherArchiveProvider;
@@ -74,7 +74,7 @@ export class BackfillDueCells {
     );
     const run: BackfillRun = { horizon, cells, skipped: new Set() };
 
-    this.logger.info(`Weather backfill run started for ${cells.length} cells`);
+    this.logger.info('Weather backfill run started', { cells: cells.length });
     await this.archiveSpendingGate.open();
 
     try {
@@ -169,9 +169,12 @@ export class BackfillDueCells {
       );
       return 'stop';
     }
-    this.logger.warn(
-      `Weather backfill skipped for cell ${cell.cell} (${chunk.work} ${chunk.from}…${chunk.to})`
-    );
+    this.logger.warn('Weather backfill skipped for a cell', error, {
+      cell: cell.cell,
+      work: chunk.work,
+      from: chunk.from,
+      to: chunk.to
+    });
     return 'skipped';
   }
 
@@ -215,15 +218,19 @@ export class BackfillDueCells {
       cells.filter((cell) => cell.needs(work, horizon)).length;
     const newDays = pending('newDays');
 
-    this.logger.info(
-      `Weather backfill run spent ${oneDecimal(this.archiveSpendingGate.spentInRun())} calls; ` +
-        `${oneDecimal(this.archiveSpendingGate.remainingToday())} left in the daily budget; ` +
-        `pending cells: new days ${newDays}, first year ${pending('firstYear')}, ` +
-        `re-capture ${pending('recapture')}, five-year extension ${pending('extension')}`
-    );
+    this.logger.info('Weather backfill run ended', {
+      callsSpent: roundToTenths(this.archiveSpendingGate.spentInRun()),
+      callsLeftToday: roundToTenths(this.archiveSpendingGate.remainingToday()),
+      cellsPendingNewDays: newDays,
+      cellsPendingFirstYear: pending('firstYear'),
+      cellsPendingRecapture: pending('recapture'),
+      cellsPendingExtension: pending('extension')
+    });
     if (newDays > 0) {
       this.logger.warn(
-        `Weather backfill run ended with new days still pending for ${newDays} cells`
+        'Weather backfill run ended with new days still pending',
+        undefined,
+        { cells: newDays }
       );
     }
   }

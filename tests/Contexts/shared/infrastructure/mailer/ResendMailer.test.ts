@@ -7,7 +7,7 @@ import { ResendMailer } from '../../../../../src/Contexts/shared/infrastructure/
 import { EmailMessageMother } from '../../application/mailer/EmailMessageMother.js';
 import { EmailMother } from '../../domain/mothers/EmailMother.js';
 import { random } from '../../fixtures/index.js';
-import { fakeLogger, firstMessage, loggedMessages } from './fakeLogger.js';
+import { everythingLogged, fakeLogger } from './fakeLogger.js';
 
 type FetchArgs = Parameters<typeof fetch>;
 
@@ -151,10 +151,11 @@ describe('ResendMailer', () => {
 
     expect(receipt).toEqual({ messageId: id });
     expect(logger.info).toHaveBeenCalledTimes(1);
-    const line = firstMessage(logger.info);
-    expect(line).toContain(message.recipientDomain());
-    expect(line).toContain(id);
-    expect(line).not.toContain(message.text);
+    expect(logger.info).toHaveBeenCalledWith('Email sent', {
+      recipientDomain: message.recipientDomain(),
+      messageId: id
+    });
+    expect(everythingLogged(logger)).not.toContain(message.text);
   });
 
   it('resolves with an empty receipt when the success body has no id', async () => {
@@ -212,11 +213,16 @@ describe('ResendMailer', () => {
 
     expect(error.reason).toBe(reason);
     expect(logger.error).toHaveBeenCalledTimes(1);
-    const line = firstMessage(logger.error);
-    expect(line).toContain(message.recipientDomain());
-    expect(line).toContain(reason);
-    expect(line).toContain(`${status}/${errorName}`);
-    for (const text of [line, error.message]) {
+    expect(logger.error).toHaveBeenCalledWith(
+      'Email delivery failed',
+      undefined,
+      {
+        recipientDomain: message.recipientDomain(),
+        reason,
+        detail: `${status}/${errorName}`
+      }
+    );
+    for (const text of [everythingLogged(logger), error.message]) {
       expect(text).not.toContain(apiKey);
       expect(text).not.toContain(message.text);
     }
@@ -252,7 +258,7 @@ describe('ResendMailer', () => {
 
     expect(error.reason).toBe(reason);
     expect(logger.error).toHaveBeenCalledTimes(1);
-    for (const text of [...loggedMessages(logger), error.message]) {
+    for (const text of [everythingLogged(logger), error.message]) {
       expect(text).not.toContain(apiKey);
       expect(text).not.toContain(message.text);
     }

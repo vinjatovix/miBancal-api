@@ -77,7 +77,9 @@ export class EraseDueAccounts {
     );
     if (dueIds.length === ACCOUNTS_PER_RUN) {
       this.logger.warn(
-        `${ACCOUNTS_PER_RUN} accounts due for erasure in one run; the rest wait for the next run`
+        'More accounts due for erasure than one run takes; the rest wait for the next run',
+        undefined,
+        { accountsPerRun: ACCOUNTS_PER_RUN }
       );
     }
 
@@ -99,7 +101,7 @@ export class EraseDueAccounts {
         }
       } catch (error: unknown) {
         outcome.failedAccounts += 1;
-        this.logger.error(`Account <${userId}> could not be erased`, error);
+        this.logger.error('Account could not be erased', error, { userId });
       }
     }
 
@@ -121,7 +123,9 @@ export class EraseDueAccounts {
 
     if (await this.ownedRecordsEraser.holdsAny(userId)) {
       this.logger.warn(
-        `Account <${userId}> kept: records written during the erasure`
+        'Account kept: records written during the erasure',
+        undefined,
+        { userId }
       );
       return { erased: false, deletedRecords };
     }
@@ -131,11 +135,11 @@ export class EraseDueAccounts {
       cutoff
     );
     if (!deleted) {
-      this.logger.info(`Account <${userId}> kept: no longer due for erasure`);
+      this.logger.info('Account kept: no longer due for erasure', { userId });
       return { erased: false, deletedRecords };
     }
 
-    this.logger.info(`Account <${userId}> erased`, { deletedByKind });
+    this.logger.info('Account erased', { userId, deletedByKind });
     return { erased: true, deletedRecords };
   }
 

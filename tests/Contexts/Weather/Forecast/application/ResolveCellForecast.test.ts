@@ -153,7 +153,7 @@ describe('ResolveCellForecast', () => {
     expect(registration.registered).toEqual([CELL.value]);
   });
 
-  it('logs a failed registration as a warning without failing', async () => {
+  it('logs a failed registration as a warning with its cause, without failing', async () => {
     const { logger, resolve } = fixture(
       new ForecastProviderFake(),
       new RegisterRequestedCellFake().fail()
@@ -161,7 +161,9 @@ describe('ResolveCellForecast', () => {
 
     await expect(resolve.execute(CELL)).resolves.toBeDefined();
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining(CELL.value)
+      'Could not register weather cell',
+      expect.any(Error),
+      { cell: CELL.value }
     );
   });
 });

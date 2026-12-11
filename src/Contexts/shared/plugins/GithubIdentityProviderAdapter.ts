@@ -248,7 +248,7 @@ export class GithubIdentityProviderAdapter implements GithubIdentityProviderTool
   }
 
   private failUnavailable(message: string, status: number): never {
-    logger.error(message, { status });
+    logger.error(message, undefined, { status });
     throw new DomainServiceUnavailableException(GITHUB_UNAVAILABLE_MESSAGE);
   }
 }

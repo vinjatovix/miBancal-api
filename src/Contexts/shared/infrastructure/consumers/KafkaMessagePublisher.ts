@@ -66,7 +66,9 @@ export class KafkaMessagePublisher implements MessagePublisher {
           replicationFactor: this.replicationFactor
         }))
       });
-      this.logger.info(`Kafka retry/DLQ topics ensured: ${missing.join(', ')}`);
+      this.logger.info('Kafka retry and dead-letter topics created', {
+        topics: missing
+      });
     } catch (error) {
       // A managed broker may deny topic administration and provision retry/DLQ
       // topics out-of-band; ensure is best-effort and must never block startup.

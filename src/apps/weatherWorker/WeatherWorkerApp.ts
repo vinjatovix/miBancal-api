@@ -46,6 +46,8 @@ const STEP_FAILURE_MESSAGES: Record<WeatherRunStep, string> = {
 
 const MS_PER_SECOND = 1000;
 
+const RUN_ENDED = 'Weather one-shot run ended';
+
 export class WeatherWorkerApp {
   private readonly logger: AppLogger;
   private readonly connect: () => Promise<MongoClient>;
@@ -159,7 +161,9 @@ export class WeatherWorkerApp {
     const settlement = await Promise.race([work, stop]);
 
     if (settlement.kind === 'stopped') {
-      this.logger.warn(`Weather one-shot run stopped: ${settlement.reason}`);
+      this.logger.warn('Weather one-shot run stopped', undefined, {
+        reason: settlement.reason
+      });
       await this.closeOneShotConnection();
       return 'failed';
     }
@@ -230,12 +234,16 @@ export class WeatherWorkerApp {
   }
 
   private logRunEnd(outcome: WeatherRunOutcome, startedAt: number): void {
-    const seconds = ((Date.now() - startedAt) / MS_PER_SECOND).toFixed(1);
-    const message = `Weather one-shot run ended: ${outcome} in ${seconds} s`;
+    const fields = {
+      outcome,
+      durationSeconds: Number(
+        ((Date.now() - startedAt) / MS_PER_SECOND).toFixed(1)
+      )
+    };
     if (outcome === 'succeeded') {
-      this.logger.info(message);
+      this.logger.info(RUN_ENDED, fields);
     } else {
-      this.logger.error(message);
+      this.logger.error(RUN_ENDED, undefined, fields);
     }
   }
 

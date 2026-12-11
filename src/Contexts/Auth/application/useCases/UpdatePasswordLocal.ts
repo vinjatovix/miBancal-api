@@ -67,7 +67,10 @@ export class UpdatePasswordLocal {
       throw new DomainConflictException(CONCURRENT_CHANGE_MESSAGE);
     }
 
-    logger.info(`Updated User: <${storedUser.id}> by <${user.username}>`);
+    logger.info('Password updated', {
+      userId: storedUser.id,
+      username: user.username
+    });
   }
 
   private async validatePatchAndGetStoredUser(

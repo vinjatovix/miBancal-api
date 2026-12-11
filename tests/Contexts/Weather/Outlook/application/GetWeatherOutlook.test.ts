@@ -246,7 +246,11 @@ describe('GetWeatherOutlook', () => {
     ]);
     expect(result.past.filter((day) => 'humidHours' in day)).toEqual([]);
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(CELL));
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Weather outlook continues without a forecast',
+      undefined,
+      { cell: CELL }
+    );
   });
 
   it('adds the typical temperatures once the cell has a climatology', async () => {

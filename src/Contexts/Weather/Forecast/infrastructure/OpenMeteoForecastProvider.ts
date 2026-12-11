@@ -69,9 +69,10 @@ export class OpenMeteoForecastProvider implements ForecastProvider {
     pastDays
   }: ForecastRequest): Promise<Response> {
     const { latitude, longitude } = coordinates.toPrimitives();
-    this.logger.info(
-      `Requesting weather forecast from Open-Meteo for coordinates ${latitude}, ${longitude}`
-    );
+    this.logger.debug('Requesting weather forecast from Open-Meteo', {
+      latitude,
+      longitude
+    });
     const query = new URLSearchParams(
       toOpenMeteoQuery({
         latitude: String(latitude),
@@ -96,7 +97,9 @@ export class OpenMeteoForecastProvider implements ForecastProvider {
   }
 
   private unavailable(detail: string): WeatherProviderUnavailableError {
-    this.logger.error(`Open-Meteo forecast request failed: ${detail}`);
+    this.logger.error('Open-Meteo forecast request failed', undefined, {
+      detail
+    });
     return new WeatherProviderUnavailableError();
   }
 }

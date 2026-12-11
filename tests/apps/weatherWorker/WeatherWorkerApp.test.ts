@@ -384,9 +384,10 @@ describe('WeatherWorkerApp one-shot run', () => {
     await app.runOnce();
 
     expect(logger.info).toHaveBeenCalledWith('Weather one-shot run started');
-    expect(logger.info).toHaveBeenCalledWith(
-      expect.stringMatching(/ended: succeeded in [\d.]+ s/)
-    );
+    expect(logger.info).toHaveBeenCalledWith('Weather one-shot run ended', {
+      outcome: 'succeeded',
+      durationSeconds: expect.any(Number)
+    });
   });
 
   it('logs a failed end at error level', async () => {
@@ -397,7 +398,9 @@ describe('WeatherWorkerApp one-shot run', () => {
     await app.runOnce();
 
     expect(logger.error).toHaveBeenCalledWith(
-      expect.stringMatching(/ended: failed in [\d.]+ s/)
+      'Weather one-shot run ended',
+      undefined,
+      { outcome: 'failed', durationSeconds: expect.any(Number) }
     );
   });
 
@@ -413,7 +416,9 @@ describe('WeatherWorkerApp one-shot run', () => {
     const outcome = await run;
 
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('maximum run duration')
+      'Weather one-shot run stopped',
+      undefined,
+      { reason: expect.stringContaining('maximum run duration') }
     );
     expect(close).toHaveBeenCalledTimes(1);
     expect(refreshDueClimatologies.execute).not.toHaveBeenCalled();
@@ -455,7 +460,9 @@ describe('WeatherWorkerApp one-shot run', () => {
     const outcome = await run;
 
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('SIGTERM')
+      'Weather one-shot run stopped',
+      undefined,
+      { reason: expect.stringContaining('SIGTERM') }
     );
     expect(close).toHaveBeenCalledTimes(1);
     expect(outcome).toBe('failed');
@@ -472,7 +479,11 @@ describe('WeatherWorkerApp one-shot run', () => {
 
     expect(close).toHaveBeenCalledTimes(1);
     expect(jest.mocked(logger.warn).mock.calls).toEqual([
-      [expect.stringContaining('SIGTERM')]
+      [
+        'Weather one-shot run stopped',
+        undefined,
+        { reason: expect.stringContaining('SIGTERM') }
+      ]
     ]);
   });
 

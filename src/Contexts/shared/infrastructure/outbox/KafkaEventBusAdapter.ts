@@ -124,7 +124,7 @@ export class KafkaEventBusAdapter implements ConnectableEventForwarder {
     try {
       await this.admin.connect();
       if (await this.topicExists()) {
-        this.logger.info(`Kafka topic ${this.topic} already present`);
+        this.logger.info('Kafka topic already present', { topic: this.topic });
         return;
       }
       await this.admin.createTopics({
@@ -136,17 +136,20 @@ export class KafkaEventBusAdapter implements ConnectableEventForwarder {
           }
         ]
       });
-      this.logger.info(
-        `Kafka topic ${this.topic} ensured (${this.topicPartitions} partitions, RF ${this.replicationFactor})`
-      );
+      this.logger.info('Kafka topic created', {
+        topic: this.topic,
+        partitions: this.topicPartitions,
+        replicationFactor: this.replicationFactor
+      });
     } catch (error) {
       // A managed broker may deny topic administration to the app credential and
       // provision the topic out-of-band; ensure is therefore best-effort and must
       // never block startup — a still-missing topic surfaces as a retryable
       // forward() failure (record stays pending, at-least-once preserved).
       this.logger.warn(
-        `Kafka topic ${this.topic} ensure skipped; relying on external provisioning`,
-        error
+        'Kafka topic ensure skipped; relying on external provisioning',
+        error,
+        { topic: this.topic }
       );
     } finally {
       await this.admin.disconnect().catch(() => undefined);

@@ -154,8 +154,10 @@ export class QueryHistory {
         cell: cell.value,
         coordinates: cell.coordinates.toPrimitives()
       });
-    } catch {
-      this.logger.warn(`Could not register weather cell ${cell.value}`);
+    } catch (error) {
+      this.logger.warn('Could not register weather cell', error, {
+        cell: cell.value
+      });
     }
   }
 }

@@ -10,10 +10,7 @@ import {
   type DailyWeatherRecord,
   type WeatherCell
 } from '../../../../../src/Contexts/Weather/History/domain/index.js';
-import {
-  fakeLogger,
-  type FakeLogger
-} from '../../../shared/infrastructure/mailer/fakeLogger.js';
+import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
 import { FakeClock } from '../../History/__mocks__/FakeClock.js';
 import { InMemoryWeatherCellRepository } from '../../History/__mocks__/InMemoryWeatherCellRepository.js';
 import { InMemoryWeatherHistoryRepository } from '../../History/__mocks__/InMemoryWeatherHistoryRepository.js';
@@ -71,12 +68,6 @@ const tableComputedDaysAgo = (days: number): CellClimatology =>
     computedAt: new Date(NOW.getTime() - days * DAY)
   });
 
-const infoMessages = (logger: FakeLogger): string[] =>
-  logger.info.mock.calls.map(([message]) => message);
-
-const warnMessages = (logger: FakeLogger): string[] =>
-  logger.warn.mock.calls.map(([message]) => message);
-
 describe('RefreshDueClimatologies', () => {
   describe('first computation', () => {
     it('computes the table of a cell with five complete years and no table', async () => {
@@ -94,9 +85,11 @@ describe('RefreshDueClimatologies', () => {
       });
       expect(table?.computedAt).toEqual(NOW);
       expect(table?.days).toHaveLength(366);
-      expect(infoMessages(logger)).toContain(
-        `Weather climatology computed for cell ${CELL} over ${HORIZON.fiveYearStart}…${HORIZON.latestFinalized}`
-      );
+      expect(logger.info).toHaveBeenCalledWith('Weather climatology computed', {
+        cell: CELL,
+        from: HORIZON.fiveYearStart,
+        to: HORIZON.latestFinalized
+      });
     });
 
     it('computes nothing for a cell whose five years are not complete yet', async () => {
@@ -124,8 +117,10 @@ describe('RefreshDueClimatologies', () => {
       await refresh.execute();
 
       expect(climatologies.saved).toEqual([]);
-      expect(warnMessages(logger)).toContain(
-        `Weather climatology not computed for cell ${CELL}: a calendar day has no samples`
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Weather climatology not computed: a calendar day has no samples',
+        undefined,
+        { cell: CELL }
       );
     });
   });

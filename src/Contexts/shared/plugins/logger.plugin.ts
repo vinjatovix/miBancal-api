@@ -5,8 +5,9 @@ import DailyRotateFile from 'winston-daily-rotate-file';
 import 'winston-mongodb';
 
 import { isLogExportEnabled } from '../infrastructure/telemetry/index.js';
+import { formatConsoleLine } from './consoleLineFormat.js';
 import { getLoggerEnv } from './loggerEnv.js';
-import { loggerName, otlpEntryFormat } from './otlpEntryFormat.js';
+import { otlpEntryFormat } from './otlpEntryFormat.js';
 import { RAW_ERROR } from './telemetryFields.js';
 
 export interface AppLogger {
@@ -43,12 +44,7 @@ const buildConsoleTransport = (
     silent,
     format: winston.format.combine(
       winston.format.colorize({ all: true }),
-      winston.format.printf(
-        (info) =>
-          `[${info.level}] ${loggerName(info.service)} - ${String(
-            info.timestamp
-          )} : ${String(info.message)}`
-      )
+      winston.format.printf(formatConsoleLine)
     )
   });
 

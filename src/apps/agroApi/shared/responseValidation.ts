@@ -32,12 +32,10 @@ const issuePaths = (error: z.ZodError): string[] =>
   );
 
 const fail = (context: CheckContext, failures: CheckFailure[]): never => {
-  const ids = failures.map(({ id }) => id).join(', ');
-
-  context.logger.error(
-    `${context.resource} response does not match the contract: ${ids}`,
-    { resource: context.resource, failures }
-  );
+  context.logger.error('Response does not match the contract', undefined, {
+    resource: context.resource,
+    failures
+  });
 
   throw createError.internal(
     `${context.resource} response does not match the contract`
