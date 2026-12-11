@@ -27,7 +27,7 @@ The technical stack is strictly versioned and configured for high-performance, t
 - **Database / Persistence:** MongoDB native driver v7.10.0 (binary UUID keys). `MongoClientFactory` passes `runtimeAdapters: { os }`: since v7.6.0 the driver otherwise loads `os` via dynamic `import()`, which fails inside Jest and breaks the connection handshake (upstream bug NODE-7832). Drop the option once a release ships the fix.
 - **Logging & Diagnostics:** Winston v3.19.0. `winston-mongodb` v7.0.1 still declares the 6.x driver, so an `overrides` entry in `package.json` makes it share the project's driver (it only writes through the client it is given). Remove the entry once it declares the 7.x driver or the transport is retired (Iteration 45).
 - **Testing Ecosystem:** Jest v30.5.2 (`ts-jest` v29.4.15), Cucumber v13.3.0 (BDD features), Supertest v7.3.2, `pure-openapi-assert` v2.2.0 (OpenAPI contract assertions; strict OpenAPI 3.0.3 `nullable`, `$ref` siblings ignored). Coverage comes from `jest --coverage` (`coverage/lcov.info`, consumed by SonarCloud). ESM-only dependencies (currently `uuid`) are transpiled for Jest via `transformIgnorePatterns` in `jest.config.ts`.
-- **Boundary Security:** Helmet v8.3.1, Cors v2.8.6, Express-Rate-Limit v8.7.6, BcryptJS v3.0.3, Google-Auth-Library v11.4.0, JSONWebToken v9.0.3.
+- **Boundary Security:** Helmet v9.0.0, Cors v2.8.6, Express-Rate-Limit v8.7.6, BcryptJS v3.0.3, Google-Auth-Library v11.4.0, JSONWebToken v9.0.3.
 - **Utilities:** `uuid` v14.0.3 (UUIDv7 IDs), `js-yaml` v5.6.0 (OpenAPI spec loading), `dotenv` v18.0.10, `env-var` v7.5.0.
 
 ### Tooling Transitions
