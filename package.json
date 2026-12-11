@@ -117,7 +117,7 @@
   },
   "dependencies": {
     "astronomy-engine": "2.1.19",
-    "awilix": "^13.0.5",
+    "awilix": "^14.0.2",
     "awilix-express": "^11.0.1",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
