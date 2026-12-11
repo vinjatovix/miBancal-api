@@ -1,6 +1,7 @@
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
 
 import {
+  type ConsumerFailureMetrics,
   ConsumerDispatchFailure,
   FailureClassifier,
   type KafkaDomainEventEnvelope,
@@ -30,6 +31,17 @@ const buildEnvelope = (): KafkaDomainEventEnvelope => {
   };
 };
 
+class RecordingConsumerFailureMetrics implements ConsumerFailureMetrics {
+  messageRetried = jest.fn<
+    void,
+    Parameters<ConsumerFailureMetrics['messageRetried']>
+  >();
+  messageDeadLettered = jest.fn<
+    void,
+    Parameters<ConsumerFailureMetrics['messageDeadLettered']>
+  >();
+}
+
 const buildHarness = () => {
   const retry = buildRetryConfig();
   const send = jest
@@ -46,20 +58,48 @@ const buildHarness = () => {
     warn: jest.fn(),
     error
   };
+  const consumerFailureMetrics = new RecordingConsumerFailureMetrics();
   const router = new RetryRouter({
     messagePublisher,
     retryPolicy: new RetryPolicy({ retry }),
     failureClassifier: new FailureClassifier(),
     retryContext: new RetryContext({ retry }),
-    logger
+    logger,
+    consumerFailureMetrics
   });
-  return { router, send, error };
+  return { router, send, error, consumerFailureMetrics };
 };
 
 const retryableFailure = (): ConsumerDispatchFailure =>
   new ConsumerDispatchFailure([
     { consumer: 'plant-likes-counter', error: new Error('mongo timeout') }
   ]);
+
+const nonRetryableFailure = (): ConsumerDispatchFailure =>
+  new ConsumerDispatchFailure([
+    {
+      consumer: 'plant-likes-counter',
+      error: new InvalidArgumentException('bad')
+    }
+  ]);
+
+type RouteInputOverrides = Partial<Parameters<RetryRouter['route']>[0]>;
+
+const buildRouteInput = (
+  envelope: KafkaDomainEventEnvelope,
+  overrides: RouteInputOverrides = {}
+): Parameters<RetryRouter['route']>[0] => ({
+  sourceTopic: MAIN_TOPIC,
+  key: envelope.aggregateId,
+  value: Buffer.from('{}'),
+  headers: {},
+  attempt: 0,
+  corrupt: false,
+  failure: retryableFailure(),
+  envelope,
+  now: NOW,
+  ...overrides
+});
 
 describe('RetryRouter', () => {
   it('republishes a fresh retryable failure to retry.5s with attempt 1 and unchanged value', async () => {
@@ -232,5 +272,117 @@ describe('RetryRouter', () => {
       lastError: string;
     };
     expect(loggedMeta.lastError).toHaveLength(LAST_ERROR_MAX_LENGTH);
+  });
+
+  describe('counting where failed messages go', () => {
+    it('counts a retryable failure as a retry at the first level', async () => {
+      const { router, consumerFailureMetrics } = buildHarness();
+      const envelope = buildEnvelope();
+
+      await router.route(buildRouteInput(envelope));
+
+      expect(consumerFailureMetrics.messageRetried).toHaveBeenCalledTimes(1);
+      expect(consumerFailureMetrics.messageRetried).toHaveBeenCalledWith({
+        eventName: envelope.eventName,
+        level: '5s'
+      });
+      expect(consumerFailureMetrics.messageDeadLettered).not.toHaveBeenCalled();
+    });
+
+    it('counts a message whose retries ran out as dead-lettered for exhaustion', async () => {
+      const { router, consumerFailureMetrics } = buildHarness();
+      const envelope = buildEnvelope();
+
+      await router.route(buildRouteInput(envelope, { attempt: 3 }));
+
+      expect(consumerFailureMetrics.messageDeadLettered).toHaveBeenCalledWith({
+        eventName: envelope.eventName,
+        reason: 'exhausted'
+      });
+      expect(consumerFailureMetrics.messageRetried).not.toHaveBeenCalled();
+    });
+
+    it('counts a message every consumer rejected for good as dead-lettered as non-retryable', async () => {
+      const { router, consumerFailureMetrics } = buildHarness();
+      const envelope = buildEnvelope();
+
+      await router.route(
+        buildRouteInput(envelope, { failure: nonRetryableFailure() })
+      );
+
+      expect(consumerFailureMetrics.messageDeadLettered).toHaveBeenCalledWith({
+        eventName: envelope.eventName,
+        reason: 'non-retryable'
+      });
+    });
+
+    it('counts a message with a corrupt retry header as dead-lettered as corrupt, even when it also failed for good', async () => {
+      const { router, consumerFailureMetrics } = buildHarness();
+      const envelope = buildEnvelope();
+
+      await router.route(
+        buildRouteInput(envelope, {
+          corrupt: true,
+          failure: nonRetryableFailure()
+        })
+      );
+
+      expect(consumerFailureMetrics.messageDeadLettered).toHaveBeenCalledTimes(
+        1
+      );
+      expect(consumerFailureMetrics.messageDeadLettered).toHaveBeenCalledWith({
+        eventName: envelope.eventName,
+        reason: 'corrupt'
+      });
+    });
+
+    it.each([
+      ['a retry', {}],
+      ['a dead letter', { attempt: 3 }]
+    ])(
+      'counts %s only once the broker acknowledged it',
+      async (_case, overrides) => {
+        const { router, send, consumerFailureMetrics } = buildHarness();
+        const counted = [
+          consumerFailureMetrics.messageRetried,
+          consumerFailureMetrics.messageDeadLettered
+        ];
+        let countedBeforeAcknowledged = true;
+        send.mockImplementationOnce(() => {
+          countedBeforeAcknowledged = counted.some(
+            (count) => count.mock.calls.length > 0
+          );
+          return Promise.resolve();
+        });
+
+        await router.route(buildRouteInput(buildEnvelope(), overrides));
+
+        expect(countedBeforeAcknowledged).toBe(false);
+        expect(
+          counted.reduce((total, count) => total + count.mock.calls.length, 0)
+        ).toBe(1);
+      }
+    );
+
+    it.each([
+      ['a retry', {}],
+      ['a dead letter', { attempt: 3 }]
+    ])(
+      'counts nothing when the broker refuses %s',
+      async (_case, overrides) => {
+        const { router, send, consumerFailureMetrics } = buildHarness();
+        const brokerDown = new TypeError('broker down');
+        send.mockRejectedValueOnce(brokerDown);
+
+        await expect(
+          router.route(buildRouteInput(buildEnvelope(), overrides))
+        ).rejects.toBe(brokerDown);
+
+        expect(consumerFailureMetrics.messageRetried).not.toHaveBeenCalled();
+        expect(
+          consumerFailureMetrics.messageDeadLettered
+        ).not.toHaveBeenCalled();
+      }
+    );
   });
 });

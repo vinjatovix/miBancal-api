@@ -13,6 +13,8 @@ export type {
 } from './KafkaEventBusAdapter.js';
 export { LoggingEventForwarder } from './LoggingEventForwarder.js';
 export type { LoggingEventForwarderDependencies } from './LoggingEventForwarder.js';
+export { MongoOutboxBacklog } from './MongoOutboxBacklog.js';
+export type { MongoOutboxBacklogDependencies } from './MongoOutboxBacklog.js';
 export { MongoOutboxPendingWorkChecker } from './MongoOutboxPendingWorkChecker.js';
 export type { MongoOutboxPendingWorkCheckerDependencies } from './MongoOutboxPendingWorkChecker.js';
 export { MonotonicWatchdogClock } from './MonotonicWatchdogClock.js';

@@ -41,12 +41,19 @@ import {
 import { KafkaMessagePublisher } from '../../Contexts/shared/infrastructure/consumers/index.js';
 import { MongoProcessedEventsRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
+import {
+  agroMeter,
+  OtelConsumerFailureMetrics
+} from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type {
   ConsumerContainer,
   ConsumerContainerCradle,
   CreateConsumerContainerDeps
 } from './wiring/ConsumerContainerCradle.js';
-import { buildConsumerDispatcher } from './wiring/consumerRegistry.js';
+import {
+  buildConsumerDispatcher,
+  consumedEventNames
+} from './wiring/consumerRegistry.js';
 
 export type {
   ConsumerContainer,
@@ -113,6 +120,14 @@ export function createConsumerContainer({
     retryContext: asClass(RetryContext).singleton(),
     delayGate: asClass(DelayGate).singleton(),
     retryRouter: asClass(RetryRouter).singleton(),
+    consumerFailureMetrics: asFunction(
+      ({ consumerConfig: config }: ConsumerContainerCradle) =>
+        new OtelConsumerFailureMetrics({
+          meter: agroMeter(),
+          eventNames: consumedEventNames(container),
+          retryLevels: config.retry.levels.map((level) => level.label)
+        })
+    ).singleton(),
     processedEventsRepository: asClass(
       MongoProcessedEventsRepository
     ).singleton(),

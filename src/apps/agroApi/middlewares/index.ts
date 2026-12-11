@@ -1,3 +1,4 @@
+export { createHttpServerMetricsMiddleware } from './httpServerMetrics.js';
 export { createRequestLoggerMiddleware } from './requestLogger.js';
 export {
   authLimiter,

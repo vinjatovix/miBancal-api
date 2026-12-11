@@ -1,5 +1,9 @@
 import type { AppLogger } from '../../plugins/index.js';
 import type { ConsumerDispatchFailure } from './ConsumerDispatchFailure.js';
+import type {
+  ConsumerFailureMetrics,
+  DeadLetterReason
+} from './ConsumerFailureMetrics.js';
 import type { FailureClassifier } from './FailureClassifier.js';
 import type { KafkaDomainEventEnvelope } from './KafkaDomainEventEnvelope.js';
 import type { MessagePublisher } from './MessagePublisher.js';
@@ -9,7 +13,11 @@ import {
   RETRY_HEADER,
   type RetryContext
 } from './RetryContext.js';
-import type { RetryDestination, RetryPolicy } from './RetryPolicy.js';
+import type {
+  DeadLetterDestination,
+  RetryLevelDestination,
+  RetryPolicy
+} from './RetryPolicy.js';
 
 export const DEAD_LETTER_LOG_EVENT = 'domain-event.dead-lettered';
 
@@ -36,7 +44,15 @@ export type RetryRouterDependencies = {
   failureClassifier: FailureClassifier;
   retryContext: RetryContext;
   logger: AppLogger;
+  consumerFailureMetrics: ConsumerFailureMetrics;
 };
+
+type ReasonedDeadLetterDestination = DeadLetterDestination & {
+  reason: DeadLetterReason;
+};
+
+type ResolvedDestination =
+  RetryLevelDestination | ReasonedDeadLetterDestination;
 
 const summarizeError = (error: unknown): string => {
   const summary =
@@ -52,19 +68,22 @@ export class RetryRouter {
   private readonly classifier: FailureClassifier;
   private readonly retryContext: RetryContext;
   private readonly logger: AppLogger;
+  private readonly failureMetrics: ConsumerFailureMetrics;
 
   constructor({
     messagePublisher,
     retryPolicy,
     failureClassifier,
     retryContext,
-    logger
+    logger,
+    consumerFailureMetrics
   }: RetryRouterDependencies) {
     this.publisher = messagePublisher;
     this.retryPolicy = retryPolicy;
     this.classifier = failureClassifier;
     this.retryContext = retryContext;
     this.logger = logger;
+    this.failureMetrics = consumerFailureMetrics;
   }
 
   public async route(input: RouteInput): Promise<RouteOutcome> {
@@ -90,22 +109,30 @@ export class RetryRouter {
     });
   }
 
-  private resolveDestination(input: RouteInput): RetryDestination {
+  private resolveDestination(input: RouteInput): ResolvedDestination {
+    if (input.corrupt) return this.deadLetterDestination('corrupt');
     const nonRetryable =
       input.failure !== undefined &&
       this.classifier.isAggregateNonRetryable(input.failure);
-    if (input.corrupt || nonRetryable) {
-      return {
-        kind: 'dead-letter',
-        topic: this.retryPolicy.deadLetterTopic()
-      };
-    }
-    return this.retryPolicy.nextDestination(input.attempt);
+    if (nonRetryable) return this.deadLetterDestination('non-retryable');
+
+    const next = this.retryPolicy.nextDestination(input.attempt);
+    return next.kind === 'retry' ? next : { ...next, reason: 'exhausted' };
+  }
+
+  private deadLetterDestination(
+    reason: DeadLetterReason
+  ): ReasonedDeadLetterDestination {
+    return {
+      kind: 'dead-letter',
+      topic: this.retryPolicy.deadLetterTopic(),
+      reason
+    };
   }
 
   private async republish(
     input: RouteInput,
-    destination: Extract<RetryDestination, { kind: 'retry' }>,
+    destination: RetryLevelDestination,
     metadata: RetryMetadata
   ): Promise<RouteOutcome> {
     const headers = this.retryContext.buildRetryHeaders({
@@ -122,13 +149,17 @@ export class RetryRouter {
       value: input.value,
       headers
     });
+    this.failureMetrics.messageRetried({
+      eventName: input.envelope.eventName,
+      level: destination.label
+    });
 
     return { kind: 'republished' };
   }
 
   private async deadLetter(
     input: RouteInput,
-    destination: Extract<RetryDestination, { kind: 'dead-letter' }>,
+    destination: ReasonedDeadLetterDestination,
     metadata: RetryMetadata
   ): Promise<RouteOutcome> {
     const deadLetteredAt = input.now.toISOString();
@@ -148,6 +179,10 @@ export class RetryRouter {
       key: input.key,
       value: input.value,
       headers
+    });
+    this.failureMetrics.messageDeadLettered({
+      eventName: input.envelope.eventName,
+      reason: destination.reason
     });
 
     this.logger.error('Domain event dead-lettered', undefined, {

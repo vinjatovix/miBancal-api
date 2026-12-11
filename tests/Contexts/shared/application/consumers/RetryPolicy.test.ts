@@ -7,6 +7,7 @@ describe('RetryPolicy', () => {
   it('nextDestination(0) routes to retry.5s as attempt 1', () => {
     expect(policy.nextDestination(0)).toEqual({
       kind: 'retry',
+      label: '5s',
       topic: 'agro.domain.events.retry.5s',
       delayMs: 5000,
       attempt: 1
@@ -16,6 +17,7 @@ describe('RetryPolicy', () => {
   it('nextDestination(1) routes to retry.30s as attempt 2', () => {
     expect(policy.nextDestination(1)).toEqual({
       kind: 'retry',
+      label: '30s',
       topic: 'agro.domain.events.retry.30s',
       delayMs: 30000,
       attempt: 2
@@ -25,6 +27,7 @@ describe('RetryPolicy', () => {
   it('nextDestination(2) routes to retry.5m as attempt 3', () => {
     expect(policy.nextDestination(2)).toEqual({
       kind: 'retry',
+      label: '5m',
       topic: 'agro.domain.events.retry.5m',
       delayMs: 300000,
       attempt: 3

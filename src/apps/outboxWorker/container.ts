@@ -11,6 +11,7 @@ import type { Collection, Db, Document, MongoClient } from 'mongodb';
 
 import type {
   EventForwarder,
+  OutboxBacklog,
   OutboxDispatchRepository,
   OutboxPendingWorkChecker,
   OutboxProgressRepository,
@@ -24,11 +25,16 @@ import {
   IntervalWatchdogScheduler,
   KafkaEventBusAdapter,
   type KafkaForwarderConfig,
+  MongoOutboxBacklog,
   MongoOutboxPendingWorkChecker,
   MonotonicWatchdogClock
 } from '../../Contexts/shared/infrastructure/outbox/index.js';
 import { MongoOutboxDispatchRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoOutboxDispatchRepository.js';
 import { MongoOutboxProgressRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoOutboxProgressRepository.js';
+import {
+  agroMeter,
+  OutboxLagGauge
+} from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
 import type { WorkerConfig } from './config/workerConfig.js';
 
@@ -50,6 +56,8 @@ export type WorkerContainerCradle = {
   scheduler: WatchdogScheduler;
   pendingChecker: OutboxPendingWorkChecker;
   watchdog: OutboxWatchdog;
+  outboxBacklog: OutboxBacklog;
+  outboxLagGauge: OutboxLagGauge;
 };
 
 export type WorkerContainer = AwilixContainer<WorkerContainerCradle>;
@@ -135,6 +143,18 @@ export function createWorkerContainer({
             process.exit(code);
           },
           config: config.watchdog
+        })
+    ).singleton(),
+    outboxBacklog: asClass(MongoOutboxBacklog).singleton(),
+    // asFunction: the container is strict and the meter and clock are not
+    // registrations.
+    outboxLagGauge: asFunction(
+      ({ outboxBacklog, logger: appLogger }: WorkerContainerCradle) =>
+        new OutboxLagGauge({
+          outboxBacklog,
+          logger: appLogger,
+          meter: agroMeter(),
+          now: Date.now
         })
     ).singleton()
   });

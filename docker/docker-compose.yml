@@ -102,6 +102,12 @@ services:
       - agro_api_lgtm_data:/data
       - ./grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
       - ./grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro
+      # The file only, so the image's own sample rules file stays in place.
+      - ./grafana/alerting/agro-alerts.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/agro-alerts.yaml:ro
+    environment:
+      # Prometheus writes a 0 at the start of each new counter series, so that
+      # `increase` sees the first increment of a route's first 5xx burst.
+      - PROMETHEUS_EXTRA_ARGS=--enable-feature=created-timestamp-zero-ingestion
     healthcheck:
       test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/api/health']
       interval: 10s

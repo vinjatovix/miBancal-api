@@ -47,6 +47,11 @@ const buildHarness = () => {
     stop: jest.fn<void, []>()
   };
 
+  const lagGauge = {
+    start: jest.fn<void, []>(),
+    stop: jest.fn<void, []>()
+  };
+
   const eventForwarder = {
     forward: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
     connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
@@ -68,6 +73,7 @@ const buildHarness = () => {
           if (name === 'outboxTailer') return tailer;
           if (name === 'watchdog') return watchdog;
           if (name === 'eventForwarder') return eventForwarder;
+          if (name === 'outboxLagGauge') return lagGauge;
           return undefined;
         })
       } as unknown as WorkerContainer;
@@ -85,6 +91,7 @@ const buildHarness = () => {
     app,
     tailer,
     watchdog,
+    lagGauge,
     eventForwarder,
     client,
     close,
@@ -151,6 +158,42 @@ describe('OutboxWorkerApp', () => {
     expect(watchdogStopOrder).toBeLessThan(tailerStopOrder);
     expect(tailerStopOrder).toBeLessThan(disconnectOrder);
     expect(disconnectOrder).toBeLessThan(closeOrder);
+  });
+
+  it('starts measuring the outbox lag once connected and the container is built', async () => {
+    const { app, lagGauge, connect, buildContainer } = buildHarness();
+
+    await app.start();
+
+    expect(lagGauge.start).toHaveBeenCalledTimes(1);
+    const connectOrder = connect.mock.invocationCallOrder[0] ?? Infinity;
+    const buildOrder = buildContainer.mock.invocationCallOrder[0] ?? Infinity;
+    const gaugeOrder = lagGauge.start.mock.invocationCallOrder[0] ?? -Infinity;
+    expect(connectOrder).toBeLessThan(gaugeOrder);
+    expect(buildOrder).toBeLessThan(gaugeOrder);
+  });
+
+  it('stops measuring the outbox lag before closing the database connection', async () => {
+    const { app, lagGauge, close } = buildHarness();
+
+    await app.start();
+    await app.stop();
+
+    expect(lagGauge.stop).toHaveBeenCalledTimes(1);
+    const gaugeStopOrder =
+      lagGauge.stop.mock.invocationCallOrder[0] ?? Infinity;
+    const closeOrder = close.mock.invocationCallOrder[0] ?? -Infinity;
+    expect(gaugeStopOrder).toBeLessThan(closeOrder);
+  });
+
+  it('stops cleanly when starting failed before the lag gauge was resolved', async () => {
+    const { app, lagGauge, connect } = buildHarness();
+    connect.mockRejectedValueOnce(new TypeError('connect ECONNREFUSED'));
+
+    await expect(app.start()).rejects.toThrow(TypeError);
+
+    await expect(app.stop()).resolves.toBeUndefined();
+    expect(lagGauge.stop).not.toHaveBeenCalled();
   });
 
   it('is a no-op on stop when never started', async () => {

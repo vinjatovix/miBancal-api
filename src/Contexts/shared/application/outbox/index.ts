@@ -4,6 +4,7 @@ export {
 } from './ConnectableEventForwarder.js';
 export { derivePartitionKey } from './derivePartitionKey.js';
 export type { EventForwarder } from './EventForwarder.js';
+export type { OutboxBacklog } from './OutboxBacklog.js';
 export type { OutboxDispatchRepository } from './OutboxDispatchRepository.js';
 export type { OutboxPendingWorkChecker } from './OutboxPendingWorkChecker.js';
 export type {

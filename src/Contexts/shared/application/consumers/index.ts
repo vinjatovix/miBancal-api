@@ -1,4 +1,8 @@
 export { ConsumerDispatcher } from './ConsumerDispatcher.js';
+export type {
+  ConsumerFailureMetrics,
+  DeadLetterReason
+} from './ConsumerFailureMetrics.js';
 export {
   ConsumerDispatchFailure,
   type ConsumerFailure

@@ -2,6 +2,7 @@ import type { RetryConfig, RetryLevelConfig } from './RetryConfig.js';
 
 export type RetryLevelDestination = {
   kind: 'retry';
+  label: string;
   topic: string;
   delayMs: number;
   attempt: number;
@@ -35,6 +36,7 @@ export class RetryPolicy {
       if (level !== undefined) {
         return {
           kind: 'retry',
+          label: level.label,
           topic: level.topic,
           delayMs: level.delayMs,
           attempt: currentAttempt + 1
