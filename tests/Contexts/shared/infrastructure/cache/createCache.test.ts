@@ -5,6 +5,12 @@ import {
 import type { RedisClientLike } from '../../../../../src/Contexts/shared/infrastructure/cache/RedisCache.js';
 import { fakeLogger } from '../mailer/fakeLogger.js';
 
+jest.mock('ioredis', () => ({
+  Redis: jest.fn(() => ({ on: jest.fn() }))
+}));
+
+const { Redis: mockRedis } = jest.requireMock<{ Redis: jest.Mock }>('ioredis');
+
 const settings = (overrides: Partial<CacheSettings> = {}): CacheSettings => ({
   enabled: true,
   redisUrl: '',
@@ -87,5 +93,17 @@ describe('createCache', () => {
     expect(redisSet).toHaveBeenCalledWith('k', JSON.stringify('v'), 'EX', 60);
     expect(redisGet).toHaveBeenCalledWith('k');
     expect(result).toBe('v');
+  });
+
+  it('connects to Redis when the cache is built, before its first command', () => {
+    createCache({
+      settings: settings({ redisUrl: 'redis://cache:6379' }),
+      logger: fakeLogger()
+    });
+
+    expect(mockRedis).toHaveBeenCalledWith(
+      'redis://cache:6379',
+      expect.objectContaining({ lazyConnect: false, enableOfflineQueue: false })
+    );
   });
 });

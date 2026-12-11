@@ -1,8 +1,13 @@
+import { OpenTelemetryTransportV3 } from '@opentelemetry/winston-transport';
 import type { MongoClient } from 'mongodb';
 import winston from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import 'winston-mongodb';
+
+import { isLogExportEnabled } from '../infrastructure/telemetry/index.js';
 import { getLoggerEnv } from './loggerEnv.js';
+import { loggerName, otlpEntryFormat } from './otlpEntryFormat.js';
+import { RAW_ERROR } from './telemetryFields.js';
 
 export interface AppLogger {
   debug: (message: string, meta?: Record<string, unknown>) => void;
@@ -31,12 +36,6 @@ const INFO_FILENAME = `${DIRECTORY}/info-%DATE%.log`;
 // 89 files means no entry outlives LOG_RETENTION_SECONDS.
 const LOG_FILES_KEPT = '89d';
 
-const serviceName = (service: unknown): string => {
-  if (typeof service === 'string') return service;
-  if (service) return JSON.stringify(service);
-  return 'app';
-};
-
 const buildConsoleTransport = (
   silent: boolean
 ): winston.transports.ConsoleTransportInstance =>
@@ -46,7 +45,7 @@ const buildConsoleTransport = (
       winston.format.colorize({ all: true }),
       winston.format.printf(
         (info) =>
-          `[${info.level}] ${serviceName(info.service)} - ${String(
+          `[${info.level}] ${loggerName(info.service)} - ${String(
             info.timestamp
           )} : ${String(info.message)}`
       )
@@ -68,6 +67,11 @@ const buildFileTransports = (): DailyRotateFile[] => [
   })
 ];
 
+const buildOtlpTransports = (): winston.transport[] =>
+  isLogExportEnabled(process.env)
+    ? [new OpenTelemetryTransportV3({ format: otlpEntryFormat() })]
+    : [];
+
 const buildTransports = (): winston.transport[] => {
   const envs = getLoggerEnv();
   if (envs.NODE_ENV === 'test') {
@@ -75,10 +79,14 @@ const buildTransports = (): winston.transport[] => {
   }
 
   if (envs.NODE_ENV === 'production') {
-    return buildFileTransports();
+    return [...buildFileTransports(), ...buildOtlpTransports()];
   }
 
-  return [...buildFileTransports(), buildConsoleTransport(false)];
+  return [
+    ...buildFileTransports(),
+    buildConsoleTransport(false),
+    ...buildOtlpTransports()
+  ];
 };
 
 let rootLoggerInstance: winston.Logger | undefined;
@@ -138,6 +146,7 @@ export const buildLogger = (service: string): AppLogger => {
         service,
         message,
         error: error instanceof Error ? error.stack : error,
+        [RAW_ERROR]: error,
         ...meta
       });
     },
@@ -151,6 +160,7 @@ export const buildLogger = (service: string): AppLogger => {
         service,
         message,
         error: error instanceof Error ? error.stack : error,
+        [RAW_ERROR]: error,
         ...meta
       });
     }

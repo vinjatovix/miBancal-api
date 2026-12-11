@@ -10,7 +10,7 @@ status: evolving
 
 Defines how MiBancal's processes report what they do (logs, metrics and traces) and where that data goes. Every process is instrumented with OpenTelemetry and exports over OTLP to the Grafana stack: Loki for logs, Prometheus for metrics, Tempo for traces, Grafana to query, chart and alert. The decision and the plan it replaces (Winston → Kafka → Vector → Loki) are recorded in [ADR 0006](../../adr/0006-opentelemetry-and-grafana-observability.md).
 
-**Current state:** every environment except `test` writes Winston JSON entries to daily rotated files in `logs/` and to the `logs` collection in MongoDB (90-day TTL); development also logs to the console. Nothing is exported over OTLP yet.
+**Current state:** every environment except `test` writes Winston JSON entries to daily rotated files in `logs/` and to the `logs` collection in MongoDB (90-day TTL); development also logs to the console. Since Iteration 43, every process also exports its log entries over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (locally, to the `grafana/otel-lgtm` container; see the [runbook](../../runbooks/local-observability-logs.md)). No deployed environment sets it yet, and metrics and traces are not exported.
 
 ---
 
@@ -50,12 +50,16 @@ The exporters are configured only through the standard OpenTelemetry environment
 
 ## 3. SIGNALS
 
-### 3.1 Logs `[TARGET STATE (Pending [Iteration 43](../../roadmap.md#iteration-43-ship-structured-logs-to-loki-through-opentelemetry))]`
+### 3.1 Logs `[CURRENT STATE (Done in [Iteration 43](../../roadmap.md#iteration-43-ship-structured-logs-to-loki-through-opentelemetry), local stack only)]`
 
-- Code keeps logging through `buildLogger` (Winston). An OpenTelemetry transport turns each entry into an OTLP log record; the logger name becomes a `component` attribute.
-- Request logs carry `http.request.method`, `http.route`, `http.response.status_code`, the duration and the request id as fields, not only inside the message text.
-- **Labels:** Loki indexes only the labels it sets by default for OTLP: `service_name` and fixed resource attributes with few values, such as the environment, with no custom Loki configuration. The level is structured metadata (`detected_level`), not a label. Ids, routes, any value with many distinct values and any value that changes on every start (such as an instance id) go as fields or structured metadata, never as labels.
-- Every log record written inside a span carries its `trace_id` and `span_id` (§3.3).
+- Code keeps logging through `buildLogger` (Winston). Each process loads its `src/apps/<app>/instrumentation.ts` with `--import` before its entry point; when an endpoint is set and `NODE_ENV` is not `test`, it starts the OpenTelemetry Node SDK for logs only, and the root logger gains an OpenTelemetry transport that turns each entry into an OTLP log record (`http/protobuf`, batched, queue bounded at 2048 records). Without an endpoint the SDK is not loaded.
+- Record shape: severity from the Winston level (`debug` 5, `info` 9, `warn` 13, `error` 17) and `severity_text` with the level; body = the message; the logger name becomes the `component` attribute; the error passed to `warn`/`error` becomes `exception.type`, `exception.message` and `exception.stacktrace`; meta keys keep their names. The Winston `service`, `timestamp` and `error` fields are not sent as attributes.
+- Request logs carry `http.request.method`, `http.route` (the route template, or `unmatched`), `http.response.status_code`, `http.server.request.duration_ms` (milliseconds, two decimals), `request.id` (only when `x-request-id` arrives) and `http.request.aborted`, besides the unchanged message text. No attribute holds the URL or the query string.
+- Fields meant only for the export travel under symbol keys of the Winston entry, which the file, console and MongoDB formats never read, so those outputs keep their shape.
+- **Labels:** Loki indexes only the labels it sets by default for OTLP: `service_name` (`agro-api`, `outbox-worker`, `consumer-worker`, `weather-worker`) and `deployment_environment_name` when `OTEL_RESOURCE_ATTRIBUTES` sets it, with no custom Loki configuration. The resource carries no `service.instance.id`, so restarts add no label values. The level is structured metadata (`detected_level`), not a label, and so are every record attribute (dots become underscores: `http_route`, `request_id`, `exception_message`…) and the `host.*`/`process.*` resource attributes.
+- When the endpoint is unreachable, each process writes one console warning per outage and one when it recovers, keeps serving, and drops new records once the queue is full. On a normal stop it waits at most 5 s to flush the queue.
+- The `Agro · Logs` dashboard (`docker/grafana/dashboards/agro-logs.json`) is provisioned on start; the [runbook](../../runbooks/local-observability-logs.md) lists the queries.
+- **Pending ([Iteration 43c](../../roadmap.md#iteration-43c-trace-a-request-through-the-outbox-and-kafka-to-its-consumers)):** every log record written inside a span carries its `trace_id` and `span_id` (§3.3).
 
 ### 3.2 Metrics `[TARGET STATE (Pending [Iteration 43b](../../roadmap.md#iteration-43b-expose-request-and-outbox-metrics-to-prometheus))]`
 

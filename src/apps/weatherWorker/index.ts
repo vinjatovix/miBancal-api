@@ -1,3 +1,4 @@
+import { stopTelemetry } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import { buildLogger } from '../../Contexts/shared/plugins/index.js';
 import { installCrashGuards } from './crashGuards.js';
 import { WeatherWorkerApp } from './WeatherWorkerApp.js';
@@ -14,9 +15,11 @@ async function shutdown(signal: string): Promise<void> {
   logger.info(`Received ${signal}; shutting down the weather worker`);
   try {
     await app.stop();
+    await stopTelemetry();
     process.exit(0);
   } catch (err) {
     logger.error('Error during weather worker shutdown', err);
+    await stopTelemetry();
     process.exit(1);
   }
 }

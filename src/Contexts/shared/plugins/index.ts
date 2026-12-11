@@ -7,3 +7,4 @@ export * from './GoogleIdTokenVerifierAdapter.js';
 export * from './logger.plugin.js';
 export * from './OneTimeTokenAdapter.js';
 export * from './OneTimeTokenTool.js';
+export * from './telemetryFields.js';

@@ -1,8 +1,25 @@
 import type { NextFunction, Request, Response } from 'express';
+
 import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
+import {
+  type TelemetryAttributes,
+  withTelemetryAttributes
+} from '../../../Contexts/shared/plugins/telemetryFields.js';
 
 const REDACTED_VALUE = '[REDACTED]';
 const SENSITIVE_QUERY_PARAMS = new Set(['token']);
+
+const REQUEST_ATTRIBUTE_NAMES = {
+  method: 'http.request.method',
+  route: 'http.route',
+  statusCode: 'http.response.status_code',
+  durationMs: 'http.server.request.duration_ms',
+  requestId: 'request.id',
+  aborted: 'http.request.aborted'
+} as const;
+
+// Never starts with `/`, so it cannot clash with a route template.
+const UNMATCHED_ROUTE = 'unmatched';
 
 const getClientIp = (req: Request): string => {
   const forwardedFor = req.headers['x-forwarded-for'];
@@ -13,14 +30,29 @@ const getClientIp = (req: Request): string => {
   return headerIp ?? req.ip ?? req.socket.remoteAddress ?? 'unknown';
 };
 
-const getRoutePath = (req: Request): string => {
-  const routePath = (req.route as { path?: string } | undefined)?.path;
+const getRegisteredRoutePath = (req: Request): string | undefined => {
+  const routePath: unknown = (req.route as { path?: unknown } | undefined)
+    ?.path;
 
-  if (typeof routePath === 'string') {
+  return typeof routePath === 'string' ? routePath : undefined;
+};
+
+const getRoutePath = (req: Request): string => {
+  const routePath = getRegisteredRoutePath(req);
+
+  if (routePath !== undefined) {
     return `${req.baseUrl}${routePath}` || req.path;
   }
 
   return req.path;
+};
+
+const getRouteTemplate = (req: Request): string => {
+  const routePath = getRegisteredRoutePath(req);
+
+  return routePath === undefined
+    ? UNMATCHED_ROUTE
+    : `${req.baseUrl}${routePath}`;
 };
 
 const getSanitizedQueryString = (req: Request): string => {
@@ -71,6 +103,27 @@ const buildLogMessage = (
   return `[request] ${clientIp} ${res.statusCode} ${req.method} ${url} ${elapsedMs.toFixed(2)}ms ua="${userAgent}" requestId=${requestId}${source}`;
 };
 
+const roundToHundredths = (value: number): number =>
+  Math.round(value * 100) / 100;
+
+const buildRequestAttributes = (
+  req: Request,
+  res: Response,
+  elapsedMs: number,
+  aborted: boolean
+): TelemetryAttributes => {
+  const requestId = req.get('x-request-id');
+
+  return {
+    [REQUEST_ATTRIBUTE_NAMES.method]: req.method,
+    [REQUEST_ATTRIBUTE_NAMES.route]: getRouteTemplate(req),
+    [REQUEST_ATTRIBUTE_NAMES.statusCode]: res.statusCode,
+    [REQUEST_ATTRIBUTE_NAMES.durationMs]: roundToHundredths(elapsedMs),
+    [REQUEST_ATTRIBUTE_NAMES.aborted]: aborted,
+    ...(requestId ? { [REQUEST_ATTRIBUTE_NAMES.requestId]: requestId } : {})
+  };
+};
+
 export const createRequestLoggerMiddleware =
   (logger: AppLogger) =>
   (req: Request, res: Response, next: NextFunction): void => {
@@ -91,13 +144,16 @@ export const createRequestLoggerMiddleware =
 
       const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
       const message = buildLogMessage(req, res, elapsedMs);
+      const attributes = withTelemetryAttributes(
+        buildRequestAttributes(req, res, elapsedMs, aborted)
+      );
 
       if (aborted) {
-        logger.warn(`${message} aborted=true`);
+        logger.warn(`${message} aborted=true`, undefined, attributes);
         return;
       }
 
-      logger.info(message);
+      logger.info(message, attributes);
     };
 
     res.once('finish', () => {

@@ -49,7 +49,9 @@ const createDefaultRedisClientFactory =
       // Railway's private network (*.railway.internal) is IPv6-only; family 0
       // lets DNS resolve either stack instead of ioredis' IPv4-only default.
       family: 0,
-      lazyConnect: true,
+      // Without the offline queue, a connection opened by the first command is
+      // not ready for it, so that command would fail and degrade the cache.
+      lazyConnect: false,
       commandTimeout: commandTimeoutMs,
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false
