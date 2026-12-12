@@ -114,7 +114,11 @@ export class MongoLocationRepository
 
     if (result.matchedCount === 0) {
       throw new DomainConflictException(
-        `Location was modified concurrently: ${id}`
+        `Location was modified concurrently: ${id}`,
+        {
+          conflictType: 'concurrentModification',
+          locationId: id
+        }
       );
     }
   }

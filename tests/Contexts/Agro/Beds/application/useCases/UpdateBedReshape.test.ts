@@ -165,6 +165,39 @@ describe('UpdateBed changing the shape or the size', () => {
       await conflictOf(update(bed, { shape: { kind: 'circle' } }));
     });
 
+    it('reports one of the crops that fall outside when several do', async () => {
+      const bed = ownedBed(100);
+      const crop1 = PlantInstanceMother.atPosition(90, 50, {
+        userId: createUserId(USER.id),
+        bedId: bed.id
+      });
+      const crop2 = PlantInstanceMother.atPosition(80, 50, {
+        userId: createUserId(USER.id),
+        bedId: bed.id
+      });
+      plantInstanceRepository.addToStorage(crop1);
+      plantInstanceRepository.addToStorage(crop2);
+
+      const conflict = await conflictOf(update(bed, { width: 60 }));
+
+      expect(conflict.errors?.conflictType).toBe('bounds');
+      expect([crop1.id, crop2.id]).toContain(conflict.errors?.cropId);
+    });
+
+    it('does not count crops without a position when resizing', async () => {
+      const bed = ownedBed(100);
+      const unplacedCrop = PlantInstanceMother.create({
+        userId: createUserId(USER.id),
+        bedId: bed.id,
+        position: undefined
+      });
+      plantInstanceRepository.addToStorage(unplacedCrop);
+
+      const { bed: updated } = await update(bed, { width: 60 });
+
+      expect(updated.width.value).toBe(60);
+    });
+
     it('accepts enlarging a bed with crops', async () => {
       const bed = ownedBed(60);
       cropAt(bed, 59, 59);
@@ -240,7 +273,10 @@ describe('UpdateBed changing the shape or the size', () => {
 
       const conflict = await conflictOf(update(target, { height: 80 }));
 
-      expect(conflict.message).toContain(neighbour.id);
+      expect(conflict.errors).toEqual({
+        conflictType: 'bedOverlap',
+        bedId: neighbour.id
+      });
       expect(repository.getStored(target.id)?.height.value).toBe(40);
     });
 

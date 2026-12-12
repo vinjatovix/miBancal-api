@@ -232,7 +232,11 @@ export class UpdateBed {
     );
     if (collision) {
       throw new DomainConflictException(
-        `Bed placement collides with existing bed: ${collision.id}`
+        'Bed placement collides with another bed',
+        {
+          conflictType: 'bedOverlap',
+          bedId: collision.id
+        }
       );
     }
 

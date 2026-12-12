@@ -614,6 +614,63 @@ Feature: Update a bed
         And a GET user request to "/api/v1/beds/<bedId>" should return the same body
         And response matches OpenAPI contract
 
+    Scenario: Moving a bed over another bed of the same location is rejected
+        Given a location named "Canvas" exists
+        And a bed "Mine" with no type is placed at 0, 0 in location "Canvas"
+        And a bed "Neighbour" with no type is placed at 300, 0 in location "Canvas"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Mine>" with body
+            """
+            {
+                "position": {
+                    "x": 250,
+                    "y": 0
+                }
+            }
+            """
+        Then the response status code should be 409
+        And the response body matches "bedOverlap" for field "errors.conflictType"
+        And the response body matches "<Neighbour>" for field "errors.bedId"
+        And response matches OpenAPI contract
+        And the bed "Mine" should be stored at 0, 0
+        And the beds "Mine" should be stored at version 0
+
+    Scenario: Rotating a bed into another bed of the same location is rejected
+        Given a location named "Canvas" exists
+        And a bed "Mine" with no type is placed at 0, 0 in location "Canvas"
+        And a bed "Neighbour" with no type is placed at -150, 50 in location "Canvas"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Mine>" with body
+            """
+            {
+                "rotation": 90
+            }
+            """
+        Then the response status code should be 409
+        And the response body matches "bedOverlap" for field "errors.conflictType"
+        And the response body matches "<Neighbour>" for field "errors.bedId"
+        And response matches OpenAPI contract
+        And the beds "Mine" should be stored at version 0
+
+    Scenario: A bed that would collide with a bed in another location is accepted
+        Given a location named "First canvas" exists
+        And a location named "Second canvas" exists
+        And a bed "Mine" with no type is placed at 500, 0 in location "First canvas"
+        And a bed "Other" with no type is placed at 0, 0 in location "Second canvas"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Mine>" with body
+            """
+            {
+                "position": {
+                    "x": 0,
+                    "y": 0
+                }
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the bed "Mine" should be stored at 0, 0
+
     Scenario: Set the environment of a bed that had none
         Given a bed exists
         And the bed was last updated by another user

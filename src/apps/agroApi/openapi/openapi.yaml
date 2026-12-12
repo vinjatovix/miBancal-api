@@ -1354,7 +1354,17 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          $ref: '#/components/responses/ConflictError'
+          description: >-
+            The change is refused for one of these causes, read from
+            `errors.conflictType`: `bounds` (an active crop would fall outside
+            the new shape or size), `bedOverlap` (the new footprint overlaps
+            another placed bed of the same location) or `concurrentModification`
+            (the bed or its location changed at the same time; reload and retry).
+            An outdated `If-Match` version is `412`, not `409`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BedUpdateConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
         '428':
@@ -7208,8 +7218,10 @@ components:
         `shape` can be replaced, alone or together with `width`/`height`, but not
         cleared (`null` → 400). Every shape, width or height change is refused with
         409 (`conflictType: bounds`) when an active crop would fall outside the
-        resulting shape, and, on a placed bed, with 409 when the new footprint
-        overlaps another placed bed of the location. A circle needs equal width and
+        resulting shape, on a placed bed with 409 (`conflictType: bedOverlap`)
+        when the new footprint overlaps another placed bed of the location, or
+        with 409 (`conflictType: concurrentModification`) when edited concurrently.
+        A circle needs equal width and
         height after the change (400). Turning a placed bed into a circle sets its
         rotation to 0, and a rotation sent for a circle is accepted and stored as 0.
       type: object
@@ -8869,6 +8881,61 @@ components:
             collidingWithIndex: '3'
             distance: '7.50cm'
             minRequired: '15.00cm'
+
+    BedUpdateConflictError:
+      type: object
+      description: >-
+        Only the first conflict found is reported. Read the cause from
+        `errors.conflictType`, never from `message`.
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: Human-readable text; it may change without notice.
+          example: Bed placement collides with another bed
+        errors:
+          type: object
+          description: >-
+            Every value is a string. Keys not listed here may be added later and
+            should be ignored.
+          properties:
+            conflictType:
+              type: string
+              enum: [bounds, bedOverlap, concurrentModification]
+              description: >-
+                `bounds`: an active crop would fall outside the bed.
+                `bedOverlap`: the bed would overlap another placed bed.
+                `concurrentModification`: the bed or its location was changed by
+                another request at the same time.
+            cropId:
+              type: string
+              format: uuid
+              description: With `bounds`, one crop that would fall outside.
+            coordinates:
+              type: string
+              description: With `bounds`, that crop's position, e.g. `(90, 50)`.
+            bedBounds:
+              type: string
+              description: With `bounds`, the resulting size, e.g. `60x100`.
+            bedId:
+              type: string
+              format: uuid
+              description: >-
+                With `bedOverlap`, the other bed. With `concurrentModification`,
+                the edited bed when it was the one that changed.
+            locationId:
+              type: string
+              format: uuid
+              description: >-
+                With `concurrentModification`, the bed's location when it was the
+                one that changed.
+          additionalProperties:
+            type: string
+          example:
+            conflictType: bounds
+            cropId: 3f6c2a1e-5b0d-4c8e-9a47-1d2e3f4a5b6c
+            coordinates: '(90, 50)'
+            bedBounds: '60x100'
 
     FavoritePlantItem:
       type: object

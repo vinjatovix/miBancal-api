@@ -80,7 +80,7 @@ Within a `Location` canvas, placed beds must not collide or overlap with each ot
 
 - Evaluated through `BedFootprint`, which turns each bed into its real canvas figure (a rectangle rotated clockwise around its top-left corner, or a circle centred at `position + (width/2, height/2)`), and `figuresOverlap` from the shared spatial domain (**Separating Axis Theorem** for two rectangles; distance tests when a circle is involved). Touching is never overlapping.
 - Accounts for each bed's physical `width`, `height`, `shape`, canvas offset `position: { x, y }`, and `rotation` angle (always `0` for a circle).
-- The same footprints are compared in single placement (`PATCH /beds/{id}`, `409`) and when a placed bed changes shape or size.
+- The same footprints are compared in single placement (`PATCH /beds/{id}`, `409`) and when a placed bed changes shape or size. The refusal carries `errors.conflictType: bedOverlap` and the other bed in `errors.bedId`; a location changed concurrently during the placement answers `409` with `conflictType: concurrentModification` and `errors.locationId`.
 - Overlapping beds in a layout update reject the request with `400 Bad Request` (`DomainConflictException` / validation error).
 
 ### 5.1 Hybrid Bed Types
