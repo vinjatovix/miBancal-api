@@ -18,6 +18,11 @@ const bedIdParams = z.object({
   id: z.uuid()
 });
 
+const bedShapeSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('rectangle') }),
+  z.strictObject({ kind: z.literal('circle') })
+]);
+
 /** A JSON number above zero; numeric strings, `Infinity` and `NaN` rejected. */
 const dimensionSchema = z.number().positive();
 
@@ -27,6 +32,7 @@ const createBedBody = z.object({
   width: dimensionSchema,
   height: dimensionSchema,
   depth: dimensionSchema,
+  shape: bedShapeSchema.exactOptional(),
   locationId: z.uuid(),
   environment: z.enum(BED_ENVIRONMENTS).exactOptional(),
   bedType: z.enum(BED_TYPES).exactOptional()
@@ -99,6 +105,7 @@ const updateBedBody = z.object({
   width: dimensionSchema.exactOptional(),
   height: dimensionSchema.exactOptional(),
   depth: dimensionSchema.exactOptional(),
+  shape: bedShapeSchema.exactOptional(),
   // A uuid re-snapshots and relocates to that owned location.
   // Unlinking (null) is prohibited (400). Omitted leaves location unchanged.
   locationId: z.uuid().exactOptional(),

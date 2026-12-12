@@ -2,6 +2,7 @@ import { createBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/Bed
 import { BedName } from '../../../../../../src/Contexts/Agro/Beds/domain/BedName.js';
 import { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedProps } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedProps.js';
+import { RECTANGLE_SHAPE } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedShape.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { InvalidArgumentException } from '../../../../../../src/Contexts/shared/domain/errors/InvalidArgumentException.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
@@ -15,6 +16,7 @@ describe('Bed Spatial Configuration', () => {
     width: PositiveNumber.create(100),
     height: PositiveNumber.create(200),
     depth: PositiveNumber.create(50),
+    shape: RECTANGLE_SHAPE,
     metadata: Metadata.create('test-user', new Date()),
     deleted: false
   };

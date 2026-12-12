@@ -1,4 +1,5 @@
 import { UpdateBed } from '../../../../../../src/Contexts/Agro/Beds/application/useCases/UpdateBed.js';
+import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -35,7 +36,8 @@ describe('UpdateBed Spatial Placement', () => {
     useCase = new UpdateBed({
       bedRepository: repository,
       plantInstanceRepository,
-      locationRepository
+      locationRepository,
+      cropSpatialService: new CropSpatialService()
     });
   });
 

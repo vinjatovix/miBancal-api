@@ -2,6 +2,7 @@ import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/Bed
 import { BedName } from '../../../../../../src/Contexts/Agro/Beds/domain/BedName.js';
 import { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedProps } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedProps.js';
+import { RECTANGLE_SHAPE } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedShape.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import {
   createUserId,
@@ -22,6 +23,7 @@ function baseBed(overrides: BedOverrides = {}): BedProps {
     width: PositiveNumber.create(100),
     height: PositiveNumber.create(200),
     depth: PositiveNumber.create(30),
+    shape: RECTANGLE_SHAPE,
     metadata: Metadata.create('test'),
     deleted: false
   };
@@ -44,6 +46,17 @@ function randomName() {
 export class BedFactory {
   static create(overrides: BedOverrides = {}): Bed {
     return new Bed(baseBed(overrides));
+  }
+
+  static circle(diameter: number, overrides: BedOverrides = {}): Bed {
+    return new Bed(
+      baseBed({
+        width: PositiveNumber.create(diameter),
+        height: PositiveNumber.create(diameter),
+        shape: { kind: 'circle' },
+        ...overrides
+      })
+    );
   }
 
   static random(): Bed {

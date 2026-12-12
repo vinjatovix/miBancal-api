@@ -8,8 +8,8 @@ import {
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedPosition } from '../../../Beds/domain/entities/types/BedPosition.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
-import { BedCollisionDetector } from '../../../Beds/domain/services/spatial/BedCollisionDetector.js';
-import type { OrientedBoundingBox } from '../../../Beds/domain/services/types/OrientedBoundingBox.js';
+import type { Figure } from '../../../shared/domain/spatial/Figure.js';
+import { figuresOverlap } from '../../../shared/domain/spatial/figuresOverlap.js';
 import type { Location } from '../../domain/entities/Location.js';
 import type { LocationRepository } from '../../domain/repositories/interfaces/LocationRepository.js';
 import type {
@@ -148,29 +148,29 @@ export class UpdateLocationBedsLayout {
   private validateNoCollisions(
     placements: readonly EffectiveBedPlacement[]
   ): void {
-    const placedWithObb: { id: string; obb: OrientedBoundingBox }[] = [];
+    const placedFigures: { id: string; figure: Figure }[] = [];
 
     for (const placement of placements) {
       if (placement.position === undefined) continue;
 
-      const obb = BedCollisionDetector.getOBB(
-        placement.position,
-        placement.bed.width.value,
-        placement.bed.height.value,
-        placement.rotation
-      );
-      placedWithObb.push({ id: placement.bed.id, obb });
+      placedFigures.push({
+        id: placement.bed.id,
+        figure: placement.bed.footprintAt(
+          placement.position,
+          placement.rotation
+        )
+      });
     }
 
-    for (let i = 0; i < placedWithObb.length; i += 1) {
-      const first = placedWithObb[i];
+    for (let i = 0; i < placedFigures.length; i += 1) {
+      const first = placedFigures[i];
       if (!first) continue;
 
-      for (let j = i + 1; j < placedWithObb.length; j += 1) {
-        const second = placedWithObb[j];
+      for (let j = i + 1; j < placedFigures.length; j += 1) {
+        const second = placedFigures[j];
         if (!second) continue;
 
-        if (BedCollisionDetector.checkCollision(first.obb, second.obb)) {
+        if (figuresOverlap(first.figure, second.figure)) {
           throw new InvalidArgumentException(
             `Bed collision detected between beds: ${first.id} and ${second.id}`
           );

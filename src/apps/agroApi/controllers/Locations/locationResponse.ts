@@ -1,4 +1,5 @@
 import type { Bed } from '../../../../Contexts/Agro/Beds/domain/entities/Bed.js';
+import type { BedShape } from '../../../../Contexts/Agro/Beds/domain/valueObjects/BedShape.js';
 import type { Location } from '../../../../Contexts/Agro/Locations/domain/entities/Location.js';
 import type { LocationPrimitives } from '../../../../Contexts/Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import { locationDomainMapper } from '../../../../Contexts/Agro/Locations/mappers/locationDomainMapper.js';
@@ -9,6 +10,7 @@ export type LocationBedSummaryResponse = {
   width: number;
   height: number;
   depth: number;
+  shape: BedShape;
   position?: { x: number; y: number } | null;
   rotation?: number;
   netOrientation?: number;
@@ -33,6 +35,7 @@ const toBedSummary = (bed: Bed): LocationBedSummaryResponse => ({
   width: bed.width.value,
   height: bed.height.value,
   depth: bed.depth.value,
+  shape: bed.shape,
   position: bed.position ?? null,
   rotation: bed.rotation ?? 0,
   ...(bed.netOrientation !== undefined && {

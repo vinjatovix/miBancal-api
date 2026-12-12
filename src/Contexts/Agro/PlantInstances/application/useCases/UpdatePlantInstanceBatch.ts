@@ -142,10 +142,7 @@ export class UpdatePlantInstanceBatch {
       );
 
       this.cropSpatialService.validateBatchMovement({
-        bed: {
-          width: bed.width.value,
-          height: bed.height.value
-        },
+        bed: bed.outline,
         items: batchSpatialItems,
         existingCrops: allBedCrops,
         excludeCropIds: new Set(foundCrops.map((c) => c.id)),

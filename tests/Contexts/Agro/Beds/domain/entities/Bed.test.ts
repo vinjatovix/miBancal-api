@@ -8,6 +8,7 @@ import {
   BED_ENVIRONMENTS,
   type BedEnvironment
 } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedEnvironment.js';
+import { RECTANGLE_SHAPE } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedShape.js';
 import {
   BED_TYPES,
   type BedType
@@ -38,6 +39,7 @@ describe('Bed (unit)', () => {
       width: PositiveNumber.create(BED_DIMENSION),
       height: PositiveNumber.create(BED_DIMENSION),
       depth: PositiveNumber.create(BED_DEPTH),
+      shape: RECTANGLE_SHAPE,
       metadata: Metadata.create('system'),
       deleted: false
     });
@@ -119,11 +121,11 @@ describe('Bed (unit)', () => {
     );
   });
 
-  describe('resize', () => {
+  describe('reshape', () => {
     it('changes only width when given', () => {
       const original = bedDomainMapper.toPrimitives(bed);
 
-      bed.resize({ width: 150 }, 'test-user');
+      bed.reshape({ width: 150 }, 'test-user');
       const result = bedDomainMapper.toPrimitives(bed);
 
       expect(result.width).toBe(150);
@@ -132,7 +134,7 @@ describe('Bed (unit)', () => {
     });
 
     it('changes several dimensions at once', () => {
-      bed.resize({ width: 300, height: 400, depth: 50 }, 'test-user');
+      bed.reshape({ width: 300, height: 400, depth: 50 }, 'test-user');
       const result = bedDomainMapper.toPrimitives(bed);
 
       expect(result.width).toBe(300);
@@ -143,14 +145,14 @@ describe('Bed (unit)', () => {
     it('throws InvalidArgumentException naming field for zero width', () => {
       const before = bedDomainMapper.toPrimitives(bed);
 
-      expect(() => bed.resize({ width: 0 }, 'test-user')).toThrow(/width/);
+      expect(() => bed.reshape({ width: 0 }, 'test-user')).toThrow(/width/);
       expect(bedDomainMapper.toPrimitives(bed)).toEqual(before);
     });
 
     it('throws InvalidArgumentException for non-finite value', () => {
       const before = bedDomainMapper.toPrimitives(bed);
 
-      expect(() => bed.resize({ width: Number.NaN }, 'test-user')).toThrow(
+      expect(() => bed.reshape({ width: Number.NaN }, 'test-user')).toThrow(
         InvalidArgumentException
       );
       expect(bedDomainMapper.toPrimitives(bed)).toEqual(before);
@@ -160,7 +162,7 @@ describe('Bed (unit)', () => {
       const before = bedDomainMapper.toPrimitives(bed);
 
       expect(() =>
-        bed.resize({ width: 300, height: -1 }, 'test-user')
+        bed.reshape({ width: 300, height: -1 }, 'test-user')
       ).toThrow();
       expect(bedDomainMapper.toPrimitives(bed)).toEqual(before);
     });
@@ -168,7 +170,7 @@ describe('Bed (unit)', () => {
     it('throws DomainConflictException on a soft-deleted bed', () => {
       bed.markAsDeleted('test-user');
 
-      expect(() => bed.resize({ width: 150 }, 'test-user')).toThrow(
+      expect(() => bed.reshape({ width: 150 }, 'test-user')).toThrow(
         DomainConflictException
       );
     });
@@ -176,7 +178,7 @@ describe('Bed (unit)', () => {
     it('does not modify id, userId, version, or metadata', () => {
       const original = bedDomainMapper.toPrimitives(bed);
 
-      bed.resize({ width: 150 }, 'test-user');
+      bed.reshape({ width: 150 }, 'test-user');
       const result = bedDomainMapper.toPrimitives(bed);
 
       expect(result.id).toBe(original.id);
@@ -185,7 +187,7 @@ describe('Bed (unit)', () => {
     });
   });
 
-  describe('rename + resize on deleted bed', () => {
+  describe('rename + reshape on deleted bed', () => {
     it('rename does not modify a deleted bed', () => {
       const deletedBed = BedFactory.randomDeleted();
       const before = bedDomainMapper.toPrimitives(deletedBed);
@@ -209,6 +211,7 @@ describe('Bed (unit)', () => {
         width: PositiveNumber.create(BED_DIMENSION),
         height: PositiveNumber.create(BED_DIMENSION),
         depth: PositiveNumber.create(BED_DEPTH),
+        shape: RECTANGLE_SHAPE,
         metadata: Metadata.fromPrimitives({
           createdAt: OLD,
           createdBy: 'creator',
@@ -244,16 +247,16 @@ describe('Bed (unit)', () => {
       expect(bedDomainMapper.toPrimitives(audited)).toEqual(before);
     });
 
-    it('resize with a new value refreshes audit data', () => {
-      audited.resize({ depth: audited.depth.value + 1 }, 'editor');
+    it('reshape with a new value refreshes audit data', () => {
+      audited.reshape({ depth: audited.depth.value + 1 }, 'editor');
 
       expectAuditedBy('editor');
     });
 
-    it('resize with the same values leaves the aggregate untouched', () => {
+    it('reshape with the same values leaves the aggregate untouched', () => {
       const metadata = audited.metadata;
 
-      audited.resize(
+      audited.reshape(
         {
           width: audited.width.value,
           height: audited.height.value,
@@ -265,10 +268,10 @@ describe('Bed (unit)', () => {
       expect(audited.metadata).toBe(metadata);
     });
 
-    it('invalid resize leaves metadata untouched', () => {
+    it('invalid reshape leaves metadata untouched', () => {
       const metadata = audited.metadata;
 
-      expect(() => audited.resize({ width: 0 }, 'editor')).toThrow(
+      expect(() => audited.reshape({ width: 0 }, 'editor')).toThrow(
         InvalidArgumentException
       );
       expect(audited.metadata).toBe(metadata);
@@ -441,6 +444,7 @@ describe('Bed (unit)', () => {
         width: PositiveNumber.create(BED_DIMENSION),
         height: PositiveNumber.create(BED_DIMENSION),
         depth: PositiveNumber.create(BED_DEPTH),
+        shape: RECTANGLE_SHAPE,
         metadata: Metadata.create('system'),
         deleted: false
       });
@@ -734,7 +738,7 @@ describe('Bed (unit)', () => {
         });
 
         target.rename('Another name', 'editor', AT);
-        target.resize({ width: 150 }, 'editor', AT);
+        target.reshape({ width: 150 }, 'editor', AT);
         target.relocate(
           '22222222-2222-4222-8222-222222222222',
           { latitude: 40.4168, longitude: -3.7038 },

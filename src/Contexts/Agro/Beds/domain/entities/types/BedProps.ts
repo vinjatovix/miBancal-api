@@ -4,6 +4,7 @@ import type { PositiveNumber } from '../../../../../shared/domain/valueObject/Po
 import type { BedId } from '../../BedId.js';
 import type { BedName } from '../../BedName.js';
 import type { BedEnvironment } from '../../valueObjects/BedEnvironment.js';
+import type { BedShape } from '../../valueObjects/BedShape.js';
 import type { BedType } from '../../valueObjects/BedType.js';
 
 export type BedProps = {
@@ -14,6 +15,7 @@ export type BedProps = {
   width: PositiveNumber;
   height: PositiveNumber;
   depth: PositiveNumber;
+  shape: BedShape;
   latitude?: number;
   longitude?: number;
   position?: { x: number; y: number } | undefined;

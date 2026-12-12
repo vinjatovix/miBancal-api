@@ -324,3 +324,105 @@ Feature: Location Beds Layout Batch Persistence
         Then the response status code should be 400
         And response matches OpenAPI contract
         And the bed "Tray" should be stored at 0, 0
+
+    Scenario: Two round beds that only touch can sit side by side
+        Given a location named "Terrace" exists
+        And an unplaced round bed "Left" of 40 cm exists in location "Terrace"
+        And an unplaced round bed "Right" of 40 cm exists in location "Terrace"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/locations/<Terrace>/beds-layout" with body
+            """
+            [
+                { "id": "<Left>", "position": { "x": 0, "y": 0 }, "rotation": 0 },
+                { "id": "<Right>", "position": { "x": 40, "y": 0 }, "rotation": 0 }
+            ]
+            """
+        Then the response status code should be 204
+        And the bed "Right" should be stored at 40, 0
+        And response matches OpenAPI contract
+
+    Scenario: Two round beds whose circles overlap are refused
+        Given a location named "Terrace" exists
+        And a round bed "Left" of 40 cm is placed at 0, 0 in location "Terrace"
+        And an unplaced round bed "Right" of 40 cm exists in location "Terrace"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/locations/<Terrace>/beds-layout" with body
+            """
+            [
+                { "id": "<Right>", "position": { "x": 30, "y": 0 }, "rotation": 0 }
+            ]
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+
+    Scenario: Two round beds placed diagonally fit although their bounding squares overlap
+        Given a location named "Terrace" exists
+        And a round bed "Left" of 40 cm is placed at 0, 0 in location "Terrace"
+        And an unplaced round bed "Right" of 40 cm exists in location "Terrace"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/locations/<Terrace>/beds-layout" with body
+            """
+            [
+                { "id": "<Right>", "position": { "x": 30, "y": 30 }, "rotation": 0 }
+            ]
+            """
+        Then the response status code should be 204
+        And the bed "Right" should be stored at 30, 30
+        And response matches OpenAPI contract
+
+    Scenario: A round bed fits in the empty corner of the bounding box of a rotated bed
+        Given a location named "Terrace" exists
+        And a bed "Tilted" with no type is placed at 400, 0 rotated 45 in location "Terrace"
+        And an unplaced round bed "Pot" of 20 cm exists in location "Terrace"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/locations/<Terrace>/beds-layout" with body
+            """
+            [
+                { "id": "<Pot>", "position": { "x": 262, "y": 2 }, "rotation": 0 }
+            ]
+            """
+        Then the response status code should be 204
+        And the bed "Pot" should be stored at 262, 2
+        And response matches OpenAPI contract
+
+    Scenario: A round bed that crosses the side of a rotated bed is refused
+        Given a location named "Terrace" exists
+        And a bed "Tilted" with no type is placed at 400, 0 rotated 45 in location "Terrace"
+        And an unplaced round bed "Pot" of 40 cm exists in location "Terrace"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/locations/<Terrace>/beds-layout" with body
+            """
+            [
+                { "id": "<Pot>", "position": { "x": 310, "y": 40 }, "rotation": 0 }
+            ]
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+
+    Scenario: A round bed placed wholly inside another bed is refused
+        Given a location named "Terrace" exists
+        And a bed "Plot" with no type is placed at 0, 0 in location "Terrace"
+        And an unplaced round bed "Pot" of 20 cm exists in location "Terrace"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/locations/<Terrace>/beds-layout" with body
+            """
+            [
+                { "id": "<Pot>", "position": { "x": 40, "y": 80 }, "rotation": 0 }
+            ]
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+
+    Scenario: A round bed is stored without rotation whatever rotation was sent
+        Given a location named "Terrace" exists
+        And an unplaced round bed "Pot" of 40 cm exists in location "Terrace"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/locations/<Terrace>/beds-layout" with body
+            """
+            [
+                { "id": "<Pot>", "position": { "x": 10, "y": 10 }, "rotation": 30 }
+            ]
+            """
+        Then the response status code should be 204
+        And the stored bed should have the width 40 and the rotation 0
+        And response matches OpenAPI contract

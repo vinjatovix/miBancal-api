@@ -97,10 +97,7 @@ export class PlacePlantInstance {
       );
 
       this.cropSpatialService.validatePlacement({
-        bed: {
-          width: bed.width.value,
-          height: bed.height.value
-        },
+        bed: bed.outline,
         proposed: {
           position: input.position,
           vitalRadiusCm: plant.traits.spacingCm.min / 2

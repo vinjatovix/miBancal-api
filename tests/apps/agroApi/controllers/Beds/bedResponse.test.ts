@@ -80,10 +80,10 @@ describe('toBedResponse', () => {
       expect(response.location).toEqual(LOCATION);
     });
 
-    it('keeps the body of a bed holding neither as it was', () => {
+    it('keeps the body of a bed holding neither, with its shape', () => {
       const response = toBedResponse({ bed: BedFactory.create(), cropIds: [] });
 
-      expect(Object.keys(response)).toHaveLength(11);
+      expect(Object.keys(response)).toHaveLength(12);
       expect(Object.keys(response)).toEqual(
         expect.arrayContaining([
           'id',
@@ -93,6 +93,7 @@ describe('toBedResponse', () => {
           'width',
           'height',
           'depth',
+          'shape',
           'metadata',
           'deleted',
           'version',

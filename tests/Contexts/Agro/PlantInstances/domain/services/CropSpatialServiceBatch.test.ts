@@ -1,9 +1,10 @@
 import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { OutlineMother } from '../../../Beds/domain/mothers/OutlineMother.js';
 
 describe('CropSpatialService - Batch Operations', () => {
   const service = new CropSpatialService();
-  const bed = { width: 100, height: 200 };
+  const bed = OutlineMother.rectangle(100, 200);
 
   describe('validateBatchPlacement', () => {
     it('allows valid placement of multiple non-colliding crops within bounds', () => {
@@ -313,7 +314,7 @@ describe('CropSpatialService - Batch Operations', () => {
 
   describe('one crop per position', () => {
     const rule = 'onePerPosition' as const;
-    const seedbed = { width: 60, height: 40 };
+    const seedbed = OutlineMother.rectangle(60, 40);
 
     const conflictOf = (
       run: () => void

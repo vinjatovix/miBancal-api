@@ -102,6 +102,24 @@ describe('GetLocationLayout', () => {
     expect(layout.unplacedBeds[0]?.rotation).toBe(0);
   });
 
+  it('tells the shape of every placed and unplaced bed', async () => {
+    const location = LocationFactory.domainBase({ ...owned });
+    locationRepository.addToStorage(location);
+    const round = BedFactory.circle(40, {
+      ...owned,
+      locationId: location.id,
+      position: { x: 10, y: 10 },
+      rotation: 0
+    });
+    bedRepository.addToStorage(round);
+    unplacedBed(location.id);
+
+    const { layout } = await useCase.execute(location.id, USER_ID);
+
+    expect(layout.placedBeds[0]?.shape).toEqual({ kind: 'circle' });
+    expect(layout.unplacedBeds[0]?.shape).toEqual({ kind: 'rectangle' });
+  });
+
   it('throws not found exception when location does not exist', async () => {
     const execution = useCase.execute(random.uuid(), USER_ID);
 

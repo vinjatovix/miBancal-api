@@ -24,6 +24,7 @@ export const bedPersistenceMapper: BedPersistenceMapper = {
       width: PositiveNumber.create(document.width),
       height: PositiveNumber.create(document.height),
       depth: PositiveNumber.create(document.depth),
+      shape: document.shape,
       ...(document.latitude !== undefined && {
         latitude: document.latitude
       }),
@@ -56,6 +57,7 @@ export const bedPersistenceMapper: BedPersistenceMapper = {
       width: bed.width.value,
       height: bed.height.value,
       depth: bed.depth.value,
+      shape: bed.shape,
       ...(bed.latitude !== undefined && { latitude: bed.latitude }),
       ...(bed.longitude !== undefined && { longitude: bed.longitude }),
       ...(bed.position !== undefined && { position: bed.position }),

@@ -66,6 +66,7 @@ const toPlacedSummary = (
   name: bed.name.value,
   width: bed.width.value,
   height: bed.height.value,
+  shape: bed.shape,
   position: bed.position,
   rotation: bed.rotation ?? 0,
   netOrientation: netOrientationOf(location, bed),
@@ -78,6 +79,7 @@ const toUnplacedSummary = (bed: Bed): UnplacedBedSummary => ({
   name: bed.name.value,
   width: bed.width.value,
   height: bed.height.value,
+  shape: bed.shape,
   position: null,
   rotation: 0,
   ...bedTypeOf(bed)

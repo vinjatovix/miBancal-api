@@ -26,11 +26,18 @@ const namedId = (world: AgroWorld, name: string): string => {
   return id;
 };
 
+const ROUND_SHAPE = { shape: { kind: 'circle' } } as const;
+
 const seedNamedBed = async (
   world: AgroWorld,
   name: string,
   locationName: string,
-  bedType: string
+  bedType: string,
+  geometry: {
+    width: number;
+    height: number;
+    shape?: { kind: 'circle' };
+  } = LAYOUT_BED_SIZE
 ): Promise<string> => {
   const bed = await BedSeeder(
     suite().httpServer,
@@ -38,7 +45,7 @@ const seedNamedBed = async (
   ).createOne({
     name,
     locationId: namedId(world, locationName),
-    ...LAYOUT_BED_SIZE,
+    ...geometry,
     ...(bedType === '' ? {} : { bedType: assertBedType(bedType) })
   });
 
@@ -155,6 +162,41 @@ Given(
     const bedId = await seedNamedBed(this, name, locationName, '');
     const northAngle = await northAngleOf(namedId(this, locationName));
     await placeOnCanvas(bedId, x, y, rotation, northAngle);
+  }
+);
+
+Given(
+  'a round bed {string} of {int} cm is placed at {int}, {int} in location {string}',
+  async function (
+    this: AgroWorld,
+    name: string,
+    diameter: number,
+    x: number,
+    y: number,
+    locationName: string
+  ) {
+    const bedId = await seedNamedBed(this, name, locationName, '', {
+      width: diameter,
+      height: diameter,
+      ...ROUND_SHAPE
+    });
+    await placeOnCanvas(bedId, x, y);
+  }
+);
+
+Given(
+  'an unplaced round bed {string} of {int} cm exists in location {string}',
+  async function (
+    this: AgroWorld,
+    name: string,
+    diameter: number,
+    locationName: string
+  ) {
+    await seedNamedBed(this, name, locationName, '', {
+      width: diameter,
+      height: diameter,
+      ...ROUND_SHAPE
+    });
   }
 );
 

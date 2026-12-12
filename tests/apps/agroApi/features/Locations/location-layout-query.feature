@@ -331,3 +331,33 @@ Feature: Location Visual Layout & Lightweight Embedding
             """
         Then the response status code should be 412
         And response matches OpenAPI contract
+
+    Scenario: The layout tells the shape of every bed
+        Given a location named "Canvas" exists
+        And a round bed "Pot" of 40 cm is placed at 10, 10 in location "Canvas"
+        And an unplaced bed "Plain" with no type exists in location "Canvas"
+        When I send a GET user request to "/api/v1/locations/<Canvas>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            {
+                "placedBeds": [
+                    { "id": "<Pot>", "width": 40, "height": 40, "shape": { "kind": "circle" } }
+                ],
+                "unplacedBeds": [
+                    { "id": "<Plain>", "shape": { "kind": "rectangle" } }
+                ]
+            }
+            """
+
+    Scenario: A location read with beds embedded tells the shape of each bed
+        Given a location named "Canvas" exists
+        And a round bed "Pot" of 40 cm is placed at 10, 10 in location "Canvas"
+        When I send a GET user request to "/api/v1/locations/<Canvas>?include=beds"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "beds": [ { "id": "<Pot>", "shape": { "kind": "circle" } } ] }
+            """

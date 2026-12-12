@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import request, { type Response } from 'supertest';
 import type { BedPrimitives } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
 import type { BedEnvironment } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedEnvironment.js';
+import type { BedShape } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedShape.js';
 import type { BedType } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
 import { random } from '../../../../../Contexts/shared/fixtures/random.js';
 
@@ -14,6 +15,7 @@ export const BedSeeder = (server: Server, token: string) => ({
       width: number;
       height: number;
       depth: number;
+      shape: BedShape;
       environment: BedEnvironment;
       bedType: BedType;
     }>

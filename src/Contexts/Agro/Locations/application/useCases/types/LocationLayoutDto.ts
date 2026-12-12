@@ -1,5 +1,6 @@
 import type { CoordinatesPrimitives } from '../../../../../../shared/domain/value-objects/interfaces/index.js';
 import type { BedPosition } from '../../../../Beds/domain/entities/types/BedPosition.js';
+import type { BedShape } from '../../../../Beds/domain/valueObjects/BedShape.js';
 import type { BedType } from '../../../../Beds/domain/valueObjects/BedType.js';
 import type { CropGrowthStatus } from '../../../../PlantInstances/domain/entities/types/CropGrowthStatus.js';
 
@@ -17,6 +18,7 @@ export interface PlacedBedSummary {
   readonly name: string;
   readonly width: number;
   readonly height: number;
+  readonly shape: BedShape;
   readonly position: BedPosition;
   readonly rotation: number;
   readonly netOrientation: number;
@@ -29,6 +31,7 @@ export interface UnplacedBedSummary {
   readonly name: string;
   readonly width: number;
   readonly height: number;
+  readonly shape: BedShape;
   readonly position: null;
   readonly rotation: 0;
   readonly bedType?: BedType;

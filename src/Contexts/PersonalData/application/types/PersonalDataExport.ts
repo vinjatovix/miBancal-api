@@ -1,4 +1,5 @@
 import type { BedEnvironment } from '../../../Agro/Beds/domain/valueObjects/BedEnvironment.js';
+import type { BedShape } from '../../../Agro/Beds/domain/valueObjects/BedShape.js';
 import type { BedType } from '../../../Agro/Beds/domain/valueObjects/BedType.js';
 import type { TransplantRecordPrimitives } from '../../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
 import type {
@@ -74,6 +75,7 @@ export type ExportedBed = {
   readonly width: number;
   readonly height: number;
   readonly depth: number;
+  readonly shape: BedShape;
   readonly latitude?: number;
   readonly longitude?: number;
   readonly position?: ExportedBedPosition;
