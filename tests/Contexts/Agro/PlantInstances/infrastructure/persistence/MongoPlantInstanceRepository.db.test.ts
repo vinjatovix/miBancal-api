@@ -19,6 +19,7 @@ import {
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import type { MongoPlantInstanceDocument } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
@@ -46,6 +47,21 @@ const storedRecord = async (
 
   expect(doc).not.toBeNull();
   return doc as unknown as Record<string, unknown>;
+};
+
+const EDITED_AT = new Date('2026-06-15T15:00:00.000Z');
+
+const writeChange = async (
+  crop: PlantInstance,
+  change: Parameters<PlantInstance['updateDetails']>[0]
+): Promise<Record<string, unknown>> => {
+  const current = crop.toPrimitives();
+  crop.updateDetails(change, 'editor', EDITED_AT);
+  crop.syncVersion(
+    await repository.updateWithDiff(current, crop.toPrimitives())
+  );
+
+  return storedRecord(crop);
 };
 
 describe('MongoPlantInstanceRepository (integration)', () => {
@@ -564,21 +580,39 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  describe('seed lot, hole and germination day', () => {
+    it('stores a corrected lot as a Mongo UUID and keeps the hole', async () => {
+      const crop = PlantInstanceMother.sownFromLot();
+      await repository.save(crop);
+      const seedLotId = randomSeedLotId();
+
+      const doc = await writeChange(crop, { seedLotId });
+
+      expect(doc.seedLotId).toEqual(toMongoId(seedLotId));
+      expect(doc.holeId).toBe(crop.holeId);
+    });
+
+    it('stores the germination day as a calendar day and removes it on clear', async () => {
+      const crop = PlantInstanceMother.create();
+      await repository.save(crop);
+
+      const set = await writeChange(crop, {
+        germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+      });
+      expect(set.germinatedAt).toBe('2026-03-09');
+
+      const cleared = await writeChange(crop, {
+        germinatedAt: null,
+        seedLotId: null
+      });
+      expect(cleared).not.toHaveProperty('germinatedAt');
+      expect(cleared).not.toHaveProperty('seedLotId');
+    });
+  });
+
   describe('bought seedlings', () => {
-    const AT = new Date('2026-06-15T15:00:00.000Z');
     const planted = (value: string): CalendarDate =>
       CalendarDate.parse(value, 'boughtSeedling.plantedAt');
-
-    const writeChange = async (
-      crop: PlantInstance,
-      change: Parameters<PlantInstance['updateDetails']>[0]
-    ): Promise<Record<string, unknown>> => {
-      const current = crop.toPrimitives();
-      crop.updateDetails(change, 'editor', AT);
-      await repository.updateWithDiff(current, crop.toPrimitives());
-
-      return storedRecord(crop);
-    };
 
     it('stores the whole record when a crop becomes a bought seedling', async () => {
       const crop = PlantInstanceMother.create({
@@ -980,7 +1014,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       const [reloaded] = await repository.findEndedStaySources({
         userId: crop.userId,
         bedIds: [crop.bedId],
-        includeMistakes: false
+        includedPresenceEndReasons: []
       });
       expect(reloaded?.toPrimitives()).toEqual({
         ...crop.toPrimitives(),
@@ -1064,7 +1098,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
         await repository.findEndedStaySources({
           userId,
           bedIds: [bedId],
-          includeMistakes: false,
+          includedPresenceEndReasons: [],
           ...params
         })
       )
@@ -1103,9 +1137,32 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       await repository.save(mistaken);
 
       await expect(sourceIds()).resolves.toEqual([]);
-      await expect(sourceIds({ includeMistakes: true })).resolves.toEqual([
-        mistaken.id
-      ]);
+      await expect(
+        sourceIds({ includedPresenceEndReasons: [CropEndReason.MISTAKE] })
+      ).resolves.toEqual([mistaken.id]);
+    });
+
+    it('keeps only the presence-only ends that are asked for', async () => {
+      const [thinned, notGerminated, mistaken] = [
+        CropEndReason.THINNED,
+        CropEndReason.NOT_GERMINATED,
+        CropEndReason.MISTAKE
+      ].map((reason) =>
+        PlantInstanceMother.removedWith(reason, undefined, { userId, bedId })
+      );
+      await repository.saveMany([thinned!, notGerminated!, mistaken!]);
+
+      await expect(
+        sourceIds({ includedPresenceEndReasons: [CropEndReason.THINNED] })
+      ).resolves.toEqual([thinned!.id]);
+      await expect(
+        sourceIds({
+          includedPresenceEndReasons: [
+            CropEndReason.NOT_GERMINATED,
+            CropEndReason.MISTAKE
+          ]
+        })
+      ).resolves.toEqual(sorted([notGerminated!.id, mistaken!.id]));
     });
 
     it('leaves out crops sown after the last day asked for', async () => {
@@ -1161,7 +1218,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
         repository.findEndedStaySources({
           userId,
           bedIds: [bedId],
-          includeMistakes: false,
+          includedPresenceEndReasons: [],
           enteredNotAfter: '2026-12-31'
         })
       );

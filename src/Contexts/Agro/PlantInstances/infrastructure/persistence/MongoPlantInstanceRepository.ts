@@ -12,9 +12,9 @@ import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mo
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type { TransplantRecordPrimitives } from '../../domain/entities/TransplantRecord.js';
 import {
-  CropEndReason,
   PlantInstanceLifecycleStatus,
-  type PlantInstancePrimitives
+  type PlantInstancePrimitives,
+  PRESENCE_END_REASONS
 } from '../../domain/entities/types/index.js';
 import type {
   EndedStaySourceParams,
@@ -123,8 +123,10 @@ export class MongoPlantInstanceRepository
   } {
     const patch = super.normalizePatch(diff);
 
-    if (typeof patch.set.bedId === 'string') {
-      patch.set.bedId = toMongoId(patch.set.bedId);
+    for (const field of ['bedId', 'seedLotId'] as const) {
+      if (typeof patch.set[field] === 'string') {
+        patch.set[field] = toMongoId(patch.set[field]);
+      }
     }
 
     if (Array.isArray(patch.set.transplants)) {
@@ -296,12 +298,17 @@ export class MongoPlantInstanceRepository
   async findEndedStaySources({
     userId,
     bedIds,
-    includeMistakes,
+    includedPresenceEndReasons,
     enteredNotAfter
   }: EndedStaySourceParams): Promise<PlantInstance[]> {
+    const excludedReasons = PRESENCE_END_REASONS.filter(
+      (reason) => !includedPresenceEndReasons.includes(reason)
+    );
     const shared: UnknownRecord = {
       userId: toMongoId(userId),
-      ...(!includeMistakes && { endReason: { $ne: CropEndReason.MISTAKE } }),
+      ...(excludedReasons.length > 0 && {
+        endReason: { $nin: excludedReasons }
+      }),
       ...(enteredNotAfter !== undefined && {
         sownAt: { $lte: enteredNotAfter }
       })

@@ -80,4 +80,19 @@ describe('toPlantInstanceResponse', () => {
       }).thermalProgress
     ).toEqual({ status: 'unavailable', reason: 'noThermalProfile' });
   });
+
+  it('answers the lot, the hole and the germination day only when they are set', () => {
+    const sown = PlantInstanceMother.sownFromLot({
+      germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+    });
+
+    expect(toPlantInstanceResponse({ crop: sown })).toMatchObject({
+      seedLotId: sown.seedLotId,
+      holeId: sown.holeId,
+      germinatedAt: '2026-03-09'
+    });
+    for (const field of ['seedLotId', 'holeId', 'germinatedAt']) {
+      expect(toPlantInstanceResponse({ crop })).not.toHaveProperty(field);
+    }
+  });
 });

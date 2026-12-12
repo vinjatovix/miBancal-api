@@ -1,6 +1,7 @@
 import { UpdatePlantInstanceBatch } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/UpdatePlantInstanceBatch.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropGrowthStatus.js';
 import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -12,12 +13,14 @@ import {
 import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
+import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
+import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 describe('UpdatePlantInstanceBatch', () => {
@@ -26,6 +29,7 @@ describe('UpdatePlantInstanceBatch', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
+  let seedLotLookup: SeedLotLookupMock;
   let useCase: UpdatePlantInstanceBatch;
 
   const user: UserSessionInfo = {
@@ -41,12 +45,14 @@ describe('UpdatePlantInstanceBatch', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
+    seedLotLookup = new SeedLotLookupMock();
 
     useCase = new UpdatePlantInstanceBatch({
       bedRepository,
       plantRepository,
       plantInstanceRepository,
       cropSpatialService: spatialService,
+      seedLotLookup,
       unitOfWork
     });
   });
@@ -741,5 +747,117 @@ describe('UpdatePlantInstanceBatch', () => {
         ).rejects.toThrow(DomainConflictException);
       }
     );
+  });
+
+  describe('the seed lot and the germination day', () => {
+    it('reads the lots once for every item that moves to a new lot', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const crops = [1, 2, 3].map(() =>
+        PlantInstanceMother.sownFromLot({
+          userId: createUserId(user.id),
+          bedId: bed.id,
+          plantId: plant.id
+        })
+      );
+      crops.forEach((crop) => plantInstanceRepository.addToStorage(crop));
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: plant.id,
+        userId: user.id
+      });
+
+      const updated = await useCase.execute(
+        {
+          items: crops.map((crop) => ({
+            id: crop.id,
+            version: crop.version,
+            seedLotId
+          }))
+        },
+        user
+      );
+
+      expect(updated.map((crop) => crop.seedLotId)).toEqual([
+        seedLotId,
+        seedLotId,
+        seedLotId
+      ]);
+      expect(seedLotLookup.calls).toEqual([
+        { ids: [seedLotId], userId: user.id }
+      ]);
+    });
+
+    it('refuses a foreign lot at its item and writes no crop', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const crops = [1, 2].map(() =>
+        PlantInstanceMother.create({
+          userId: createUserId(user.id),
+          bedId: bed.id,
+          plantId: plant.id
+        })
+      );
+      crops.forEach((crop) => plantInstanceRepository.addToStorage(crop));
+      const foreignLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: foreignLotId,
+        plantId: plant.id,
+        userId: random.uuid()
+      });
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          {
+            items: [
+              { id: crops[0]!.id, version: 0, notes: 'fine' },
+              { id: crops[1]!.id, version: 0, seedLotId: foreignLotId }
+            ]
+          },
+          user
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['items.1.seedLotId']);
+      expect(
+        plantInstanceRepository.getStored(crops[0]!.id)?.notes
+      ).toBeUndefined();
+      expect(unitOfWork.runCount).toBe(0);
+    });
+
+    it('blames the item whose germination day comes before its sowing', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const [fine, misdated] = [1, 2].map(() =>
+        PlantInstanceMother.create({
+          userId: createUserId(user.id),
+          bedId: bed.id,
+          plantId: plant.id
+        })
+      );
+      plantInstanceRepository.addToStorage(fine!);
+      plantInstanceRepository.addToStorage(misdated!);
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          {
+            items: [
+              { id: fine!.id, version: 0, notes: 'fine' },
+              { id: misdated!.id, version: 0, germinatedAt: '2026-02-01' }
+            ]
+          },
+          user
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['items.1.germinatedAt']);
+    });
   });
 });

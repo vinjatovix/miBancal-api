@@ -21,11 +21,14 @@ import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import type { SeedLotLookup } from '../queries/index.js';
+import { checkSeedLots } from './assertSeedLotsMatch.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import {
   type BoughtSeedlingPlacementInput,
   parseBoughtSeedlingPlacement
 } from './parseBoughtSeedlingPlacement.js';
+import { parseSeedSource } from './parseSeedingChanges.js';
 
 export type PlacePlantInstanceInput = {
   id: string;
@@ -35,6 +38,8 @@ export type PlacePlantInstanceInput = {
   growthStatus?: CropGrowthStatus | undefined;
   sownAt: string;
   boughtSeedling?: BoughtSeedlingPlacementInput | undefined;
+  seedLotId?: string | undefined;
+  holeId?: string | undefined;
   variety?: string | undefined;
   notes?: string | undefined;
 };
@@ -44,6 +49,7 @@ export type PlacePlantInstanceDependencies = {
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
   cropSpatialService: CropSpatialService;
+  seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
 };
 
@@ -52,6 +58,7 @@ export class PlacePlantInstance {
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly cropSpatialService: CropSpatialService;
+  private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
@@ -59,12 +66,14 @@ export class PlacePlantInstance {
     plantRepository,
     plantInstanceRepository,
     cropSpatialService,
+    seedLotLookup,
     unitOfWork
   }: PlacePlantInstanceDependencies) {
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.cropSpatialService = cropSpatialService;
+    this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
   }
 
@@ -77,6 +86,7 @@ export class PlacePlantInstance {
       input.boughtSeedling,
       ''
     );
+    const seedSource = parseSeedSource(input);
     const bed = ensureFound(
       await this.bedRepository.findOwnedActiveById(input.bedId, user.id),
       'Bed',
@@ -87,6 +97,20 @@ export class PlacePlantInstance {
       await this.plantRepository.findActiveById(input.plantId),
       'Plant',
       input.plantId
+    );
+
+    await checkSeedLots(
+      this.seedLotLookup,
+      seedSource.seedLotId === undefined
+        ? []
+        : [
+            {
+              seedLotId: seedSource.seedLotId,
+              plantId: plant.id,
+              field: 'seedLotId'
+            }
+          ],
+      user.id
     );
 
     if (input.position !== undefined) {
@@ -123,6 +147,7 @@ export class PlacePlantInstance {
       instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
       sownAt,
       ...(boughtSeedling !== undefined && { boughtSeedling }),
+      ...seedSource,
       ...(input.variety !== undefined && { variety: input.variety }),
       ...(input.notes !== undefined && { notes: input.notes }),
       metadata,

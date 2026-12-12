@@ -9,6 +9,7 @@ import type { PlantLikePrimitives } from '../../Agro/PlantLikes/domain/entities/
 import type { ReminderPrimitives } from '../../Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
 import type { ReminderCausePrimitives } from '../../Agro/Reminders/domain/value-objects/ReminderCause.js';
 import type { ReminderDeferralPrimitives } from '../../Agro/Reminders/domain/value-objects/ReminderDeferral.js';
+import type { SeedLotPrimitives } from '../../Agro/SeedLots/domain/entities/types/index.js';
 import type { UserPrimitives } from '../../Auth/domain/entities/types/UserPrimitives.js';
 import type { TermsAcceptancePrimitives } from '../../Auth/domain/value-objects/types/TermsAcceptancePrimitives.js';
 import type { PlantNames } from './queries/index.js';
@@ -22,6 +23,7 @@ import type {
   ExportedLocation,
   ExportedPlantLike,
   ExportedReminder,
+  ExportedSeedLot,
   ExportedTermsAcceptance,
   PersonalDataSections
 } from './types/index.js';
@@ -32,6 +34,7 @@ export type OwnedRecords = {
   readonly locations: readonly LocationPrimitives[];
   readonly beds: readonly BedPrimitives[];
   readonly crops: readonly PlantInstancePrimitives[];
+  readonly seedLots: readonly SeedLotPrimitives[];
   readonly reminders: readonly ReminderPrimitives[];
   readonly bookmarks: Nullable<UserBookmarksPrimitives>;
   readonly plantLikes: readonly PlantLikePrimitives[];
@@ -227,10 +230,33 @@ const toCropExport = (
   ...optional('removedAt', crop.removedAt),
   ...optional('endReason', crop.endReason),
   ...optional('endedAt', crop.endedAt),
+  ...optional('seedLotId', crop.seedLotId),
+  ...optional('holeId', crop.holeId),
+  ...optional('germinatedAt', crop.germinatedAt),
   ...optional('variety', crop.variety),
   ...optional('notes', crop.notes),
   createdAt: instant(crop.metadata.createdAt),
   updatedAt: instant(crop.metadata.updatedAt)
+});
+
+const toSeedLotExport = (
+  seedLot: SeedLotPrimitives,
+  names: PlantNamesById
+): ExportedSeedLot => ({
+  id: seedLot.id,
+  plant: plantReference(seedLot.plantId, names),
+  ...optional('variety', seedLot.variety),
+  origin: seedLot.origin,
+  ...optional('supplier', seedLot.supplier),
+  ...optional('purchasedAt', seedLot.purchasedAt),
+  ...optional('harvestedAt', seedLot.harvestedAt),
+  ...optional('expiresAt', seedLot.expiresAt),
+  ...optional('season', seedLot.season),
+  ...optional('notes', seedLot.notes),
+  status: seedLot.status,
+  ...optional('deletedAt', seedLot.deletedAt),
+  createdAt: instant(seedLot.metadata.createdAt),
+  updatedAt: instant(seedLot.metadata.updatedAt)
 });
 
 const toReminderExport = (reminder: ReminderPrimitives): ExportedReminder => ({
@@ -276,6 +302,7 @@ const toPlantLikeExport = (
 export const referencedPlantIds = (records: OwnedRecords): string[] => [
   ...new Set([
     ...records.crops.map(({ plantId }) => plantId),
+    ...records.seedLots.map(({ plantId }) => plantId),
     ...(records.bookmarks?.plants ?? []).map(({ plantId }) => plantId),
     ...records.plantLikes.map(({ plantId }) => plantId)
   ])
@@ -289,6 +316,10 @@ export const toPersonalDataSections = (
   beds: sortedBy(records.beds.map(toBedExport), creationThenId),
   crops: sortedBy(
     records.crops.map((crop) => toCropExport(crop, names)),
+    creationThenId
+  ),
+  seedLots: sortedBy(
+    records.seedLots.map((seedLot) => toSeedLotExport(seedLot, names)),
     creationThenId
   ),
   reminders: sortedBy(records.reminders.map(toReminderExport), creationThenId),

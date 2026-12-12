@@ -18,17 +18,27 @@ import {
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId, type BedId } from '../../../Beds/domain/BedId.js';
 import { createPlantId, type PlantId } from '../../../Plants/domain/PlantId.js';
+import {
+  createSeedLotId,
+  type SeedLotId
+} from '../../../SeedLots/domain/SeedLotId.js';
 import { bedEntryDayOf, type BedEntryDays } from '../bedEntryDay.js';
 import { boughtSeedlingAfter } from '../boughtSeedlingAfter.js';
 import {
   PlantInstanceRemoved,
   PlantInstanceTransplanted
 } from '../events/index.js';
+import {
+  assertGerminatedNotBeforeSowing,
+  assertGerminatedNotInFuture
+} from '../germinationDay.js';
 import { growthStatusAfterTransplant } from '../growthStatusAfterTransplant.js';
+import { createHoleId, type HoleId } from '../HoleId.js';
 import {
   createPlantInstanceId,
   type PlantInstanceId
 } from '../PlantInstanceId.js';
+import { assertSeedSourceFitsSeedling } from '../seedSourceRules.js';
 import { BoughtSeedling } from '../value-objects/index.js';
 import {
   TransplantRecord,
@@ -43,6 +53,8 @@ import {
   type CropTransplant,
   type EndedStay,
   finalGrowthStatusOf,
+  isPresenceEnd,
+  isPresenceEnding,
   isTerminalGrowthStatus,
   PlantInstanceLifecycleStatus,
   type PlantInstanceDetailChanges,
@@ -54,7 +66,13 @@ import {
 type PlantInstanceState = PlantInstanceProps & { version: number };
 type PlantInstanceDetails = Pick<
   PlantInstanceProps,
-  'growthStatus' | 'variety' | 'notes' | 'sownAt' | 'boughtSeedling'
+  | 'growthStatus'
+  | 'variety'
+  | 'notes'
+  | 'sownAt'
+  | 'boughtSeedling'
+  | 'seedLotId'
+  | 'germinatedAt'
 >;
 type PlantInstanceMutationChanges = Partial<
   Omit<PlantInstanceProps, 'id' | 'userId' | 'plantId' | 'metadata' | 'version'>
@@ -92,15 +110,43 @@ const detailsSnapshot = ({
   variety,
   notes,
   sownAt,
-  boughtSeedling
+  boughtSeedling,
+  seedLotId,
+  germinatedAt
 }: PlantInstanceDetails): Record<string, string | boolean | undefined> => ({
   growthStatus,
   variety,
   notes,
   sownAt: sownAt.toString(),
   plantedAt: boughtSeedling?.plantedAt.toString(),
-  sownAtEstimated: boughtSeedling?.sownAtEstimated
+  sownAtEstimated: boughtSeedling?.sownAtEstimated,
+  seedLotId,
+  germinatedAt: germinatedAt?.toString()
 });
+
+const seedSourceProps = ({
+  seedLotId,
+  holeId,
+  germinatedAt
+}: PlantInstancePrimitives): Pick<
+  PlantInstanceProps,
+  'seedLotId' | 'holeId' | 'germinatedAt'
+> => ({
+  ...(seedLotId !== undefined && { seedLotId: createSeedLotId(seedLotId) }),
+  ...(holeId !== undefined && { holeId: createHoleId(holeId) }),
+  ...(germinatedAt !== undefined && {
+    germinatedAt: CalendarDate.parse(germinatedAt, 'germinatedAt')
+  })
+});
+
+// The field a germination-day conflict is reported on: the one the request
+// changed, so a moved sowing day is blamed and not the untouched sprout day.
+const germinationConflictField = (
+  changes: PlantInstanceDetailChanges
+): 'germinatedAt' | 'sownAt' =>
+  changes.germinatedAt === undefined && changes.sownAt !== undefined
+    ? 'sownAt'
+    : 'germinatedAt';
 
 export class PlantInstance
   extends AggregateRoot<PlantInstanceId>
@@ -148,6 +194,18 @@ export class PlantInstance
 
   get boughtSeedling(): BoughtSeedling | undefined {
     return this.props.boughtSeedling;
+  }
+
+  get seedLotId(): SeedLotId | undefined {
+    return this.props.seedLotId;
+  }
+
+  get holeId(): HoleId | undefined {
+    return this.props.holeId;
+  }
+
+  get germinatedAt(): CalendarDate | undefined {
+    return this.props.germinatedAt;
   }
 
   get transplantedAt(): CalendarDate | undefined {
@@ -216,15 +274,35 @@ export class PlantInstance
       boughtSeedling: boughtSeedlingAfter(
         changes.boughtSeedling,
         this.props.boughtSeedling
-      )
+      ),
+      seedLotId: patchField(changes.seedLotId, this.props.seedLotId),
+      germinatedAt: patchField(changes.germinatedAt, this.props.germinatedAt)
     };
 
     if (!hasStateChanged(detailsSnapshot(this.props), detailsSnapshot(after))) {
       return;
     }
 
-    this.assertDayOrder(after.sownAt, after.boughtSeedling, this.history());
+    this.assertDetailsConsistent(after, changes, at);
     this.commit(after, actingUser, at);
+  }
+
+  private assertDetailsConsistent(
+    after: PlantInstanceDetails,
+    changes: PlantInstanceDetailChanges,
+    at: Date
+  ): void {
+    this.assertDayOrder(after.sownAt, after.boughtSeedling, this.history());
+    assertSeedSourceFitsSeedling({ ...after, holeId: this.props.holeId });
+    assertGerminatedNotBeforeSowing(
+      after.germinatedAt,
+      after.sownAt,
+      germinationConflictField(changes)
+    );
+
+    if (changes.germinatedAt instanceof CalendarDate) {
+      assertGerminatedNotInFuture(changes.germinatedAt, at);
+    }
   }
 
   transplantTo(
@@ -333,6 +411,7 @@ export class PlantInstance
     at: Date = new Date()
   ): void {
     this.assertActive('Plant instance is already removed');
+    this.assertCanEndAs(ending);
 
     this.commit(
       {
@@ -358,6 +437,18 @@ export class PlantInstance
     );
   }
 
+  // A seed that sprouted, or a seedling already moved, plainly germinated.
+  private assertCanEndAs({ reason }: CropEnding): void {
+    if (reason !== CropEndReason.NOT_GERMINATED) return;
+
+    if (this.props.germinatedAt !== undefined || this.history().length > 0) {
+      throw new InvalidArgumentException(
+        'A crop that sprouted or was transplanted cannot end as not germinated',
+        { reason: 'not_germinated needs no germinatedAt and no transplant' }
+      );
+    }
+  }
+
   syncVersion(outcome: WriteOutcome): void {
     this.props = Object.freeze({
       ...this.props,
@@ -377,6 +468,7 @@ export class PlantInstance
       ...(this.props.boughtSeedling !== undefined && {
         boughtSeedling: this.props.boughtSeedling.toPrimitives()
       }),
+      ...this.seedSourcePrimitives(),
       metadata: this.props.metadata.toPrimitives(),
       version: this.props.version
     };
@@ -414,6 +506,21 @@ export class PlantInstance
     return result;
   }
 
+  private seedSourcePrimitives(): Pick<
+    PlantInstancePrimitives,
+    'seedLotId' | 'holeId' | 'germinatedAt'
+  > {
+    const { seedLotId, holeId, germinatedAt } = this.props;
+
+    return {
+      ...(seedLotId !== undefined && { seedLotId }),
+      ...(holeId !== undefined && { holeId }),
+      ...(germinatedAt !== undefined && {
+        germinatedAt: germinatedAt.toString()
+      })
+    };
+  }
+
   static create(props: PlantInstanceProps): PlantInstance {
     return new PlantInstance(props);
   }
@@ -433,6 +540,7 @@ export class PlantInstance
       ...(p.boughtSeedling !== undefined && {
         boughtSeedling: BoughtSeedling.fromPrimitives(p.boughtSeedling)
       }),
+      ...seedSourceProps(p),
       ...(transplants.length > 0 && { transplants }),
       ...(p.removedAt !== undefined && { removedAt: new Date(p.removedAt) }),
       ...(p.endReason !== undefined && { endReason: p.endReason }),
@@ -501,10 +609,9 @@ export class PlantInstance
       enteredAt: residence.from,
       endedAt: next.from,
       lastDay: next.from,
-      endReason:
-        this.props.endReason === CropEndReason.MISTAKE
-          ? CropEndReason.MISTAKE
-          : TRANSPLANTED
+      endReason: isPresenceEnd(this.props.endReason)
+        ? this.props.endReason
+        : TRANSPLANTED
     };
   }
 
@@ -533,7 +640,7 @@ export class PlantInstance
     ending: CropEnding,
     at: Date
   ): PlantInstanceMutationChanges {
-    if (ending.reason === CropEndReason.MISTAKE) {
+    if (isPresenceEnding(ending)) {
       return { endReason: ending.reason };
     }
 
@@ -595,6 +702,8 @@ export class PlantInstance
     this.assertVariety(props.variety);
     this.assertNotes(props.notes);
     this.assertTransplantHistory(props);
+    assertSeedSourceFitsSeedling(props);
+    assertGerminatedNotBeforeSowing(props.germinatedAt, props.sownAt);
   }
 
   private assertTransplantHistory(props: PlantInstanceProps): void {
@@ -801,7 +910,7 @@ export class PlantInstance
       );
     }
 
-    if (endReason === undefined || endReason === CropEndReason.MISTAKE) {
+    if (endReason === undefined || isPresenceEnd(endReason)) {
       this.assertNoEndDay(endedAt);
       return;
     }

@@ -1,4 +1,4 @@
-import { asClass } from 'awilix';
+import { asClass, asValue } from 'awilix';
 import type { Db } from 'mongodb';
 
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
@@ -20,6 +20,8 @@ import { createPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain
 import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import { PlantQueryMapper } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import { MongoSeedLotRepository } from '../../../../../../src/Contexts/Agro/SeedLots/infrastructure/persistence/MongoSeedLotRepository.js';
+import { seedLotPersistenceMapper } from '../../../../../../src/Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import {
@@ -109,6 +111,8 @@ describe('Crop transactions (integration)', () => {
       plantInstanceRepository: asClass(
         MongoPlantInstanceRepository
       ).singleton(),
+      seedLotPersistenceMapper: asValue(seedLotPersistenceMapper),
+      seedLotLookup: asClass(MongoSeedLotRepository).singleton(),
       placePlantInstance: asClass(PlacePlantInstance).scoped(),
       removePlantInstance: asClass(RemovePlantInstance).scoped(),
       updatePlantInstance: asClass(UpdatePlantInstance).scoped()

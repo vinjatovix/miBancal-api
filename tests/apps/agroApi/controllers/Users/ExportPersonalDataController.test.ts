@@ -9,6 +9,7 @@ import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mo
 import { PlantInstanceRepositoryMock } from '../../../../Contexts/Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantLikeRepositoryMock } from '../../../../Contexts/Agro/PlantLikes/__mocks__/PlantLikeRepositoryMock.js';
 import { ReminderRepositoryMock } from '../../../../Contexts/Agro/Reminders/__mocks__/ReminderRepositoryMock.js';
+import { SeedLotRepositoryMock } from '../../../../Contexts/Agro/SeedLots/__mocks__/SeedLotRepositoryMock.js';
 import { AuthRepositoryMock } from '../../../../Contexts/Auth/__mocks__/AuthRepositoryMock.js';
 import { PlantNameReaderMock } from '../../../../Contexts/PersonalData/__mocks__/PlantNameReaderMock.js';
 import {
@@ -34,6 +35,7 @@ describe('ExportPersonalDataController', () => {
       locationRepository: new LocationRepositoryMock(),
       bedRepository: new BedRepositoryMock(),
       plantInstanceRepository: new PlantInstanceRepositoryMock(),
+      seedLotRepository: new SeedLotRepositoryMock(),
       reminderRepository: new ReminderRepositoryMock(),
       userBookmarksRepository: new UserBookmarksRepositoryMock(),
       plantLikeRepository: new PlantLikeRepositoryMock(),

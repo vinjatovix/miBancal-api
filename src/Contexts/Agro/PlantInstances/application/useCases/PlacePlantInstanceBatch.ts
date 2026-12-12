@@ -22,11 +22,15 @@ import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import type { SeedLotLookup } from '../queries/index.js';
+import { checkSeedLots, type SeedLotClaim } from './assertSeedLotsMatch.js';
+import { atBatchItem } from './atBatchItem.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import {
   type BoughtSeedlingPlacementInput,
   parseBoughtSeedlingPlacement
 } from './parseBoughtSeedlingPlacement.js';
+import { parseSeedSource } from './parseSeedingChanges.js';
 
 export type PlacePlantInstanceBatchItemInput = {
   id: string;
@@ -35,6 +39,8 @@ export type PlacePlantInstanceBatchItemInput = {
   growthStatus?: CropGrowthStatus | undefined;
   sownAt: string;
   boughtSeedling?: BoughtSeedlingPlacementInput | undefined;
+  seedLotId?: string | undefined;
+  holeId?: string | undefined;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -49,6 +55,7 @@ export type PlacePlantInstanceBatchDependencies = {
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
   cropSpatialService: CropSpatialService;
+  seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
 };
 
@@ -57,6 +64,7 @@ export class PlacePlantInstanceBatch {
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly cropSpatialService: CropSpatialService;
+  private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
@@ -64,12 +72,14 @@ export class PlacePlantInstanceBatch {
     plantRepository,
     plantInstanceRepository,
     cropSpatialService,
+    seedLotLookup,
     unitOfWork
   }: PlacePlantInstanceBatchDependencies) {
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.cropSpatialService = cropSpatialService;
+    this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
   }
 
@@ -83,7 +93,8 @@ export class PlacePlantInstanceBatch {
       boughtSeedling: parseBoughtSeedlingPlacement(
         item.boughtSeedling,
         `items.${index}.`
-      )
+      ),
+      seedSource: atBatchItem(index, () => parseSeedSource(item))
     }));
     const bed = ensureFound(
       await this.bedRepository.findOwnedActiveById(input.bedId, user.id),
@@ -104,6 +115,22 @@ export class PlacePlantInstanceBatch {
         throw new DomainNotFoundException(`Plant not found: ${plantId}`);
       }
     }
+
+    await checkSeedLots(
+      this.seedLotLookup,
+      itemsWithDays.flatMap(({ item, seedSource }, index): SeedLotClaim[] =>
+        seedSource.seedLotId === undefined
+          ? []
+          : [
+              {
+                seedLotId: seedSource.seedLotId,
+                plantId: createPlantId(item.plantId),
+                field: `items.${index}.seedLotId`
+              }
+            ]
+      ),
+      user.id
+    );
 
     const hasPlacedItems = input.items.some(
       (item) => item.position !== undefined
@@ -136,26 +163,30 @@ export class PlacePlantInstanceBatch {
 
     const metadata = Metadata.create(user.username);
 
-    const instances = itemsWithDays.map(({ item, sownAt, boughtSeedling }) =>
-      PlantInstance.create({
-        id: createPlantInstanceId(item.id),
-        userId: createUserId(user.id),
-        bedId: createBedId(bed.id),
-        plantId: createPlantId(item.plantId),
-        position: item.position
-          ? new Coordinates(item.position.x, item.position.y)
-          : undefined,
-        growthStatus:
-          item.growthStatus ??
-          defaultGrowthStatusFor(bed.bedType, boughtSeedling),
-        instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
-        sownAt,
-        ...(boughtSeedling !== undefined && { boughtSeedling }),
-        ...(item.variety ? { variety: item.variety } : {}),
-        ...(item.notes ? { notes: item.notes } : {}),
-        metadata,
-        version: 0
-      })
+    const instances = itemsWithDays.map(
+      ({ item, sownAt, boughtSeedling, seedSource }, index) =>
+        atBatchItem(index, () =>
+          PlantInstance.create({
+            id: createPlantInstanceId(item.id),
+            userId: createUserId(user.id),
+            bedId: createBedId(bed.id),
+            plantId: createPlantId(item.plantId),
+            position: item.position
+              ? new Coordinates(item.position.x, item.position.y)
+              : undefined,
+            growthStatus:
+              item.growthStatus ??
+              defaultGrowthStatusFor(bed.bedType, boughtSeedling),
+            instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
+            sownAt,
+            ...(boughtSeedling !== undefined && { boughtSeedling }),
+            ...seedSource,
+            ...(item.variety ? { variety: item.variety } : {}),
+            ...(item.notes ? { notes: item.notes } : {}),
+            metadata,
+            version: 0
+          })
+        )
     );
 
     await this.unitOfWork.run(async () => {

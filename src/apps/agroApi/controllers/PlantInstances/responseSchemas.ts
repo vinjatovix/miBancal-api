@@ -33,6 +33,9 @@ export const plantInstanceResponseSchema = z.object({
       sownAtEstimated: z.literal(true).exactOptional()
     })
     .exactOptional(),
+  seedLotId: z.uuid().exactOptional(),
+  holeId: z.uuid().exactOptional(),
+  germinatedAt: z.iso.date().exactOptional(),
   transplantedAt: z.iso.date().exactOptional(),
   transplants: z.array(transplantRecordResponseSchema).min(1).exactOptional(),
   removedAt: z.iso.datetime().exactOptional(),
@@ -56,6 +59,8 @@ export const cropHistoryEntryResponseSchema = z.strictObject({
     .strictObject({ min: z.number(), max: z.number() })
     .exactOptional(),
   position: coordinatesResponseSchema.exactOptional(),
+  seedLotId: z.uuid().exactOptional(),
+  holeId: z.uuid().exactOptional(),
   sownAt: z.iso.date(),
   enteredAt: z.iso.date(),
   endedAt: z.iso.date().exactOptional(),

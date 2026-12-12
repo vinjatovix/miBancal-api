@@ -73,6 +73,44 @@ Feature: Remove Plant Instance (Crop)
         And the bed stored version should be 1
         And the crop should be removed with reason "mistake", no end day and growth status "growing"
 
+    Scenario Outline: A sown seed removed as <reason> keeps its growth status and records no end day
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a seeded crop exists in the bed
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/plant-instances/<cropId>?reason=<reason>"
+        Then the response status code should be 204
+        And the crop should be removed with reason "<reason>", no end day and growth status "seeded"
+
+        Examples:
+            | reason         |
+            | not_germinated |
+            | thinned        |
+
+    Scenario: A seed that sprouted cannot end as not germinated
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop that germinated on "2026-03-09" exists in the bed
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/plant-instances/<cropId>?reason=not_germinated"
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "reason"
+        And the bed should hold 1 active crops
+
+    Scenario: A transplanted seedling cannot end as not germinated
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop transplanted on "2026-04-01" exists in the bed
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/plant-instances/<cropId>?reason=not_germinated"
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "reason"
+
     Scenario: A crop already marked harvested can end as dead
         Given a family exists
         And a plant exists
@@ -102,6 +140,8 @@ Feature: Remove Plant Instance (Crop)
             | no reason is given                         |                                          | reason  |
             | the reason is unknown                      | ?reason=eaten                            | reason  |
             | an end day is sent with a mistake          | ?reason=mistake&endedAt=2026-09-15       | endedAt |
+            | an end day is sent with not germinated     | ?reason=not_germinated&endedAt=2026-09-15 | endedAt |
+            | an end day is sent with thinned            | ?reason=thinned&endedAt=2026-09-15       | endedAt |
             | the end day is before the sowing           | ?reason=harvested&endedAt=2026-03-09     | endedAt |
             | the end day has not started anywhere yet   | ?reason=harvested&endedAt=2999-01-01     | endedAt |
 

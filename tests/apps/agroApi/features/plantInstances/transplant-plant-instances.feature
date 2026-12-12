@@ -37,6 +37,15 @@ Feature: Transplant crops between beds and locations
         And the bed "Tray" should hold 0 active crops
         And the bed "Raised" should hold 8 active crops
 
+    Scenario: A seedling keeps its seed lot and its hole when planted out
+        Given a seed lot exists for the current user
+        And a seeded crop "seedling" sown from the seed lot in hole "1c2d3e4f-0000-4000-8000-000000000001" on "2026-03-01" grows in bed "Tray" at 5, 5
+        When I transplant the crops "seedling" on "2026-04-15" to bed "Raised" in a row from 50, 50 every 10 cm
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response crop "seedling" should come from the seed lot
+        And the response crop "seedling" should hold "1c2d3e4f-0000-4000-8000-000000000001" as "holeId"
+
     Scenario: A seeded crop moved out of a seedbed becomes planted
         Given a seeded crop "seedling" sown on "2026-03-01" grows in bed "Tray" at 5, 5
         When I transplant the crops "seedling" on "2026-04-15" to bed "Raised" in a row from 50, 50 every 10 cm

@@ -19,13 +19,20 @@ import type {
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import type { SeedLotLookup } from '../queries/index.js';
+import { checkSeedLots } from './assertSeedLotsMatch.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import {
   type BoughtSeedlingChangeInput,
   parseBoughtSeedlingChange
 } from './parseBoughtSeedlingChange.js';
+import {
+  newSeedLotClaim,
+  parseSeedingChanges,
+  type SeedingChangesInput
+} from './parseSeedingChanges.js';
 
-export type UpdatePlantInstanceInput = {
+export type UpdatePlantInstanceInput = SeedingChangesInput & {
   id: string;
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
@@ -40,6 +47,7 @@ export type UpdatePlantInstanceDependencies = {
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
   cropSpatialService: CropSpatialService;
+  seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
 };
 
@@ -54,7 +62,8 @@ function extractDetailChanges(
       input.sownAt === undefined
         ? undefined
         : CalendarDate.parse(input.sownAt, 'sownAt'),
-    boughtSeedling: parseBoughtSeedlingChange(input.boughtSeedling, '')
+    boughtSeedling: parseBoughtSeedlingChange(input.boughtSeedling, ''),
+    ...parseSeedingChanges(input, '')
   };
 }
 
@@ -63,6 +72,7 @@ export class UpdatePlantInstance {
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly cropSpatialService: CropSpatialService;
+  private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
@@ -70,12 +80,14 @@ export class UpdatePlantInstance {
     plantRepository,
     plantInstanceRepository,
     cropSpatialService,
+    seedLotLookup,
     unitOfWork
   }: UpdatePlantInstanceDependencies) {
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.cropSpatialService = cropSpatialService;
+    this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
   }
 
@@ -91,6 +103,11 @@ export class UpdatePlantInstance {
       input.id
     );
     ensureVersion(crop.version, expectedVersions, 'PlantInstance', input.id);
+    await checkSeedLots(
+      this.seedLotLookup,
+      newSeedLotClaim(crop, detailChanges.seedLotId, 'seedLotId'),
+      user.id
+    );
 
     const currentPrimitives = crop.toPrimitives();
     const at = new Date();

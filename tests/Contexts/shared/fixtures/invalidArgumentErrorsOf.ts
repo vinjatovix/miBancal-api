@@ -13,3 +13,15 @@ export const invalidArgumentErrorsOf = (
   expect(rejection).toBeInstanceOf(InvalidArgumentException);
   return (rejection as InvalidArgumentException).errors ?? {};
 };
+
+export const rejectedArgumentErrorsOf = async (
+  pending: Promise<unknown>
+): Promise<Record<string, string>> => {
+  const rejection = await pending.then(
+    () => undefined,
+    (error: unknown) => error
+  );
+
+  expect(rejection).toBeInstanceOf(InvalidArgumentException);
+  return (rejection as InvalidArgumentException).errors ?? {};
+};

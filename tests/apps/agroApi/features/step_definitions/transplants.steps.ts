@@ -8,6 +8,7 @@ import {
 } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import { BedSeeder } from '../shared/seeders/index.js';
+import { currentSeedLotId } from './seedLots.steps.js';
 import {
   currentResponse,
   historyInto,
@@ -170,6 +171,27 @@ Given(
 );
 
 Given(
+  'a seeded crop {string} sown from the seed lot in hole {string} on {string} grows in bed {string} at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    holeId: string,
+    sownAt: string,
+    bedName: string,
+    x: number,
+    y: number
+  ) {
+    await seedNamedCrop(this, cropName, bedName, {
+      growthStatus: 'seeded',
+      sownAt,
+      seedLotId: toMongoId(currentSeedLotId(this)),
+      holeId,
+      ...positionFields(x, y)
+    });
+  }
+);
+
+Given(
   'a bought seedling {string} sown on {string} and planted on {string} grows in bed {string} at {int}, {int}',
   async function (
     this: AgroWorld,
@@ -284,6 +306,14 @@ Then(
     const crop = await responseCrop(this, cropName);
     assert.strictEqual(crop.bedId, named(this, bedName));
     assert.deepEqual(crop.position, { x, y });
+  }
+);
+
+Then(
+  'the response crop {string} should come from the seed lot',
+  async function (this: AgroWorld, cropName: string) {
+    const crop = await responseCrop(this, cropName);
+    assert.strictEqual(crop.seedLotId, currentSeedLotId(this));
   }
 );
 

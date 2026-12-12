@@ -2,6 +2,7 @@ import { UpdatePlantInstance } from '../../../../../../src/Contexts/Agro/PlantIn
 import { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropGrowthStatus.js';
 import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -13,12 +14,14 @@ import {
 import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
+import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
+import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 describe('UpdatePlantInstance', () => {
@@ -27,6 +30,7 @@ describe('UpdatePlantInstance', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
+  let seedLotLookup: SeedLotLookupMock;
   let useCase: UpdatePlantInstance;
 
   const user: UserSessionInfo = {
@@ -42,12 +46,14 @@ describe('UpdatePlantInstance', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
+    seedLotLookup = new SeedLotLookupMock();
 
     useCase = new UpdatePlantInstance({
       bedRepository,
       plantRepository,
       plantInstanceRepository,
       cropSpatialService: spatialService,
+      seedLotLookup,
       unitOfWork
     });
   });
@@ -657,5 +663,122 @@ describe('UpdatePlantInstance', () => {
         );
       }
     );
+  });
+
+  describe('the seed lot and the germination day', () => {
+    const ownCropSownFromLot = (plantId = PlantFactory.random().id) => {
+      const crop = PlantInstanceMother.sownFromLot({
+        userId: createUserId(user.id),
+        plantId
+      });
+      plantInstanceRepository.addToStorage(crop);
+
+      return crop;
+    };
+
+    it('moves the crop to another live lot of its plant', async () => {
+      const crop = ownCropSownFromLot();
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: crop.plantId,
+        userId: user.id
+      });
+
+      const updated = await useCase.execute({ id: crop.id, seedLotId }, user, [
+        crop.version
+      ]);
+
+      expect(updated.seedLotId).toBe(seedLotId);
+      expect(updated.holeId).toBe(crop.holeId);
+      expect(seedLotLookup.calls).toHaveLength(1);
+    });
+
+    it('refuses a lot of another plant and writes nothing', async () => {
+      const crop = ownCropSownFromLot();
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: PlantFactory.random().id,
+        userId: user.id
+      });
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute({ id: crop.id, seedLotId }, user, [crop.version])
+      );
+
+      expect(Object.keys(errors)).toEqual(['seedLotId']);
+      expect(plantInstanceRepository.getStored(crop.id)?.version).toBe(
+        crop.version
+      );
+    });
+
+    it('reads no lot when the current one is sent again, even after it was deleted', async () => {
+      const crop = ownCropSownFromLot();
+
+      const updated = await useCase.execute(
+        { id: crop.id, seedLotId: crop.seedLotId! },
+        user,
+        [crop.version]
+      );
+
+      expect(updated.seedLotId).toBe(crop.seedLotId);
+      expect(seedLotLookup.calls).toEqual([]);
+    });
+
+    it('clears the lot with null without reading any lot', async () => {
+      const crop = ownCropSownFromLot();
+
+      const updated = await useCase.execute(
+        { id: crop.id, seedLotId: null },
+        user,
+        [crop.version]
+      );
+
+      expect(updated.seedLotId).toBeUndefined();
+      expect(updated.holeId).toBe(crop.holeId);
+      expect(seedLotLookup.calls).toEqual([]);
+    });
+
+    it('sets, corrects and clears the germination day', async () => {
+      const crop = ownCropSownFromLot();
+
+      const set = await useCase.execute(
+        { id: crop.id, germinatedAt: '2026-03-09' },
+        user,
+        [crop.version]
+      );
+      expect(set.germinatedAt?.toString()).toBe('2026-03-09');
+
+      const corrected = await useCase.execute(
+        { id: crop.id, germinatedAt: '2026-03-10' },
+        user,
+        [set.version]
+      );
+      expect(corrected.germinatedAt?.toString()).toBe('2026-03-10');
+
+      const cleared = await useCase.execute(
+        { id: crop.id, germinatedAt: null },
+        user,
+        [corrected.version]
+      );
+      expect(cleared.germinatedAt).toBeUndefined();
+    });
+
+    it('blames the sowing day when its correction passes the germination day', async () => {
+      const crop = PlantInstanceMother.create({
+        userId: createUserId(user.id),
+        germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+      });
+      plantInstanceRepository.addToStorage(crop);
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute({ id: crop.id, sownAt: '2026-03-12' }, user, [
+          crop.version
+        ])
+      );
+
+      expect(Object.keys(errors)).toEqual(['sownAt']);
+    });
   });
 });

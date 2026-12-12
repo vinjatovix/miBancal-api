@@ -2,6 +2,7 @@ export const USER_OWNED_RECORD_KINDS = [
   'locations',
   'beds',
   'crops',
+  'seedLots',
   'reminders',
   'bookmarks',
   'plantLikes'

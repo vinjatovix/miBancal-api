@@ -89,7 +89,7 @@ To drive the new system roadmap, this section contrasts the current state of eac
   - **Removal announced** ([Iteration 81](roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion)): every accepted crop removal, single or batch, stages one `plant-instance.removed` event per crop in the removal transaction; the consumer worker then takes the crop out of every pending reminder whose crop set holds it and dismisses with `resolutionCode: 'instanceRemoved'` the reminder whose last crop goes ([Iteration 82b](roadmap.md#iteration-82b-reminders-for-a-set-of-crops-in-one-bed)), so a removed crop leaves no care task behind.
   - **Bed deleted or emptied** ([Iteration 82](roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion)): deleting a bed dismisses, asynchronously, its pending bed reminders (`bedRemoved`) and takes the crops that went away with it out of every pending crop set, wherever planned, dismissing with `bedRemoved` a set left with none of its crops. When the last active crop leaves a bed (removed or moved out), the bed's crop-dependent reminders (`watering`, `pruning`, `treatment`, `harvest`) are dismissed with `bedEmptied`, while preparation work (`fertilization`, `rotation`, `transplant`) stays.
 - **Target State (Spec v1.4.0):**
-  - **Germination:** sprouting events update the linked `SeedBatch` germination success logs on-the-fly.
+  - **Germination ([Iteration 52](roadmap.md#iteration-52-seed-lots-sowing-holes-and-germination-ratio)):** crops carry an optional `seedLotId`, `holeId` and `germinatedAt`; the germination ratio per seed lot and per sowing batch is computed from them on read.
   - **Cultivation log:** a consumer of `plant-instance.transplanted` records a `'transplant'` entry.
 
 ### C. Plants Module

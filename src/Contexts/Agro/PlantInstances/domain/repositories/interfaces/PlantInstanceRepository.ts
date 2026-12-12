@@ -4,6 +4,7 @@ import type { Nullable } from '../../../../../../shared/domain/types/Nullable.js
 import type { CoordinatesPrimitives } from '../../../../../../shared/domain/value-objects/interfaces/index.js';
 import type { WriteOutcome } from '../../../../../shared/domain/repositories/WriteOutcome.js';
 import type { PlantInstance } from '../../entities/PlantInstance.js';
+import type { PresenceEndReason } from '../../entities/types/CropEndReason.js';
 import type { CropGrowthStatus } from '../../entities/types/CropGrowthStatus.js';
 import type { PlantInstancePrimitives } from '../../entities/types/PlantInstancePrimitives.js';
 
@@ -47,7 +48,8 @@ export type EndedStaySourceParams = {
   userId: string;
   /** Already reduced to the caller's active beds; never empty. */
   bedIds: readonly string[];
-  includeMistakes: boolean;
+  /** Presence-only ends to keep; every other presence-only end is left out. */
+  includedPresenceEndReasons: readonly PresenceEndReason[];
   /** Only crops sown on or before this day (`YYYY-MM-DD`). */
   enteredNotAfter?: string | undefined;
 };

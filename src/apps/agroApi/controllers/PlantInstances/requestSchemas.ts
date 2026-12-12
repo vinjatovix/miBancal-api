@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   CropEndReason,
   CropGrowthStatus,
+  isPresenceEnd,
   STAY_END_REASONS
 } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
@@ -47,6 +48,22 @@ const boughtSeedlingChangeSchema = z
   })
   .nullable();
 
+// A hole groups the seeds sown together, so it is fixed once they are sown.
+const holeIdFixedAfterSowing = z
+  .never({ error: 'cannot be changed after sowing' })
+  .exactOptional();
+
+const seedSourceOnSowing = {
+  seedLotId: z.uuid().exactOptional(),
+  holeId: z.uuid().exactOptional()
+};
+
+const seedingChanges = {
+  seedLotId: z.uuid().nullable().exactOptional(),
+  holeId: holeIdFixedAfterSowing,
+  germinatedAt: z.iso.date().nullable().exactOptional()
+};
+
 export const placePlantInstanceBody = z.object({
   id: z.uuid(),
   bedId: z.uuid(),
@@ -55,6 +72,7 @@ export const placePlantInstanceBody = z.object({
   growthStatus: cropGrowthStatusSchema.exactOptional(),
   sownAt: z.iso.date(),
   boughtSeedling: boughtSeedlingPlacementSchema.exactOptional(),
+  ...seedSourceOnSowing,
   variety: z.string().min(1).max(100).exactOptional(),
   notes: z.string().max(1000).exactOptional()
 });
@@ -69,6 +87,7 @@ export const updatePlantInstanceBody = z.object({
   growthStatus: cropGrowthStatusSchema.exactOptional(),
   sownAt: z.iso.date().exactOptional(),
   boughtSeedling: boughtSeedlingChangeSchema.exactOptional(),
+  ...seedingChanges,
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });
@@ -92,22 +111,24 @@ const cropEndingShape = {
   endedAt: z.iso.date().exactOptional()
 };
 
-const hasNoEndDayOnMistake = ({
+// Only a harvest or a death closes the growth cycle on a day; the other
+// reasons end the crop's presence and carry no end day.
+const hasNoEndDayOnPresenceEnd = ({
   reason,
   endedAt
 }: {
   reason: CropEndReason;
   endedAt?: string;
-}): boolean => reason !== CropEndReason.MISTAKE || endedAt === undefined;
+}): boolean => !isPresenceEnd(reason) || endedAt === undefined;
 
-const NO_END_DAY_ON_MISTAKE = {
-  message: 'must not be sent with the reason mistake',
+const NO_END_DAY_ON_PRESENCE_END = {
+  message: 'must only be sent with the reason harvested or dead',
   path: ['endedAt']
 };
 
 export const deletePlantInstanceQuery = z
   .object(cropEndingShape)
-  .refine(hasNoEndDayOnMistake, NO_END_DAY_ON_MISTAKE);
+  .refine(hasNoEndDayOnPresenceEnd, NO_END_DAY_ON_PRESENCE_END);
 
 export const deletePlantInstanceRequest = {
   params: plantInstanceIdParams,
@@ -154,6 +175,7 @@ export const batchPlacePlantInstanceItemSchema = z.object({
   growthStatus: cropGrowthStatusSchema.exactOptional(),
   sownAt: z.iso.date(),
   boughtSeedling: boughtSeedlingPlacementSchema.exactOptional(),
+  ...seedSourceOnSowing,
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });
@@ -181,6 +203,7 @@ export const batchUpdatePlantInstanceItemSchema = z.object({
   growthStatus: cropGrowthStatusSchema.exactOptional(),
   sownAt: z.iso.date().exactOptional(),
   boughtSeedling: boughtSeedlingChangeSchema.exactOptional(),
+  ...seedingChanges,
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });
@@ -206,7 +229,7 @@ export const batchRemovePlantInstanceItemSchema = z
     version: z.number().int().min(0),
     ...cropEndingShape
   })
-  .refine(hasNoEndDayOnMistake, NO_END_DAY_ON_MISTAKE);
+  .refine(hasNoEndDayOnPresenceEnd, NO_END_DAY_ON_PRESENCE_END);
 
 export const batchRemovePlantInstancesBody = z.object({
   items: z

@@ -15,6 +15,7 @@ import type { ReminderType } from '../../../Agro/Reminders/domain/entities/types
 import type { ResolutionCode } from '../../../Agro/Reminders/domain/entities/types/ResolutionCode.js';
 import type { ReminderCausePrimitives } from '../../../Agro/Reminders/domain/value-objects/ReminderCause.js';
 import type { ReminderDeferralPrimitives } from '../../../Agro/Reminders/domain/value-objects/ReminderDeferral.js';
+import type { SeedLotOrigin } from '../../../Agro/SeedLots/domain/entities/types/index.js';
 import type { AuthProvider } from '../../../Auth/domain/value-objects/types/AuthProvider.js';
 import type { UserOwnedRecordKind } from '../../domain/index.js';
 
@@ -103,8 +104,28 @@ export type ExportedCrop = {
   readonly removedAt?: string;
   readonly endReason?: CropEndReason;
   readonly endedAt?: string;
+  readonly seedLotId?: string;
+  readonly holeId?: string;
+  readonly germinatedAt?: string;
   readonly variety?: string;
   readonly notes?: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+
+export type ExportedSeedLot = {
+  readonly id: string;
+  readonly plant: CatalogPlantReference;
+  readonly variety?: string;
+  readonly origin: SeedLotOrigin;
+  readonly supplier?: string;
+  readonly purchasedAt?: string;
+  readonly harvestedAt?: string;
+  readonly expiresAt?: string;
+  readonly season?: string;
+  readonly notes?: string;
+  readonly status: ExportedRecordStatus;
+  readonly deletedAt?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 };
@@ -143,6 +164,7 @@ type ExportedSectionEntry = {
   locations: ExportedLocation;
   beds: ExportedBed;
   crops: ExportedCrop;
+  seedLots: ExportedSeedLot;
   reminders: ExportedReminder;
   bookmarks: ExportedBookmark;
   plantLikes: ExportedPlantLike;

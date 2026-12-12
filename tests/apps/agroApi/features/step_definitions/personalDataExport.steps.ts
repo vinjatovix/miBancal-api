@@ -9,6 +9,7 @@ import type { PlantInstanceRepository } from '../../../../../src/Contexts/Agro/P
 import type { PlantLikeRepository } from '../../../../../src/Contexts/Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
 import { createPlantId } from '../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import type { ReminderRepository } from '../../../../../src/Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
+import type { SeedLotRepository } from '../../../../../src/Contexts/Agro/SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
 import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import { USER_OWNED_RECORD_KINDS } from '../../../../../src/Contexts/PersonalData/domain/index.js';
 import { USER_OWNED_COLLECTIONS } from '../../../../../src/Contexts/PersonalData/infrastructure/index.js';
@@ -20,6 +21,7 @@ import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/moth
 import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { PlantLikeMother } from '../../../../Contexts/Agro/PlantLikes/domain/PlantLikeMother.js';
 import { ReminderMother } from '../../../../Contexts/Agro/Reminders/domain/mothers/ReminderMother.js';
+import { SeedLotFactory } from '../../../../Contexts/Agro/SeedLots/domain/mothers/SeedLotFactory.js';
 import { CURRENT_TERMS_VERSION } from '../../../../Contexts/Auth/domain/mothers/index.js';
 import { pathsNamedOutsideTermsVersion } from '../../../../Contexts/PersonalData/fixtures/exportKeyPaths.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
@@ -174,6 +176,24 @@ const seedReminders = async (
   }
 };
 
+const seedSeedLots = async (
+  world: AgroWorld,
+  userId: string,
+  deletedAt: Date,
+  prefix = ''
+): Promise<void> => {
+  const owner = createUserId(userId);
+  const lots = {
+    'live seed lot': SeedLotFactory.full({ userId: owner }),
+    'deleted seed lot': SeedLotFactory.deleted({ userId: owner, deletedAt })
+  };
+  const repository = component<SeedLotRepository>('seedLotRepository');
+  await Promise.all(Object.values(lots).map((lot) => repository.create(lot)));
+  for (const [name, lot] of Object.entries(lots)) {
+    remember(world, `${prefix}${name}`, lot.id);
+  }
+};
+
 const seedPlantRecords = async (
   world: AgroWorld,
   userId: string,
@@ -314,6 +334,32 @@ Given(
 );
 
 Given(
+  'the gardener owns a live seed lot and a seed lot deleted at {string}',
+  async function (this: AgroWorld, deletedAt: string) {
+    await seedSeedLots(this, signedInGardener(this).id, new Date(deletedAt));
+  }
+);
+
+Given(
+  'the gardener owns a crop sown from a seed lot in a hole that germinated on {string}',
+  async function (this: AgroWorld, germinatedAt: string) {
+    const crop = PlantInstanceMother.sownFromLot({
+      userId: createUserId(signedInGardener(this).id),
+      germinatedAt: PlantInstanceMother.germinatedOn(germinatedAt)
+    });
+    assert.exists(crop.seedLotId);
+    assert.exists(crop.holeId);
+    await component<PlantInstanceRepository>('plantInstanceRepository').save(
+      crop
+    );
+
+    remember(this, 'sown crop', crop.id);
+    remember(this, 'lot of the sown crop', crop.seedLotId);
+    remember(this, 'hole of the sown crop', crop.holeId);
+  }
+);
+
+Given(
   'the gardener owns a pending, a completed and a dismissed reminder',
   async function (this: AgroWorld) {
     await seedReminders(this, signedInGardener(this).id);
@@ -341,7 +387,7 @@ Given(
 );
 
 Given(
-  'another gardener owns a garden, a bed, a crop, a reminder, a bookmark and a like',
+  'another gardener owns a garden, a bed, a crop, a seed lot, a reminder, a bookmark and a like',
   async function (this: AgroWorld) {
     const { id } = await suite().seeders.user.create();
     const deletedAt = new Date('2026-11-01T10:00:00.000Z');
@@ -355,6 +401,7 @@ Given(
       PlantInstanceMother.DEFAULT_ENDED_AT,
       OTHER_GARDENER
     );
+    await seedSeedLots(this, id, deletedAt, OTHER_GARDENER);
     await seedReminders(this, id, OTHER_GARDENER);
     await seedPlantRecords(this, id, random.uuid(), OTHER_GARDENER);
   }
@@ -404,6 +451,17 @@ Then(
     assert.deepEqual(plantIdsOf(await exportSection(this, section)), [
       this.plantId
     ]);
+  }
+);
+
+Then(
+  'the export entry {string} of section "crops" should name its seed lot, its hole and the germination day {string}',
+  async function (this: AgroWorld, name: string, germinatedAt: string) {
+    assert.deepInclude(await exportEntry(this, name, 'crops'), {
+      seedLotId: namedId(this, `lot of the ${name}`),
+      holeId: namedId(this, `hole of the ${name}`),
+      germinatedAt
+    });
   }
 );
 

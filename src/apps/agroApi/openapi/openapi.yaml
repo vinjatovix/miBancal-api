@@ -41,6 +41,8 @@ tags:
     description: Authenticated weather forecast and durable daily history for a coordinate.
   - name: Reminders
     description: A gardener's care tasks for a bed or a crop, with their due day and state.
+  - name: SeedLots
+    description: A gardener's private seed packets and how well they germinate.
 
 paths:
   /api/v1/health:
@@ -2076,9 +2078,9 @@ paths:
         One entry per ended stay of a crop in a bed: the crop was removed from
         that bed, or transplanted out of it. The current stay of an active crop
         is never listed. `filter[bedId]` is required; beds the user does not
-        own or that were deleted give no entries. Crops removed by mistake are
-        left out (all their stays) unless `mistake` is named in
-        `filter[endReason]`. Crops removed before end reasons existed are listed
+        own or that were deleted give no entries. Crops removed as `mistake`,
+        `not_germinated` or `thinned` are left out (all their stays) unless
+        that reason is named in `filter[endReason]`. Crops removed before end reasons existed are listed
         without `endReason` and `endedAt`, placed in time by `removedAt`.
         Family, genus and spacing are read from the catalogue at request time.
         Default order: most recent end first (`endedAt`, or the UTC day of
@@ -2235,8 +2237,9 @@ paths:
         but not removed still takes its space. Removed crops leave the crop
         reads and are listed by `GET /api/v1/plant-instances/history`; a crop
         already removed is not found (`404`) and keeps its reason and day.
-        `400` for a missing or unknown `reason`, an `endedAt` sent with
-        `mistake`, or an end day before the crop entered its bed or not yet
+        `400` for a missing or unknown `reason`, an `endedAt` sent with a
+        reason other than `harvested` or `dead`, `not_germinated` on a crop
+        with `germinatedAt` or a transplant (`errors.reason`), or an end day before the crop entered its bed or not yet
         started anywhere on Earth (`errors.endedAt`).
       security:
         - bearerAuth: []
@@ -3237,6 +3240,229 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/seed-lots:
+    get:
+      tags: [SeedLots]
+      summary: List the owner's seed lots
+      description: >
+        Owner-scoped and paginated; deleted lots are left out. Without `sort`,
+        the newest lot comes first. Lots created at the same instant keep a
+        stable order across pages. `filter[plantId]` (one plant with `eq`, or
+        several with `in`) returns the lots of those plants.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: filter
+          description: >
+            Declared fields only, one operator per field. Unknown fields,
+            operators or values of the wrong type → 400.
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/SeedLotListFilter'
+        - in: query
+          name: sort
+          description: Declared sort keys only, `asc` or `desc`.
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/SeedLotListSort'
+        - in: query
+          name: pagination
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/ListPagination'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SeedLot'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      tags: [SeedLots]
+      summary: Register a seed lot
+      description: >
+        Records a packet or harvest of seeds of one plant. `plantId` must name
+        a live catalogue plant: an unknown or retired plant → 400 at
+        `plantId`. A lot never carries a quantity: any quantity field (for
+        example `quantity` or `remainingQuantity`) is refused as an unknown
+        key (400). A reused id → 409.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSeedLot'
+      responses:
+        '201':
+          description: Seed lot registered
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeedLot'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/seed-lots/{id}:
+    get:
+      tags: [SeedLots]
+      summary: Get a seed lot by id
+      description: >
+        A missing, deleted or another user's lot → 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SeedLotId'
+      responses:
+        '200':
+          description: Seed lot
+          headers:
+            ETag:
+              $ref: '#/components/headers/ReadETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeedLot'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    patch:
+      tags: [SeedLots]
+      summary: Correct a seed lot
+      description: >
+        Partial update: an absent field is kept, `null` clears it. `origin`
+        cannot be null and `plantId` cannot be changed (400). Check order:
+        authentication, If-Match, then request validation. A missing,
+        deleted or another user's lot → 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SeedLotId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSeedLot'
+      responses:
+        '200':
+          description: Updated seed lot
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeedLot'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      tags: [SeedLots]
+      summary: Delete a seed lot
+      description: >
+        Soft delete: the lot disappears from the owner's reads and can no
+        longer be chosen for a sowing, but stays stored, and crops sown from
+        it keep their `seedLotId`. Check order: authentication, If-Match, then
+        request validation. No query, no body.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SeedLotId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/seed-lots/{id}/germination-ratio:
+    get:
+      tags: [SeedLots]
+      summary: Germination ratio of a seed lot
+      description: >
+        Computed on every read from the crops sown from the lot; never stored
+        and served without an `ETag`. Totals for the lot and one entry per
+        batch (the seeds sown in the same bed on the same day). Bought
+        seedlings and crops removed as `mistake` never count. A missing,
+        deleted or another user's lot → 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SeedLotId'
+        - $ref: '#/components/parameters/SeedLotGerminationInclude'
+      responses:
+        '200':
+          description: Germination ratio of the lot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeedLotGerminationRatio'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/weather/forecast:
     get:
       operationId: getWeatherForecast
@@ -3568,6 +3794,28 @@ components:
       schema:
         type: string
         format: uuid
+
+    SeedLotId:
+      name: id
+      in: path
+      required: true
+      description: Seed lot identifier (UUID).
+      schema:
+        type: string
+        format: uuid
+      example: 0b7f1c2e-5d4a-4c1b-9f3e-2a6d8e1f4b70
+
+    SeedLotGerminationInclude:
+      name: include
+      in: query
+      required: false
+      description: >
+        `holes` adds, to every batch, the seeds sown and germinated per hole
+        and, apart, those sown without a hole.
+      schema:
+        type: string
+        enum: [holes]
+      example: holes
 
     ReminderId:
       name: id
@@ -7052,6 +7300,22 @@ components:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedlingPlacement'
+        seedLotId:
+          type: string
+          format: uuid
+          description: >
+            The gardener's live seed lot this seed came from; it must be of the
+            same plant. A missing, deleted, foreign or other-plant lot → 400 at
+            `seedLotId` (`items.<n>.seedLotId` in a batch) and nothing is created.
+            Not accepted with `boughtSeedling`.
+        holeId:
+          type: string
+          format: uuid
+          description: >
+            Client-made label shared by the seeds sown in the same hole. Groups
+            seeds only: it has no position, and seeds of one hole still follow the
+            bed's spatial rules. Allowed without `seedLotId`; not accepted with
+            `boughtSeedling`; never changes after sowing.
         variety:
           type: string
           minLength: 1
@@ -7066,7 +7330,8 @@ components:
       description: >-
         Partial update. In a `seedbed`, a new `position` is checked only against
         the bed's edges and the positions of other crops; elsewhere spacing also
-        applies. `transplantedAt` and `plantedAt` cannot be sent.
+        applies. `transplantedAt` and `plantedAt` cannot be sent. `holeId` is
+        refused (400 at `holeId`, "cannot be changed after sowing").
       properties:
         position:
           $ref: '#/components/schemas/Coordinates'
@@ -7081,6 +7346,21 @@ components:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedlingChange'
+        seedLotId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >
+            Corrects the lot under the same rules as at sowing; `null` clears it.
+            Not accepted on a bought seedling.
+        germinatedAt:
+          type: string
+          format: date
+          nullable: true
+          description: >
+            Day the seed sprouted: not before `sownAt` and not a day that has not
+            yet started anywhere on Earth. `null` clears it. A `sownAt` correction
+            that would leave it earlier is refused (400 at `sownAt`).
         variety:
           type: string
           nullable: true
@@ -7184,22 +7464,26 @@ components:
 
     CropEndReason:
       type: string
-      enum: [harvested, dead, mistake]
+      enum: [harvested, dead, mistake, not_germinated, thinned]
       description: >
         Why a crop leaves its bed. `harvested` and `dead` end its cycle: they
         become its final `growthStatus` and its end day (`endedAt`) counts for
-        crop rotation. `mistake` means the crop was placed by mistake: it
-        records no end day, leaves the growth status unchanged, never counts
-        for rotation and is left out of the history unless explicitly
-        requested. Values may be added later and `mistake` will never be
-        reused for them; treat an unknown value as "not available".
+        crop rotation. The other reasons end the crop's presence only: they
+        record no end day, leave the growth status unchanged, never count for
+        rotation and are left out of the history unless explicitly requested.
+        `mistake`: placed by mistake. `not_germinated`: the seed never
+        sprouted; refused (400) when the crop has `germinatedAt` or was
+        transplanted. `thinned`: pulled out when thinning or pricking out; it
+        counts as germinated in the germination ratio. Values may be added
+        later and never reused; treat an unknown value as "not available".
+      example: thinned
 
     CropEndDay:
       type: string
       format: date
       description: >
         Calendar day the cycle ended (`YYYY-MM-DD`). Only with `harvested` or
-        `dead` (refused with `mistake`); defaults to the current UTC day. Not
+        `dead` (refused with any other reason); defaults to the current UTC day. Not
         earlier than the day the crop entered its current bed (latest
         transplant day, else a bought seedling's planting day, else `sownAt`),
         which the location layout lists as each crop's `enteredAt`, and not a
@@ -7208,12 +7492,12 @@ components:
 
     CropStayEndReason:
       type: string
-      enum: [harvested, dead, mistake, transplanted]
+      enum: [harvested, dead, mistake, not_germinated, thinned, transplanted]
       description: >
         How a stay ended: the crop's removal reason (see `CropEndReason`) on
         its last stay, `transplanted` on a stay it left by a transplant. Every
-        stay of a crop removed by mistake says `mistake`. Treat an unknown
-        value as "not available".
+        stay of a crop removed as `mistake`, `not_germinated` or `thinned`
+        carries that reason. Treat an unknown value as "not available".
 
     PlantInstanceResponse:
       type: object
@@ -7251,6 +7535,20 @@ components:
           $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedling'
+        seedLotId:
+          type: string
+          format: uuid
+          description: The seed lot the crop was sown from; absent when unknown.
+        holeId:
+          type: string
+          format: uuid
+          description: >-
+            Label shared by the seeds sown in the same hole; absent when not
+            recorded. Never changes after sowing.
+        germinatedAt:
+          description: Day the seed sprouted; absent when not recorded.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
         transplantedAt:
           description: >-
             Day of the crop's latest transplant. Read-only: present only once
@@ -8218,8 +8516,9 @@ components:
           minProperties: 1
           maxProperties: 1
           description: >
-            Without it, every stay except mistakes. Naming `mistake` is the
-            only way to receive the stays of crops removed by mistake.
+            Without it, every stay except those of crops removed as `mistake`,
+            `not_germinated` or `thinned`. Naming one of those reasons is the
+            only way to receive the stays of crops removed with it.
           properties:
             eq: { $ref: '#/components/schemas/CropStayEndReason' }
             in: { $ref: '#/components/schemas/FilterTextList' }
@@ -8280,6 +8579,14 @@ components:
           description: >
             Where the crop stood, on its last stay only; a transplant keeps no
             earlier position.
+        seedLotId:
+          type: string
+          format: uuid
+          description: The seed lot the crop was sown from, when recorded.
+        holeId:
+          type: string
+          format: uuid
+          description: The sowing-hole label of the crop, when recorded.
         sownAt: { $ref: '#/components/schemas/CalendarDate' }
         enteredAt:
           allOf:
@@ -8289,9 +8596,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
           description: >
-            Transplant day, or the removal's end day. Absent for a crop removed
-            by mistake (last stay) and for crops removed before end reasons
-            existed.
+            Transplant day, or the removal's end day. Absent on the last stay
+            of a crop removed as `mistake`, `not_germinated` or `thinned`, and
+            for crops removed before end reasons existed.
         removedAt:
           type: string
           format: date-time
@@ -8364,6 +8671,22 @@ components:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedlingPlacement'
+        seedLotId:
+          type: string
+          format: uuid
+          description: >
+            The gardener's live seed lot this seed came from; it must be of the
+            same plant. A missing, deleted, foreign or other-plant lot → 400 at
+            `seedLotId` (`items.<n>.seedLotId` in a batch) and nothing is created.
+            Not accepted with `boughtSeedling`.
+        holeId:
+          type: string
+          format: uuid
+          description: >
+            Client-made label shared by the seeds sown in the same hole. Groups
+            seeds only: it has no position, and seeds of one hole still follow the
+            bed's spatial rules. Allowed without `seedLotId`; not accepted with
+            `boughtSeedling`; never changes after sowing.
         variety:
           type: string
           nullable: true
@@ -8387,6 +8710,9 @@ components:
 
     BatchUpdatePlantInstanceItem:
       type: object
+      description: >-
+        `holeId` is refused (400 at `items.<n>.holeId`, "cannot be changed after
+        sowing").
       required:
         - id
         - version
@@ -8412,6 +8738,21 @@ components:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedlingChange'
+        seedLotId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >
+            Corrects the lot under the same rules as at sowing; `null` clears it.
+            Not accepted on a bought seedling.
+        germinatedAt:
+          type: string
+          format: date
+          nullable: true
+          description: >
+            Day the seed sprouted: not before `sownAt` and not a day that has not
+            yet started anywhere on Earth. `null` clears it. A `sownAt` correction
+            that would leave it earlier is refused (400 at `sownAt`).
         variety:
           type: string
           nullable: true
@@ -9042,7 +9383,8 @@ components:
             (`CropEndDay`) a `harvested` or `dead` removal accepts for this
             crop, and the `enteredAt` the crop history reports for this stay
             once it ends. May be later than today when the sowing day is
-            planned ahead; then only a removal by `mistake` is possible.
+            planned ahead; then only a removal without an end day (`mistake`,
+            `not_germinated` or `thinned`) is possible.
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
 
@@ -9764,6 +10106,218 @@ components:
       properties:
         scheduledDate: { $ref: '#/components/schemas/SortDirection' }
 
+    SeedLotOrigin:
+      type: string
+      enum: [purchased, own, exchange]
+      description: >
+        Where the packet came from: bought, saved from the gardener's own
+        plants, or received in an exchange.
+      example: purchased
+
+    SeedLot:
+      type: object
+      additionalProperties: false
+      required: [id, plantId, origin, createdAt, updatedAt, version]
+      description: >
+        A private seed packet or harvest. It records what the seeds are and
+        where they came from; it never carries a quantity.
+      properties:
+        id: { type: string, format: uuid }
+        plantId: { type: string, format: uuid }
+        variety: { type: string, minLength: 1, maxLength: 100 }
+        origin: { $ref: '#/components/schemas/SeedLotOrigin' }
+        supplier: { type: string, minLength: 1, maxLength: 100 }
+        purchasedAt: { type: string, format: date }
+        harvestedAt: { type: string, format: date }
+        expiresAt: { type: string, format: date }
+        season: { type: string, minLength: 1, maxLength: 50 }
+        notes: { type: string, maxLength: 1000 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 0 }
+      example:
+        id: 0b7f1c2e-5d4a-4c1b-9f3e-2a6d8e1f4b70
+        plantId: 5f0c3a8e-1b2d-4e6f-8a9b-0c1d2e3f4a5b
+        variety: Maravilla de las cuatro estaciones
+        origin: purchased
+        supplier: Vivero del barrio
+        purchasedAt: '2026-02-14'
+        expiresAt: '2028-12-31'
+        notes: Sobre abierto en marzo
+        createdAt: '2026-02-14T18:03:11.000Z'
+        updatedAt: '2026-02-14T18:03:11.000Z'
+        version: 0
+
+    CreateSeedLot:
+      type: object
+      additionalProperties: false
+      required: [id, plantId, origin]
+      description: >
+        Any quantity field (for example `quantity` or `remainingQuantity`) is
+        refused as an unknown key. `plantId` must name a live catalogue plant.
+        Text fields are trimmed before their length is checked.
+      properties:
+        id: { type: string, format: uuid }
+        plantId: { type: string, format: uuid }
+        variety: { type: string, minLength: 1, maxLength: 100 }
+        origin: { $ref: '#/components/schemas/SeedLotOrigin' }
+        supplier: { type: string, minLength: 1, maxLength: 100 }
+        purchasedAt: { type: string, format: date }
+        harvestedAt: { type: string, format: date }
+        expiresAt: { type: string, format: date }
+        season: { type: string, minLength: 1, maxLength: 50 }
+        notes: { type: string, maxLength: 1000 }
+      example:
+        id: 0b7f1c2e-5d4a-4c1b-9f3e-2a6d8e1f4b70
+        plantId: 5f0c3a8e-1b2d-4e6f-8a9b-0c1d2e3f4a5b
+        origin: purchased
+        supplier: Vivero del barrio
+        purchasedAt: '2026-02-14'
+
+    UpdateSeedLot:
+      type: object
+      additionalProperties: false
+      description: >
+        Partial update: an absent field is kept, `null` clears it. `origin`
+        cannot be null. `plantId` cannot be changed.
+      properties:
+        variety: { type: string, minLength: 1, maxLength: 100, nullable: true }
+        origin: { $ref: '#/components/schemas/SeedLotOrigin' }
+        supplier: { type: string, minLength: 1, maxLength: 100, nullable: true }
+        purchasedAt: { type: string, format: date, nullable: true }
+        harvestedAt: { type: string, format: date, nullable: true }
+        expiresAt: { type: string, format: date, nullable: true }
+        season: { type: string, minLength: 1, maxLength: 50, nullable: true }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        supplier: null
+        expiresAt: '2029-06-30'
+
+    SeedLotListFilter:
+      type: object
+      additionalProperties: false
+      properties:
+        plantId:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq: { type: string, format: uuid }
+            in: { $ref: '#/components/schemas/FilterTextList' }
+
+    SeedLotListSort:
+      type: object
+      additionalProperties: false
+      properties:
+        createdAt: { $ref: '#/components/schemas/SortDirection' }
+
+    GerminationCounts:
+      type: object
+      additionalProperties: false
+      required: [sown, germinated, notGerminated, pending]
+      description: >
+        `sown` counts every seed sown from the lot (bought seedlings and crops
+        removed as `mistake` never count). A seed is germinated when it has a
+        `germinatedAt` day or was removed as `thinned`; not germinated when
+        removed as `not_germinated`; pending when it is still `seeded`, not
+        removed and has no `germinatedAt`. A seed in none of these (for example
+        growing with no recorded day) counts only in `sown`. `percentage` is
+        germinated ÷ (germinated + notGerminated) on a 0.0–100.0 scale,
+        rounded to one decimal; it is absent when that denominator is 0.
+      properties:
+        sown: { type: integer, minimum: 0 }
+        germinated: { type: integer, minimum: 0 }
+        notGerminated: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0 }
+        percentage: { type: number, minimum: 0, maximum: 100 }
+
+    HoleGermination:
+      type: object
+      additionalProperties: false
+      required: [holeId, sown, germinated]
+      properties:
+        holeId: { type: string, format: uuid }
+        sown: { type: integer, minimum: 0 }
+        germinated: { type: integer, minimum: 0 }
+
+    SeedsWithoutHole:
+      type: object
+      additionalProperties: false
+      required: [sown, germinated]
+      properties:
+        sown: { type: integer, minimum: 1 }
+        germinated: { type: integer, minimum: 0 }
+
+    GerminationBatch:
+      type: object
+      additionalProperties: false
+      required: [bedId, sownAt, sown, germinated, notGerminated, pending]
+      description: >
+        Seeds of one lot sown in the same bed on the same day; counts as in
+        `GerminationCounts`. A seed stays in the batch of the bed where it was
+        sown, whatever transplants followed. `holes` and `withoutHole` appear
+        only with `include=holes`; `withoutHole` only when some seed has no
+        hole.
+      properties:
+        bedId: { type: string, format: uuid }
+        sownAt: { $ref: '#/components/schemas/CalendarDate' }
+        sown: { type: integer, minimum: 0 }
+        germinated: { type: integer, minimum: 0 }
+        notGerminated: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0 }
+        percentage: { type: number, minimum: 0, maximum: 100 }
+        holes:
+          type: array
+          description: One entry per hole, ordered by `holeId`.
+          items: { $ref: '#/components/schemas/HoleGermination' }
+        withoutHole: { $ref: '#/components/schemas/SeedsWithoutHole' }
+
+    SeedLotGerminationRatio:
+      type: object
+      additionalProperties: false
+      required: [seedLotId, sown, germinated, notGerminated, pending, batches]
+      description: Lot totals, counted as in `GerminationCounts`.
+      properties:
+        seedLotId: { type: string, format: uuid }
+        sown: { type: integer, minimum: 0 }
+        germinated: { type: integer, minimum: 0 }
+        notGerminated: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0 }
+        percentage: { type: number, minimum: 0, maximum: 100 }
+        batches:
+          type: array
+          description: Most recent sowing day first, then by bed id.
+          items: { $ref: '#/components/schemas/GerminationBatch' }
+      example:
+        seedLotId: 0b7f1c2e-5d4a-4c1b-9f3e-2a6d8e1f4b70
+        sown: 12
+        germinated: 8
+        notGerminated: 2
+        pending: 2
+        percentage: 80
+        batches:
+          - bedId: 9a1e4b2c-7d3f-4e5a-8b6c-1d2e3f4a5b6c
+            sownAt: '2026-03-01'
+            sown: 12
+            germinated: 8
+            notGerminated: 2
+            pending: 2
+            percentage: 80
+            holes:
+              - holeId: 1c2d3e4f-0000-4000-8000-000000000001
+                sown: 3
+                germinated: 3
+              - holeId: 1c2d3e4f-0000-4000-8000-000000000002
+                sown: 3
+                germinated: 2
+              - holeId: 1c2d3e4f-0000-4000-8000-000000000003
+                sown: 3
+                germinated: 2
+              - holeId: 1c2d3e4f-0000-4000-8000-000000000004
+                sown: 3
+                germinated: 1
+
     PersonalDataExport:
       type: object
       additionalProperties: false
@@ -9775,6 +10329,7 @@ components:
           locations,
           beds,
           crops,
+          seedLots,
           reminders,
           bookmarks,
           plantLikes
@@ -9799,6 +10354,10 @@ components:
         crops:
           type: array
           items: { $ref: '#/components/schemas/ExportedCrop' }
+        seedLots:
+          type: array
+          description: Every seed lot of the user, deleted ones included.
+          items: { $ref: '#/components/schemas/ExportedSeedLot' }
         reminders:
           type: array
           items: { $ref: '#/components/schemas/ExportedReminder' }
@@ -9960,8 +10519,34 @@ components:
         removedAt: { type: string, format: date-time }
         endReason: { $ref: '#/components/schemas/CropEndReason' }
         endedAt: { $ref: '#/components/schemas/CalendarDate' }
+        seedLotId: { type: string, format: uuid }
+        holeId: { type: string, format: uuid }
+        germinatedAt: { $ref: '#/components/schemas/CalendarDate' }
         variety: { type: string }
         notes: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ExportedSeedLot:
+      type: object
+      additionalProperties: false
+      required: [id, plant, origin, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        plant: { $ref: '#/components/schemas/CatalogPlantReference' }
+        variety: { type: string }
+        origin: { $ref: '#/components/schemas/SeedLotOrigin' }
+        supplier: { type: string }
+        purchasedAt: { $ref: '#/components/schemas/CalendarDate' }
+        harvestedAt: { $ref: '#/components/schemas/CalendarDate' }
+        expiresAt: { $ref: '#/components/schemas/CalendarDate' }
+        season: { type: string }
+        notes: { type: string }
+        status: { $ref: '#/components/schemas/ExportedRecordStatus' }
+        deletedAt:
+          type: string
+          format: date-time
+          description: Present only when `status` is `deleted`.
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 

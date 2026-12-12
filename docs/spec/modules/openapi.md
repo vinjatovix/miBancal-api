@@ -326,24 +326,23 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 ---
 
-### 6.9 Seed Bank (user) `[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`
+### 6.9 Seed Bank (user) (Delivered — [Iteration 52](../../roadmap.md#iteration-52-seed-lots-sowing-holes-and-germination-ratio))
 
 #### Seed Bank Endpoints
 
-- POST /api/v1/seed-batches
-- GET /api/v1/seed-batches
-- GET /api/v1/seed-batches/:id
-- PATCH /api/v1/seed-batches/:id
-- POST /api/v1/seed-batches/:id/tests (log a germination test)
-- DELETE /api/v1/seed-batches/:id
+- POST /api/v1/seed-lots
+- GET /api/v1/seed-lots (paginated, filter by plantId)
+- GET /api/v1/seed-lots/:id
+- PATCH /api/v1/seed-lots/:id
+- DELETE /api/v1/seed-lots/:id
+- GET /api/v1/seed-lots/:id/germination-ratio (ratio per lot and per batch; `include=holes` adds the per-hole breakdown; no `ETag`)
 
 #### Schemas
 
-- SeedBatch
-- GerminationTest
-- CreateSeedBatchRequest
-- UpdateSeedBatchRequest
-- SeedBatchResponse
+- SeedLot, SeedLotOrigin, CreateSeedLot, UpdateSeedLot, SeedLotListFilter, SeedLotListSort
+- SeedLotGerminationRatio, GerminationBatch, GerminationCounts, HoleGermination, SeedsWithoutHole (flat objects rather than `allOf`, so `additionalProperties: false` holds on each)
+- ExportedSeedLot (personal data export)
+- Crop schemas gain `seedLotId`, `holeId` (placement only) and `germinatedAt`; `CropEndReason` gains `not_germinated` and `thinned`
 
 ---
 

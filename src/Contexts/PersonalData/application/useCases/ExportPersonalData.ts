@@ -6,6 +6,7 @@ import { locationDomainMapper } from '../../../Agro/Locations/mappers/locationDo
 import type { PlantInstanceRepository } from '../../../Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { PlantLikeRepository } from '../../../Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
 import type { ReminderRepository } from '../../../Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
+import type { SeedLotRepository } from '../../../Agro/SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
 import type { AuthRepository } from '../../../Auth/domain/repositories/interfaces/AuthRepository.js';
 import { createUserId } from '../../../Auth/domain/UserId.js';
 import { ensureFound } from '../../../shared/application/utils/ensureFound.js';
@@ -31,6 +32,7 @@ export type ExportPersonalDataDependencies = {
   locationRepository: LocationRepository;
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
+  seedLotRepository: SeedLotRepository;
   reminderRepository: ReminderRepository;
   userBookmarksRepository: UserBookmarksRepository;
   plantLikeRepository: PlantLikeRepository;
@@ -43,6 +45,7 @@ export class ExportPersonalData {
   private readonly locationRepository: LocationRepository;
   private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
+  private readonly seedLotRepository: SeedLotRepository;
   private readonly reminderRepository: ReminderRepository;
   private readonly userBookmarksRepository: UserBookmarksRepository;
   private readonly plantLikeRepository: PlantLikeRepository;
@@ -54,6 +57,7 @@ export class ExportPersonalData {
     locationRepository,
     bedRepository,
     plantInstanceRepository,
+    seedLotRepository,
     reminderRepository,
     userBookmarksRepository,
     plantLikeRepository,
@@ -64,6 +68,7 @@ export class ExportPersonalData {
     this.locationRepository = locationRepository;
     this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
+    this.seedLotRepository = seedLotRepository;
     this.reminderRepository = reminderRepository;
     this.userBookmarksRepository = userBookmarksRepository;
     this.plantLikeRepository = plantLikeRepository;
@@ -91,11 +96,12 @@ export class ExportPersonalData {
   }
 
   private async ownedRecords(userId: string): Promise<OwnedRecords> {
-    const [locations, beds, crops, reminders, bookmarks, plantLikes] =
+    const [locations, beds, crops, seedLots, reminders, bookmarks, plantLikes] =
       await Promise.all([
         this.locationRepository.findAllOwnedBy(userId),
         this.bedRepository.findAllOwnedBy(userId),
         this.plantInstanceRepository.findAllOwnedBy(userId),
+        this.seedLotRepository.findAllOwnedBy(userId),
         this.reminderRepository.findAllOwnedBy(userId),
         this.userBookmarksRepository.findByUserId(createUserId(userId)),
         this.plantLikeRepository.findAllOwnedBy(userId)
@@ -107,6 +113,7 @@ export class ExportPersonalData {
       ),
       beds: beds.map((bed) => bedDomainMapper.toPrimitives(bed)),
       crops: crops.map((crop) => crop.toPrimitives()),
+      seedLots: seedLots.map((seedLot) => seedLot.toPrimitives()),
       reminders: reminders.map((reminder) => reminder.toPrimitives()),
       bookmarks: bookmarks?.toPrimitives() ?? null,
       plantLikes: plantLikes.map((like) => like.toPrimitives())

@@ -1,4 +1,5 @@
 import type { CalendarDate } from '../../../../../../shared/domain/value-objects/index.js';
+import type { SeedLotId } from '../../../../SeedLots/domain/SeedLotId.js';
 import type { BoughtSeedlingChange } from './BoughtSeedlingChange.js';
 import type { CropGrowthStatus } from './CropGrowthStatus.js';
 
@@ -9,4 +10,6 @@ export type PlantInstanceDetailChanges = {
   notes?: string | null | undefined;
   sownAt?: CalendarDate | undefined;
   boughtSeedling?: BoughtSeedlingChange;
+  seedLotId?: SeedLotId | null | undefined;
+  germinatedAt?: CalendarDate | null | undefined;
 };

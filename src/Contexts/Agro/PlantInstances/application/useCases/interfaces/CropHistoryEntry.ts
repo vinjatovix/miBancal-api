@@ -14,6 +14,8 @@ export type CropHistoryEntry = {
   readonly genus?: string;
   readonly spacingCm?: { readonly min: number; readonly max: number };
   readonly position?: CoordinatesPrimitives;
+  readonly seedLotId?: string;
+  readonly holeId?: string;
   readonly sownAt: string;
   readonly enteredAt: string;
   readonly endedAt?: string;

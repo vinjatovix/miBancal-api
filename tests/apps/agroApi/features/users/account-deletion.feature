@@ -129,12 +129,13 @@ Feature: Account deletion
     And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
     And the gardener owns an active bed and a bed deleted at "2026-11-16T10:00:00.000Z"
     And the gardener owns a growing crop and a crop harvested on "2026-09-15"
+    And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
     And a family exists
     And a plant exists
     And the gardener grows, bookmarked and liked the plant
     And the plant has 3 likes
-    And another gardener owns a garden, a bed, a crop, a reminder, a bookmark and a like
+    And another gardener owns a garden, a bed, a crop, a seed lot, a reminder, a bookmark and a like
     And the signed-in account asked to be deleted longer ago than one session lifetime
     When the account erasure runs
     Then the signed-in gardener should hold no record in any personal data collection

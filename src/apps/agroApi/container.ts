@@ -18,12 +18,14 @@ import { familyPersistenceMapper } from '../../Contexts/Agro/Families/mappers/fa
 import { gardenInputPersistenceMapper } from '../../Contexts/Agro/GardenInputs/mappers/gardenInputPersistenceMapperImpl.js';
 import { locationPersistenceMapper } from '../../Contexts/Agro/Locations/mappers/locationPersistenceMapper.js';
 import { CropSpatialService } from '../../Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
+import { MongoSownSeedReader } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoSownSeedReader.js';
 import { plantInstancePersistenceMapper } from '../../Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import { plantLikePersistenceMapper } from '../../Contexts/Agro/PlantLikes/mappers/plantLikePersistenceMapper.js';
 import { CompanionEvaluationService } from '../../Contexts/Agro/PlantRelations/domain/services/CompanionEvaluationService.js';
 import { plantRelationPersistenceMapper } from '../../Contexts/Agro/PlantRelations/mappers/plantRelationPersistenceMapper.js';
 import { plantPersistenceMapper } from '../../Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
 import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
+import { seedLotPersistenceMapper } from '../../Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
 import { OutlookSiteWeatherReader } from '../../Contexts/Agro/shared/infrastructure/weather/OutlookSiteWeatherReader.js';
 import { MailerAccountNotifier } from '../../Contexts/Auth/application/notifications/index.js';
 import {
@@ -95,6 +97,7 @@ export function buildExplicitRegistrations({
     plantLikePersistenceMapper: asValue(plantLikePersistenceMapper),
     plantRelationPersistenceMapper: asValue(plantRelationPersistenceMapper),
     reminderPersistenceMapper: asValue(reminderPersistenceMapper),
+    seedLotPersistenceMapper: asValue(seedLotPersistenceMapper),
     cropSpatialService: asClass(CropSpatialService).singleton(),
     companionEvaluationService: asClass(CompanionEvaluationService).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
@@ -105,6 +108,8 @@ export function buildExplicitRegistrations({
     plantNameReader: aliasTo('plantReadRepository'),
     plantSummaryReader: aliasTo('plantReadRepository'),
     remedySummaryReader: aliasTo('gardenInputReadRepository'),
+    seedLotLookup: aliasTo('seedLotRepository'),
+    sownSeedReader: asClass(MongoSownSeedReader).singleton(),
     mailer: asValue<Mailer>(
       createMailer({
         nodeEnv: envs.NODE_ENV,
