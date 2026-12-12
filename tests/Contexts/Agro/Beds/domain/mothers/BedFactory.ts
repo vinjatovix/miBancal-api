@@ -2,6 +2,7 @@ import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/Bed
 import { BedName } from '../../../../../../src/Contexts/Agro/Beds/domain/BedName.js';
 import { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedProps } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedProps.js';
+import { RECTANGLE_SHAPE } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedShape.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import {
   createUserId,
@@ -17,10 +18,12 @@ function baseBed(overrides: BedOverrides = {}): BedProps {
   const defaults: BedProps = {
     id: randomBedId(),
     userId: randomUserId(),
+    locationId: random.uuid(),
     name: new BedName(`Bed ${random.integer({ min: 1, max: 100 })}`),
     width: PositiveNumber.create(100),
     height: PositiveNumber.create(200),
     depth: PositiveNumber.create(30),
+    shape: RECTANGLE_SHAPE,
     metadata: Metadata.create('test'),
     deleted: false
   };
@@ -45,6 +48,17 @@ export class BedFactory {
     return new Bed(baseBed(overrides));
   }
 
+  static circle(diameter: number, overrides: BedOverrides = {}): Bed {
+    return new Bed(
+      baseBed({
+        width: PositiveNumber.create(diameter),
+        height: PositiveNumber.create(diameter),
+        shape: { kind: 'circle' },
+        ...overrides
+      })
+    );
+  }
+
   static random(): Bed {
     return Bed.create({
       ...baseBed(),
@@ -66,7 +80,7 @@ export class BedFactory {
     });
   }
 
-  static fromUser(user: UserSessionInfo): Bed {
+  static fromUser(user: UserSessionInfo, overrides: BedOverrides = {}): Bed {
     return Bed.create({
       ...baseBed(),
       ...randomSize(),
@@ -74,7 +88,8 @@ export class BedFactory {
       userId: createUserId(user.id),
       name: randomName(),
       metadata: Metadata.create(user.username),
-      deleted: false
+      deleted: false,
+      ...overrides
     });
   }
 }

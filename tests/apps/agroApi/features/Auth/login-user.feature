@@ -118,3 +118,29 @@ Feature: Login
     And the response errors should include "email"
     And the response errors should include "password"
     And response matches OpenAPI contract
+
+  Scenario: A password login never carries the terms acceptance in its token
+    Given an active account exists with email "login.terms@aa.com" and password "#aD3fe2.0%"
+    When a POST request to "/api/v1/auth/login" with body
+      """
+      {
+        "email": "login.terms@aa.com",
+        "password": "#aD3fe2.0%"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the auth token in the response should carry no terms acceptance
+
+  Scenario: An account created before terms acceptance was recorded still logs in
+    Given an active account without terms acceptance exists with email "login.legacy@aa.com" and password "#aD3fe2.0%"
+    When a POST request to "/api/v1/auth/login" with body
+      """
+      {
+        "email": "login.legacy@aa.com",
+        "password": "#aD3fe2.0%"
+      }
+      """
+    Then the response status code should be 200
+    And the response body should include an auth token
+    And response matches OpenAPI contract

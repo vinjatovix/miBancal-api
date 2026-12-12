@@ -58,7 +58,8 @@ const baseProjectConfig: Config = {
   ],
 
   moduleNameMapper: {
-    '^(\\.{1,2}/.*)\\.js$': '$1'
+    '^(\\.{1,2}/.*)\\.js$': '$1',
+    '^@src/(.*)$': '<rootDir>/src/$1'
   },
 
   cacheDirectory: '.tmp/jestCache'
@@ -89,6 +90,9 @@ const config: Config = {
 
     '!src/**/*.d.ts',
     '!src/index.ts',
+    '!src/apps/outboxWorker/index.ts',
+    '!src/apps/weatherWorker/runOnce.ts',
+    '!src/apps/weatherWorker/crashGuards.ts',
 
     '!src/**/interfaces/**',
     '!src/**/types/**',
@@ -97,7 +101,7 @@ const config: Config = {
     '!src/**/*.interface.ts',
     '!src/**/*.interfaces.ts',
     '!src/**/*.types.ts',
-    '!src/**/*.dto.ts'
+    'src/**/*.dto.ts'
   ],
 
   coverageDirectory: 'coverage',

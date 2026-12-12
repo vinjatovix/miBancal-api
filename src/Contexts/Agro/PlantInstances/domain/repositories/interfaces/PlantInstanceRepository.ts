@@ -1,17 +1,20 @@
 import type { PaginatedResult } from '../../../../../../shared/domain/query/interfaces/PaginatedResult.js';
 import type { PaginationParams } from '../../../../../../shared/domain/query/interfaces/PaginationParams.js';
 import type { Nullable } from '../../../../../../shared/domain/types/Nullable.js';
+import type { CoordinatesPrimitives } from '../../../../../../shared/domain/value-objects/interfaces/index.js';
 import type { WriteOutcome } from '../../../../../shared/domain/repositories/WriteOutcome.js';
 import type { PlantInstance } from '../../entities/PlantInstance.js';
+import type { PresenceEndReason } from '../../entities/types/CropEndReason.js';
+import type { CropGrowthStatus } from '../../entities/types/CropGrowthStatus.js';
 import type { PlantInstancePrimitives } from '../../entities/types/PlantInstancePrimitives.js';
 
 export type ListPlantInstancesParams = {
   userId: string;
-  bedId?: string | undefined;
-  plantId?: string | undefined;
+  bedIds?: readonly string[] | undefined;
+  plantIds?: readonly string[] | undefined;
   sort?:
     | {
-        field: 'plantedAt';
+        field: 'sownAt';
         order: 'asc' | 'desc';
       }
     | undefined;
@@ -24,9 +27,38 @@ export type PlantInstanceRef = {
   bedId: string;
 };
 
+/**
+ * What drawing a crop needs, plus the stored days (`YYYY-MM-DD`) the bed entry
+ * rule reads. Optional fields are absent, never `null`.
+ */
+export type PlantInstanceOutline = {
+  id: string;
+  bedId: string;
+  plantId: string;
+  position?: CoordinatesPrimitives;
+  growthStatus: CropGrowthStatus;
+  version: number;
+  sownAt: string;
+  boughtSeedlingPlantedAt?: string;
+  transplantedAt?: string;
+};
+
+/** Where to look for crops whose stays in some beds have ended. */
+export type EndedStaySourceParams = {
+  userId: string;
+  /** Already reduced to the caller's active beds; never empty. */
+  bedIds: readonly string[];
+  /** Presence-only ends to keep; every other presence-only end is left out. */
+  includedPresenceEndReasons: readonly PresenceEndReason[];
+  /** Only crops sown on or before this day (`YYYY-MM-DD`). */
+  enteredNotAfter?: string | undefined;
+};
+
 export interface PlantInstanceRepository {
   /** Inserts a new crop; an id already in use fails with a conflict. */
   save(instance: PlantInstance): Promise<void>;
+  /** Inserts multiple crops atomically; an id already in use fails with a conflict. */
+  saveMany(instances: PlantInstance[]): Promise<void>;
   updateWithDiff(
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives
@@ -35,10 +67,13 @@ export interface PlantInstanceRepository {
     id: string,
     userId: string
   ): Promise<Nullable<PlantInstance>>;
+  findOwnedActiveByIds(ids: string[], userId: string): Promise<PlantInstance[]>;
+  /** Every crop of the owner, removed ones included, in no particular order. */
+  findAllOwnedBy(userId: string): Promise<PlantInstance[]>;
   listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>>;
-  /** Active crops of the beds, oldest planted first. */
+  /** Active crops of the beds, earliest sown first, crop id breaking ties. */
   findActiveByBedIds(
     bedIds: string[],
     userId: string
@@ -48,7 +83,19 @@ export interface PlantInstanceRepository {
     bedIds: string[],
     userId: string
   ): Promise<PlantInstanceRef[]>;
+  /** Same filter and order as `findActiveByBedIds`, reading only what drawing needs. */
+  findActiveOutlinesByBedIds(
+    bedIds: string[],
+    userId: string
+  ): Promise<PlantInstanceOutline[]>;
   findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]>;
+  /** The user's crops removed from the beds or transplanted out of them. */
+  findEndedStaySources(params: EndedStaySourceParams): Promise<PlantInstance[]>;
+  findIdsRetiredWithBed(
+    bedId: string,
+    userId: string,
+    deletedAt: Date
+  ): Promise<string[]>;
   markAllInBedAsRemoved(
     bedId: string,
     userId: string,

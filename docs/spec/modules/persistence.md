@@ -28,12 +28,24 @@ This module includes:
 
 - MongoCrudRepository base abstraction (shared CRUD layer for aggregates)
 - MongoRepository specialized base abstraction
-- PlantRepository implementation
-- BedRepository implementation
-- PlantInstanceRepository implementation
+- Write repositories:
+  - `PlantRepository` (biological catalog)
+  - `BedRepository` (cultivation boundaries)
+  - `PlantInstanceRepository` (standalone crops)
+  - `FamilyRepository` (botanical taxonomy)
+  - `AnomalyRepository` (pests, diseases, disorders)
+  - `GardenInputRepository` (organic remedies & fertilizers)
+  - `UserRepository` (identity, credentials, roles)
+  - `UserBookmarksRepository` (favorite varieties)
+- CQRS read repositories (direct projection bypass):
+  - `PlantReadRepository`
+  - `FamilyReadRepository`
+  - `AnomalyReadRepository`
+  - `GardenInputReadRepository`
+- `UnitOfWork` multi-document transaction manager (MongoDB sessions)
 - Full-state diff system (`diffObjects` / `updateWithDiff`)
-- DTO mapping layer
-- persistence lifecycle handling
+- DTO and Mongo mapping layer (`*PersistenceMapper`)
+- persistence lifecycle handling & formal migrations (`migrations/` via `migrate-mongo`)
 - **query translation layer (MongoQueryTranslator)**
 
 ---
@@ -480,7 +492,9 @@ Migrations MUST NOT:
 - modify application behavior directly
 - change or delete data to make an index buildable
 
-Each migration is a plain ESM `.js` file `<yyyyMMddHHmmss>-<kebab-case-name>.js` exporting `up(db)` and `down(db)`, with a sibling `.d.ts` declaring the minimal `db` shape it uses so its Jest tests can pass a fake database without `any`. Errors are thrown, never swallowed, and name the collection and index involved. Historical migrations are never edited.
+Each migration is a plain ESM `.js` file `<yyyyMMddHHmmss>-<kebab-case-name>.js` exporting `up(db)` and `down(db)`, with a sibling `.d.ts` declaring the `db` it takes, so database and acceptance tests can apply it to build the collections and indexes they need. Errors are thrown, never swallowed, and name the collection and index involved. Historical migrations are never edited.
+
+Migration scripts have no committed tests: once applied, a migration never changes, so a test of it guards nothing and breaks when the code around it moves on. A test written while developing a migration lives under `tests/migrations/` and is deleted before pushing; the `pre-push` hook refuses any file there other than the runner's `migrationsConfig.test.ts`. The real MongoDB behaviour of every migration is still exercised by the acceptance suite, which applies them all at start-up.
 
 ---
 
@@ -501,27 +515,40 @@ Each migration is a plain ESM `.js` file `<yyyyMMddHHmmss>-<kebab-case-name>.js`
 
 #### 5.7.7 Current Migrations
 
-| File                                              | Purpose                                                                                                                                                                                                                                                                                   |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `20260927120000-add-aggregate-version.js`         | Backfills `version: 0` on `beds`, `families` and `plants` documents that lack it (OCC, Sec. 4.3). Idempotent; `down` removes the field.                                                                                                                                                   |
-| `20261002120000-normalize-plant-knowledge.js`     | Brings stored plants in line with the Plant model (seasons, propagation method names, pollination, required labels…); stops on anything it cannot fix.                                                                                                                                    |
-| `20261003120000-plant-listing-indexes.js`         | Plant listing indexes with the plant collation (`es`, strength 2): rebuilds `plants_family_idx` (`identity.family`) and adds `plants_name_primary_idx` and `plants_scientific_name_idx` for the `name`/`scientificName` sort keys. Idempotent; `down` restores the start-up family index. |
-| `20261003130000-account-family-unique-indexes.js` | Declares the unique rules once built at start-up: `users_email_unique`, `users_username_unique`, `families_slug_unique`, same names and options. A no-op where they already exist; `down` drops them.                                                                                     |
-| `20261003131000-plant-scientific-name-unique.js`  | Plant scientific names unique ignoring case: replaces `plants_scientific_name_idx` and the undeclared case-sensitive `plants_scientificName_unique` with one index, `plants_scientific_name_unique`, that also serves the listing sort. `down` restores both old indexes.                 |
+| File                                               | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `20260927120000-add-aggregate-version.js`          | Backfills `version: 0` on `beds`, `families` and `plants` documents that lack it (OCC, Sec. 4.3). Idempotent; `down` removes the field.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `20261002120000-normalize-plant-knowledge.js`      | Brings stored plants in line with the Plant model (seasons, propagation method names, pollination, required labels…); stops on anything it cannot fix.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `20261003120000-plant-listing-indexes.js`          | Plant listing indexes with the plant collation (`es`, strength 2): rebuilds `plants_family_idx` (`identity.family`) and adds `plants_name_primary_idx` and `plants_scientific_name_idx` for the `name`/`scientificName` sort keys. Idempotent; `down` restores the start-up family index.                                                                                                                                                                                                                                                                                                                    |
+| `20261003130000-account-family-unique-indexes.js`  | Declares the unique rules once built at start-up: `users_email_unique`, `users_username_unique`, `families_slug_unique`, same names and options. A no-op where they already exist; `down` drops them.                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `20261003131000-plant-scientific-name-unique.js`   | Plant scientific names unique ignoring case: replaces `plants_scientific_name_idx` and the undeclared case-sensitive `plants_scientificName_unique` with one index, `plants_scientific_name_unique`, that also serves the listing sort. `down` restores both old indexes.                                                                                                                                                                                                                                                                                                                                    |
+| `20261031120000-plant-genus-index.js`              | Adds `plants_genus_idx` (`identity.genus`, plant collation) for the genus filter. `down` drops it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `20261031130000-backfill-plant-genus.js`           | Backfills `identity.genus` from the scientific name, and the `slug` of plants that had none. Writes only missing values; `down` removes both fields.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `20261031140000-plant-slug-unique.js`              | Adds `plants_slug_unique`: one slug per plant, soft-deleted plants included. `down` drops it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `20261130120000-recompute-plant-slugs.js`          | Recomputes every plant slug that differs from the one derived from its scientific name, active and soft-deleted alike. Refuses the whole run before writing if two plants would share a slug; writes in two guarded phases (temporary `recompute-<id>` slug first for plants whose slug another plant needs) so `plants_slug_unique` never rejects it; bumps `version` and the audit fields of each recomputed plant; then clears the plant entries of the shared cache, best effort (a warning if Redis fails). `down` keeps the slugs: the legacy ones break the derivation rule and the read-view parity. |
+| `20261130130000-plant-anomalies-index.js`          | Adds `plants_anomalies_idx` (`anomalies`, multikey, plant collation) for the plant filter by anomaly and the count that refuses an anomaly retirement while active plants name it. `down` drops it, tolerating a missing index or collection.                                                                                                                                                                                                                                                                                                                                                                |
+| `20261212120000-create-seed-lots-collection.js`    | Creates `seed_lots` with `seed_lots_user_created_idx` (owner, state, newest first) for the lot list and the personal data export, and `seed_lots_user_plant_idx` for the list filtered by plant. Idempotent; `down` drops the two indexes and keeps the collection and its lots.                                                                                                                                                                                                                                                                                                                             |
+| `20261212121000-plant-instances-seed-lot-index.js` | Adds `plant_instances_user_seed_lot_idx` (`userId`, `seedLotId`) for the germination ratio of a lot. `down` drops it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 A string index only serves a query that uses the same collation, so plant indexes repeat the collation of `MongoPlantRepository`.
 
 #### 5.7.8 Indexes
 
-| Collection       | Index                           | Key                                | Options                    | Declared in                                    |
-| ---------------- | ------------------------------- | ---------------------------------- | -------------------------- | ---------------------------------------------- |
-| `users`          | `users_email_unique`            | `{ email: 1 }`                     | `unique`                   | `20261003130000-account-family-unique-indexes` |
-| `users`          | `users_username_unique`         | `{ username: 1 }`                  | `unique`                   | `20261003130000-account-family-unique-indexes` |
-| `families`       | `families_slug_unique`          | `{ slug: 1 }`                      | `unique`                   | `20261003130000-account-family-unique-indexes` |
-| `plants`         | `plants_family_idx`             | `{ 'identity.family': 1 }`         | collation `es`/2           | `20261003120000-plant-listing-indexes`         |
-| `plants`         | `plants_name_primary_idx`       | `{ 'identity.name.primary': 1 }`   | collation `es`/2           | `20261003120000-plant-listing-indexes`         |
-| `plants`         | `plants_scientific_name_unique` | `{ 'identity.scientificName': 1 }` | `unique`, collation `es`/2 | `20261003131000-plant-scientific-name-unique`  |
-| `changelog_lock` | `createdAt_1`                   | `{ createdAt: 1 }`                 | `expireAfterSeconds: 300`  | `migrate-mongo` itself (accepted exception)    |
+| Collection        | Index                               | Key                                                                       | Options                    | Declared in                                     |
+| ----------------- | ----------------------------------- | ------------------------------------------------------------------------- | -------------------------- | ----------------------------------------------- |
+| `users`           | `users_email_unique`                | `{ email: 1 }`                                                            | `unique`                   | `20261003130000-account-family-unique-indexes`  |
+| `users`           | `users_username_unique`             | `{ username: 1 }`                                                         | `unique`                   | `20261003130000-account-family-unique-indexes`  |
+| `families`        | `families_slug_unique`              | `{ slug: 1 }`                                                             | `unique`                   | `20261003130000-account-family-unique-indexes`  |
+| `plants`          | `plants_family_idx`                 | `{ 'identity.family': 1 }`                                                | collation `es`/2           | `20261003120000-plant-listing-indexes`          |
+| `plants`          | `plants_name_primary_idx`           | `{ 'identity.name.primary': 1 }`                                          | collation `es`/2           | `20261003120000-plant-listing-indexes`          |
+| `plants`          | `plants_scientific_name_unique`     | `{ 'identity.scientificName': 1 }`                                        | `unique`, collation `es`/2 | `20261003131000-plant-scientific-name-unique`   |
+| `plants`          | `plants_genus_idx`                  | `{ 'identity.genus': 1 }`                                                 | collation `es`/2           | `20261031120000-plant-genus-index`              |
+| `plants`          | `plants_slug_unique`                | `{ slug: 1 }`                                                             | `unique`                   | `20261031140000-plant-slug-unique`              |
+| `plants`          | `plants_anomalies_idx`              | `{ anomalies: 1 }`                                                        | multikey, collation `es`/2 | `20261130130000-plant-anomalies-index`          |
+| `seed_lots`       | `seed_lots_user_created_idx`        | `{ userId: 1, status: 1, 'metadata.createdAt': -1, _id: -1 }`             |                            | `20261212120000-create-seed-lots-collection`    |
+| `seed_lots`       | `seed_lots_user_plant_idx`          | `{ userId: 1, status: 1, plantId: 1, 'metadata.createdAt': -1, _id: -1 }` |                            | `20261212120000-create-seed-lots-collection`    |
+| `plant_instances` | `plant_instances_user_seed_lot_idx` | `{ userId: 1, seedLotId: 1 }`                                             |                            | `20261212121000-plant-instances-seed-lot-index` |
+| `changelog_lock`  | `createdAt_1`                       | `{ createdAt: 1 }`                                                        | `expireAfterSeconds: 300`  | `migrate-mongo` itself (accepted exception)     |
 
 Every collection also keeps the default `_id_` index. Plant scientific names are unique ignoring letter case only (strength 2 keeps accents distinct), soft-deleted plants included, as a soft-deleted family keeps its slug.
 
@@ -691,7 +718,7 @@ To keep data consistent across detached collections (e.g. creating a standalone 
 To prevent severe latency penalties and deadlocks caused by "Distributed Transactions" when the database scales horizontally across multiple nodes (Sharding):
 
 - All cross-collection transactional workflows MUST be strictly isolated to a single Tenant (the User).
-- **Shard Key Architecture:** All private, mutable collections that participate in ACID transactions together (`beds`, `plant_instances`, `events`, `reminders`, `seed_batches`) MUST include `userId` as the primary prefix of their Shard Key strategy.
+- **Shard Key Architecture:** All private, mutable collections that participate in ACID transactions together (`beds`, `plant_instances`, `events`, `reminders`, `seed_lots`) MUST include `userId` as the primary prefix of their Shard Key strategy.
 - **Rationale:** By anchoring data to the `userId`, MongoDB guarantees that the entirety of a user's digital garden resides on the exact same physical shard (Data Locality). This ensures that any ACID transaction executed by a user is mathematically local to a single node, preserving ultra-low latency and preventing cluster-wide distributed locks.
 
 #### 5.9.2 Redis Cache Infrastructure `[TARGET STATE (Pending [Iteration 30](../../roadmap.md#iteration-30-build-redis-cache-repository-with-memory-fallback))]`

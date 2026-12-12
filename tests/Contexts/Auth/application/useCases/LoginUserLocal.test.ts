@@ -81,4 +81,21 @@ describe('LoginUserLocal', () => {
     encrypter = new EncrypterAdapterMock({ login: false });
     expect(refused).toEqual(await errorOf(build().run(request)));
   });
+
+  it('should refuse an account waiting to be deleted with the same answer as a wrong password, after checking the password', async () => {
+    const request = LoginUserRequestMother.random();
+    repository.setSearchResult(
+      UserMother.pendingDeletion(
+        UserMother.active({ email: new Email(request.email) })
+      )
+    );
+    const compareSpy = jest.spyOn(encrypter, 'compare');
+
+    const refused = await errorOf(loginUser.run(request));
+
+    expect(refused).toBeInstanceOf(DomainUnauthorizedException);
+    expect(compareSpy).toHaveBeenCalledTimes(1);
+    encrypter = new EncrypterAdapterMock({ login: false });
+    expect(refused).toEqual(await errorOf(build().run(request)));
+  });
 });

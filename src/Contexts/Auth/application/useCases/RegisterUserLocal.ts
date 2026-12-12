@@ -21,9 +21,11 @@ import {
 import type { RegisterUserRequest } from '../interfaces/index.js';
 import {
   PASSWORDS_DO_NOT_MATCH_MESSAGE,
+  USER_NOT_CREATED_MESSAGE,
   USERNAME_TAKEN_MESSAGE
 } from '../messages.js';
 import type { AccountNotifier } from '../notifications/index.js';
+import type { TermsOfUse } from '../services/index.js';
 
 const logger = buildLogger('registerUser');
 
@@ -34,6 +36,7 @@ type Applicant = {
   email: Email;
   username: Username;
   password: PasswordHash;
+  termsVersion: string;
 };
 
 /**
@@ -48,6 +51,7 @@ export type RegisterUserLocalDependencies = {
   oneTimeToken: OneTimeTokenTool;
   accountNotifier: AccountNotifier;
   unitOfWork: UnitOfWork;
+  termsOfUse: TermsOfUse;
 };
 
 /**
@@ -61,19 +65,22 @@ export class RegisterUserLocal {
   private readonly oneTimeToken: OneTimeTokenTool;
   private readonly accountNotifier: AccountNotifier;
   private readonly unitOfWork: UnitOfWork;
+  private readonly termsOfUse: TermsOfUse;
 
   constructor({
     authRepository,
     encrypter,
     oneTimeToken,
     accountNotifier,
-    unitOfWork
+    unitOfWork,
+    termsOfUse
   }: RegisterUserLocalDependencies) {
     this.authRepository = authRepository;
     this.encrypter = encrypter;
     this.oneTimeToken = oneTimeToken;
     this.accountNotifier = accountNotifier;
     this.unitOfWork = unitOfWork;
+    this.termsOfUse = termsOfUse;
   }
 
   async run(request: RegisterUserRequest): Promise<void> {
@@ -108,6 +115,7 @@ export class RegisterUserLocal {
   private async validateApplicant(
     request: RegisterUserRequest
   ): Promise<Applicant> {
+    this.termsOfUse.ensureCurrent(request.acceptedTermsVersion);
     const plainPassword = new PlainPassword(request.password);
     this.validatePasswordConfirmation(request.password, request.repeatPassword);
     const id = createUserId(request.id);
@@ -118,12 +126,15 @@ export class RegisterUserLocal {
       id,
       email,
       username,
-      password: new PasswordHash(await this.encrypter.hash(plainPassword.value))
+      password: new PasswordHash(
+        await this.encrypter.hash(plainPassword.value)
+      ),
+      termsVersion: request.acceptedTermsVersion
     };
   }
 
   private newRegistration(
-    { id, email, username, password }: Applicant,
+    { id, email, username, password, termsVersion }: Applicant,
     at: Date
   ): Registration {
     const { token, tokenHash } = this.oneTimeToken.generate();
@@ -133,6 +144,7 @@ export class RegisterUserLocal {
       username,
       password,
       activationToken: EmailToken.activation(tokenHash, at),
+      termsVersion,
       at
     });
 
@@ -141,11 +153,11 @@ export class RegisterUserLocal {
 
   /** A duplicate-email race (`emailTaken`) is answered like any other path. */
   private async createAndNotify({ user, token }: Registration): Promise<void> {
-    const outcome = await this.authRepository.create(user);
+    const outcome = await this.createUser(user);
     if (outcome === 'emailTaken') return;
 
     this.accountNotifier.activation(user.email, token);
-    logger.info(`User <${user.username.value}> registered`);
+    logger.info('User registered', { username: user.username.value });
   }
 
   /**
@@ -165,7 +177,7 @@ export class RegisterUserLocal {
         if (!(await this.authRepository.deleteIfReplaceable(existing, at))) {
           return false;
         }
-        if ((await this.authRepository.create(user)) === 'emailTaken') {
+        if ((await this.createUser(user)) === 'emailTaken') {
           throw new ReplacementLostRaceSignal();
         }
 
@@ -179,7 +191,27 @@ export class RegisterUserLocal {
     if (!replaced) return;
 
     this.accountNotifier.activation(user.email, token);
-    logger.info(`User <${user.username.value}> registered again`);
+    logger.info('User registered again after the activation expired', {
+      username: user.username.value
+    });
+  }
+
+  /**
+   * Inserts the account. A username taken since the check is a conflict (it
+   * rolls the replacement unit back); a local account links no provider, so
+   * `providerTaken` gets the generic conflict.
+   */
+  private async createUser(user: User): Promise<'created' | 'emailTaken'> {
+    const outcome = await this.authRepository.create(user);
+
+    if (outcome === 'usernameTaken') {
+      throw new DomainConflictException(USERNAME_TAKEN_MESSAGE);
+    }
+    if (outcome === 'providerTaken') {
+      throw new DomainConflictException(USER_NOT_CREATED_MESSAGE);
+    }
+
+    return outcome;
   }
 
   /** A pending account with a valid link is left alone: no write, no email. */
@@ -206,9 +238,9 @@ export class RegisterUserLocal {
     at: Date
   ): Promise<void> {
     const holders = await this.authRepository.findByQuery({ username });
-    const replaced =
-      existing !== null && existing.isReplaceableAt(at) ? existing.id : null;
+    const replaced = existing?.isReplaceableAt(at) ? existing.id : null;
 
+    // eslint-disable-next-line sonarjs/different-types-comparison -- intentional value comparison: operands share their runtime representation; only the nominal/nullable type difference is flagged
     if (holders.some((holder) => holder.id !== replaced)) {
       throw new DomainConflictException(USERNAME_TAKEN_MESSAGE);
     }

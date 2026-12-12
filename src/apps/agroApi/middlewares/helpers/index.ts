@@ -1,4 +1,15 @@
+export {
+  AUTHENTICATION_FAILED,
+  AUTHENTICATION_REJECTED,
+  authRejectionFields
+} from './authLogEntry.js';
 export { domainExceptionMapper } from './domainExceptionMapper.js';
+export {
+  getClientAddress,
+  getLoggableUrl,
+  getRouteTemplate,
+  requestLogFields
+} from './requestLogContext.js';
 export { strictifySchema } from './strictifySchema.js';
 export {
   zodIssuesToErrors,

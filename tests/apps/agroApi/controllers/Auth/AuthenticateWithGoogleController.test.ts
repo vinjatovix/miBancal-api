@@ -3,13 +3,19 @@ import httpStatus from 'http-status';
 
 import { AuthenticateWithGoogleController } from '../../../../../src/apps/agroApi/controllers/Auth/AuthenticateWithGoogleController.js';
 import { googleAuthRequest } from '../../../../../src/apps/agroApi/controllers/Auth/requestSchemas.js';
-import { AuthenticateWithGoogle } from '../../../../../src/Contexts/Auth/application/index.js';
+import {
+  AuthenticateWithGoogle,
+  ProviderUserResolver,
+  SessionTokenIssuer,
+  TermsOfUse
+} from '../../../../../src/Contexts/Auth/application/index.js';
 import {
   AccountNotifierMock,
   AuthRepositoryMock,
   EncrypterAdapterMock,
   GoogleIdTokenVerifierMock
 } from '../../../../Contexts/Auth/__mocks__/index.js';
+import { CURRENT_TERMS_VERSION } from '../../../../Contexts/Auth/domain/mothers/index.js';
 
 import {
   buildNext,
@@ -26,15 +32,20 @@ describe('AuthenticateWithGoogleController', () => {
 
   beforeEach(() => {
     authenticateWithGoogle = new AuthenticateWithGoogle({
-      authRepository: new AuthRepositoryMock({ find: false }),
-      encrypter: new EncrypterAdapterMock({ login: true }),
       googleIdTokenVerifier: new GoogleIdTokenVerifierMock({
         sub: 'google-sub-1',
         email: 'google-user@aa.com',
         emailVerified: true,
         name: 'Google User'
       }),
-      accountNotifier: new AccountNotifierMock()
+      providerUserResolver: new ProviderUserResolver({
+        authRepository: new AuthRepositoryMock({ find: false }),
+        accountNotifier: new AccountNotifierMock()
+      }),
+      sessionTokenIssuer: new SessionTokenIssuer({
+        encrypter: new EncrypterAdapterMock({ login: true })
+      }),
+      termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
     controller = new AuthenticateWithGoogleController({
       authenticateWithGoogle

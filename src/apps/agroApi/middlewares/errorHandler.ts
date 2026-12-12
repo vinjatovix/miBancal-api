@@ -5,21 +5,27 @@ import { DomainException } from '../../../Contexts/shared/domain/errors/index.js
 import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
 import { HttpError } from '../../../shared/errors/index.js';
 import type { ApiErrorResponse } from '../shared/interfaces/ApiErrorResponse.js';
-import { domainExceptionMapper } from './helpers/index.js';
+import { domainExceptionMapper, requestLogFields } from './helpers/index.js';
 
 type ErrorHandlerDeps = {
   logger: AppLogger;
 };
 
+const isBodyOverSizeLimit = (err: Error): boolean =>
+  'type' in err && err.type === 'entity.too.large';
+
+const UNEXPECTED_ERROR = 'Unexpected error at error handler';
+
 const handleHttpError = (
   err: HttpError,
+  req: Request,
   res: Response,
   logger: AppLogger
 ): void => {
   // 5xx HttpErrors are programming errors: log them and never expose their
   // internal message to the client.
   if (err.statusCode >= httpStatus.INTERNAL_SERVER_ERROR) {
-    logger.error('Unexpected error at error handler', err);
+    logger.error(UNEXPECTED_ERROR, err, requestLogFields(req));
 
     res.status(err.statusCode).json({
       message: 'Internal server error'
@@ -37,7 +43,7 @@ export const errorHandler =
   ({ logger }: ErrorHandlerDeps) =>
   (err: Error, req: Request, res: Response, _next: NextFunction): void => {
     if (err instanceof HttpError) {
-      handleHttpError(err, res, logger);
+      handleHttpError(err, req, res, logger);
       return;
     }
 
@@ -73,7 +79,17 @@ export const errorHandler =
       return;
     }
 
-    logger.error('Unexpected error at error handler', err);
+    if (isBodyOverSizeLimit(err)) {
+      res.status(httpStatus.REQUEST_ENTITY_TOO_LARGE).json({
+        message: 'Request body too large',
+        errors: {
+          body: 'Exceeds the request body size limit'
+        }
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
+    logger.error(UNEXPECTED_ERROR, err, requestLogFields(req));
 
     res.status(httpStatus.INTERNAL_SERVER_ERROR).json({
       message: 'Internal server error'

@@ -54,8 +54,14 @@ const expectInternalError = (action: () => unknown): void => {
 
 const loggedEntry = (logger: MockAppLogger): [string, unknown] => {
   expect(logger.error).toHaveBeenCalledTimes(1);
+  const [message, error, details] = logger.error.mock.calls[0] as [
+    string,
+    unknown,
+    unknown
+  ];
+  expect(error).toBeUndefined();
 
-  return logger.error.mock.calls[0] as [string, unknown];
+  return [message, details];
 };
 
 describe('responseValidation', () => {
@@ -92,10 +98,8 @@ describe('responseValidation', () => {
         })
       );
 
-      const [message, details] = loggedEntry(logger);
+      const [, details] = loggedEntry(logger);
 
-      expect(message).toContain('Plant');
-      expect(message).toContain('plant-id');
       expect(details).toMatchObject({
         resource: 'Plant',
         failures: [
@@ -161,11 +165,8 @@ describe('responseValidation', () => {
         checkPage(itemSchema, page, { resource: 'Plant', logger })
       );
 
-      const [message, details] = loggedEntry(logger);
+      const [, details] = loggedEntry(logger);
 
-      expect(message).toContain('first-id');
-      expect(message).toContain('third-id');
-      expect(message).not.toContain('second-id');
       expect(details).toMatchObject({
         resource: 'Plant',
         failures: [{ id: 'first-id' }, { id: 'third-id' }]

@@ -1,4 +1,7 @@
-import { Coordinates } from '../../../../../shared/domain/value-objects/Coordinates.js';
+import {
+  CalendarDate,
+  Coordinates
+} from '../../../../../shared/domain/value-objects/index.js';
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import { createUserId } from '../../../../Auth/domain/UserId.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
@@ -8,15 +11,24 @@ import { createBedId } from '../../../Beds/domain/BedId.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import { createPlantId } from '../../../Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
+import { defaultGrowthStatusFor } from '../../domain/defaultGrowthStatusFor.js';
 import { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import {
-  CropGrowthStatus,
+  type CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../domain/entities/types/index.js';
 import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import type { SeedLotLookup } from '../queries/index.js';
+import { checkSeedLots } from './assertSeedLotsMatch.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import {
+  type BoughtSeedlingPlacementInput,
+  parseBoughtSeedlingPlacement
+} from './parseBoughtSeedlingPlacement.js';
+import { parseSeedSource } from './parseSeedingChanges.js';
 
 export type PlacePlantInstanceInput = {
   id: string;
@@ -24,7 +36,10 @@ export type PlacePlantInstanceInput = {
   plantId: string;
   position?: { x: number; y: number } | undefined;
   growthStatus?: CropGrowthStatus | undefined;
-  plantedAt?: string | undefined;
+  sownAt: string;
+  boughtSeedling?: BoughtSeedlingPlacementInput | undefined;
+  seedLotId?: string | undefined;
+  holeId?: string | undefined;
   variety?: string | undefined;
   notes?: string | undefined;
 };
@@ -34,6 +49,7 @@ export type PlacePlantInstanceDependencies = {
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
   cropSpatialService: CropSpatialService;
+  seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
 };
 
@@ -42,6 +58,7 @@ export class PlacePlantInstance {
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly cropSpatialService: CropSpatialService;
+  private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
@@ -49,12 +66,14 @@ export class PlacePlantInstance {
     plantRepository,
     plantInstanceRepository,
     cropSpatialService,
+    seedLotLookup,
     unitOfWork
   }: PlacePlantInstanceDependencies) {
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.cropSpatialService = cropSpatialService;
+    this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
   }
 
@@ -62,6 +81,12 @@ export class PlacePlantInstance {
     input: PlacePlantInstanceInput,
     user: UserSessionInfo
   ): Promise<PlantInstance> {
+    const sownAt = CalendarDate.parse(input.sownAt, 'sownAt');
+    const boughtSeedling = parseBoughtSeedlingPlacement(
+      input.boughtSeedling,
+      ''
+    );
+    const seedSource = parseSeedSource(input);
     const bed = ensureFound(
       await this.bedRepository.findOwnedActiveById(input.bedId, user.id),
       'Bed',
@@ -74,6 +99,20 @@ export class PlacePlantInstance {
       input.plantId
     );
 
+    await checkSeedLots(
+      this.seedLotLookup,
+      seedSource.seedLotId === undefined
+        ? []
+        : [
+            {
+              seedLotId: seedSource.seedLotId,
+              plantId: plant.id,
+              field: 'seedLotId'
+            }
+          ],
+      user.id
+    );
+
     if (input.position !== undefined) {
       const existingCrops = await loadPlacedNeighbors(
         this.plantInstanceRepository,
@@ -82,19 +121,16 @@ export class PlacePlantInstance {
       );
 
       this.cropSpatialService.validatePlacement({
-        bed: {
-          width: bed.width.value,
-          height: bed.height.value
-        },
+        bed: bed.outline,
         proposed: {
           position: input.position,
-          spacingCm: plant.traits.spacingCm.max
+          vitalRadiusCm: plant.traits.spacingCm.min / 2
         },
-        existingCrops
+        existingCrops,
+        rule: placementRuleFor(bed.bedType)
       });
     }
 
-    const plantedAt = input.plantedAt ? new Date(input.plantedAt) : new Date();
     const metadata = Metadata.create(user.username);
 
     const instance = PlantInstance.create({
@@ -105,9 +141,13 @@ export class PlacePlantInstance {
       position: input.position
         ? new Coordinates(input.position.x, input.position.y)
         : undefined,
-      growthStatus: input.growthStatus ?? CropGrowthStatus.PLANTED,
+      growthStatus:
+        input.growthStatus ??
+        defaultGrowthStatusFor(bed.bedType, boughtSeedling),
       instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
-      plantedAt,
+      sownAt,
+      ...(boughtSeedling !== undefined && { boughtSeedling }),
+      ...seedSource,
       ...(input.variety !== undefined && { variety: input.variety }),
       ...(input.notes !== undefined && { notes: input.notes }),
       metadata,

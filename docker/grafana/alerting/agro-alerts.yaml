@@ -1,0 +1,163 @@
+# Grafana-managed alert rules, loaded on start. A rule changed in Grafana's UI
+# is lost on restart: export the group (Alerting > Alert rules > Export, YAML),
+# replace it here and restart the container. See
+# docs/runbooks/local-observability-metrics.md.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: agro
+    folder: Agro
+    interval: 30s
+    rules:
+      - uid: agro-outbox-lag
+        title: Outbox events waiting over 5 minutes
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: max(agro_outbox_lag_seconds{job="outbox-worker"})
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [300]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 30s
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: The oldest pending outbox event has waited more than 5 minutes.
+          description: >-
+            Domain events are piling up in the outbox: the outbox worker is
+            stopped or stuck, or Kafka is not accepting them. "No data" means
+            the outbox worker is not exporting or cannot reach MongoDB.
+          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#outbox-events-waiting-over-5-minutes
+
+      - uid: agro-dlq-message
+        title: Domain event sent to the DLQ
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: sum(increase(agro_consumer_dlq_messages_total{job="consumer-worker"}[5m]))
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: At least one domain event reached the dead letter topic in the last 5 minutes.
+          description: >-
+            A consumer could not process an event after its retries, rejected
+            it for good, or its retry header was corrupt. The rule resolves on
+            its own after 5 minutes without new dead letters.
+          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#domain-event-sent-to-the-dlq
+
+      - uid: agro-api-5xx-ratio
+        title: API 5xx responses above 5 %
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: >-
+                (sum(increase(http_server_request_duration_seconds_count{job="agro-api",http_response_status_code=~"5.."}[5m]))
+                / sum(increase(http_server_request_duration_seconds_count{job="agro-api"}[5m])))
+                and on() (sum(increase(http_server_request_duration_seconds_count{job="agro-api"}[5m])) >= 10)
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.05]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5 % of the API requests in the last 5 minutes were 5xx.
+          description: >-
+            Only fires with at least 10 requests in the window, so a lone error
+            on a quiet API does not page anyone.
+          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#api-5xx-responses-above-5-

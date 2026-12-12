@@ -3,12 +3,16 @@ import httpStatus from 'http-status';
 
 import { RegisterUserLocalController } from '../../../../../src/apps/agroApi/controllers/Auth/RegisterUserLocalController.js';
 import { registerRequest } from '../../../../../src/apps/agroApi/controllers/Auth/requestSchemas.js';
-import { RegisterUserLocal } from '../../../../../src/Contexts/Auth/application/index.js';
+import {
+  RegisterUserLocal,
+  TermsOfUse
+} from '../../../../../src/Contexts/Auth/application/index.js';
 import {
   AccountNotifierMock,
   AuthRepositoryMock,
   EncrypterAdapterMock
 } from '../../../../Contexts/Auth/__mocks__/index.js';
+import { CURRENT_TERMS_VERSION } from '../../../../Contexts/Auth/domain/mothers/index.js';
 import { OneTimeTokenToolMock } from '../../../../Contexts/shared/__mocks__/OneTimeTokenToolMock.js';
 import { UnitOfWorkMock } from '../../../../Contexts/shared/__mocks__/UnitOfWorkMock.js';
 
@@ -31,7 +35,8 @@ describe('RegisterUserLocalController', () => {
       encrypter: new EncrypterAdapterMock({ login: false }),
       oneTimeToken: new OneTimeTokenToolMock(),
       accountNotifier: new AccountNotifierMock(),
-      unitOfWork: new UnitOfWorkMock()
+      unitOfWork: new UnitOfWorkMock(),
+      termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
     controller = new RegisterUserLocalController({ registerUserLocal });
   });

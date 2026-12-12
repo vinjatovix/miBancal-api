@@ -1,6 +1,10 @@
 import {
   PASSWORDS_DO_NOT_MATCH_MESSAGE,
-  RegisterUserLocal
+  RegisterUserLocal,
+  type RegisterUserRequest,
+  TERMS_VERSION_NOT_CURRENT_MESSAGE,
+  TermsOfUse,
+  USERNAME_TAKEN_MESSAGE
 } from '../../../../../src/Contexts/Auth/application/index.js';
 import type { User } from '../../../../../src/Contexts/Auth/domain/entities/User.js';
 import { ACTIVATION_TOKEN_TTL_MS } from '../../../../../src/Contexts/Auth/domain/value-objects/EmailToken.js';
@@ -17,6 +21,7 @@ import {
   EncrypterAdapterMock,
   MOCK_PASSWORD_HASH
 } from '../../__mocks__/index.js';
+import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
 import { RegisterUserRequestMother } from '../mothers/RegisterUserRequestMother.js';
 
@@ -34,7 +39,8 @@ describe('RegisterUserLocal', () => {
       encrypter,
       oneTimeToken,
       accountNotifier: notifier,
-      unitOfWork
+      unitOfWork,
+      termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
 
   /** The stored account for the request's email, as `search` returns it. */
@@ -113,6 +119,72 @@ describe('RegisterUserLocal', () => {
       await registerUser.run(RegisterUserRequestMother.random());
 
       expect(order[0]).toBe('hash');
+    });
+  });
+
+  describe('terms of use', () => {
+    const outdated = (): RegisterUserRequest => ({
+      ...RegisterUserRequestMother.random(),
+      acceptedTermsVersion: '2026-06-01'
+    });
+
+    const expectRefusedBeforeAnyWork = async (
+      request: RegisterUserRequest
+    ): Promise<void> => {
+      const lookupSpy = jest.spyOn(repository, 'findByQuery');
+      const searchSpy = jest.spyOn(repository, 'search');
+      const hashSpy = jest.spyOn(encrypter, 'hash');
+      const createSpy = jest.spyOn(repository, 'create');
+
+      const result = registerUser.run(request);
+
+      await expect(result).rejects.toThrow(InvalidArgumentException);
+      await expect(result).rejects.toThrow(TERMS_VERSION_NOT_CURRENT_MESSAGE);
+      expect(lookupSpy).not.toHaveBeenCalled();
+      expect(searchSpy).not.toHaveBeenCalled();
+      expect(hashSpy).not.toHaveBeenCalled();
+      expect(createSpy).not.toHaveBeenCalled();
+      notifier.assertNothingSent();
+    };
+
+    it('should refuse a version other than the current one before any lookup or hashing', async () => {
+      await expectRefusedBeforeAnyWork(outdated());
+    });
+
+    it('should refuse it the same way when the email belongs to a stored account', async () => {
+      const request = outdated();
+      storedFor(request, (email) => UserMother.active({ email }));
+
+      await expectRefusedBeforeAnyWork(request);
+    });
+
+    it('should record the accepted version at the creation time of the new account', async () => {
+      await registerUser.run(RegisterUserRequestMother.random());
+
+      const user = repository.createdUser().toPrimitives();
+      expect(user.termsAcceptance).toEqual({
+        version: CURRENT_TERMS_VERSION,
+        acceptedAt: user.metadata.createdAt
+      });
+    });
+
+    it('should give the replacement of an expired pending account its own acceptance', async () => {
+      const request = RegisterUserRequestMother.random();
+      const old = storedFor(request, (email) =>
+        UserMother.pendingExpired(new Date(), { email })
+      );
+      repository.setDeleteIfReplaceableResult(true);
+
+      await registerUser.run(request);
+
+      const replacement = repository.createdUser().toPrimitives();
+      expect(replacement.termsAcceptance).toEqual({
+        version: CURRENT_TERMS_VERSION,
+        acceptedAt: replacement.metadata.createdAt
+      });
+      expect(replacement.termsAcceptance?.acceptedAt).not.toEqual(
+        old.toPrimitives().termsAcceptance?.acceptedAt
+      );
     });
   });
 
@@ -214,6 +286,16 @@ describe('RegisterUserLocal', () => {
 
       notifier.assertNothingSent();
     });
+
+    it('should refuse a username taken between the check and the insert', async () => {
+      repository.setCreateOutcome('usernameTaken');
+
+      const result = registerUser.run(RegisterUserRequestMother.random());
+
+      await expect(result).rejects.toThrow(DomainConflictException);
+      await expect(result).rejects.toThrow(USERNAME_TAKEN_MESSAGE);
+      notifier.assertNothingSent();
+    });
   });
 
   describe('email of an existing account', () => {
@@ -309,6 +391,23 @@ describe('RegisterUserLocal', () => {
       await expect(registerUser.run(request)).resolves.toBeUndefined();
 
       await expect(unitSpy.mock.results[0]?.value).rejects.toBeDefined();
+      notifier.assertNothingSent();
+    });
+
+    it('should roll the unit back with a conflict when the username is taken meanwhile', async () => {
+      const request = RegisterUserRequestMother.random();
+      storedFor(request, (email) =>
+        UserMother.pendingExpired(new Date(), { email })
+      );
+      repository.setCreateOutcome('usernameTaken');
+      const unitSpy = jest.spyOn(unitOfWork, 'run');
+
+      const result = registerUser.run(request);
+
+      await expect(result).rejects.toThrow(USERNAME_TAKEN_MESSAGE);
+      await expect(unitSpy.mock.results[0]?.value).rejects.toThrow(
+        DomainConflictException
+      );
       notifier.assertNothingSent();
     });
 

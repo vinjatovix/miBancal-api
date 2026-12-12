@@ -6,7 +6,7 @@ import {
 } from 'mongodb';
 
 import type { UnitOfWork } from '../../../application/interfaces/index.js';
-import { DomainConflictException } from '../../../domain/errors/index.js';
+import { DomainConcurrentModificationException } from '../../../domain/errors/index.js';
 import type { AppLogger } from '../../../plugins/index.js';
 import { MONGO_ERROR_CODES } from './mongoErrorCodes.js';
 import { currentSession, runWithSession } from './MongoSessionContext.js';
@@ -79,10 +79,10 @@ export class MongoUnitOfWork implements UnitOfWork {
 
         if (budget.attempt >= MAX_ATTEMPTS) {
           // Logged here: the 409 it may become no longer carries the cause.
-          this.logger.warn(
-            `Transaction gave up after ${budget.attempt} attempts with ${TRANSIENT_TRANSACTION_ERROR}`,
-            error
-          );
+          this.logger.warn('Transaction gave up', error, {
+            attempts: budget.attempt,
+            errorLabel: TRANSIENT_TRANSACTION_ERROR
+          });
           throw this.toExhaustedError(error);
         }
 
@@ -148,18 +148,16 @@ export class MongoUnitOfWork implements UnitOfWork {
    */
   private toExhaustedError(error: MongoError): Error {
     if (error.code === MONGO_ERROR_CODES.WRITE_CONFLICT) {
-      return new DomainConflictException(
-        'The resource was modified concurrently, try again'
-      );
+      return new DomainConcurrentModificationException();
     }
 
     return error;
   }
 
   private logRetry(label: string, budget: AttemptBudget, error: unknown): void {
-    this.logger.warn(
-      `Transaction attempt ${budget.attempt} failed with ${label}; retrying`,
-      error
-    );
+    this.logger.warn('Transaction attempt failed; retrying', error, {
+      attempt: budget.attempt,
+      errorLabel: label
+    });
   }
 }

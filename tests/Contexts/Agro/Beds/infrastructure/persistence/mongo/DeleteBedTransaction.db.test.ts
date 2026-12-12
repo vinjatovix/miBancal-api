@@ -2,16 +2,16 @@ import { asClass } from 'awilix';
 import type { Db } from 'mongodb';
 
 import { up } from '../../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
+import { up as createOutboxCollection } from '../../../../../../../migrations/scripts/20261114120000-create-outbox-collection.js';
 import { DeleteBed } from '../../../../../../../src/Contexts/Agro/Beds/application/useCases/index.js';
 import type { Bed } from '../../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { MongoBedRepository } from '../../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
-import type { PlantInstanceRepository } from '../../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
-import { MongoPlantInstanceRepository } from '../../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import type { MongoPlantInstanceDocument } from '../../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import type { PlantInstancePersistenceMapper } from '../../../../../../../src/Contexts/Agro/PlantInstances/mappers/interfaces/PlantInstancePersistenceMapper.js';
 import type { UserSessionInfo } from '../../../../../../../src/Contexts/Auth/application/index.js';
+import type { OutboxRepository } from '../../../../../../../src/Contexts/shared/application/outbox/OutboxRepository.js';
 import { toMongoId } from '../../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
   createDbTestContext,
@@ -24,13 +24,19 @@ import { BedFactory } from '../../../domain/mothers/BedFactory.js';
 
 const WRITE_BUDGET_MS = 150;
 const LATENCY_RUNS = 10;
-const CROPS_PER_BED = 200;
 
 let context: DbTestContext;
 let db: Db;
 let bedRepository: BedRepository;
-let plantInstanceRepository: PlantInstanceRepository;
+let outboxRepository: OutboxRepository;
 let persistenceMapper: PlantInstancePersistenceMapper;
+
+type StagedBedDeletion = {
+  eventName: string;
+  aggregateId: string;
+  occurredAt: Date;
+  payload: { ownerId: string; deletedBy: string };
+};
 
 class ForcedFailure extends Error {}
 
@@ -47,9 +53,15 @@ function deleteBed(): DeleteBed {
   return context.container.createScope().resolve<DeleteBed>('deleteBed');
 }
 
-async function seedBedWithCrops(cropCount: number): Promise<Bed> {
+async function seedBed(): Promise<Bed> {
   const bed = BedFactory.create();
   await bedRepository.save(bed);
+
+  return bed;
+}
+
+async function seedBedWithCrops(cropCount: number): Promise<Bed> {
+  const bed = await seedBed();
 
   const crops = Array.from({ length: cropCount }, () =>
     persistenceMapper.toMongoDocument(
@@ -70,23 +82,23 @@ async function cropsInBed(bed: Bed): Promise<MongoPlantInstanceDocument[]> {
     .toArray();
 }
 
+async function stagedEvents(): Promise<StagedBedDeletion[]> {
+  return db.collection<StagedBedDeletion>('outbox').find().toArray();
+}
+
 describe('DeleteBed transaction (integration)', () => {
   beforeAll(async () => {
     context = await createDbTestContext({
       bedRepository: asClass(MongoBedRepository).singleton(),
-      plantInstanceRepository: asClass(
-        MongoPlantInstanceRepository
-      ).singleton(),
       deleteBed: asClass(DeleteBed).scoped()
     });
     db = context.db;
     await up(db);
+    await createOutboxCollection(db);
 
     const { container } = context;
     bedRepository = container.resolve<BedRepository>('bedRepository');
-    plantInstanceRepository = container.resolve<PlantInstanceRepository>(
-      'plantInstanceRepository'
-    );
+    outboxRepository = container.resolve<OutboxRepository>('outboxRepository');
     persistenceMapper = container.resolve<PlantInstancePersistenceMapper>(
       'plantInstancePersistenceMapper'
     );
@@ -104,17 +116,45 @@ describe('DeleteBed transaction (integration)', () => {
     await context.close();
   });
 
-  it('keeps the bed and every crop active when removing the crops fails', async () => {
+  it('soft-deletes the bed and stages its deletion while leaving the crops to the asynchronous cascade', async () => {
     const bed = await seedBedWithCrops(3);
-    const removeCrops = plantInstanceRepository.markAllInBedAsRemoved.bind(
-      plantInstanceRepository
+
+    await deleteBed().execute(bed.id, ownerOf(bed), [bed.version]);
+
+    const stored = await bedRepository.findById(bed.id);
+    expect(stored?.isDeleted).toBe(true);
+    const crops = await cropsInBed(bed);
+    expect(crops).toHaveLength(3);
+    expect(
+      crops.every(
+        (crop) => crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+      )
+    ).toBe(true);
+    expect(await stagedEvents()).toHaveLength(1);
+  });
+
+  it('stages the owner, the deleter and the deletion instant the crop cascade needs', async () => {
+    const bed = await seedBedWithCrops(1);
+
+    await deleteBed().execute(bed.id, ownerOf(bed), [bed.version]);
+
+    const stored = await bedRepository.findById(bed.id);
+    const [staged] = await stagedEvents();
+    expect(staged).toMatchObject({
+      eventName: 'bed.deleted',
+      aggregateId: bed.id,
+      payload: { ownerId: bed.userId, deletedBy: 'gardener' }
+    });
+    expect(staged?.occurredAt.toISOString()).toBe(
+      stored?.deletedAt?.toISOString()
     );
+  });
+
+  it('keeps the bed active and stages nothing when staging the deletion fails', async () => {
+    const bed = await seedBedWithCrops(3);
     jest
-      .spyOn(plantInstanceRepository, 'markAllInBedAsRemoved')
-      .mockImplementation(async (...args) => {
-        await removeCrops(...args);
-        throw new ForcedFailure();
-      });
+      .spyOn(outboxRepository, 'stage')
+      .mockRejectedValue(new ForcedFailure());
 
     await expect(
       deleteBed().execute(bed.id, ownerOf(bed), [bed.version])
@@ -123,36 +163,16 @@ describe('DeleteBed transaction (integration)', () => {
     const stored = await bedRepository.findById(bed.id);
     expect(stored?.isDeleted).toBe(false);
     expect(stored?.version).toBe(bed.version);
-    const crops = await cropsInBed(bed);
-    expect(crops).toHaveLength(3);
-    expect(
-      crops.every(
-        (crop) => crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
-      )
-    ).toBe(true);
+    expect(await stagedEvents()).toEqual([]);
   });
 
-  it('deletes the bed and removes every crop at the same instant', async () => {
-    const bed = await seedBedWithCrops(3);
-
-    await deleteBed().execute(bed.id, ownerOf(bed), [bed.version]);
-
-    const stored = await bedRepository.findById(bed.id);
-    expect(stored?.isDeleted).toBe(true);
-    const deletedAt = stored?.deletedAt?.toISOString();
-    const crops = await cropsInBed(bed);
-    expect(crops).toHaveLength(3);
-    for (const crop of crops) {
-      expect(crop.instanceStatus).toBe(PlantInstanceLifecycleStatus.REMOVED);
-      expect(crop.removedAt).toBe(deletedAt);
-    }
-  });
-
-  it(`deletes a bed with ${CROPS_PER_BED} crops within the write budget (median)`, async () => {
+  // The deletion no longer touches crops (see the first test), so seeding them
+  // here would not change what is measured: the bed write plus the staging.
+  it('soft-deletes a bed and stages its deletion within the write budget (median)', async () => {
     const samples: number[] = [];
 
     for (let run = 0; run < LATENCY_RUNS; run += 1) {
-      const bed = await seedBedWithCrops(CROPS_PER_BED);
+      const bed = await seedBed();
       const useCase = deleteBed();
 
       samples.push(

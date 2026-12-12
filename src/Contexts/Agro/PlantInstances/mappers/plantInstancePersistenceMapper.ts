@@ -1,34 +1,77 @@
-import { Coordinates } from '../../../../shared/domain/value-objects/Coordinates.js';
-import { createUserId } from '../../../Auth/domain/UserId.js';
-import { Metadata } from '../../../shared/domain/valueObject/Metadata.js';
 import {
   fromMongoId,
   toMongoId
 } from '../../../shared/infrastructure/persistence/mongo/MongoId.js';
-import { createBedId } from '../../Beds/domain/BedId.js';
-import { createPlantId } from '../../Plants/domain/PlantId.js';
 import { PlantInstance } from '../domain/entities/PlantInstance.js';
-import { createPlantInstanceId } from '../domain/PlantInstanceId.js';
+import type { PlantInstancePrimitives } from '../domain/entities/types/index.js';
+import {
+  fromMongoTransplantRecord,
+  toMongoTransplantRecord
+} from '../infrastructure/persistence/mongoTransplantRecord.js';
 import type { MongoPlantInstanceDocument } from '../infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import type { PlantInstancePersistenceMapper } from './interfaces/PlantInstancePersistenceMapper.js';
 
+type SeedSourceDocument = Pick<
+  MongoPlantInstanceDocument,
+  'seedLotId' | 'holeId' | 'germinatedAt'
+>;
+
+const seedSourceFromDocument = ({
+  seedLotId,
+  holeId,
+  germinatedAt
+}: MongoPlantInstanceDocument): Pick<
+  PlantInstancePrimitives,
+  'seedLotId' | 'holeId' | 'germinatedAt'
+> => ({
+  ...(seedLotId !== undefined && { seedLotId: fromMongoId(seedLotId) }),
+  ...(holeId !== undefined && { holeId }),
+  ...(germinatedAt !== undefined && { germinatedAt })
+});
+
+const seedSourceToDocument = ({
+  seedLotId,
+  holeId,
+  germinatedAt
+}: PlantInstance): SeedSourceDocument => ({
+  ...(seedLotId !== undefined && { seedLotId: toMongoId(seedLotId) }),
+  ...(holeId !== undefined && { holeId }),
+  ...(germinatedAt !== undefined && { germinatedAt: germinatedAt.toString() })
+});
+
 export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
   fromMongoDocument(document: MongoPlantInstanceDocument): PlantInstance {
-    return PlantInstance.create({
-      id: createPlantInstanceId(fromMongoId(document._id)),
-      userId: createUserId(fromMongoId(document.userId)),
-      bedId: createBedId(fromMongoId(document.bedId)),
-      plantId: createPlantId(fromMongoId(document.plantId)),
-      position: document.position
-        ? new Coordinates(document.position.x, document.position.y)
-        : undefined,
+    return PlantInstance.fromPrimitives({
+      id: fromMongoId(document._id),
+      userId: fromMongoId(document.userId),
+      bedId: fromMongoId(document.bedId),
+      plantId: fromMongoId(document.plantId),
+      ...(document.position !== undefined && {
+        position: { x: document.position.x, y: document.position.y }
+      }),
       growthStatus: document.growthStatus,
       instanceStatus: document.instanceStatus,
-      plantedAt: new Date(document.plantedAt),
-      removedAt: document.removedAt ? new Date(document.removedAt) : undefined,
-      variety: document.variety,
-      notes: document.notes,
-      metadata: Metadata.fromPrimitives(document.metadata),
+      sownAt: document.sownAt,
+      ...(document.boughtSeedling !== undefined && {
+        boughtSeedling: document.boughtSeedling
+      }),
+      ...seedSourceFromDocument(document),
+      ...(document.transplantedAt !== undefined && {
+        transplantedAt: document.transplantedAt
+      }),
+      ...(document.transplants !== undefined && {
+        transplants: document.transplants.map(fromMongoTransplantRecord)
+      }),
+      ...(document.removedAt !== undefined && {
+        removedAt: document.removedAt
+      }),
+      ...(document.endReason !== undefined && {
+        endReason: document.endReason
+      }),
+      ...(document.endedAt !== undefined && { endedAt: document.endedAt }),
+      ...(document.variety !== undefined && { variety: document.variety }),
+      ...(document.notes !== undefined && { notes: document.notes }),
+      metadata: document.metadata,
       version: document.version
     });
   },
@@ -41,7 +84,7 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
       plantId: toMongoId(instance.plantId),
       growthStatus: instance.growthStatus,
       instanceStatus: instance.instanceStatus,
-      plantedAt: instance.plantedAt.toISOString(),
+      sownAt: instance.sownAt.toString(),
       metadata: instance.metadata.toPrimitives(),
       version: instance.version
     };
@@ -53,8 +96,29 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
       };
     }
 
+    if (instance.boughtSeedling !== undefined) {
+      doc.boughtSeedling = instance.boughtSeedling.toPrimitives();
+    }
+
+    Object.assign(doc, seedSourceToDocument(instance));
+
+    if (instance.transplantedAt !== undefined) {
+      doc.transplantedAt = instance.transplantedAt.toString();
+      doc.transplants = instance.transplants.map((entry) =>
+        toMongoTransplantRecord(entry.toPrimitives())
+      );
+    }
+
     if (instance.removedAt !== undefined) {
       doc.removedAt = instance.removedAt.toISOString();
+    }
+
+    if (instance.endReason !== undefined) {
+      doc.endReason = instance.endReason;
+    }
+
+    if (instance.endedAt !== undefined) {
+      doc.endedAt = instance.endedAt.toString();
     }
 
     if (instance.variety !== undefined) {

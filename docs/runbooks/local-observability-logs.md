@@ -1,0 +1,163 @@
+# Runbook: local logs in Grafana
+
+Every process (API, outbox worker, consumer worker and weather worker, also its one-shot run) sends its Winston log entries over OTLP to a local Grafana stack, where Loki stores them and Grafana queries them (see [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md)). Files in `logs/`, the `logs` collection in MongoDB and the console keep receiving exactly what they did before.
+
+The same stack receives the metrics of the API, the outbox worker and the consumer worker: see the [metrics runbook](local-observability-metrics.md).
+
+## Start the stack
+
+```bash
+npm run docker:infra
+```
+
+It starts `agro-api-lgtm` (image `grafana/otel-lgtm`) with Mongo, Kafka, Redis and Kafka UI, and waits until it is healthy.
+
+| What               | Where                   | Change it with                         |
+| ------------------ | ----------------------- | -------------------------------------- |
+| Grafana            | `http://localhost:3030` | `LGTM_GRAFANA_PORT` (Compose variable) |
+| OTLP/HTTP receiver | `http://localhost:4318` | `LGTM_OTLP_HTTP_PORT`                  |
+
+Both ports listen on this machine only. Grafana lets anonymous visitors in as Admin; `admin`/`admin` also works. If the default ports are busy, set the variables before `docker:infra`, for example `LGTM_GRAFANA_PORT=3001 npm run docker:infra`. Changing the OTLP port changes `OTEL_EXPORTER_OTLP_ENDPOINT` with it.
+
+Its data (Loki logs, Grafana settings and dashboard saves) lives in the `docker_agro_api_lgtm_data` volume, so it survives restarts, `--force-recreate` and `docker:infra:down`. Nothing expires it on its own. To start empty, remove the container and that volume only (`docker compose down -v` would also delete the Mongo and Redis volumes):
+
+```bash
+docker compose -f ./docker/docker-compose.yml rm -sf agro-api-lgtm
+docker volume rm docker_agro_api_lgtm_data
+npm run docker:infra
+```
+
+## Turn the export on and off
+
+| Variable (in `.env`)                                         | Effect                                                            |
+| ------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`          | On. Unset or empty: off, and the SDK is not even loaded.          |
+| `OTEL_SDK_DISABLED=true`                                     | Off, even with an endpoint.                                       |
+| `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=local` | Optional: adds the `deployment_environment_name` label.           |
+| `OTEL_BLRP_MAX_QUEUE_SIZE` (default 2048)                    | Most entries waiting to be sent; once full, new ones are dropped. |
+
+Tests (`NODE_ENV=test`) never export. Restart the processes after changing these variables: the npm scripts load each process's `instrumentation.ts` with `--import` before the entry point.
+
+When the stack is down, each process prints **one** `[telemetry] Log export to the OTLP endpoint is failing…` warning to the console and keeps running; when the stack comes back it prints one `…has recovered` line and the new entries arrive without a restart. On a normal stop, every process waits at most 5 seconds to send what is still queued.
+
+## What Loki indexes
+
+Only two **labels**:
+
+| Label                         | Values                                                           |
+| ----------------------------- | ---------------------------------------------------------------- |
+| `service_name`                | `agro-api`, `outbox-worker`, `consumer-worker`, `weather-worker` |
+| `deployment_environment_name` | only when `OTEL_RESOURCE_ATTRIBUTES` sets it (`local`)           |
+
+Everything else is **structured metadata**: filter it after the selector (`{…} | field="value"`), never inside the braces. Dots in OTLP names become underscores.
+
+| Field in Loki                                                 | What it holds                                                                      |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `detected_level`                                              | `debug`, `info`, `warn` or `error` (`severity_text` holds the same value)          |
+| `component`                                                   | the logger's name (`agroAPI`, `outboxWorker`, a controller…)                       |
+| `exception_type`, `exception_message`, `exception_stacktrace` | the error logged with a `warn` or `error` entry                                    |
+| any meta key                                                  | the extra fields the code passed, nested maps flattened with `_`                   |
+| `http_request_method`                                         | request logs: `GET`, `POST`…                                                       |
+| `http_route`                                                  | request logs: route template (`/api/v1/beds/:id`), or `unmatched` with no route    |
+| `http_response_status_code`                                   | request logs: status sent                                                          |
+| `http_server_request_duration_ms`                             | request logs: duration in milliseconds, two decimals                               |
+| `request_id`                                                  | request logs: the `x-request-id` header; absent when the request did not send it   |
+| `http_request_aborted`                                        | request logs: `true` when the client cut the request before the response ended     |
+| `url_path`, `client_address`                                  | authentication rejections and unexpected API errors: path without query, client IP |
+| `reason`                                                      | authentication rejections: `missing_bearer`, `invalid_token`, `insufficient_role`… |
+| `host_*`, `process_*`                                         | machine and process that wrote the entry                                           |
+
+No field holds the URL or the query string. The message text holds the path the client asked for (`/api/v1/plants/tomato`, not the template) and its query with `token` redacted, as in the files.
+
+## Queries
+
+Run them in Grafana → Explore → Loki. The dashboard queries use `$__auto`, Grafana's automatic range; in Explore replace it with a range such as `[5m]`.
+
+### Dashboard "Agro · Logs"
+
+Grafana → Dashboards → **Agro · Logs**, loaded from the repo on start. Three controls at the top filter it: **Service** and **Level** (several values, or All) and **Search**, a text that a log line must contain, without regard to case. Service filters the Errors and Warnings counters, the Search row and the two Services charts; Level and Search filter only the Search row. The API panels always show `agro-api`.
+
+| Row      | Panels                                                                                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (top)    | counters for the selected time range: requests, 5xx, 4xx, p95 latency, errors, warnings                                                                                                 |
+| Search   | entries per level over time, and the entries themselves; expand one to see its fields                                                                                                   |
+| API      | requests per status code, the 10 route templates with the highest p95, the 10 busiest routes, failed requests (status 400 or more) and requests over the 100 ms read latency budget     |
+| Services | entries per service, warnings and errors per service, events the consumer worker dead-lettered (`event="domain-event.dead-lettered"`), and the warnings and errors of the three workers |
+
+Request panels keep only request logs with `| http_route!=""`. The queries are in `docker/grafana/dashboards/agro-logs.json`, and each is a LogQL query you can paste into Explore.
+
+### Search in Logs Drilldown
+
+Grafana → **Drilldown** → **Logs** lists one tile per service. **Show logs** on a tile opens it with these tools:
+
+- **Search in log lines** (above the logs): keeps the lines that contain the text. The buttons next to it switch case sensitivity and regular expressions, and the filter can be kept to add more, including exclusions.
+- **Fields** tab: one entry per field (`http_route`, `http_response_status_code`, `component`, `exception_message`…) with its values; **Include** or **Exclude** on a value adds it to the filters.
+- **Log levels** selector: only lists the levels that appear in the time range.
+- Expanding a line shows its fields; the filter icons next to each field add it to the filters.
+
+The filters are kept in the URL, so a search can be bookmarked or shared. **Open in Explore** shows the LogQL query they build.
+
+### Everyday questions
+
+Messages are fixed text and the data goes in fields, so filter by field rather than by text: `| cell="u33dc"`, `| userId="…"`, `| eventId="…"`.
+
+Every authentication rejection, with its reason:
+
+```logql
+{service_name="agro-api"} |= "Authentication rejected" | reason!=""
+```
+
+Unexpected API errors with the request that caused them:
+
+```logql
+{service_name="agro-api"} | detected_level="error" | url_path!=""
+```
+
+Every error of one process, with its `exception_*` fields:
+
+```logql
+{service_name="consumer-worker"} | detected_level="error"
+```
+
+Every request log of one route template, whatever the id in the URL:
+
+```logql
+{service_name="agro-api"} | http_route="/api/v1/beds/:id"
+```
+
+The request log of one request id sent by the client or the proxy:
+
+```logql
+{service_name="agro-api"} | request_id="<x-request-id value>"
+```
+
+Requests slower than the read latency budget (100 ms):
+
+```logql
+{service_name="agro-api"} | http_server_request_duration_ms > 100
+```
+
+Number of 5xx responses per route template in the last hour:
+
+```logql
+sum by (http_route) (count_over_time({service_name="agro-api"} | http_response_status_code >= 500 [1h]))
+```
+
+Requests the client cut before the response ended (logged as `warn`):
+
+```logql
+{service_name="agro-api"} | http_request_aborted="true"
+```
+
+If a future image stops filling `detected_level`, use `severity_text` instead in every query and in the dashboard.
+
+## Keep a dashboard change
+
+The dashboard file is the source of truth. A change saved only in the UI is kept in the volume until the file changes or the volume is removed, and nobody else gets it.
+
+1. Edit the dashboard in Grafana until it shows what you want.
+2. Dashboard → **Export** → **Export as JSON**, with "Export the dashboard to use in another instance" **off**.
+3. In the JSON, keep `"uid": "agro-logs"` and keep every panel's datasource as `${datasource}` (the dashboard variable), not a concrete datasource uid.
+4. Overwrite `docker/grafana/dashboards/agro-logs.json` with it.
+   Grafana does not watch the file: to load a change without restarting, run `curl -u admin:admin -X POST http://localhost:3030/api/admin/provisioning/dashboards/reload`.
+5. Check it from an empty stack, removing the container and its volume as in [Start the stack](#start-the-stack).

@@ -7,27 +7,32 @@ import qs from 'qs';
 
 import migrations from '../../../migrations/index.js';
 import type { BackgroundTasks } from '../../Contexts/shared/application/background/index.js';
+import { agroMeter } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/logger.plugin.js';
-import { envs } from './config/plugins/envs.plugin.js';
+import { getEnvs } from './config/plugins/envs.plugin.js';
 import type { AppContainer } from './container.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import {
+  createHttpServerMetricsMiddleware,
   createRequestLoggerMiddleware,
   globalLimiter
 } from './middlewares/index.js';
 import { setupSwagger } from './openapi/setupSwagger.js';
 import { registerRoutes } from './routes/registerRoutes.js';
 
-const allowedOrigins = envs.ALLOWED_ORIGINS.split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+const buildCorsOptions = (allowedOriginsConfig: string): cors.CorsOptions => {
+  const allowedOrigins = allowedOriginsConfig
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
-const corsOptions: cors.CorsOptions = {
-  origin: allowedOrigins,
-  methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
-  // `allowedHeaders` stays unset so requested headers (incl. If-Match) are reflected.
-  exposedHeaders: ['ETag'],
-  credentials: true
+  return {
+    origin: allowedOrigins,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
+    // `allowedHeaders` stays unset so requested headers (incl. If-Match) are reflected.
+    exposedHeaders: ['ETag', 'Content-Disposition'],
+    credentials: true
+  };
 };
 
 export class Server {
@@ -44,16 +49,20 @@ export class Server {
     logger: AppLogger,
     container: AppContainer
   ) {
+    const envs = getEnvs();
     this.port = port;
     this.host = host;
     this.express = express();
-    this.express.set('trust proxy', 1);
+    this.express.set('trust proxy', envs.TRUST_PROXY_HOPS);
     // The version ETag set by controllers is the only entity tag emitted.
     this.express.set('etag', false);
     this.container = container;
     this.logger = logger;
 
-    this.express.use(cors(corsOptions));
+    // First, so the rate limiter's and the body parser's rejections are
+    // measured too.
+    this.express.use(createHttpServerMetricsMiddleware(agroMeter()));
+    this.express.use(cors(buildCorsOptions(envs.ALLOWED_ORIGINS)));
     this.express.use(globalLimiter);
     this.express.use(express.json({ limit: envs.JSON_BODY_LIMIT }));
     this.express.use(
@@ -94,6 +103,7 @@ export class Server {
 
     return new Promise((resolve) => {
       const env: string = this.express.get('env') as string;
+      const envs = getEnvs();
 
       this.httpServer = this.express.listen(this.port, () => {
         this.httpServer!.requestTimeout = envs.REQUEST_TIMEOUT_MS;
@@ -154,6 +164,7 @@ export class Server {
   private async drainBackgroundTasks(): Promise<void> {
     const backgroundTasks =
       this.container.resolve<BackgroundTasks>('backgroundTasks');
+    const envs = getEnvs();
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), envs.MAIL_SEND_TIMEOUT_MS);

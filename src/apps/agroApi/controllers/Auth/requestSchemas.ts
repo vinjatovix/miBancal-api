@@ -33,7 +33,8 @@ const registerBody = withMatchingPasswords(
     email: z.email(),
     username: z.string(),
     password: z.string(),
-    repeatPassword: z.string()
+    repeatPassword: z.string(),
+    acceptedTermsVersion: z.string().min(1)
   })
 );
 
@@ -42,7 +43,18 @@ const loginBody = z.object({
   password: z.string()
 });
 
-const googleAuthBody = z.object({ idToken: z.string() });
+const googleAuthBody = z.object({
+  idToken: z.string(),
+  acceptedTermsVersion: z.string().min(1)
+});
+
+// Strict: every field is required and any unknown field is rejected, so a
+// malformed body is a request-shape 400 naming the offending field.
+const githubAuthBody = z.strictObject({
+  code: z.string(),
+  codeVerifier: z.string(),
+  acceptedTermsVersion: z.string().min(1)
+});
 
 const activateBody = z.object({ token: z.string().min(1).max(512) });
 
@@ -77,6 +89,11 @@ export const loginRequest = {
 export const googleAuthRequest = {
   query: emptyQuery,
   body: googleAuthBody
+} satisfies RequestSchemas;
+
+export const githubAuthRequest = {
+  query: emptyQuery,
+  body: githubAuthBody
 } satisfies RequestSchemas;
 
 export const activateRequest = {

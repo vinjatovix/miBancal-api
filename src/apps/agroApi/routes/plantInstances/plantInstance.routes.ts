@@ -1,10 +1,15 @@
 import type { Router } from 'express';
 
 import {
+  batchPlacePlantInstancesRequest,
+  batchRemovePlantInstancesRequest,
+  batchUpdatePlantInstancesRequest,
   deletePlantInstanceRequest,
   getPlantInstanceByIdRequest,
+  listCropHistoryRequest,
   listPlantInstancesRequest,
   placePlantInstanceRequest,
+  transplantPlantInstancesRequest,
   updatePlantInstanceRequest
 } from '../../controllers/PlantInstances/requestSchemas.js';
 import {
@@ -31,6 +36,41 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(listPlantInstancesRequest),
     plantInstanceApiInvoker('listPlantInstances')
+  );
+
+  router.post(
+    `${prefix}/batch`,
+    auth,
+    validateRequest(batchPlacePlantInstancesRequest),
+    plantInstanceApiInvoker('placePlantInstanceBatch')
+  );
+
+  router.patch(
+    `${prefix}/batch`,
+    auth,
+    validateRequest(batchUpdatePlantInstancesRequest),
+    plantInstanceApiInvoker('updatePlantInstanceBatch')
+  );
+
+  router.delete(
+    `${prefix}/batch`,
+    auth,
+    validateRequest(batchRemovePlantInstancesRequest),
+    plantInstanceApiInvoker('removePlantInstanceBatch')
+  );
+
+  router.post(
+    `${prefix}/transplant`,
+    auth,
+    validateRequest(transplantPlantInstancesRequest),
+    plantInstanceApiInvoker('transplantPlantInstances')
+  );
+
+  router.get(
+    `${prefix}/history`,
+    auth,
+    validateRequest(listCropHistoryRequest),
+    plantInstanceApiInvoker('listCropHistory')
   );
 
   router.get(

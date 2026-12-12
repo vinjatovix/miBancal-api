@@ -1,7 +1,9 @@
 import { UpdateBed } from '../../../../../../src/Contexts/Agro/Beds/application/useCases/UpdateBed.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedPrimitives } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
 import { bedDomainMapper } from '../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
+import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -11,6 +13,8 @@ import {
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
+import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
@@ -20,6 +24,7 @@ describe('UpdateBed', () => {
   const CURRENT_VERSION = 0;
   let repository: BedRepositoryMock;
   let plantInstanceRepository: PlantInstanceRepositoryMock;
+  let locationRepository: LocationRepositoryMock;
   let useCase: UpdateBed;
   const USER: UserSessionInfo = {
     username: 'test-user',
@@ -33,9 +38,12 @@ describe('UpdateBed', () => {
     repository = new BedRepositoryMock();
     repository.addToStorage(bed);
     plantInstanceRepository = new PlantInstanceRepositoryMock();
+    locationRepository = new LocationRepositoryMock();
     useCase = new UpdateBed({
       bedRepository: repository,
-      plantInstanceRepository
+      plantInstanceRepository,
+      locationRepository,
+      cropSpatialService: new CropSpatialService()
     });
   });
 
@@ -391,7 +399,7 @@ describe('UpdateBed', () => {
     );
     jest.spyOn(repository, 'findOwnedActiveById').mockResolvedValueOnce(loaded);
     const rename = jest.spyOn(loaded, 'rename');
-    const resize = jest.spyOn(loaded, 'resize');
+    const reshape = jest.spyOn(loaded, 'reshape');
 
     const { bed: updated } = await useCase.execute(
       { id: bed.id, name: 'Renamed', width: bed.width.value + 10 },
@@ -401,7 +409,7 @@ describe('UpdateBed', () => {
 
     const at = rename.mock.calls[0]?.[2];
     expect(at).toBeInstanceOf(Date);
-    expect(resize.mock.calls[0]?.[2]).toBe(at);
+    expect(reshape.mock.calls[0]?.[2]).toBe(at);
     expect(updated.metadata.updatedAt).toBe(at);
   });
 
@@ -444,7 +452,7 @@ describe('UpdateBed', () => {
       expect(updated.width.value).toBe(bed.width.value);
     });
 
-    it('should neither rename nor resize for an empty update', async () => {
+    it('should neither rename nor reshape for an empty update', async () => {
       const loaded = bedDomainMapper.fromPrimitives(
         bedDomainMapper.toPrimitives(bed)
       );
@@ -452,14 +460,14 @@ describe('UpdateBed', () => {
         .spyOn(repository, 'findOwnedActiveById')
         .mockResolvedValueOnce(loaded);
       const rename = jest.spyOn(loaded, 'rename');
-      const resize = jest.spyOn(loaded, 'resize');
+      const reshape = jest.spyOn(loaded, 'reshape');
 
       const { bed: result } = await useCase.execute({ id: bed.id }, USER, [
         bed.version
       ]);
 
       expect(rename).not.toHaveBeenCalled();
-      expect(resize).not.toHaveBeenCalled();
+      expect(reshape).not.toHaveBeenCalled();
       repository.assertUpdateCalledTimes(1);
       expect(result.version).toBe(bed.version);
       expect(result.metadata).toEqual(bed.metadata);
@@ -492,6 +500,202 @@ describe('UpdateBed', () => {
       );
 
       await expect(update).rejects.toBeInstanceOf(DomainNotFoundException);
+    });
+  });
+
+  describe('locationId snapshot', () => {
+    it('should set the snapshot from an owned active location', async () => {
+      const location = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 40.4168,
+        longitude: -3.7038
+      });
+      locationRepository.addToStorage(location);
+
+      const { bed: updated } = await useCase.execute(
+        { id: bed.id, locationId: location.id },
+        USER,
+        [bed.version]
+      );
+
+      expect(updated.latitude).toBe(40.4168);
+      expect(updated.longitude).toBe(-3.7038);
+    });
+
+    it('should replace the snapshot with a different locationId', async () => {
+      const first = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 40.4168,
+        longitude: -3.7038
+      });
+      const second = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 41.3879,
+        longitude: 2.1699
+      });
+      locationRepository.addToStorage(first);
+      locationRepository.addToStorage(second);
+
+      await useCase.execute({ id: bed.id, locationId: first.id }, USER, [
+        bed.version
+      ]);
+      const { bed: updated } = await useCase.execute(
+        { id: bed.id, locationId: second.id },
+        USER,
+        [bed.version + 1]
+      );
+
+      expect(updated.latitude).toBe(41.3879);
+      expect(updated.longitude).toBe(2.1699);
+    });
+
+    it('should reject unlinking with locationId null', async () => {
+      const location = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 40.4168,
+        longitude: -3.7038
+      });
+      locationRepository.addToStorage(location);
+      await useCase.execute({ id: bed.id, locationId: location.id }, USER, [
+        bed.version
+      ]);
+
+      await expect(
+        useCase.execute(
+          { id: bed.id, locationId: null as unknown as string },
+          USER,
+          [bed.version + 1]
+        )
+      ).rejects.toThrow(InvalidArgumentException);
+    });
+
+    it('relocates to new location and updates locationId on the bed', async () => {
+      const newLocation = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 41.3879,
+        longitude: 2.1699
+      });
+      locationRepository.addToStorage(newLocation);
+
+      const { bed: updated } = await useCase.execute(
+        { id: bed.id, locationId: newLocation.id },
+        USER,
+        [bed.version]
+      );
+
+      expect(updated.locationId).toBe(newLocation.id);
+      expect(updated.latitude).toBe(41.3879);
+      expect(updated.longitude).toBe(2.1699);
+    });
+
+    it('should leave the snapshot unchanged when locationId is omitted', async () => {
+      const location = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 40.4168,
+        longitude: -3.7038
+      });
+      locationRepository.addToStorage(location);
+      await useCase.execute({ id: bed.id, locationId: location.id }, USER, [
+        bed.version
+      ]);
+
+      const { bed: updated } = await useCase.execute(
+        { id: bed.id, name: 'Renamed' },
+        USER,
+        [bed.version + 1]
+      );
+
+      expect(updated.latitude).toBe(40.4168);
+      expect(updated.longitude).toBe(-3.7038);
+    });
+
+    it('should reject an unknown locationId and leave the snapshot unchanged', async () => {
+      await expect(
+        useCase.execute({ id: bed.id, locationId: random.uuid() }, USER, [
+          bed.version
+        ])
+      ).rejects.toBeInstanceOf(DomainNotFoundException);
+
+      expect(repository.getStored(bed.id)?.latitude).toBeUndefined();
+      expect(repository.getStored(bed.id)?.longitude).toBeUndefined();
+    });
+
+    it('should reject a non-owned locationId', async () => {
+      const otherOwnersLocation = LocationFactory.domainBase({});
+      locationRepository.addToStorage(otherOwnersLocation);
+
+      await expect(
+        useCase.execute(
+          { id: bed.id, locationId: otherOwnersLocation.id },
+          USER,
+          [bed.version]
+        )
+      ).rejects.toBeInstanceOf(DomainNotFoundException);
+    });
+  });
+
+  describe('environment and bed type', () => {
+    const loadSpiedBed = (): Bed => {
+      const loaded = bedDomainMapper.fromPrimitives(
+        bedDomainMapper.toPrimitives(bed)
+      );
+      jest
+        .spyOn(repository, 'findOwnedActiveById')
+        .mockResolvedValueOnce(loaded);
+      return loaded;
+    };
+
+    it('should reclassify with the sent changes and the request time', async () => {
+      const loaded = loadSpiedBed();
+      const reclassify = jest.spyOn(loaded, 'reclassify');
+      const rename = jest.spyOn(loaded, 'rename');
+
+      await useCase.execute(
+        { id: bed.id, name: 'Renamed', environment: 'indoor', bedType: null },
+        USER,
+        [CURRENT_VERSION]
+      );
+
+      const at = rename.mock.calls[0]?.[2];
+      expect(at).toBeInstanceOf(Date);
+      expect(reclassify).toHaveBeenCalledWith(
+        { environment: 'indoor', bedType: null },
+        USER.username,
+        at
+      );
+    });
+
+    it('should write a rename and an environment change in one diff', async () => {
+      await useCase.execute(
+        { id: bed.id, name: 'Renamed', environment: 'greenhouse' },
+        USER,
+        [CURRENT_VERSION]
+      );
+
+      const [before, after] = repository.getLastUpdateArgs();
+      expect(before).not.toHaveProperty('environment');
+      expect(after).toMatchObject({
+        name: 'Renamed',
+        environment: 'greenhouse'
+      });
+      repository.assertUpdateCalledTimes(1);
+      expect(repository.getStored(bed.id)?.version).toBe(CURRENT_VERSION + 1);
+    });
+
+    it.each([
+      ['an empty update', {}],
+      ['clearing an attribute the bed does not hold', { environment: null }]
+    ])('should leave the bed unchanged for %s', async (_label, changes) => {
+      const { bed: result } = await useCase.execute(
+        { id: bed.id, ...changes },
+        USER,
+        [CURRENT_VERSION]
+      );
+
+      const [before, after] = repository.getLastUpdateArgs();
+      expect(after).toEqual(before);
+      expect(result.version).toBe(CURRENT_VERSION);
+      expect(result.metadata).toEqual(bed.metadata);
     });
   });
 });

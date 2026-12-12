@@ -1,7 +1,7 @@
 # MODULE: MODULES MAP
 
-version: 1.4.0
-source-spec: v1.4.0
+version: 1.5.0
+source-spec: v1.5.0
 status: stable
 
 ---
@@ -60,7 +60,7 @@ Rules:
 /modules/knowledge.md
 ```
 
-- anomalies (unifying pests, pathogens, disorders, weeds)
+- anomalies (unifying pests, pathogens, disorders)
 - garden-inputs (organic remedies, nutrition)
 
 Rules:
@@ -211,7 +211,7 @@ Rules:
 
 ---
 
-### 3.10 Plant Instance System `[TARGET STATE (Pending [Iteration 20](../../roadmap.md#iteration-20-extract-plantinstance-into-standalone-collection))]`
+### 3.10 Plant Instance System `[DELIVERED (spec 024, Iteration 20)]`
 
 ```sh
 /modules/plant-instance.md
@@ -219,10 +219,13 @@ Rules:
 
 - runtime plant placement and lifecycle tracking
 - spatial linkage inside Beds
+- per-milestone thermal progress and harvest projection on read (`include=thermalProgress`, Iteration 84f)
 
 Rules:
 
 - depends on Plant and Bed
+- reads site weather only through the `SiteWeatherReader` port of `Agro/shared/application/weather`, also used by the location anomaly outlook (Iteration 84g); the adapter `OutlookSiteWeatherReader` (`Agro/shared/infrastructure/weather`) is the only Agro file that imports the Weather context, and Weather never imports Agro
+- the degree-day rule and the projector live in `Agro/shared/domain/degreeDays`, the site weather shape (`SiteWeather`, `DayWeather`, `SiteWeatherNeed`) in `Agro/shared/domain/siteWeather`, and the citation rule (`normaliseCitations`) in `Agro/shared/domain/citations`, shared with the anomaly blocks so no module depends on another (Iteration 84h moved the last two out of `degreeDays`)
 - interacts with Spatial System
 - managed as standalone aggregate with its own dedicated repository
 
@@ -243,7 +246,7 @@ Rules:
 - no plant logic
 - no event logic
 - no knowledge logic
-- **`[TARGET STATE (Pending [Iteration 20](../../roadmap.md#iteration-20-extract-plantinstance-into-standalone-collection))]`** completely decoupled from individual plant aggregates (not responsible for saving or retrieving plant instances)
+- **`[DELIVERED (spec 024, Iteration 20)]`** completely decoupled from individual plant aggregates (not responsible for saving or retrieving plant instances, crops stored in dedicated `plant_instances` collection)
 
 ---
 
@@ -333,22 +336,22 @@ Rules:
 
 ---
 
-### 3.16 Seed Bank System `[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`
+### 3.16 Seed Bank System (Delivered — [Iteration 52](../../roadmap.md#iteration-52-seed-lots-sowing-holes-and-germination-ratio))
 
 ```sh
 /modules/seed-bank.md
 ```
 
-- SeedBatch aggregate root
-- seed inventories management (quantity tracking, unlimited stock bypass)
-- germination tests log (nested tracking and dynamic rate calculation)
-- commercial envelope properties tracking (packagedYear, direct expirationDate)
+- SeedLot aggregate root (packet record without quantities)
+- germination ratio computed from the crops sown (per lot and per batch)
+- packet properties tracking (variety, origin, supplier, dates)
+- ports: `SeedLotLookup` (declared by PlantInstances, implemented by the lot repository; crops check their lots in one query) and `SownSeedReader` (declared by SeedLots, implemented next to the crop repository; one projected query over `plant_instances` feeds the ratio)
 
 Rules:
 
-- **`[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`** scoped to a single authenticated User
+- scoped to a single authenticated User
 - references a specific Plant ID for biological rules
-- managed via independent MongoDB collection `seed_batches`
+- managed via independent MongoDB collection `seed_lots`
 - does not depend on spatial or temporal placement logic (completely decoupled from Beds)
 
 ---
@@ -361,14 +364,12 @@ Rules:
 
 - local and OAuth providers
 - lightweight JWT contracts
-- user profile location and hemisphere resolution
 - user roles and authorization boundaries
-- low-latency Redis caching policies for geographic context
 
 Rules:
 
 - session and JWT payload MUST NOT contain business state (e.g. hemisphere)
-- profile attributes and location configurations are queried dynamically under-the-hood
+- the `User` aggregate carries no geography; see **3.x Locations** (location.md) for per-user growing sites
 
 ---
 
@@ -410,22 +411,22 @@ Rules:
 
 ---
 
-### 3.20 Observability & Telemetry Pipeline `[TARGET STATE (Pending Iterations [48](../../roadmap.md#iteration-48-implement-mongodb-change-stream-tailer-for-outbox) & [43](../../roadmap.md#iteration-43-implement-winston-kafka-transport))]`
+### 3.20 Observability & Telemetry Pipeline `[TARGET STATE (Pending [Phase 6](../../roadmap.md#phase-6-observability), Iterations 43–45)]`
 
 ```sh
 /modules/observability-pipeline.md
 ```
 
-- Winston Kafka Transport adapter (equipped with bounded buffers).
-- Ingestion agent and router (Vector or Promtail).
-- Time-series log database (Grafana Loki).
-- Interactive dashboard server (Grafana).
+- OpenTelemetry Node SDK in every process (logs through a Winston transport, metrics, traces).
+- OTLP endpoint (local `grafana/otel-lgtm` container; managed Grafana endpoint in production).
+- Loki (logs), Prometheus (metrics), Tempo (traces).
+- Grafana (dashboards, alerts, links between traces and logs).
 
 Rules:
 
 - Purely an infrastructure and systems telemetry module.
-- Strictly prohibited from containing business logic, agronomic rules, or accessing MongoDB.
-- Its data transport lifecycle must be 100% asynchronous and non-blocking.
+- Strictly prohibited from containing business logic or agronomic rules; it reads MongoDB only for the outbox lag metric.
+- Exporting is asynchronous and fail-silent: telemetry never blocks start-up or a request.
 
 ---
 
@@ -448,6 +449,48 @@ Rules:
 
 ---
 
+### 3.22 Locations System `[DELIVERED (spec 049, Iteration 29 & Feature 052)]`
+
+```sh
+/modules/location.md
+```
+
+- Per-user `Location` aggregate (collection `locations`): owner-scoped CRUD, optional geography (`latitude`, `longitude`), spatial configuration (`northAngle`, `canvasDimensions`), soft delete.
+- Single source of truth for geography and site canvas; `User` carries none.
+- Source of the immutable geographic snapshot copied into a `Bed` via `locationId` (see §5.9).
+- Site layout engine: `GET /locations/:id/layout` (canvas, placed beds with their active crops, unplaced beds; no projection or cross-bed graph since [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)) and `PATCH /locations/:id/beds-layout` (batch position/rotation update with OBB/SAT collision detection).
+
+Rules:
+
+- Active-name uniqueness per owner, case/accent-insensitive (`es` collation, strength 1); freed on soft delete.
+- Cross-owner access answers `404` without disclosure.
+
+---
+
+### 3.23 Weather Forecast & Durable History System `[DELIVERED (spec 076, Iteration 83 & Iteration 84b; spec 084, Iteration 84k; spec 085, Iteration 84f)]`
+
+```sh
+/modules/weather.md
+```
+
+- Decoupled meteorological forecast and durable observation layer for growing sites.
+- Spatial grouping via GeoHash precision 6 (~1 km cell) and cache-aside with in-flight promise deduplication.
+- Public, front-consumable authenticated endpoints: `GET /api/v1/weather/forecast` and `GET /api/v1/weather/history`.
+- Resilient stale degradation on third-party provider outage and in-memory cache fallback.
+- Durable daily history (`weather_daily`) and lazy asynchronous ERA5 archive backfill (`weatherWorker`).
+- Five years of daily temperature and precipitation per tracked cell (agronomic variables only for the most recent year), filled in chunks under a persisted sliding-window spending budget (`weather_archive_spending`).
+- `Climatology` module: per-cell table of 366 typical daily minimum and maximum temperatures (`weather_climatology`), refreshed yearly by the worker and read in-process through the `GetCellClimatology` port (no HTTP endpoint).
+- `Outlook` module: `GetWeatherOutlook` (`GetTemperatureOutlook` until Iteration 84h), an in-process read service that joins the stored, recent, forecast and typical weather of a site (temperatures, humid hours and precipitation, Iteration 84aa; no HTTP endpoint); consumed by Plant Instance thermal progress and the location anomaly outlook through the `SiteWeatherReader` port (spec 085, Iteration 84f; Iterations 84g and 84h).
+
+Rules:
+
+- Decoupled from `Bed` and `Location` aggregates: callers resolve site coordinates and pass `(latitude, longitude)`.
+- Never stores or returns `null` for absent measurements; missing variables are omitted.
+- Read endpoints never fetch historical archive data directly; historical backfill runs asynchronously via worker.
+- The climatology read port never calls the provider, registers a cell or writes; `undefined` is a normal answer for a cell without a table.
+
+---
+
 ## 4. DEPENDENCY RULES
 
 ```sh
@@ -467,11 +510,14 @@ Testing → ALL MODULES (read-only, contract-aware)
 Shared Utils → (used by API, Testing, Validation only)
 Query DSL Contract → (no dependencies on transport or infra)
 SeedBank → Domain (references Plant, User)
-PlantInstance → SeedBank (references SeedBatch)
+PlantInstance → SeedBank (references SeedLot)
 Auth → Domain (references User, Email, UserId)
 Reminders → Domain (references User, UserId)
 Reminders → Bed (references Bed)
 Reminders → PlantInstance (references PlantInstance)
+PlantInstance → Weather (Agro shared SiteWeatherReader port; OutlookSiteWeatherReader adapter calls GetWeatherOutlook)
+Locations → Weather (the same port, for the anomaly outlook: emergence windows and weather risks)
+Locations → Anomalies (reads the emergence models and the risk seasons with their infection criteria; the outlook is assembled in Anomalies/domain/outlook from Anomalies/domain/emergence and Anomalies/domain/weatherRisk)
 Reminders → Events (re-calculates on logged Events)
 Spatial → PlantRelations (uses graph to compile reports)
 PlantRelations → Domain (references Plant, User)
@@ -479,9 +525,9 @@ EventBus → Application (defines Port)
 EventBus Adapters (InMemory / Kafka) → EventBus (implements Port)
 Outbox Publisher → MongoDB (tails outbox via Change Stream)
 Outbox Publisher → EventBus (dispatches to Kafka)
-Winston Kafka Transport → Kafka App Logs Topic
-Vector Agent → Kafka App Logs Topic ➔ Loki
-Grafana → Loki
+API & Workers → OTLP Endpoint (OpenTelemetry SDK: logs, metrics, traces)
+OTLP Endpoint → Loki / Prometheus / Tempo
+Grafana → Loki / Prometheus / Tempo
 ```
 
 ---
@@ -561,9 +607,12 @@ No mutation allowed
 
 ---
 
-### 5.9 Bed/PlantInstance ↔ Auth (Geographic Context Inheritance)
+### 5.9 Bed ↔ Location (Geographic Snapshot & Spatial Layout)
 
-- Beds and PlantInstances inherit geographic setting boundaries (like hemisphere) from the owning User's profile configuration defined in Auth module.
+- A Bed optionally references a `Location` (owned by the same user) at creation/update time; the location's `latitude` and `longitude`, when set, are copied into the Bed as a static, immutable snapshot. The `User` aggregate carries no geography.
+- Beds placed within a `Location` canvas have 2D offsets (`position: { x, y }`) and rotational orientation (`rotation: 0–359`).
+- The Location coordinates spatial arrangement, validating bed bounds and avoiding overlaps of the real bed shapes via `BedFootprint`.
+- The layout read lists the active crops of each placed bed in the bed's local coordinates; it neither projects them into canvas space nor computes cross-bed companion links ([Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)).
 
 ---
 
@@ -591,7 +640,7 @@ No mutation allowed
 | OpenAPI            | HTTP contract              | NO             |
 | Persistence        | Storage mapping            | NO             |
 | Families           | Taxonomy dataset           | NO             |
-| SeedBank           | Private seed inventories   | YES            |
+| SeedBank           | Private seed lots          | YES            |
 | Auth               | Session & profile security | NO             |
 | Reminders          | Stateful care schedules    | YES            |
 | Plant Relations    | Directed companion graph   | YES            |

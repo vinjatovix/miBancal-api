@@ -1,0 +1,89 @@
+import type { UserSessionInfo } from '../../../../Auth/application/index.js';
+import type { EventBus } from '../../../../shared/application/eventBus/index.js';
+import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
+import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
+import type { PlantInstancePrimitives } from '../../domain/entities/types/index.js';
+import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
+import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import { atBatchItem } from './atBatchItem.js';
+import { type CropEndingInput, parseCropEnding } from './parseCropEnding.js';
+import { validatePlantInstanceBatch } from './validatePlantInstanceBatch.js';
+
+export type RemovePlantInstanceBatchItemInput = CropEndingInput & {
+  id: string;
+  version: number;
+};
+
+export type RemovePlantInstanceBatchInput = {
+  items: RemovePlantInstanceBatchItemInput[];
+};
+
+export type RemovePlantInstanceBatchDependencies = {
+  bedRepository: BedRepository;
+  plantInstanceRepository: PlantInstanceRepository;
+  unitOfWork: UnitOfWork;
+  eventBus: EventBus;
+};
+
+export class RemovePlantInstanceBatch {
+  private readonly bedRepository: BedRepository;
+  private readonly plantInstanceRepository: PlantInstanceRepository;
+  private readonly unitOfWork: UnitOfWork;
+  private readonly eventBus: EventBus;
+
+  constructor({
+    bedRepository,
+    plantInstanceRepository,
+    unitOfWork,
+    eventBus
+  }: RemovePlantInstanceBatchDependencies) {
+    this.bedRepository = bedRepository;
+    this.plantInstanceRepository = plantInstanceRepository;
+    this.unitOfWork = unitOfWork;
+    this.eventBus = eventBus;
+  }
+
+  async execute(
+    input: RemovePlantInstanceBatchInput,
+    user: UserSessionInfo
+  ): Promise<void> {
+    const { bed, cropsMap } = await validatePlantInstanceBatch({
+      items: input.items,
+      userId: user.id,
+      plantInstanceRepository: this.plantInstanceRepository,
+      bedRepository: this.bedRepository
+    });
+
+    const at = new Date();
+    const removals: Array<{
+      current: PlantInstancePrimitives;
+      crop: PlantInstance;
+    }> = [];
+
+    for (const [index, item] of input.items.entries()) {
+      const crop = cropsMap.get(createPlantInstanceId(item.id))!;
+      const current = crop.toPrimitives();
+      atBatchItem(index, () => {
+        crop.markAsRemoved(parseCropEnding(item), user.username, at);
+      });
+      removals.push({ current, crop });
+    }
+
+    const diffs = removals.map(({ current, crop }) => ({
+      current,
+      updated: crop.toPrimitives()
+    }));
+    // Pulled before `run` because the unit of work may retry its callback.
+    const events = removals.flatMap(({ crop }) => crop.pullDomainEvents());
+
+    await this.unitOfWork.run(async () => {
+      await this.bedRepository.conditionalIncrementVersion(bed.id, bed.version);
+      // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
+      for (const { current, updated } of diffs) {
+        await this.plantInstanceRepository.updateWithDiff(current, updated);
+      }
+      await this.eventBus.publish(events);
+    });
+  }
+}

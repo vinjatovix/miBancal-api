@@ -11,6 +11,10 @@ import {
 } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import { EmailMother } from '../../shared/domain/mothers/EmailMother.js';
 import { EmailTokenMother } from './mothers/EmailTokenMother.js';
+import {
+  CURRENT_TERMS_VERSION,
+  TermsAcceptanceMother
+} from './mothers/TermsAcceptanceMother.js';
 import { UserMother } from './mothers/UserMother.js';
 
 const REGISTERED_AT = new Date('2026-10-16T08:00:00.000Z');
@@ -58,6 +62,63 @@ describe('User', () => {
     ).toThrow(InvalidArgumentException);
   });
 
+  describe('registerWithProvider', () => {
+    const method = UserMother.randomGoogleAuthMethod();
+    const username = UserMother.randomUsername();
+    const user = User.registerWithProvider({
+      id: randomUserId(),
+      email: EmailMother.random(),
+      username,
+      method,
+      termsVersion: CURRENT_TERMS_VERSION,
+      at: REGISTERED_AT
+    });
+
+    it('should create a validated account with the user role', () => {
+      expect(user.emailValidated).toBe(true);
+      expect(user.roles.toPrimitives()).toEqual(['user']);
+    });
+
+    it('should hold only the provider method, no password and no email tokens', () => {
+      expect(user.authMethods).toEqual([method]);
+      expect(user.password).toBeUndefined();
+      expect(user.toPrimitives()).not.toHaveProperty('password');
+      expect(user.toPrimitives()).not.toHaveProperty('emailTokens');
+    });
+
+    it('should be created and updated by its own username at registration', () => {
+      expect(user.metadata.toPrimitives()).toEqual({
+        createdAt: REGISTERED_AT,
+        createdBy: username.value,
+        updatedAt: REGISTERED_AT,
+        updatedBy: username.value
+      });
+    });
+
+    it('should record the accepted terms at the creation time', () => {
+      expect(user.toPrimitives().termsAcceptance).toEqual({
+        version: CURRENT_TERMS_VERSION,
+        acceptedAt: user.metadata.createdAt
+      });
+      expect(user.metadata.createdAt).toEqual(REGISTERED_AT);
+    });
+
+    it('should refuse a local method', () => {
+      const password = UserMother.randomPasswordHash();
+
+      expect(() =>
+        User.registerWithProvider({
+          id: randomUserId(),
+          email: EmailMother.random(),
+          username,
+          method: UserAuthMethod.local(password, REGISTERED_AT),
+          termsVersion: CURRENT_TERMS_VERSION,
+          at: REGISTERED_AT
+        })
+      ).toThrow(InvalidArgumentException);
+    });
+  });
+
   describe('register', () => {
     const token = EmailTokenMother.activation({
       expiresAt: new Date(REGISTERED_AT.getTime() + 24 * HOUR_MS)
@@ -70,6 +131,7 @@ describe('User', () => {
       username,
       password,
       activationToken: token,
+      termsVersion: CURRENT_TERMS_VERSION,
       at: REGISTERED_AT
     });
 
@@ -101,6 +163,14 @@ describe('User', () => {
       });
     });
 
+    it('should record the accepted terms at the creation time', () => {
+      expect(user.toPrimitives().termsAcceptance).toEqual({
+        version: CURRENT_TERMS_VERSION,
+        acceptedAt: user.metadata.createdAt
+      });
+      expect(user.metadata.createdAt).toEqual(REGISTERED_AT);
+    });
+
     it('should refuse a token of another purpose', () => {
       expect(() =>
         User.register({
@@ -109,6 +179,7 @@ describe('User', () => {
           username,
           password,
           activationToken: EmailTokenMother.passwordReset(),
+          termsVersion: CURRENT_TERMS_VERSION,
           at: REGISTERED_AT
         })
       ).toThrow(InvalidArgumentException);
@@ -464,9 +535,54 @@ describe('User', () => {
   describe('canStartSession', () => {
     it.each([
       ['pending', UserMother.pending(), false],
-      ['active', UserMother.active(), true]
+      ['active', UserMother.active(), true],
+      [
+        'active and waiting to be deleted',
+        UserMother.pendingDeletion(UserMother.active()),
+        false
+      ],
+      [
+        'pending and waiting to be deleted',
+        UserMother.pendingDeletion(UserMother.pending()),
+        false
+      ]
     ])('%s account: %s', (_state, user, expected) => {
       expect(user.canStartSession()).toBe(expected);
+    });
+  });
+
+  describe('requestDeletion', () => {
+    it('should record when the owner asked and refresh the audit metadata', () => {
+      const user = UserMother.active();
+
+      user.requestDeletion(LATER);
+
+      expect(user.deletionRequestedAt).toEqual(LATER);
+      expect(user.metadata.updatedAt).toEqual(LATER);
+      expect(user.metadata.updatedBy).toBe(user.username.value);
+    });
+
+    it('should keep the first request time when asked again', () => {
+      const user = UserMother.pendingDeletion(
+        UserMother.active(),
+        REGISTERED_AT
+      );
+      const metadataBefore = user.metadata.toPrimitives();
+
+      user.requestDeletion(LATER);
+
+      expect(user.deletionRequestedAt).toEqual(REGISTERED_AT);
+      expect(user.metadata.toPrimitives()).toEqual(metadataBefore);
+    });
+  });
+
+  describe('isPendingDeletion', () => {
+    it('should be false until the owner asks for the deletion', () => {
+      expect(UserMother.active().isPendingDeletion()).toBe(false);
+    });
+
+    it('should be true once the owner asked for the deletion', () => {
+      expect(UserMother.pendingDeletion().isPendingDeletion()).toBe(true);
     });
   });
 
@@ -490,6 +606,42 @@ describe('User', () => {
       expect(UserMother.googleOnly().toPrimitives()).not.toHaveProperty(
         'password'
       );
+    });
+
+    it('should omit the deletion request time of an account that never asked', () => {
+      expect(UserMother.active().toPrimitives()).not.toHaveProperty(
+        'deletionRequestedAt'
+      );
+    });
+
+    it('should keep the deletion request time across primitives', () => {
+      const user = UserMother.pendingDeletion(UserMother.active(), LATER);
+
+      const restored = User.fromPrimitives(user.toPrimitives());
+
+      expect(restored.toPrimitives().deletionRequestedAt).toEqual(LATER);
+      expect(restored.isPendingDeletion()).toBe(true);
+    });
+
+    it('should keep the terms acceptance of a stored account', () => {
+      const termsAcceptance =
+        TermsAcceptanceMother.at(REGISTERED_AT).toPrimitives();
+
+      const restored = User.fromPrimitives({
+        ...UserMother.active().toPrimitives(),
+        termsAcceptance
+      });
+
+      expect(restored.toPrimitives().termsAcceptance).toEqual(termsAcceptance);
+    });
+
+    it('should omit the terms acceptance of an account stored without one', () => {
+      const { termsAcceptance: _termsAcceptance, ...stored } =
+        UserMother.active().toPrimitives();
+
+      const primitives = User.fromPrimitives(stored).toPrimitives();
+
+      expect('termsAcceptance' in primitives).toBe(false);
     });
   });
 });

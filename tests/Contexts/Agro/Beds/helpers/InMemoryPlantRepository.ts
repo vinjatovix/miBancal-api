@@ -11,35 +11,33 @@ import { PlantFactory } from '../../Plants/domain/mothers/PlantFactory.js';
 export class InMemoryPlantRepository implements PlantRepository {
   constructor(private readonly plants = new Map<string, Plant>()) {}
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async save(plant: Plant): Promise<void> {
+  save(plant: Plant): Promise<void> {
     this.plants.set(plant.id, plant);
+    return Promise.resolve();
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findById(id: string): Promise<Nullable<Plant>> {
-    return this.plants.get(id) ?? null;
+  findById(id: string): Promise<Nullable<Plant>> {
+    return Promise.resolve(this.plants.get(id) ?? null);
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findByIds(ids: string[]): Promise<Plant[]> {
-    return ids
-      .map((id) => this.plants.get(id))
-      .filter((plant): plant is Plant => plant !== undefined);
+  findByIds(ids: string[]): Promise<Plant[]> {
+    return Promise.resolve(
+      ids
+        .map((id) => this.plants.get(id))
+        .filter((plant): plant is Plant => plant !== undefined)
+    );
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findActiveById(id: string): Promise<Nullable<Plant>> {
+  findActiveById(id: string): Promise<Nullable<Plant>> {
     const plant = this.plants.get(id);
 
-    return plant && !plant.isDeleted() ? plant : null;
+    return Promise.resolve(plant && !plant.isDeleted() ? plant : null);
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async findAll(): Promise<PaginatedResult<Plant>> {
+  findAll(): Promise<PaginatedResult<Plant>> {
     const plantsArray = Array.from(this.plants.values());
     // A single page holding every plant.
-    return {
+    return Promise.resolve({
       data: plantsArray,
       pagination: {
         page: 1,
@@ -47,22 +45,22 @@ export class InMemoryPlantRepository implements PlantRepository {
         totalPages: plantsArray.length > 0 ? 1 : 0,
         totalItems: plantsArray.length
       }
-    };
+    });
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async exists(id: string): Promise<boolean> {
-    return this.plants.has(id);
+  exists(id: string): Promise<boolean> {
+    return Promise.resolve(this.plants.has(id));
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async updateWithDiff(
+  updateWithDiff(
     current: PlantPrimitives,
     updated: PlantPrimitives
   ): Promise<WriteOutcome> {
     const id = current.id;
     if (!this.plants.has(id)) {
-      throw new DomainNotFoundException(`Plant not found: ${id}`);
+      return Promise.reject(
+        new DomainNotFoundException(`Plant not found: ${id}`)
+      );
     }
 
     this.plants.set(
@@ -73,7 +71,7 @@ export class InMemoryPlantRepository implements PlantRepository {
       })
     );
 
-    return 'written';
+    return Promise.resolve('written');
   }
 }
 

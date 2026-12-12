@@ -11,6 +11,7 @@ import type {
   PlantPhenologyChanges,
   PlantProps,
   PlantSowingChanges,
+  PlantThermalChanges,
   PlantTraitsChanges
 } from '../domain/entities/types/index.js';
 import { createPlantId } from '../domain/PlantId.js';
@@ -20,7 +21,8 @@ import {
   PlantIdentity,
   PlantLifecycle,
   PlantPhenology,
-  PlantSowing
+  PlantSowing,
+  PlantThermal
 } from '../domain/value-objects/index.js';
 import type { PlantInputMapper } from './interfaces/PlantInputMapper.js';
 import { plantKnowledgeMapper } from './plantKnowledgeMapper.js';
@@ -78,15 +80,16 @@ function buildSowingMethods(
 
 function buildSowingChanges(
   dto: UpdatePlantDto
-): PlantSowingChanges | undefined {
-  if (!dto.phenology?.sowing) return undefined;
-  const s = dto.phenology.sowing;
+): PlantSowingChanges | null | undefined {
+  const raw = dto.phenology?.sowing;
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
   const sowing: PlantSowingChanges = {};
-  if (s.months) sowing.months = s.months;
-  if (s.seedsPerHole) sowing.seedsPerHole = s.seedsPerHole;
-  if (s.germinationDays) sowing.germinationDays = s.germinationDays;
-  if (s.methods) {
-    const methods = buildSowingMethods(s);
+  if (raw.months) sowing.months = raw.months;
+  if (raw.seedsPerHole) sowing.seedsPerHole = raw.seedsPerHole;
+  if (raw.germinationDays) sowing.germinationDays = raw.germinationDays;
+  if (raw.methods) {
+    const methods = buildSowingMethods(raw);
     if (Object.keys(methods).length) sowing.methods = methods;
   }
   return Object.keys(sowing).length ? sowing : undefined;
@@ -121,31 +124,54 @@ function buildHarvestChanges(
   return Object.keys(harvest).length ? harvest : undefined;
 }
 
+function pickThermalChanges(raw: PlantThermalChanges): PlantThermalChanges {
+  const thermal: PlantThermalChanges = {};
+  if (raw.baseTemperature !== undefined)
+    thermal.baseTemperature = raw.baseTemperature;
+  if (raw.upperCutoff !== undefined) thermal.upperCutoff = raw.upperCutoff;
+  if (raw.milestones !== undefined) thermal.milestones = raw.milestones;
+  if (raw.sources !== undefined) thermal.sources = raw.sources;
+  return thermal;
+}
+
+function buildThermalChanges(
+  dto: UpdatePlantDto
+): PlantThermalChanges | null | undefined {
+  const raw = dto.phenology?.thermal;
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const thermal = pickThermalChanges(raw);
+  return Object.keys(thermal).length ? thermal : undefined;
+}
+
 function buildPhenologyChanges(
   dto: UpdatePlantDto
 ): PlantPhenologyChanges | undefined {
   if (!dto.phenology) return undefined;
   const phenology: PlantPhenologyChanges = {};
   const sowing = buildSowingChanges(dto);
-  if (sowing) phenology.sowing = sowing;
+  if (sowing !== undefined) phenology.sowing = sowing;
   const flowering = buildFloweringChanges(dto);
   if (flowering) phenology.flowering = flowering;
   const harvest = buildHarvestChanges(dto);
   if (harvest) phenology.harvest = harvest;
+  const thermal = buildThermalChanges(dto);
+  if (thermal !== undefined) phenology.thermal = thermal;
   return Object.keys(phenology).length ? phenology : undefined;
 }
 
 export const plantInputMapper: PlantInputMapper = {
   fromCreateDto(dto: CreatePlantDto, user = 'system'): Plant {
-    const { sowing, flowering, harvest } = dto.phenology;
+    const { sowing, flowering, harvest, thermal } = dto.phenology;
     const phenology = new PlantPhenology({
-      sowing: PlantSowing.fromPrimitives(sowing),
+      ...(sowing && { sowing: PlantSowing.fromPrimitives(sowing) }),
       flowering: flowering
         ? PlantFlowering.fromPrimitives(flowering)
         : PlantFlowering.never(),
       harvest: harvest
         ? PlantHarvest.fromPrimitives(harvest)
-        : PlantHarvest.never()
+        : PlantHarvest.never(),
+      ...(thermal && { thermal: PlantThermal.fromPrimitives(thermal) })
     });
 
     const knowledge = plantKnowledgeMapper.fromPrimitives(dto.knowledge);
@@ -164,6 +190,7 @@ export const plantInputMapper: PlantInputMapper = {
       },
       phenology,
       knowledge,
+      ...(dto.anomalies ? { anomalies: dto.anomalies } : {}),
       metadata: Metadata.create(user)
     };
 
@@ -187,6 +214,8 @@ export const plantInputMapper: PlantInputMapper = {
     if (phenology) result.phenology = phenology;
 
     if (dto.knowledge) result.knowledge = dto.knowledge;
+
+    if (dto.anomalies !== undefined) result.anomalies = dto.anomalies;
 
     return result;
   }

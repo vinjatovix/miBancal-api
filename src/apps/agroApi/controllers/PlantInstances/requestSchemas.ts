@@ -1,8 +1,29 @@
 import { z } from 'zod';
 
-import { CropGrowthStatus } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  CropGrowthStatus,
+  isPresenceEnd,
+  STAY_END_REASONS
+} from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
+import {
+  dayRangeField,
+  enumField,
+  identifierField,
+  includeSchema,
+  listQuerySchema,
+  readQuerySchema
+} from '../../shared/listQuerySchema.js';
 import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
+
+// A one-row staggered line of closely spaced crops along a 6 m bed already
+// passes 200 items; the limit keeps a whole drafted layout in one request.
+export const MAX_CROP_BATCH_ITEMS = 1000;
+
+// The history is paged in memory after reading every candidate crop, so each
+// page costs a full read; clients read a whole rotation window at once.
+export const MAX_CROP_HISTORY_PAGE_SIZE = 500;
 
 export const plantInstanceIdParams = z.object({
   id: z.uuid()
@@ -15,13 +36,43 @@ const coordinatesSchema = z.object({
 
 const cropGrowthStatusSchema = z.enum(CropGrowthStatus);
 
+const boughtSeedlingPlacementSchema = z.object({
+  plantedAt: z.iso.date(),
+  sownAtEstimated: z.boolean().exactOptional()
+});
+
+const boughtSeedlingChangeSchema = z
+  .object({
+    plantedAt: z.iso.date().exactOptional(),
+    sownAtEstimated: z.boolean().exactOptional()
+  })
+  .nullable();
+
+// A hole groups the seeds sown together, so it is fixed once they are sown.
+const holeIdFixedAfterSowing = z
+  .never({ error: 'cannot be changed after sowing' })
+  .exactOptional();
+
+const seedSourceOnSowing = {
+  seedLotId: z.uuid().exactOptional(),
+  holeId: z.uuid().exactOptional()
+};
+
+const seedingChanges = {
+  seedLotId: z.uuid().nullable().exactOptional(),
+  holeId: holeIdFixedAfterSowing,
+  germinatedAt: z.iso.date().nullable().exactOptional()
+};
+
 export const placePlantInstanceBody = z.object({
   id: z.uuid(),
   bedId: z.uuid(),
   plantId: z.uuid(),
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
-  plantedAt: z.iso.datetime().exactOptional(),
+  sownAt: z.iso.date(),
+  boughtSeedling: boughtSeedlingPlacementSchema.exactOptional(),
+  ...seedSourceOnSowing,
   variety: z.string().min(1).max(100).exactOptional(),
   notes: z.string().max(1000).exactOptional()
 });
@@ -34,6 +85,9 @@ export const placePlantInstanceRequest = {
 export const updatePlantInstanceBody = z.object({
   position: coordinatesSchema.exactOptional(),
   growthStatus: cropGrowthStatusSchema.exactOptional(),
+  sownAt: z.iso.date().exactOptional(),
+  boughtSeedling: boughtSeedlingChangeSchema.exactOptional(),
+  ...seedingChanges,
   variety: z.string().min(1).max(100).nullable().exactOptional(),
   notes: z.string().max(1000).nullable().exactOptional()
 });
@@ -44,47 +98,173 @@ export const updatePlantInstanceRequest = {
   body: updatePlantInstanceBody
 } satisfies RequestSchemas;
 
+export const plantInstanceIncludeSchema = includeSchema(['thermalProgress']);
+
 export const getPlantInstanceByIdRequest = {
   params: plantInstanceIdParams,
-  query: emptyQuery,
+  query: readQuerySchema({ include: plantInstanceIncludeSchema }),
   body: emptyBody
 } satisfies RequestSchemas;
+
+const cropEndingShape = {
+  reason: z.enum(CropEndReason),
+  endedAt: z.iso.date().exactOptional()
+};
+
+// Only a harvest or a death closes the growth cycle on a day; the other
+// reasons end the crop's presence and carry no end day.
+const hasNoEndDayOnPresenceEnd = ({
+  reason,
+  endedAt
+}: {
+  reason: CropEndReason;
+  endedAt?: string;
+}): boolean => !isPresenceEnd(reason) || endedAt === undefined;
+
+const NO_END_DAY_ON_PRESENCE_END = {
+  message: 'must only be sent with the reason harvested or dead',
+  path: ['endedAt']
+};
+
+export const deletePlantInstanceQuery = z
+  .object(cropEndingShape)
+  .refine(hasNoEndDayOnPresenceEnd, NO_END_DAY_ON_PRESENCE_END);
 
 export const deletePlantInstanceRequest = {
   params: plantInstanceIdParams,
-  query: emptyQuery,
+  query: deletePlantInstanceQuery,
   body: emptyBody
 } satisfies RequestSchemas;
 
-export const listPlantInstancesQuery = z.object({
-  filter: z
-    .object({
-      bedId: z
-        .object({
-          eq: z.uuid()
-        })
-        .exactOptional(),
-      plantId: z
-        .object({
-          eq: z.uuid()
-        })
-        .exactOptional()
-    })
-    .exactOptional(),
-  sort: z
-    .object({
-      plantedAt: z.enum(['asc', 'desc'])
-    })
-    .exactOptional(),
-  pagination: z
-    .object({
-      page: z.coerce.number().int().min(1).exactOptional(),
-      limit: z.coerce.number().int().min(1).max(100).exactOptional()
-    })
-    .exactOptional()
+export const listPlantInstancesQuery = listQuerySchema({
+  filter: { bedId: identifierField(), plantId: identifierField() },
+  sortableKeys: ['sownAt'],
+  include: plantInstanceIncludeSchema
 });
 
 export const listPlantInstancesRequest = {
   query: listPlantInstancesQuery,
   body: emptyBody
+} satisfies RequestSchemas;
+
+export const listCropHistoryQuery = listQuerySchema({
+  filter: {
+    bedId: identifierField(),
+    occupiedOn: dayRangeField(),
+    endReason: enumField(STAY_END_REASONS)
+  },
+  sortableKeys: ['endedAt'],
+  maxPageSize: MAX_CROP_HISTORY_PAGE_SIZE
+}).refine((query) => query.filter?.bedId !== undefined, {
+  message: 'Required',
+  path: ['filter', 'bedId']
+});
+
+export const listCropHistoryRequest = {
+  query: listCropHistoryQuery,
+  body: emptyBody
+} satisfies RequestSchemas;
+
+const hasUniqueIds = (items: Array<{ id: string }>): boolean =>
+  new Set(items.map((item) => item.id)).size === items.length;
+
+export const batchPlacePlantInstanceItemSchema = z.object({
+  id: z.uuid(),
+  plantId: z.uuid(),
+  position: coordinatesSchema.exactOptional(),
+  growthStatus: cropGrowthStatusSchema.exactOptional(),
+  sownAt: z.iso.date(),
+  boughtSeedling: boughtSeedlingPlacementSchema.exactOptional(),
+  ...seedSourceOnSowing,
+  variety: z.string().min(1).max(100).nullable().exactOptional(),
+  notes: z.string().max(1000).nullable().exactOptional()
+});
+
+export const batchPlacePlantInstancesBody = z.object({
+  bedId: z.uuid(),
+  items: z
+    .array(batchPlacePlantInstanceItemSchema)
+    .min(1)
+    .max(MAX_CROP_BATCH_ITEMS)
+    .refine(hasUniqueIds, {
+      message: 'Duplicate item IDs within batch'
+    })
+});
+
+export const batchPlacePlantInstancesRequest = {
+  query: emptyQuery,
+  body: batchPlacePlantInstancesBody
+} satisfies RequestSchemas;
+
+export const batchUpdatePlantInstanceItemSchema = z.object({
+  id: z.uuid(),
+  version: z.number().int().min(0),
+  position: coordinatesSchema.exactOptional(),
+  growthStatus: cropGrowthStatusSchema.exactOptional(),
+  sownAt: z.iso.date().exactOptional(),
+  boughtSeedling: boughtSeedlingChangeSchema.exactOptional(),
+  ...seedingChanges,
+  variety: z.string().min(1).max(100).nullable().exactOptional(),
+  notes: z.string().max(1000).nullable().exactOptional()
+});
+
+export const batchUpdatePlantInstancesBody = z.object({
+  items: z
+    .array(batchUpdatePlantInstanceItemSchema)
+    .min(1)
+    .max(MAX_CROP_BATCH_ITEMS)
+    .refine(hasUniqueIds, {
+      message: 'Duplicate item IDs within batch'
+    })
+});
+
+export const batchUpdatePlantInstancesRequest = {
+  query: emptyQuery,
+  body: batchUpdatePlantInstancesBody
+} satisfies RequestSchemas;
+
+export const batchRemovePlantInstanceItemSchema = z
+  .object({
+    id: z.uuid(),
+    version: z.number().int().min(0),
+    ...cropEndingShape
+  })
+  .refine(hasNoEndDayOnPresenceEnd, NO_END_DAY_ON_PRESENCE_END);
+
+export const batchRemovePlantInstancesBody = z.object({
+  items: z
+    .array(batchRemovePlantInstanceItemSchema)
+    .min(1)
+    .max(MAX_CROP_BATCH_ITEMS)
+    .refine(hasUniqueIds, {
+      message: 'Duplicate item IDs within batch'
+    })
+});
+
+export const batchRemovePlantInstancesRequest = {
+  query: emptyQuery,
+  body: batchRemovePlantInstancesBody
+} satisfies RequestSchemas;
+
+export const transplantPlantInstanceItemSchema = z.object({
+  id: z.uuid(),
+  version: z.number().int().min(0),
+  bedId: z.uuid(),
+  position: coordinatesSchema.exactOptional()
+});
+
+export const transplantPlantInstancesBody = z.object({
+  transplantedAt: z.iso.date(),
+  items: z
+    .array(transplantPlantInstanceItemSchema)
+    .min(1)
+    .max(MAX_CROP_BATCH_ITEMS)
+    .refine(hasUniqueIds, {
+      message: 'Duplicate item IDs within batch'
+    })
+});
+
+export const transplantPlantInstancesRequest = {
+  query: emptyQuery,
+  body: transplantPlantInstancesBody
 } satisfies RequestSchemas;

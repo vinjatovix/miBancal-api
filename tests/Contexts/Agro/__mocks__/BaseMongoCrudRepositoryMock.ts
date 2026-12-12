@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
-
 import {
   DomainConflictException,
   DomainNotFoundException,
@@ -46,39 +44,42 @@ export abstract class BaseMongoCrudRepositoryMock<
     return true;
   }
 
-  async save(entity: TEntity): Promise<void> {
+  save(entity: TEntity): Promise<void> {
     this.saveMock(entity);
 
     if (this.failOnSave) {
-      throw new DomainConflictException('Save failed');
+      return Promise.reject(new DomainConflictException('Save failed'));
     }
 
     this.store(entity);
+    return Promise.resolve();
   }
 
-  async findById(id: string): Promise<Nullable<TEntity>> {
+  findById(id: string): Promise<Nullable<TEntity>> {
     this.findByIdMock(id);
     this.readCalls.findById += 1;
 
     const entity = this.storage.get(id);
 
-    return entity ? this.toDomain(this.toPrimitives(entity)) : null;
+    return Promise.resolve(
+      entity ? this.toDomain(this.toPrimitives(entity)) : null
+    );
   }
 
-  async findActiveById(id: string): Promise<Nullable<TEntity>> {
+  findActiveById(id: string): Promise<Nullable<TEntity>> {
     this.findActiveByIdMock(id);
     this.readCalls.findActiveById += 1;
 
     const entity = this.storage.get(id);
 
-    return entity && this.isActive(entity)
-      ? this.toDomain(this.toPrimitives(entity))
-      : null;
+    return Promise.resolve(
+      entity && this.isActive(entity)
+        ? this.toDomain(this.toPrimitives(entity))
+        : null
+    );
   }
 
-  async findAll(
-    options?: QueryOptions<unknown>
-  ): Promise<PaginatedResult<TEntity>> {
+  findAll(options?: QueryOptions<unknown>): Promise<PaginatedResult<TEntity>> {
     this.findAllMock(options);
 
     let result = Array.from(this.storage.values());
@@ -89,7 +90,7 @@ export abstract class BaseMongoCrudRepositoryMock<
       result = result.slice(start, start + limit);
     }
 
-    return {
+    return Promise.resolve({
       data: result,
       pagination: {
         totalItems: result.length,
@@ -97,12 +98,12 @@ export abstract class BaseMongoCrudRepositoryMock<
         limit: options?.pagination?.limit || result.length,
         totalPages: 1
       }
-    };
+    });
   }
 
-  async exists(id: string): Promise<boolean> {
+  exists(id: string): Promise<boolean> {
     this.existsMock(id);
-    return this.storage.has(id);
+    return Promise.resolve(this.storage.has(id));
   }
 
   /**
@@ -117,7 +118,7 @@ export abstract class BaseMongoCrudRepositoryMock<
    * use cases may mutate the instance they read (e.g. `markAsDeleted()`)
    * before writing it, which a database copy would not see.
    */
-  async updateWithDiff(
+  updateWithDiff(
     current: TPrimitives,
     updated: TPrimitives
   ): Promise<WriteOutcome> {
@@ -128,22 +129,27 @@ export abstract class BaseMongoCrudRepositoryMock<
     const matches =
       persisted?.active === true && persisted.version === current.version;
 
-    if (matches && !this.hasChanges(current, updated)) return 'unchanged';
+    if (matches && !this.hasChanges(current, updated))
+      return Promise.resolve('unchanged');
 
     if (matches) {
       this.store(this.toDomain({ ...updated, version: current.version + 1 }));
-      return 'written';
+      return Promise.resolve('written');
     }
 
     this.existenceCountMock(id);
 
     if (persisted?.active) {
-      throw new DomainStaleVersionException(
-        `${this.entityName()} was modified concurrently: ${id}`
+      return Promise.reject(
+        new DomainStaleVersionException(
+          `${this.entityName()} was modified concurrently: ${id}`
+        )
       );
     }
 
-    throw new DomainNotFoundException(`${this.entityName()} not found: ${id}`);
+    return Promise.reject(
+      new DomainNotFoundException(`${this.entityName()} not found: ${id}`)
+    );
   }
 
   private hasChanges(current: TPrimitives, updated: TPrimitives): boolean {

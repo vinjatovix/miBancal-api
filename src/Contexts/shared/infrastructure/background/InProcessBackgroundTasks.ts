@@ -23,7 +23,10 @@ export class InProcessBackgroundTasks implements BackgroundTasks {
     const tracked = this.start(task).then(
       () => undefined,
       (error: unknown) => {
-        this.logger.warn(`${label} failed: ${this.reasonOf(error)}`);
+        this.logger.warn('Background task failed', undefined, {
+          task: label,
+          reason: this.reasonOf(error)
+        });
       }
     );
 
@@ -34,7 +37,7 @@ export class InProcessBackgroundTasks implements BackgroundTasks {
   async idle(): Promise<void> {
     // Tasks started while waiting are awaited too.
     while (this.pending.size > 0) {
-      await Promise.all([...this.pending]);
+      await Promise.all(this.pending);
     }
   }
 

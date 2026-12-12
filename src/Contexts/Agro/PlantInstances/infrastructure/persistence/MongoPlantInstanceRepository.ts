@@ -10,20 +10,66 @@ import {
 } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mongo/MongoPageQuery.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
+import type { TransplantRecordPrimitives } from '../../domain/entities/TransplantRecord.js';
 import {
   PlantInstanceLifecycleStatus,
-  type PlantInstancePrimitives
+  type PlantInstancePrimitives,
+  PRESENCE_END_REASONS
 } from '../../domain/entities/types/index.js';
 import type {
+  EndedStaySourceParams,
   ListPlantInstancesParams,
+  PlantInstanceOutline,
   PlantInstanceRef,
   PlantInstanceRepository
 } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { PlantInstancePersistenceMapper } from '../../mappers/interfaces/PlantInstancePersistenceMapper.js';
+import { toMongoTransplantRecord } from './mongoTransplantRecord.js';
 import type { MongoPlantInstanceDocument } from './types/MongoPlantInstanceDocument.js';
 
-// Oldest planted first, `_id` as tie-break, so a bed lists its crops stably.
-const BED_CROPS_SORT = { plantedAt: 1, _id: 1 } as const;
+// Earliest sown first, `_id` as tie-break, so a bed lists its crops stably.
+const BED_CROPS_SORT = { sownAt: 1, _id: 1 } as const;
+
+type MongoPlantInstanceOutline = Pick<
+  MongoPlantInstanceDocument,
+  | '_id'
+  | 'bedId'
+  | 'plantId'
+  | 'position'
+  | 'growthStatus'
+  | 'version'
+  | 'sownAt'
+  | 'boughtSeedling'
+  | 'transplantedAt'
+>;
+
+const OUTLINE_PROJECTION = {
+  _id: 1,
+  bedId: 1,
+  plantId: 1,
+  position: 1,
+  growthStatus: 1,
+  version: 1,
+  sownAt: 1,
+  'boughtSeedling.plantedAt': 1,
+  transplantedAt: 1
+} as const;
+
+const toOutline = (doc: MongoPlantInstanceOutline): PlantInstanceOutline => ({
+  id: fromMongoId(doc._id),
+  bedId: fromMongoId(doc.bedId),
+  plantId: fromMongoId(doc.plantId),
+  ...(doc.position && { position: { x: doc.position.x, y: doc.position.y } }),
+  growthStatus: doc.growthStatus,
+  version: doc.version,
+  sownAt: doc.sownAt,
+  ...(doc.boughtSeedling && {
+    boughtSeedlingPlantedAt: doc.boughtSeedling.plantedAt
+  }),
+  ...(doc.transplantedAt !== undefined && {
+    transplantedAt: doc.transplantedAt
+  })
+});
 
 export type MongoPlantInstanceRepositoryDependencies = {
   db: Db;
@@ -69,12 +115,45 @@ export class MongoPlantInstanceRepository
     return { instanceStatus: PlantInstanceLifecycleStatus.ACTIVE };
   }
 
+  // A transplant is the only diff that changes `bedId` or the history; both
+  // must keep the UUID type the bed queries and indexes match on.
+  protected override normalizePatch(diff: UnknownRecord): {
+    set: UnknownRecord;
+    unset: Record<string, ''>;
+  } {
+    const patch = super.normalizePatch(diff);
+
+    for (const field of ['bedId', 'seedLotId'] as const) {
+      if (typeof patch.set[field] === 'string') {
+        patch.set[field] = toMongoId(patch.set[field]);
+      }
+    }
+
+    if (Array.isArray(patch.set.transplants)) {
+      patch.set.transplants = (
+        patch.set.transplants as TransplantRecordPrimitives[]
+      ).map(toMongoTransplantRecord);
+    }
+
+    return patch;
+  }
+
   // Insert-only: the id comes from the client, so an upsert would let a
   // request overwrite someone else's crop. A taken id fails as a conflict.
   async save(instance: PlantInstance): Promise<void> {
     const mongoDocument = this.toMongoDocument(instance);
     await this.handleMongoError(() =>
       this.collection().insertOne(mongoDocument, this.sessionOptions())
+    );
+  }
+
+  async saveMany(instances: PlantInstance[]): Promise<void> {
+    if (instances.length === 0) return;
+    const mongoDocuments = instances.map((instance) =>
+      this.toMongoDocument(instance)
+    );
+    await this.handleMongoError(() =>
+      this.collection().insertMany(mongoDocuments, this.sessionOptions())
     );
   }
 
@@ -89,6 +168,34 @@ export class MongoPlantInstanceRepository
     });
   }
 
+  async findOwnedActiveByIds(
+    ids: string[],
+    userId: string
+  ): Promise<PlantInstance[]> {
+    if (ids.length === 0) return [];
+    const documents = await this.collection()
+      .find<MongoPlantInstanceDocument>(
+        {
+          _id: { $in: ids.map((id) => toMongoId(id)) },
+          userId: toMongoId(userId),
+          ...this.activeFilter()
+        },
+        this.sessionOptions()
+      )
+      .sort(BED_CROPS_SORT)
+      .toArray();
+
+    return documents.map((doc) => this.toDomain(doc));
+  }
+
+  async findAllOwnedBy(userId: string): Promise<PlantInstance[]> {
+    const documents = await this.collection()
+      .find<MongoPlantInstanceDocument>({ userId: toMongoId(userId) })
+      .toArray();
+
+    return documents.map((doc) => this.toDomain(doc));
+  }
+
   async listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>> {
@@ -97,18 +204,18 @@ export class MongoPlantInstanceRepository
       ...this.activeFilter()
     };
 
-    if (params.bedId) {
-      filter.bedId = toMongoId(params.bedId);
+    if (params.bedIds) {
+      filter.bedId = { $in: params.bedIds.map((id) => toMongoId(id)) };
     }
 
-    if (params.plantId) {
-      filter.plantId = toMongoId(params.plantId);
+    if (params.plantIds) {
+      filter.plantId = { $in: params.plantIds.map((id) => toMongoId(id)) };
     }
 
-    // `_id` breaks ties: crops planted at the same instant are common, and
-    // without a total order skip/limit could repeat or skip them across pages.
+    // `_id` breaks ties: crops sown on the same day are common, and without a
+    // total order skip/limit could repeat or skip them across pages.
     const order = params.sort?.order ?? 'desc';
-    const sort: SortOptions = { plantedAt: order, _id: order };
+    const sort: SortOptions = { sownAt: order, _id: order };
 
     const { documents, pagination } =
       await MongoPageQuery.find<MongoPlantInstanceDocument>(
@@ -162,11 +269,88 @@ export class MongoPlantInstanceRepository
     }));
   }
 
+  async findActiveOutlinesByBedIds(
+    bedIds: string[],
+    userId: string
+  ): Promise<PlantInstanceOutline[]> {
+    if (bedIds.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoPlantInstanceOutline>(
+        this.activeInBedsFilter(bedIds, userId),
+        {
+          projection: OUTLINE_PROJECTION
+        }
+      )
+      .sort(BED_CROPS_SORT)
+      .toArray();
+
+    return documents.map(toOutline);
+  }
+
   async findActiveByBedId(
     bedId: string,
     userId: string
   ): Promise<PlantInstance[]> {
     return this.findActiveByBedIds([bedId], userId);
+  }
+
+  async findEndedStaySources({
+    userId,
+    bedIds,
+    includedPresenceEndReasons,
+    enteredNotAfter
+  }: EndedStaySourceParams): Promise<PlantInstance[]> {
+    const excludedReasons = PRESENCE_END_REASONS.filter(
+      (reason) => !includedPresenceEndReasons.includes(reason)
+    );
+    const shared: UnknownRecord = {
+      userId: toMongoId(userId),
+      ...(excludedReasons.length > 0 && {
+        endReason: { $nin: excludedReasons }
+      }),
+      ...(enteredNotAfter !== undefined && {
+        sownAt: { $lte: enteredNotAfter }
+      })
+    };
+    // Each branch carries the whole filter and nothing stays outside `$or`,
+    // so the planner picks an index per branch instead of one scan of all the
+    // user's crops.
+    const documents = await this.collection()
+      .find<MongoPlantInstanceDocument>(
+        {
+          $or: this.endedStaySourceClauses(bedIds).map((clause) => ({
+            ...shared,
+            ...clause
+          }))
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((doc) => this.toDomain(doc));
+  }
+
+  async findIdsRetiredWithBed(
+    bedId: string,
+    userId: string,
+    deletedAt: Date
+  ): Promise<string[]> {
+    const documents = await this.collection()
+      .find<Pick<MongoPlantInstanceDocument, '_id'>>(
+        {
+          userId: toMongoId(userId),
+          bedId: toMongoId(bedId),
+          $or: [
+            this.activeFilter(),
+            { removedAt: { $gte: deletedAt.toISOString() } }
+          ]
+        },
+        { ...this.sessionOptions(), projection: { _id: 1 } }
+      )
+      .toArray();
+
+    return documents.map((doc) => fromMongoId(doc._id));
   }
 
   async markAllInBedAsRemoved(
@@ -194,6 +378,17 @@ export class MongoPlantInstanceRepository
     );
 
     return result.modifiedCount;
+  }
+
+  private endedStaySourceClauses(bedIds: readonly string[]): UnknownRecord[] {
+    const beds = { $in: bedIds.map((id) => toMongoId(id)) };
+
+    return [
+      { bedId: beds, instanceStatus: PlantInstanceLifecycleStatus.REMOVED },
+      // Repeats the partial filter of the transplant-source index so the
+      // planner can choose it for this branch.
+      { transplants: { $exists: true }, 'transplants.fromBedId': beds }
+    ];
   }
 
   private activeInBedsFilter(bedIds: string[], userId: string): UnknownRecord {

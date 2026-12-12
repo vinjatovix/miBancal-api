@@ -5,20 +5,28 @@ import {
 } from '../../../shared/domain/errors/index.js';
 import type { Serializable } from '../../../shared/domain/interfaces/Serializable.js';
 import type { MetadataPrimitives } from '../../../shared/domain/MetadataPrimitives.js';
+import {
+  type WriteOutcome,
+  versionAfter
+} from '../../../shared/domain/repositories/WriteOutcome.js';
 import { Email, Metadata } from '../../../shared/domain/valueObject/index.js';
 import { InvalidEmailTokenException } from '../errors/index.js';
 import { createUserId, type UserId } from '../UserId.js';
 import {
+  BASE_ROLE,
   EmailToken,
+  type ManageableRole,
   PASSWORD_RESET_THROTTLE_WINDOW_MS,
   PASSWORD_RESET_TOKEN_TTL_MS,
   PasswordHash,
+  TermsAcceptance,
   UserAuthMethod,
   Username,
   UserRoles
 } from '../value-objects/index.js';
 import type {
   EmailTokenPrimitives,
+  TermsAcceptancePrimitives,
   UserAuthMethodPrimitives
 } from '../value-objects/types/index.js';
 import type { UserPrimitives } from './types/UserPrimitives.js';
@@ -43,12 +51,16 @@ type UserState = {
   emailTokens: EmailToken[];
   roles: UserRoles;
   metadata: Metadata;
+  termsAcceptance?: TermsAcceptance;
+  deletionRequestedAt?: Date;
+  version: number;
 };
 
 /**
- * PENDING while the email is not validated, ACTIVE once it is. A `local`
- * method exists if and only if `password` exists; at most one email token per
- * purpose; ACTIVE accounts carry no activation token.
+ * PENDING while the email is not validated, ACTIVE once it is, PENDING ERASURE
+ * once the owner asks for the deletion (no way back). A `local` method exists
+ * if and only if `password` exists; at most one email token per purpose;
+ * ACTIVE accounts carry no activation token.
  */
 export class User
   extends AggregateRoot<UserId>
@@ -65,7 +77,10 @@ export class User
     authMethods,
     emailTokens,
     roles,
-    metadata
+    metadata,
+    termsAcceptance,
+    deletionRequestedAt,
+    version
   }: {
     id: UserId;
     email: Email;
@@ -76,6 +91,9 @@ export class User
     emailTokens?: EmailToken[];
     roles: UserRoles;
     metadata: Metadata;
+    termsAcceptance?: TermsAcceptance | undefined;
+    deletionRequestedAt?: Date | undefined;
+    version?: number | undefined;
   }) {
     super(id);
     const normalizedAuthMethods = User.normalizeAuthMethods({
@@ -89,25 +107,77 @@ export class User
     const tokens = emailTokens ? [...emailTokens] : [];
     User.ensureOneTokenPerPurpose(tokens);
 
-    this.state = Object.freeze({
-      email,
-      username,
-      ...(localPassword !== undefined && { password: localPassword }),
-      emailValidated,
-      authMethods: normalizedAuthMethods,
-      emailTokens: tokens,
-      roles,
-      metadata
-    });
+    this.state = Object.freeze(
+      User.buildInitialState({
+        email,
+        username,
+        localPassword,
+        emailValidated,
+        authMethods: normalizedAuthMethods,
+        tokens,
+        roles,
+        metadata,
+        termsAcceptance,
+        deletionRequestedAt,
+        version
+      })
+    );
   }
 
-  /** A new PENDING account with its local password and one activation token. */
+  private static buildInitialState({
+    email,
+    username,
+    localPassword,
+    emailValidated,
+    authMethods,
+    tokens,
+    roles,
+    metadata,
+    termsAcceptance,
+    deletionRequestedAt,
+    version
+  }: {
+    email: Email;
+    username: Username;
+    localPassword?: PasswordHash | undefined;
+    emailValidated: boolean;
+    authMethods: UserAuthMethod[];
+    tokens: EmailToken[];
+    roles: UserRoles;
+    metadata: Metadata;
+    termsAcceptance?: TermsAcceptance | undefined;
+    deletionRequestedAt?: Date | undefined;
+    version?: number | undefined;
+  }): UserState {
+    const state: UserState = {
+      email,
+      username,
+      emailValidated,
+      authMethods,
+      emailTokens: tokens,
+      roles,
+      metadata,
+      version: version ?? 0
+    };
+    if (localPassword !== undefined) state.password = localPassword;
+    if (termsAcceptance !== undefined) state.termsAcceptance = termsAcceptance;
+    if (deletionRequestedAt !== undefined) {
+      state.deletionRequestedAt = deletionRequestedAt;
+    }
+    return state;
+  }
+
+  /**
+   * A new PENDING account with its local password, one activation token and
+   * the terms version accepted at its creation.
+   */
   static register({
     id,
     email,
     username,
     password,
     activationToken,
+    termsVersion,
     at
   }: {
     id: UserId;
@@ -115,6 +185,7 @@ export class User
     username: Username;
     password: PasswordHash;
     activationToken: EmailToken;
+    termsVersion: string;
     at: Date;
   }): User {
     if (activationToken.purpose !== 'activation') {
@@ -132,7 +203,52 @@ export class User
       authMethods: [UserAuthMethod.local(password, at)],
       emailTokens: [activationToken],
       roles: new UserRoles(['user']),
-      metadata: Metadata.create(username.value, at)
+      metadata: Metadata.create(username.value, at),
+      termsAcceptance: new TermsAcceptance({
+        version: termsVersion,
+        acceptedAt: at
+      })
+    });
+  }
+
+  /**
+   * A new account created by signing in with an external provider: its email
+   * is validated by the provider, it has no password and no email tokens, and
+   * it holds the terms version accepted at its creation.
+   */
+  static registerWithProvider({
+    id,
+    email,
+    username,
+    method,
+    termsVersion,
+    at
+  }: {
+    id: UserId;
+    email: Email;
+    username: Username;
+    method: UserAuthMethod;
+    termsVersion: string;
+    at: Date;
+  }): User {
+    if (method.provider === 'local') {
+      throw new InvalidArgumentException(
+        '<User> provider registration requires a non-local method'
+      );
+    }
+
+    return new User({
+      id,
+      email,
+      username,
+      emailValidated: true,
+      authMethods: [method],
+      roles: new UserRoles(['user']),
+      metadata: Metadata.create(username.value, at),
+      termsAcceptance: new TermsAcceptance({
+        version: termsVersion,
+        acceptedAt: at
+      })
     });
   }
 
@@ -145,7 +261,10 @@ export class User
     authMethods,
     emailTokens,
     roles,
-    metadata
+    metadata,
+    termsAcceptance,
+    deletionRequestedAt,
+    version
   }: {
     id: string;
     email: string;
@@ -156,6 +275,9 @@ export class User
     emailTokens?: EmailTokenPrimitives[];
     roles: string[];
     metadata: MetadataPrimitives;
+    termsAcceptance?: TermsAcceptancePrimitives | undefined;
+    deletionRequestedAt?: Date | undefined;
+    version?: number | undefined;
   }): User {
     return new User({
       id: createUserId(id),
@@ -174,7 +296,15 @@ export class User
         )
       }),
       roles: new UserRoles(roles),
-      metadata: Metadata.fromPrimitives(metadata)
+      metadata: Metadata.fromPrimitives(metadata),
+      ...(termsAcceptance !== undefined && {
+        termsAcceptance: TermsAcceptance.fromPrimitives(termsAcceptance)
+      }),
+      ...(deletionRequestedAt !== undefined && {
+        deletionRequestedAt: new Date(deletionRequestedAt)
+      }),
+      // A stored document without a version is read as 0.
+      version: version ?? 0
     });
   }
 
@@ -210,8 +340,60 @@ export class User
     return this.state.metadata;
   }
 
+  get version(): number {
+    return this.state.version;
+  }
+
+  get deletionRequestedAt(): Date | undefined {
+    return this.state.deletionRequestedAt;
+  }
+
+  /** After a write, advances the in-memory version so the `ETag` matches storage. */
+  syncVersion(outcome: WriteOutcome): void {
+    this.state = Object.freeze({
+      ...this.state,
+      version: versionAfter(this.state.version, outcome)
+    });
+  }
+
+  /**
+   * Applies a role delta over the manageable (elevated) roles only (`add` /
+   * `remove`): the base role `user` can never reach this method. Computes the
+   * resulting set `current.remove(remove).add(add)`; when it equals the current
+   * set the change is a no-op (roles and audit metadata untouched). Otherwise
+   * sets the new roles and records `actor`/`at` as the audit update.
+   */
+  changeRoles(
+    add: ManageableRole[],
+    remove: ManageableRole[],
+    actor: string,
+    at: Date
+  ): void {
+    const nextRoles = this.state.roles.remove(remove).add(add);
+
+    // Base role is permanent: it is not a manageable role, so the delta can
+    // never remove it and the result can never be empty. Guarded as an
+    // unreachable safety net (never an HTTP path).
+    if (!nextRoles.has(BASE_ROLE)) {
+      throw new InvalidArgumentException(
+        `<User> cannot drop the base role <${BASE_ROLE}>`
+      );
+    }
+
+    if (nextRoles.equals(this.state.roles)) {
+      return;
+    }
+
+    this.state = Object.freeze({
+      ...this.state,
+      roles: nextRoles,
+      metadata: Metadata.update(this.state.metadata, actor, at)
+    });
+  }
+
   toPrimitives(): UserPrimitives {
-    const { password, emailTokens } = this.state;
+    const { password, emailTokens, termsAcceptance, deletionRequestedAt } =
+      this.state;
 
     return {
       id: this.id,
@@ -224,7 +406,12 @@ export class User
         emailTokens: emailTokens.map((token) => token.toPrimitives())
       }),
       roles: this.roles.toPrimitives(),
-      metadata: this.metadata.toPrimitives()
+      metadata: this.metadata.toPrimitives(),
+      ...(termsAcceptance !== undefined && {
+        termsAcceptance: termsAcceptance.toPrimitives()
+      }),
+      ...(deletionRequestedAt !== undefined && { deletionRequestedAt }),
+      version: this.version
     };
   }
 
@@ -372,9 +559,23 @@ export class User
     return !this.state.emailValidated && !this.hasUnexpiredActivation(at);
   }
 
-  /** Only an ACTIVE account can log in or refresh, in every mode. */
+  /**
+   * Records the owner's request to delete the account. Asking again keeps the
+   * first request time and changes nothing.
+   */
+  requestDeletion(at: Date): void {
+    if (this.isPendingDeletion()) return;
+
+    this.commit({ deletionRequestedAt: at }, at);
+  }
+
+  isPendingDeletion(): boolean {
+    return this.state.deletionRequestedAt !== undefined;
+  }
+
+  /** Only an ACTIVE account not waiting to be erased can log in or refresh. */
   canStartSession(): boolean {
-    return this.state.emailValidated;
+    return this.state.emailValidated && !this.isPendingDeletion();
   }
 
   private securePendingAccount(method: UserAuthMethod, at: Date): void {

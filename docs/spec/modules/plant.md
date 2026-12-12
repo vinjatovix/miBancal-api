@@ -1,7 +1,7 @@
 # MODULE: PLANT
 
-version: 1.4.0
-source-spec: v1.4.0
+version: 1.5.0
+source-spec: v1.5.0
 status: formalized (derived from codebase snapshot)
 
 ---
@@ -72,6 +72,14 @@ Rules:
 - enforced by the `PlantIdentity` value object (decided 2026-10-02): its constructor trims `name.primary`, `scientificName` and `family`, rejects them blank (`InvalidArgumentException`, `400`) and drops empty aliases, on create, load and update alike
 - family links to taxonomy layer (external bounded context)
 
+#### Slug `[CURRENT STATE (Done in [Iteration 90b](../../roadmap.md#iteration-90b-recompute-legacy-plant-slugs))]`
+
+- `PlantIdentity` derives the `slug` from `scientificName` with the shared slug rule: lower-case, whitespace runs become `-`, every character outside `[A-Za-z0-9_-]` is dropped (dots of `var.`/`subsp.`/`spp.`, the hybrid sign `×`, apostrophes, accented letters), hyphen runs collapse and leading/trailing hyphens go. _Brassica oleracea_ var. _italica_ → `brassica-oleracea-var-italica`; _Citrus_ × _limonia_ → `citrus-limonia`.
+- Output only: the API never reads a slug from input; it is recomputed whenever the scientific name changes.
+- Unique across all plants (`plants_slug_unique`, [persistence.md](./persistence.md)), soft-deleted ones included, so a soft-deleted plant keeps its slug reserved.
+- `GET /plants/{idOrSlug}` resolves anything that is not a UUID by slug. An old slug is not redirected (`404`); links by id keep working.
+- The read view returns the stored slug, which must equal the derived one (read-view parity); the `20261130120000-recompute-plant-slugs` migration brought legacy slugs in line.
+
 ---
 
 ### 4.2 Traits (Biological constraints)
@@ -119,19 +127,19 @@ Spacing is:
 
 ### 4.3 Phenology (time behavior model)
 
-#### Sowing `[TARGET STATE (Pending [Iteration 35](../../roadmap.md#iteration-35-make-plant-sowing-block-optional))]`
+#### Sowing `[CURRENT STATE (Done in [Iteration 35](../../roadmap.md#iteration-35-make-plant-sowing-block-optional))]`
 
-Encapsulated under `phenology.sowing` as an **optional, structured submodel (PlantSowing)**. For plants that are sterile or only propagated vegetatively (such as Russian Comfrey _Symphytum x uplandicum_ / _Bocking 14_ which has no viable seeds), the `sowing` block can be completely omitted (`null` or `undefined`).
+Encapsulated under `phenology.sowing` as an **optional, structured submodel (PlantSowing)**. For plants that are sterile or only propagated vegetatively (such as Russian Comfrey _Symphytum x uplandicum_ / _Bocking 14_ which has no viable seeds), the `sowing` block can be completely omitted. Absence is modeled by **omitting the key** from the document and responses, never by storing `null` (only `deletedAt: null` is allowed). On `PATCH`, `sowing: null` clears it, a partial object merges into an existing block, and a full valid block is required when adding sowing to a plant that had none.
 
 If present, `PlantSowing` comprises:
 
 - `seedsPerHole`: Range (min and max seeds to sow per station)
 - `germinationDays`: Range (min and max days for sprouting)
-- `seedViabilityYears`: PositiveNumber `[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]` (optional average lifespan in years of the seeds)
+- `seedViabilityYears`: PositiveNumber `[NOT PLANNED]` (optional average lifespan in years of the seeds; no lot expiry is derived from it today)
 - `months`: MonthSet (the allowed calendar months for sowing)
 - `methods`: Object containing specific sowing methods and their depths:
   - `direct`: SowingMethod (mandatory, containing `depthCm: Range` for direct soil sowing)
-  - `nursery`: SowingMethod (optional, containing `depthCm: Range` for starter seedbed cells; **`[TARGET STATE (Pending [Iteration 35](../../roadmap.md#iteration-35-make-plant-sowing-block-optional))]`** - currently named `starter` in the codebase and slated to be renamed to `nursery` in [Iteration 35](../../roadmap.md#iteration-35-make-plant-sowing-block-optional))
+  - `nursery`: SowingMethod (optional, containing `depthCm: Range` for starter seedbed cells; **`[TARGET STATE (Pending)]`** - currently named `starter` in the codebase and slated to be renamed to `nursery`; the rename is a separate target and was **not** part of [Iteration 35](../../roadmap.md#iteration-35-make-plant-sowing-block-optional), which only made the block optional)
 
 Rules:
 
@@ -157,10 +165,47 @@ Value object `PlantFlowering`.
 
 Value object `PlantHarvest`.
 
-- `months`: MonthSet (empty for a plant that is not harvested)
+- `months`: MonthSet (empty for a plant that does not harvest)
 - `description` (optional; trimmed and never blank when given, decided 2026-10-02)
 
-Every plant is sown, but not every plant flowers or is harvested: on create, `phenology.flowering` and `phenology.harvest` may be left out and are stored with no months (decided 2026-10-02). The three sections form the `PlantPhenology` value object, whose `update(changes)` applies a `PATCH`.
+Every plant is sown, but not every plant flowers or is harvested: on create, `phenology.flowering` and `phenology.harvest` may be left out and are stored with no months (decided 2026-10-02).
+
+---
+
+#### Thermal Requirements `[CURRENT STATE (Done in [Iteration 84d](../../roadmap.md#iteration-84d-optional-thermal-phenology-block-on-plant-aggregate))]`
+
+Optional value object `PlantThermal` under `phenology.thermal`: the heat a species needs to develop, for a standard mid-season reference cultivar. A plant without recorded heat requirements has no `thermal` key at all (never `null` or `{}`).
+
+- `baseTemperature`: number in °C, required. The lower developmental threshold $T_{base}$ below which development stops (10 °C tomato, 4.4 °C lettuce, 7 °C pea). Closed range [-5, 35]; decimals are kept as sent.
+- `upperCutoff`: optional number in °C. The upper threshold $T_{cutoff}$ above which extra heat no longer speeds development. At most 50 °C and strictly greater than `baseTemperature`.
+- `milestones`: 1 to 3 `PlantThermalMilestone`, each name at most once:
+  - `milestone`: `harvest` | `flowering` | `maturity`
+  - `targetGdd`: positive finite number (accumulated degree-days in °C·day), stored as sent (no rounding, no upper bound)
+  - `fromEvent`: `sowing` | `transplant`, the event the published target is counted from
+  - `description`: optional; trimmed, never blank (≤ 2000 characters) and never `null`
+  - `approximate`: optional boolean ([Iteration 84f](../../roadmap.md#iteration-84f-crop-thermal-progress--adaptive-harvest-projection)), `true` when the target is less precise than usual (counted from emergence, a pot or single-season trial, a non-standard harvest stage). Accepted as `true` or `false` on create and update; stored and returned only when `true` (absent means precise, `false` is never stored or returned). Crop thermal progress copies it to each milestone as `approximate: true | false`.
+- `sources`: optional bibliographic citations (FAO 56, UC Davis IPM…), up to 200; each trimmed and never blank (≤ 2000 characters); two citations equal after trimming and ignoring case are rejected (not silently dropped). An empty list is no sources and is not stored.
+
+Milestones and sources keep the submitted order: order is significant, and an update that only reorders them is a change (it advances the version). Milestone targets are not compared with each other (lettuce is harvested before it flowers), and `fromEvent` is not checked against the plant's sowing methods.
+
+##### Design Decisions & Rules
+
+- **Why `fromEvent` lives on the milestone**: published degree-day targets are calibrated against a specific event (from transplanting for Solanaceae, from direct sowing for root crops). Keeping it per milestone preserves traceability to the source and lets the crop progress engine align each target with the crop's dates: a `transplant` milestone counts from the crop's first day in a bed that is not a seedbed (`sownAt` for a crop sown in place), a sowing milestone from `sownAt` (see plant-instance.md §5.5) ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
+- **Where the rules live**: Zod checks shape and single-field bounds (types, enums, ranges, list sizes, non-blank texts, which fields accept `null`). `PlantThermal` checks them again and owns every rule that spans fields or items: cut-off above base, unique milestone names, unique citations and completeness of a new profile. The cut-off rule is evaluated on the **resulting** profile, so a `PATCH` that raises `baseTemperature` to 32 °C against a stored cut-off of 30 °C is rejected. Every rejection answers `400` with the field path in `errors` (`phenology.thermal.upperCutoff`, `phenology.thermal.milestones.0.targetGdd`, `phenology.thermal.sources.1`…).
+- **PATCH semantics** (JSON Merge Patch, as `phenology.sowing`):
+  - `thermal` absent → kept; `thermal: {}` → no-op; `thermal: null` → the profile is removed (no-op when there is none).
+  - Object on a plant with a profile → merged: `baseTemperature` replaces the stored value, `upperCutoff: null` and `sources: null` (or `[]`) remove those fields, `milestones` and `sources` replace the stored lists as a whole (no item merge).
+  - Object on a plant without a profile → must be complete (`baseTemperature` and `milestones`), otherwise `400` at the missing path.
+  - `baseTemperature: null`, `milestones: null` and `null` on any field inside a milestone are rejected.
+  - An update whose resulting profile equals the stored one does not advance the version nor refresh audit data.
+- **Persistence**: absence is modeled by **omitting the key** in MongoDB and in responses; removals are `$unset` (`phenology.thermal`, `phenology.thermal.upperCutoff`, `phenology.thermal.sources`). No migration, index or validator was needed.
+- The phenology sections (`sowing`, `flowering`, `harvest`, and optional `thermal`) form the `PlantPhenology` value object, whose `update(changes)` applies a `PATCH`.
+
+#### Curated Thermal Baselines `[CURRENT STATE (Done in [Iteration 84e](../../roadmap.md#iteration-84e-curate-baseline-thermal-requirements-for-catalog-plants))]`
+
+- **Data**: the local catalog holds one reviewed profile per species, sent as the body of a `PATCH /api/v1/plants/{id}` (`{ "phenology": { "thermal": … } }`). Every figure was read in the full text of its cited source (table or section in `sources`). Base, cut-off and target come from the same study, the start event (`sowing` or `transplant`) is the one the source counts from, and the target is the first or market harvest. Since 2026-11-23 the app is treated as orientative guidance for home gardeners: a figure that is less precise but not wrong (counted from emergence, pot or glasshouse trial, a single season or cultivar, baby-leaf harvest) is accepted, its milestone is marked `"approximate": true` and its `description` says why (until 2026-11 the description started with "Approximate:" instead). Figures that would be wrong rather than imprecise stay out: base and target from different studies, soil-temperature degree days, calendar windows, harvests timed by frost. Fahrenheit values are converted in the citation.
+- **Curated species (46)**: solanum lycopersicum, lactuca sativa, daucus carota, capsicum annuum, allium cepa, cucurbita pepo, phaseolus vulgaris, zea mays (sweet corn), brassica oleracea var. italica, cucumis sativus, pisum sativum, helianthus annuus, brassica napus var. napus, hordeum vulgare, avena sativa, triticum aestivum, sorghum bicolor, solanum melongena, citrullus lanatus, cicer arietinum, vicia faba, abelmoschus esculentus, linum usitatissimum, brassica oleracea var. botrytis, brassica oleracea var. gemmifera, carthamus tinctorius, foeniculum vulgare, vigna unguiculata, spinacia oleracea, raphanus sativus, beta vulgaris, eruca sativa, cichorium endivia var. crispum, ocimum basilicum, allium sativum, solanum tuberosum, gossypium hirsutum, cucumis melo, glycine max, oryza sativa, brassica juncea, setaria italica, panicum miliaceum, triticum turgidum, arachis hypogaea, pimpinella anisum. Grain, oil and seed crops target harvest maturity; vicia faba, vigna unguiculata, glycine max (edamame) and brassica juncea, also eaten green, store `maturity` (with `flowering` where the source gives it) instead of `harvest`, and abelmoschus esculentus, foeniculum vulgare, ocimum basilicum and panicum miliaceum store only `flowering`. Garlic and potato count from planting cloves or seed tubers, stored as `sowing`. Approximate milestones carry `"approximate": true`.
+- **Applying**: through the existing plant API only, as an `admin` or `collaborator`: `GET /api/v1/plants?filter[identity][eq]=<scientific name>` to find the active plant whose `identity.scientificName` matches exactly, `GET /api/v1/plants/{id}` for its `ETag`, then `PATCH /api/v1/plants/{id}` with `If-Match` and the JSON body. Each change is validated, versioned and audited like any edit. There is no migration and no extra code in the application. Dev and production take the public catalog from a dump of the local database.
 
 ---
 
@@ -264,6 +309,7 @@ Rules:
 - `GET /plants` and `GET /plants/:id` show deleted plants only to admins and collaborators (`canSeeDeletedPlants`); for everyone else the listing adds `status: { eq: ACTIVE }` to the filter, which `PlantQueryMapper` translates to the `status` field (`findAll` does not apply `activeFilter()`)
 - **Read path (Iteration 18)**: `GetPlant` and `ListPlants` depend on the read port `PlantReadRepository` (`application/queries/`), not on `PlantRepository`; they return `PlantReadView` (plain stored data) and never build a `Plant`. The visibility rule above is unchanged. Write use cases keep loading the aggregate (persistence.md §5.8.8)
 - **Derived `image` (Iteration 19b)**: `PlantReadView` has `image`, computed from `knowledge.resources` by the read projection and shaped by the read mapper (§4.4.2, Primary image). It is the only plant read field not copied from a stored field
+- **Derived `identity.genus`**: `identity.genus` is a read-only projection, the first word of `scientificName` capitalized (first letter upper, rest lower; stored scientific names are lower-case). It is never stored and never accepted on write. It is absent when no valid genus can be derived (e.g. a leading hybrid "×"). The same derivation (`shared/domain/utils/deriveGenus`, the rule of `TaxonomicScope.genus`) runs in both the read mapper and the write-response mapper, so a write response and a later read stay identical (parity test). The plant-relations context reuses it to resolve `appliesToPlantId` (plant-relation.md §8bis)
 
 ---
 
@@ -369,6 +415,25 @@ No bidirectional coupling.
 
 ---
 
+### 7.5 Plant → Anomalies (susceptibility)
+
+A plant declares the pests, diseases and disorders that affect it in `anomalies`: a list of anomaly slugs ([knowledge.md](./knowledge.md)). The link is one-directional: the anomaly keeps no list of plants.
+
+Write rules (checked in the plant create and update on 2026-11-30):
+
+1. **Shape**: a list of at most 200 slugs, each kebab-case and 1 to 120 characters long. A `PATCH` that sends the list replaces it whole; `null` clears it; leaving it out keeps it.
+2. **Normalisation**: entries are trimmed, blanks are dropped and repeats are removed without regard to case, keeping the first occurrence and the order sent. An empty list is stored as no field.
+3. **Reference check**: every slug must name an **active** anomaly at the moment of the write; one unknown or retired slug rejects the whole write (`400`). The check runs before the write but outside it, as for `confusedWith` on anomalies.
+4. **Only when sent**: a `PATCH` that does not send `anomalies` does not check them, so a plant keeps working if one of its slugs names a sheet retired later.
+5. **Retirement is refused while named**: retiring an anomaly is refused (`409`) while at least one active plant names it; the message gives how many and points to the filter of rule 6. Soft-deleted plants neither block the retirement nor change. The check runs after the anomaly is found (`404`) and after `If-Match` (`412`/`428`), and writes nothing when it refuses.
+6. **Reverse query**: plants can be filtered by anomaly with `filter[anomaly][eq|in]` on `GET /api/v1/plants` (one slug, or 1 to 200 slugs as every list filter, each plant once), with every other list rule. The anomaly catalog is not checked: the slug is matched as plants store it, so a slug no plant names gives an empty page and a plant still naming a retired anomaly is listed.
+
+**Accepted concurrency limit**: a plant write that adds a slug and the retirement of that anomaly at the same instant can both pass. The plant keeps working under rule 4 and the filter of rule 6 finds it. Delivered in [Iteration 84q](../../roadmap.md#iteration-84q-keep-plant-anomaly-links-consistent-and-list-plants-by-anomaly).
+
+`[CURRENT STATE (Done in [Iteration 84n](../../roadmap.md#iteration-84n-curate-which-anomalies-affect-each-catalog-plant))]`: in the local catalog, the 122 plants of the curated cohort hold a list backed by a reliable source per link: the crops with a thermal profile and the hosts of the sheets that carry an emergence window or a weather model (favourable conditions then, a risk season since Iteration 84aa), plus the onion fly and the cabbage white. Three cohort plants stay without a list (mastuerzo and lágrimas de la virgen, with no crop sheet; mijo común, with no source naming any sheet), and the other ~1,760 plants of the catalog have none yet. The sources and passages behind each link live only in the local curation log of the round, not in the repository. Dev and production take the lists from a dump of the local database.
+
+---
+
 ## 8. SERIALIZATION CONTRACT
 
 Plant is not self-serializable.
@@ -448,10 +513,25 @@ Filterable Plant fields include:
 - knowledge.light.type
 - knowledge.ecology.strategicBenefits
 - knowledge.rootSystem.type
+- anomalies (`filter[anomaly][eq]=<slug>` or `filter[anomaly][in]=<slug>,<slug>`; served by the multikey index `plants_anomalies_idx`, see §7.5)
 
 (Exact enforcement delegated to validation layer)
 
 `edible` and `toxic` match the exact value: `filter[toxic][eq]=false` only returns plants marked as not toxic, never plants without data, so a "safe" listing never includes an unknown plant.
+
+---
+
+### 10.4 Listing by ids `[CURRENT STATE (Done in [Iteration 84u](../../roadmap.md#iteration-84u-batch-catalogue-reads-for-the-location-layout))]`
+
+`filter[id][eq]=<id>` (one plant) or `filter[id][in]=<id>,<id>,…` (1–100 ids, counted as sent; more than 100 → `400` naming `filter.id.in`; `eq` and `in` together → `400`) lists the plants among the ids that the caller may see, so a location layout paints its catalogue entries with one read:
+
+- **Visibility**: anonymous callers and plain users get the active plants; roles that see deleted plants also get the deleted ones. Unknown or hidden ids are omitted, never an error; when none is visible the page is empty (`totalItems: 0`).
+- **Combination**: the ids combine with every other filter, `fields[plants]`, `include=family`, `sort` and `pagination`. With `filter[bookmarked][eq]=true` the result is the requested plants that are bookmarked; with `false`, the requested plants that are not.
+- **Normalization and cache**: the application layer normalizes the list once (lower case → duplicates removed → sorted; `eq` becomes a list of one), so the public listing shares one response-cache entry for the same set of plants in any order, letter case or repetition. Bookmark-scoped and privileged reads bypass the cache, as before.
+
+### 10.5 Listing order `[CURRENT STATE (Done in [Iteration 84u](../../roadmap.md#iteration-84u-batch-catalogue-reads-for-the-location-layout))]`
+
+Without `sort` the listing is ordered by id ascending; `sort[name]` and `sort[scientificName]` end with id ascending. Equal names therefore never move between pages, and pages fetched in parallel never repeat or skip a plant. `id` is the tie-break only, not a public sort key.
 
 ---
 
@@ -520,7 +600,8 @@ Forbidden in Plant:
 ### 13.1 Likely future stabilizations
 
 - PlantLifecycle may become full state machine module
-- Phenology may split further (GrowthModel module)
+- Phenology encapsulates thermal growth modeling (`phenology.thermal` in [Iteration 84d](../../roadmap.md#iteration-84d-optional-thermal-phenology-block-on-plant-aggregate)), providing $T_{base}$, $T_{cutoff}$, and milestones with citable literature sources
+- Phenology may split further (GrowthModel module) if dynamic photoperiod or vernalization curves are added
 - Knowledge may become external query system only
 
 ---

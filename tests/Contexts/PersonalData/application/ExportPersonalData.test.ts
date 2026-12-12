@@ -1,0 +1,583 @@
+import { CropEndReason } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { randomPlantId } from '../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import { createUserId } from '../../../../src/Contexts/Auth/domain/UserId.js';
+import { UserAuthMethod } from '../../../../src/Contexts/Auth/domain/value-objects/index.js';
+import {
+  ExportPersonalData,
+  type PersonalDataExport
+} from '../../../../src/Contexts/PersonalData/application/index.js';
+import { DomainNotFoundException } from '../../../../src/Contexts/shared/domain/errors/index.js';
+import { Metadata } from '../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
+import { BedRepositoryMock } from '../../Agro/Beds/__mocks__/BedRepositoryMock.js';
+import { BedFactory } from '../../Agro/Beds/domain/mothers/BedFactory.js';
+import { UserBookmarksRepositoryMock } from '../../Agro/Bookmarks/__mocks__/UserBookmarksRepositoryMock.js';
+import { UserBookmarksMother } from '../../Agro/Bookmarks/domain/entities/UserBookmarksMother.js';
+import { LocationRepositoryMock } from '../../Agro/Locations/__mocks__/LocationRepositoryMock.js';
+import { LocationFactory } from '../../Agro/Locations/domain/mothers/LocationFactory.js';
+import { PlantInstanceRepositoryMock } from '../../Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
+import { PlantInstanceMother } from '../../Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
+import { PlantLikeRepositoryMock } from '../../Agro/PlantLikes/__mocks__/PlantLikeRepositoryMock.js';
+import { PlantLikeMother } from '../../Agro/PlantLikes/domain/PlantLikeMother.js';
+import { ReminderRepositoryMock } from '../../Agro/Reminders/__mocks__/ReminderRepositoryMock.js';
+import { ReminderMother } from '../../Agro/Reminders/domain/mothers/ReminderMother.js';
+import { SeedLotRepositoryMock } from '../../Agro/SeedLots/__mocks__/SeedLotRepositoryMock.js';
+import { SeedLotFactory } from '../../Agro/SeedLots/domain/mothers/SeedLotFactory.js';
+import { AuthRepositoryMock } from '../../Auth/__mocks__/AuthRepositoryMock.js';
+import { EmailTokenMother } from '../../Auth/domain/mothers/EmailTokenMother.js';
+import { UserMother } from '../../Auth/domain/mothers/UserMother.js';
+import { PlantNameReaderMock } from '../__mocks__/PlantNameReaderMock.js';
+import { pathsNamedOutsideTermsVersion } from '../fixtures/exportKeyPaths.js';
+
+const NOW = new Date('2026-12-10T09:30:00.000Z');
+
+const SENSITIVE_KEYS = [
+  'password',
+  'emailTokens',
+  'providerUserId',
+  'version',
+  'userId',
+  'createdBy',
+  'updatedBy'
+];
+
+const holdsNull = (value: unknown): boolean => {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+
+  return Object.values(value).some(holdsNull);
+};
+
+const idsOf = (entries: readonly { id: string }[]): string[] =>
+  entries.map(({ id }) => id);
+
+const sorted = (ids: string[]): string[] =>
+  [...ids].sort((a, b) => a.localeCompare(b));
+
+describe('ExportPersonalData', () => {
+  let authRepository: AuthRepositoryMock;
+  let locationRepository: LocationRepositoryMock;
+  let bedRepository: BedRepositoryMock;
+  let plantInstanceRepository: PlantInstanceRepositoryMock;
+  let seedLotRepository: SeedLotRepositoryMock;
+  let reminderRepository: ReminderRepositoryMock;
+  let userBookmarksRepository: UserBookmarksRepositoryMock;
+  let plantLikeRepository: PlantLikeRepositoryMock;
+  let plantNameReader: PlantNameReaderMock;
+  let useCase: ExportPersonalData;
+
+  const account = (user = UserMother.withTermsAcceptance()) => {
+    authRepository.setSearchByIdResult(user);
+    return user;
+  };
+
+  const exportFor = (userId: string): Promise<PersonalDataExport> =>
+    useCase.execute({ userId });
+
+  beforeEach(() => {
+    authRepository = new AuthRepositoryMock();
+    locationRepository = new LocationRepositoryMock();
+    bedRepository = new BedRepositoryMock();
+    plantInstanceRepository = new PlantInstanceRepositoryMock();
+    seedLotRepository = new SeedLotRepositoryMock();
+    reminderRepository = new ReminderRepositoryMock();
+    userBookmarksRepository = new UserBookmarksRepositoryMock();
+    plantLikeRepository = new PlantLikeRepositoryMock();
+    plantNameReader = new PlantNameReaderMock();
+    useCase = new ExportPersonalData({
+      authRepository,
+      locationRepository,
+      bedRepository,
+      plantInstanceRepository,
+      seedLotRepository,
+      reminderRepository,
+      userBookmarksRepository,
+      plantLikeRepository,
+      plantNameReader,
+      clock: () => NOW
+    });
+  });
+
+  describe('sections', () => {
+    it('exports the shape of every bed', async () => {
+      const { id: userId } = account();
+      const rectangle = BedFactory.create({ userId: createUserId(userId) });
+      const round = BedFactory.circle(40, { userId: createUserId(userId) });
+      bedRepository.addToStorage(rectangle);
+      bedRepository.addToStorage(round);
+
+      const document = await exportFor(userId);
+
+      expect(document.beds).toContainEqual(
+        expect.objectContaining({
+          id: rectangle.id,
+          shape: { kind: 'rectangle' }
+        })
+      );
+      expect(document.beds).toContainEqual(
+        expect.objectContaining({ id: round.id, shape: { kind: 'circle' } })
+      );
+    });
+
+    it('exports gardens and beds in every state, marking the deleted ones with their deletion time', async () => {
+      const { id: userId } = account();
+      const garden = LocationFactory.domainBase({
+        userId: createUserId(userId)
+      });
+      const deletedGarden = LocationFactory.deleted({
+        userId: createUserId(userId)
+      });
+      const bed = BedFactory.create({ userId: createUserId(userId) });
+      const deletedBed = BedFactory.create({
+        userId: createUserId(userId),
+        deleted: true,
+        deletedAt: NOW
+      });
+      locationRepository.addToStorage(garden);
+      locationRepository.addToStorage(deletedGarden);
+      bedRepository.addToStorage(bed);
+      bedRepository.addToStorage(deletedBed);
+
+      const document = await exportFor(userId);
+
+      expect(document.locations).toHaveLength(2);
+      expect(document.locations).toContainEqual(
+        expect.objectContaining({ id: garden.id, status: 'active' })
+      );
+      expect(document.locations).toContainEqual(
+        expect.objectContaining({
+          id: deletedGarden.id,
+          status: 'deleted',
+          deletedAt: deletedGarden.deletedAt?.toISOString()
+        })
+      );
+      expect(
+        document.locations.find(({ id }) => id === garden.id)
+      ).not.toHaveProperty('deletedAt');
+      expect(document.beds).toContainEqual(
+        expect.objectContaining({ id: bed.id, status: 'active' })
+      );
+      expect(document.beds).toContainEqual(
+        expect.objectContaining({
+          id: deletedBed.id,
+          status: 'deleted',
+          deletedAt: NOW.toISOString()
+        })
+      );
+    });
+
+    it('exports active and ended crops, keeping how and when each one ended', async () => {
+      const { id: userId } = account();
+      const growing = PlantInstanceMother.create({
+        userId: createUserId(userId)
+      });
+      const harvested = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED,
+        PlantInstanceMother.DEFAULT_ENDED_AT,
+        { userId: createUserId(userId) }
+      );
+      plantInstanceRepository.addToStorage(growing);
+      plantInstanceRepository.addToStorage(harvested);
+
+      const { crops } = await exportFor(userId);
+
+      expect(sorted(idsOf(crops))).toEqual(sorted([growing.id, harvested.id]));
+      expect(crops.find(({ id }) => id === harvested.id)).toMatchObject({
+        instanceStatus: 'removed',
+        endReason: CropEndReason.HARVESTED,
+        endedAt: PlantInstanceMother.DEFAULT_ENDED_AT,
+        removedAt: PlantInstanceMother.DEFAULT_REMOVED_AT
+      });
+      expect(crops.find(({ id }) => id === growing.id)).toMatchObject({
+        instanceStatus: 'active',
+        bedId: growing.bedId,
+        sownAt: PlantInstanceMother.DEFAULT_SOWN_AT
+      });
+    });
+
+    it('exports the lot, hole and germination day of a crop sown from a lot', async () => {
+      const { id: userId } = account();
+      const sown = PlantInstanceMother.sownFromLot({
+        userId: createUserId(userId),
+        germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+      });
+      plantInstanceRepository.addToStorage(sown);
+
+      const { crops } = await exportFor(userId);
+
+      expect(crops[0]).toMatchObject({
+        seedLotId: sown.seedLotId,
+        holeId: sown.holeId,
+        germinatedAt: '2026-03-09'
+      });
+    });
+
+    it('exports live and deleted seed lots with their plant, marking the deleted ones', async () => {
+      const { id: userId } = account();
+      const live = SeedLotFactory.full({ userId: createUserId(userId) });
+      const deleted = SeedLotFactory.deleted({ userId: createUserId(userId) });
+      seedLotRepository.addToStorage(live);
+      seedLotRepository.addToStorage(deleted);
+      plantNameReader.whenFindNamesByIdsKnows({
+        id: live.plantId,
+        name: 'Lettuce',
+        scientificName: 'Lactuca sativa'
+      });
+
+      const { seedLots } = await exportFor(userId);
+
+      expect(sorted(idsOf(seedLots))).toEqual(sorted([live.id, deleted.id]));
+      expect(seedLots.find(({ id }) => id === live.id)).toMatchObject({
+        plant: { id: live.plantId, name: 'Lettuce' },
+        origin: live.origin,
+        status: 'active'
+      });
+      expect(seedLots.find(({ id }) => id === deleted.id)).toMatchObject({
+        status: 'deleted',
+        deletedAt: deleted.toPrimitives().deletedAt
+      });
+    });
+
+    it('exports pending, completed and dismissed reminders with their resolution', async () => {
+      const { id: userId } = account();
+      const pending = ReminderMother.pendingForBed({ userId });
+      const completed = ReminderMother.completed({ userId });
+      const dismissed = ReminderMother.dismissedWithReason('Too much rain', {
+        userId
+      });
+      for (const reminder of [pending, completed, dismissed]) {
+        reminderRepository.addToStorage(reminder);
+      }
+
+      const { reminders } = await exportFor(userId);
+
+      expect(reminders.find(({ id }) => id === pending.id)).toMatchObject({
+        status: 'pending'
+      });
+      expect(reminders.find(({ id }) => id === pending.id)).not.toHaveProperty(
+        'resolvedAt'
+      );
+      expect(reminders.find(({ id }) => id === completed.id)).toMatchObject({
+        status: 'completed',
+        resolvedAt: ReminderMother.RESOLVED_AT.toISOString()
+      });
+      expect(reminders.find(({ id }) => id === dismissed.id)).toMatchObject({
+        status: 'dismissed',
+        dismissedReason: 'Too much rain'
+      });
+    });
+
+    it('flattens bookmarks and exports likes with the moment they were made', async () => {
+      const { id: userId } = account();
+      const bookmarkedPlant = randomPlantId();
+      const likedPlant = randomPlantId();
+      const likedAt = new Date('2026-11-20T10:00:00.000Z');
+      const bookmarks = UserBookmarksMother.ofPlants(userId, [bookmarkedPlant]);
+      userBookmarksRepository.addToStorage(bookmarks);
+      plantLikeRepository.whenFindAllOwnedByReturn(
+        PlantLikeMother.of(userId, likedPlant, likedAt)
+      );
+
+      const document = await exportFor(userId);
+
+      expect(document.bookmarks).toEqual([
+        {
+          plant: { id: bookmarkedPlant },
+          bookmarkedAt: bookmarks.toPrimitives().plants[0]?.bookmarkedAt
+        }
+      ]);
+      expect(document.plantLikes).toEqual([
+        { plant: { id: likedPlant }, likedAt: likedAt.toISOString() }
+      ]);
+    });
+
+    it('gives every section empty for a user who owns nothing', async () => {
+      const { id: userId } = account();
+
+      const document = await exportFor(userId);
+
+      expect(document).toMatchObject({
+        locations: [],
+        beds: [],
+        crops: [],
+        seedLots: [],
+        reminders: [],
+        bookmarks: [],
+        plantLikes: []
+      });
+    });
+  });
+
+  describe('account', () => {
+    it('exports the account details, its sign-in methods and the accepted terms', async () => {
+      const user = account();
+      const primitives = user.toPrimitives();
+
+      const document = await exportFor(user.id);
+
+      expect(document.account).toEqual({
+        id: user.id,
+        email: primitives.email,
+        username: primitives.username,
+        emailValidated: primitives.emailValidated,
+        signInMethods: primitives.authMethods.map(({ provider, linkedAt }) => ({
+          provider,
+          linkedAt: linkedAt.toISOString()
+        })),
+        roles: primitives.roles,
+        createdAt: primitives.metadata.createdAt.toISOString(),
+        updatedAt: primitives.metadata.updatedAt.toISOString(),
+        termsAcceptance: {
+          version: primitives.termsAcceptance?.version,
+          acceptedAt: primitives.termsAcceptance?.acceptedAt.toISOString()
+        }
+      });
+    });
+
+    it('leaves out the terms acceptance of an account created before it was recorded', async () => {
+      const user = account(UserMother.withoutTermsAcceptance());
+
+      const document = await exportFor(user.id);
+
+      expect(document.account).not.toHaveProperty('termsAcceptance');
+    });
+
+    it('exports when the owner asked for the account to be deleted', async () => {
+      const requestedAt = new Date('2026-12-10T08:00:00.000Z');
+      const user = account(
+        UserMother.pendingDeletion(
+          UserMother.withTermsAcceptance(),
+          requestedAt
+        )
+      );
+
+      const document = await exportFor(user.id);
+
+      expect(document.account.deletionRequestedAt).toBe(
+        requestedAt.toISOString()
+      );
+    });
+
+    it('leaves out the deletion request of an account that never asked', async () => {
+      const user = account();
+
+      const document = await exportFor(user.id);
+
+      expect(document.account).not.toHaveProperty('deletionRequestedAt');
+    });
+
+    it('fails with not found when the account no longer exists', async () => {
+      authRepository.setSearchByIdResult(null);
+
+      await expect(exportFor(UserMother.active().id)).rejects.toBeInstanceOf(
+        DomainNotFoundException
+      );
+    });
+  });
+
+  describe('document', () => {
+    it('takes the export time from the clock and states the format version', async () => {
+      const { id: userId } = account();
+
+      const document = await exportFor(userId);
+
+      expect(document.exportedAt).toBe(NOW.toISOString());
+      expect(document.formatVersion).toBe(1);
+    });
+
+    it('leaves out the optional values a record does not hold and never writes null', async () => {
+      const { id: userId } = account(UserMother.withoutTermsAcceptance());
+      const garden = LocationFactory.withoutCoordinates({
+        userId: createUserId(userId)
+      });
+      const unplacedBed = BedFactory.create({
+        userId: createUserId(userId),
+        locationId: null
+      });
+      locationRepository.addToStorage(garden);
+      bedRepository.addToStorage(unplacedBed);
+
+      const document = await exportFor(userId);
+
+      expect(document.locations[0]).not.toHaveProperty('latitude');
+      expect(document.locations[0]).not.toHaveProperty('longitude');
+      expect(document.beds[0]).not.toHaveProperty('locationId');
+      expect(holdsNull(JSON.parse(JSON.stringify(document)))).toBe(false);
+    });
+
+    it('orders each section by creation time, then by id, whatever order storage gives them', async () => {
+      const { id: userId } = account();
+      const latest = ReminderMother.pendingForBed({
+        userId,
+        createdAt: new Date('2026-11-03T08:00:00.000Z')
+      });
+      const earliest = ReminderMother.pendingForBed({
+        userId,
+        createdAt: new Date('2026-11-01T08:00:00.000Z')
+      });
+      const sameDay = [
+        ReminderMother.pendingForBed({
+          userId,
+          createdAt: new Date('2026-11-02T08:00:00.000Z')
+        }),
+        ReminderMother.pendingForBed({
+          userId,
+          createdAt: new Date('2026-11-02T08:00:00.000Z')
+        })
+      ];
+      const sameDayInReverseIdOrder = [...sameDay].sort((a, b) =>
+        b.id.localeCompare(a.id)
+      );
+      for (const reminder of [latest, ...sameDayInReverseIdOrder, earliest]) {
+        reminderRepository.addToStorage(reminder);
+      }
+
+      const { reminders } = await exportFor(userId);
+
+      expect(idsOf(reminders)).toEqual([
+        earliest.id,
+        ...sorted(idsOf(sameDay)),
+        latest.id
+      ]);
+    });
+
+    it('orders gardens by creation time whatever order storage gives them', async () => {
+      const { id: userId } = account();
+      const older = LocationFactory.domainBase({
+        userId: createUserId(userId),
+        metadata: Metadata.create('grower', new Date('2026-01-01T00:00:00Z'))
+      });
+      const newer = LocationFactory.domainBase({
+        userId: createUserId(userId),
+        metadata: Metadata.create('grower', new Date('2026-06-01T00:00:00Z'))
+      });
+      locationRepository.addToStorage(newer);
+      locationRepository.addToStorage(older);
+
+      const { locations } = await exportFor(userId);
+
+      expect(idsOf(locations)).toEqual([older.id, newer.id]);
+    });
+  });
+
+  describe('fields never exported', () => {
+    it('leaves out credentials, email tokens, provider account ids, versions and owner ids at any depth', async () => {
+      const password = UserMother.randomPasswordHash();
+      const user = account(
+        UserMother.withTermsAcceptance(
+          UserMother.create({
+            password,
+            emailValidated: true,
+            authMethods: [
+              UserAuthMethod.local(password, NOW),
+              UserMother.randomProviderMethod('google'),
+              UserMother.randomProviderMethod('github')
+            ],
+            emailTokens: [
+              EmailTokenMother.activation(),
+              EmailTokenMother.passwordReset()
+            ],
+            version: 7
+          })
+        )
+      );
+      const userId = createUserId(user.id);
+      const plantId = randomPlantId();
+      locationRepository.addToStorage(LocationFactory.domainBase({ userId }));
+      bedRepository.addToStorage(BedFactory.create({ userId }));
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.create({ userId, plantId })
+      );
+      reminderRepository.addToStorage(ReminderMother.completed({ userId }));
+      userBookmarksRepository.addToStorage(
+        UserBookmarksMother.ofPlants(userId, [plantId])
+      );
+      plantLikeRepository.whenFindAllOwnedByReturn(
+        PlantLikeMother.of(userId, plantId)
+      );
+
+      const document = await exportFor(userId);
+
+      expect(
+        pathsNamedOutsideTermsVersion(
+          JSON.parse(JSON.stringify(document)),
+          SENSITIVE_KEYS
+        )
+      ).toEqual([]);
+      expect(document.account.signInMethods).toHaveLength(3);
+      expect(document.account.termsAcceptance?.version).toBeDefined();
+    });
+  });
+
+  describe('catalog plants', () => {
+    it('names the plant of every crop, bookmark and like', async () => {
+      const { id: userId } = account();
+      const tomato = {
+        id: randomPlantId(),
+        name: 'Tomate',
+        scientificName: 'solanum lycopersicum'
+      };
+      plantNameReader.whenFindNamesByIdsKnows(tomato);
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.create({
+          userId: createUserId(userId),
+          plantId: tomato.id
+        })
+      );
+      userBookmarksRepository.addToStorage(
+        UserBookmarksMother.ofPlants(userId, [tomato.id])
+      );
+      plantLikeRepository.whenFindAllOwnedByReturn(
+        PlantLikeMother.of(userId, tomato.id)
+      );
+
+      const document = await exportFor(userId);
+
+      expect(document.crops[0]?.plant).toEqual(tomato);
+      expect(document.bookmarks[0]?.plant).toEqual(tomato);
+      expect(document.plantLikes[0]?.plant).toEqual(tomato);
+    });
+
+    it('keeps only the id of a plant the catalog no longer holds', async () => {
+      const { id: userId } = account();
+      const unknownPlant = randomPlantId();
+      plantLikeRepository.whenFindAllOwnedByReturn(
+        PlantLikeMother.of(userId, unknownPlant)
+      );
+
+      const { plantLikes } = await exportFor(userId);
+
+      expect(plantLikes[0]?.plant).toEqual({ id: unknownPlant });
+    });
+
+    it('asks the catalog once, with each plant named by the records only once', async () => {
+      const { id: userId } = account();
+      const shared = randomPlantId();
+      const likedOnly = randomPlantId();
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.create({
+          userId: createUserId(userId),
+          plantId: shared
+        })
+      );
+      userBookmarksRepository.addToStorage(
+        UserBookmarksMother.ofPlants(userId, [shared])
+      );
+      plantLikeRepository.whenFindAllOwnedByReturn(
+        PlantLikeMother.of(userId, shared),
+        PlantLikeMother.of(userId, likedOnly)
+      );
+
+      await exportFor(userId);
+
+      plantNameReader.assertFindNamesByIdsCalledOnceWith([shared, likedOnly]);
+    });
+
+    it('does not ask the catalog when no record names a plant', async () => {
+      const { id: userId } = account();
+
+      await exportFor(userId);
+
+      plantNameReader.assertFindNamesByIdsNotCalled();
+    });
+  });
+});

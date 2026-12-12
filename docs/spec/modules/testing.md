@@ -33,7 +33,7 @@ Unit tests now explicitly include:
 - `listQuerySchema` (operators by field type, value decoding, hints, one operator per field, sort, pagination, no echoed values) and the per-resource listing requests (`listPlantsRequest`, `listFamiliesRequest`)
 - request schemas per module (`controllers/<Module>/requestSchemas.test.ts`, Beds included)
 - `PlantQueryMapper` (every declared operator, `$or` clauses combined under `$and`) and the plant sort keys in `MongoPlantRepository`
-- migrations with a fake `db` (`tests/migrations/`)
+- the migrations runner configuration (`tests/migrations/migrationsConfig.test.ts`); migration scripts have no committed tests (see the persistence module)
 - DTO helpers:
   - buildPatch (path-based patch construction)
   - deepMerge (immutable merge utility)
@@ -175,6 +175,8 @@ Jest runs two projects (`jest.config.ts`); Cucumber is the third group.
 
 A file opens a real Mongo connection if and only if it is named `*.db.test.ts`; the folder does not count. In `no-db`, `MongoClient.prototype.connect` fails at once with a message asking to rename the file (tests that `jest.mock('mongodb')` keep their fake). The `db` group pings Mongo once before any file and stops with one message when it is down.
 
+`npm run lint` also checks the groups before anything runs: a `no-db` test cannot import values from `mongodb` (`import type` is fine) nor the database test context, and a `db` test cannot import `createAppContainer`. A no-db test that needs a real driver error builds it with `tests/shared/infrastructure/persistence/mongo/mongoDriverErrors.ts`; one that only needs a client or database to register uses `fakeMongoHandles.ts`. Cucumber support is not checked: it builds the application container on purpose.
+
 | Command                   | Runs                                         | Coverage |
 | ------------------------- | -------------------------------------------- | -------- |
 | `npm test`                | `test:unit` then `test:features`             | yes      |
@@ -244,12 +246,47 @@ Shared HTTP middlewares that no route uses yet (e.g. `validateRequest`) are prov
 
 ---
 
-## 5. SONAR RULES
+## 5. STATIC ANALYSIS: LOCAL ESLint vs SONARCLOUD
 
-- PRs MUST pass Sonar checks
-- no critical vulnerabilities allowed
-- no duplicated logic above threshold
-- maintainability rating enforced
+Code-smell and bug detection is shifted left into the local pass (`npm run lint`,
+`check`, `full-check`) via `eslint-plugin-sonarjs`; SonarCloud stays authoritative
+for everything that needs a full build, coverage report, or cross-file analysis.
+
+| Analysis category                  | Local ESLint (`npm run lint`)   | SonarCloud (`sonar_check.yml`) |
+| ---------------------------------- | ------------------------------- | ------------------------------ |
+| JS/TS code smells                  | Enforced (`error`)              | Audits merged branches         |
+| JS/TS bug rules                    | Enforced (`error`)              | Audits merged branches         |
+| Cyclomatic complexity              | Enforced (`complexity`, max 10) | —                              |
+| Cognitive complexity               | Enforced (`sonarjs`, max 15)    | Enforced (threshold 15)        |
+| Test coverage (LCOV)               | —                               | Authoritative                  |
+| Copy-paste duplication (CPD)       | —                               | Authoritative                  |
+| Taint analysis & security hotspots | —                               | Authoritative                  |
+| Deep / multi-file security rules   | —                               | Authoritative                  |
+
+Beside SonarJS, `npm run lint` enforces the project conventions of `AGENTS.md`. ESLint covers TypeScript; `npm run lint:conventions` (`scripts/validate-conventions.ts`) covers what ESLint does not parse.
+
+| Convention                                                     | Checked by                                                 |
+| -------------------------------------------------------------- | ---------------------------------------------------------- |
+| Domain imports no framework, infrastructure, DTOs or mappers   | ESLint `@typescript-eslint/no-restricted-imports`          |
+| Spatial imports no persistence or repositories                 | ESLint `@typescript-eslint/no-restricted-imports`          |
+| No raw `Error` in `src/`                                       | ESLint `no-restricted-syntax`                              |
+| Explicit return types on exported functions and public methods | ESLint `@typescript-eslint/explicit-module-boundary-types` |
+| No snake_case identifiers or unquoted keys                     | ESLint `camelcase`                                         |
+| Test groups (§2.6)                                             | ESLint `@typescript-eslint/no-restricted-imports`          |
+| No spec, plan or task ids in Jest titles                       | ESLint `no-restricted-syntax`                              |
+| Suppressions line-scoped, with rule and `-- <rationale>`       | ESLint `@eslint-community/eslint-comments`                 |
+| No unused suppressions                                         | ESLint `reportUnusedDisableDirectives: 'error'`            |
+| No `_` in file names                                           | `lint:conventions`                                         |
+| No spec, plan or task ids in Gherkin titles                    | `lint:conventions` (pattern in `conventionPatterns.json`)  |
+| No `--forceExit` in `package.json` scripts                     | `lint:conventions`                                         |
+
+External snake_case names (provider fields) appear only as string values: in a wire-name table at the provider boundary in `src/`, and in fixture factories in `tests/` that do not import those tables.
+
+Rules:
+
+- PRs MUST pass both the local gate (SonarJS at `error`) and SonarCloud checks.
+- No critical vulnerabilities; no duplicated logic above threshold; maintainability rating enforced (SonarCloud).
+- Suppress a SonarJS finding only with `// eslint-disable-next-line sonarjs/<rule-id> -- <rationale>`. Config-level `off` is allowed only for `tests/**`, never `src/`. See `AGENTS.md` → _Static Analysis (SonarJS)_.
 
 ---
 
@@ -325,3 +362,7 @@ Rules:
 - coupling tests to Express internals
 - missing contract alignment with OpenAPI
 - `// Arrange` / `// Act` / `// Assert` marker comments: the test reads in that order on its own (enforced by ESLint `no-warning-comments`)
+- spec, plan or task ids in test or scenario titles (enforced by `npm run lint`, §5)
+- a no-db test importing Mongo driver values or the db test context, or a db test building the application container (enforced by `npm run lint`, §2.6)
+- `--forceExit` in a test script (enforced by `npm run lint:conventions`)
+- exact error strings in assertions (still to review; see the roadmap's _Semantic Error Assertions in Tests_)
