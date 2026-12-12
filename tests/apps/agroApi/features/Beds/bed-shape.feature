@@ -212,6 +212,7 @@ Feature: Round beds and the shape of a bed
         Then the response status code should be 409
         And the response body matches "bounds" for field "errors.conflictType"
         And the response body matches "(2, 2)" for field "errors.coordinates"
+        And the response body matches "<cropId>" for field "errors.cropId"
         And the bed should be unchanged
         And response matches OpenAPI contract
 
@@ -243,6 +244,7 @@ Feature: Round beds and the shape of a bed
             """
         Then the response status code should be 409
         And the response body matches "bounds" for field "errors.conflictType"
+        And the response body matches "<cropId>" for field "errors.cropId"
         And the bed should be unchanged
         And response matches OpenAPI contract
 
@@ -256,6 +258,20 @@ Feature: Round beds and the shape of a bed
             { "width": 400 }
             """
         Then the response status code should be 409
+        And the response body matches "bedOverlap" for field "errors.conflictType"
+        And the response body matches "<Neighbour>" for field "errors.bedId"
         And response matches OpenAPI contract
         And the bed "Mine" should be stored at 0, 0
         And the beds "Mine" should be stored at version 0
+
+    Scenario: Turning a round bed next to another bed is accepted
+        Given a location named "Canvas" exists
+        And a round bed "Round" of 100 cm is placed at 0, 0 in location "Canvas"
+        And a bed "Neighbour" with no type is placed at -125, 60 in location "Canvas"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Round>" with body
+            """
+            { "rotation": 45 }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract

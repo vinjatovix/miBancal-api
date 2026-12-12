@@ -434,4 +434,36 @@ describe('MongoLocationRepository', () => {
       expect(outcome).toBe('unchanged');
     });
   });
+
+  describe('conditionalIncrementVersion', () => {
+    it('bumps the stored version when it matches', async () => {
+      const location = LocationFactory.domainBase({});
+      await repository.create(location);
+
+      await repository.conditionalIncrementVersion(location.id, 0);
+
+      const stored = await repository.findOwnedActiveById(
+        location.id,
+        location.userId
+      );
+      expect(stored?.version).toBe(1);
+    });
+
+    it('reports a location changed concurrently with a stable conflict type', async () => {
+      const location = LocationFactory.domainBase({});
+      await repository.create(location);
+
+      const rejection = await repository
+        .conditionalIncrementVersion(location.id, 99)
+        .catch((error: unknown) => error);
+
+      expect(rejection).toBeInstanceOf(DomainConflictException);
+      expect(rejection).toMatchObject({
+        errors: {
+          conflictType: 'concurrentModification',
+          locationId: location.id
+        }
+      });
+    });
+  });
 });

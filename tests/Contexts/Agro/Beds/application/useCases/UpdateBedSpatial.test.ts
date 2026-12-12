@@ -29,6 +29,17 @@ describe('UpdateBed Spatial Placement', () => {
     roles: ['user']
   };
 
+  const conflictOf = async (
+    execution: Promise<unknown>
+  ): Promise<DomainConflictException> => {
+    const error = await execution.then(
+      () => undefined,
+      (rejection: unknown) => rejection
+    );
+    expect(error).toBeInstanceOf(DomainConflictException);
+    return error as DomainConflictException;
+  };
+
   beforeEach(() => {
     repository = new BedRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
@@ -196,7 +207,95 @@ describe('UpdateBed Spatial Placement', () => {
       [CURRENT_VERSION]
     );
 
-    await expect(execution).rejects.toBeInstanceOf(DomainConflictException);
+    const conflict = await conflictOf(execution);
+    expect(conflict.errors).toEqual({
+      conflictType: 'bedOverlap',
+      bedId: existingBed.id
+    });
+  });
+
+  it('throws a domain conflict exception with bedOverlap when rotating a placed bed into a collision', async () => {
+    const location = LocationFactory.domainBase({
+      userId: createUserId(USER.id)
+    });
+    locationRepository.addToStorage(location);
+
+    const existingBed = BedFactory.create({
+      userId: createUserId(USER.id),
+      locationId: location.id,
+      width: PositiveNumber.create(100),
+      height: PositiveNumber.create(100),
+      position: { x: -20, y: 100 },
+      rotation: 0
+    });
+    repository.addToStorage(existingBed);
+
+    const targetBed = BedFactory.create({
+      userId: createUserId(USER.id),
+      locationId: location.id,
+      width: PositiveNumber.create(200),
+      height: PositiveNumber.create(50),
+      position: { x: 0, y: 0 },
+      rotation: 0
+    });
+    repository.addToStorage(targetBed);
+
+    const execution = useCase.execute(
+      {
+        id: targetBed.id,
+        rotation: 90
+      },
+      USER,
+      [CURRENT_VERSION]
+    );
+
+    const conflict = await conflictOf(execution);
+    expect(conflict.errors).toEqual({
+      conflictType: 'bedOverlap',
+      bedId: existingBed.id
+    });
+  });
+
+  it('throws a domain conflict exception with bedOverlap when resizing a placed bed into a collision', async () => {
+    const location = LocationFactory.domainBase({
+      userId: createUserId(USER.id)
+    });
+    locationRepository.addToStorage(location);
+
+    const existingBed = BedFactory.create({
+      userId: createUserId(USER.id),
+      locationId: location.id,
+      width: PositiveNumber.create(100),
+      height: PositiveNumber.create(100),
+      position: { x: 150, y: 0 },
+      rotation: 0
+    });
+    repository.addToStorage(existingBed);
+
+    const targetBed = BedFactory.create({
+      userId: createUserId(USER.id),
+      locationId: location.id,
+      width: PositiveNumber.create(100),
+      height: PositiveNumber.create(100),
+      position: { x: 0, y: 0 },
+      rotation: 0
+    });
+    repository.addToStorage(targetBed);
+
+    const execution = useCase.execute(
+      {
+        id: targetBed.id,
+        width: 200
+      },
+      USER,
+      [CURRENT_VERSION]
+    );
+
+    const conflict = await conflictOf(execution);
+    expect(conflict.errors).toEqual({
+      conflictType: 'bedOverlap',
+      bedId: existingBed.id
+    });
   });
 
   it('does not detect collision with itself when re-positioning an already placed bed', async () => {
@@ -249,5 +348,41 @@ describe('UpdateBed Spatial Placement', () => {
     );
 
     await expect(execution).rejects.toBeInstanceOf(DomainNotFoundException);
+  });
+
+  it('accepts rotating a placed round bed beside a bed that its turned bounding square would reach', async () => {
+    const location = LocationFactory.domainBase({
+      userId: createUserId(USER.id)
+    });
+    locationRepository.addToStorage(location);
+
+    const circleBed = BedFactory.circle(100, {
+      userId: createUserId(USER.id),
+      locationId: location.id,
+      position: { x: 0, y: 0 },
+      rotation: 0
+    });
+    repository.addToStorage(circleBed);
+
+    const neighbour = BedFactory.create({
+      userId: createUserId(USER.id),
+      locationId: location.id,
+      width: PositiveNumber.create(50),
+      height: PositiveNumber.create(50),
+      position: { x: -55, y: 60 },
+      rotation: 0
+    });
+    repository.addToStorage(neighbour);
+
+    const { bed: updated } = await useCase.execute(
+      {
+        id: circleBed.id,
+        rotation: 45
+      },
+      USER,
+      [CURRENT_VERSION]
+    );
+
+    expect(updated.rotation).toBe(0);
   });
 });
