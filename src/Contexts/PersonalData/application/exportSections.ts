@@ -188,6 +188,7 @@ const toBedExport = (bed: BedPrimitives): ExportedBed => ({
   width: bed.width,
   height: bed.height,
   depth: bed.depth,
+  shape: bed.shape,
   ...optional('latitude', bed.latitude),
   ...optional('longitude', bed.longitude),
   ...optional('position', mapDefined(bed.position, toPositionExport)),

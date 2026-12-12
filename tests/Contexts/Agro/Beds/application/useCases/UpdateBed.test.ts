@@ -3,6 +3,7 @@ import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/Bed
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedPrimitives } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
 import { bedDomainMapper } from '../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
+import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -41,7 +42,8 @@ describe('UpdateBed', () => {
     useCase = new UpdateBed({
       bedRepository: repository,
       plantInstanceRepository,
-      locationRepository
+      locationRepository,
+      cropSpatialService: new CropSpatialService()
     });
   });
 
@@ -397,7 +399,7 @@ describe('UpdateBed', () => {
     );
     jest.spyOn(repository, 'findOwnedActiveById').mockResolvedValueOnce(loaded);
     const rename = jest.spyOn(loaded, 'rename');
-    const resize = jest.spyOn(loaded, 'resize');
+    const reshape = jest.spyOn(loaded, 'reshape');
 
     const { bed: updated } = await useCase.execute(
       { id: bed.id, name: 'Renamed', width: bed.width.value + 10 },
@@ -407,7 +409,7 @@ describe('UpdateBed', () => {
 
     const at = rename.mock.calls[0]?.[2];
     expect(at).toBeInstanceOf(Date);
-    expect(resize.mock.calls[0]?.[2]).toBe(at);
+    expect(reshape.mock.calls[0]?.[2]).toBe(at);
     expect(updated.metadata.updatedAt).toBe(at);
   });
 
@@ -450,7 +452,7 @@ describe('UpdateBed', () => {
       expect(updated.width.value).toBe(bed.width.value);
     });
 
-    it('should neither rename nor resize for an empty update', async () => {
+    it('should neither rename nor reshape for an empty update', async () => {
       const loaded = bedDomainMapper.fromPrimitives(
         bedDomainMapper.toPrimitives(bed)
       );
@@ -458,14 +460,14 @@ describe('UpdateBed', () => {
         .spyOn(repository, 'findOwnedActiveById')
         .mockResolvedValueOnce(loaded);
       const rename = jest.spyOn(loaded, 'rename');
-      const resize = jest.spyOn(loaded, 'resize');
+      const reshape = jest.spyOn(loaded, 'reshape');
 
       const { bed: result } = await useCase.execute({ id: bed.id }, USER, [
         bed.version
       ]);
 
       expect(rename).not.toHaveBeenCalled();
-      expect(resize).not.toHaveBeenCalled();
+      expect(reshape).not.toHaveBeenCalled();
       repository.assertUpdateCalledTimes(1);
       expect(result.version).toBe(bed.version);
       expect(result.metadata).toEqual(bed.metadata);

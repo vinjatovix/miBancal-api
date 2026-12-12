@@ -72,14 +72,15 @@ Bed is NOT:
 
 ---
 
-## 5. SPATIAL MODEL `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
+## 5. SPATIAL MODEL `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58b](../../roadmap.md#iteration-58b-implement-container-volumetric-capacity-validation))]`
 
-### 5.0 Bed-Level Layout & Collision Detection (OBB / SAT) _(Implemented in [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md))_
+### 5.0 Bed-Level Layout & Collision Detection (real footprints) _(Implemented in [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md); real shapes in [Iteration 58a](../../roadmap.md#iteration-58a-round-beds-and-an-extensible-bed-shape))_
 
 Within a `Location` canvas, placed beds must not collide or overlap with each other, and must stay within the physical bounds of `Location.canvasDimensions` (when configured):
 
-- Evaluated via `BedCollisionDetector` using **Oriented Bounding Boxes (OBB)** and the **Separating Axis Theorem (SAT)**.
-- Accounts for each bed's physical `width`, `height`, canvas offset `position: { x, y }`, and `rotation` angle.
+- Evaluated through `BedFootprint`, which turns each bed into its real canvas figure (a rectangle rotated clockwise around its top-left corner, or a circle centred at `position + (width/2, height/2)`), and `figuresOverlap` from the shared spatial domain (**Separating Axis Theorem** for two rectangles; distance tests when a circle is involved). Touching is never overlapping.
+- Accounts for each bed's physical `width`, `height`, `shape`, canvas offset `position: { x, y }`, and `rotation` angle (always `0` for a circle).
+- The same footprints are compared in single placement (`PATCH /beds/{id}`, `409`) and when a placed bed changes shape or size.
 - Overlapping beds in a layout update reject the request with `400 Bad Request` (`DomainConflictException` / validation error).
 
 ### 5.1 Hybrid Bed Types
@@ -114,7 +115,7 @@ A seedbed is an ordinary bed of type `seedbed`, in any location, with its own ca
 - **Default growth status:** a crop placed in a seedbed without `growthStatus` starts as `seeded` (elsewhere `planted`).
 - **Companion advice:** family occupancy and rotation (Iterations 77–78) will skip seedbed crops. A placed seedbed lists its crops in the location layout like any placed bed, and the layout no longer computes companion links ([Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)).
 
-#### 5.1.2 Lighting and Weather Bypasses `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
+#### 5.1.2 Lighting and Weather Bypasses `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58b](../../roadmap.md#iteration-58b-implement-container-volumetric-capacity-validation))]`
 
 - `environment` effects (not implemented yet):
   - `indoor`: completely bypasses weather checking (Open-Meteo).
@@ -127,22 +128,21 @@ _(Note: For the exact definition of environmental protection level and its behav
 
 ---
 
-### 5.2 Volumetric & Geometric Properties `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
+### 5.2 Volumetric & Geometric Properties `[Shape: implemented ([Iteration 58a](../../roadmap.md#iteration-58a-round-beds-and-an-extensible-bed-shape)); volume: TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58b](../../roadmap.md#iteration-58b-implement-container-volumetric-capacity-validation))]`
 
-Based on the `bedType` and `environment`, the Bed aggregate holds different physical and environmental constraints:
+Every bed, whatever its `bedType` or `environment`, is a 2D footprint on the location canvas with `width` and `height` (cm), a `position` and a `rotation`. Containers are no exception: a pot is drawn and placed like any other bed (decided 2026-12-10; the earlier model of containers with `volumeLiters`/`depthCm` instead of width/height and no position is dropped).
 
-1. **Ground/Raised Beds (`raised_bed`, `in_ground`):**
-   - Evaluated geometrically in 2D coordinates.
-   - Requires: `width` (cm) and `height` (cm) physical dimensions.
-   - Positioning: Requires absolute `(x, y)` coordinate offsets.
-   - Boundary checks and circular collision overlapping are fully active.
-   - **Square Foot Gardening (SFG) Grid Option:** If the bed flag `isSfg` (boolean, optional, defaults to `false`) is enabled, the physical coordinate space is virtually projected as a grid of standardized **30 cm x 30 cm** cells (rounding down the standard 1-foot definition to exactly 30 cm for physical ease of measurement and clean division logic). Crop placements snap to the center of these cells.
+1. **Shape (all beds, implemented in [Iteration 58a](../../roadmap.md#iteration-58a-round-beds-and-an-extensible-bed-shape), contract decided 2026-12-11):**
+   - `shape` is an object discriminated by `kind`: `{ kind: 'rectangle' }` or `{ kind: 'circle' }`. Optional on create; omitted means `rectangle`. Any `bedType` can have any shape.
+   - `width`/`height` are always the bounding rectangle of the bed. A `circle` has `width == height` (its diameter).
+   - Clients treat an unknown `kind` as its bounding rectangle, so new shapes (a future `polygon` with `vertices` in the bed's local coordinates) do not break them. The contract keeps this honest for generated clients: the response schema `BedShape` is open (`kind` is any string, extra properties allowed), while requests use the strict `BedShapeInput` (only the known kinds, no extra properties).
+   - Crops keep coordinates from 0 to `width` and 0 to `height`, bounded by the real shape (a circle centred at `width/2, height/2`) with the crop radius rule. Bed-to-bed overlaps on the canvas use the real geometry. A circle's rotation is always `0`: a valid rotation sent for it is replaced by `0`, so its centre is `position + (width/2, height/2)`.
+   - **Square Foot Gardening (SFG) Grid Option** ([Iteration 57](../../roadmap.md#iteration-57-implement-sfg-30cm-virtual-grid-snapping)): if the bed flag `isSfg` (boolean, optional, defaults to `false`) is enabled, the physical coordinate space is virtually projected as a grid of standardized **30 cm x 30 cm** cells (rounding down the standard 1-foot definition to exactly 30 cm for physical ease of measurement and clean division logic). Crop placements snap to the center of these cells.
 
-2. **Containers (`container`):**
-   - Evaluated volumetrically.
-   - Requires: `volumeLiters` (L) and `depthCm` (cm) properties instead of width/height.
-   - Positioning: Placed without coordinates (null `position` in the virtual container).
-   - Spatial checks: Compares the plant's mature root depth requirements (e.g. 40cm for tomatoes) against the container's `depthCm`, and tracks total soil capacity (limiting the number of plant instances based on liters of soil).
+2. **Containers (`container`, [Iteration 58b](../../roadmap.md#iteration-58b-implement-container-volumetric-capacity-validation)):**
+   - Footprint: the shape and size above (a round pot is a `circle` whose diameter is `width`).
+   - Requires `volumeLiters` (the litres on the label); accepts a measured `depthCm`. Without it, the depth is estimated from the litres and the footprint area with a fixed taper factor and reported as estimated.
+   - Spatial checks: compares the plant's mature root depth with the container depth (orientative when estimated) and tracks total soil capacity against `volumeLiters`.
 
 ---
 
@@ -220,12 +220,12 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 - Two concurrent requests on the same bed: only one commits. The other answers `409`, whether the conflict is seen by the conditional version write or by MongoDB's own write-conflict detection after the retry budget (3 attempts) runs out.
 - **Known edge**: a `DELETE /beds/{id}` that loses three write conflicts against a crop placement still in flight answers `409`, not `412`. The client's tag is not stale yet when the conflict happens (the other change has not committed), so `412` would be wrong too; `409` is already part of the delete contract.
 
-### 7.3 Bed Resizing Boundary Constraint `[TARGET STATE (Pending [Iteration 65](../../roadmap.md#iteration-65-block-bed-resizing-if-active-crops-overflow-boundaries))]`
+### 7.3 Bed Resizing Boundary Constraint _(Implemented in [Iteration 58a](../../roadmap.md#iteration-58a-round-beds-and-an-extensible-bed-shape), which folds in [Iteration 65](../../roadmap.md#iteration-65-block-bed-resizing-if-active-crops-overflow-boundaries))_
 
 - To prioritize simplicity, maintainability, and allow easy correction of user setup erratas, **the Bed aggregate holds flat, static dimensions (`width`) and (`height`)** rather than a complex versioned dimensions history array.
 - Modifying these physical dimensions via the use case `UpdateBed` MUST be validated against active plant instances inside the bed.
-- **Resizing is strictly blocked and MUST throw `DomainConflictException`** if the exact center coordinate `(x, y)` of any **active** (alive) `PlantInstance` currently placed in the bed would fall outside the newly proposed `width` or `height` boundaries.
-- **Radial overflow** (where a plant's mature spacing radius extends past the bed boundaries) does NOT block the resizing operation; it will only generate a non-blocking visual/spatial warning.
+- **Resizing is strictly blocked and MUST throw `DomainConflictException`** if the exact center coordinate `(x, y)` of any **active** (not removed) `PlantInstance` currently placed in the bed would fall outside the shape and size that result from the change (`shape`, `width` or `height`); the refusal is `409` with `conflictType: bounds`. A crop marked dead but not yet removed still counts.
+- **Radial overflow** (where a plant's mature spacing radius extends past the bed boundaries) does NOT block the resizing operation. No warning is generated yet.
 - **Any inactive or soft-deleted plant instances (`status = 'removed'`) are completely ignored during this check**, allowing the user to resize a bed with erratas once they relocate or soft-delete any active plants physically violating the new borders.
 - **Decoupled Validation Responsibility (Orchestration Pattern):** The `Bed` aggregate itself does not query or load its own plant instances, maintaining the strict rule _'Bed MUST NOT contain plant business logic'_. Instead, the Application Layer use case (`UpdateBed`) orchestrates this validation: it fetches the Bed aggregate, retrieves active `PlantInstances` for that `bedId` from the standalone `PlantInstanceRepository`, and executes the boundary checking logic prior to executing the state mutation.
 
@@ -258,13 +258,13 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 - validation contract enforcement (OpenAPI-driven tests)
 - optimistic concurrency control via `version` and `If-Match` (stale version → `412`, missing `If-Match` → `428`)
 - `BedName` value object (since [Iteration 14](../../roadmap.md#iteration-14-migrate-beds-and-query-dsl-to-zod)): the name is trimmed and never blank (`InvalidArgumentException`), the same rule on create (`bedInputMapper`), rename and load (`bedDomainMapper`, `bedPersistenceMapper`)
-- `UpdateBed` accepts `name`, `width`, `height` and `depth` (validated by `updateBedRequest`, none nullable) plus the clearable `environment` and `bedType` (§5.1.1); it calls `rename`/`resize`/`reclassify` only for the fields sent, so `{}` changes nothing (no audit refresh, version kept) but still checks the version and confirms against storage. Plant instances are never changed by patching the bed
-- aggregate mutation methods: `Bed.rename(name, user)`, `Bed.resize(changes, user)` and `Bed.reclassify(changes, user)` — all throw `DomainConflictException` on a soft-deleted bed; `resize` validates each dimension with `PositiveNumber.create` before mutating (atomic: if any dimension is invalid, nothing changes)
-- in-memory audit metadata (domain-core.md Sec. 5.2): `rename`/`resize`/`reclassify` refresh `updatedAt`/`updatedBy` only on a real change; `markAsDeleted(user, at)` uses one timestamp for `deletedAt` and `updatedAt`. All of them accept an optional `at` timestamp; `UpdateBed` passes one `at` to `rename`, `resize` and `reclassify`. `UpdateBed` returns the in-memory bed after `syncVersion` (1 read + 1 write, no read-back)
+- `UpdateBed` accepts `name`, `shape`, `width`, `height` and `depth` (validated by `updateBedRequest`, none nullable) plus the clearable `environment` and `bedType` (§5.1.1); it calls `rename`/`reshape`/`reclassify` only for the fields sent, so `{}` changes nothing (no audit refresh, version kept) but still checks the version and confirms against storage. Plant instances are never changed by patching the bed
+- aggregate mutation methods: `Bed.rename(name, user)`, `Bed.reshape(changes, user)` and `Bed.reclassify(changes, user)` — all throw `DomainConflictException` on a soft-deleted bed; `reshape` takes shape and size together, asserts that a circle has equal width and height once, and validates each dimension with `PositiveNumber.create` before mutating (atomic: if any dimension is invalid, nothing changes)
+- in-memory audit metadata (domain-core.md Sec. 5.2): `rename`/`reshape`/`reclassify` refresh `updatedAt`/`updatedBy` only on a real change; `markAsDeleted(user, at)` uses one timestamp for `deletedAt` and `updatedAt`. All of them accept an optional `at` timestamp; `UpdateBed` passes one `at` to `rename`, `reshape` and `reclassify`. `UpdateBed` returns the in-memory bed after `syncVersion` (1 read + 1 write, no read-back)
 - soft deletion cascades: `DeleteBed` soft-deletes the bed first (so an outdated version answers `412` before any crop is touched) and then marks every active crop of the bed as removed with the same timestamp; deleting an already deleted bed returns `404`. Both writes run in one transaction (Sec. 7.2.2)
 - reminders of a deleted bed ([Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion)): the deletion stages `bed.deleted`, and the consumer `bed-deleted-reminder-dismissal` dismisses asynchronously, with `resolutionCode: 'bedRemoved'`, the bed's pending reminders and those of the crops that went away with it, wherever they were planned, including crops the crop cascade misses and the reconciliation sweep retires later. The deletion answer is unchanged. A bed left without active crops by a removal or a move out drops its crop-dependent reminders (`bedEmptied`, [plant-instance.md](plant-instance.md)). Rules in [reminders.md §6](reminders.md#6-cascading-invalidation-rules)
 - cross-collection transactions ([Iteration 24](../../roadmap.md#iteration-24-wrap-cross-aggregate-mutations-in-acid-transactions)): placing, moving and removing a crop, and deleting a bed, change the bed and its crops together or not at all
-- spatial positioning and rotation inside locations ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)): `position: { x, y }` and `rotation` in `[0, 359]` degrees, `updatePosition`/`updateRotation` aggregate methods, layout orchestration and OBB/SAT collision detection via `BedCollisionDetector`
+- spatial positioning and rotation inside locations ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)): `position: { x, y }` and `rotation` in `[0, 359]` degrees, `updatePosition`/`updateRotation` aggregate methods, layout orchestration and collision detection of the real shapes via `BedFootprint`
 
 ### Partial
 

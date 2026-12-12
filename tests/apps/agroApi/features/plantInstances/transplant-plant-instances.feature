@@ -301,3 +301,22 @@ Feature: Transplant crops between beds and locations
         Then the response status code should be 400
         And response matches OpenAPI contract
         And exactly 0 "plant-instance.transplanted" outbox records should be staged
+
+    # Round beds
+
+    Scenario: A seedling is transplanted into a round pot where it fits
+        Given a round bed "Pot" of 60 cm exists in location "Garden"
+        And a seeded crop "seedling" sown on "2026-03-01" grows in bed "Tray" at 5, 5
+        When I transplant the crops "seedling" on "2026-04-15" to bed "Pot" in a row from 30, 30 every 10 cm
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response crop "seedling" should be in bed "Pot" at 30, 30
+
+    Scenario: A seedling cannot be transplanted into the corner of a round pot
+        Given a round bed "Pot" of 60 cm exists in location "Garden"
+        And a seeded crop "seedling" sown on "2026-03-01" grows in bed "Tray" at 5, 5
+        When I transplant the crops "seedling" on "2026-04-15" to bed "Pot" in a row from 4, 4 every 10 cm
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the response body matches "bounds" for field "errors.conflictType"
+        And the bed "Tray" should hold 1 active crops

@@ -15,7 +15,7 @@ It is responsible for:
 - Two-tier spatial reference system (local Bed coordinate space vs. global Location canvas space).
 - Plant placement validation.
 - Spatial collision detection (geometric bed-level and volumetric container-level).
-- Bed-level collision detection in site layouts (`BedCollisionDetector` via OBB/SAT).
+- Bed-level collision detection in site layouts (`BedFootprint` and the shared `figuresOverlap`, for rectangles and circles).
 - Dynamic companionship proximity checks (`ecologicalReport`).
 - Microclimatic solar suitability checks.
 - Coordinate system consistency.
@@ -29,7 +29,7 @@ It MUST NOT depend on persistence or API layers.
 Includes:
 
 - `SpatialService` / `CropSpatialService` (pure computations, validation, and report generation).
-- `BedCollisionDetector` (validates bed-to-bed overlaps and boundary confinement via OBB/SAT).
+- `BedFootprint` (Beds domain: a bed's outline and canvas footprint by shape) with the shared geometry in `Agro/shared/domain/spatial` (`Figure`, `figureContainsPoint`, `figuresOverlap`).
 - `Vector2D` (shared 2D vector mathematics and transformation primitives).
 - `SpatialContext` (environment state encapsulation).
 - Distance and overlap validation logic.
@@ -115,13 +115,13 @@ Plants located near the perimeter of a bed can exert beneficial or harmful effec
 
 ---
 
-## 4.5 Bed-Level Collision Detection (OBB / SAT) (Feature 052)
+## 4.5 Bed-Level Collision Detection (shared figures) (Feature 052, Iteration 58a)
 
 When planning bed placement on a location canvas (`PATCH /api/v1/locations/:id/beds-layout`):
 
-- `BedCollisionDetector` models each rotated rectangular bed as an **Oriented Bounding Box (OBB)**.
+- `BedFootprint` models each bed as a `Figure` from the shared spatial domain: a convex polygon (a rectangle rotated around its top-left corner) or a circle (centred at `position + (width/2, height/2)`). The same figures serve crops (`figureContainsPoint` against the bed's outline) and, later, greenhouses.
 - Validates confinement within `Location.canvasDimensions` (all 4 corners of each bed must remain within $[0, \text{canvasWidth}] \times [0, \text{canvasHeight}]$).
-- Validates pairwise separation using the **Separating Axis Theorem (SAT)** across the 4 candidate projection axes formed by the edges of both boxes.
+- Validates pairwise separation with `figuresOverlap`: the **Separating Axis Theorem** for two polygons, centre distance for two circles, and centre-inside or nearest-edge distance for a circle and a polygon. Touching is never overlapping.
 - Any intersection or boundary violation halts execution with a domain validation error.
 
 ---
@@ -134,7 +134,7 @@ Neither plant-to-plant overlap nor bed boundary validation is blocking. Spacing 
 
 **Critical Exception (Geometric Hard Collision) `[TARGET STATE (Pending [Iteration 59](../../roadmap.md#iteration-59-block-exact-0cm-geometric-overlaps))]`:** To prevent impossible physical overlays, an exact geometric collision (where the distance between any two active plant instances is exactly $0\text{cm}$ or they occupy the exact same physical coordinates) remains strictly **blocking** and MUST throw a domain exception (halting execution and returning a 400 Bad Request error).
 
-_Migration Note: In the current codebase, `BasicSpatialService.ts` throws a hard `InvalidArgumentException` on any collision or out-of-bounds, halting execution and returning a 400 Bad Request error. Transitioning these validations to a non-blocking advisory model (where alerts are recorded and returned without interrupting mutations, except for the exact $0\text{cm}$ geometric collision) is a target state slated for the Phase 4 Spatial Bed Design iterations._
+_Migration Note: In the current codebase, `CropSpatialService` answers a collision or an out-of-bounds crop with a `409` (`conflictType: bounds` for the bounds, now checked against the bed's real shape). Transitioning these validations to a non-blocking advisory model (where alerts are recorded and returned without interrupting mutations, except for the exact $0\text{cm}$ geometric collision) is a target state slated for the Phase 4 Spatial Bed Design iterations._
 
 All dimensional comparisons rely on `PositiveNumber` value objects.
 
@@ -173,12 +173,12 @@ The rule keys tell the two collisions apart: `rule: 'onePerPosition'` and `coord
     > _Historical note: earlier revisions required $\text{distance} \ge \max(\text{spacingCm}_1.\text{max}, \text{spacingCm}_2.\text{max})$ (the full optimal planting frame). Feature 054 replaced that frame-based rule with the vital-radius overlap above, because the frame rejected agronomically valid plantings and did not match the circles shown to the user._
 - Boundary checks verify that the center coordinate $(x, y)$ of each plant lies within the $(0, 0)$ to $(\text{width}, \text{height})$ coordinate plane.
 
-### 5.1.2 Volumetric Collision & Soil Constraint (Containers) `[TARGET STATE (Pending [Iteration 58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
+### 5.1.2 Volumetric Collision & Soil Constraint (Containers) `[TARGET STATE (Pending [Iteration 58b](../../roadmap.md#iteration-58b-implement-container-volumetric-capacity-validation))]`
 
 - Used for the `container` bed type.
 - **Root Depth Constraint:** Compares the plant's mature root depth requirements (e.g., 40cm for tomatoes) against the container's physical `depthCm`. Emits alerts if the container is too shallow.
 - **Soil Volume Capacity:** Tracks total soil capacity. Each plant species requires a minimum volume in liters. The service aggregates the total volume of all active plant instances and compares it against the container's `volumeLiters`. Emits a soil exhaustion warning if the capacity is exceeded.
-- **No Coordinate Checks:** Placed without coordinates (coordinates are `null` in virtual containers), bypassing coordinate-plane overlapping checks.
+- **Coordinates still apply:** a container is drawn and placed like any bed (decided 2026-12-10), with its footprint from [Iteration 58a](../../roadmap.md#iteration-58a-round-beds-and-an-extensible-bed-shape) (a round pot is a `circle`), so crop bounds and spacing are checked on it as on any bed. `depthCm` is optional: without it the depth is estimated from `volumeLiters` and the footprint area, and the root-depth check is orientative ([bed.md §5.2](bed.md)).
 
 ### 5.1.3 Square Foot Gardening (SFG) Grid Conversion & Snapping `[TARGET STATE (Pending [Iteration 57](../../roadmap.md#iteration-57-implement-sfg-30cm-virtual-grid-snapping))]`
 
@@ -318,11 +318,11 @@ To support real-time visual drag-and-drop on a spatial canvas (using rendering e
 - Vector2D domain spatial value object and mathematical operations ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
 - ~~SpatialProjectionService and CrossBedCompanionService~~ ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)): removed with the layout's companion graph in [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out).
 - `CropPlacementRule` (`spacing` | `onePerPosition`): plant spacing in garden beds, one crop per position in seedbeds (§5.1.0, [Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
-- BedCollisionDetector (OBB/SAT bed-to-bed collision detection and canvas boundary confinement) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
+- BedFootprint and the shared figure geometry (rectangle and circle bed-to-bed collision detection) ([Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md)).
 
 ## Pending `[TARGET STATE (Pending Phase 9, 10 & 13 Iterations)]`
 
-- Container volumetric & capacity collision rules `[TARGET STATE (Pending [Iteration 58](../../roadmap.md#iteration-58-implement-container-volumetric-capacity-validation))]`
+- Container volumetric & capacity collision rules `[TARGET STATE (Pending [Iteration 58b](../../roadmap.md#iteration-58b-implement-container-volumetric-capacity-validation))]`
 - Sun exposure microclimate matching `[TARGET STATE (Pending [Iteration 62](../../roadmap.md#iteration-62-validate-localized-sun-exposure-against-plant-preferences))]`
 - PlantRelation companions graph proximity queries (`ecologicalReport`) `[TARGET STATE (Pending Iterations [37](../../roadmap.md#iteration-37-implement-plantrelation-aggregate-and-repository), [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [64](../../roadmap.md#iteration-64-scale-down-advisory-spacing-for-beneficial-companions))]`
 - 36-month Crop rotation event analytics `[TARGET STATE (Pending [Iteration 77](../../roadmap.md#iteration-77-compute-36-month-family-occupancy-via-db-aggregation))]`

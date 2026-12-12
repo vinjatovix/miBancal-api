@@ -1,6 +1,7 @@
 import type { Binary, UUID } from 'mongodb';
 import type { BedPrimitives } from '../../../domain/entities/types/BedPrimitives.js';
 import type { BedEnvironment } from '../../../domain/valueObjects/BedEnvironment.js';
+import type { BedShape } from '../../../domain/valueObjects/BedShape.js';
 import type { BedType } from '../../../domain/valueObjects/BedType.js';
 
 export type MongoBedDocument = {
@@ -11,6 +12,7 @@ export type MongoBedDocument = {
   width: number;
   height: number;
   depth: number;
+  shape: BedShape;
   latitude?: number;
   longitude?: number;
   position?: { x: number; y: number } | null;

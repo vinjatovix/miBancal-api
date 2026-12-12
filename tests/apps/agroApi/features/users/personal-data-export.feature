@@ -43,6 +43,10 @@ Feature: Personal data export
       { "status": "deleted", "deletedAt": "2026-11-16T10:00:00.000Z" }
       """
     And the export entry "active bed" of section "beds" should not have the field "deletedAt"
+    And the export entry "active bed" of section "beds" should contain
+      """
+      { "shape": { "kind": "rectangle" } }
+      """
     And response matches OpenAPI contract
 
   Scenario: An ended crop appears next to the growing one with how and when it ended

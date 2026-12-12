@@ -611,7 +611,7 @@ No mutation allowed
 
 - A Bed optionally references a `Location` (owned by the same user) at creation/update time; the location's `latitude` and `longitude`, when set, are copied into the Bed as a static, immutable snapshot. The `User` aggregate carries no geography.
 - Beds placed within a `Location` canvas have 2D offsets (`position: { x, y }`) and rotational orientation (`rotation: 0–359`).
-- The Location coordinates spatial arrangement, validating bed bounds and avoiding overlaps via `BedCollisionDetector` (OBB/SAT).
+- The Location coordinates spatial arrangement, validating bed bounds and avoiding overlaps of the real bed shapes via `BedFootprint`.
 - The layout read lists the active crops of each placed bed in the bed's local coordinates; it neither projects them into canvas space nor computes cross-bed companion links ([Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)).
 
 ---

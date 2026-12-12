@@ -30,6 +30,74 @@ Given('a bed exists', async function (this: AgroWorld) {
   this.bedId = bed.id;
 });
 
+Given(
+  'a round bed of {int} cm exists',
+  async function (this: AgroWorld, diameter: number) {
+    const bed = await BedSeeder(
+      suite().httpServer,
+      tokenFor(this, 'user')
+    ).createOne({
+      width: diameter,
+      height: diameter,
+      shape: { kind: 'circle' }
+    });
+
+    this.bedId = bed.id;
+  }
+);
+
+Given(
+  'a round bed of {int} cm exists with type {string}',
+  async function (this: AgroWorld, diameter: number, bedType: string) {
+    const bed = await BedSeeder(
+      suite().httpServer,
+      tokenFor(this, 'user')
+    ).createOne({
+      width: diameter,
+      height: diameter,
+      shape: { kind: 'circle' },
+      bedType: assertBedType(bedType)
+    });
+
+    this.bedId = bed.id;
+  }
+);
+
+Given(
+  'a bed of {int} by {int} cm exists',
+  async function (this: AgroWorld, width: number, height: number) {
+    const bed = await BedSeeder(
+      suite().httpServer,
+      tokenFor(this, 'user')
+    ).createOne({ width, height });
+
+    this.bedId = bed.id;
+  }
+);
+
+Then(
+  'the stored bed should have the shape {string}',
+  async function (this: AgroWorld, kind: string) {
+    const stored = await rawCollection('beds').findOne({
+      _id: toMongoId(this.bedId ?? '')
+    });
+
+    assert.deepEqual((stored as { shape?: unknown } | null)?.shape, { kind });
+  }
+);
+
+Then(
+  'the stored bed should have the width {int} and the rotation {int}',
+  async function (this: AgroWorld, width: number, rotation: number) {
+    const stored = await rawCollection('beds').findOne({
+      _id: toMongoId(this.bedId ?? '')
+    });
+
+    assert.propertyVal(stored, 'width', width);
+    assert.propertyVal(stored, 'rotation', rotation);
+  }
+);
+
 Given('the bed has a plant', async function (this: AgroWorld) {
   const bedId = this.bedId;
   if (bedId === undefined) {

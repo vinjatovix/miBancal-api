@@ -12,9 +12,14 @@ import {
 } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { PositiveNumber } from '../../../../shared/domain/valueObject/PositiveNumber.js';
+import type {
+  Figure,
+  ShapeOutline
+} from '../../../shared/domain/spatial/Figure.js';
 import type { BedId } from '../BedId.js';
 import { BedName } from '../BedName.js';
 import { BedDeleted } from '../events/index.js';
+import { BedFootprint } from '../services/spatial/BedFootprint.js';
 import {
   type BedClassification,
   pickBedClassification
@@ -24,10 +29,15 @@ import {
   type BedEnvironment
 } from '../valueObjects/BedEnvironment.js';
 import { BedRotation } from '../valueObjects/BedRotation.js';
+import {
+  assertBedShape,
+  assertShapeFitsSize,
+  type BedShape
+} from '../valueObjects/BedShape.js';
 import { assertBedType, type BedType } from '../valueObjects/BedType.js';
 import type { BedClassificationChanges } from './types/BedClassificationChanges.js';
-import type { BedDimensionsChanges } from './types/BedDimensionsChanges.js';
 import type { BedGeographicSnapshot } from './types/BedGeographicSnapshot.js';
+import type { BedGeometryChanges } from './types/BedGeometryChanges.js';
 import type { BedPosition } from './types/BedPosition.js';
 import type { BedProps } from './types/BedProps.js';
 
@@ -47,9 +57,12 @@ export class Bed extends AggregateRoot<BedId> {
   constructor(props: BedProps) {
     super(props.id);
     assertClassification(props);
+    const shape = assertBedShape(props.shape);
+    assertShapeFitsSize(shape, props.width.value, props.height.value);
 
     this.props = Object.freeze({
       ...props,
+      shape,
       version: props.version ?? 0
     });
   }
@@ -92,6 +105,28 @@ export class Bed extends AggregateRoot<BedId> {
 
   get depth(): PositiveNumber {
     return this.props.depth;
+  }
+
+  get shape(): BedShape {
+    return this.props.shape;
+  }
+
+  get outline(): ShapeOutline {
+    return BedFootprint.outline(
+      this.props.shape,
+      this.props.width.value,
+      this.props.height.value
+    );
+  }
+
+  footprintAt(position: BedPosition, rotation: number): Figure {
+    return BedFootprint.onCanvas(
+      this.props.shape,
+      this.props.width.value,
+      this.props.height.value,
+      position,
+      rotation
+    );
   }
 
   get latitude(): number | undefined {
@@ -145,15 +180,19 @@ export class Bed extends AggregateRoot<BedId> {
     this.commit({ name: next }, user, at);
   }
 
-  resize(
-    changes: BedDimensionsChanges,
+  reshape(
+    changes: BedGeometryChanges,
     user: string,
     at: Date = new Date()
   ): void {
     if (this.isDeleted) {
-      throw new DomainConflictException('Cannot resize a deleted bed');
+      throw new DomainConflictException('Cannot reshape a deleted bed');
     }
 
+    const shape =
+      changes.shape !== undefined
+        ? assertBedShape(changes.shape)
+        : this.props.shape;
     const width =
       changes.width !== undefined
         ? this.buildDimension(changes.width, 'width')
@@ -167,12 +206,16 @@ export class Bed extends AggregateRoot<BedId> {
         ? this.buildDimension(changes.depth, 'depth')
         : this.props.depth;
 
+    assertShapeFitsSize(shape, width.value, height.value);
+
     const before = {
+      shape: this.props.shape.kind,
       width: this.props.width.value,
       height: this.props.height.value,
       depth: this.props.depth.value
     };
     const after = {
+      shape: shape.kind,
       width: width.value,
       height: height.value,
       depth: depth.value
@@ -180,7 +223,11 @@ export class Bed extends AggregateRoot<BedId> {
 
     if (!hasStateChanged(before, after)) return;
 
-    this.commit({ width, height, depth }, user, at);
+    this.commit(
+      { shape, width, height, depth, ...this.circleRotationReset(shape) },
+      user,
+      at
+    );
   }
 
   reclassify(
@@ -214,7 +261,7 @@ export class Bed extends AggregateRoot<BedId> {
 
   /**
    * Sets/replaces the geographic coordinates snapshot (`geo`) or clears it (`null`),
-   * mirroring `rename`/`resize`. No-op when the resolved snapshot does not change.
+   * mirroring `rename`/`reshape`. No-op when the resolved snapshot does not change.
    */
   applyLocationSnapshot(
     geo: BedGeographicSnapshot | null,
@@ -339,17 +386,18 @@ export class Bed extends AggregateRoot<BedId> {
       );
     }
 
-    const rotation = new BedRotation(bedRotation);
+    const validated = new BedRotation(bedRotation).value;
+    const rotation = this.effectiveRotation(validated);
 
-    let netOrientation = rotation.value;
+    let netOrientation = rotation;
     if (canvasNorthAngle !== undefined) {
-      netOrientation = (canvasNorthAngle + rotation.value) % 360;
+      netOrientation = (canvasNorthAngle + rotation) % 360;
     }
 
     this.commit(
       {
         position,
-        rotation: rotation.value,
+        rotation,
         netOrientation
       },
       actor,
@@ -378,6 +426,22 @@ export class Bed extends AggregateRoot<BedId> {
       ...changes,
       metadata: Metadata.update(this.props.metadata, user, at)
     });
+  }
+
+  private effectiveRotation(requested: number): number {
+    return this.props.shape.kind === 'circle' ? 0 : requested;
+  }
+
+  private circleRotationReset(
+    shape: BedShape
+  ): Pick<BedProps, 'rotation' | 'netOrientation'> {
+    const { rotation, netOrientation } = this.props;
+    if (shape.kind !== 'circle' || !rotation) return {};
+
+    return {
+      rotation: 0,
+      netOrientation: ((netOrientation ?? rotation) - rotation + 360) % 360
+    };
   }
 
   private buildDimension(value: number, field: string): PositiveNumber {

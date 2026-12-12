@@ -3,6 +3,7 @@ import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantIns
 import { plantInstanceDomainMapper } from '../../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstanceDomainMapper.js';
 import { plantInstancePersistenceMapper } from '../../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
+import { OutlineMother } from '../../../Beds/domain/mothers/OutlineMother.js';
 import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
 
 describe('PlantInstance (Positionless Crop)', () => {
@@ -46,7 +47,7 @@ describe('PlantInstance (Positionless Crop)', () => {
 
   it('is ignored by CropSpatialService during neighbor collision checks', () => {
     const spatialService = new CropSpatialService();
-    const bed = { width: 100, height: 100 };
+    const bed = OutlineMother.rectangle(100, 100);
     const proposed = { position: { x: 20, y: 20 }, vitalRadiusCm: 15 };
     const existingCrops = [
       {

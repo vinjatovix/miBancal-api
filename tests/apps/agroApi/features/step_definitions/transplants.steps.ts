@@ -128,6 +128,29 @@ Given(
 );
 
 Given(
+  'a round bed {string} of {int} cm exists in location {string}',
+  async function (
+    this: AgroWorld,
+    name: string,
+    diameter: number,
+    locationName: string
+  ) {
+    const bed = await BedSeeder(
+      suite().httpServer,
+      tokenFor(this, 'user')
+    ).createOne({
+      name,
+      locationId: named(this, locationName),
+      width: diameter,
+      height: diameter,
+      shape: { kind: 'circle' }
+    });
+
+    this.namedIds.set(name, bed.id);
+  }
+);
+
+Given(
   'a {word} crop {string} sown on {string} grows in bed {string} at {int}, {int}',
   async function (
     this: AgroWorld,

@@ -1672,7 +1672,10 @@ paths:
       summary: Batch update bed spatial coordinates and rotations within a location canvas
       description: >
         Applies batch placement or relocation of beds in a single optimistic concurrency transaction.
-        Enforces 2D boundary clamping and spatial non-collision (Axis-Aligned Bounding Box overlap detection).
+        Placed beds must not overlap: each bed is checked with its real shape (a rectangle
+        rotated around its top-left corner, or a circle centred at `position` + (`width`/2,
+        `height`/2)), not its bounding box, and touching is not overlapping. An overlap → 400.
+        A rotation sent for a circle is accepted and stored as 0.
       security:
         - bearerAuth: []
       parameters:
@@ -6730,6 +6733,7 @@ components:
           width,
           height,
           depth,
+          shape,
           plantInstances,
           metadata,
           deleted,
@@ -6754,6 +6758,8 @@ components:
           $ref: '#/components/schemas/BedDimension'
         depth:
           $ref: '#/components/schemas/BedDimension'
+        shape:
+          $ref: '#/components/schemas/BedShape'
         latitude:
           $ref: '#/components/schemas/Latitude'
           description: Snapshotted latitude from the referenced location at create/update time.
@@ -6768,7 +6774,8 @@ components:
           type: integer
           minimum: 0
           maximum: 359
-          description: Clockwise rotation in degrees around bed origin.
+          description: >-
+            Clockwise rotation in degrees around bed origin. Always 0 for a circle.
           example: 90
         netOrientation:
           type: integer
@@ -6818,9 +6825,64 @@ components:
           readOnly: true
 
     BedDimension:
-      description: A positive finite JSON number (numeric strings are rejected).
+      description: >-
+        A positive finite JSON number (numeric strings are rejected). It
+        measures the bed's bounding rectangle; a circle's diameter.
       type: number
       exclusiveMinimum: 0
+
+    BedShape:
+      description: >
+        The figure that fills the bed's bounding rectangle (`width` × `height`,
+        in the bed's local frame), discriminated by `kind`.
+        `rectangle`: the whole bounding rectangle.
+        `circle`: the circle of diameter `width` (always equal to `height`)
+        centred at (`width`/2, `height`/2); on the location canvas its centre is
+        `position` + (`width`/2, `height`/2) and its `rotation` is always 0.
+        This response schema is open on purpose: more kinds may be added
+        without a new API version (for example a `polygon` with `vertices` in
+        the bed's local coordinates), each carrying its own properties. A client
+        that meets a `kind` it does not know MUST treat the bed as its bounding
+        rectangle and draw it with `width`, `height`, `position` and `rotation`.
+        Requests only accept the kinds in `BedShapeInput`.
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          description: Known values today are `rectangle` and `circle`.
+          example: circle
+
+    BedShapeInput:
+      description: >
+        A shape the server accepts in a request, discriminated by `kind`. Same
+        meaning as `BedShape`; an unknown `kind` or extra properties → 400.
+      oneOf:
+        - $ref: '#/components/schemas/RectangleBedShape'
+        - $ref: '#/components/schemas/CircleBedShape'
+      discriminator:
+        propertyName: kind
+        mapping:
+          rectangle: '#/components/schemas/RectangleBedShape'
+          circle: '#/components/schemas/CircleBedShape'
+
+    RectangleBedShape:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [rectangle]
+
+    CircleBedShape:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [circle]
 
     BedEnvironment:
       type: string
@@ -6857,6 +6919,14 @@ components:
           $ref: '#/components/schemas/BedDimension'
         depth:
           $ref: '#/components/schemas/BedDimension'
+        shape:
+          description: >
+            Optional; omitted means `{ kind: rectangle }`. A `circle` needs
+            `width` equal to `height` (400 otherwise). `null`, a missing or
+            unknown `kind`, or extra properties → 400. Any `bedType` and
+            `environment` go with any shape.
+          allOf:
+            - $ref: '#/components/schemas/BedShapeInput'
         locationId:
           type: string
           format: uuid
@@ -6887,6 +6957,13 @@ components:
         and audit data). Setting `outdoor` on a bed with no environment, or
         clearing an explicit `outdoor`, is a real change.
         Raw geographic fields are never accepted here. Plants are never placed by patching the bed.
+        `shape` can be replaced, alone or together with `width`/`height`, but not
+        cleared (`null` → 400). Every shape, width or height change is refused with
+        409 (`conflictType: bounds`) when an active crop would fall outside the
+        resulting shape, and, on a placed bed, with 409 when the new footprint
+        overlaps another placed bed of the location. A circle needs equal width and
+        height after the change (400). Turning a placed bed into a circle sets its
+        rotation to 0, and a rotation sent for a circle is accepted and stored as 0.
       type: object
       additionalProperties: false
       properties:
@@ -6898,6 +6975,8 @@ components:
           $ref: '#/components/schemas/BedDimension'
         depth:
           $ref: '#/components/schemas/BedDimension'
+        shape:
+          $ref: '#/components/schemas/BedShapeInput'
         locationId:
           type: string
           format: uuid
@@ -8883,7 +8962,17 @@ components:
     PlacedBedSummary:
       type: object
       required:
-        [id, name, width, height, position, rotation, netOrientation, crops]
+        [
+          id,
+          name,
+          width,
+          height,
+          shape,
+          position,
+          rotation,
+          netOrientation,
+          crops
+        ]
       properties:
         id:
           type: string
@@ -8897,6 +8986,8 @@ components:
         height:
           type: number
           example: 240
+        shape:
+          $ref: '#/components/schemas/BedShape'
         position:
           $ref: '#/components/schemas/BedPosition'
         rotation:
@@ -8957,7 +9048,7 @@ components:
 
     UnplacedBedSummary:
       type: object
-      required: [id, name, width, height, position, rotation]
+      required: [id, name, width, height, shape, position, rotation]
       properties:
         id:
           type: string
@@ -8971,6 +9062,8 @@ components:
         height:
           type: number
           example: 120
+        shape:
+          $ref: '#/components/schemas/BedShape'
         position:
           type: object
           nullable: true
@@ -9020,7 +9113,7 @@ components:
 
     LocationBedSummary:
       type: object
-      required: [id, name, width, height, depth, position, rotation]
+      required: [id, name, width, height, depth, shape, position, rotation]
       properties:
         id:
           type: string
@@ -9033,6 +9126,8 @@ components:
           type: number
         depth:
           type: number
+        shape:
+          $ref: '#/components/schemas/BedShape'
         position:
           type: object
           nullable: true
@@ -9789,7 +9884,8 @@ components:
     ExportedBed:
       type: object
       additionalProperties: false
-      required: [id, name, width, height, depth, status, createdAt, updatedAt]
+      required:
+        [id, name, width, height, depth, shape, status, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         locationId:
@@ -9800,6 +9896,7 @@ components:
         width: { type: number }
         height: { type: number }
         depth: { type: number }
+        shape: { $ref: '#/components/schemas/BedShape' }
         latitude: { type: number }
         longitude: { type: number }
         position: { $ref: '#/components/schemas/BedPosition' }

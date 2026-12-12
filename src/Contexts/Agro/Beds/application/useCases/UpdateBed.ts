@@ -7,11 +7,14 @@ import {
 } from '../../../../shared/domain/errors/index.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import type { CropSpatialService } from '../../../PlantInstances/domain/services/CropSpatialService.js';
 import type { Bed } from '../../domain/entities/Bed.js';
+import type { BedChanges } from '../../domain/entities/types/BedChanges.js';
 import type { BedGeographicSnapshot } from '../../domain/entities/types/BedGeographicSnapshot.js';
 import type { BedPosition } from '../../domain/entities/types/BedPosition.js';
+import type { BedPrimitives } from '../../domain/entities/types/BedPrimitives.js';
 import type { BedRepository } from '../../domain/repositories/interfaces/BedRepository.js';
-import { BedCollisionDetector } from '../../domain/services/spatial/BedCollisionDetector.js';
+import { BedFootprint } from '../../domain/services/spatial/BedFootprint.js';
 import { bedDomainMapper } from '../../mappers/bedDomainMapper.js';
 import { bedInputMapper } from '../../mappers/bedInputMapper.js';
 import { attachCropsToBed, type BedWithCrops } from './attachCrops.js';
@@ -22,21 +25,33 @@ export type UpdateBedDependencies = {
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
   locationRepository: LocationRepository;
+  cropSpatialService: CropSpatialService;
 };
+
+const hasOutlineChanged = (
+  before: BedPrimitives,
+  after: BedPrimitives
+): boolean =>
+  before.shape.kind !== after.shape.kind ||
+  before.width !== after.width ||
+  before.height !== after.height;
 
 export class UpdateBed {
   private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly locationRepository: LocationRepository;
+  private readonly cropSpatialService: CropSpatialService;
 
   constructor({
     bedRepository,
     plantInstanceRepository,
-    locationRepository
+    locationRepository,
+    cropSpatialService
   }: UpdateBedDependencies) {
     this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.locationRepository = locationRepository;
+    this.cropSpatialService = cropSpatialService;
   }
 
   async execute(
@@ -61,8 +76,8 @@ export class UpdateBed {
     if (changes.name !== undefined) {
       bed.rename(changes.name, user.username, at);
     }
-    if (Object.keys(changes.dimensions).length > 0) {
-      bed.resize(changes.dimensions, user.username, at);
+    if (Object.keys(changes.geometry).length > 0) {
+      bed.reshape(changes.geometry, user.username, at);
     }
     if (Object.keys(changes.classification).length > 0) {
       bed.reclassify(changes.classification, user.username, at);
@@ -77,9 +92,7 @@ export class UpdateBed {
       bed.relocate(changes.locationId, geo, user.username, at);
     }
 
-    if (changes.position !== undefined || changes.rotation !== undefined) {
-      await this.handleSpatialPlacement(bed, changes, user, at);
-    }
+    await this.settleSpatialChanges(bed, before, changes, user, at);
 
     const after = bedDomainMapper.toPrimitives(bed);
 
@@ -88,6 +101,48 @@ export class UpdateBed {
 
     return attachCropsToBed(this.plantInstanceRepository, bed, user.id, {
       embedCrops: false
+    });
+  }
+
+  private async settleSpatialChanges(
+    bed: Bed,
+    before: BedPrimitives,
+    changes: BedChanges,
+    user: UserSessionInfo,
+    at: Date
+  ): Promise<void> {
+    const outlineChanged = hasOutlineChanged(
+      before,
+      bedDomainMapper.toPrimitives(bed)
+    );
+    if (outlineChanged) {
+      await this.assertCropsStayInside(bed, user.id);
+    }
+
+    if (changes.position !== undefined || changes.rotation !== undefined) {
+      await this.handleSpatialPlacement(bed, changes, user, at);
+    } else if (outlineChanged && bed.position) {
+      await this.validatePlacementAndBumpLocation(
+        bed,
+        bed.position,
+        bed.rotation ?? 0,
+        user.id
+      );
+    }
+  }
+
+  private async assertCropsStayInside(bed: Bed, userId: string): Promise<void> {
+    const crops = await this.plantInstanceRepository.findActiveByBedId(
+      bed.id,
+      userId
+    );
+
+    this.cropSpatialService.assertCropsInside({
+      bed: bed.outline,
+      crops: crops.map((crop) => ({
+        id: crop.id,
+        position: crop.position && { x: crop.position.x, y: crop.position.y }
+      }))
     });
   }
 
@@ -155,30 +210,30 @@ export class UpdateBed {
       bed.locationId
     );
 
-    const targetObb = BedCollisionDetector.getOBB(
-      position,
-      bed.width.value,
-      bed.height.value,
-      rotation
-    );
-
     const siblings = await this.bedRepository.findByUserId(userId, {
       locationId: bed.locationId
     });
-    for (const sibling of siblings) {
-      if (sibling.id !== bed.id && sibling.position) {
-        const siblingObb = BedCollisionDetector.getOBB(
-          sibling.position,
-          sibling.width.value,
-          sibling.height.value,
-          sibling.rotation ?? 0
-        );
-        if (BedCollisionDetector.checkCollision(targetObb, siblingObb)) {
-          throw new DomainConflictException(
-            `Bed placement collides with existing bed: ${sibling.id}`
-          );
-        }
-      }
+    const placedSiblings = siblings.flatMap((sibling) =>
+      sibling.id !== bed.id && sibling.position
+        ? [
+            {
+              id: sibling.id,
+              figure: sibling.footprintAt(
+                sibling.position,
+                sibling.rotation ?? 0
+              )
+            }
+          ]
+        : []
+    );
+    const collision = BedFootprint.firstOverlap(
+      bed.footprintAt(position, rotation),
+      placedSiblings
+    );
+    if (collision) {
+      throw new DomainConflictException(
+        `Bed placement collides with existing bed: ${collision.id}`
+      );
     }
 
     await this.locationRepository.conditionalIncrementVersion(

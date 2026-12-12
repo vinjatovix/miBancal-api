@@ -127,10 +127,7 @@ export class PlacePlantInstanceBatch {
       });
 
       this.cropSpatialService.validateBatchPlacement({
-        bed: {
-          width: bed.width.value,
-          height: bed.height.value
-        },
+        bed: bed.outline,
         items: spatialItems,
         existingCrops,
         rule: placementRuleFor(bed.bedType)

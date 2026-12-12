@@ -93,6 +93,26 @@ describe('ExportPersonalData', () => {
   });
 
   describe('sections', () => {
+    it('exports the shape of every bed', async () => {
+      const { id: userId } = account();
+      const rectangle = BedFactory.create({ userId: createUserId(userId) });
+      const round = BedFactory.circle(40, { userId: createUserId(userId) });
+      bedRepository.addToStorage(rectangle);
+      bedRepository.addToStorage(round);
+
+      const document = await exportFor(userId);
+
+      expect(document.beds).toContainEqual(
+        expect.objectContaining({
+          id: rectangle.id,
+          shape: { kind: 'rectangle' }
+        })
+      );
+      expect(document.beds).toContainEqual(
+        expect.objectContaining({ id: round.id, shape: { kind: 'circle' } })
+      );
+    });
+
     it('exports gardens and beds in every state, marking the deleted ones with their deletion time', async () => {
       const { id: userId } = account();
       const garden = LocationFactory.domainBase({

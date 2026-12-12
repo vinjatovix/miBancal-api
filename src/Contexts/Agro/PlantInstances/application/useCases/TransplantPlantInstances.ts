@@ -229,7 +229,7 @@ export class TransplantPlantInstances {
 
     positioned.forEach(({ target, moves: group }, groupIndex) => {
       this.cropSpatialService.validateBatchMovement({
-        bed: { width: target.width.value, height: target.height.value },
+        bed: target.outline,
         items: group.map((move) => this.spatialItemOf(move, vitalRadii)),
         existingCrops: neighbours[groupIndex] ?? [],
         excludeCropIds,

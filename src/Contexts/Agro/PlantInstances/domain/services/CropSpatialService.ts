@@ -1,4 +1,6 @@
 import { DomainConflictException } from '../../../../shared/domain/errors/index.js';
+import type { ShapeOutline } from '../../../shared/domain/spatial/Figure.js';
+import { figureContainsPoint } from '../../../shared/domain/spatial/figureContainsPoint.js';
 import type { CropPlacementRule } from './CropPlacementRule.js';
 
 type Point = { x: number; y: number };
@@ -7,6 +9,13 @@ type SpacingBreach = { distance: number; minRequired: number };
 
 const sharesPosition = (first: Point, second: Point): boolean =>
   first.x === second.x && first.y === second.y;
+
+const isOutside = (bed: ShapeOutline, { x, y }: Point): boolean =>
+  x < 0 ||
+  x > bed.width ||
+  y < 0 ||
+  y > bed.height ||
+  !figureContainsPoint(bed.figure, { x, y });
 
 const formatPoint = ({ x, y }: Point): string => `(${x}, ${y})`;
 
@@ -42,7 +51,7 @@ export type ExistingCropSpatial = {
 };
 
 export type ValidatePlacementParams = {
-  bed: { width: number; height: number };
+  bed: ShapeOutline;
   proposed: ProposedPlacement;
   existingCrops: ExistingCropSpatial[];
   excludeCropId?: string | undefined;
@@ -57,14 +66,14 @@ export type BatchSpatialItem = {
 };
 
 export type ValidateBatchPlacementParams = {
-  bed: { width: number; height: number };
+  bed: ShapeOutline;
   items: BatchSpatialItem[];
   existingCrops: ExistingCropSpatial[];
   rule: CropPlacementRule;
 };
 
 export type ValidateBatchMovementParams = {
-  bed: { width: number; height: number };
+  bed: ShapeOutline;
   items: BatchSpatialItem[];
   existingCrops: ExistingCropSpatial[];
   excludeCropIds?: Set<string> | string[] | undefined;
@@ -79,7 +88,7 @@ export class CropSpatialService {
     excludeCropId,
     rule
   }: ValidatePlacementParams): void {
-    this.assertWithinBounds(bed, proposed.position);
+    this.assertWithinBounds(bed, proposed.position, excludeCropId);
 
     for (const crop of existingCrops) {
       if (crop.id === excludeCropId || !crop.position) {
@@ -90,6 +99,20 @@ export class CropSpatialService {
         { ...crop, position: crop.position },
         rule
       );
+    }
+  }
+
+  assertCropsInside({
+    bed,
+    crops
+  }: {
+    bed: ShapeOutline;
+    crops: Pick<ExistingCropSpatial, 'id' | 'position'>[];
+  }): void {
+    for (const crop of crops) {
+      if (crop.position) {
+        this.assertWithinBounds(bed, crop.position, crop.id);
+      }
     }
   }
 
@@ -152,23 +175,30 @@ export class CropSpatialService {
   }
 
   private assertBatchItemWithinBounds(
-    bed: { width: number; height: number },
+    bed: ShapeOutline,
     item: PlacedBatchItem
   ): void {
-    const { x, y } = item.position;
-
-    if (x < 0 || x > bed.width || y < 0 || y > bed.height) {
+    if (isOutside(bed, item.position)) {
       throw new DomainConflictException(
         'Crop position is outside bed boundaries',
         {
-          conflictType: 'bounds',
+          ...this.outsideDetails(bed, item.position),
           itemIndex: String(item.itemIndex),
-          coordinates: `(${x}, ${y})`,
-          bedBounds: `${bed.width}x${bed.height}`,
           ...(item.id ? { cropId: item.id } : {})
         }
       );
     }
+  }
+
+  private outsideDetails(
+    bed: ShapeOutline,
+    position: Point
+  ): Record<string, string> {
+    return {
+      conflictType: 'bounds',
+      coordinates: formatPoint(position),
+      bedBounds: `${bed.width}x${bed.height}`
+    };
   }
 
   private assertNoInternalBatchOverlap(
@@ -260,14 +290,17 @@ export class CropSpatialService {
   }
 
   private assertWithinBounds(
-    bed: { width: number; height: number },
-    position: { x: number; y: number }
+    bed: ShapeOutline,
+    position: Point,
+    cropId?: string
   ): void {
-    const { x, y } = position;
-
-    if (x < 0 || x > bed.width || y < 0 || y > bed.height) {
+    if (isOutside(bed, position)) {
       throw new DomainConflictException(
-        `Crop position (${x}, ${y}) is outside bed boundaries (${bed.width}x${bed.height})`
+        `Crop position ${formatPoint(position)} is outside bed boundaries (${bed.width}x${bed.height})`,
+        {
+          ...this.outsideDetails(bed, position),
+          ...(cropId ? { cropId } : {})
+        }
       );
     }
   }

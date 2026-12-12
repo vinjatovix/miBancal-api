@@ -80,6 +80,17 @@ describe('MongoBedRepository', () => {
       expect(found.locationId).toBe(locationId);
     });
 
+    it.each([
+      ['a rectangle', BedFactory.create()],
+      ['a circle', BedFactory.circle(40)]
+    ])('keeps the shape of %s through a round trip', async (_label, bed) => {
+      await repository.save(bed);
+
+      const found = await findExisting(bed.id);
+
+      expect(found.shape).toEqual(bed.shape);
+    });
+
     it('should return the bed reconstructed as the saved one', async () => {
       const bed = BedFactory.random();
 

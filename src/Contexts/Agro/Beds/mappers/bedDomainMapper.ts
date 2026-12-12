@@ -20,6 +20,7 @@ export const bedDomainMapper: BedDomainMapper = {
       width: bed.width.value,
       height: bed.height.value,
       depth: bed.depth.value,
+      shape: bed.shape,
       ...(bed.latitude !== undefined && { latitude: bed.latitude }),
       ...(bed.longitude !== undefined && { longitude: bed.longitude }),
       ...(bed.position !== undefined && { position: bed.position }),
@@ -44,6 +45,7 @@ export const bedDomainMapper: BedDomainMapper = {
       width: PositiveNumber.create(primitives.width),
       height: PositiveNumber.create(primitives.height),
       depth: PositiveNumber.create(primitives.depth),
+      shape: primitives.shape,
       ...(primitives.latitude !== undefined && {
         latitude: primitives.latitude
       }),
