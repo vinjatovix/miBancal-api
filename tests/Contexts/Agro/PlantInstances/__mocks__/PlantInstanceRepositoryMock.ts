@@ -1,6 +1,6 @@
 import type { PlantInstance } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
-  CropEndReason,
+  isPresenceEnd,
   PlantInstanceLifecycleStatus,
   type PlantInstancePrimitives
 } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
@@ -212,7 +212,11 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     params: EndedStaySourceParams
   ): Promise<PlantInstance[]> {
     this.endedStaySourcesQueries.push(params);
-    const { userId, bedIds, includeMistakes, enteredNotAfter } = params;
+    const { userId, bedIds, includedPresenceEndReasons, enteredNotAfter } =
+      params;
+    const keepsEnd = (crop: PlantInstance): boolean =>
+      !isPresenceEnd(crop.endReason) ||
+      includedPresenceEndReasons.includes(crop.endReason);
     const removedFromBeds = (crop: PlantInstance): boolean =>
       crop.instanceStatus === PlantInstanceLifecycleStatus.REMOVED &&
       bedIds.includes(crop.bedId);
@@ -224,7 +228,7 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
         .filter(
           (crop) =>
             crop.userId === userId &&
-            (includeMistakes || crop.endReason !== CropEndReason.MISTAKE) &&
+            keepsEnd(crop) &&
             (enteredNotAfter === undefined ||
               crop.sownAt.toString() <= enteredNotAfter) &&
             (removedFromBeds(crop) || transplantedOutOfBeds(crop))

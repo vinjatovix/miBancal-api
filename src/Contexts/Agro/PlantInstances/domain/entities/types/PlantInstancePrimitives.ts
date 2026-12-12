@@ -16,6 +16,9 @@ export type PlantInstancePrimitives = {
   instanceStatus: PlantInstanceLifecycleStatus;
   sownAt: string;
   boughtSeedling?: BoughtSeedlingPrimitives | undefined;
+  seedLotId?: string | undefined;
+  holeId?: string | undefined;
+  germinatedAt?: string | undefined;
   transplantedAt?: string | undefined;
   transplants?: TransplantRecordPrimitives[] | undefined;
   removedAt?: string | undefined;

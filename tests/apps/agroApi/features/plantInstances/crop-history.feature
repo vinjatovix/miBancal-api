@@ -59,6 +59,29 @@ Feature: Crop history of a bed
             | crop  | bed   | enteredAt  | endedAt | endReason |
             | wrong | North | 2026-03-10 |         | mistake   |
 
+    Scenario: Seeds that did not sprout or were thinned stay out of the history unless asked for
+        Given a seeded crop "dud" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And the crop "dud" was removed as not_germinated on "2026-03-25"
+        And a growing crop "extra" sown on "2026-03-10" grows in bed "North" at 40, 20
+        And the crop "extra" was removed as thinned on "2026-03-25"
+        And a planted crop "tomato" sown on "2026-03-10" grows in bed "North" at 60, 20
+        And the crop "tomato" was harvested on "2026-09-15"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North>"
+        Then the response status code should be 200
+        And the history should list the crops "tomato" in order
+
+    Scenario: Seeds that did not sprout are returned when named in the reason filter
+        Given a seeded crop "dud" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And the crop "dud" was removed as not_germinated on "2026-03-25"
+        And a growing crop "extra" sown on "2026-03-10" grows in bed "North" at 40, 20
+        And the crop "extra" was removed as thinned on "2026-03-25"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North>&filter[endReason][eq]=not_germinated"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the history should hold the stays:
+            | crop | bed   | enteredAt  | endedAt | endReason      |
+            | dud  | North | 2026-03-10 |         | not_germinated |
+
     Scenario: A crop removed before end reasons existed is listed without them
         Given a planted crop "old" sown on "2026-03-10" grows in bed "North" at 20, 20
         And the crop "old" was removed on "2026-06-01" before end reasons existed

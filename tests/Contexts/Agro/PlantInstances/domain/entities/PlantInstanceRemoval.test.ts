@@ -247,4 +247,79 @@ describe('PlantInstance removal with a reason', () => {
       expect(crop.endReason).toBe(CropEndReason.MISTAKE);
     });
   });
+
+  describe('the presence-only ends of a sown seed', () => {
+    it.each([CropEndReason.NOT_GERMINATED, CropEndReason.THINNED])(
+      'records %s without an end day and keeps the growth status',
+      (reason) => {
+        const crop = PlantInstanceMother.withGrowthStatus(
+          CropGrowthStatus.SEEDED
+        );
+
+        crop.markAsRemoved({ reason }, 'gardener', AT);
+
+        expect(crop.endReason).toBe(reason);
+        expect(crop.endedAt).toBeUndefined();
+        expect(crop.growthStatus).toBe(CropGrowthStatus.SEEDED);
+      }
+    );
+
+    it('keeps the germination day of a thinned seedling', () => {
+      const crop = PlantInstanceMother.create({
+        germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+      });
+
+      crop.markAsRemoved({ reason: CropEndReason.THINNED }, 'gardener', AT);
+
+      expect(crop.germinatedAt?.toString()).toBe('2026-03-09');
+    });
+
+    it('refuses not germinated on a seed that sprouted', () => {
+      const crop = PlantInstanceMother.create({
+        germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+      });
+
+      const errors = invalidArgumentErrorsOf(() =>
+        crop.markAsRemoved(
+          { reason: CropEndReason.NOT_GERMINATED },
+          'gardener',
+          AT
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['reason']);
+    });
+
+    it('refuses not germinated on a transplanted seedling', () => {
+      const crop = PlantInstanceMother.transplantedOn(['2026-04-01']);
+
+      const errors = invalidArgumentErrorsOf(() =>
+        crop.markAsRemoved(
+          { reason: CropEndReason.NOT_GERMINATED },
+          'gardener',
+          AT
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['reason']);
+    });
+
+    it('reports an already removed crop before checking the germination', () => {
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        undefined,
+        {
+          germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+        }
+      );
+
+      expect(() =>
+        crop.markAsRemoved(
+          { reason: CropEndReason.NOT_GERMINATED },
+          'gardener',
+          AT
+        )
+      ).toThrow(DomainConflictException);
+    });
+  });
 });

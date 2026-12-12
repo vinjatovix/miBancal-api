@@ -187,7 +187,7 @@ The system supports a dual pagination strategy to cover both static catalogs and
 
 ### 6.1 Offset Pagination (Current State)
 
-Used for master data, catalogs, and bounded collections where users need to jump to specific pages (e.g., `Plants`, `Families`, `SeedBatch`, `Beds`).
+Used for master data, catalogs, and bounded collections where users need to jump to specific pages (e.g., `Plants`, `Families`, `SeedLot`, `Beds`).
 
 ```ts
 PaginationParams {

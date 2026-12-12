@@ -82,6 +82,19 @@ describe('EraseDueAccounts', () => {
     });
   });
 
+  it('erases the seed lots right after the crops sown from them', async () => {
+    const userId = random.uuid();
+    authRepository.setIdsDueForErasure([userId]);
+    for (const kind of USER_OWNED_RECORD_KINDS) eraser.hold(userId, kind, 1);
+
+    await eraseDueAccounts.execute();
+
+    const erasedKinds = eraser.batches.map(({ kind }) => kind);
+    expect(erasedKinds.indexOf('seedLots')).toBe(
+      erasedKinds.indexOf('crops') + 1
+    );
+  });
+
   it('erases a kind in batches of at most 100 until a batch comes back short', async () => {
     const userId = random.uuid();
     authRepository.setIdsDueForErasure([userId]);

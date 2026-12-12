@@ -32,7 +32,7 @@ The system exposes the following domain resources:
 - Families
 - Anomalies
 - GardenInputs
-- SeedBank (seed inventories & germination tests)
+- SeedBank (seed lots & germination ratio)
 - Plant Relations (companion system)
 - Ecological Attributes
 
@@ -182,7 +182,7 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 #### 5.3.2 Consolidated Batch Save (Transactional) `[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`
 
 - **Endpoint:** `PUT /api/v1/beds/:id/layout`
-- **Precondition:** requires `If-Match: "<bed version>"` (see §7.1). Missing or `*` → `428`, malformed → `400`, outdated → `412`, checked before any layout or stock validation. The response carries the new `ETag`. The dry-run `POST …/layout/validate` writes nothing and needs no `If-Match`.
+- **Precondition:** requires `If-Match: "<bed version>"` (see §7.1). Missing or `*` → `428`, malformed → `400`, outdated → `412`, checked before any layout validation. The response carries the new `ETag`. The dry-run `POST …/layout/validate` writes nothing and needs no `If-Match`.
 - **Open question (decide when specifying this endpoint):** should `412` carry the current version as `ETag`? Today `412` returns only the standard error body and the client reloads with `GET`. A version header would only help if the layout editor wants to tell the user "someone saved in the meantime" before reloading; it does not replace the reload, because the client still needs the other user's changes.
 - **Behavior:** Clears previous active plant instances for this Bed and batch-persists the new layout coordinates in a single database transaction.
 - **Database Action:** Transactional update. Pre-calculates and persists the resulting `ecologicalReport` on the `Bed` document and the calculated `warnings` on each `PlantInstance` document, optimizing all subsequent read operations.
@@ -230,13 +230,15 @@ Unifies organic remedies, treatments, repellents, bio-stimulants, and organic fe
 
 ---
 
-### 5.8 Seed Bank (user) `[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`
+### 5.8 Seed Bank (user) (Delivered — [Iteration 52](../../roadmap.md#iteration-52-seed-lots-sowing-holes-and-germination-ratio))
 
-Manages seed packets (lots), quantities, and germination test runs as a private user-owned inventory.
+Manages seed lots (packets, without quantities) as private user-owned records and exposes the germination ratio computed from the crops sown.
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
-_Note on Germination tests:_ Logging a germination test triggers dynamic `germinationRate` recalculation.
+_Note on germination:_ the ratio is computed on read from the crops' `germinatedAt` and end reasons; nothing is stored on the lot.
+
+Seed lot lists support Query DSL filtering (`filter[plantId]`), sorting and pagination (`validateRequest(listSeedLotsRequest)`); reads and writes of one lot follow the `ETag` / `If-Match` rules of the other private resources. The germination ratio carries no `ETag`, because it changes with every crop write and is never the base of a conditional write.
 
 ---
 
@@ -347,7 +349,7 @@ To guarantee resilience against network instability (e.g., poor 3G/4G connectivi
 
 ### Missing / Target State
 
-- SeedBank (seed inventories & germination tests)
+- SeedBank (seed lots & germination ratio)
 - Plant Relations (companion biological graph)
 - Reminders & Weather integration (Open-Meteo)
 

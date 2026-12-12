@@ -162,6 +162,18 @@ describe('PlantInstance ended stays', () => {
       expect(stayIn(bedA, stays)[0]?.endedAt).toBe('2026-04-15');
     });
 
+    it.each([CropEndReason.NOT_GERMINATED, CropEndReason.THINNED])(
+      'marks every stay of a crop removed as %s with that reason',
+      (reason) => {
+        const crop = movedFromAToB(PlantInstanceMother.ending(reason));
+
+        const stays = readable(crop.endedStays());
+
+        expect(stays.map((stay) => stay.endReason)).toEqual([reason, reason]);
+        expect(stayIn(bedB, stays)[0]).not.toHaveProperty('endedAt');
+      }
+    );
+
     it('lists two stays in a bed it left and came back to', () => {
       const crop = PlantInstanceMother.withTransplants(
         [bedA, bedB, bedA],

@@ -222,7 +222,7 @@ As of [Iteration 29](../../roadmap.md#iteration-29-user-locations-aggregate-and-
 
 - **admin:** Full system access, including catalog management, user management, and system administration. _(CURRENTLY IMPLEMENTED)_
 - **collaborator:** Read-write access to shared botanical datasets (including Plants, Families, Anomalies, and GardenInputs) but restricted from system administration and user management. **`[TARGET STATE (Pending [Iteration 31](../../roadmap.md#iteration-31-introduce-collaborator-role-in-auth-middleware))]`** (Note: `UserRoles.ts` currently restricts values to `admin` and `user`).
-- **user:** Standard user, restricted to managing their own Bed, PlantInstance, Event, and SeedBank inventory. _(CURRENTLY IMPLEMENTED)_
+- **user:** Standard user, restricted to managing their own Bed, PlantInstance, Event, and SeedLot records. _(CURRENTLY IMPLEMENTED)_
 
 ---
 

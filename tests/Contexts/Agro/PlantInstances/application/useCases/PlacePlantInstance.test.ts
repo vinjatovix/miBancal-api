@@ -1,6 +1,8 @@
 import { PlacePlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/PlacePlantInstance.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropGrowthStatus.js';
 import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
+import type { PlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import {
   DomainConflictException,
@@ -10,12 +12,14 @@ import {
 import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
+import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
+import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 describe('PlacePlantInstance', () => {
@@ -25,6 +29,7 @@ describe('PlacePlantInstance', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
+  let seedLotLookup: SeedLotLookupMock;
   let useCase: PlacePlantInstance;
 
   const user: UserSessionInfo = {
@@ -40,12 +45,14 @@ describe('PlacePlantInstance', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
+    seedLotLookup = new SeedLotLookupMock();
 
     useCase = new PlacePlantInstance({
       bedRepository,
       plantRepository,
       plantInstanceRepository,
       cropSpatialService: spatialService,
+      seedLotLookup,
       unitOfWork
     });
   });
@@ -576,5 +583,120 @@ describe('PlacePlantInstance', () => {
         expect(crop.growthStatus).toBe(CropGrowthStatus.GROWING);
       }
     );
+  });
+
+  describe('sowing from a seed lot', () => {
+    const sowFrom = (
+      seedLotId: string,
+      plantId: string,
+      bedId: string
+    ): Parameters<PlacePlantInstance['execute']>[0] => ({
+      id: random.uuid(),
+      bedId,
+      plantId,
+      sownAt: SOWN_AT,
+      seedLotId,
+      holeId: random.uuid()
+    });
+
+    it('stores the lot and the hole of a seed sown from a live lot of its plant', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: plant.id,
+        userId: user.id
+      });
+      const input = sowFrom(seedLotId, plant.id, bed.id);
+
+      const crop = await useCase.execute(input, user);
+
+      expect(crop.seedLotId).toBe(seedLotId);
+      expect(crop.holeId).toBe(input.holeId);
+      expect(seedLotLookup.calls).toEqual([
+        { ids: [seedLotId], userId: user.id }
+      ]);
+    });
+
+    type StoredLot = { plantId: PlantId; userId: string };
+
+    it.each<[string, (cropPlantId: PlantId) => StoredLot[]]>([
+      [
+        'of another plant',
+        () => [{ plantId: PlantFactory.random().id, userId: user.id }]
+      ],
+      [
+        'of another user',
+        (cropPlantId) => [{ plantId: cropPlantId, userId: random.uuid() }]
+      ],
+      ['missing or deleted', () => []]
+    ])('refuses a lot %s and stores nothing', async (_case, storedLots) => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given(
+        ...storedLots(plant.id).map((lot) => ({ id: seedLotId, ...lot }))
+      );
+      const input = sowFrom(seedLotId, plant.id, bed.id);
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(input, user)
+      );
+
+      expect(Object.keys(errors)).toEqual(['seedLotId']);
+      expect(plantInstanceRepository.getStored(input.id)).toBeUndefined();
+      expect(unitOfWork.runCount).toBe(0);
+    });
+
+    it('reads no lot when the seed names none', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+
+      await useCase.execute(
+        {
+          id: random.uuid(),
+          bedId: bed.id,
+          plantId: plant.id,
+          sownAt: SOWN_AT,
+          holeId: random.uuid()
+        },
+        user
+      );
+
+      expect(seedLotLookup.calls).toEqual([]);
+    });
+
+    it('refuses a lot on a bought seedling', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: plant.id,
+        userId: user.id
+      });
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          {
+            ...sowFrom(seedLotId, plant.id, bed.id),
+            holeId: undefined,
+            boughtSeedling: { plantedAt: SOWN_AT }
+          },
+          user
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['seedLotId']);
+    });
   });
 });

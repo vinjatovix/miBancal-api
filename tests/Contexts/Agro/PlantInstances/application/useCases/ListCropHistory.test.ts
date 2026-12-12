@@ -10,8 +10,11 @@ import {
   CropGrowthStatus,
   type PlantInstanceProps
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { createHoleId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/HoleId.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/index.js';
+import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
@@ -119,12 +122,16 @@ describe('ListCropHistory', () => {
     });
 
     it.each([
-      [undefined, false],
-      [[CropEndReason.HARVESTED], false],
-      [[CropEndReason.DEAD, CropEndReason.MISTAKE], true]
+      [undefined, []],
+      [[CropEndReason.HARVESTED], []],
+      [[CropEndReason.DEAD, CropEndReason.MISTAKE], [CropEndReason.MISTAKE]],
+      [
+        [CropEndReason.NOT_GERMINATED, CropEndReason.THINNED],
+        [CropEndReason.NOT_GERMINATED, CropEndReason.THINNED]
+      ]
     ])(
-      'asks for mistakes only when they are named (%p)',
-      async (endReasons, includeMistakes) => {
+      'asks for presence-only ends only when they are named (%p)',
+      async (endReasons, includedPresenceEndReasons) => {
         const bedId = ownedBed();
 
         await useCase.execute(
@@ -139,7 +146,7 @@ describe('ListCropHistory', () => {
           {
             userId,
             bedIds: [bedId],
-            includeMistakes,
+            includedPresenceEndReasons,
             enteredNotAfter: '2026-12-31'
           }
         ]);
@@ -316,6 +323,17 @@ describe('ListCropHistory', () => {
           growthStatus: CropGrowthStatus.HARVESTED
         }
       ]);
+    });
+
+    it('names the seed lot and the hole of a crop sown from a lot', async () => {
+      const bedId = ownedBed();
+      const seedLotId = randomSeedLotId();
+      const holeId = createHoleId(random.uuid());
+      harvested(bedId, '2026-03-10', '2026-09-15', { seedLotId, holeId });
+
+      const [entry] = (await useCase.execute(query([bedId]), userId)).data;
+
+      expect(entry).toMatchObject({ seedLotId, holeId });
     });
 
     it('still lists a stay whose plant is missing from the catalogue, without its traits', async () => {

@@ -135,7 +135,7 @@ If present, `PlantSowing` comprises:
 
 - `seedsPerHole`: Range (min and max seeds to sow per station)
 - `germinationDays`: Range (min and max days for sprouting)
-- `seedViabilityYears`: PositiveNumber `[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]` (optional average lifespan in years of the seeds)
+- `seedViabilityYears`: PositiveNumber `[NOT PLANNED]` (optional average lifespan in years of the seeds; no lot expiry is derived from it today)
 - `months`: MonthSet (the allowed calendar months for sowing)
 - `methods`: Object containing specific sowing methods and their depths:
   - `direct`: SowingMethod (mandatory, containing `depthCm: Range` for direct soil sowing)

@@ -118,6 +118,20 @@ Given(
 );
 
 Given(
+  'a crop that germinated on {string} exists in the bed',
+  async function (this: AgroWorld, germinatedAt: string) {
+    await seedCropInCurrentBed(this, { germinatedAt });
+  }
+);
+
+Given(
+  'a crop transplanted on {string} exists in the bed',
+  async function (this: AgroWorld, day: string) {
+    await seedTransplantedCropInCurrentBed(this, [day], {});
+  }
+);
+
+Given(
   'a crop with variety and notes exists in the bed',
   async function (this: AgroWorld) {
     await seedCropInCurrentBed(this, {

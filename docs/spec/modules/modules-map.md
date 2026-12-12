@@ -336,22 +336,22 @@ Rules:
 
 ---
 
-### 3.16 Seed Bank System `[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`
+### 3.16 Seed Bank System (Delivered — [Iteration 52](../../roadmap.md#iteration-52-seed-lots-sowing-holes-and-germination-ratio))
 
 ```sh
 /modules/seed-bank.md
 ```
 
-- SeedBatch aggregate root
-- seed inventories management (quantity tracking, unlimited stock bypass)
-- germination tests log (nested tracking and dynamic rate calculation)
-- commercial envelope properties tracking (packagedYear, direct expirationDate)
+- SeedLot aggregate root (packet record without quantities)
+- germination ratio computed from the crops sown (per lot and per batch)
+- packet properties tracking (variety, origin, supplier, dates)
+- ports: `SeedLotLookup` (declared by PlantInstances, implemented by the lot repository; crops check their lots in one query) and `SownSeedReader` (declared by SeedLots, implemented next to the crop repository; one projected query over `plant_instances` feeds the ratio)
 
 Rules:
 
-- **`[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`** scoped to a single authenticated User
+- scoped to a single authenticated User
 - references a specific Plant ID for biological rules
-- managed via independent MongoDB collection `seed_batches`
+- managed via independent MongoDB collection `seed_lots`
 - does not depend on spatial or temporal placement logic (completely decoupled from Beds)
 
 ---
@@ -510,7 +510,7 @@ Testing → ALL MODULES (read-only, contract-aware)
 Shared Utils → (used by API, Testing, Validation only)
 Query DSL Contract → (no dependencies on transport or infra)
 SeedBank → Domain (references Plant, User)
-PlantInstance → SeedBank (references SeedBatch)
+PlantInstance → SeedBank (references SeedLot)
 Auth → Domain (references User, Email, UserId)
 Reminders → Domain (references User, UserId)
 Reminders → Bed (references Bed)
@@ -640,7 +640,7 @@ No mutation allowed
 | OpenAPI            | HTTP contract              | NO             |
 | Persistence        | Storage mapping            | NO             |
 | Families           | Taxonomy dataset           | NO             |
-| SeedBank           | Private seed inventories   | YES            |
+| SeedBank           | Private seed lots          | YES            |
 | Auth               | Session & profile security | NO             |
 | Reminders          | Stateful care schedules    | YES            |
 | Plant Relations    | Directed companion graph   | YES            |

@@ -4,22 +4,26 @@ import {
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
-  CropEndReason,
+  type CropEndReason,
   CropGrowthStatus,
   finalGrowthStatusOf,
+  isPresenceEnd,
   PlantInstanceLifecycleStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceProps } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantInstanceProps.js';
+import { createHoleId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/HoleId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { BoughtSeedling } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/value-objects/index.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
 import {
   CalendarDate,
   Coordinates
 } from '../../../../../../src/shared/domain/value-objects/index.js';
+import { random } from '../../../../shared/fixtures/random.js';
 import { TransplantRecordMother } from './TransplantRecordMother.js';
 
 type BoughtSeedlingDays = {
@@ -80,7 +84,7 @@ export class PlantInstanceMother {
       endReason: reason
     };
 
-    return reason === CropEndReason.MISTAKE
+    return isPresenceEnd(reason)
       ? removal
       : {
           ...removal,
@@ -98,6 +102,20 @@ export class PlantInstanceMother {
       ...PlantInstanceMother.ending(reason, endedAt),
       ...overrides
     });
+  }
+
+  static sownFromLot(
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    return this.create({
+      seedLotId: randomSeedLotId(),
+      holeId: createHoleId(random.uuid()),
+      ...overrides
+    });
+  }
+
+  static germinatedOn(day: string): CalendarDate {
+    return CalendarDate.parse(day, 'germinatedAt');
   }
 
   static legacyRemoved(

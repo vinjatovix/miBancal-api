@@ -564,6 +564,19 @@ describe('batchRequestSchemas', () => {
       expect(Object.keys(errors)).toEqual(['items.0.reason']);
     });
 
+    it.each(['not_germinated', 'thinned'])(
+      'refuses an end day on an item removed as %s',
+      async (reason) => {
+        const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+          items: [
+            { id: validCropId1, version: 0, reason, endedAt: '2026-09-15' }
+          ]
+        });
+
+        expect(Object.keys(errors)).toEqual(['items.0.endedAt']);
+      }
+    );
+
     it('refuses an end day on an item removed by mistake', async () => {
       const errors = await errorsOf(batchRemovePlantInstancesRequest, {
         items: [
@@ -656,6 +669,68 @@ describe('batchRequestSchemas', () => {
       );
 
       expect(errors).toHaveProperty('items');
+    });
+  });
+
+  describe('seed source and germination in a batch', () => {
+    const seedLotId = '55555555-5555-4555-8555-555555555555';
+    const holeId = '66666666-6666-4666-8666-666666666666';
+
+    it('accepts a seed lot and a hole on every sown item', async () => {
+      const req = buildRequest({
+        body: {
+          bedId: validBedId,
+          items: [
+            {
+              id: validCropId1,
+              plantId: validPlantId,
+              sownAt,
+              seedLotId,
+              holeId
+            },
+            { id: validCropId2, plantId: validPlantId, sownAt, holeId }
+          ]
+        }
+      });
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(batchPlacePlantInstancesRequest, req, res)
+      ).resolves.toBeUndefined();
+    });
+
+    it('accepts a corrected lot, a cleared lot and a germination day on update items', async () => {
+      const req = buildRequest({
+        body: {
+          items: [
+            { id: validCropId1, version: 0, seedLotId, germinatedAt: sownAt },
+            {
+              id: validCropId2,
+              version: 0,
+              seedLotId: null,
+              germinatedAt: null
+            }
+          ]
+        }
+      });
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(batchUpdatePlantInstancesRequest, req, res)
+      ).resolves.toBeUndefined();
+    });
+
+    it('refuses a hole on an update item at that item', async () => {
+      const errors = await errorsOf(batchUpdatePlantInstancesRequest, {
+        items: [
+          { id: validCropId1, version: 0 },
+          { id: validCropId2, version: 0, holeId }
+        ]
+      });
+
+      expect(errors).toEqual({
+        'items.1.holeId': 'cannot be changed after sowing'
+      });
     });
   });
 });

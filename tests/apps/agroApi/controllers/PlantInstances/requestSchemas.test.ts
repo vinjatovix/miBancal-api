@@ -166,6 +166,64 @@ describe('plant instance request schemas', () => {
     );
   });
 
+  describe('seed source and germination', () => {
+    const SEED_LOT_ID = '55555555-5555-4555-8555-555555555555';
+    const HOLE_ID = '66666666-6666-4666-8666-666666666666';
+    const sowing = { ...placement, sownAt: '2026-03-01' };
+    const params = { id: cropId };
+
+    it('accepts a seed lot and a hole when sowing', async () => {
+      await expect(
+        validate(placePlantInstanceRequest, {
+          body: { ...sowing, seedLotId: SEED_LOT_ID, holeId: HOLE_ID }
+        })
+      ).resolves.toBeUndefined();
+    });
+
+    it.each(['seedLotId', 'holeId'])(
+      'refuses a %s that is not a UUID when sowing',
+      async (field) => {
+        const errors = await errorsOf(placePlantInstanceRequest, {
+          body: { ...sowing, [field]: 'hole-1' }
+        });
+
+        expect(Object.keys(errors)).toEqual([field]);
+      }
+    );
+
+    it.each([
+      [{ seedLotId: SEED_LOT_ID }],
+      [{ seedLotId: null }],
+      [{ germinatedAt: '2026-03-09' }],
+      [{ germinatedAt: null }]
+    ])('accepts the update %p', async (body) => {
+      await expect(
+        validate(updatePlantInstanceRequest, { params, body })
+      ).resolves.toBeUndefined();
+    });
+
+    it('refuses any hole on an update', async () => {
+      const errors = await errorsOf(updatePlantInstanceRequest, {
+        params,
+        body: { holeId: HOLE_ID }
+      });
+
+      expect(errors).toEqual({ holeId: 'cannot be changed after sowing' });
+    });
+
+    it.each(MALFORMED_DAYS)(
+      'refuses the malformed germination day %s',
+      async (germinatedAt) => {
+        const errors = await errorsOf(updatePlantInstanceRequest, {
+          params,
+          body: { germinatedAt }
+        });
+
+        expect(Object.keys(errors)).toEqual(['germinatedAt']);
+      }
+    );
+  });
+
   describe('bought seedling on a single placement', () => {
     const sowing = { ...placement, sownAt: '2026-03-25' };
 
@@ -365,7 +423,9 @@ describe('plant instance request schemas', () => {
     it.each([
       [{ reason: 'harvested', endedAt: '2026-09-15' }],
       [{ reason: 'dead' }],
-      [{ reason: 'mistake' }]
+      [{ reason: 'mistake' }],
+      [{ reason: 'not_germinated' }],
+      [{ reason: 'thinned' }]
     ])('accepts %p', async (query) => {
       await expect(
         parsedQuery(deletePlantInstanceRequest, removal(query))
@@ -396,14 +456,17 @@ describe('plant instance request schemas', () => {
       expect(Object.keys(errors)).toEqual(['endedAt']);
     });
 
-    it('refuses an end day with a removal by mistake', async () => {
-      const errors = await errorsOf(
-        deletePlantInstanceRequest,
-        removal({ reason: 'mistake', endedAt: '2026-09-15' })
-      );
+    it.each(['mistake', 'not_germinated', 'thinned'])(
+      'refuses an end day with the reason %s',
+      async (reason) => {
+        const errors = await errorsOf(
+          deletePlantInstanceRequest,
+          removal({ reason, endedAt: '2026-09-15' })
+        );
 
-      expect(Object.keys(errors)).toEqual(['endedAt']);
-    });
+        expect(Object.keys(errors)).toEqual(['endedAt']);
+      }
+    );
 
     it('refuses an unknown query parameter', async () => {
       const errors = await errorsOf(
@@ -462,19 +525,23 @@ describe('plant instance request schemas', () => {
       }
     );
 
-    it.each(['harvested', 'dead', 'mistake', 'transplanted'])(
-      'accepts the end reason %s',
-      async (reason) => {
-        await expect(
-          parsedQuery(
-            listCropHistoryRequest,
-            history({
-              filter: { bedId: { eq: CROP_ID }, endReason: { eq: reason } }
-            })
-          )
-        ).resolves.toMatchObject({ filter: { endReason: { eq: reason } } });
-      }
-    );
+    it.each([
+      'harvested',
+      'dead',
+      'mistake',
+      'not_germinated',
+      'thinned',
+      'transplanted'
+    ])('accepts the end reason %s', async (reason) => {
+      await expect(
+        parsedQuery(
+          listCropHistoryRequest,
+          history({
+            filter: { bedId: { eq: CROP_ID }, endReason: { eq: reason } }
+          })
+        )
+      ).resolves.toMatchObject({ filter: { endReason: { eq: reason } } });
+    });
 
     it('accepts up to 500 per page to read a whole rotation window at once', async () => {
       await expect(

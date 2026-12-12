@@ -9,6 +9,7 @@ Feature: Personal data export
     And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
     And the gardener owns an active bed and a bed deleted at "2026-11-16T10:00:00.000Z"
     And the gardener owns a growing crop and a crop harvested on "2026-09-15"
+    And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
     And a family exists
     And a plant exists
@@ -20,6 +21,7 @@ Feature: Personal data export
     And the export section "locations" lists exactly "active garden, deleted garden"
     And the export section "beds" lists exactly "active bed, deleted bed"
     And the export section "crops" lists exactly "growing crop, harvested crop, plant crop"
+    And the export section "seedLots" lists exactly "live seed lot, deleted seed lot"
     And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
     And the export section "bookmarks" names exactly the plant
     And the export section "plantLikes" names exactly the plant
@@ -67,6 +69,30 @@ Feature: Personal data export
       """
       { "instanceStatus": "active" }
       """
+    And response matches OpenAPI contract
+
+  Scenario: Seed lots appear in every state, the deleted ones with their deletion time
+    Given I am signed in as a gardener
+    And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "deleted seed lot" of section "seedLots" should contain
+      """
+      { "status": "deleted", "deletedAt": "2026-11-17T10:00:00.000Z" }
+      """
+    And the export entry "live seed lot" of section "seedLots" should contain
+      """
+      { "status": "active" }
+      """
+    And the export entry "live seed lot" of section "seedLots" should not have the field "deletedAt"
+    And response matches OpenAPI contract
+
+  Scenario: A crop sown from a seed lot keeps its lot, hole and germination day
+    Given I am signed in as a gardener
+    And the gardener owns a crop sown from a seed lot in a hole that germinated on "2026-03-09"
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "sown crop" of section "crops" should name its seed lot, its hole and the germination day "2026-03-09"
     And response matches OpenAPI contract
 
   Scenario: Reminders appear in every status with their resolution
@@ -140,7 +166,7 @@ Feature: Personal data export
     And response matches OpenAPI contract
 
   Scenario: The export never holds another gardener's records
-    Given another gardener owns a garden, a bed, a crop, a reminder, a bookmark and a like
+    Given another gardener owns a garden, a bed, a crop, a seed lot, a reminder, a bookmark and a like
     And I am signed in as a gardener
     And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder

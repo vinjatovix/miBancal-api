@@ -67,7 +67,8 @@ import type { MongoLocationRepository } from '../../../Contexts/Agro/Locations/i
 import type { LocationPersistenceMapper } from '../../../Contexts/Agro/Locations/mappers/interfaces/LocationPersistenceMapper.js';
 import type {
   PlantAnomalyListReader,
-  PlantRotationTraitsReader
+  PlantRotationTraitsReader,
+  SeedLotLookup
 } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
 import type {
   ComputeThermalProgress,
@@ -133,6 +134,17 @@ import type {
 } from '../../../Contexts/Agro/Reminders/application/useCases/index.js';
 import type { MongoReminderRepository } from '../../../Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import type { ReminderPersistenceMapper } from '../../../Contexts/Agro/Reminders/mappers/interfaces/ReminderPersistenceMapper.js';
+import type { SownSeedReader } from '../../../Contexts/Agro/SeedLots/application/queries/index.js';
+import type {
+  CreateSeedLot,
+  DeleteSeedLot,
+  GetSeedLotById,
+  GetSeedLotGerminationRatio,
+  ListSeedLots,
+  UpdateSeedLot
+} from '../../../Contexts/Agro/SeedLots/application/useCases/index.js';
+import type { MongoSeedLotRepository } from '../../../Contexts/Agro/SeedLots/infrastructure/persistence/MongoSeedLotRepository.js';
+import type { SeedLotPersistenceMapper } from '../../../Contexts/Agro/SeedLots/mappers/interfaces/SeedLotPersistenceMapper.js';
 import type { SiteWeatherReader } from '../../../Contexts/Agro/shared/application/weather/index.js';
 import type { AccountNotifier } from '../../../Contexts/Auth/application/notifications/index.js';
 import type {
@@ -285,6 +297,14 @@ import type {
   UpdateReminderController
 } from '../controllers/Reminders/index.js';
 import type {
+  CreateSeedLotController,
+  DeleteSeedLotController,
+  GetSeedLotByIdController,
+  GetSeedLotGerminationRatioController,
+  ListSeedLotsController,
+  UpdateSeedLotController
+} from '../controllers/SeedLots/index.js';
+import type {
   ChangeUserRolesController,
   ExportPersonalDataController,
   GetUserProfileController,
@@ -313,6 +333,7 @@ export type ContainerCradle = {
   plantLikePersistenceMapper: PlantLikePersistenceMapper;
   plantRelationPersistenceMapper: PlantRelationPersistenceMapper;
   reminderPersistenceMapper: ReminderPersistenceMapper;
+  seedLotPersistenceMapper: SeedLotPersistenceMapper;
   cropSpatialService: CropSpatialService;
   companionEvaluationService: CompanionEvaluationService;
   unitOfWork: UnitOfWork;
@@ -377,6 +398,9 @@ export type ContainerCradle = {
   plantLikesCounterRepository: MongoPlantLikesCounterRepository;
   plantRelationRepository: MongoPlantRelationRepository;
   reminderRepository: MongoReminderRepository;
+  seedLotRepository: MongoSeedLotRepository;
+  seedLotLookup: SeedLotLookup;
+  sownSeedReader: SownSeedReader;
   plantRelationReadRepository: PlantRelationReadRepository;
   plantRelationQueryMapper: PlantRelationQueryMapper;
   plantQueryMapper: PlantQueryMapper;
@@ -422,6 +446,12 @@ export type ContainerCradle = {
   updateLocationBedsLayout: UpdateLocationBedsLayout;
   deleteLocation: DeleteLocation;
   createReminder: CreateReminder;
+  createSeedLot: CreateSeedLot;
+  listSeedLots: ListSeedLots;
+  getSeedLotById: GetSeedLotById;
+  updateSeedLot: UpdateSeedLot;
+  deleteSeedLot: DeleteSeedLot;
+  getSeedLotGerminationRatio: GetSeedLotGerminationRatio;
   getReminderById: GetReminderById;
   listUserReminders: ListUserReminders;
   updateReminder: UpdateReminder;
@@ -507,6 +537,12 @@ export type ContainerCradle = {
   locationBedsLayoutPatchController: LocationBedsLayoutPatchController;
   deleteLocationController: DeleteLocationController;
   createReminderController: CreateReminderController;
+  createSeedLotController: CreateSeedLotController;
+  listSeedLotsController: ListSeedLotsController;
+  getSeedLotByIdController: GetSeedLotByIdController;
+  updateSeedLotController: UpdateSeedLotController;
+  deleteSeedLotController: DeleteSeedLotController;
+  getSeedLotGerminationRatioController: GetSeedLotGerminationRatioController;
   getReminderByIdController: GetReminderByIdController;
   listRemindersController: ListRemindersController;
   updateReminderController: UpdateReminderController;

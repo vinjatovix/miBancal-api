@@ -14,6 +14,39 @@ import { TransplantRecordMother } from '../domain/mothers/TransplantRecordMother
 
 describe('PlantInstance Mappers', () => {
   describe('plantInstancePersistenceMapper', () => {
+    it('stores the seed lot as a Mongo UUID and the hole and germination day as text', () => {
+      const crop = PlantInstanceMother.sownFromLot({
+        germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+      });
+
+      const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
+
+      expect(doc.seedLotId).toBeInstanceOf(Binary);
+      expect(fromMongoId(doc.seedLotId!)).toBe(crop.seedLotId);
+      expect(doc.holeId).toBe(crop.holeId);
+      expect(doc.germinatedAt).toBe('2026-03-09');
+      expect(
+        plantInstancePersistenceMapper.fromMongoDocument(doc).toPrimitives()
+      ).toEqual(crop.toPrimitives());
+    });
+
+    it('loads a crop stored before seed lots existed without lot, hole or germination day', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      expect(doc).not.toHaveProperty('seedLotId');
+      expect(doc).not.toHaveProperty('holeId');
+      expect(doc).not.toHaveProperty('germinatedAt');
+
+      const primitives = plantInstancePersistenceMapper
+        .fromMongoDocument(doc)
+        .toPrimitives();
+      expect(primitives).not.toHaveProperty('seedLotId');
+      expect(primitives).not.toHaveProperty('holeId');
+      expect(primitives).not.toHaveProperty('germinatedAt');
+    });
+
     it('maps PlantInstance aggregate to Mongo document with all fields', () => {
       const plant = PlantInstanceMother.create({
         position: new Coordinates(20, 30),

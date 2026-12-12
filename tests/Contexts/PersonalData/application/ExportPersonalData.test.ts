@@ -20,6 +20,8 @@ import { PlantLikeRepositoryMock } from '../../Agro/PlantLikes/__mocks__/PlantLi
 import { PlantLikeMother } from '../../Agro/PlantLikes/domain/PlantLikeMother.js';
 import { ReminderRepositoryMock } from '../../Agro/Reminders/__mocks__/ReminderRepositoryMock.js';
 import { ReminderMother } from '../../Agro/Reminders/domain/mothers/ReminderMother.js';
+import { SeedLotRepositoryMock } from '../../Agro/SeedLots/__mocks__/SeedLotRepositoryMock.js';
+import { SeedLotFactory } from '../../Agro/SeedLots/domain/mothers/SeedLotFactory.js';
 import { AuthRepositoryMock } from '../../Auth/__mocks__/AuthRepositoryMock.js';
 import { EmailTokenMother } from '../../Auth/domain/mothers/EmailTokenMother.js';
 import { UserMother } from '../../Auth/domain/mothers/UserMother.js';
@@ -56,6 +58,7 @@ describe('ExportPersonalData', () => {
   let locationRepository: LocationRepositoryMock;
   let bedRepository: BedRepositoryMock;
   let plantInstanceRepository: PlantInstanceRepositoryMock;
+  let seedLotRepository: SeedLotRepositoryMock;
   let reminderRepository: ReminderRepositoryMock;
   let userBookmarksRepository: UserBookmarksRepositoryMock;
   let plantLikeRepository: PlantLikeRepositoryMock;
@@ -75,6 +78,7 @@ describe('ExportPersonalData', () => {
     locationRepository = new LocationRepositoryMock();
     bedRepository = new BedRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
+    seedLotRepository = new SeedLotRepositoryMock();
     reminderRepository = new ReminderRepositoryMock();
     userBookmarksRepository = new UserBookmarksRepositoryMock();
     plantLikeRepository = new PlantLikeRepositoryMock();
@@ -84,6 +88,7 @@ describe('ExportPersonalData', () => {
       locationRepository,
       bedRepository,
       plantInstanceRepository,
+      seedLotRepository,
       reminderRepository,
       userBookmarksRepository,
       plantLikeRepository,
@@ -189,6 +194,49 @@ describe('ExportPersonalData', () => {
       });
     });
 
+    it('exports the lot, hole and germination day of a crop sown from a lot', async () => {
+      const { id: userId } = account();
+      const sown = PlantInstanceMother.sownFromLot({
+        userId: createUserId(userId),
+        germinatedAt: PlantInstanceMother.germinatedOn('2026-03-09')
+      });
+      plantInstanceRepository.addToStorage(sown);
+
+      const { crops } = await exportFor(userId);
+
+      expect(crops[0]).toMatchObject({
+        seedLotId: sown.seedLotId,
+        holeId: sown.holeId,
+        germinatedAt: '2026-03-09'
+      });
+    });
+
+    it('exports live and deleted seed lots with their plant, marking the deleted ones', async () => {
+      const { id: userId } = account();
+      const live = SeedLotFactory.full({ userId: createUserId(userId) });
+      const deleted = SeedLotFactory.deleted({ userId: createUserId(userId) });
+      seedLotRepository.addToStorage(live);
+      seedLotRepository.addToStorage(deleted);
+      plantNameReader.whenFindNamesByIdsKnows({
+        id: live.plantId,
+        name: 'Lettuce',
+        scientificName: 'Lactuca sativa'
+      });
+
+      const { seedLots } = await exportFor(userId);
+
+      expect(sorted(idsOf(seedLots))).toEqual(sorted([live.id, deleted.id]));
+      expect(seedLots.find(({ id }) => id === live.id)).toMatchObject({
+        plant: { id: live.plantId, name: 'Lettuce' },
+        origin: live.origin,
+        status: 'active'
+      });
+      expect(seedLots.find(({ id }) => id === deleted.id)).toMatchObject({
+        status: 'deleted',
+        deletedAt: deleted.toPrimitives().deletedAt
+      });
+    });
+
     it('exports pending, completed and dismissed reminders with their resolution', async () => {
       const { id: userId } = account();
       const pending = ReminderMother.pendingForBed({ userId });
@@ -251,6 +299,7 @@ describe('ExportPersonalData', () => {
         locations: [],
         beds: [],
         crops: [],
+        seedLots: [],
         reminders: [],
         bookmarks: [],
         plantLikes: []

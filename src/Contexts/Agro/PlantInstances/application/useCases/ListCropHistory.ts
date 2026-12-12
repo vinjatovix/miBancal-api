@@ -3,8 +3,9 @@ import type { PaginationParams } from '../../../../../shared/domain/query/interf
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import {
-  CropEndReason,
-  type EndedStay
+  type EndedStay,
+  isPresenceEnd,
+  type PresenceEndReason
 } from '../../domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import type {
@@ -46,8 +47,12 @@ const endedFor = (
   endReasons: CropHistoryQuery['endReasons']
 ): boolean =>
   endReasons === undefined
-    ? endReason !== CropEndReason.MISTAKE
+    ? !isPresenceEnd(endReason)
     : endReason !== undefined && endReasons.includes(endReason);
+
+const requestedPresenceEnds = (
+  endReasons: CropHistoryQuery['endReasons']
+): PresenceEndReason[] => (endReasons ?? []).filter(isPresenceEnd);
 
 const matchesQuery = (
   stay: EndedStay,
@@ -85,6 +90,8 @@ const toEntry = (
   ...(stay.position !== undefined && {
     position: stay.position.toPrimitives()
   }),
+  ...(crop.seedLotId !== undefined && { seedLotId: crop.seedLotId }),
+  ...(crop.holeId !== undefined && { holeId: crop.holeId }),
   sownAt: crop.sownAt.toString(),
   enteredAt: stay.enteredAt.toString(),
   ...(stay.endedAt !== undefined && { endedAt: stay.endedAt.toString() }),
@@ -154,7 +161,7 @@ export class ListCropHistory {
     const crops = await this.plantInstanceRepository.findEndedStaySources({
       userId,
       bedIds: [...bedIds],
-      includeMistakes: endReasons?.includes(CropEndReason.MISTAKE) ?? false,
+      includedPresenceEndReasons: requestedPresenceEnds(endReasons),
       enteredNotAfter: occupiedOn?.lte
     });
 

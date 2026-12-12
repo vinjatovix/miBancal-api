@@ -3,12 +3,41 @@ import {
   toMongoId
 } from '../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { PlantInstance } from '../domain/entities/PlantInstance.js';
+import type { PlantInstancePrimitives } from '../domain/entities/types/index.js';
 import {
   fromMongoTransplantRecord,
   toMongoTransplantRecord
 } from '../infrastructure/persistence/mongoTransplantRecord.js';
 import type { MongoPlantInstanceDocument } from '../infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import type { PlantInstancePersistenceMapper } from './interfaces/PlantInstancePersistenceMapper.js';
+
+type SeedSourceDocument = Pick<
+  MongoPlantInstanceDocument,
+  'seedLotId' | 'holeId' | 'germinatedAt'
+>;
+
+const seedSourceFromDocument = ({
+  seedLotId,
+  holeId,
+  germinatedAt
+}: MongoPlantInstanceDocument): Pick<
+  PlantInstancePrimitives,
+  'seedLotId' | 'holeId' | 'germinatedAt'
+> => ({
+  ...(seedLotId !== undefined && { seedLotId: fromMongoId(seedLotId) }),
+  ...(holeId !== undefined && { holeId }),
+  ...(germinatedAt !== undefined && { germinatedAt })
+});
+
+const seedSourceToDocument = ({
+  seedLotId,
+  holeId,
+  germinatedAt
+}: PlantInstance): SeedSourceDocument => ({
+  ...(seedLotId !== undefined && { seedLotId: toMongoId(seedLotId) }),
+  ...(holeId !== undefined && { holeId }),
+  ...(germinatedAt !== undefined && { germinatedAt: germinatedAt.toString() })
+});
 
 export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
   fromMongoDocument(document: MongoPlantInstanceDocument): PlantInstance {
@@ -26,6 +55,7 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
       ...(document.boughtSeedling !== undefined && {
         boughtSeedling: document.boughtSeedling
       }),
+      ...seedSourceFromDocument(document),
       ...(document.transplantedAt !== undefined && {
         transplantedAt: document.transplantedAt
       }),
@@ -69,6 +99,8 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
     if (instance.boughtSeedling !== undefined) {
       doc.boughtSeedling = instance.boughtSeedling.toPrimitives();
     }
+
+    Object.assign(doc, seedSourceToDocument(instance));
 
     if (instance.transplantedAt !== undefined) {
       doc.transplantedAt = instance.transplantedAt.toString();

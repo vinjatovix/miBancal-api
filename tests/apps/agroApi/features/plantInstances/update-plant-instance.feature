@@ -336,3 +336,65 @@ Feature: Update Plant Instance (Crop)
         Then the response status code should be 412
         And response matches OpenAPI contract
         And the stored crop should hold "2026-03-10" as "sownAt"
+
+    Scenario: The germination day of a seed is set without changing its growth status
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a seeded crop exists in the bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            { "germinatedAt": "2026-03-09" }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored crop should hold "2026-03-09" as "germinatedAt"
+        And the stored crop should hold "seeded" as "growthStatus"
+
+    Scenario: A germination day that is already recorded is cleared
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop that germinated on "2026-03-09" exists in the bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            { "germinatedAt": null }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored crop should hold no "germinatedAt"
+
+    Scenario Outline: A germination day is refused when <case>
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop exists in the bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            { "germinatedAt": "<day>" }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "germinatedAt"
+
+        Examples:
+            | case                              | day        |
+            | it comes before the sowing        | 2026-02-20 |
+            | it has not started anywhere yet   | 2999-01-01 |
+
+    Scenario: A sowing day moved past the germination day is refused on the sowing day
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop that germinated on "2026-03-09" exists in the bed
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            { "sownAt": "2026-03-12" }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "sownAt"

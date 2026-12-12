@@ -22,7 +22,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 | 5 — Organics & Diagnostics    | 39, 40, 41 ✅ · 41b ✅ · **42 ⬜ (no dilution calculator)**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 🟡      |
 | 6 — Observability             | 43 ✅ (logs to Loki, local stack) · 43b ✅ (request, outbox and retry/DLQ metrics to Prometheus with dashboard and alerts, local stack) · 43c, 44, 45 ⬜ (OpenTelemetry → Grafana stack, [ADR 0006](adr/0006-opentelemetry-and-grafana-observability.md); only the request logger masks the `token` query parameter)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 🟡      |
 | **7 — Distributed Event Bus** | **45b ✅ · 45c ✅ · 45d ✅ · 46 ✅ · 47 ✅ · 48 ✅ (Change Stream tailer) · 48b ✅ (watchdog self-exit) · 49 ✅ (Kafka routing by partition key) · 49b ✅ (Local Kafka Web UI) · 50 ✅ (consumer idempotence TTL — first Kafka consumer live) · 50b ✅ (consumer dispatch registry & fan-out) · 51 ✅ (progressive retry & DLQ) · 51b ✅ (async bed-deletion crop cascade) · 51c ✅ (consumer seam hardening) · 45e ⬜**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 🟡      |
-| 8 — Inventory                 | 52–55 ⬜ (no `SeedBatch`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | ⬜      |
+| 8 — Seed Lots & Germination   | 52 ✅ (seed lots, sowing holes and germination ratio; replaces the former 52–55 and 76, which counted seeds)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | ✅ Done |
 | 9 — Spatial Engine Core       | 56, 59, 60 ✅ · **58a ✅ delivered, branch `119-round-bed-shape` (bed shape; folds in 65)** · 58c proposal (greenhouses on the layout) · 57, 58b 🟡 (verify SFG snap / volumetric)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 🟡      |
 | 10 — Microclimates            | 61–64 ⬜ (no `shadeZones`/`sunExposure`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | ⬜      |
 | 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 🟡      |
@@ -1507,66 +1507,29 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ---
 
-# Phase 8: Inventory
+# Phase 8: Seed Lots & Germination
 
-## Iteration 52: Implement SeedBatch Aggregate and Repository
+## Iteration 52: Seed Lots, Sowing Holes and Germination Ratio
 
-**Spec Module(s)**: [seed-bank.md](spec/modules/seed-bank.md), [modules-map.md](spec/modules/modules-map.md), [openapi.md](spec/modules/openapi.md)
+**Spec Module(s)**: [seed-bank.md](spec/modules/seed-bank.md), [plant-instance.md](spec/modules/plant-instance.md), [openapi.md](spec/modules/openapi.md), [modules-map.md](spec/modules/modules-map.md)
 
-- **Value delivered**: Allows tracking of private seed stocks and packet properties.
-- **Definition of Done**: `SeedBatch` aggregate root and collection are created.
-- **Dependencies**: None.
-- **Risks**: None.
+- **Status**: ✅ Delivered (2026-12-12, branch `120-seed-lots-germination`). `SeedLot` CRUD under `/api/v1/seed-lots` (soft delete, `If-Match`, list filtered by plant); crops carry `seedLotId` and `holeId` from sowing (single and batch) and `germinatedAt`; removal reasons `not_germinated` and `thinned`; `GET /api/v1/seed-lots/{id}/germination-ratio` with `?include=holes`; lots in the personal data export and erased with the account after the crops. Migrations `20261212120000-create-seed-lots-collection` and `20261212121000-plant-instances-seed-lot-index`. See [seed-bank.md](spec/modules/seed-bank.md) and [plant-instance.md §5.1, §5.4](spec/modules/plant-instance.md). A lot that is not the user's live lot of the crop's plant answers `400` even on a removed crop, because the lot check runs before the crop's own rules.
+- **Value delivered**: A gardener knows which packet each crop came from, which seeds shared a hole, which seeds never sprouted and which were thinned, and gets a germination percentage per packet and per sowing batch, with no seed counting at the packet (tiny seeds such as oregano cannot be counted).
+- **Roadmap Divergence Note** (2026-12-12): replaces the former Iterations 52–55 and 76 (`SeedBatch` with `remainingQuantity`, nested `GerminationTest` trials, a germination rate computed from tests and a Kafka consumer that decremented and refunded stock). Counting seeds in a packet is impossible for small seeds, so the packet is only a record of what it is and where it came from. The germination figure now comes from what the gardener actually sowed, one crop per seed. Stock tracking and lab-style germination tests are not planned; a coarse packet state (full, half, nearly empty, used up) or tests can be added later on the same `SeedLot` without a new entity. The `linkToSeedBank` flag of the layout save (Iteration 67) goes with the stock.
+- **Definition of Done**:
+  - **`SeedLot`** (user-owned aggregate): `id`, `plantId`, optional `variety`, `origin` (`purchased` | `own` | `exchange`), optional `supplier`, optional purchase or harvest day, optional packet season or expiry day, optional `notes`, `metadata`, `version`. No quantity. CRUD under `/api/v1/seed-lots` with soft delete and `If-Match` like the other resources; paginated list filterable by `plantId`. A lot that has crops is never physically deleted. Included in the personal data export and removed with the account.
+  - **Crop at sowing** (single and batch placement): optional `seedLotId` (the lot must be the user's and of the same plant, otherwise `400`) and optional `holeId` (UUID made by the client and shared by the seeds of one hole). Neither is accepted with `boughtSeedling` (`400`). Both come back in `PlantInstanceResponse` and in the history and survive a transplant. `seedLotId` can be corrected by a partial update; `holeId` never changes after sowing. Seeds of one hole follow the usual spatial rules (in a seedbed, different positions).
+  - **Germination**: optional `germinatedAt` on the crop (a day, not before `sownAt`, not in the future), set and corrected by a partial update. `CropEndReason` gains `not_germinated` (the seed never sprouted) and `thinned` (discarded when thinning or pricking out). Neither counts for crop rotation; both show in the history. A crop removed as `thinned` counts as germinated even without `germinatedAt`.
+  - **Germination ratio computed by the server**, per lot and per batch (batch = same lot, same bed and same `sownAt`): seeds sown, germinated, not germinated and pending (no `germinatedAt`, not removed and still `seeded`), and the percentage germinated / (germinated + not germinated), pending excluded from the denominator. Bought seedlings and crops removed with `mistake` are left out. Optional breakdown per hole (`holeId`: seeds and germinated).
+  - **Compatibility**: existing crops have no lot and no hole, stay as they are and never enter a ratio.
+  - OpenAPI contract with examples, schemas, mappers, read views, migration for any new index, and acceptance tests.
+- **Dependencies**: Iteration 74 (sowing days, seedbeds), Iteration 75 (transplant keeps the new fields), Iteration 84w (crop removal reason), Iterations 91 and 92 (account deletion and data export).
+- **Risks**: Several crops share one position-less hole, so the hole is only a grouping label and carries no geometry. The ratio is only as good as the gardener's records: pending crops are shown but never counted.
 - **Prompt for /speckit.specify**:
   ```text
-  IMPLEMENT SEEDBATCH AGGREGATE AND REPOSITORY
-  WHY: Small-scale farmers need to track personal seed stocks and expiration dates.
-  WHAT: Build `SeedBatch` aggregate and MongoDB repository, tracking packet metadata and remaining quantities.
-  ```
-
-## Iteration 53: Add GerminationTest Subdocuments to SeedBatch
-
-**Spec Module(s)**: [seed-bank.md](spec/modules/seed-bank.md)
-
-- **Value delivered**: Establishes the data structure for logging seed viability trials.
-- **Definition of Done**: An array of nested `GerminationTest` sub-documents is added to `SeedBatch`.
-- **Dependencies**: Iteration 52.
-- **Risks**: None.
-- **Prompt for /speckit.specify**:
-  ```text
-  ADD GERMINATIONTEST SUBDOCUMENTS TO SEEDBATCH
-  WHY: Seed viability degrades; users must track germination trials under specific conditions.
-  WHAT: Add nested `GerminationTest` sub-documents to the SeedBatch aggregate to record trial outcomes.
-  ```
-
-## Iteration 54: Calculate Germination Rates Dynamically in Domain
-
-**Spec Module(s)**: [seed-bank.md](spec/modules/seed-bank.md)
-
-- **Value delivered**: Provides real-time, accurate seed viability statistics without background cron jobs.
-- **Definition of Done**: Germination success dynamically updates the batch's `germinationRate` via pure domain methods.
-- **Dependencies**: Iteration 53.
-- **Risks**: Division by zero errors if no tests are present.
-- **Prompt for /speckit.specify**:
-  ```text
-  CALCULATE GERMINATION RATES DYNAMICALLY IN DOMAIN
-  WHY: Germination statistics must reflect the latest trials.
-  WHAT: Implement pure domain methods on SeedBatch to dynamically compute `germinationRate` based on nested test results.
-  ```
-
-## Iteration 55: Expose SeedBatch CRUD Endpoints
-
-**Spec Module(s)**: [seed-bank.md](spec/modules/seed-bank.md)
-
-- **Value delivered**: Allows the frontend to manage seed inventories.
-- **Definition of Done**: CRUD endpoints for SeedBatches and GerminationTests are exposed and documented in OpenAPI.
-- **Dependencies**: Iteration 54.
-- **Risks**: None.
-- **Prompt for /speckit.specify**:
-  ```text
-  EXPOSE SEEDBATCH CRUD ENDPOINTS
-  WHY: Users need API access to manage their private seed inventories.
-  WHAT: Implement CRUD routes for SeedBatches and a dedicated endpoint to append GerminationTests.
+  SEED LOTS, SOWING HOLES AND GERMINATION RATIO
+  WHY: In a seedbed every sown seed is its own crop (for example a tray of lettuce with 4 holes of 3 seeds, 12 crops, of which 8 sprout and are later transplanted). Today nobody can tell which seeds shared a hole or which packet they came from, nor tell "did not sprout" from "died" or "thinned", so the germination percentage cannot be computed. Seeds in a packet cannot be counted (oregano), so the packet carries no quantity.
+  WHAT: (1) User-owned SeedLot (plantId, optional variety, origin purchased/own/exchange, optional supplier, purchase or harvest day, season or expiry day, notes, metadata, version), CRUD with soft delete and OCC, paginated and filterable by plantId, kept while it has crops, included in the data export and deleted with the account. (2) Crop at sowing, single and batch: optional seedLotId (user's lot, same plant, else 400) and optional client-generated holeId; neither with boughtSeedling (400); both in PlantInstanceResponse and history, kept on transplant; seedLotId correctable by PATCH, holeId immutable; spatial rules unchanged. (3) Optional germinatedAt (day, not before sownAt, not in the future), settable and correctable by PATCH, and CropEndReason values not_germinated and thinned that do not count for rotation and appear in the history; thinned counts as germinated. (4) Server-computed germination ratio per lot and per batch (same lot, bed and sownAt): sown, germinated, not germinated, pending, and percentage germinated/(germinated+not germinated), excluding bought seedlings and mistake removals, with optional per-hole breakdown. Existing crops have neither lot nor hole and stay out of the ratios. Document everything in OpenAPI with examples.
   ```
 
 ---
@@ -1814,18 +1777,18 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ## Iteration 67: Implement Transactional Batch Save Layout Endpoint
 
-**Spec Module(s)**: [openapi.md](spec/modules/openapi.md), [bed.md](spec/modules/bed.md), [seed-bank.md](spec/modules/seed-bank.md)
+**Spec Module(s)**: [openapi.md](spec/modules/openapi.md), [bed.md](spec/modules/bed.md)
 
-- **Value delivered**: Consolidates grid modifications into safe, atomic operations and integrates optional SeedBank planning checks.
-- **Definition of Done**: `PUT /api/v1/beds/:id/layout` clears active instances and persists new coordinates in a single ClientSession transaction. It supports optional linking to the Seed Bank via a `linkToSeedBank` flag. If `true`, the usecase performs synchronous read-only availability checks against the `SeedBatch` repository. If stock is insufficient, it automatically toggles `linkToSeedBank` to `false` (converting to Planning Mode) for those placements, logs a warning, and returns a structured `warnings` array containing the affected placement IDs in the JSON response, without failing or rolling back the transaction. It requires `If-Match: "<bed version>"` like the other bed writes (missing or `*` → `428`, malformed → `400`, outdated → `412`), bumps the bed `version` and returns the new `ETag`. The version check runs before any layout or stock validation, and the conditional write on the bed is part of the same transaction.
-- **Dependencies**: Iteration 24, Iteration 66, Iteration 52.
+- **Value delivered**: Consolidates grid modifications into safe, atomic operations and makes layout saves safe against concurrent edits.
+- **Definition of Done**: `PUT /api/v1/beds/:id/layout` clears active instances and persists new coordinates in a single ClientSession transaction. It checks no seed stock: packets carry no quantity ([Iteration 52](#iteration-52-seed-lots-sowing-holes-and-germination-ratio)). It requires `If-Match: "<bed version>"` like the other bed writes (missing or `*` → `428`, malformed → `400`, outdated → `412`), bumps the bed `version` and returns the new `ETag`. The version check runs before any layout validation, and the conditional write on the bed is part of the same transaction.
+- **Dependencies**: Iteration 24, Iteration 66.
 - **Risks**: OCC lock contention under concurrent saves (a losing save gets `412` and must reload the layout).
 - **Open question**: should `412` carry the current version as `ETag`? It only helps if the editor wants to warn "someone saved in the meantime" before reloading; it never replaces the reload. Decide when specifying this iteration. See api-layer.md Sec. 5.3.2.
 - **Prompt for /speckit.specify**:
   ```text
   IMPLEMENT TRANSACTIONAL BATCH SAVE LAYOUT ENDPOINT
   WHY: Saving individual crop positions sequentially causes race conditions and broken states.
-  WHAT: Create a transactional batch save endpoint that clears previous layout instances and persists the new coordinates atomically. Support optional linkToSeedBank flag; if true, run read-only stock checks, auto-converting out-of-stock items to planning mode with returned warnings. Require If-Match with the bed version (428 missing, 400 malformed, 412 outdated) and return the new ETag.
+  WHAT: Create a transactional batch save endpoint that clears previous layout instances and persists the new coordinates atomically.  Require If-Match with the bed version (428 missing, 400 malformed, 412 outdated) and return the new ETag.
   ```
 
 ## Iteration 68: Persist Pre-computed Ecological Reports on Bed
@@ -1847,15 +1810,15 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md)
 
-- **Value delivered**: Triggers safe asynchronous side-effects (like inventory deductions) without blocking the HTTP thread.
-- **Definition of Done**: Batch save endpoint writes `BedLayoutSaved` event to outbox, which streams to Kafka. The event payload must explicitly segregate `addedInstances` (newly placed plants) from `movedInstances` (re-positioned existing plants) to prevent false depletions during mere spatial reorganization on the UI Canvas.
+- **Value delivered**: Triggers safe asynchronous side-effects (like reminder recalculation) without blocking the HTTP thread.
+- **Definition of Done**: Batch save endpoint writes `BedLayoutSaved` event to outbox, which streams to Kafka. The event payload must explicitly segregate `addedInstances` (newly placed plants) from `movedInstances` (re-positioned existing plants) so that mere spatial reorganization on the UI Canvas is not treated as new sowing.
 - **Dependencies**: Iteration 47, Iteration 68.
 - **Risks**: None.
 - **Prompt for /speckit.specify**:
   ```text
   PUBLISH BEDLAYOUTSAVED EVENT TO KAFKA
-  WHY: Heavy side-effects like SeedBank deductions should not block the layout save transaction.
-  WHAT: Emit a consolidated `BedLayoutSaved` domain event during layout saves, segregating added and moved crop instances to trigger asynchronous inventory and reminder recalculations.
+  WHY: Heavy side-effects like reminder recalculation should not block the layout save transaction.
+  WHAT: Emit a consolidated `BedLayoutSaved` domain event during layout saves, segregating added and moved crop instances to trigger asynchronous reminder recalculations.
   ```
 
 ---
@@ -1993,21 +1956,6 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   TRANSPLANT BETWEEN BEDS AND LOCATIONS
   WHY: Seedlings raised in a seedbed, possibly at home kilometres away, must move to their garden bed without losing their sowing date and history.
   WHAT: Add a batch transplant endpoint that validates the target bed spatially, moves each crop across beds or locations, sets transplantedAt and emits plant-instance.transplanted with origin and target beds.
-  ```
-
-## Iteration 76: Decrement SeedBatch Stock and Handle Grace Period Refunds via Kafka Consumers
-
-**Spec Module(s)**: [seed-bank.md](spec/modules/seed-bank.md), [plant-instance.md](spec/modules/plant-instance.md)
-
-- **Value delivered**: Keeps inventory accurate without causing transaction bottlenecks, while preventing false deductions.
-- **Definition of Done**: Asynchronous consumer decrements `remainingQuantity` upon receiving `BedLayoutSaved` or nursery sowing events. Specifically, it only decrements stock for IDs listed inside the `added` placements array (ignoring coordinate updates to prevent false depletions during mere spatial reorganization on the UI Canvas). It must also implement the Grace Period Refund Rule: if a crop instance is soft-deleted or its seed quantity is reduced within 24 hours of its creation (`createdAt` timestamp), the subscriber automatically refunds or increments the `remainingQuantity` of the linked `SeedBatch` (proportionately for quantity reductions).
-- **Dependencies**: Iteration 45d (the `EventBus` port — consumer logic is built and tested in-process), Iteration 52, Iteration 69. _Production hardening (outbox reliability / Kafka distribution) comes from Iterations 46–51 but is not required to build this consumer's logic._
-- **Risks**: Inaccurate quantities if events are dropped (prevented by Outbox pattern).
-- **Prompt for /speckit.specify**:
-  ```text
-  DECREMENT SEEDBATCH STOCK AND IMPLEMENT REFUNDS
-  WHY: Stock updates should run asynchronously and be protected against drag-and-drop movements or accidental Canvas UI placement mistakes.
-  WHAT: Build a Kafka event listener that decrements SeedBatch stock only for added placements and refunds seed stock (proportionately for quantity reductions) for soft-deletions under the 24-hour grace period.
   ```
 
 ## Iteration 77: Compute 36-Month Family Occupancy via DB Aggregation

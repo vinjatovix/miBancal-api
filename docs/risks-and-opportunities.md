@@ -39,12 +39,6 @@
 - **Opportunity:** Use geospatial indexing like H3 (Uber's hexagons). By grouping farms, a single call to Open-Meteo is made for the entire block.
 - **Benefit:** Drastically minimizes rate-limit risks and accelerates large-scale reminder generation.
 
-### 2.7 Partial Event Sourcing Architecture for the Seed Bank `[OUT OF SCOPE for v1.x]`
-
-- **Technical Reason:** Directly mutating the `remainingQuantity` stock field is a collision-prone point.
-- **Opportunity:** Treat inventory as an append-only ledger of seed transactions (`StockAdjusted`, `SeedSown`).
-- **Benefit:** Eliminates OCC inventory collisions and allows for a perfect audit history.
-
 ### 2.8 Typed Auto-Wiring and Static Dependency Inspection `[OUT OF SCOPE for v1.x]`
 
 - **Technical Reason:** Dynamic auto-wiring sacrifices static safety in TypeScript.
@@ -93,10 +87,10 @@
 - **Opportunity:** Calculate the daily evapotranspiration (ET) rate using the Penman-Monteith Formula to recommend the exact liters of water needed.
 - **Benefit:** Prevents water stress and maximizes water efficiency with scientific rigor.
 
-### 2.16 Predictive Alerts for Viability Loss in the Seed Batch `[OUT OF SCOPE for v1.x]`
+### 2.16 Predictive Alerts for Viability Loss in a Seed Lot `[OUT OF SCOPE for v1.x]`
 
-- **Technical Reason:** The seed bank dynamically evaluates viability.
-- **Opportunity:** Regression algorithm to suggest new germination tests if the success rate drops below the expected curve.
+- **Technical Reason:** The germination ratio of a seed lot is computed from the crops sown.
+- **Opportunity:** Warn when a lot's ratio over successive sowings drops below the expected curve.
 - **Benefit:** Minimizes sowing failures in seedbeds.
 
 ### 2.17 Solar and Shadow Auto-Discovery via Physical Orientation `[PRODUCT FEATURE - Backlog]`

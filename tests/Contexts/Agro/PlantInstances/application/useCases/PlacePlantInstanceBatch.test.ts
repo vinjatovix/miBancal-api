@@ -4,6 +4,7 @@ import {
 } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/PlacePlantInstanceBatch.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropGrowthStatus.js';
 import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -14,12 +15,14 @@ import {
 import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
+import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
+import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 describe('PlacePlantInstanceBatch', () => {
@@ -29,6 +32,7 @@ describe('PlacePlantInstanceBatch', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
+  let seedLotLookup: SeedLotLookupMock;
   let useCase: PlacePlantInstanceBatch;
 
   const user: UserSessionInfo = {
@@ -44,12 +48,14 @@ describe('PlacePlantInstanceBatch', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
+    seedLotLookup = new SeedLotLookupMock();
 
     useCase = new PlacePlantInstanceBatch({
       bedRepository,
       plantRepository,
       plantInstanceRepository,
       cropSpatialService: spatialService,
+      seedLotLookup,
       unitOfWork
     });
   });
@@ -574,5 +580,134 @@ describe('PlacePlantInstanceBatch', () => {
         expect(explicit?.growthStatus).toBe(CropGrowthStatus.GROWING);
       }
     );
+  });
+
+  describe('sowing a tray from a seed lot', () => {
+    it('stores twelve seeds in four holes after one lot read', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: plant.id,
+        userId: user.id
+      });
+      const holes = [
+        random.uuid(),
+        random.uuid(),
+        random.uuid(),
+        random.uuid()
+      ];
+      const items = holes.flatMap((holeId) =>
+        [1, 2, 3].map(() => ({
+          id: random.uuid(),
+          plantId: plant.id,
+          sownAt: SOWN_AT,
+          seedLotId,
+          holeId
+        }))
+      );
+
+      const crops = await useCase.execute({ bedId: bed.id, items }, user);
+
+      expect(crops).toHaveLength(12);
+      expect(new Set(crops.map((crop) => crop.holeId))).toEqual(new Set(holes));
+      expect(crops.every((crop) => crop.seedLotId === seedLotId)).toBe(true);
+      expect(seedLotLookup.calls).toEqual([
+        { ids: [seedLotId], userId: user.id }
+      ]);
+    });
+
+    it('matches the lot of an item whose plant id is sent in upper case', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: plant.id,
+        userId: user.id
+      });
+
+      const [crop] = await useCase.execute(
+        {
+          bedId: bed.id,
+          items: [
+            {
+              id: random.uuid(),
+              plantId: plant.id.toUpperCase(),
+              sownAt: SOWN_AT,
+              seedLotId
+            }
+          ]
+        },
+        user
+      );
+
+      expect(crop?.seedLotId).toBe(seedLotId);
+    });
+
+    it('refuses the whole batch when one item names a lot of another plant', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      const otherPlant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      plantRepository.addToStorage(otherPlant);
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: plant.id,
+        userId: user.id
+      });
+      const items = [plant.id, otherPlant.id].map((plantId) => ({
+        id: random.uuid(),
+        plantId,
+        sownAt: SOWN_AT,
+        seedLotId
+      }));
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute({ bedId: bed.id, items }, user)
+      );
+
+      expect(Object.keys(errors)).toEqual(['items.1.seedLotId']);
+      expect(
+        items.map(({ id }) => plantInstanceRepository.getStored(id))
+      ).toEqual([undefined, undefined]);
+      expect(unitOfWork.runCount).toBe(0);
+    });
+
+    it('blames the item that pairs a hole with a bought seedling', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          {
+            bedId: bed.id,
+            items: [
+              { id: random.uuid(), plantId: plant.id, sownAt: SOWN_AT },
+              {
+                id: random.uuid(),
+                plantId: plant.id,
+                sownAt: SOWN_AT,
+                holeId: random.uuid(),
+                boughtSeedling: { plantedAt: SOWN_AT }
+              }
+            ]
+          },
+          user
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['items.1.holeId']);
+      expect(seedLotLookup.calls).toEqual([]);
+    });
   });
 });

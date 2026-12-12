@@ -17,7 +17,9 @@ export type CheckContext = {
     | 'GardenInput'
     | 'PlantRelation'
     | 'CropHistory'
-    | 'Weather';
+    | 'Weather'
+    | 'SeedLot'
+    | 'SeedLotGerminationRatio';
   logger: AppLogger;
 };
 

@@ -121,6 +121,24 @@ Given(
   }
 );
 
+const PRESENCE_END_REASONS = ['mistake', 'not_germinated', 'thinned'];
+
+Given(
+  'the crop {string} was removed as {word} on {string}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    reason: string,
+    day: string
+  ) {
+    assert.include(PRESENCE_END_REASONS, reason, `Unknown reason ${reason}`);
+    await endCrop(this, cropName, {
+      removedAt: removalInstantOn(day),
+      endReason: reason
+    });
+  }
+);
+
 Given(
   'the crop {string} was removed on {string} before end reasons existed',
   async function (this: AgroWorld, cropName: string, day: string) {
