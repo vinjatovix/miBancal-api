@@ -31,6 +31,31 @@ Given('a bed exists', async function (this: AgroWorld) {
 });
 
 Given(
+  'a bed named {string} exists for the user',
+  async function (this: AgroWorld, name: string) {
+    const bed = await BedSeeder(
+      suite().httpServer,
+      tokenFor(this, 'user')
+    ).createOne({ name });
+
+    this.bedId = bed.id;
+    this.namedIds.set(name, bed.id);
+  }
+);
+
+Given(
+  'a bed with id {string} exists for the user',
+  async function (this: AgroWorld, id: string) {
+    const bed = await BedSeeder(
+      suite().httpServer,
+      tokenFor(this, 'user')
+    ).createOne({ id });
+
+    this.bedId = bed.id;
+  }
+);
+
+Given(
   'a round bed of {int} cm exists',
   async function (this: AgroWorld, diameter: number) {
     const bed = await BedSeeder(

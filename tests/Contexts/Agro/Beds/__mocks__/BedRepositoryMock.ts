@@ -14,6 +14,48 @@ export class BedRepositoryMock
   private readonly findOwnedActiveByIdMock = jest.fn();
   private readonly findOwnedActiveByIdsMock = jest.fn();
   private readonly findOwnedByIdsMock = jest.fn();
+  public saveManyCalls: Bed[][] = [];
+  private forceConfirmVersionConflict = false;
+
+  simulateConfirmVersionConflict(): void {
+    this.forceConfirmVersionConflict = true;
+  }
+
+  saveMany(beds: Bed[]): Promise<void> {
+    this.saveManyCalls.push(beds);
+    for (const bed of beds) {
+      if (this.storage.has(bed.id)) {
+        return Promise.reject(
+          new DomainConflictException(`Duplicate document with id ${bed.id}`)
+        );
+      }
+      void this.save(bed);
+    }
+    return Promise.resolve();
+  }
+
+  findExistingIds(ids: string[]): Promise<string[]> {
+    const existing = [...new Set(ids)].filter((id) => this.storage.has(id));
+    return Promise.resolve(existing);
+  }
+
+  confirmVersion(id: string, version: number): Promise<void> {
+    const bed = this.storage.get(id);
+    if (
+      this.forceConfirmVersionConflict ||
+      !bed ||
+      !this.isActive(bed) ||
+      bed.version !== version
+    ) {
+      return Promise.reject(
+        new DomainConflictException(`Bed was modified concurrently: ${id}`, {
+          conflictType: 'concurrentModification',
+          bedId: id
+        })
+      );
+    }
+    return Promise.resolve();
+  }
 
   findOwnedActiveById(id: string, userId: string): Promise<Nullable<Bed>> {
     this.findOwnedActiveByIdMock(id, userId);

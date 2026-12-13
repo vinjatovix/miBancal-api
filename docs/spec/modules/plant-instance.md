@@ -294,6 +294,7 @@ Spatial validation is delegated to SpatialService.
 - place, move and remove are atomic with the bed version raise (one transaction; Sec. 4.1)
 - batch transplant between beds and locations with a read-only transplant history and `residences()` (Sec. 5.3, 5.5)
 - batch placement, update and removal of up to 1000 crops of one bed, all or nothing; a batch `409` names its cause in `errors.conflictType` ([spatial.md §5.1](./spatial.md))
+- replication of living crops when duplicating a bed ([bed.md §4.5](./bed.md#45-bed-duplication-post-apiv1beds-id-copies)): creates new active crops sown on the current UTC day with growth status determined by the copy's bed type (`seeded` for seedbed, `planted` otherwise), version 0, fresh metadata, the original's seed lot unless deleted, a new sowing hole shared as in the original, and every other optional field omitted.
 - per-milestone thermal progress and harvest projection on the single read and the listing with `include=thermalProgress` (Sec. 5.5)
 
 ---

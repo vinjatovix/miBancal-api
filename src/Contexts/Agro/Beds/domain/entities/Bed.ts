@@ -16,7 +16,7 @@ import type {
   Figure,
   ShapeOutline
 } from '../../../shared/domain/spatial/Figure.js';
-import type { BedId } from '../BedId.js';
+import { createBedId, type BedId } from '../BedId.js';
 import { BedName } from '../BedName.js';
 import { BedDeleted } from '../events/index.js';
 import { BedFootprint } from '../services/spatial/BedFootprint.js';
@@ -36,6 +36,7 @@ import {
 } from '../valueObjects/BedShape.js';
 import { assertBedType, type BedType } from '../valueObjects/BedType.js';
 import type { BedClassificationChanges } from './types/BedClassificationChanges.js';
+import type { BedCopySpec } from './types/BedCopySpec.js';
 import type { BedGeographicSnapshot } from './types/BedGeographicSnapshot.js';
 import type { BedGeometryChanges } from './types/BedGeometryChanges.js';
 import type { BedPosition } from './types/BedPosition.js';
@@ -367,6 +368,48 @@ export class Bed extends AggregateRoot<BedId> {
 
   static create(props: BedProps): Bed {
     return new Bed(props);
+  }
+
+  copyAs(
+    spec: BedCopySpec,
+    geographicSnapshot: BedGeographicSnapshot | null | undefined,
+    canvasNorthAngle: number | undefined,
+    actor: string,
+    at: Date
+  ): Bed {
+    if (this.isDeleted) {
+      throw new DomainConflictException('Cannot copy a deleted bed');
+    }
+
+    const copy = new Bed({
+      id: createBedId(spec.id),
+      userId: this.props.userId,
+      ...(this.props.locationId && { locationId: this.props.locationId }),
+      name: new BedName(spec.name),
+      width: this.props.width,
+      height: this.props.height,
+      depth: this.props.depth,
+      shape: this.props.shape,
+      ...(geographicSnapshot?.latitude !== undefined && {
+        latitude: geographicSnapshot.latitude
+      }),
+      ...(geographicSnapshot?.longitude !== undefined && {
+        longitude: geographicSnapshot.longitude
+      }),
+      ...(this.props.environment !== undefined && {
+        environment: this.props.environment
+      }),
+      ...(this.props.bedType !== undefined && {
+        bedType: this.props.bedType
+      }),
+      metadata: Metadata.create(actor, at),
+      deleted: false,
+      version: 0
+    });
+
+    copy.place(spec.position, this.rotation ?? 0, canvasNorthAngle, actor, at);
+
+    return copy;
   }
 
   place(

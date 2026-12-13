@@ -1,3 +1,7 @@
+export {
+  readLocationLayout,
+  type ReadLocationLayoutDependencies
+} from './readLocationLayout.js';
 export { CreateLocation } from './CreateLocation.js';
 export { DeleteLocation } from './DeleteLocation.js';
 export { GetAnomalyAlertSummary } from './GetAnomalyAlertSummary.js';

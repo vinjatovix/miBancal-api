@@ -70,6 +70,21 @@ Bed is NOT:
   - **Net Solar Orientation**: The bed's absolute orientation relative to geographic North is derived as:
     $$\text{netOrientation} = (\text{location.northAngle} + \text{bed.rotation}) \pmod{360}$$
 
+### 4.4 Bed Names and Uniqueness
+
+- A bed's name is trimmed and never blank, up to 200 characters (`BED_NAME_MAX_LENGTH`).
+- **Names are not unique**: A user may have multiple beds with identical names, whether in the same location or across different locations. A bed name is never the cause of a `409 Conflict` response.
+
+### 4.5 Bed Duplication (`POST /api/v1/beds/{id}/copies`)
+
+- Creates 1 to 20 placed copies of an existing bed in a single atomic operation.
+- **Naming**: Automatically names copies as `<original name> N`, using the lowest integer $N \ge 2$ not currently occupied by an active bed of the user or an earlier copy in the same request. Names are compared case- and accent-insensitively (`es` collation, strength 1).
+- **Inheritance**: Each copy inherits `shape`, `width`, `height`, `depth`, `bedType`, `environment`, `rotation` (0 for circles or unplaced beds), and `locationId`. Its `netOrientation` is derived from the location's `northAngle`, and its geographic snapshot is computed from the target location.
+- **Crops**: With `includeCrops: true`, every living crop of the original (active and `seeded`, `planted` or `growing`) is replicated in each copy with the same `plantId` and relative `position`; `harvested` and `dead` crops still in the bed are left out, and an original with no living crop yields copies without crops. Cloned crops are sown on the current UTC date, set to `seeded` if the bed is a `seedbed` or `planted` otherwise, start at version 0 with fresh metadata, and omit notes, variety, bought seedling, germination, transplants and reminders.
+- **Seed lot and sowing hole**: a cloned crop keeps the `seedLotId` of its original, unless that lot is deleted, in which case it has none (the copy does not fail). Crops sharing a `holeId` in the original share a new `holeId` in each copy, distinct between copies and from the original; a crop without a hole gets none.
+- **Validation and Atomicity**: Validates that copy IDs are not already in use (`409` with `bedId`), and that no copy overlaps another placed bed in the location or another copy in the request (`409` with `conflictType: bedOverlap`, `bedId`, `copyIndex`). Any failure rolls back the entire operation.
+- **Concurrency & Layout ETag**: Confirms the original bed's version and advances the location's concurrency version once. The response returns HTTP `201 Created` with an `ETag` matching the location's layout tag (`"<location.version>-<digest>"`).
+
 ---
 
 ## 5. SPATIAL MODEL `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator) & [58b](../../roadmap.md#iteration-58b-implement-container-volumetric-capacity-validation))]`

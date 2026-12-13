@@ -815,4 +815,135 @@ describe('MongoBedRepository', () => {
       expect(found).toEqual([]);
     });
   });
+
+  describe('saveMany', () => {
+    it('saves all beds in a single batch', async () => {
+      const bed1 = BedFactory.create();
+      const bed2 = BedFactory.create();
+
+      await repository.saveMany([bed1, bed2]);
+
+      const found1 = await findExisting(bed1.id);
+      const found2 = await findExisting(bed2.id);
+
+      expect(found1.id).toBe(bed1.id);
+      expect(found2.id).toBe(bed2.id);
+    });
+
+    it('throws DomainConflictException on duplicate key', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      const duplicate = BedFactory.create({ id: bed.id });
+      const promise = repository.saveMany([duplicate]);
+
+      await expect(promise).rejects.toThrow(DomainConflictException);
+    });
+
+    it('resolves without writing when given an empty list', async () => {
+      await expect(repository.saveMany([])).resolves.toBeUndefined();
+    });
+  });
+
+  describe('findExistingIds', () => {
+    it('returns ids of beds belonging to another user and deleted beds, omitting nonexistent ids', async () => {
+      const ownBed = BedFactory.create();
+      const foreignBed = BedFactory.create({ userId: randomUserId() });
+      const deletedBed = BedFactory.create({
+        deleted: true,
+        deletedAt: new Date()
+      });
+      const nonexistentId = randomBedId();
+
+      await repository.save(ownBed);
+      await repository.save(foreignBed);
+      await repository.save(deletedBed);
+
+      const existingIds = await repository.findExistingIds([
+        ownBed.id,
+        foreignBed.id,
+        deletedBed.id,
+        nonexistentId
+      ]);
+
+      expect(existingIds.toSorted((a, b) => a.localeCompare(b))).toEqual(
+        [ownBed.id, foreignBed.id, deletedBed.id].toSorted((a, b) =>
+          a.localeCompare(b)
+        )
+      );
+    });
+
+    it('returns empty array when given empty list', async () => {
+      const result = await repository.findExistingIds([]);
+
+      expect(result).toEqual([]);
+    });
+
+    it('deduplicates requested ids when querying storage', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      const result = await repository.findExistingIds([bed.id, bed.id]);
+
+      expect(result).toEqual([bed.id]);
+    });
+  });
+
+  describe('confirmVersion', () => {
+    it('does not throw when bed is active and version matches', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      await expect(
+        repository.confirmVersion(bed.id, bed.version)
+      ).resolves.toBeUndefined();
+    });
+
+    it('throws concurrentModification conflict with bedId when version differs', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      const promise = repository.confirmVersion(bed.id, bed.version + 1);
+
+      await expect(promise).rejects.toThrow(DomainConflictException);
+      await expect(promise).rejects.toMatchObject({
+        errors: {
+          conflictType: 'concurrentModification',
+          bedId: bed.id
+        }
+      });
+    });
+
+    it('throws concurrentModification conflict with bedId when bed is deleted', async () => {
+      const bed = BedFactory.create({
+        deleted: true,
+        deletedAt: new Date()
+      });
+      await repository.save(bed);
+
+      const promise = repository.confirmVersion(bed.id, bed.version);
+
+      await expect(promise).rejects.toThrow(DomainConflictException);
+      await expect(promise).rejects.toMatchObject({
+        errors: {
+          conflictType: 'concurrentModification',
+          bedId: bed.id
+        }
+      });
+    });
+
+    it('throws concurrentModification conflict with bedId when bed does not exist', async () => {
+      const missingId = randomBedId();
+
+      const promise = repository.confirmVersion(missingId, 0);
+
+      await expect(promise).rejects.toThrow(DomainConflictException);
+      await expect(promise).rejects.toMatchObject({
+        errors: {
+          conflictType: 'concurrentModification',
+          bedId: missingId
+        }
+      });
+    });
+  });
 });

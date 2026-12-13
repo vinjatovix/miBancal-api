@@ -1257,6 +1257,7 @@ paths:
       description: >
         No query parameters are accepted. Unknown body fields (`userId`,
         `plantInstances`…) → 400. `locationId` is mandatory and must reference an existing active location owned by user.
+        A name is never the cause of a `409`.
       security:
         - bearerAuth: []
       requestBody:
@@ -1282,7 +1283,13 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          $ref: '#/components/responses/ConflictError'
+          description: >-
+            The bed `id` is already used by another bed (of any user, deleted or
+            not). Never caused by the name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BedCreateConflictError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1360,7 +1367,8 @@ paths:
             the new shape or size), `bedOverlap` (the new footprint overlaps
             another placed bed of the same location) or `concurrentModification`
             (the bed or its location changed at the same time; reload and retry).
-            An outdated `If-Match` version is `412`, not `409`.
+            An outdated `If-Match` version is `412`, not `409`. A name is never
+            the cause of a `409`.
           content:
             application/json:
               schema:
@@ -1398,6 +1406,92 @@ paths:
           $ref: '#/components/responses/PreconditionFailedError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/beds/{id}/copies:
+    post:
+      tags: [Beds]
+      summary: Copy a bed one or more times
+      description: >-
+        Creates 1 to 20 copies of one of the user's beds in a single atomic
+        operation: either every copy (and its crops) is created, or nothing is
+        and the location layout is unchanged. Each copy keeps the shape, size,
+        depth, type, environment, location and rotation of the original (0 for
+        a circle or an unplaced original) and is placed at the given position;
+        its net orientation is computed from the location, never copied. Copies
+        are named "<original name> N" with the lowest N ≥ 2 not used by an
+        active bed of the user nor by an earlier copy of the request, compared
+        ignoring case, accents and outer spaces ("ñ" and "n" differ). Names are
+        not unique: no response is ever caused by a name. With
+        `includeCrops: true`, each copy gets a new crop for every living crop
+        of the original (active and `seeded`, `planted` or `growing`;
+        `harvested` and `dead` crops are not copied): same plant and position,
+        sown today in UTC, `seeded` in a seedbed and `planted` otherwise,
+        without variety, notes, bought seedling, germination, transplants,
+        harvests or reminders. A copied crop keeps the `seedLotId` of its
+        original, or has none if that lot is deleted. Crops that share a
+        `holeId` in the original share a new one in each copy, different between
+        copies and from the original; a crop without a hole gets none. An
+        original with no living crop is not an error: its copies have no crops.
+        There is no limit on the number of crops created. No `If-Match` is
+        required.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BedId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CopyBed'
+      responses:
+        '201':
+          description: >-
+            The copies, in request order, each with the ids of its new crops.
+            The `ETag` names the location layout (not a bed): it is the tag
+            `GET /api/v1/locations/{locationId}/layout` returns right after, and
+            it replaces any earlier layout tag, which now fails `If-Match` with
+            `412`.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ReadETag'
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 1
+                maxItems: 20
+                items:
+                  $ref: '#/components/schemas/Bed'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: >-
+            The bed does not exist, is not the user's or is deleted, or its
+            location does not exist or is deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+        '409':
+          description: >-
+            A copy overlaps a placed bed of the location (the original included)
+            or another copy of the request (`bedOverlap`); a copy id is already
+            used by a bed (no `conflictType`); or the original or its location
+            changed at the same time (`concurrentModification`). Nothing is
+            created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BedCopyConflictError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -7170,7 +7264,11 @@ components:
           type: string
           format: uuid
         name:
-          $ref: '#/components/schemas/RequiredShortText'
+          description: >-
+            Not unique: the user may have several beds with the same name, in
+            the same location or not.
+          allOf:
+            - $ref: '#/components/schemas/RequiredShortText'
         width:
           $ref: '#/components/schemas/BedDimension'
         height:
@@ -7228,7 +7326,9 @@ components:
       additionalProperties: false
       properties:
         name:
-          $ref: '#/components/schemas/RequiredShortText'
+          description: Not unique; renaming to a name another bed uses is accepted.
+          allOf:
+            - $ref: '#/components/schemas/RequiredShortText'
         width:
           $ref: '#/components/schemas/BedDimension'
         height:
@@ -7269,6 +7369,31 @@ components:
           description: >-
             A value from `BedType` sets or replaces it; `null` removes it;
             omitted leaves it unchanged.
+
+    CopyBed:
+      type: object
+      additionalProperties: false
+      required: [includeCrops, copies]
+      properties:
+        includeCrops:
+          type: boolean
+          description: Whether each copy gets a new crop for every living crop (`seeded`, `planted` or `growing`) of the original.
+        copies:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Copy ids must be unique in the request (`400` otherwise).
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, position]
+            properties:
+              id:
+                type: string
+                format: uuid
+                description: Client-generated id of the new bed.
+              position:
+                $ref: '#/components/schemas/BedPosition'
 
     #  ================= PLANT INSTANCES =================
 
@@ -8882,11 +9007,26 @@ components:
             distance: '7.50cm'
             minRequired: '15.00cm'
 
+    BedCreateConflictError:
+      type: object
+      description: >-
+        The bed `id` is already used by another bed (of any user, deleted or
+        not). Never caused by the name.
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: Human-readable text; it may change without notice.
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+
     BedUpdateConflictError:
       type: object
       description: >-
         Only the first conflict found is reported. Read the cause from
-        `errors.conflictType`, never from `message`.
+        `errors.conflictType`, never from `message`. A name is never the cause of a `409`.
       required: [message]
       properties:
         message:
@@ -8936,6 +9076,45 @@ components:
             cropId: 3f6c2a1e-5b0d-4c8e-9a47-1d2e3f4a5b6c
             coordinates: '(90, 50)'
             bedBounds: '60x100'
+
+    BedCopyConflictError:
+      type: object
+      description: >-
+        Only the first conflict found is reported. Read the cause from
+        `errors.conflictType`, never from `message`; without `conflictType`
+        the cause is a copy id already in use.
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: Human-readable text; it may change without notice.
+        errors:
+          type: object
+          description: >-
+            Every value is a string. Keys not listed here may be added later
+            and should be ignored.
+          properties:
+            conflictType:
+              type: string
+              enum: [bedOverlap, concurrentModification]
+            bedId:
+              type: string
+              format: uuid
+              description: >-
+                With `bedOverlap`, the other bed (a bed of the location or
+                another copy). With `concurrentModification`, the original when
+                it was the one that changed. Without `conflictType`, the copy id
+                already in use.
+            copyIndex:
+              type: string
+              pattern: '^(0|[1-9][0-9]?)$'
+              description: With `bedOverlap`, the 0-based index of the copy in `copies`.
+            locationId:
+              type: string
+              format: uuid
+              description: With `concurrentModification`, the location when it was the one that changed.
+          additionalProperties:
+            type: string
 
     FavoritePlantItem:
       type: object
