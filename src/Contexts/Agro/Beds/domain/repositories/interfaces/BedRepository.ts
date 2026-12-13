@@ -39,4 +39,13 @@ export interface BedRepository {
   /** Every bed of the owner, deleted ones included, in no particular order. */
   findAllOwnedBy(userId: string): Promise<Bed[]>;
   updateLayouts(beds: Bed[]): Promise<void>;
+  /** Inserts multiple beds using the unit of work session; a duplicate key throws a domain conflict like save. */
+  saveMany(beds: Bed[]): Promise<void>;
+  /** Returns the subset of `ids` that already exist in storage, belonging to any user and deleted ones included. */
+  findExistingIds(ids: string[]): Promise<string[]>;
+  /**
+   * Confirms within `unitOfWork.run` that the bed remains active at `version` without advancing it.
+   * Throws `DomainConflictException` with `conflictType: 'concurrentModification'` and `bedId` if not.
+   */
+  confirmVersion(id: string, version: number): Promise<void>;
 }

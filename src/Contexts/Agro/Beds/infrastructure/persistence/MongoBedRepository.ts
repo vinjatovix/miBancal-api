@@ -3,7 +3,10 @@ import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../../shared/domain/types/UnknownRecord.js';
 import { DomainConflictException } from '../../../../shared/domain/errors/index.js';
 import { MongoCrudRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoCrudRepository.js';
-import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
+import {
+  fromMongoId,
+  toMongoId
+} from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import type { Bed } from '../../domain/entities/Bed.js';
 import type { BedFilter } from '../../domain/entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../domain/entities/types/BedPrimitives.js';
@@ -207,6 +210,54 @@ export class MongoBedRepository
     });
 
     await this.collection().bulkWrite(operations, this.sessionOptions());
+  }
+
+  async saveMany(beds: Bed[]): Promise<void> {
+    if (beds.length === 0) return;
+
+    const mongoDocuments = beds.map((bed) => this.toMongoDocument(bed));
+
+    await this.handleMongoError(() =>
+      this.collection().insertMany(mongoDocuments, this.sessionOptions())
+    );
+  }
+
+  async findExistingIds(ids: string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) }
+        },
+        {
+          projection: { _id: 1 },
+          ...this.sessionOptions()
+        }
+      )
+      .toArray();
+
+    return documents.map((doc) => fromMongoId(doc._id));
+  }
+
+  async confirmVersion(id: string, version: number): Promise<void> {
+    const count = await this.collection().countDocuments(
+      {
+        _id: toMongoId(id),
+        $and: [this.activeFilter(), this.versionFilter(version)]
+      },
+      { limit: 1, ...this.sessionOptions() }
+    );
+
+    if (count === 0) {
+      throw new DomainConflictException(
+        `Bed was modified concurrently: ${id}`,
+        {
+          conflictType: 'concurrentModification',
+          bedId: id
+        }
+      );
+    }
   }
 
   protected activeFilter(): UnknownRecord {

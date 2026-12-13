@@ -331,3 +331,51 @@ Feature: Create Bed
             | bedType     | list        | ["container"]          |
             | bedType     | object      | {"value": "container"} |
             | bedType     | null        | null                   |
+
+    Scenario: Creating a bed with the same name as an existing bed succeeds
+        Given a bed named "Huerto" exists for the user
+        When I send a POST user request to "/api/v1/beds" with body
+            """
+            {
+                "id": "7a1b2c3d-4e5f-4a1b-8c2d-3e4f5a6b7c01",
+                "name": "Huerto",
+                "width": 100,
+                "height": 100,
+                "depth": 30,
+                "locationId": "e1111111-1111-4111-8111-111111111101"
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+
+    Scenario: Creating a bed with a lowercase variant of an existing bed name succeeds
+        Given a bed named "Huerto" exists for the user
+        When I send a POST user request to "/api/v1/beds" with body
+            """
+            {
+                "id": "7a1b2c3d-4e5f-4a1b-8c2d-3e4f5a6b7c02",
+                "name": "huerto",
+                "width": 100,
+                "height": 100,
+                "depth": 30,
+                "locationId": "e1111111-1111-4111-8111-111111111101"
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+
+    Scenario: Creating a bed with an id that already exists fails with 409
+        Given a bed with id "7a1b2c3d-4e5f-4a1b-8c2d-3e4f5a6b7c99" exists for the user
+        When I send a POST user request to "/api/v1/beds" with body
+            """
+            {
+                "id": "7a1b2c3d-4e5f-4a1b-8c2d-3e4f5a6b7c99",
+                "name": "Another Bed",
+                "width": 100,
+                "height": 100,
+                "depth": 30,
+                "locationId": "e1111111-1111-4111-8111-111111111101"
+            }
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract

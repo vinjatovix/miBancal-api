@@ -17,6 +17,7 @@ import {
 } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId, type BedId } from '../../../Beds/domain/BedId.js';
+import type { BedType } from '../../../Beds/domain/valueObjects/BedType.js';
 import { createPlantId, type PlantId } from '../../../Plants/domain/PlantId.js';
 import {
   createSeedLotId,
@@ -24,6 +25,7 @@ import {
 } from '../../../SeedLots/domain/SeedLotId.js';
 import { bedEntryDayOf, type BedEntryDays } from '../bedEntryDay.js';
 import { boughtSeedlingAfter } from '../boughtSeedlingAfter.js';
+import { defaultGrowthStatusFor } from '../defaultGrowthStatusFor.js';
 import {
   PlantInstanceRemoved,
   PlantInstanceTransplanted
@@ -519,6 +521,36 @@ export class PlantInstance
         germinatedAt: germinatedAt.toString()
       })
     };
+  }
+
+  sowCopyIn(
+    target: {
+      id: string;
+      bedId: string;
+      bedType?: BedType | undefined;
+      seedLotId?: SeedLotId | undefined;
+      holeId?: HoleId | undefined;
+    },
+    sownAt: CalendarDate,
+    actor: string,
+    at: Date
+  ): PlantInstance {
+    return new PlantInstance({
+      id: createPlantInstanceId(target.id),
+      userId: this.props.userId,
+      bedId: createBedId(target.bedId),
+      plantId: this.props.plantId,
+      ...(this.props.position !== undefined && {
+        position: this.props.position
+      }),
+      ...(target.seedLotId !== undefined && { seedLotId: target.seedLotId }),
+      ...(target.holeId !== undefined && { holeId: target.holeId }),
+      growthStatus: defaultGrowthStatusFor(target.bedType),
+      instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
+      sownAt,
+      metadata: Metadata.create(actor, at),
+      version: 0
+    });
   }
 
   static create(props: PlantInstanceProps): PlantInstance {

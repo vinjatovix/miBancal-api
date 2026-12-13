@@ -879,3 +879,22 @@ Feature: Update a bed
             | bedType     | number     | 42                     |
             | bedType     | list       | ["container"]          |
             | bedType     | object     | {"value": "container"} |
+
+    Scenario: Renaming a bed to a name another bed already uses succeeds
+        Given a bed named "Bancal A" exists for the user
+        And a bed named "Bancal B" exists for the user
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Bancal B>" with body
+            """
+            {
+                "name": "Bancal A"
+            }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            {
+                "name": "Bancal A"
+            }
+            """

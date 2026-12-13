@@ -1,6 +1,7 @@
 import httpStatus from 'http-status';
 
 import {
+  copyBedRequest,
   createBedRequest,
   deleteBedRequest,
   getBedByIdRequest,
@@ -439,6 +440,172 @@ describe('Bed requestSchemas', () => {
           expect(Object.keys(errors)).toEqual([field]);
         }
       );
+    });
+
+    describe('copyBedRequest', () => {
+      const buildCopies = (count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          id: random.uuid(),
+          position: { x: i * 100, y: 0 }
+        }));
+
+      it.each([1, 20])(
+        'accepts %i copies with valid payload',
+        async (count) => {
+          const body = {
+            includeCrops: true,
+            copies: buildCopies(count)
+          };
+
+          const parsed = await parsedOf(copyBedRequest, {
+            params: bedParams(),
+            body
+          });
+
+          expect(parsed.body).toEqual(body);
+        }
+      );
+
+      it.each([0, 21])('rejects %i copies', async (count) => {
+        const errors = await errorsOf(copyBedRequest, {
+          params: bedParams(),
+          body: {
+            includeCrops: false,
+            copies: buildCopies(count)
+          }
+        });
+
+        expect(errors.copies).toBeDefined();
+      });
+
+      it('rejects duplicate copy ids', async () => {
+        const duplicateId = random.uuid();
+        const errors = await errorsOf(copyBedRequest, {
+          params: bedParams(),
+          body: {
+            includeCrops: false,
+            copies: [
+              { id: duplicateId, position: { x: 0, y: 0 } },
+              { id: duplicateId, position: { x: 100, y: 0 } }
+            ]
+          }
+        });
+
+        expect(errors.copies).toBeDefined();
+      });
+
+      it('rejects copy id that is not a uuid', async () => {
+        const errors = await errorsOf(copyBedRequest, {
+          params: bedParams(),
+          body: {
+            includeCrops: false,
+            copies: [{ id: 'not-a-uuid', position: { x: 0, y: 0 } }]
+          }
+        });
+
+        expect(errors['copies.0.id']).toBeDefined();
+      });
+
+      it.each([
+        ['missing position', { id: random.uuid() }, 'copies.0.position'],
+        [
+          'x is infinite',
+          { id: random.uuid(), position: { x: Infinity, y: 0 } },
+          'copies.0.position.x'
+        ],
+        [
+          'y is infinite',
+          { id: random.uuid(), position: { x: 0, y: -Infinity } },
+          'copies.0.position.y'
+        ],
+        [
+          'x is NaN',
+          { id: random.uuid(), position: { x: Number.NaN, y: 0 } },
+          'copies.0.position.x'
+        ]
+      ])('rejects copy when %s', async (_label, copy, expectedErrorField) => {
+        const errors = await errorsOf(copyBedRequest, {
+          params: bedParams(),
+          body: {
+            includeCrops: false,
+            copies: [copy]
+          }
+        });
+
+        expect(errors[expectedErrorField]).toBeDefined();
+      });
+
+      it.each([
+        [
+          'missing includeCrops',
+          { copies: [{ id: random.uuid(), position: { x: 0, y: 0 } }] }
+        ],
+        [
+          'non-boolean includeCrops',
+          {
+            includeCrops: 'true',
+            copies: [{ id: random.uuid(), position: { x: 0, y: 0 } }]
+          }
+        ]
+      ])('rejects %s', async (_label, body) => {
+        const errors = await errorsOf(copyBedRequest, {
+          params: bedParams(),
+          body
+        });
+
+        expect(errors.includeCrops).toBeDefined();
+      });
+
+      it.each([
+        [
+          'rotation in copy',
+          {
+            includeCrops: false,
+            copies: [
+              { id: random.uuid(), position: { x: 0, y: 0 }, rotation: 90 }
+            ]
+          },
+          'copies.0.rotation'
+        ],
+        [
+          'unknown field in copy',
+          {
+            includeCrops: false,
+            copies: [
+              { id: random.uuid(), position: { x: 0, y: 0 }, extra: 'val' }
+            ]
+          },
+          'copies.0.extra'
+        ],
+        [
+          'unknown field at root',
+          {
+            includeCrops: false,
+            copies: [{ id: random.uuid(), position: { x: 0, y: 0 } }],
+            unexpected: 'field'
+          },
+          'unexpected'
+        ]
+      ])('rejects %s', async (_label, body, expectedErrorField) => {
+        const errors = await errorsOf(copyBedRequest, {
+          params: bedParams(),
+          body
+        });
+
+        expect(errors[expectedErrorField]).toBeDefined();
+      });
+
+      it('rejects route id that is not a uuid', async () => {
+        const errors = await errorsOf(copyBedRequest, {
+          params: { id: 'invalid-id' },
+          body: {
+            includeCrops: false,
+            copies: [{ id: random.uuid(), position: { x: 0, y: 0 } }]
+          }
+        });
+
+        expect(errors.id).toBeDefined();
+      });
     });
   });
 });

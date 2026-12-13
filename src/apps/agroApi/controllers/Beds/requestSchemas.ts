@@ -126,3 +126,38 @@ export const deleteBedRequest = {
   query: emptyQuery,
   body: emptyBody
 } satisfies RequestSchemas;
+
+const copyItemSchema = z
+  .object({
+    id: z.uuid(),
+    position: z
+      .object({
+        x: z.number(),
+        y: z.number()
+      })
+      .strict()
+  })
+  .strict();
+
+const copyBedBody = z
+  .object({
+    includeCrops: z.boolean(),
+    copies: z
+      .array(copyItemSchema)
+      .min(1)
+      .max(20)
+      .refine(
+        (items) => {
+          const ids = new Set(items.map((item) => item.id));
+          return ids.size === items.length;
+        },
+        { message: 'Copy IDs must be unique within the request' }
+      )
+  })
+  .strict();
+
+export const copyBedRequest = {
+  params: bedIdParams,
+  query: emptyQuery,
+  body: copyBedBody
+} satisfies RequestSchemas;

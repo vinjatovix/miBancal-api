@@ -16,6 +16,7 @@ import type {
 import type { MongoAnomalyRepository } from '../../../Contexts/Agro/Anomalies/infrastructure/persistence/MongoAnomalyRepository.js';
 import type { AnomalyPersistenceMapper } from '../../../Contexts/Agro/Anomalies/mappers/interfaces/AnomalyPersistenceMapper.js';
 import type {
+  CopyBed,
   CreateBed,
   DeleteBed,
   GetBedById,
@@ -222,6 +223,7 @@ import type {
   UpdatePasswordLocalController
 } from '../controllers/Auth/index.js';
 import type {
+  CopyBedController,
   CreateBedController,
   DeleteBedController,
   GetBedByIdController,
@@ -462,6 +464,7 @@ export type ContainerCradle = {
   updatePlant: UpdatePlant;
   deletePlant: DeletePlant;
   createBed: CreateBed;
+  copyBed: CopyBed;
   listUserBeds: ListUserBeds;
   getBedById: GetBedById;
   updateBed: UpdateBed;
@@ -553,6 +556,7 @@ export type ContainerCradle = {
   updatePlantController: UpdatePlantController;
   deletePlantController: DeletePlantController;
   createBedController: CreateBedController;
+  copyBedController: CopyBedController;
   getUserBedsController: GetUserBedsController;
   getBedByIdController: GetBedByIdController;
   updateBedController: UpdateBedController;
