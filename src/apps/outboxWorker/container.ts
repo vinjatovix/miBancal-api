@@ -20,6 +20,7 @@ import type {
   WatchdogScheduler
 } from '../../Contexts/shared/application/outbox/index.js';
 import { OutboxWatchdog } from '../../Contexts/shared/application/outbox/index.js';
+import { maskedKafkaLogCreator } from '../../Contexts/shared/infrastructure/consumers/maskedKafkaLogCreator.js';
 import {
   ChangeStreamOutboxTailer,
   IntervalWatchdogScheduler,
@@ -91,6 +92,7 @@ export function createWorkerContainer({
         new Kafka({
           clientId: config.kafka.clientId,
           brokers: config.kafka.brokers,
+          logCreator: maskedKafkaLogCreator,
           retry: {
             retries: config.kafka.producerRetries,
             initialRetryTime: config.kafka.producerRetryBackoffMs

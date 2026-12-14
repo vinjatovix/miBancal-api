@@ -1,4 +1,6 @@
 import { ExportOutageNotice } from '../../../../../src/Contexts/shared/infrastructure/telemetry/ExportOutageNotice.js';
+import { REDACTED } from '../../../../../src/Contexts/shared/plugins/masking/fieldRules.js';
+import { seeded } from '../../plugins/masking/__fixtures__/seededValues.js';
 import {
   EXPORT_FAILED,
   EXPORT_FAILURE,
@@ -76,6 +78,15 @@ describe('ExportOutageNotice', () => {
     notice.record({ code: 1 });
 
     expect(warn).toHaveBeenCalledWith(METRIC_OUTAGE_NOTICE);
+  });
+
+  it('should mask personal data in the cause', () => {
+    const notice = new ExportOutageNotice('Log');
+
+    notice.record({ code: 1, error: new TypeError(`401 for ${seeded.email}`) });
+
+    expect(String(warn.mock.calls)).toContain(`Cause: 401 for ${REDACTED}`);
+    expect(String(warn.mock.calls)).not.toContain(seeded.email);
   });
 
   it('should keep the outage of each signal apart', () => {

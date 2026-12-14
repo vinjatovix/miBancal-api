@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Router } from 'express';
 import { globSync } from 'glob';
+import { reportRouteLoadFailure } from './reportRouteLoadFailure.js';
 import type { RouteModule } from './route.types.js';
 import { getRegisterRouteOrThrow } from './routeModuleValidation.js';
 
@@ -25,18 +26,13 @@ const loadRouteFiles = (): string[] =>
     ignore: [CURRENT_FILE_GLOB]
   }).map(toUnixPath);
 
-const reportFailure = (file: string, err: unknown): never => {
-  console.error(`Failed to load route file ${file}:`, err);
-  throw err;
-};
-
 const importRouteModule = async (
   file: string
 ): Promise<Partial<RouteModule>> => {
   try {
     return (await import(file)) as Partial<RouteModule>;
   } catch (err) {
-    return reportFailure(file, err);
+    return reportRouteLoadFailure(file, err);
   }
 };
 
@@ -50,7 +46,7 @@ export async function registerRoutes(router: Router): Promise<void> {
     try {
       getRegisterRouteOrThrow(modules[index] ?? {}, file)(router);
     } catch (err) {
-      reportFailure(file, err);
+      reportRouteLoadFailure(file, err);
     }
   });
 }

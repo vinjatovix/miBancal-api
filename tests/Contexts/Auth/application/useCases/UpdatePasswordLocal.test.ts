@@ -13,6 +13,14 @@ import { random } from '../../../shared/fixtures/index.js';
 import { AuthRepositoryMock } from '../../__mocks__/AuthRepositoryMock.js';
 import { EncrypterAdapterMock } from '../../__mocks__/EncrypterAdapterMock.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
+import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
+
+jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
+  jest
+    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
+    .loggerPluginMock()
+);
 
 const CURRENT_USER = {
   id: randomUserId(),
@@ -146,5 +154,15 @@ describe('UpdatePasswordLocal', () => {
     await expect(updatePassword.run(PAYLOAD, CURRENT_USER)).rejects.toThrow(
       DomainConflictException
     );
+  });
+
+  it('should name the user by id alone in the password log', async () => {
+    const user = UserMother.active({ email: new Email(CURRENT_USER.email) });
+    repository.setSearchResult(user);
+    recordedLogger.info.mockClear();
+
+    await updatePassword.run(PAYLOAD, CURRENT_USER);
+
+    expect(loggedMeta('Password updated')).toEqual({ userId: user.id });
   });
 });

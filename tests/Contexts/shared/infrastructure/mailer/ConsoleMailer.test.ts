@@ -2,6 +2,7 @@ import {
   ConsoleMailer,
   PLACEHOLDER_SENDER_ADDRESS
 } from '../../../../../src/Contexts/shared/infrastructure/mailer/index.js';
+import { LOCAL_CONSOLE_TEXT } from '../../../../../src/Contexts/shared/plugins/telemetryFields.js';
 import { EmailMessageMother } from '../../application/mailer/EmailMessageMother.js';
 import { EmailMother } from '../../domain/mothers/EmailMother.js';
 import { random } from '../../fixtures/index.js';
@@ -17,8 +18,13 @@ const buildMailer = (address = EmailMother.random().value, name?: string) => {
   return { mailer, logger };
 };
 
-const firstInfo = (logger: ReturnType<typeof fakeLogger>): string =>
-  firstMessage(logger.info);
+const firstMeta = (
+  logger: ReturnType<typeof fakeLogger>
+): Record<string | symbol, unknown> =>
+  (logger.info.mock.calls[0]?.[1] ?? {}) as Record<string | symbol, unknown>;
+
+const consoleText = (logger: ReturnType<typeof fakeLogger>): string =>
+  String(firstMeta(logger)[LOCAL_CONSOLE_TEXT]);
 
 describe('ConsoleMailer', () => {
   it('resolves with consecutive simulated ids', async () => {
@@ -31,7 +37,7 @@ describe('ConsoleMailer', () => {
     expect(second).toEqual({ messageId: 'simulated-2' });
   });
 
-  it('logs the marker, sender, recipient, subject and body once', async () => {
+  it('keeps sender, recipient, subject and body for the console only', async () => {
     const sender = EmailMother.random().value;
     const name = random.word({ min: 3, max: 10 });
     const { mailer, logger } = buildMailer(sender, name);
@@ -40,8 +46,11 @@ describe('ConsoleMailer', () => {
     await mailer.send(message);
 
     expect(logger.info).toHaveBeenCalledTimes(1);
-    const line = firstInfo(logger);
-    expect(line).toContain('[SIMULATED EMAIL]');
+    expect(firstMessage(logger.info)).toBe('[SIMULATED EMAIL]');
+    expect(Object.entries(firstMeta(logger))).toEqual([
+      ['recipientDomain', message.recipientDomain()]
+    ]);
+    const line = consoleText(logger);
     expect(line).toContain(`"${name}" <${sender}>`);
     expect(line).toContain(message.to.value);
     expect(line).toContain(message.subject);
@@ -54,7 +63,7 @@ describe('ConsoleMailer', () => {
 
     await mailer.send(EmailMessageMother.create());
 
-    expect(firstInfo(logger)).toContain(PLACEHOLDER_SENDER_ADDRESS);
+    expect(consoleText(logger)).toContain(PLACEHOLDER_SENDER_ADDRESS);
   });
 
   it('mentions the html body when present', async () => {
@@ -63,6 +72,6 @@ describe('ConsoleMailer', () => {
 
     await mailer.send(message);
 
-    expect(firstInfo(logger)).toContain(`html: ${message.html}`);
+    expect(consoleText(logger)).toContain(`html: ${message.html}`);
   });
 });

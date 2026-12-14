@@ -1,6 +1,7 @@
 import type winston from 'winston';
 
 import { loggerName } from './otlpEntryFormat.js';
+import { LOCAL_CONSOLE_TEXT } from './telemetryFields.js';
 
 type Entry = winston.Logform.TransformableInfo;
 
@@ -35,7 +36,13 @@ const errorOf = (entry: Entry): string => {
   return `\n${typeof entry.error === 'string' ? entry.error : toText(entry.error)}`;
 };
 
+const localTextOf = (entry: Entry): string => {
+  const text = entry[LOCAL_CONSOLE_TEXT];
+  return typeof text === 'string' ? `\n${text}` : '';
+};
+
 export const formatConsoleLine = (entry: Entry): string =>
   `[${entry.level}] ${loggerName(entry.service)} - ${String(entry.timestamp)} : ${String(entry.message)}` +
   fieldsOf(entry) +
-  errorOf(entry);
+  errorOf(entry) +
+  localTextOf(entry);

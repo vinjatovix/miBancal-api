@@ -23,7 +23,15 @@ import {
 } from '../../__mocks__/index.js';
 import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
+import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 import { RegisterUserRequestMother } from '../mothers/RegisterUserRequestMother.js';
+
+jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
+  jest
+    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
+    .loggerPluginMock()
+);
 
 describe('RegisterUserLocal', () => {
   let encrypter: EncrypterAdapterMock;
@@ -478,5 +486,31 @@ describe('RegisterUserLocal', () => {
         notifier.assertNothingSent();
       }
     );
+  });
+
+  describe('log entries', () => {
+    beforeEach(() => {
+      recordedLogger.info.mockClear();
+    });
+
+    it('should name a new user by id alone', async () => {
+      await registerUser.run(RegisterUserRequestMother.random());
+
+      expect(loggedMeta('User registered')).toEqual({
+        userId: repository.createdUser().id
+      });
+    });
+
+    it('should name a user registered again by id alone', async () => {
+      const request = RegisterUserRequestMother.random();
+      storedFor(request, (email) => UserMother.pendingWithoutToken({ email }));
+      jest.spyOn(repository, 'deleteIfReplaceable').mockResolvedValue(true);
+
+      await registerUser.run(request);
+
+      expect(
+        loggedMeta('User registered again after the activation expired')
+      ).toEqual({ userId: repository.createdUser().id });
+    });
   });
 });

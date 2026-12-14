@@ -1,6 +1,6 @@
 import winston from 'winston';
 
-import { RAW_ERROR, TELEMETRY_ATTRIBUTES } from './telemetryFields.js';
+import { RAW_ERROR } from './telemetryFields.js';
 
 type Entry = winston.Logform.TransformableInfo;
 
@@ -11,9 +11,6 @@ export const loggerName = (service: unknown): string => {
   if (service) return JSON.stringify(service);
   return FALLBACK_LOGGER_NAME;
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const toJsonText = (value: unknown): string => {
   try {
@@ -44,16 +41,10 @@ const replaceErrorWithRawError = (entry: Entry): void => {
   entry.error = toExceptionValue(rawError);
 };
 
-const spreadTelemetryAttributes = (entry: Entry): void => {
-  const attributes = entry[TELEMETRY_ATTRIBUTES];
-  if (isRecord(attributes)) Object.assign(entry, attributes);
-};
-
 export const otlpEntryFormat = (): winston.Logform.Format =>
   winston.format((entry) => {
     moveServiceToComponent(entry);
     delete entry.timestamp;
     replaceErrorWithRawError(entry);
-    spreadTelemetryAttributes(entry);
     return entry;
   })();

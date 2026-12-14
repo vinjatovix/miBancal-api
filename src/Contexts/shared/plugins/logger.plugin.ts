@@ -10,6 +10,7 @@ import 'winston-mongodb';
 import { isLogExportEnabled } from '../infrastructure/telemetry/telemetryEnv.js';
 import { formatConsoleLine } from './consoleLineFormat.js';
 import { getLoggerEnv } from './loggerEnv.js';
+import { maskLogEntry } from './masking/maskLogEntry.js';
 import { otlpEntryFormat } from './otlpEntryFormat.js';
 import { RAW_ERROR } from './telemetryFields.js';
 
@@ -88,12 +89,15 @@ const buildTransports = (): winston.transport[] => {
   ];
 };
 
+export const rootFormat = (): winston.Logform.Format =>
+  combine(maskLogEntry(), timestamp(), json());
+
 let rootLoggerInstance: winston.Logger | undefined;
 
 const getRootLogger = (): winston.Logger => {
   rootLoggerInstance ??= winston.createLogger({
     level: 'info',
-    format: combine(timestamp(), json()),
+    format: rootFormat(),
     transports: buildTransports()
   });
   return rootLoggerInstance;

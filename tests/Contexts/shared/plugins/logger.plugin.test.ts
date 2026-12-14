@@ -2,8 +2,8 @@ import winston from 'winston';
 
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
 import {
-  RAW_ERROR,
-  TELEMETRY_ATTRIBUTES
+  LOCAL_CONSOLE_TEXT,
+  RAW_ERROR
 } from '../../../../src/Contexts/shared/plugins/telemetryFields.js';
 import {
   buildWinstonEntry,
@@ -398,15 +398,17 @@ describe('logger plugin transports', () => {
 
     it('should keep the JSON written to files unchanged by the export-only fields', () => {
       const plain = buildWinstonEntry({ level: 'error', meta: { attempt: 1 } });
-      const withExportFields = buildWinstonEntry({
-        level: 'error',
-        meta: { attempt: 1 },
-        rawError: new Error('boom'),
-        telemetryAttributes: { 'http.route': '/api/v1/beds/:id' }
-      });
+      const withExportFields = {
+        ...buildWinstonEntry({
+          level: 'error',
+          meta: { attempt: 1 },
+          rawError: new Error('boom')
+        }),
+        [LOCAL_CONSOLE_TEXT]: 'console only'
+      };
 
       expect(Object.getOwnPropertySymbols(withExportFields)).toEqual(
-        expect.arrayContaining([RAW_ERROR, TELEMETRY_ATTRIBUTES])
+        expect.arrayContaining([RAW_ERROR, LOCAL_CONSOLE_TEXT])
       );
       expect(serializedKeys(withExportFields)).toEqual(serializedKeys(plain));
     });

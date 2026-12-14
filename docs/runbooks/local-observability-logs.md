@@ -1,6 +1,6 @@
 # Runbook: local logs in Grafana
 
-Every process (API, outbox worker, consumer worker and weather worker, also its one-shot run) sends its Winston log entries over OTLP to a local Grafana stack, where Loki stores them and Grafana queries them (see [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md)). Files in `logs/`, the `logs` collection in MongoDB and the console keep receiving exactly what they did before.
+Every process (API, outbox worker, consumer worker and weather worker, also its one-shot run) sends its Winston log entries over OTLP to a local Grafana stack, where Loki stores them and Grafana queries them (see [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md)). Files in `logs/`, the `logs` collection in MongoDB and the console receive the same entries, masked the same way (see [What is masked](#what-is-masked)).
 
 The same stack receives the metrics and traces of the API, the outbox worker and the consumer worker: see the [metrics runbook](local-observability-metrics.md) and the [traces runbook](local-observability-traces.md).
 
@@ -51,23 +51,34 @@ Only two **labels**:
 
 Everything else is **structured metadata**: filter it after the selector (`{…} | field="value"`), never inside the braces. Dots in OTLP names become underscores.
 
-| Field in Loki                                                 | What it holds                                                                      |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `detected_level`                                              | `debug`, `info`, `warn` or `error` (`severity_text` holds the same value)          |
-| `component`                                                   | the logger's name (`agroAPI`, `outboxWorker`, a controller…)                       |
-| `exception_type`, `exception_message`, `exception_stacktrace` | the error logged with a `warn` or `error` entry                                    |
-| any meta key                                                  | the extra fields the code passed, nested maps flattened with `_`                   |
-| `http_request_method`                                         | request logs: `GET`, `POST`…                                                       |
-| `http_route`                                                  | request logs: route template (`/api/v1/beds/:id`), or `unmatched` with no route    |
-| `http_response_status_code`                                   | request logs: status sent                                                          |
-| `http_server_request_duration_ms`                             | request logs: duration in milliseconds, two decimals                               |
-| `request_id`                                                  | request logs: the `x-request-id` header; absent when the request did not send it   |
-| `http_request_aborted`                                        | request logs: `true` when the client cut the request before the response ended     |
-| `url_path`, `client_address`                                  | authentication rejections and unexpected API errors: path without query, client IP |
-| `reason`                                                      | authentication rejections: `missing_bearer`, `invalid_token`, `insufficient_role`… |
-| `host_*`, `process_*`                                         | machine and process that wrote the entry                                           |
+| Field in Loki                                                 | What it holds                                                                                         |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `detected_level`                                              | `debug`, `info`, `warn` or `error` (`severity_text` holds the same value)                             |
+| `component`                                                   | the logger's name (`agroAPI`, `outboxWorker`, a controller…)                                          |
+| `exception_type`, `exception_message`, `exception_stacktrace` | the error logged with a `warn` or `error` entry                                                       |
+| any meta key                                                  | the extra fields the code passed, nested maps flattened with `_`                                      |
+| `http_request_method`                                         | request logs: `GET`, `POST`…                                                                          |
+| `http_route`                                                  | request logs: route template (`/api/v1/beds/:id`), or `unmatched` with no route                       |
+| `http_response_status_code`                                   | request logs: status sent                                                                             |
+| `http_server_request_duration_ms`                             | request logs: duration in milliseconds, two decimals                                                  |
+| `request_id`                                                  | request logs: the `x-request-id` header; absent when the request did not send it                      |
+| `http_request_aborted`                                        | request logs: `true` when the client cut the request before the response ended                        |
+| `url_path`, `client_address`                                  | request logs, authentication rejections and unexpected API errors: path without query, client address |
+| `user_agent_original`, `origin`, `referer`                    | request logs: the headers when the request sent them; `referer` without its query                     |
+| `userId`                                                      | authentication logs: the account signed in, registered or changed                                     |
+| `reason`                                                      | authentication rejections: `missing_bearer`, `invalid_token`, `insufficient_role`…                    |
+| `host_*`, `process_*`                                         | machine and process that wrote the entry                                                              |
 
-No field holds the URL or the query string. The message text holds the path the client asked for (`/api/v1/plants/tomato`, not the template) and its query with `token` redacted, as in the files.
+No field holds the query string. The message text is fixed; the path is in `url_path` (as the client asked for it: `/api/v1/plants/tomato`, not the template).
+
+## What is masked
+
+Every output (console, files, the `logs` collection and Loki) is masked before it is written; spans follow the same rules.
+
+- A field whose name holds `password`, `token`, `authorization`, `cookie`, `secret`, `apikey`, `email`, `latitude`, `longitude`, `position`, `coordinates` or `username` shows `[REDACTED]`. `resumeToken` and `emailValidated` stay.
+- Emails, JWTs and `…token=` query or fragment values inside any text show `[REDACTED]`.
+- `client_address` is the full IP address; `cell` has 5 characters, so search `| cell="u33dc"`.
+- Only the development console shows a simulated email in full, so copy activation and reset links from there.
 
 ## Queries
 
@@ -84,7 +95,7 @@ Grafana → Dashboards → **Agro · Logs**, loaded from the repo on start. Thre
 | API      | requests per status code, the 10 route templates with the highest p95, the 10 busiest routes, failed requests (status 400 or more) and requests over the 100 ms read latency budget     |
 | Services | entries per service, warnings and errors per service, events the consumer worker dead-lettered (`event="domain-event.dead-lettered"`), and the warnings and errors of the three workers |
 
-Request panels keep only request logs with `| http_route!=""`. The queries are in `docker/grafana/dashboards/agro-logs.json`, and each is a LogQL query you can paste into Explore.
+Request panels keep only request logs with `| http_response_status_code!=""` (authentication rejections and unexpected errors also carry `http_route`). The message of a request log is fixed, so the request lists and the dashboard search add method, path, status, duration, request id, client network and user agent to the line with `line_format`. The queries are in `docker/grafana/dashboards/agro-logs.json`, and each is a LogQL query you can paste into Explore.
 
 ### Search in Logs Drilldown
 

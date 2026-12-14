@@ -58,7 +58,7 @@ export class LoginUserLocal {
     }
 
     logger.info('User logged in', {
-      username: storedUser.username.value,
+      userId: storedUser.id,
       provider: 'local'
     });
     return token;

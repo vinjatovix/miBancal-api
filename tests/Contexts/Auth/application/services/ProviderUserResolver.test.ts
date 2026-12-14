@@ -13,6 +13,14 @@ import {
 } from '../../__mocks__/index.js';
 import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
+import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
+
+jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
+  jest
+    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
+    .loggerPluginMock()
+);
 
 const CASES = [
   {
@@ -100,6 +108,47 @@ describe('ProviderUserResolver', () => {
         notifier.assertNothingSent();
       });
 
+      describe('the log entry', () => {
+        beforeEach(() => {
+          recordedLogger.info.mockClear();
+          repository.setSearchByProviderResult(null);
+        });
+
+        it('should name a signed-in user by id alone', async () => {
+          const stored = UserMother.activeLinkedTo(provider, providerUserId);
+          repository.setSearchByProviderResult(stored);
+
+          await resolver.resolve(request);
+
+          expect(loggedMeta('User logged in')).toEqual({
+            userId: stored.id,
+            provider
+          });
+        });
+
+        it('should name a linked user by id alone', async () => {
+          const active = UserMother.active();
+          repository.setSearchResult(active);
+
+          await resolver.resolve({ ...request, email: active.email.value });
+
+          expect(loggedMeta('Authentication provider linked')).toEqual({
+            userId: active.id,
+            provider
+          });
+        });
+
+        it('should name a created user by id alone', async () => {
+          repository.setSearchResult(null);
+
+          await resolver.resolve(request);
+
+          expect(loggedMeta('User created')).toEqual({
+            userId: repository.createdUser().id,
+            provider
+          });
+        });
+      });
       describe('when no account has the provider id', () => {
         beforeEach(() => {
           repository.setSearchByProviderResult(null);

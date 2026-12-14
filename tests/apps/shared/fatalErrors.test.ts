@@ -1,10 +1,13 @@
 import { EventEmitter } from 'node:events';
+import { inspect } from 'node:util';
 
 import {
   createFatalErrorExit,
   installCrashGuards
 } from '../../../src/apps/shared/index.js';
+import { REDACTED } from '../../../src/Contexts/shared/plugins/masking/fieldRules.js';
 import { fakeLogger } from '../../Contexts/shared/infrastructure/mailer/fakeLogger.js';
+import { seeded } from '../../Contexts/shared/plugins/masking/__fixtures__/seededValues.js';
 
 const buildExit = () => {
   const steps: string[] = [];
@@ -56,6 +59,30 @@ describe('fatal errors', () => {
       'Error starting the worker:',
       failure
     );
+  });
+
+  it('masks personal data on standard error', async () => {
+    const { exitOnFatalError } = buildExit();
+
+    await exitOnFatalError('boom', new Error(`no user ${seeded.email}`));
+
+    expect(consoleError).toHaveBeenCalledWith(
+      'boom:',
+      expect.objectContaining({ message: `no user ${REDACTED}` })
+    );
+    expect(inspect(consoleError.mock.calls)).not.toContain(seeded.email);
+  });
+
+  it('still exits when the error cannot be masked', async () => {
+    const { exitOnFatalError, steps } = buildExit();
+
+    await exitOnFatalError('boom', {
+      toJSON: () => {
+        throw new TypeError('unreadable');
+      }
+    });
+
+    expect(steps).toContain('exited 1');
   });
 
   it('still sends pending telemetry and exits when the logger itself fails', async () => {

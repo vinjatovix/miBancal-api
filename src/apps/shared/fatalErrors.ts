@@ -1,5 +1,6 @@
 import { stopTelemetry } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
+import { maskArguments } from '../../Contexts/shared/plugins/masking/maskValue.js';
 
 export type FatalErrorDeps = {
   logger: AppLogger;
@@ -42,7 +43,7 @@ export const createFatalErrorExit = ({
 
     // The production logger writes no console, and standard error is what the
     // host's log viewer shows; it also works when the logger itself failed.
-    console.error(`${message}:`, error);
+    console.error(`${message}:`, ...maskArguments([error]));
     logQuietly(logger, message, error);
     await flush();
     exit(1);

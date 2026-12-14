@@ -2,6 +2,7 @@ import os from 'node:os';
 import { UUID } from 'bson';
 import { MongoClient } from 'mongodb';
 
+import { maskArguments } from '../../../../Contexts/shared/plugins/masking/maskValue.js';
 import { createError } from '../../../errors/index.js';
 import type { MongoConfig } from './interfaces/index.js';
 
@@ -36,7 +37,7 @@ export class MongoClientFactory {
   ): Promise<MongoClient> {
     if (!config.connectionString) {
       throw createError.internal(
-        `MongoClientFactory: connectionString is missing in config: ${JSON.stringify(config)}`
+        'MongoClientFactory: connectionString is missing in config'
       );
     }
 
@@ -78,7 +79,7 @@ export class MongoClientFactory {
 
       console.error(
         `MongoDB connection failed after ${MongoClientFactory.MAX_RETRIES} attempts:`,
-        error
+        ...maskArguments([error])
       );
       throw error;
     }

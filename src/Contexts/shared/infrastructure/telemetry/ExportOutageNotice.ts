@@ -1,3 +1,5 @@
+import { maskText } from '../../plugins/masking/maskText.js';
+
 export type ExportedSignal = 'Log' | 'Metric' | 'Trace';
 
 export type ExportResult = { code: number; error?: Error };
@@ -35,7 +37,9 @@ export class ExportOutageNotice {
     const succeeded = Number(result.code) === EXPORT_SUCCESS_CODE;
     if (!succeeded && !this.inOutage) {
       this.inOutage = true;
-      const reason = result.error ? ` Cause: ${result.error.message}` : '';
+      const reason = result.error
+        ? ` Cause: ${maskText(result.error.message)}`
+        : '';
       console.warn(`${NOTICES[this.signal].outage}${reason}`);
       return;
     }

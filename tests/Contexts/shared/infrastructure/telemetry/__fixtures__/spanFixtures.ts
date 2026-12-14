@@ -70,3 +70,36 @@ export const buildFakeSpanExporter = (): FakeSpanExporter => {
     }
   };
 };
+
+export const SEEDED_SPAN_ATTRIBUTES: Attributes = {
+  'enduser.email': 'seeded.grower@example.com',
+  'app.api_key': 'seeded-s3cret-value',
+  'app.detail': 'duplicate seeded.grower@example.com',
+  cell: 'u33dc0'
+};
+
+export const MASKED_SPAN_ATTRIBUTES: Attributes = {
+  'enduser.email': '[REDACTED]',
+  'app.api_key': '[REDACTED]',
+  'app.detail': 'duplicate [REDACTED]',
+  cell: 'u33dc'
+};
+
+export const buildSeededSpan = (): ReadableSpan =>
+  buildReadableSpan({
+    attributes: { ...SENSITIVE_SPAN_ATTRIBUTES, ...SEEDED_SPAN_ATTRIBUTES },
+    events: [
+      {
+        name: 'checkpoint',
+        time: [1_765_447_200, 0],
+        attributes: { ...SENSITIVE_SPAN_ATTRIBUTES, ...SEEDED_SPAN_ATTRIBUTES }
+      },
+      { name: 'exception', time: [1_765_447_200, 0] }
+    ],
+    links: [
+      {
+        context: SPAN_CONTEXT,
+        attributes: { ...SEEDED_SPAN_ATTRIBUTES }
+      }
+    ]
+  });

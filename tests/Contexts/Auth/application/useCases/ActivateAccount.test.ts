@@ -4,6 +4,14 @@ import { OneTimeTokenToolMock } from '../../../shared/__mocks__/OneTimeTokenTool
 import { AuthRepositoryMock } from '../../__mocks__/index.js';
 import { EmailTokenMother } from '../../domain/mothers/EmailTokenMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
+import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
+
+jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
+  jest
+    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
+    .loggerPluginMock()
+);
 
 describe('ActivateAccount', () => {
   let repository: AuthRepositoryMock;
@@ -91,5 +99,17 @@ describe('ActivateAccount', () => {
     await expect(activateAccount.run({ token })).rejects.toThrow(
       InvalidEmailTokenException
     );
+  });
+
+  it('should name the user by id alone in the validation log', async () => {
+    const user = UserMother.pending({
+      token: EmailTokenMother.activation({ tokenHash })
+    });
+    repository.setSearchByEmailTokenResult(user);
+    recordedLogger.info.mockClear();
+
+    await activateAccount.run({ token });
+
+    expect(loggedMeta('Email validated')).toEqual({ userId: user.id });
   });
 });
