@@ -326,6 +326,61 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       });
     });
 
+    it('reads the seed lot and sowing hole of a sown crop', async () => {
+      const crop = PlantInstanceMother.sownFromLot();
+      await repository.save(crop);
+
+      const [outline] = await repository.findActiveOutlinesByBedIds(
+        [crop.bedId],
+        crop.userId
+      );
+
+      expect(outline).toStrictEqual({
+        id: crop.id,
+        bedId: crop.bedId,
+        plantId: crop.plantId,
+        position: { x: 50, y: 50 },
+        growthStatus: crop.growthStatus,
+        version: 0,
+        sownAt: PlantInstanceMother.DEFAULT_SOWN_AT,
+        seedLotId: crop.seedLotId,
+        holeId: crop.holeId
+      });
+    });
+
+    it('leaves the seed lot or the sowing hole out of a crop without it', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const withoutHole = PlantInstanceMother.sownFromLot({
+        userId,
+        bedId,
+        holeId: undefined
+      });
+      const withoutLot = PlantInstanceMother.sownFromLot({
+        userId,
+        bedId,
+        seedLotId: undefined
+      });
+      await saveAll([withoutHole, withoutLot]);
+
+      const outlines = await repository.findActiveOutlinesByBedIds(
+        [bedId],
+        userId
+      );
+
+      const byId = new Map(outlines.map((outline) => [outline.id, outline]));
+      expect(byId.get(withoutHole.id)).toHaveProperty(
+        'seedLotId',
+        withoutHole.seedLotId
+      );
+      expect(byId.get(withoutHole.id)).not.toHaveProperty('holeId');
+      expect(byId.get(withoutLot.id)).toHaveProperty(
+        'holeId',
+        withoutLot.holeId
+      );
+      expect(byId.get(withoutLot.id)).not.toHaveProperty('seedLotId');
+    });
+
     it('leaves the position out of a crop without one', async () => {
       const crop = PlantInstanceMother.create({ position: undefined });
       await repository.save(crop);

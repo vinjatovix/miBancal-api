@@ -9633,6 +9633,19 @@ components:
             `not_germinated` or `thinned`) is possible.
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
+        seedLotId:
+          type: string
+          format: uuid
+          description: >-
+            The seed lot the crop was sown from; absent when unknown. Still
+            returned after the lot is deleted, and sowing from a deleted lot is
+            rejected.
+        holeId:
+          type: string
+          format: uuid
+          description: >-
+            Label shared by the seeds sown in the same hole; absent when not
+            recorded. Never changes after sowing.
 
     UnplacedBedSummary:
       type: object

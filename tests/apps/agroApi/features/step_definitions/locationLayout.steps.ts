@@ -7,6 +7,7 @@ import { assertBedType } from '../../../../../src/Contexts/Agro/Beds/domain/valu
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import { BedSeeder } from '../shared/seeders/index.js';
+import { currentSeedLotId } from './seedLots.steps.js';
 import {
   currentResponse,
   rawCollection,
@@ -307,6 +308,94 @@ Given(
   }
 );
 
+const sowingHoleNamed = (world: AgroWorld, name: string): string => {
+  const holeId = world.namedIds.get(name) ?? random.uuid();
+  world.namedIds.set(name, holeId);
+  return holeId;
+};
+
+const seedSownCropAt = async (
+  world: AgroWorld,
+  cropName: string,
+  bedName: string,
+  position: { x: number; y: number },
+  source: { seedLotId?: string; holeId?: string }
+): Promise<void> => {
+  await seedNamedCrop(world, cropName, bedName, {
+    position,
+    ...(source.seedLotId !== undefined && {
+      seedLotId: toMongoId(source.seedLotId)
+    }),
+    ...(source.holeId !== undefined && { holeId: source.holeId })
+  });
+};
+
+Given(
+  'a crop named {string} grows in bed {string} at {int}, {int} from the seed lot in the sowing hole {string}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    bedName: string,
+    x: number,
+    y: number,
+    hole: string
+  ) {
+    await seedSownCropAt(
+      this,
+      cropName,
+      bedName,
+      { x, y },
+      {
+        seedLotId: currentSeedLotId(this),
+        holeId: sowingHoleNamed(this, hole)
+      }
+    );
+  }
+);
+
+Given(
+  'a crop named {string} grows in bed {string} at {int}, {int} from the seed lot',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    bedName: string,
+    x: number,
+    y: number
+  ) {
+    await seedSownCropAt(
+      this,
+      cropName,
+      bedName,
+      { x, y },
+      {
+        seedLotId: currentSeedLotId(this)
+      }
+    );
+  }
+);
+
+Given(
+  'a crop named {string} grows in bed {string} at {int}, {int} in the sowing hole {string}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    bedName: string,
+    x: number,
+    y: number,
+    hole: string
+  ) {
+    await seedSownCropAt(
+      this,
+      cropName,
+      bedName,
+      { x, y },
+      {
+        holeId: sowingHoleNamed(this, hole)
+      }
+    );
+  }
+);
+
 type VersionedDocument = { _id: Binary | string; version: number };
 
 const versionedCollection = (name: string): Collection<VersionedDocument> =>
@@ -372,6 +461,26 @@ Given(
     await changeCrop(this, cropName, {
       bedId: toMongoId(namedId(this, bedName))
     });
+  }
+);
+
+Given(
+  'the crop {string} is corrected to the seed lot {string}',
+  async function (this: AgroWorld, cropName: string, lotName: string) {
+    const seedLotId = random.uuid();
+    this.namedIds.set(lotName, seedLotId);
+    await changeCrop(this, cropName, { seedLotId: toMongoId(seedLotId) });
+  }
+);
+
+Given(
+  'the crop {string} loses its seed lot',
+  async function (this: AgroWorld, cropName: string) {
+    const result = await versionedCollection('plant_instances').updateOne(
+      { _id: toMongoId(namedId(this, cropName)) },
+      { $unset: { seedLotId: '' }, $inc: { version: 1 } }
+    );
+    assert.strictEqual(result.matchedCount, 1, `Nothing stored: ${cropName}`);
   }
 );
 
@@ -575,6 +684,36 @@ Then(
     assert.sameMembers(
       Object.keys(await listedCrop(this, cropName)),
       fields.split(',').map((field) => field.trim())
+    );
+  }
+);
+
+Then(
+  'the layout crop {string} should come from the seeded lot',
+  async function (this: AgroWorld, cropName: string) {
+    assert.strictEqual(
+      (await listedCrop(this, cropName)).seedLotId,
+      currentSeedLotId(this)
+    );
+  }
+);
+
+Then(
+  'the layout crop {string} should come from the seed lot {string}',
+  async function (this: AgroWorld, cropName: string, lotName: string) {
+    assert.strictEqual(
+      (await listedCrop(this, cropName)).seedLotId,
+      namedId(this, lotName)
+    );
+  }
+);
+
+Then(
+  'the layout crop {string} should be in the sowing hole {string}',
+  async function (this: AgroWorld, cropName: string, hole: string) {
+    assert.strictEqual(
+      (await listedCrop(this, cropName)).holeId,
+      namedId(this, hole)
     );
   }
 );
