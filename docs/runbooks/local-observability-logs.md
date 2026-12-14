@@ -2,7 +2,7 @@
 
 Every process (API, outbox worker, consumer worker and weather worker, also its one-shot run) sends its Winston log entries over OTLP to a local Grafana stack, where Loki stores them and Grafana queries them (see [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md)). Files in `logs/`, the `logs` collection in MongoDB and the console keep receiving exactly what they did before.
 
-The same stack receives the metrics of the API, the outbox worker and the consumer worker: see the [metrics runbook](local-observability-metrics.md).
+The same stack receives the metrics and traces of the API, the outbox worker and the consumer worker: see the [metrics runbook](local-observability-metrics.md) and the [traces runbook](local-observability-traces.md).
 
 ## Start the stack
 

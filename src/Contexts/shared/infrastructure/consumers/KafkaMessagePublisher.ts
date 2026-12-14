@@ -5,6 +5,9 @@ import type {
   OutboundMessage
 } from '../../application/consumers/index.js';
 import type { AppLogger } from '../../plugins/index.js';
+import { messagingSpan } from '../telemetry/messagingSpan.js';
+import { runInSpan } from '../telemetry/runInSpan.js';
+import { toTraceHeaders } from '../telemetry/traceContext.js';
 
 const ACKS_ALL = -1;
 
@@ -38,16 +41,18 @@ export class KafkaMessagePublisher implements MessagePublisher {
   }
 
   public async send(message: OutboundMessage): Promise<void> {
-    await this.producer.send({
-      topic: message.topic,
-      acks: ACKS_ALL,
-      messages: [
-        {
-          key: message.key,
-          value: message.value,
-          headers: message.headers
-        }
-      ]
+    await runInSpan(messagingSpan('send', message.topic), async () => {
+      await this.producer.send({
+        topic: message.topic,
+        acks: ACKS_ALL,
+        messages: [
+          {
+            key: message.key,
+            value: message.value,
+            headers: { ...message.headers, ...toTraceHeaders() }
+          }
+        ]
+      });
     });
   }
 

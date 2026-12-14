@@ -21,8 +21,16 @@ import {
   batchLogProcessorLimits,
   isLogExportEnabled,
   isMetricExportEnabled,
+  isTraceExportEnabled,
   metricReaderLimits
 } from './telemetryEnv.js';
+import {
+  buildTracing,
+  loadTracingSdk,
+  type Tracing,
+  type TracingConfiguration,
+  type TracingSdk
+} from './tracingSetup.js';
 
 export type StartedTelemetry = { shutdown(): Promise<void> };
 
@@ -40,15 +48,20 @@ export type TelemetrySdk = {
     options: PeriodicExportingMetricReaderOptions
   ) => IMetricReader;
   createMetricExporter: () => PushMetricExporter;
+  loadTracing: () => Promise<TracingSdk>;
   resourceFromAttributes: typeof resourceFromAttributes;
   resourceDetectors: ResourceDetector[];
 };
 
 export type TelemetrySdkLoader = () => Promise<TelemetrySdk>;
 
-export type TelemetryOptions = { serviceName: string; metrics: boolean };
+export type TelemetryOptions = {
+  serviceName: string;
+  metrics: boolean;
+  tracing: false | Tracing;
+};
 
-type ExportedSignals = { logs: boolean; metrics: boolean };
+type ExportedSignals = { logs: boolean; metrics: boolean; traces: boolean };
 
 const SERVICE_NAME_ATTRIBUTE = 'service.name';
 
@@ -76,6 +89,7 @@ const defaultSdkLoader: TelemetrySdkLoader = async () => {
     createMetricReader: (options) =>
       new sdkMetrics.PeriodicExportingMetricReader(options),
     createMetricExporter: metricExporter.createOtlpMetricExporter,
+    loadTracing: loadTracingSdk,
     resourceFromAttributes: resources.resourceFromAttributes,
     // No serviceInstanceIdDetector: its id changes on every restart and Loki
     // would index each one as a new label value.
@@ -115,25 +129,42 @@ const buildMetricReaders = (
       ]
     : [];
 
-const buildNodeSdk = (
+const NO_TRACING: TracingConfiguration = {
+  spanProcessors: [],
+  instrumentations: [],
+  views: []
+};
+
+const tracingConfiguration = async (
   sdk: TelemetrySdk,
-  serviceName: string,
+  { tracing }: TelemetryOptions,
   signals: ExportedSignals
-): StartableTelemetry =>
+): Promise<TracingConfiguration> =>
+  tracing && signals.traces
+    ? buildTracing(await sdk.loadTracing(), tracing)
+    : NO_TRACING;
+
+const buildNodeSdk = async (
+  sdk: TelemetrySdk,
+  options: TelemetryOptions,
+  signals: ExportedSignals
+): Promise<StartableTelemetry> =>
   sdk.createNodeSdk({
     resource: sdk.resourceFromAttributes({
-      [SERVICE_NAME_ATTRIBUTE]: serviceName
+      [SERVICE_NAME_ATTRIBUTE]: options.serviceName
     }),
     resourceDetectors: sdk.resourceDetectors,
     logRecordProcessors: buildLogProcessors(sdk, signals),
     metricReaders: buildMetricReaders(sdk, signals),
-    spanProcessors: [],
-    instrumentations: []
+    // No global propagator: the API ignores the trace context a client sends.
+    textMapPropagator: null,
+    ...(await tracingConfiguration(sdk, options, signals))
   });
 
 const exportedSignals = (options: TelemetryOptions): ExportedSignals => ({
   logs: isLogExportEnabled(process.env),
-  metrics: options.metrics && isMetricExportEnabled(process.env)
+  metrics: options.metrics && isMetricExportEnabled(process.env),
+  traces: options.tracing !== false && isTraceExportEnabled(process.env)
 });
 
 const launch = async (
@@ -142,10 +173,10 @@ const launch = async (
 ): Promise<void> => {
   loadEnvFile();
   const signals = exportedSignals(options);
-  if (!signals.logs && !signals.metrics) return;
+  if (!Object.values(signals).some(Boolean)) return;
 
   try {
-    const nodeSdk = buildNodeSdk(await loadSdk(), options.serviceName, signals);
+    const nodeSdk = await buildNodeSdk(await loadSdk(), options, signals);
     nodeSdk.start();
     started = nodeSdk;
   } catch (error) {

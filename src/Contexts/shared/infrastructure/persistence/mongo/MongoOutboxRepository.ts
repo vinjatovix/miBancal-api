@@ -2,6 +2,7 @@ import type { Db, Document } from 'mongodb';
 
 import type { OutboxRepository } from '../../../application/outbox/index.js';
 import type { DomainEvent } from '../../../domain/events/index.js';
+import { captureTraceContext } from '../../telemetry/traceContext.js';
 import { MongoRepository } from './MongoRepository.js';
 
 export type MongoOutboxRepositoryDependencies = {
@@ -39,6 +40,7 @@ export class MongoOutboxRepository
     }
 
     const now = new Date();
+    const traceContext = captureTraceContext();
     // `processedAt` is left absent (not null), so the `{ processedAt: 1, _id: 1 }`
     // index treats the record as pending.
     const documents: OutboxDocument[] = events.map((event) => ({
@@ -47,7 +49,8 @@ export class MongoOutboxRepository
       aggregateId: event.aggregateId,
       occurredAt: event.occurredAt,
       payload: event.payload,
-      createdAt: now
+      createdAt: now,
+      ...(traceContext ? { traceContext } : {})
     }));
 
     await this.handleMongoError(() =>

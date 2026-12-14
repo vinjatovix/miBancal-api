@@ -1,7 +1,9 @@
 import {
   batchLogProcessorLimits,
+  batchSpanProcessorLimits,
   isLogExportEnabled,
   isMetricExportEnabled,
+  isTraceExportEnabled,
   metricReaderLimits
 } from '../../../../../src/Contexts/shared/infrastructure/telemetry/index.js';
 import {
@@ -200,5 +202,52 @@ describe('metricReaderLimits', () => {
     const env = buildTelemetryEnv({ OTEL_METRIC_EXPORT_TIMEOUT: '10000' });
 
     expect(metricReaderLimits(env)).toEqual({ exportTimeoutMillis: 10000 });
+  });
+});
+
+describe('isTraceExportEnabled', () => {
+  it.each([
+    'OTEL_EXPORTER_OTLP_ENDPOINT',
+    'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT'
+  ])('should export when %s is set', (variable) => {
+    const env = buildTelemetryEnv({ [variable]: LOCAL_OTLP_ENDPOINT });
+
+    expect(isTraceExportEnabled(env)).toBe(true);
+  });
+
+  it('should not export without any endpoint', () => {
+    expect(isTraceExportEnabled(buildTelemetryEnv())).toBe(false);
+  });
+
+  it.each([{ NODE_ENV: 'test' }, { OTEL_SDK_DISABLED: 'true' }])(
+    'should not export with %p, even with an endpoint',
+    (overrides) => {
+      const env = buildExportingTelemetryEnv(overrides);
+
+      expect(isTraceExportEnabled(env)).toBe(false);
+    }
+  );
+});
+
+describe('batchSpanProcessorLimits', () => {
+  it('should leave every limit to the SDK defaults when none is set', () => {
+    expect(batchSpanProcessorLimits(buildTelemetryEnv())).toEqual({});
+  });
+
+  it('should read the queue, batch, delay and timeout limits of spans only', () => {
+    const env = buildTelemetryEnv({
+      OTEL_BSP_MAX_QUEUE_SIZE: '4096',
+      OTEL_BSP_MAX_EXPORT_BATCH_SIZE: '256',
+      OTEL_BSP_SCHEDULE_DELAY: '500',
+      OTEL_BSP_EXPORT_TIMEOUT: '3000',
+      OTEL_BLRP_MAX_QUEUE_SIZE: '8'
+    });
+
+    expect(batchSpanProcessorLimits(env)).toEqual({
+      maxQueueSize: 4096,
+      maxExportBatchSize: 256,
+      scheduledDelayMillis: 500,
+      exportTimeoutMillis: 3000
+    });
   });
 });

@@ -1,6 +1,6 @@
 # Runbook: local metrics in Grafana
 
-The API, the outbox worker and the consumer worker send metrics over OTLP to the same local Grafana stack as the logs ([logs runbook](local-observability-logs.md), [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md)). Prometheus inside the stack stores them; Grafana shows them in the **Agro · Metrics** dashboard and evaluates three alert rules. The weather worker sends no metrics.
+The API, the outbox worker and the consumer worker send metrics over OTLP to the same local Grafana stack as the logs ([logs runbook](local-observability-logs.md), [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md); traces are in the [traces runbook](local-observability-traces.md)). Prometheus inside the stack stores them; Grafana shows them in the **Agro · Metrics** dashboard and evaluates three alert rules. The weather worker sends no metrics.
 
 ## Start the stack and turn the export on
 
@@ -60,6 +60,10 @@ Grafana → Dashboards → **Agro · Metrics**. The **Route** control at the top
 | Outbox lag                             | `max(agro_outbox_lag_seconds{job="outbox-worker"})` — line at 300 s; "No data" when the worker is not exporting or cannot measure                                                                                                                                                                                       |
 | Retries by level and event             | `sum by (agro_retry_level, agro_event_name) (increase(agro_consumer_retry_messages_total{job="consumer-worker"}[$__rate_interval]))`                                                                                                                                                                                    |
 | DLQ messages by event and reason       | `sum by (agro_event_name, agro_dlq_reason) (increase(agro_consumer_dlq_messages_total{job="consumer-worker"}[$__rate_interval]))`                                                                                                                                                                                       |
+| Failed traces (Tempo, TraceQL)         | `{status=error}`, any process; the Route control does not apply                                                                                                                                                                                                                                                         |
+| Slow requests: traces (Tempo, TraceQL) | `{resource.service.name="agro-api" && kind=server && span.http.route=~"$route" && ((span.http.request.method=~"GET\|HEAD" && duration>100ms) \|\| (span.http.request.method=~"POST\|PUT\|PATCH\|DELETE" && duration>150ms))}`                                                                                           |
+
+The last two panels list up to 20 traces of the selected time range; a trace id opens the trace ([traces runbook](local-observability-traces.md)).
 
 ## Alert rules
 

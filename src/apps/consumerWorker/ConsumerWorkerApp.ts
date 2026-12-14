@@ -18,6 +18,7 @@ import {
   type RetryRouter
 } from '../../Contexts/shared/application/consumers/index.js';
 import { type ProcessedEventsRepository } from '../../Contexts/shared/domain/events/index.js';
+import { markActiveSpanFailed } from '../../Contexts/shared/infrastructure/telemetry/runInSpan.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
 import { createError } from '../../shared/errors/index.js';
 import {
@@ -38,6 +39,7 @@ import {
   type ScheduleInterval,
   scheduleWithSetInterval
 } from './PeriodicTask.js';
+import { runInConsumerSpan } from './runInConsumerSpan.js';
 
 type MessageAction =
   | { kind: 'resolve' }
@@ -303,7 +305,9 @@ export class ConsumerWorkerApp {
     const attempt = routing.retryContext.readAttempt(topic, context.headers);
 
     if (attempt.kind === 'corrupt') {
-      return this.route(routing, context, { attempt: 0, corrupt: true });
+      return runInConsumerSpan(context, 0, () =>
+        this.route(routing, context, { attempt: 0, corrupt: true })
+      );
     }
 
     const gate = routing.delayGate.evaluate(
@@ -315,7 +319,9 @@ export class ConsumerWorkerApp {
       return { kind: 'defer', remainingMs: gate.remainingMs };
     }
 
-    return this.dispatch(routing, context, attempt.attempt);
+    return runInConsumerSpan(context, attempt.attempt, () =>
+      this.dispatch(routing, context, attempt.attempt)
+    );
   }
 
   private async dispatch(
@@ -328,6 +334,7 @@ export class ConsumerWorkerApp {
       return { kind: 'resolve' };
     } catch (error: unknown) {
       if (!(error instanceof ConsumerDispatchFailure)) {
+        markActiveSpanFailed(error);
         this.logger.error('Unexpected consumer dispatch error', error, {
           eventId: context.envelope.eventId,
           eventName: context.envelope.eventName
@@ -335,6 +342,7 @@ export class ConsumerWorkerApp {
         return { kind: 'stop' };
       }
 
+      markActiveSpanFailed(error.failures[0]?.error);
       return this.route(routing, context, {
         attempt,
         corrupt: false,
@@ -366,6 +374,7 @@ export class ConsumerWorkerApp {
       });
       return { kind: 'resolve' };
     } catch (error: unknown) {
+      markActiveSpanFailed(error);
       this.logger.error('Failed to route failed domain event', error, {
         eventId: context.envelope.eventId,
         eventName: context.envelope.eventName

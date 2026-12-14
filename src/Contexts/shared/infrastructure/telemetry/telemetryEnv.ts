@@ -15,11 +15,18 @@ const hasMetricsEndpoint = (env: NodeJS.ProcessEnv): boolean =>
 const isTelemetryAllowed = (env: NodeJS.ProcessEnv): boolean =>
   env.NODE_ENV !== 'test' && !isSdkDisabled(env);
 
+const hasTracesEndpoint = (env: NodeJS.ProcessEnv): boolean =>
+  isFilled(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT) ||
+  isFilled(env.OTEL_EXPORTER_OTLP_ENDPOINT);
+
 export const isLogExportEnabled = (env: NodeJS.ProcessEnv): boolean =>
   isTelemetryAllowed(env) && hasLogsEndpoint(env);
 
 export const isMetricExportEnabled = (env: NodeJS.ProcessEnv): boolean =>
   isTelemetryAllowed(env) && hasMetricsEndpoint(env);
+
+export const isTraceExportEnabled = (env: NodeJS.ProcessEnv): boolean =>
+  isTelemetryAllowed(env) && hasTracesEndpoint(env);
 
 type BatchLimitName =
   | 'maxQueueSize'
@@ -27,15 +34,16 @@ type BatchLimitName =
   | 'scheduledDelayMillis'
   | 'exportTimeoutMillis';
 
-export type BatchLogProcessorLimits = Partial<Record<BatchLimitName, number>>;
+export type BatchProcessorLimits = Partial<Record<BatchLimitName, number>>;
 
-const BATCH_LIMIT_VARIABLES: ReadonlyArray<readonly [BatchLimitName, string]> =
-  [
-    ['maxQueueSize', 'OTEL_BLRP_MAX_QUEUE_SIZE'],
-    ['maxExportBatchSize', 'OTEL_BLRP_MAX_EXPORT_BATCH_SIZE'],
-    ['scheduledDelayMillis', 'OTEL_BLRP_SCHEDULE_DELAY'],
-    ['exportTimeoutMillis', 'OTEL_BLRP_EXPORT_TIMEOUT']
-  ];
+type BatchProcessorPrefix = 'OTEL_BLRP' | 'OTEL_BSP';
+
+const BATCH_LIMIT_SUFFIXES: ReadonlyArray<readonly [BatchLimitName, string]> = [
+  ['maxQueueSize', 'MAX_QUEUE_SIZE'],
+  ['maxExportBatchSize', 'MAX_EXPORT_BATCH_SIZE'],
+  ['scheduledDelayMillis', 'SCHEDULE_DELAY'],
+  ['exportTimeoutMillis', 'EXPORT_TIMEOUT']
+];
 
 const positiveNumber = (value: string | undefined): number | undefined => {
   if (!isFilled(value)) return undefined;
@@ -43,18 +51,27 @@ const positiveNumber = (value: string | undefined): number | undefined => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 };
 
-// The SDK's batch processor takes its limits as options and, unlike NodeSDK's
-// own env-built processor, does not read OTEL_BLRP_* itself.
-export const batchLogProcessorLimits = (
-  env: NodeJS.ProcessEnv
-): BatchLogProcessorLimits => {
-  const limits: BatchLogProcessorLimits = {};
-  for (const [name, variable] of BATCH_LIMIT_VARIABLES) {
-    const value = positiveNumber(env[variable]);
+// The SDK's batch processors take their limits as options and, unlike NodeSDK's
+// own env-built processors, do not read OTEL_BLRP_* or OTEL_BSP_* themselves.
+const batchProcessorLimits = (
+  env: NodeJS.ProcessEnv,
+  prefix: BatchProcessorPrefix
+): BatchProcessorLimits => {
+  const limits: BatchProcessorLimits = {};
+  for (const [name, suffix] of BATCH_LIMIT_SUFFIXES) {
+    const value = positiveNumber(env[`${prefix}_${suffix}`]);
     if (value !== undefined) limits[name] = value;
   }
   return limits;
 };
+
+export const batchLogProcessorLimits = (
+  env: NodeJS.ProcessEnv
+): BatchProcessorLimits => batchProcessorLimits(env, 'OTEL_BLRP');
+
+export const batchSpanProcessorLimits = (
+  env: NodeJS.ProcessEnv
+): BatchProcessorLimits => batchProcessorLimits(env, 'OTEL_BSP');
 
 export type MetricReaderLimits = {
   exportIntervalMillis?: number;

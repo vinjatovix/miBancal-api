@@ -1,9 +1,16 @@
+import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
+
 import type { OutboxRecord } from '../../../../../src/Contexts/shared/application/outbox/index.js';
 import {
   KafkaEventBusAdapter,
   type KafkaForwarderConfig
 } from '../../../../../src/Contexts/shared/infrastructure/outbox/index.js';
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { createError } from '../../../../../src/shared/errors/index.js';
+import {
+  startTestTracing,
+  type TestTracing
+} from '../telemetry/__fixtures__/testTracing.js';
 
 const buildLogger = (): AppLogger => ({
   debug: jest.fn(),
@@ -130,6 +137,97 @@ describe('KafkaEventBusAdapter', () => {
       expect(
         (producerOne.send.mock.calls[0]?.[0] as { acks: number }).acks
       ).toBe(1);
+    });
+  });
+
+  describe('tracing', () => {
+    const TRACE_ID = '0af7651916cd43dd8448eb211c80319c';
+    const PARENT_SPAN_ID = 'b7ad6b7169203331';
+    const traceContext = {
+      traceparent: `00-${TRACE_ID}-${PARENT_SPAN_ID}-01`
+    };
+
+    const sentHeaders = (
+      producer: ReturnType<typeof buildProducer>
+    ): Record<string, string> | undefined =>
+      (
+        producer.send.mock.calls[0]?.[0] as {
+          messages: { headers?: Record<string, string> }[];
+        }
+      ).messages[0]?.headers;
+
+    describe('when tracing is on', () => {
+      let tracing: TestTracing;
+
+      beforeEach(() => {
+        tracing = startTestTracing();
+      });
+
+      afterEach(async () => {
+        await tracing.shutdown();
+      });
+
+      it('publishes inside a producer span that continues the stored trace', async () => {
+        const producer = buildProducer();
+
+        await buildAdapter(producer, buildAdmin()).forward(
+          record({ traceContext })
+        );
+
+        const [span] = tracing.finishedSpans();
+        expect(span?.name).toBe('send agro.domain.events');
+        expect(span?.kind).toBe(SpanKind.PRODUCER);
+        expect(span?.spanContext().traceId).toBe(TRACE_ID);
+        expect(span?.parentSpanContext?.spanId).toBe(PARENT_SPAN_ID);
+        expect(span?.attributes).toEqual({
+          'messaging.operation.name': 'send',
+          'messaging.operation.type': 'send',
+          'messaging.system': 'kafka',
+          'messaging.destination.name': 'agro.domain.events',
+          'messaging.message.id': '0193a000-0000-7000-8000-000000000001',
+          'agro.event.name': 'bed.deleted'
+        });
+        expect(sentHeaders(producer)?.traceparent).toBe(
+          `00-${TRACE_ID}-${span?.spanContext().spanId}-01`
+        );
+      });
+
+      it('starts a new trace for a record without a stored context', async () => {
+        const producer = buildProducer();
+
+        await buildAdapter(producer, buildAdmin()).forward(record());
+
+        const [span] = tracing.finishedSpans();
+        expect(span?.parentSpanContext).toBeUndefined();
+        expect(sentHeaders(producer)?.traceparent).toContain(
+          span?.spanContext().traceId
+        );
+      });
+
+      it('marks the span as failed and still rejects when the send fails', async () => {
+        const producer = buildProducer();
+        producer.send.mockRejectedValue(
+          createError.internal('broker unavailable')
+        );
+
+        await expect(
+          buildAdapter(producer, buildAdmin()).forward(record())
+        ).rejects.toThrow('broker unavailable');
+
+        expect(tracing.finishedSpans()[0]?.status.code).toBe(
+          SpanStatusCode.ERROR
+        );
+      });
+    });
+
+    it('adds no trace header while tracing is off', async () => {
+      const producer = buildProducer();
+
+      await buildAdapter(producer, buildAdmin()).forward(
+        record({ traceContext })
+      );
+
+      expect(sentHeaders(producer)).toEqual({});
     });
   });
 

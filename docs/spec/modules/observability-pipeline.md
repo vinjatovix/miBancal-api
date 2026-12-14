@@ -61,7 +61,7 @@ The exporters are configured only through the standard OpenTelemetry environment
 - When the endpoint is unreachable, each process writes one console warning per outage and one when it recovers, keeps serving, and drops new records once the queue is full. On a normal stop it waits at most 5 s to flush the queue.
 - A process that fails to start, or stops on an uncaught exception or an unhandled rejection, logs the error through its logger (so it reaches the files, MongoDB and the export), writes it to standard error as well, waits at most 5 s to flush the export and exits with 1.
 - The `Agro · Logs` dashboard (`docker/grafana/dashboards/agro-logs.json`) is provisioned on start; the [runbook](../../runbooks/local-observability-logs.md) lists the queries.
-- **Pending ([Iteration 43c](../../roadmap.md#iteration-43c-trace-a-request-through-the-outbox-and-kafka-to-its-consumers)):** every log record written inside a span carries its `trace_id` and `span_id` (§3.3).
+- Every log record exported from inside a span carries its `trace_id` and `span_id` ([Iteration 43c](../../roadmap.md#iteration-43c-trace-a-request-through-the-outbox-and-kafka-to-its-consumers), §3.3); files, console and MongoDB keep their shape.
 
 ### 3.2 Metrics `[CURRENT STATE (Done in [Iteration 43b](../../roadmap.md#iteration-43b-expose-request-and-outbox-metrics-to-prometheus), local stack only)]`
 
@@ -73,12 +73,18 @@ The exporters are configured only through the standard OpenTelemetry environment
 - **Alerts (Grafana):** provisioned from `docker/grafana/alerting/agro-alerts.yaml`: the outbox lag above 300 s for 30 s (no data is `NoData`, not firing), any message reaching the DLQ in the last 5 minutes, and more than 5 % of 5xx over at least 10 requests in 5 minutes. No contact point is configured. An alert for MongoDB or Kafka unreachable moves to [Iteration 45](../../roadmap.md#iteration-45-export-telemetry-from-production-and-retire-the-file-and-mongodb-log-transports).
 - The `Agro · Metrics` dashboard (`docker/grafana/dashboards/agro-metrics.json`) is provisioned on start; the [metrics runbook](../../runbooks/local-observability-metrics.md) lists its panels, the rules and the PromQL queries.
 
-### 3.3 Traces `[TARGET STATE (Pending [Iteration 43c](../../roadmap.md#iteration-43c-trace-a-request-through-the-outbox-and-kafka-to-its-consumers))]`
+### 3.3 Traces `[CURRENT STATE (Done in [Iteration 43c](../../roadmap.md#iteration-43c-trace-a-request-through-the-outbox-and-kafka-to-its-consumers), local stack only)]`
 
-- Express, the MongoDB driver and kafkajs are traced by the OpenTelemetry instrumentations.
-- **Across the outbox:** the change stream breaks automatic context propagation, so the trace context (`traceparent`) is stored with each outbox event, injected into the Kafka message headers by the relay and forwarded by the retry topics. The consumer's spans join the trace of the request that staged the event.
+- The same Node SDK start-up adds a batch span processor (OTLP `http/protobuf`) in the API, the outbox worker and the consumer worker; the weather worker exports none. Traces are on when `NODE_ENV` is not `test`, `OTEL_SDK_DISABLED` is not `true` and `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` is set; the queue and batching come from `OTEL_BSP_*`.
+- HTTP requests (API only) and the MongoDB driver are traced by the OpenTelemetry instrumentations; the route template names the server span. MongoDB operations are recorded only inside another span, so background polling creates no trace. `/api/v1/health` and outgoing HTTP requests are not traced, and the instrumentations' own metrics are dropped.
+- Kafka publication (`send <topic>`) and consumption (`process <topic>`) get manual spans, including the sends to the retry and dead-letter topics.
+- **Across the outbox:** the change stream breaks automatic context propagation, so the trace context (`traceparent`, `tracestate`) is stored with each outbox event, injected into the Kafka message headers by the relay and forwarded by the retry topics. The consumer's spans join the trace of the request that staged the event.
 - The trace context in the outbox document is technical metadata: no domain code reads it.
-- Sampling is decided in the iteration's spec.
+- The API ignores a client's `traceparent`: every request starts its own trace.
+- **Sampling:** every trace is recorded by default (`parentbased_always_on`); `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` change it, and the decision travels with the event.
+- **Excluded data:** spans carry no query string or full URL, client address, user agent, error message or exception event; MongoDB statements have their values replaced by `?`. A failed span carries status `ERROR` and `error.type`.
+- **Dashboard:** `Agro · Metrics` lists the failed traces and the requests over their latency budget (100 ms reads, 150 ms writes).
+- **Grafana:** a log entry links to its trace, and a span to the entries of all services with its trace id (`docker/grafana/datasources/grafana-datasources.yaml`). See the [traces runbook](../../runbooks/local-observability-traces.md).
 
 ---
 
