@@ -33,7 +33,8 @@ const netOrientationOf = (location: Location, bed: Bed): number => {
 };
 
 const toLayoutCrop = (outline: PlantInstanceOutline): LayoutCrop => {
-  const { id, plantId, position, growthStatus, version } = outline;
+  const { id, plantId, position, growthStatus, version, seedLotId, holeId } =
+    outline;
 
   return {
     id,
@@ -41,7 +42,9 @@ const toLayoutCrop = (outline: PlantInstanceOutline): LayoutCrop => {
     ...(position && { position }),
     growthStatus,
     version,
-    enteredAt: bedEntryDayOf(outline)
+    enteredAt: bedEntryDayOf(outline),
+    ...(seedLotId !== undefined && { seedLotId }),
+    ...(holeId !== undefined && { holeId })
   };
 };
 

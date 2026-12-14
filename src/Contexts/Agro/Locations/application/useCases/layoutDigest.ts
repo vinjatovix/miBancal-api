@@ -10,7 +10,7 @@ type VersionedBed = { readonly id: string; readonly version: number };
 const bedLine = (bed: VersionedBed): string => `b:${bed.id}:${bed.version}`;
 
 const cropLine = (crop: PlantInstanceOutline): string =>
-  `c:${crop.id}:${crop.bedId}:${crop.version}`;
+  `c:${crop.id}:${crop.bedId}:${crop.version}:${crop.seedLotId ?? ''}:${crop.holeId ?? ''}`;
 
 const byId = (a: VersionedBed, b: VersionedBed): number =>
   a.id.localeCompare(b.id);

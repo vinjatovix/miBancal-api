@@ -64,6 +64,16 @@ describe('layoutDigest', () => {
       'a crop version is bumped',
       (): number => layoutDigest(beds, [bumped(crop), other])
     ],
+    [
+      'a crop gets another seed lot',
+      (): number =>
+        layoutDigest(beds, [{ ...crop, seedLotId: random.uuid() }, other])
+    ],
+    [
+      'a crop gets another sowing hole',
+      (): number =>
+        layoutDigest(beds, [{ ...crop, holeId: random.uuid() }, other])
+    ],
     ['a bed is added', (): number => layoutDigest([...beds, bed()], crops)],
     ['a bed is removed', (): number => layoutDigest([first], crops)],
     [
@@ -83,6 +93,30 @@ describe('layoutDigest', () => {
     const onceOnEach = layoutDigest(beds, [bumped(crop), bumped(other)]);
 
     expect(twiceOnOne).not.toBe(onceOnEach);
+  });
+
+  it('tells a seed lot from a sowing hole with the same id', () => {
+    const id = random.uuid();
+
+    expect(layoutDigest(beds, [{ ...crop, seedLotId: id }, other])).not.toBe(
+      layoutDigest(beds, [{ ...crop, holeId: id }, other])
+    );
+  });
+
+  describe('a tag handed out before crops told their lot and hole', () => {
+    const storedBed = bed({ id: '11111111-1111-4111-8111-111111111111' });
+
+    it('no longer matches a garden with crops', () => {
+      const storedCrop = outline(storedBed.id, {
+        id: '22222222-2222-4222-8222-222222222222'
+      });
+
+      expect(layoutDigest([storedBed], [storedCrop])).not.toBe(87709307546522);
+    });
+
+    it('still matches a garden without crops', () => {
+      expect(layoutDigest([storedBed], [])).toBe(62262546633209);
+    });
   });
 
   it('is a non-negative safe integer below 2^48', () => {

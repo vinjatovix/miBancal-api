@@ -1,5 +1,7 @@
 import { GetLocationLayout } from '../../../../../../src/Contexts/Agro/Locations/application/useCases/GetLocationLayout.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { randomHoleId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/HoleId.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
@@ -184,6 +186,41 @@ describe('GetLocationLayout', () => {
           enteredAt: PlantInstanceMother.DEFAULT_SOWN_AT
         }
       ]);
+    });
+
+    it('tells the seed lot and sowing hole of each crop', async () => {
+      const location = seedLocation();
+      const bed = placedBed(location.id, 0);
+      const seedLotId = randomSeedLotId();
+      const holeId = randomHoleId();
+      cropIn(bed.id, { seedLotId, holeId });
+      cropIn(bed.id, { seedLotId, holeId });
+
+      const { layout } = await useCase.execute(location.id, USER_ID);
+
+      expect(layout.placedBeds[0]?.crops).toEqual([
+        expect.objectContaining({ seedLotId, holeId }),
+        expect.objectContaining({ seedLotId, holeId })
+      ]);
+    });
+
+    it('tells only the one a crop has', async () => {
+      const location = seedLocation();
+      const bed = placedBed(location.id, 0);
+      const holeId = randomHoleId();
+      const seedLotId = randomSeedLotId();
+      const holed = cropIn(bed.id, { holeId });
+      const lotted = cropIn(bed.id, { seedLotId });
+
+      const { layout } = await useCase.execute(location.id, USER_ID);
+
+      const listed = new Map(
+        layout.placedBeds[0]?.crops.map((crop) => [crop.id, crop])
+      );
+      expect(listed.get(holed.id)).toHaveProperty('holeId', holeId);
+      expect(listed.get(holed.id)).not.toHaveProperty('seedLotId');
+      expect(listed.get(lotted.id)).toHaveProperty('seedLotId', seedLotId);
+      expect(listed.get(lotted.id)).not.toHaveProperty('holeId');
     });
 
     it('lists the day a crop entered its bed rather than its sowing day', async () => {

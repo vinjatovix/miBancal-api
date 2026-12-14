@@ -40,18 +40,18 @@ frees the name for reuse (the uniqueness index is partial: `status: 'active'`).
 Every route is auth-guarded and owner-scoped; cross-owner access answers
 `404` without disclosure.
 
-| Method   | Path                                     | Notes                                                                                                                                                                                                 |
-| -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST`   | `/api/v1/locations`                      | Creates location; accepts name, optional geographic fields, `northAngle`, and `canvasDimensions`. Duplicate active name → `409`.                                                                      |
-| `GET`    | `/api/v1/locations`                      | Paginated `{ data, pagination }`; sortable by `name`, `createdAt`.                                                                                                                                    |
-| `GET`    | `/api/v1/locations/{id}`                 | Strong ETag. Returns location details including spatial attributes.                                                                                                                                   |
-| `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`.                         |
-| `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                                             |
-| `GET`    | `/api/v1/locations/{id}/layout`          | Placed beds with their active crops (each with `enteredAt`, Iteration 84x), unplaced beds without; no companion graph (Iteration 84v). ETag `"<version>-<digest>"` moves with any bed or listed crop. |
-| `POST`   | `/api/v1/beds/{id}/copies`               | Duplicating a bed in the location increments the location version once and returns `ETag: "<version>-<digest>"`.                                                                                      |
-| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and weather risks (season and infection events) at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                  |
-| `GET`    | `/api/v1/anomaly-alerts`                 | For the user: how many distinct anomalies threaten crops `now` and `soon`, per active location and in total (§3.2). One object, no pagination, no ETag.                                               |
-| `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.                               |
+| Method   | Path                                     | Notes                                                                                                                                                                                                                                                        |
+| -------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/api/v1/locations`                      | Creates location; accepts name, optional geographic fields, `northAngle`, and `canvasDimensions`. Duplicate active name → `409`.                                                                                                                             |
+| `GET`    | `/api/v1/locations`                      | Paginated `{ data, pagination }`; sortable by `name`, `createdAt`.                                                                                                                                                                                           |
+| `GET`    | `/api/v1/locations/{id}`                 | Strong ETag. Returns location details including spatial attributes.                                                                                                                                                                                          |
+| `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`.                                                                                |
+| `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                                                                                                    |
+| `GET`    | `/api/v1/locations/{id}/layout`          | Placed beds with their active crops (each with `enteredAt`, Iteration 84x, and `seedLotId`/`holeId` when recorded, Iteration 58f), unplaced beds without; no companion graph (Iteration 84v). ETag `"<version>-<digest>"` moves with any bed or listed crop. |
+| `POST`   | `/api/v1/beds/{id}/copies`               | Duplicating a bed in the location increments the location version once and returns `ETag: "<version>-<digest>"`.                                                                                                                                             |
+| `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and weather risks (season and infection events) at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                                                                         |
+| `GET`    | `/api/v1/anomaly-alerts`                 | For the user: how many distinct anomalies threaten crops `now` and `soon`, per active location and in total (§3.2). One object, no pagination, no ETag.                                                                                                      |
+| `PATCH`  | `/api/v1/locations/{id}/beds-layout`     | Batch-updates position `(x, y)` and `rotation` of beds within the location. Validates canvas bounds and detects bed-to-bed collisions via OBB/SAT. Requires `If-Match`.                                                                                      |
 
 ### 3.1 Anomaly outlook (Iterations 84g, 84i, 84y and 84aa)
 
@@ -265,4 +265,8 @@ active location of the user, how many distinct anomalies of its anomaly outlook
     `harvested` or `dead` removal accepts, so the front end bounds its end-day picker without
     reading each crop. It is derived on read by the same domain rule the removal enforces, and
     the layout tag moves with it because every write that changes it bumps the crop version.
+    Since [Iteration 58f](../../roadmap.md#iteration-58f-sowing-hole-and-seed-lot-in-the-location-layout)
+    it also carries `seedLotId` and `holeId`, each only when recorded; the lot is returned even
+    after it is deleted. A transplant keeps both, so crops of one hole can sit in different beds
+    and the editor decides how to group its marks. The tag digest covers both fields.
 - **Location → User**: `userId` only; `User` carries no geography or spatial state of its own.

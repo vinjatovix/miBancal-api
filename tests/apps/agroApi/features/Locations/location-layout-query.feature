@@ -361,3 +361,82 @@ Feature: Location Visual Layout & Lightweight Embedding
             """
             { "beds": [ { "id": "<Pot>", "shape": { "kind": "circle" } } ] }
             """
+
+    Scenario: Crops sown together in one hole share its label and their seed lot
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a seed lot exists for the current user
+        And a crop named "A" grows in bed "North" at 10, 10 from the seed lot in the sowing hole "first"
+        And a crop named "B" grows in bed "North" at 12, 10 from the seed lot in the sowing hole "first"
+        And a crop named "C" grows in bed "North" at 10, 12 from the seed lot in the sowing hole "first"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout crop "A" should come from the seeded lot
+        And the layout crop "A" should be in the sowing hole "first"
+        And the layout crop "B" should come from the seeded lot
+        And the layout crop "B" should be in the sowing hole "first"
+        And the layout crop "C" should come from the seeded lot
+        And the layout crop "C" should be in the sowing hole "first"
+
+    Scenario: A crop tells its seed lot and sowing hole only when it has them
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a seed lot exists for the current user
+        And a crop named "A" grows in bed "North" at 10, 10 from the seed lot in the sowing hole "first"
+        And a crop named "Loose" that is planted grows in bed "North" at 40, 40 sown on "2026-03-01"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout crop "A" should hold exactly the fields "id, plantId, position, growthStatus, version, enteredAt, seedLotId, holeId"
+        And the layout crop "Loose" should hold exactly the fields "id, plantId, position, growthStatus, version, enteredAt"
+
+    Scenario: A crop with only a sowing hole or only a seed lot tells just that one
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a seed lot exists for the current user
+        And a crop named "Holed" grows in bed "North" at 10, 10 in the sowing hole "first"
+        And a crop named "Lotted" grows in bed "North" at 40, 40 from the seed lot
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout crop "Holed" should hold exactly the fields "id, plantId, position, growthStatus, version, enteredAt, holeId"
+        And the layout crop "Holed" should be in the sowing hole "first"
+        And the layout crop "Lotted" should hold exactly the fields "id, plantId, position, growthStatus, version, enteredAt, seedLotId"
+        And the layout crop "Lotted" should come from the seeded lot
+
+    Scenario: A crop still tells its seed lot after the lot is deleted
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a soft-deleted seed lot exists for the current user
+        And a crop named "A" grows in bed "North" at 10, 10 from the seed lot
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the layout crop "A" should come from the seeded lot
+
+    Scenario: Revalidating after the seed lot of a crop is corrected returns the new lot
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a seed lot exists for the current user
+        And a crop named "A" grows in bed "North" at 10, 10 from the seed lot
+        And I hold the layout tag of location "Garden"
+        And the crop "A" is corrected to the seed lot "other"
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response ETag should differ from the held layout tag
+        And the layout crop "A" should come from the seed lot "other"
+
+    Scenario: Revalidating after the seed lot of a crop is cleared returns a crop without one
+        Given a location named "Garden" exists
+        And a bed "North" with no type is placed at 0, 0 in location "Garden"
+        And a seed lot exists for the current user
+        And a crop named "A" grows in bed "North" at 10, 10 from the seed lot
+        And I hold the layout tag of location "Garden"
+        And the crop "A" loses its seed lot
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response ETag should differ from the held layout tag
+        And the layout crop "A" should hold exactly the fields "id, plantId, position, growthStatus, version, enteredAt"

@@ -41,6 +41,8 @@ export type PlantInstanceOutline = {
   sownAt: string;
   boughtSeedlingPlantedAt?: string;
   transplantedAt?: string;
+  seedLotId?: string;
+  holeId?: string;
 };
 
 /** Where to look for crops whose stays in some beds have ended. */

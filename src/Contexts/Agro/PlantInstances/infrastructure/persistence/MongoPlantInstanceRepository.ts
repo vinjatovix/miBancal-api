@@ -41,6 +41,8 @@ type MongoPlantInstanceOutline = Pick<
   | 'sownAt'
   | 'boughtSeedling'
   | 'transplantedAt'
+  | 'seedLotId'
+  | 'holeId'
 >;
 
 const OUTLINE_PROJECTION = {
@@ -52,8 +54,19 @@ const OUTLINE_PROJECTION = {
   version: 1,
   sownAt: 1,
   'boughtSeedling.plantedAt': 1,
-  transplantedAt: 1
+  transplantedAt: 1,
+  seedLotId: 1,
+  holeId: 1
 } as const;
+
+const toOutlineSeedSource = (
+  doc: MongoPlantInstanceOutline
+): Pick<PlantInstanceOutline, 'seedLotId' | 'holeId'> => ({
+  ...(doc.seedLotId !== undefined && {
+    seedLotId: fromMongoId(doc.seedLotId)
+  }),
+  ...(doc.holeId !== undefined && { holeId: doc.holeId })
+});
 
 const toOutline = (doc: MongoPlantInstanceOutline): PlantInstanceOutline => ({
   id: fromMongoId(doc._id),
@@ -68,7 +81,8 @@ const toOutline = (doc: MongoPlantInstanceOutline): PlantInstanceOutline => ({
   }),
   ...(doc.transplantedAt !== undefined && {
     transplantedAt: doc.transplantedAt
-  })
+  }),
+  ...toOutlineSeedSource(doc)
 });
 
 export type MongoPlantInstanceRepositoryDependencies = {

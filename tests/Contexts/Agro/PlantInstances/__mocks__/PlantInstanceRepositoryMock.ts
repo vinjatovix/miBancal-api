@@ -35,6 +35,38 @@ const removedByCascade = (
   });
 };
 
+const seedSourceOf = ({
+  seedLotId,
+  holeId
+}: PlantInstance): Pick<PlantInstanceOutline, 'seedLotId' | 'holeId'> => ({
+  ...(seedLotId !== undefined && { seedLotId }),
+  ...(holeId !== undefined && { holeId })
+});
+
+const outlineOf = (crop: PlantInstance): PlantInstanceOutline => {
+  const plantedAt = crop.boughtSeedling?.plantedAt;
+  const { transplantedAt } = crop;
+
+  return {
+    id: crop.id,
+    bedId: crop.bedId,
+    plantId: crop.plantId,
+    ...(crop.position && {
+      position: { x: crop.position.x, y: crop.position.y }
+    }),
+    growthStatus: crop.growthStatus,
+    version: crop.version,
+    sownAt: crop.sownAt.toString(),
+    ...(plantedAt !== undefined && {
+      boughtSeedlingPlantedAt: plantedAt.toString()
+    }),
+    ...(transplantedAt !== undefined && {
+      transplantedAt: transplantedAt.toString()
+    }),
+    ...seedSourceOf(crop)
+  };
+};
+
 export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
   private readonly storage = new Map<string, PlantInstance>();
   public saveCalls: PlantInstance[] = [];
@@ -167,30 +199,7 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
         bedIds.includes(c.bedId) &&
         c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
     );
-    return Promise.resolve(
-      crops.map((crop) => {
-        const plantedAt = crop.boughtSeedling?.plantedAt;
-        const { transplantedAt } = crop;
-
-        return {
-          id: crop.id,
-          bedId: crop.bedId,
-          plantId: crop.plantId,
-          ...(crop.position && {
-            position: { x: crop.position.x, y: crop.position.y }
-          }),
-          growthStatus: crop.growthStatus,
-          version: crop.version,
-          sownAt: crop.sownAt.toString(),
-          ...(plantedAt !== undefined && {
-            boughtSeedlingPlantedAt: plantedAt.toString()
-          }),
-          ...(transplantedAt !== undefined && {
-            transplantedAt: transplantedAt.toString()
-          })
-        };
-      })
-    );
+    return Promise.resolve(crops.map(outlineOf));
   }
 
   findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]> {
