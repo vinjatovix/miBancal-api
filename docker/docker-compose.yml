@@ -104,6 +104,9 @@ services:
       - ./grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro
       # The file only, so the image's own sample rules file stays in place.
       - ./grafana/alerting/agro-alerts.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/agro-alerts.yaml:ro
+      # Replaces the image's file: its "logs for this span" query only finds the
+      # entries of the span's own service, not those of the whole trace.
+      - ./grafana/datasources/grafana-datasources.yaml:/otel-lgtm/grafana/conf/provisioning/datasources/grafana-datasources.yaml:ro
     environment:
       # Prometheus writes a 0 at the start of each new counter series, so that
       # `increase` sees the first increment of a route's first 5xx burst.

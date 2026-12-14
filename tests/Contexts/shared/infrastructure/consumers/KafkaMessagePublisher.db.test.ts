@@ -1,7 +1,12 @@
+import { SpanStatusCode, trace } from '@opentelemetry/api';
 import { Kafka, logLevel } from 'kafkajs';
 
 import { KafkaMessagePublisher } from '../../../../../src/Contexts/shared/infrastructure/consumers/index.js';
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/logger.plugin.js';
+import {
+  startTestTracing,
+  type TestTracing
+} from '../telemetry/__fixtures__/testTracing.js';
 
 jest.setTimeout(45_000);
 
@@ -154,5 +159,68 @@ describe('KafkaMessagePublisher (real broker)', () => {
     expect(dlqMessage?.headers['x-dlq-dead-lettered-at']).toBe(
       '2026-11-17T10:05:00.000Z'
     );
+  });
+
+  describe('tracing', () => {
+    let tracing: TestTracing;
+
+    beforeEach(() => {
+      tracing = startTestTracing();
+    });
+
+    afterEach(async () => {
+      await tracing.shutdown();
+    });
+
+    const retryMessage = (key: string) => ({
+      topic: RETRY_TOPIC,
+      key,
+      value: Buffer.from('{}'),
+      headers: { 'x-retry-attempt': '1' }
+    });
+
+    it('carries the active trace to the retry and dead-letter topics next to the retry headers', async () => {
+      const traceId = await trace
+        .getTracer('test')
+        .startActiveSpan('attempt', async (span) => {
+          await publisher.send(retryMessage('traced'));
+          await publisher.send({
+            ...retryMessage('traced'),
+            topic: DLQ_TOPIC
+          });
+          span.end();
+          return span.spanContext().traceId;
+        });
+
+      const traced = () =>
+        consumed.filter((item) => item.headers.traceparent !== undefined);
+      await waitFor(() => traced().length === 2);
+
+      expect(traced().map((item) => item.topic)).toEqual(
+        expect.arrayContaining([RETRY_TOPIC, DLQ_TOPIC])
+      );
+      for (const item of traced()) {
+        expect(item.headers.traceparent).toContain(traceId);
+        expect(item.headers['x-retry-attempt']).toBe('1');
+      }
+    });
+
+    it('marks the publication span as failed when the send fails', async () => {
+      const disconnected = new KafkaMessagePublisher({
+        kafkaRetryProducer: kafka.producer(),
+        kafkaRetryAdmin: admin,
+        retryTopicPartitions: 1,
+        retryReplicationFactor: 1,
+        logger: noopLogger()
+      });
+
+      await expect(
+        disconnected.send(retryMessage('lost'))
+      ).rejects.toBeDefined();
+
+      expect(tracing.finishedSpans()[0]?.status.code).toBe(
+        SpanStatusCode.ERROR
+      );
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { EachBatchPayload } from 'kafkajs';
 import type { MongoClient } from 'mongodb';
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
@@ -9,6 +10,11 @@ import type {
 } from '../../../src/apps/consumerWorker/container.js';
 import { ConsumerDispatchFailure } from '../../../src/Contexts/shared/application/consumers/index.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { createError } from '../../../src/shared/errors/index.js';
+import {
+  startTestTracing,
+  type TestTracing
+} from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/testTracing.js';
 
 const buildLogger = (): AppLogger => ({
   debug: jest.fn(),
@@ -474,6 +480,192 @@ describe('ConsumerWorkerApp', () => {
       expect(consumerDispatcher.dispatch).not.toHaveBeenCalled();
       expect(resolveOffset).toHaveBeenCalledWith('0');
     });
+  });
+
+  describe('tracing', () => {
+    const FIRST_TRACE = '0af7651916cd43dd8448eb211c80319c';
+    const SECOND_TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
+    const PARENT_SPAN_ID = 'b7ad6b7169203331';
+    let tracing: TestTracing;
+
+    beforeEach(() => {
+      tracing = startTestTracing();
+    });
+
+    afterEach(async () => {
+      await tracing.shutdown();
+    });
+
+    const tracedHeaders = (traceId: string): Record<string, Buffer> => ({
+      traceparent: Buffer.from(`00-${traceId}-${PARENT_SPAN_ID}-01`)
+    });
+
+    const handle = async (
+      harness: ReturnType<typeof buildHarness>,
+      messages: BatchMessage[],
+      topic?: string
+    ): Promise<void> => {
+      await harness.app.start();
+      await harness.triggerBatch(messages, topic);
+    };
+
+    it('should handle a message inside a consumer span of the received trace', async () => {
+      const harness = buildHarness();
+      let dispatchSpanId: string | undefined;
+      harness.consumerDispatcher.dispatch.mockImplementation(() => {
+        dispatchSpanId = trace.getActiveSpan()?.spanContext().spanId;
+        return Promise.resolve();
+      });
+      const value = validEnvelope();
+      const { eventId } = JSON.parse(value) as { eventId: string };
+
+      await handle(harness, [
+        { value, offset: '1', headers: tracedHeaders(FIRST_TRACE) }
+      ]);
+
+      const [span] = tracing.finishedSpans();
+      expect(span?.name).toBe('process agro.domain.events');
+      expect(span?.kind).toBe(SpanKind.CONSUMER);
+      expect(span?.spanContext().traceId).toBe(FIRST_TRACE);
+      expect(span?.parentSpanContext?.spanId).toBe(PARENT_SPAN_ID);
+      expect(span?.spanContext().spanId).toBe(dispatchSpanId);
+      expect(span?.attributes).toEqual({
+        'messaging.operation.name': 'process',
+        'messaging.operation.type': 'process',
+        'messaging.system': 'kafka',
+        'messaging.destination.name': 'agro.domain.events',
+        'messaging.message.id': eventId,
+        'agro.event.name': 'plant.liked',
+        'agro.retry.attempt': 0
+      });
+    });
+
+    it.each([
+      ['no trace header', {}],
+      ['a malformed one', { traceparent: Buffer.from('broken') }]
+    ])(
+      'should handle a message with %s in a new trace',
+      async (_case, headers) => {
+        const harness = buildHarness();
+
+        await handle(harness, [
+          { value: validEnvelope(), offset: '1', headers }
+        ]);
+
+        const [span] = tracing.finishedSpans();
+        expect(span?.parentSpanContext).toBeUndefined();
+        expect(harness.resolveOffset).toHaveBeenCalledWith('1');
+      }
+    );
+
+    it('should give each message of a batch its own trace', async () => {
+      const harness = buildHarness();
+
+      await handle(harness, [
+        {
+          value: validEnvelope(),
+          offset: '1',
+          headers: tracedHeaders(FIRST_TRACE)
+        },
+        {
+          value: validEnvelope(),
+          offset: '2',
+          headers: tracedHeaders(SECOND_TRACE)
+        }
+      ]);
+
+      expect(
+        tracing.finishedSpans().map((span) => span.spanContext().traceId)
+      ).toEqual([FIRST_TRACE, SECOND_TRACE]);
+    });
+
+    it('should create no span for a deferred message', async () => {
+      const harness = buildHarness();
+      harness.delayGate.evaluate.mockReturnValue({
+        kind: 'defer',
+        remainingMs: 3000
+      });
+
+      await handle(harness, [{ value: validEnvelope(), offset: '1' }]);
+
+      expect(tracing.finishedSpans()).toEqual([]);
+    });
+
+    it('should trace a message with corrupt retry headers', async () => {
+      const harness = buildHarness();
+      harness.retryContext.readAttempt.mockReturnValue({ kind: 'corrupt' });
+
+      await handle(
+        harness,
+        [
+          {
+            value: validEnvelope(),
+            offset: '1',
+            headers: tracedHeaders(FIRST_TRACE)
+          }
+        ],
+        'agro.domain.events.retry.5s'
+      );
+
+      const [span] = tracing.finishedSpans();
+      expect(span?.spanContext().traceId).toBe(FIRST_TRACE);
+      expect(span?.status.code).toBe(SpanStatusCode.UNSET);
+    });
+
+    const dispatchFailure = (): ConsumerDispatchFailure =>
+      new ConsumerDispatchFailure([
+        {
+          consumer: 'plant-likes-counter',
+          error: new RangeError('grower@example.org')
+        }
+      ]);
+
+    it.each([
+      [
+        'a dispatch failure',
+        'RangeError',
+        (harness: ReturnType<typeof buildHarness>) => {
+          harness.consumerDispatcher.dispatch.mockRejectedValue(
+            dispatchFailure()
+          );
+        }
+      ],
+      [
+        'a routing failure',
+        'TypeError',
+        (harness: ReturnType<typeof buildHarness>) => {
+          harness.consumerDispatcher.dispatch.mockRejectedValue(
+            dispatchFailure()
+          );
+          harness.retryRouter.route.mockRejectedValue(
+            new TypeError('broker down')
+          );
+        }
+      ],
+      [
+        'an unexpected error',
+        'InternalServerError',
+        (harness: ReturnType<typeof buildHarness>) => {
+          harness.consumerDispatcher.dispatch.mockRejectedValue(
+            createError.internal('boom')
+          );
+        }
+      ]
+    ])(
+      'should record %s on the consumer span without its message',
+      async (_case, errorType, arrange) => {
+        const harness = buildHarness();
+        arrange(harness);
+
+        await handle(harness, [{ value: validEnvelope(), offset: '1' }]);
+
+        const [span] = tracing.finishedSpans();
+        expect(span?.status).toEqual({ code: SpanStatusCode.ERROR });
+        expect(span?.attributes['error.type']).toBe(errorType);
+        expect(span?.events).toEqual([]);
+        expect(JSON.stringify(span?.attributes)).not.toContain('grower');
+      }
+    );
   });
 
   describe('reconciliation sweep', () => {

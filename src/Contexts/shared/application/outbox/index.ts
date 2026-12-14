@@ -15,6 +15,7 @@ export type { OutboxRecord } from './OutboxRecord.js';
 export type { OutboxRepository } from './OutboxRepository.js';
 export type { OutboxTailer } from './OutboxTailer.js';
 export type { OutboxTailerStatus } from './OutboxTailerStatus.js';
+export type { TraceContext } from './TraceContext.js';
 export {
   OutboxWatchdog,
   type OutboxWatchdogConfig,

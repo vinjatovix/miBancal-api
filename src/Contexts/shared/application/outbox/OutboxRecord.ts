@@ -1,3 +1,5 @@
+import type { TraceContext } from './TraceContext.js';
+
 export interface OutboxRecord {
   eventId: string;
   eventName: string;
@@ -5,4 +7,5 @@ export interface OutboxRecord {
   occurredAt: Date;
   payload: object;
   createdAt: Date;
+  traceContext?: TraceContext;
 }

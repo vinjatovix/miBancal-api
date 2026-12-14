@@ -6,7 +6,7 @@
   "editable": true,
   "graphTooltip": 1,
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "time": {
     "from": "now-1h",
@@ -725,6 +725,64 @@
           "editorMode": "code",
           "range": true,
           "instant": false
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Failed traces",
+      "description": "Traces with a failed span in any process: a 5xx response, a publication, a consumer or a MongoDB operation. The Route control does not apply. Click a trace id to open it.",
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{status=error}",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Slow requests: traces",
+      "description": "Reads over 100 ms and writes over 150 ms, with the Route control applied. Click a trace id to open it.",
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{resource.service.name=\"agro-api\" && kind=server && span.http.route=~\"$route\" && ((span.http.request.method=~\"GET|HEAD\" && duration>100ms) || (span.http.request.method=~\"POST|PUT|PATCH|DELETE\" && duration>150ms))}",
+          "limit": 20,
+          "tableType": "traces"
         }
       ]
     }

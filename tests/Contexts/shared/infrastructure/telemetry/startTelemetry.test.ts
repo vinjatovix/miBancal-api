@@ -1,5 +1,10 @@
+import type { IncomingMessage } from 'node:http';
+
+import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';
+import type { HttpInstrumentationConfig } from '@opentelemetry/instrumentation-http';
 import {
   AggregationTemporality,
+  AggregationType,
   InstrumentType
 } from '@opentelemetry/sdk-metrics';
 import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
@@ -7,10 +12,15 @@ import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 import type * as Telemetry from '../../../../../src/Contexts/shared/infrastructure/telemetry/index.js';
 import type * as OutageNoticing from '../../../../../src/Contexts/shared/infrastructure/telemetry/OutageNoticingLogExporter.js';
 import type * as OutageNoticingMetrics from '../../../../../src/Contexts/shared/infrastructure/telemetry/OutageNoticingMetricExporter.js';
+import { EXPORT_FAILED } from './__fixtures__/fakeLogExporter.js';
 import {
   buildFakeTelemetrySdk,
   type FakeTelemetrySdk
 } from './__fixtures__/fakeTelemetrySdk.js';
+import {
+  buildReadableSpan,
+  KEPT_SPAN_ATTRIBUTES
+} from './__fixtures__/spanFixtures.js';
 import {
   buildExportingTelemetryEnv,
   buildTelemetryEnv,
@@ -36,6 +46,19 @@ type LoadedTelemetry = {
   outageNoticingMetrics: typeof OutageNoticingMetrics;
 };
 
+const buildRequest = (url: string): IncomingMessage =>
+  ({ url, method: 'GET' }) as IncomingMessage;
+
+const buildNamedSpan = () => {
+  const span = trace.wrapSpanContext(INVALID_SPAN_CONTEXT);
+
+  return {
+    span,
+    updateName: jest.spyOn(span, 'updateName'),
+    setAttribute: jest.spyOn(span, 'setAttribute')
+  };
+};
+
 const loadTelemetry = (): LoadedTelemetry => {
   let loaded: LoadedTelemetry | undefined;
   jest.isolateModules(() => {
@@ -54,8 +77,32 @@ const loadTelemetry = (): LoadedTelemetry => {
   return loaded;
 };
 
-const LOGS_ONLY = { serviceName: 'agro-api', metrics: false } as const;
-const WITH_METRICS = { serviceName: 'agro-api', metrics: true } as const;
+const LOGS_ONLY = {
+  serviceName: 'agro-api',
+  metrics: false,
+  tracing: false
+} as const;
+const WITH_METRICS = {
+  serviceName: 'agro-api',
+  metrics: true,
+  tracing: false
+} as const;
+const WITH_TRACING = {
+  serviceName: 'outbox-worker',
+  metrics: true,
+  tracing: {}
+} as const;
+const HTTP_TRACING = {
+  serviceName: 'agro-api',
+  metrics: true,
+  tracing: {
+    http: {
+      ignoredPath: '/api/v1/health',
+      routeOf: (request: IncomingMessage) =>
+        request.url === '/unknown' ? 'unmatched' : '/api/v1/beds/:id'
+    }
+  }
+};
 
 describe('startTelemetry', () => {
   const originalEnv = process.env;
@@ -121,7 +168,7 @@ describe('startTelemetry', () => {
       const { telemetry } = loadTelemetry();
 
       await telemetry.startTelemetry(
-        { serviceName: 'weather-worker', metrics: false },
+        { serviceName: 'weather-worker', metrics: false, tracing: false },
         fake.loadSdk
       );
 
@@ -138,7 +185,7 @@ describe('startTelemetry', () => {
       const { telemetry } = loadTelemetry();
 
       await telemetry.startTelemetry(
-        { serviceName: 'outbox-worker', metrics: false },
+        { serviceName: 'outbox-worker', metrics: false, tracing: false },
         fake.loadSdk
       );
 
@@ -152,7 +199,7 @@ describe('startTelemetry', () => {
       const { telemetry } = loadTelemetry();
 
       await telemetry.startTelemetry(
-        { serviceName: 'weather-worker', metrics: false },
+        { serviceName: 'weather-worker', metrics: false, tracing: false },
         fake.loadSdk
       );
 
@@ -262,6 +309,193 @@ describe('startTelemetry', () => {
     });
   });
 
+  describe('when the trace export is on', () => {
+    beforeEach(() => {
+      process.env = buildExportingTelemetryEnv();
+    });
+
+    const serverHooks = async (): Promise<HttpInstrumentationConfig> => {
+      const { telemetry } = loadTelemetry();
+      await telemetry.startTelemetry(HTTP_TRACING, fake.loadSdk);
+      const [config] = fake.httpInstrumentations;
+      if (config === undefined) throw new TypeError('No HTTP instrumentation');
+      return config;
+    };
+
+    it('should build no span processor and load no instrumentation with tracing off', async () => {
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_METRICS, fake.loadSdk);
+
+      expect(fake.loadTracing).not.toHaveBeenCalled();
+      expect(onlyConfiguration()).toMatchObject({
+        spanProcessors: [],
+        instrumentations: [],
+        views: []
+      });
+    });
+
+    it('should start the SDK when only the traces endpoint is set', async () => {
+      process.env = buildTelemetryEnv({
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${LOCAL_OTLP_ENDPOINT}/v1/traces`
+      });
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      expect(fake.start).toHaveBeenCalledTimes(1);
+      expect(onlyConfiguration().spanProcessors).toHaveLength(1);
+      expect(onlyConfiguration().logRecordProcessors).toEqual([]);
+      expect(onlyConfiguration().metricReaders).toEqual([]);
+    });
+
+    it('should trace nothing when only the logs have an endpoint', async () => {
+      process.env = buildTelemetryEnv({
+        OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${LOCAL_OTLP_ENDPOINT}/v1/logs`
+      });
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      expect(fake.loadTracing).not.toHaveBeenCalled();
+      expect(onlyConfiguration()).toMatchObject({
+        spanProcessors: [],
+        instrumentations: [],
+        views: []
+      });
+    });
+
+    it('should pass no sampler and an empty global propagator', async () => {
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      expect(onlyConfiguration()).not.toHaveProperty('sampler');
+      expect(onlyConfiguration().textMapPropagator).toBeNull();
+    });
+
+    it('should export sanitized spans', async () => {
+      const { telemetry } = loadTelemetry();
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      fake.spanProcessorOptions[0]?.exporter.export(
+        [buildReadableSpan()],
+        jest.fn()
+      );
+
+      const [spans] = fake.otlpSpanExporter.export.mock.calls[0] ?? [];
+      expect(spans?.[0]?.attributes).toEqual(KEPT_SPAN_ATTRIBUTES);
+    });
+
+    it('should warn when the span export fails', async () => {
+      const warn = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      fake.otlpSpanExporter.answerWith(EXPORT_FAILED);
+      const { telemetry } = loadTelemetry();
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      fake.spanProcessorOptions[0]?.exporter.export([], jest.fn());
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Trace export')
+      );
+    });
+
+    it('should pass the span batch limits set in the environment', async () => {
+      process.env = buildExportingTelemetryEnv({
+        OTEL_BSP_MAX_QUEUE_SIZE: '1024',
+        OTEL_BSP_SCHEDULE_DELAY: '200'
+      });
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      expect(fake.spanProcessorOptions[0]).toMatchObject({
+        maxQueueSize: 1024,
+        scheduledDelayMillis: 200
+      });
+    });
+
+    it('should drop the metrics of both instrumentations', async () => {
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      expect(onlyConfiguration().views).toEqual(
+        [
+          '@opentelemetry/instrumentation-http',
+          '@opentelemetry/instrumentation-mongodb'
+        ].map((meterName) => ({
+          meterName,
+          aggregation: { type: AggregationType.DROP }
+        }))
+      );
+    });
+
+    it('should trace database calls of a worker only under a parent and no HTTP', async () => {
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      expect(fake.mongoDbInstrumentations).toEqual([
+        { requireParentSpan: true }
+      ]);
+      expect(fake.httpInstrumentations).toEqual([]);
+    });
+
+    it('should trace incoming requests only', async () => {
+      const config = await serverHooks();
+
+      expect(config.disableOutgoingRequestInstrumentation).toBe(true);
+    });
+
+    it.each([
+      ['/api/v1/health', true],
+      ['/api/v1/health?probe=1', true],
+      ['/api/v1/health/', true],
+      ['/api/v1/healthy', false],
+      ['/api/v1/beds', false]
+    ])('should decide whether to ignore %s', async (url, ignored) => {
+      const config = await serverHooks();
+
+      expect(config.ignoreIncomingRequestHook?.(buildRequest(url))).toBe(
+        ignored
+      );
+    });
+
+    it('should name the server span with the method and the route template', async () => {
+      const config = await serverHooks();
+      const { span, updateName, setAttribute } = buildNamedSpan();
+
+      config.applyCustomAttributesOnSpan?.(
+        span,
+        buildRequest('/api/v1/beds/7'),
+        buildRequest('/api/v1/beds/7')
+      );
+
+      expect(updateName).toHaveBeenCalledWith('GET /api/v1/beds/:id');
+      expect(setAttribute).toHaveBeenCalledWith(
+        'http.route',
+        '/api/v1/beds/:id'
+      );
+    });
+
+    it('should keep the name of a request that matched no route', async () => {
+      const config = await serverHooks();
+      const { span, updateName, setAttribute } = buildNamedSpan();
+
+      config.applyCustomAttributesOnSpan?.(
+        span,
+        buildRequest('/unknown'),
+        buildRequest('/unknown')
+      );
+
+      expect(updateName).not.toHaveBeenCalled();
+      expect(setAttribute).not.toHaveBeenCalled();
+    });
+  });
+
   describe('when the SDK cannot start', () => {
     let warn: jest.SpyInstance;
 
@@ -355,7 +589,8 @@ describe('startTelemetry', () => {
 
       await telemetry?.startTelemetry({
         serviceName: 'weather-worker',
-        metrics: false
+        metrics: false,
+        tracing: false
       });
 
       const [configuration] = configurations;

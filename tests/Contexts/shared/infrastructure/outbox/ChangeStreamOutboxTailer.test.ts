@@ -272,6 +272,62 @@ describe('ChangeStreamOutboxTailer', () => {
     });
   });
 
+  describe('trace context', () => {
+    const traceContext = {
+      traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'
+    };
+    const tracedDocument = { ...outboxDocument('id-1'), traceContext };
+
+    it.each([
+      [
+        'live',
+        () =>
+          new FakeOutboxCollection([
+            {
+              inserts: [{ _id: { _data: 't1' }, fullDocument: tracedDocument }]
+            }
+          ])
+      ],
+      [
+        'fallback',
+        () =>
+          new FakeOutboxCollection(
+            [{ throwError: mongoError(286) }, {}],
+            [[tracedDocument]]
+          )
+      ]
+    ])(
+      'forwards the stored trace context on the %s path',
+      async (_path, buildCollection) => {
+        const forwarder = resolvingForwarder();
+        const { tailer } = buildTailer(buildCollection(), {}, forwarder);
+
+        await tailer.start();
+
+        expect(forwarder.forward).toHaveBeenCalledWith(
+          expect.objectContaining({ traceContext })
+        );
+      }
+    );
+
+    it('forwards a record without the key when the document has none', async () => {
+      const forwarder = resolvingForwarder();
+      const { tailer } = buildTailer(
+        new FakeOutboxCollection([
+          { inserts: [insert('id-1', { _data: 't1' })] }
+        ]),
+        {},
+        forwarder
+      );
+
+      await tailer.start();
+
+      expect(forwarder.forward.mock.calls[0]?.[0]).not.toHaveProperty(
+        'traceContext'
+      );
+    });
+  });
+
   describe('dispatch marking', () => {
     it('marks the record dispatched after a successful forward', async () => {
       const collection = new FakeOutboxCollection([

@@ -1,4 +1,4 @@
-export type ExportedSignal = 'Log' | 'Metric';
+export type ExportedSignal = 'Log' | 'Metric' | 'Trace';
 
 export type ExportResult = { code: number; error?: Error };
 
@@ -16,6 +16,11 @@ const NOTICES: Record<ExportedSignal, { outage: string; recovery: string }> = {
     outage:
       '[telemetry] Metric export to the OTLP endpoint is failing; the process keeps running and retries on the next export.',
     recovery: '[telemetry] Metric export to the OTLP endpoint has recovered.'
+  },
+  Trace: {
+    outage:
+      '[telemetry] Trace export to the OTLP endpoint is failing; the process keeps running and retries with each batch.',
+    recovery: '[telemetry] Trace export to the OTLP endpoint has recovered.'
   }
 };
 

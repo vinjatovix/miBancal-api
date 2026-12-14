@@ -1,0 +1,72 @@
+import { type Attributes, SpanKind, SpanStatusCode } from '@opentelemetry/api';
+import { resourceFromAttributes } from '@opentelemetry/resources';
+import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
+
+type ExportArguments = Parameters<SpanExporter['export']>;
+type ExportResult = Parameters<ExportArguments[1]>[0];
+
+export const SENSITIVE_SPAN_ATTRIBUTES: Attributes = {
+  'url.query': 'password=hunter2',
+  'url.full': 'http://localhost/api?token=abc',
+  'client.address': '203.0.113.7',
+  'network.peer.address': '203.0.113.7',
+  'user_agent.original': 'curl/8.0'
+};
+
+export const KEPT_SPAN_ATTRIBUTES: Attributes = {
+  'url.path': '/api/v1/beds',
+  'db.query.text': '{"find":"beds","filter":{"_id":"?"}}'
+};
+
+export const SPAN_CONTEXT = {
+  traceId: '0af7651916cd43dd8448eb211c80319c',
+  spanId: 'b7ad6b7169203331',
+  traceFlags: 1
+};
+
+export const buildReadableSpan = (
+  overrides: Partial<ReadableSpan> = {}
+): ReadableSpan => ({
+  name: 'GET /api/v1/beds',
+  kind: SpanKind.SERVER,
+  spanContext: () => SPAN_CONTEXT,
+  startTime: [1_765_447_200, 0],
+  endTime: [1_765_447_201, 0],
+  duration: [1, 0],
+  ended: true,
+  status: { code: SpanStatusCode.ERROR, message: 'E11000 dup key' },
+  attributes: { ...SENSITIVE_SPAN_ATTRIBUTES, ...KEPT_SPAN_ATTRIBUTES },
+  links: [],
+  events: [
+    { name: 'exception', time: [1_765_447_200, 0] },
+    { name: 'checkpoint', time: [1_765_447_200, 0] }
+  ],
+  resource: resourceFromAttributes({ 'service.name': 'agro-api' }),
+  instrumentationScope: { name: 'agro' },
+  droppedAttributesCount: 0,
+  droppedEventsCount: 0,
+  droppedLinksCount: 0,
+  ...overrides
+});
+
+export type FakeSpanExporter = {
+  export: jest.Mock<void, ExportArguments>;
+  shutdown: jest.Mock<Promise<void>, []>;
+  forceFlush: jest.Mock<Promise<void>, []>;
+  answerWith: (result: ExportResult) => void;
+};
+
+export const buildFakeSpanExporter = (): FakeSpanExporter => {
+  let nextResult: ExportResult = { code: 0 };
+
+  return {
+    export: jest.fn<void, ExportArguments>((_spans, resultCallback) => {
+      resultCallback(nextResult);
+    }),
+    shutdown: jest.fn<Promise<void>, []>(() => Promise.resolve()),
+    forceFlush: jest.fn<Promise<void>, []>(() => Promise.resolve()),
+    answerWith: (result) => {
+      nextResult = result;
+    }
+  };
+};

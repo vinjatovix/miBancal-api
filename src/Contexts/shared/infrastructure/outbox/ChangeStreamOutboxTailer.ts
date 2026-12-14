@@ -11,6 +11,7 @@ import type {
   OutboxDispatchRepository,
   OutboxProgressRepository,
   OutboxRecord,
+  TraceContext,
   OutboxTailer,
   OutboxTailerStatus
 } from '../../application/outbox/index.js';
@@ -259,7 +260,10 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
       aggregateId: document.aggregateId as string,
       occurredAt: document.occurredAt as Date,
       payload: document.payload as object,
-      createdAt: document.createdAt as Date
+      createdAt: document.createdAt as Date,
+      ...(document.traceContext
+        ? { traceContext: document.traceContext as TraceContext }
+        : {})
     };
   }
 

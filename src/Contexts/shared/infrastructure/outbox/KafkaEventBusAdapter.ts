@@ -4,8 +4,18 @@ import {
   type OutboxRecord
 } from '../../application/outbox/index.js';
 import type { AppLogger } from '../../plugins/logger.plugin.js';
+import { messagingSpan } from '../telemetry/messagingSpan.js';
+import { runInSpan } from '../telemetry/runInSpan.js';
+import {
+  extractTraceContext,
+  toTraceHeaders
+} from '../telemetry/traceContext.js';
 
-export type KafkaMessage = { key: string; value: string };
+export type KafkaMessage = {
+  key: string;
+  value: string;
+  headers?: Record<string, string>;
+};
 
 export type KafkaProducerRecord = {
   topic: string;
@@ -98,16 +108,27 @@ export class KafkaEventBusAdapter implements ConnectableEventForwarder {
   }
 
   public async forward(record: OutboxRecord): Promise<void> {
-    await this.producer.send({
-      topic: this.topic,
-      acks: this.acks,
-      messages: [
-        {
-          key: derivePartitionKey(record),
-          value: JSON.stringify(this.toMessageValue(record))
-        }
-      ]
+    const span = messagingSpan('send', this.topic, {
+      'messaging.message.id': record.eventId,
+      'agro.event.name': record.eventName
     });
+
+    await runInSpan(
+      { ...span, parent: extractTraceContext(record.traceContext) },
+      async () => {
+        await this.producer.send({
+          topic: this.topic,
+          acks: this.acks,
+          messages: [
+            {
+              key: derivePartitionKey(record),
+              value: JSON.stringify(this.toMessageValue(record)),
+              headers: toTraceHeaders()
+            }
+          ]
+        });
+      }
+    );
   }
 
   private toMessageValue(record: OutboxRecord): MessageValue {

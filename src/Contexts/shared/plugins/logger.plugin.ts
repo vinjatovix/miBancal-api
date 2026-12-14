@@ -1,3 +1,5 @@
+import { context } from '@opentelemetry/api';
+import { suppressTracing } from '@opentelemetry/core';
 import { OpenTelemetryTransportV3 } from '@opentelemetry/winston-transport';
 import type { MongoClient } from 'mongodb';
 import winston from 'winston';
@@ -97,16 +99,30 @@ const getRootLogger = (): winston.Logger => {
   return rootLoggerInstance;
 };
 
+// Otherwise every request trace would gain one `logs` insert per entry.
+const withoutTracing = (transport: winston.transport): winston.transport => {
+  const write = transport.log?.bind(transport);
+  if (write) {
+    transport.log = (entry, done) =>
+      context.with(suppressTracing(context.active()), (): unknown =>
+        write(entry, done)
+      );
+  }
+  return transport;
+};
+
 export const buildMongoTransport = (client: MongoClient): winston.transport =>
-  new winston.transports.MongoDB({
-    db: Promise.resolve(client),
-    collection: DIRECTORY,
-    expireAfterSeconds: LOG_RETENTION_SECONDS,
-    // The client is the app's own connection: without this, removing the
-    // transport or a failed collection setup would close it.
-    leaveConnectionOpen: true,
-    format: combine(timestamp(), json())
-  });
+  withoutTracing(
+    new winston.transports.MongoDB({
+      db: Promise.resolve(client),
+      collection: DIRECTORY,
+      expireAfterSeconds: LOG_RETENTION_SECONDS,
+      // The client is the app's own connection: without this, removing the
+      // transport or a failed collection setup would close it.
+      leaveConnectionOpen: true,
+      format: combine(timestamp(), json())
+    })
+  );
 
 export const attachMongoTransport = (client: MongoClient): void => {
   if (getLoggerEnv().NODE_ENV === 'test') return;

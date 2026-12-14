@@ -96,7 +96,7 @@ describe('stopTelemetry', () => {
     const { startTelemetry, stopTelemetry } = loadTelemetry();
     const fake = buildFakeTelemetrySdk();
     await startTelemetry(
-      { serviceName: 'consumer-worker', metrics: false },
+      { serviceName: 'consumer-worker', metrics: false, tracing: false },
       fake.loadSdk
     );
 
@@ -112,7 +112,7 @@ describe('stopTelemetry', () => {
     const fake = buildFakeTelemetrySdk();
     fake.shutdown.mockImplementation(() => new Promise<void>(() => undefined));
     await startTelemetry(
-      { serviceName: 'agro-api', metrics: true },
+      { serviceName: 'agro-api', metrics: true, tracing: false },
       fake.loadSdk
     );
     expect(fake.nodeSdkConfigurations[0]?.metricReaders).toHaveLength(1);
