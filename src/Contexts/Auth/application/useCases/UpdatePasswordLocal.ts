@@ -68,8 +68,7 @@ export class UpdatePasswordLocal {
     }
 
     logger.info('Password updated', {
-      userId: storedUser.id,
-      username: user.username
+      userId: storedUser.id
     });
   }
 

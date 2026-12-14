@@ -71,6 +71,20 @@ describe('createHttpServerMetricsMiddleware', () => {
     expect((await onlyPoint()).boundaries).toEqual(EXPECTED_BUCKETS);
   });
 
+  it('should keep personal data of the path and query out of the attributes', async () => {
+    const email = 'seeded.grower@example.com';
+    const { response } = handle({
+      routePath: '/:idOrSlug',
+      baseUrl: '/api/v1/users',
+      path: `/${email}`,
+      originalUrl: `/api/v1/users/${email}?email=${email}`
+    });
+
+    response.emit('finish');
+
+    expect(JSON.stringify((await onlyPoint()).attributes)).not.toContain(email);
+  });
+
   it('should record a finished request with its method, route template and status', async () => {
     const { response } = handle(
       {

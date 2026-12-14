@@ -1,6 +1,8 @@
 import type { Attributes } from '@opentelemetry/api';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
 
+import { maskAttributes } from '../../plugins/masking/maskValue.js';
+
 type ExportResultCallback = Parameters<SpanExporter['export']>[1];
 
 // Query strings and error messages can hold credentials or stored values; the
@@ -15,12 +17,21 @@ const EXCLUDED_ATTRIBUTES: ReadonlySet<string> = new Set([
 
 const EXCEPTION_EVENT = 'exception';
 
-const keptAttributes = (attributes: Attributes): Attributes =>
-  Object.fromEntries(
-    Object.entries(attributes).filter(
-      ([name]) => !EXCLUDED_ATTRIBUTES.has(name)
+const cleanAttributes = (attributes: Attributes): Attributes =>
+  maskAttributes(
+    Object.fromEntries(
+      Object.entries(attributes).filter(
+        ([name]) => !EXCLUDED_ATTRIBUTES.has(name)
+      )
     )
   );
+
+const withCleanAttributes = <T extends { attributes?: Attributes }>(
+  record: T
+): T =>
+  record.attributes
+    ? { ...record, attributes: cleanAttributes(record.attributes) }
+    : record;
 
 // Built field by field: spreading a span would lose `spanContext`, which the
 // SDK declares on its prototype.
@@ -36,9 +47,11 @@ const sanitize = (span: ReadableSpan): ReadableSpan => ({
   duration: span.duration,
   ended: span.ended,
   status: { code: span.status.code },
-  attributes: keptAttributes(span.attributes),
-  links: span.links,
-  events: span.events.filter(({ name }) => name !== EXCEPTION_EVENT),
+  attributes: cleanAttributes(span.attributes),
+  links: span.links.map(withCleanAttributes),
+  events: span.events
+    .filter(({ name }) => name !== EXCEPTION_EVENT)
+    .map(withCleanAttributes),
   resource: span.resource,
   instrumentationScope: span.instrumentationScope,
   droppedAttributesCount: span.droppedAttributesCount,

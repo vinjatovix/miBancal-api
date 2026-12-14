@@ -1,6 +1,7 @@
 import { type NextFunction, type Request, type Response } from 'express';
 
 import type { AppLogger } from '../../../../Contexts/shared/plugins/logger.plugin.js';
+import { truncateCell } from '../../../../Contexts/shared/plugins/masking/fieldRules.js';
 import type { QueryHistory } from '../../../../Contexts/Weather/History/application/useCases/QueryHistory.js';
 import { toWeatherHistoryResponse } from '../../../../Contexts/Weather/History/mappers/weatherHistoryResponseMapper.js';
 import { getValidatedRequest } from '../../middlewares/validateRequest.js';
@@ -36,7 +37,11 @@ export class GetHistoryController extends HttpController {
       const body = checkResponse(
         weatherHistoryResponseSchema,
         toWeatherHistoryResponse(result),
-        { resource: 'Weather', id: result.cell, logger: this.logger }
+        {
+          resource: 'Weather',
+          id: truncateCell(result.cell),
+          logger: this.logger
+        }
       );
 
       res.status(this.status()).json(body);

@@ -49,6 +49,6 @@ export class ActivateAccount {
       throw new InvalidEmailTokenException();
     }
 
-    logger.info('Email validated', { username: user.username.value });
+    logger.info('Email validated', { userId: user.id });
   }
 }

@@ -1,4 +1,5 @@
 import { metrics } from '@opentelemetry/api';
+import type { Kafka } from 'kafkajs';
 import type { MongoClient } from 'mongodb';
 
 import { createConsumerContainer } from '../../../src/apps/consumerWorker/container.js';
@@ -31,12 +32,14 @@ import { KafkaMessagePublisher } from '../../../src/Contexts/shared/infrastructu
 import { MongoProcessedEventsRepository } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { REDACTED } from '../../../src/Contexts/shared/plugins/masking/fieldRules.js';
 import {
   buildInMemoryMeter,
   type CollectedValuePoint,
   type InMemoryMeter,
   isHistogramPoint
 } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/inMemoryMetrics.js';
+import { seeded } from '../../Contexts/shared/plugins/masking/__fixtures__/seededValues.js';
 
 describe('createConsumerContainer', () => {
   const logger: AppLogger = {
@@ -382,6 +385,28 @@ describe('createConsumerContainer', () => {
     expect(handleSpy).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'plant.liked' })
     );
+  });
+
+  it.each(['kafka', 'retryKafka'])('masks what the %s client logs', (name) => {
+    const written = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    container
+      .resolve<Kafka>(name)
+      .logger()
+      .error(`no group for ${seeded.email}`);
+
+    const line = String(written.mock.calls[0]?.[0]);
+    written.mockRestore();
+    expect(line).toContain(`no group for ${REDACTED}`);
+    expect(line).not.toContain(seeded.email);
   });
 
   describe('retry counts', () => {

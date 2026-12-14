@@ -77,9 +77,9 @@ Grafana → **Alerting** → **Alert rules**, folder **Agro**, group `agro`, eva
 
 ### Domain event sent to the DLQ
 
-- **Query**: `sum(increase(agro_consumer_dlq_messages_total{job="consumer-worker"}[5m]))`, fires above `0` at once. Severity `critical`.
+- **Query**: `sum(increase(agro_consumer_dlq_messages_total{job="consumer-worker"}[24h]))`, fires above `0` at once. Severity `critical`.
 - **No data**: `Normal` (consumer worker not running, or no failure yet).
-- **When it fires**: the panel "DLQ messages by event and reason" names the event and the reason; the consumer worker logs `Domain event dead-lettered` with the event id and last error (`{service_name="consumer-worker"} | event="domain-event.dead-lettered"`). The rule resolves after 5 minutes without new dead letters.
+- **When it fires**: the panel "DLQ messages by event and reason" names the event and the reason; the consumer worker logs `Domain event dead-lettered` with the event id and last error (`{service_name="consumer-worker"} | event="domain-event.dead-lettered"`). The rule keeps firing for 24 hours after the last dead letter, so one that nobody saw happen still shows; it then resolves on its own.
 
 ### API 5xx responses above 5 %
 

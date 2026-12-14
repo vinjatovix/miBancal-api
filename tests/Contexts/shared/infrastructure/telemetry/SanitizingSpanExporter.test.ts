@@ -4,8 +4,11 @@ import { SanitizingSpanExporter } from '../../../../../src/Contexts/shared/infra
 import {
   buildFakeSpanExporter,
   buildReadableSpan,
+  buildSeededSpan,
   type FakeSpanExporter,
   KEPT_SPAN_ATTRIBUTES,
+  MASKED_SPAN_ATTRIBUTES,
+  SEEDED_SPAN_ATTRIBUTES,
   SENSITIVE_SPAN_ATTRIBUTES,
   SPAN_CONTEXT
 } from './__fixtures__/spanFixtures.js';
@@ -74,6 +77,54 @@ describe('SanitizingSpanExporter', () => {
     expect(span.attributes).toMatchObject(SENSITIVE_SPAN_ATTRIBUTES);
     expect(span.events).toHaveLength(2);
     expect(span.status.message).toBeDefined();
+  });
+
+  it('should mask the attributes of the span, its events and its links', () => {
+    const copy = exported(buildSeededSpan());
+
+    expect(copy.attributes).toEqual(MASKED_SPAN_ATTRIBUTES);
+    expect(copy.events).toEqual([
+      expect.objectContaining({
+        name: 'checkpoint',
+        attributes: MASKED_SPAN_ATTRIBUTES
+      })
+    ]);
+    expect(copy.links).toEqual([
+      { context: SPAN_CONTEXT, attributes: MASKED_SPAN_ATTRIBUTES }
+    ]);
+  });
+
+  it.each([
+    'password',
+    'token',
+    'authorization',
+    'cookie',
+    'secret',
+    'apikey',
+    'email',
+    'latitude',
+    'longitude',
+    'position',
+    'coordinates',
+    'username'
+  ])('should redact a span attribute holding %s', (category) => {
+    const name = `app.${category}`;
+
+    const copy = exported(
+      buildReadableSpan({ attributes: { [name]: 'seeded-value' } })
+    );
+
+    expect(copy.attributes).toEqual({ [name]: '[REDACTED]' });
+  });
+
+  it('should leave the seeded values on the span it receives', () => {
+    const span = buildSeededSpan();
+
+    exported(span);
+
+    expect(span.attributes).toMatchObject(SEEDED_SPAN_ATTRIBUTES);
+    expect(span.events[0]?.attributes).toMatchObject(SEEDED_SPAN_ATTRIBUTES);
+    expect(span.links[0]?.attributes).toEqual(SEEDED_SPAN_ATTRIBUTES);
   });
 
   it('should hand the result back and delegate shutdown and flush', async () => {

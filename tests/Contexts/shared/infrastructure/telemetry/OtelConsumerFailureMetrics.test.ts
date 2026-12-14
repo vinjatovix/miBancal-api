@@ -133,6 +133,24 @@ describe('OtelConsumerFailureMetrics', () => {
     expect(labels).not.toContain('made.up');
   });
 
+  it('should only carry bounded values as attributes', async () => {
+    failureMetrics.messageRetried({
+      eventName: 'seeded.grower@example.com',
+      level: '5s'
+    });
+
+    const values = [
+      ...(await collectPoints(RETRY_METRIC)),
+      ...(await collectPoints(DLQ_METRIC))
+    ].flatMap((point) => Object.values(point.attributes));
+    const bounded = [...EVENT_NAMES, '_OTHER', ...RETRY_LEVELS, ...DLQ_REASONS];
+
+    expect(values).toContain('_OTHER');
+    expect(values.filter((value) => !bounded.includes(String(value)))).toEqual(
+      []
+    );
+  });
+
   it('should label the counts with the event name and the level or reason only', async () => {
     failureMetrics.messageRetried({ eventName: 'plant.liked', level: '5s' });
 

@@ -15,6 +15,7 @@ import type {
 import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 
 import { loadEnvFile } from '../../../../shared/infrastructure/config/loadEnvFile.js';
+import { maskArguments } from '../../plugins/masking/maskValue.js';
 import { OutageNoticingLogExporter } from './OutageNoticingLogExporter.js';
 import { OutageNoticingMetricExporter } from './OutageNoticingMetricExporter.js';
 import {
@@ -182,7 +183,7 @@ const launch = async (
   } catch (error) {
     console.warn(
       '[telemetry] Export could not start; the process keeps running without it.',
-      error
+      ...maskArguments([error])
     );
   }
 };

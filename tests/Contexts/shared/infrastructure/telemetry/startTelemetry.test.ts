@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http';
+import { inspect } from 'node:util';
 
 import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';
 import type { HttpInstrumentationConfig } from '@opentelemetry/instrumentation-http';
@@ -12,6 +13,8 @@ import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 import type * as Telemetry from '../../../../../src/Contexts/shared/infrastructure/telemetry/index.js';
 import type * as OutageNoticing from '../../../../../src/Contexts/shared/infrastructure/telemetry/OutageNoticingLogExporter.js';
 import type * as OutageNoticingMetrics from '../../../../../src/Contexts/shared/infrastructure/telemetry/OutageNoticingMetricExporter.js';
+import { REDACTED } from '../../../../../src/Contexts/shared/plugins/masking/fieldRules.js';
+import { seeded } from '../../plugins/masking/__fixtures__/seededValues.js';
 import { EXPORT_FAILED } from './__fixtures__/fakeLogExporter.js';
 import {
   buildFakeTelemetrySdk,
@@ -532,6 +535,19 @@ describe('startTelemetry', () => {
         START_FAILED_NOTICE,
         expect.any(TypeError)
       );
+    });
+
+    it('should mask personal data in the start failure', async () => {
+      fake.loadSdk.mockRejectedValue(new TypeError(`denied ${seeded.email}`));
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_METRICS, fake.loadSdk);
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ message: `denied ${REDACTED}` })
+      );
+      expect(inspect(warn.mock.calls)).not.toContain(seeded.email);
     });
 
     it('should keep the process running and warn once when the metrics reader cannot be built', async () => {

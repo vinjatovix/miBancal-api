@@ -6,9 +6,9 @@ export {
 export { domainExceptionMapper } from './domainExceptionMapper.js';
 export {
   getClientAddress,
-  getLoggableUrl,
   getRouteTemplate,
-  requestLogFields
+  requestLogFields,
+  stripQueryAndFragment
 } from './requestLogContext.js';
 export { strictifySchema } from './strictifySchema.js';
 export {

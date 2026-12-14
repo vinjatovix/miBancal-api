@@ -71,7 +71,7 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              expr: sum(increase(agro_consumer_dlq_messages_total{job="consumer-worker"}[5m]))
+              expr: sum(increase(agro_consumer_dlq_messages_total{job="consumer-worker"}[24h]))
               instant: true
               range: false
           - refId: B
@@ -103,11 +103,11 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: At least one domain event reached the dead letter topic in the last 5 minutes.
+          summary: At least one domain event reached the dead letter topic in the last 24 hours.
           description: >-
             A consumer could not process an event after its retries, rejected
             it for good, or its retry header was corrupt. The rule resolves on
-            its own after 5 minutes without new dead letters.
+            its own after 24 hours without new dead letters.
           runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#domain-event-sent-to-the-dlq
 
       - uid: agro-api-5xx-ratio

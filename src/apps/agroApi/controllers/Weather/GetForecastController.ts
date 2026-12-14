@@ -1,6 +1,7 @@
 import { type NextFunction, type Request, type Response } from 'express';
 
 import type { AppLogger } from '../../../../Contexts/shared/plugins/logger.plugin.js';
+import { truncateCell } from '../../../../Contexts/shared/plugins/masking/fieldRules.js';
 import type { GetForecast } from '../../../../Contexts/Weather/Forecast/application/useCases/GetForecast.js';
 import { toWeatherForecastResponse } from '../../../../Contexts/Weather/Forecast/mappers/weatherForecastResponseMapper.js';
 import { getValidatedRequest } from '../../middlewares/validateRequest.js';
@@ -36,7 +37,11 @@ export class GetForecastController extends HttpController {
       const body = checkResponse(
         weatherForecastResponseSchema,
         toWeatherForecastResponse(forecast),
-        { resource: 'Weather', id: forecast.cell, logger: this.logger }
+        {
+          resource: 'Weather',
+          id: truncateCell(forecast.cell),
+          logger: this.logger
+        }
       );
 
       res.status(this.status()).json(body);

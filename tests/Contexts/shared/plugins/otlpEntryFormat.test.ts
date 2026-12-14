@@ -231,10 +231,10 @@ describe('OTLP entry format', () => {
       expect(record.attributes.event).toEqual({ name: 'BedCreated', v: 1 });
     });
 
-    it('should send the telemetry attributes with their dotted names', async () => {
+    it('should send fields with dotted names as they are', async () => {
       const record = await emit(
         buildWinstonEntry({
-          telemetryAttributes: {
+          meta: {
             [HTTP_ROUTE]: '/api/v1/beds/:id',
             [HTTP_STATUS_CODE]: 200
           }

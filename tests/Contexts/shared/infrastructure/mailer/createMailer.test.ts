@@ -6,6 +6,7 @@ import {
   ResendMailer,
   type MailerSettings
 } from '../../../../../src/Contexts/shared/infrastructure/mailer/index.js';
+import { LOCAL_CONSOLE_TEXT } from '../../../../../src/Contexts/shared/plugins/telemetryFields.js';
 import { EmailMessageMother } from '../../application/mailer/EmailMessageMother.js';
 import { EmailMother } from '../../domain/mothers/EmailMother.js';
 import { random } from '../../fixtures/index.js';
@@ -137,9 +138,11 @@ describe('createMailer', () => {
 
     await create().send(EmailMessageMother.create());
 
-    expect(firstMessage(logger.info)).toContain(
-      `"${settings.fromName}" <${settings.fromAddress}>`
-    );
+    expect(logger.info.mock.calls[0]?.[1]).toMatchObject({
+      [LOCAL_CONSOLE_TEXT]: expect.stringContaining(
+        `"${settings.fromName}" <${settings.fromAddress}>`
+      ) as string
+    });
   });
 
   it('refuses production without a key', () => {

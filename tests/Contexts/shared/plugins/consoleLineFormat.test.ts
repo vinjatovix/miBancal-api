@@ -1,4 +1,5 @@
 import { formatConsoleLine } from '../../../../src/Contexts/shared/plugins/consoleLineFormat.js';
+import { LOCAL_CONSOLE_TEXT } from '../../../../src/Contexts/shared/plugins/telemetryFields.js';
 import { buildWinstonEntry } from './__fixtures__/winstonEntries.js';
 
 describe('console line format', () => {
@@ -44,15 +45,27 @@ describe('console line format', () => {
     ]);
   });
 
+  it('writes the console-only text on the following lines', () => {
+    const line = formatConsoleLine({
+      ...buildWinstonEntry(),
+      [LOCAL_CONSOLE_TEXT]: 'to: ana@example.com\nactivate here'
+    });
+
+    expect(line.split('\n').slice(1)).toEqual([
+      'to: ana@example.com',
+      'activate here'
+    ]);
+  });
+
   it('leaves out export-only fields and fields without a value', () => {
     const line = formatConsoleLine(
       buildWinstonEntry({
         meta: { requestId: undefined },
-        telemetryAttributes: { 'http.route': '/api/v1/beds/:id' }
+        rawError: new Error('boom')
       })
     );
 
     expect(line).not.toContain('requestId');
-    expect(line).not.toContain('http.route');
+    expect(line).not.toContain('boom');
   });
 });

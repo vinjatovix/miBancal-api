@@ -79,7 +79,7 @@ export class ProviderUserResolver {
     if (existingByProvider) {
       this.ensureMaySignIn(existingByProvider, request);
       logger.info('User logged in', {
-        username: existingByProvider.username.value,
+        userId: existingByProvider.id,
         provider: request.provider
       });
       return existingByProvider;
@@ -159,7 +159,7 @@ export class ProviderUserResolver {
     }
 
     logger.info('Authentication provider linked', {
-      username: user.username.value,
+      userId: user.id,
       provider: request.provider
     });
     return true;
@@ -177,7 +177,7 @@ export class ProviderUserResolver {
 
     if (created) {
       logger.info('User created', {
-        username: created.username.value,
+        userId: created.id,
         provider: request.provider
       });
       return created;

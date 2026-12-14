@@ -39,6 +39,7 @@ import {
   RetryRouter
 } from '../../Contexts/shared/application/consumers/index.js';
 import { KafkaMessagePublisher } from '../../Contexts/shared/infrastructure/consumers/index.js';
+import { maskedKafkaLogCreator } from '../../Contexts/shared/infrastructure/consumers/maskedKafkaLogCreator.js';
 import { MongoProcessedEventsRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import {
@@ -81,7 +82,8 @@ export function createConsumerContainer({
       ({ consumerConfig: config }: ConsumerContainerCradle) =>
         new Kafka({
           clientId: config.kafka.clientId,
-          brokers: config.kafka.brokers
+          brokers: config.kafka.brokers,
+          logCreator: maskedKafkaLogCreator
         })
     ).singleton(),
     kafkaConsumer: asFunction(
@@ -95,7 +97,8 @@ export function createConsumerContainer({
       ({ consumerConfig: config }: ConsumerContainerCradle) =>
         new Kafka({
           clientId: config.retry.clientId,
-          brokers: config.kafka.brokers
+          brokers: config.kafka.brokers,
+          logCreator: maskedKafkaLogCreator
         })
     ).singleton(),
     kafkaRetryProducer: asFunction(
