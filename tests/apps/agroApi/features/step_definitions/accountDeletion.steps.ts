@@ -26,6 +26,7 @@ const MINUTE_MS = 60 * 1000;
 const NINETY_DAYS_IN_SECONDS = 90 * 24 * 60 * 60;
 
 const readIndexes = new WeakMap<AgroWorld, StoredIndex[]>();
+const listedCollections = new WeakMap<AgroWorld, string[]>();
 
 const sessionLifetimeMs = (): number =>
   parseDurationMs('JWT_DEFAULT_DURATION', getEnvs().JWT_DEFAULT_DURATION);
@@ -196,6 +197,30 @@ When(
   'the indexes of the migrated {string} collection are read',
   async function (this: AgroWorld, collection: string) {
     readIndexes.set(this, await rawCollection(collection).indexes());
+  }
+);
+
+When(
+  'the collections of the migrated database are listed',
+  async function (this: AgroWorld) {
+    const collections = await suite()
+      .client.db()
+      .listCollections({}, { nameOnly: true })
+      .toArray();
+    listedCollections.set(
+      this,
+      collections.map(({ name }) => name)
+    );
+  }
+);
+
+Then(
+  'the migrated database should have no {string} collection',
+  function (this: AgroWorld, collection: string) {
+    const names = listedCollections.get(this);
+    assert.exists(names, 'The collections were not listed');
+
+    assert.notInclude(names, collection);
   }
 );
 
