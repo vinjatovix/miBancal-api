@@ -1,4 +1,4 @@
-# agro-back [![Version](https://img.shields.io/badge/Version-v1.0.0-blue.svg)](https://semver.org)
+# agro-back [![Version](https://img.shields.io/badge/Version-v2.0.0-blue.svg)](https://semver.org) <!-- x-release-please-version -->
 
 ## Quality report
 
