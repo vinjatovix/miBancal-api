@@ -35,6 +35,29 @@ describe('attachLocations', () => {
     });
   });
 
+  it('omits coordinates from the summary when the location has none', async () => {
+    const userId = randomUserId();
+    const location = LocationFactory.domainBase({
+      userId,
+      name: 'Parcela sin coordenadas',
+      latitude: undefined,
+      longitude: undefined
+    });
+    const locationRepository = new LocationRepositoryMock();
+    locationRepository.addToStorage(location);
+    const bed = BedFactory.create({ userId, locationId: location.id });
+
+    const result = await attachLocations(locationRepository, [bed], userId, {
+      embedCrops: false,
+      embedLocation: true
+    });
+
+    expect(result[0]?.location).toStrictEqual({
+      id: location.id,
+      name: 'Parcela sin coordenadas'
+    });
+  });
+
   it('attaches location as null for beds whose location was soft-deleted', async () => {
     const userId = randomUserId();
     const location = LocationFactory.domainBase({

@@ -27,6 +27,7 @@ export type LocationResponse = {
   updatedAt: Date;
   updatedBy: string;
   beds?: LocationBedSummaryResponse[];
+  version: number;
 };
 
 const toBedSummary = (bed: Bed): LocationBedSummaryResponse => ({
@@ -60,7 +61,8 @@ const fromPrimitives = (
   createdBy: primitives.metadata.createdBy,
   updatedAt: primitives.metadata.updatedAt,
   updatedBy: primitives.metadata.updatedBy,
-  ...(beds !== undefined && { beds: beds.map(toBedSummary) })
+  ...(beds !== undefined && { beds: beds.map(toBedSummary) }),
+  version: primitives.version
 });
 
 /** Never leaks `status` or `deletedAt`. */

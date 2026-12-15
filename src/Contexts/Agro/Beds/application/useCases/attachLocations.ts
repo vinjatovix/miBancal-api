@@ -8,8 +8,8 @@ import type { BedReadOptions, BedWithCrops } from './attachCrops.js';
 export const toLocationSummary = (location: Location): LocationSummary => ({
   id: location.id,
   name: location.name,
-  latitude: location.latitude ?? null,
-  longitude: location.longitude ?? null
+  ...(location.latitude !== undefined && { latitude: location.latitude }),
+  ...(location.longitude !== undefined && { longitude: location.longitude })
 });
 
 type LocatableItem = Bed | BedWithCrops;
