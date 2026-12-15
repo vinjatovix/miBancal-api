@@ -1,7 +1,6 @@
 import type { HttpInstrumentationConfig } from '@opentelemetry/instrumentation-http';
 import type { MongoDBInstrumentationConfig } from '@opentelemetry/instrumentation-mongodb';
 import {
-  hostDetector,
   processDetector,
   resourceAttributesEnvDetector,
   resourceFromAttributes
@@ -145,11 +144,7 @@ export const buildFakeTelemetrySdk = (): FakeTelemetrySdk => {
     createMetricExporter: () => otlpMetricExporter,
     loadTracing,
     resourceFromAttributes,
-    resourceDetectors: [
-      resourceAttributesEnvDetector,
-      hostDetector,
-      processDetector
-    ]
+    resourceDetectors: [resourceAttributesEnvDetector, processDetector]
   };
 
   return {

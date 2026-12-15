@@ -15,10 +15,7 @@ import {
 } from '../../../../../src/Contexts/PersonalData/infrastructure/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoUnitOfWork } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
-import {
-  buildLogger,
-  LOG_RETENTION_SECONDS
-} from '../../../../../src/Contexts/shared/plugins/index.js';
+import { buildLogger } from '../../../../../src/Contexts/shared/plugins/index.js';
 import { parseDurationMs } from '../../../../../src/shared/infrastructure/config/parseDurationMs.js';
 import { rawCollection, suite, type AgroWorld } from './utils/index.js';
 
@@ -203,13 +200,12 @@ When(
 );
 
 Then(
-  'the index {string} should expire documents after 90 days, the log retention of the code',
+  'the index {string} should expire documents after 90 days, the erasure deadline',
   function (this: AgroWorld, name: string) {
     const index = readIndexes.get(this)?.find((entry) => entry.name === name);
     assert.exists(index, `No index named ${name}`);
 
     assert.strictEqual(index.expireAfterSeconds, NINETY_DAYS_IN_SECONDS);
-    assert.strictEqual(index.expireAfterSeconds, LOG_RETENTION_SECONDS);
   }
 );
 

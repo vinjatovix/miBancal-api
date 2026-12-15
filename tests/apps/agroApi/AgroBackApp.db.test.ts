@@ -1,8 +1,15 @@
 import type { AddressInfo } from 'node:net';
 
+import type { ServerHeartbeatSucceededEvent } from 'mongodb';
+
 import { AgroBackApp } from '../../../src/apps/agroApi/AgroBackApp.js';
 import type { AppContainer } from '../../../src/apps/agroApi/container.js';
+import type { DependencyHeartbeatGauge } from '../../../src/Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
+import {
+  DBClientFactory,
+  DBConfigFactory
+} from '../../../src/shared/infrastructure/persistence/index.js';
 import { SOURCE_ROOT } from '../../shared/sourceRoot.js';
 
 const listenMock = jest.fn<Promise<void>, []>();
@@ -162,5 +169,49 @@ describe('AgroBackApp', () => {
     await app.start(logger);
 
     expect(app.httpServer).toBe(httpServer);
+  });
+
+  describe('MongoDB heartbeats', () => {
+    const startedGauge = async (
+      app: AgroBackApp
+    ): Promise<DependencyHeartbeatGauge> => {
+      await app.start(logger);
+      const gauge = app.container?.resolve('dependencyHeartbeatGauge');
+      if (gauge === undefined) throw new TypeError('The app did not start');
+      return gauge;
+    };
+
+    it('should record a MongoDB heartbeat on each successful server heartbeat', async () => {
+      const app = new AgroBackApp({
+        host: 'http://localhost',
+        port: '0',
+        sourceRoot: SOURCE_ROOT
+      });
+      const heartbeat = jest.spyOn(await startedGauge(app), 'heartbeat');
+      const client = await DBClientFactory.createClient(
+        'agroApi',
+        DBConfigFactory.createConfig()
+      );
+
+      client.emit(
+        'serverHeartbeatSucceeded',
+        {} as ServerHeartbeatSucceededEvent
+      );
+
+      expect(heartbeat).toHaveBeenCalledWith('mongodb');
+    });
+
+    it('should stop measuring the heartbeats when it stops', async () => {
+      const app = new AgroBackApp({
+        host: 'http://localhost',
+        port: '0',
+        sourceRoot: SOURCE_ROOT
+      });
+      const stop = jest.spyOn(await startedGauge(app), 'stop');
+
+      await app.stop(logger);
+
+      expect(stop).toHaveBeenCalledTimes(1);
+    });
   });
 });

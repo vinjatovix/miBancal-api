@@ -1,6 +1,6 @@
 # Runbook: local metrics in Grafana
 
-The API, the outbox worker and the consumer worker send metrics over OTLP to the same local Grafana stack as the logs ([logs runbook](local-observability-logs.md), [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md); traces are in the [traces runbook](local-observability-traces.md)). Prometheus inside the stack stores them; Grafana shows them in the **Agro · Metrics** dashboard and evaluates three alert rules. The weather worker sends no metrics.
+The API, the outbox worker and the consumer worker send metrics over OTLP to the same local Grafana stack as the logs ([logs runbook](local-observability-logs.md), [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md); traces are in the [traces runbook](local-observability-traces.md)). Prometheus inside the stack stores them; Grafana shows them in the **Agro · Metrics** dashboard and evaluates six alert rules. The weather worker sends no metrics.
 
 ## Start the stack and turn the export on
 
@@ -20,18 +20,19 @@ The stack, its ports and its volume are those of the [logs runbook](local-observ
 
 Tests (`NODE_ENV=test`) never export: the instruments exist but measure nothing. Restart the processes after changing these variables.
 
-When the stack is down, each process prints **one** `[telemetry] Metric export to the OTLP endpoint is failing…` warning and keeps serving and processing; when it comes back, one `…has recovered` line. These notices are independent of the logs ones. A failed export is not queued for later: the next export sends the current totals, so memory does not grow while the stack is down. On a normal stop, the last values are sent within the same 5 seconds as the logs.
+When the stack is down, each process prints **one** JSON `telemetry` line `Metric export to the OTLP endpoint is failing` and keeps serving and processing; when it comes back, one `…has recovered` line. These notices are independent of the logs ones. A failed export is not queued for later: the next export sends the current totals, so memory does not grow while the stack is down. On a normal stop, the last values are sent within the same 5 seconds as the logs.
 
 ## Metrics
 
-Prometheus names: dots become underscores, `s` adds `_seconds`, counters add `_total`. Every series carries `job` (the process name), `service_name`, `host_name` and `otel_scope_name="agro-back"`.
+Prometheus names: dots become underscores, `s` adds `_seconds`, counters add `_total`. Every series carries `job` (the process name), `service_name`, `deployment_environment_name` (`local` here) and `otel_scope_name="agro-back"`. On Railway, series also carry `instance` from the replica id (`RAILWAY_REPLICA_ID`); locally they have none.
 
-| Metric (OTLP)                  | Series in Prometheus                                            | Process           | Labels                                                                         | Meaning                                                                                                    |
-| ------------------------------ | --------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `http.server.request.duration` | `http_server_request_duration_seconds_bucket`, `_sum`, `_count` | `agro-api`        | `http_request_method`, `http_route`, `http_response_status_code`, `error_type` | Duration of each request, from the first middleware to the response. `_count` is the number of requests.   |
-| `agro.outbox.lag`              | `agro_outbox_lag_seconds`                                       | `outbox-worker`   | —                                                                              | Seconds the oldest pending outbox event has waited; `0` with nothing pending; no sample when not measured. |
-| `agro.consumer.retry.messages` | `agro_consumer_retry_messages_total`                            | `consumer-worker` | `agro_event_name`, `agro_retry_level`                                          | Messages sent to a retry topic, counted once the broker acknowledged them.                                 |
-| `agro.consumer.dlq.messages`   | `agro_consumer_dlq_messages_total`                              | `consumer-worker` | `agro_event_name`, `agro_dlq_reason`                                           | Messages sent to the dead letter topic, counted once the broker acknowledged them.                         |
+| Metric (OTLP)                   | Series in Prometheus                                            | Process                                        | Labels                                                                         | Meaning                                                                                                                         |
+| ------------------------------- | --------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `http.server.request.duration`  | `http_server_request_duration_seconds_bucket`, `_sum`, `_count` | `agro-api`                                     | `http_request_method`, `http_route`, `http_response_status_code`, `error_type` | Duration of each request, from the first middleware to the response. `_count` is the number of requests.                        |
+| `agro.outbox.lag`               | `agro_outbox_lag_seconds`                                       | `outbox-worker`                                | —                                                                              | Seconds the oldest pending outbox event has waited; `0` with nothing pending; no sample when not measured.                      |
+| `agro.consumer.retry.messages`  | `agro_consumer_retry_messages_total`                            | `consumer-worker`                              | `agro_event_name`, `agro_retry_level`                                          | Messages sent to a retry topic, counted once the broker acknowledged them.                                                      |
+| `agro.consumer.dlq.messages`    | `agro_consumer_dlq_messages_total`                              | `consumer-worker`                              | `agro_event_name`, `agro_dlq_reason`                                           | Messages sent to the dead letter topic, counted once the broker acknowledged them.                                              |
+| `agro.dependency.heartbeat.age` | `agro_dependency_heartbeat_age_seconds`                         | `agro-api`, `outbox-worker`, `consumer-worker` | `agro_dependency` (`mongodb`; also `kafka` in `consumer-worker`)               | Seconds since the last successful MongoDB driver heartbeat or Kafka consumer group heartbeat; since start before the first one. |
 
 | Label                       | Values                                                                                                                         |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -47,7 +48,7 @@ No label holds a URL, a path the client sent, a query string, a token, an IP, a 
 
 ## Dashboard "Agro · Metrics"
 
-Grafana → Dashboards → **Agro · Metrics**. The **Route** control at the top filters the API panels (several routes, or All). Queries are in `docker/grafana/dashboards/agro-metrics.json`; each is a PromQL query you can paste into Explore → Prometheus, replacing `$__rate_interval` with a range such as `[5m]` and `$route` with a route or `.+`.
+Grafana → Dashboards → **Agro · Metrics**. **Metrics** and **Traces** pick the datasources (default `prometheus` and `tempo`), **Environment** one environment at a time (default `local`), and **Route** filters the API panels (several routes, or All). Every query also filters `deployment_environment_name="$environment"` (TraceQL: `resource.deployment.environment.name`); the table below leaves that filter out. Queries are in `docker/grafana/dashboards/agro-metrics.json`; each is a PromQL query you can paste into Explore → Prometheus, replacing `$__rate_interval` with a range such as `[5m]` and `$route` with a route or `.+`.
 
 | Panel                                  | Query                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -69,6 +70,8 @@ The last two panels list up to 20 traces of the selected time range; a trace id 
 
 Grafana → **Alerting** → **Alert rules**, folder **Agro**, group `agro`, evaluated every 30 s. They are loaded from `docker/grafana/alerting/agro-alerts.yaml`. No contact point is configured: state changes stay in the local Grafana, and nothing leaves the machine.
 
+Every rule filters `deployment_environment_name="local"` and reads its datasource from `${AGRO_PROMETHEUS_UID}` or `${AGRO_LOKI_UID}`, which `docker/docker-compose.yml` sets to `prometheus` and `loki`. The environment is written literally because Grafana fills in `${…}` in a rule's `datasourceUid` but not inside its query. `npm run grafana:upload` rewrites the matcher to `prod` and the UIDs to `grafanacloud-prom` and `grafanacloud-logs` for Grafana Cloud ([production runbook](production-observability.md)). Processes tagged `dev` or `prod` never fire the local rules. The Prometheus queries below leave the environment filter out.
+
 ### Outbox events waiting over 5 minutes
 
 - **Query**: `max(agro_outbox_lag_seconds{job="outbox-worker"})`, fires above `300` for `30s` (two evaluations in a row). Severity `critical`.
@@ -86,6 +89,24 @@ Grafana → **Alerting** → **Alert rules**, folder **Agro**, group `agro`, eva
 - **Query**: `(sum(increase(http_server_request_duration_seconds_count{job="agro-api",http_response_status_code=~"5.."}[5m])) / sum(increase(http_server_request_duration_seconds_count{job="agro-api"}[5m]))) and on() (sum(increase(http_server_request_duration_seconds_count{job="agro-api"}[5m])) >= 10)`, fires above `0.05` at once. Severity `warning`.
 - **No data**: `Normal` (no traffic, or fewer than 10 requests in the window: a lone error on a quiet API does not fire).
 - **When it fires**: the panel "5xx ratio by route" names the route; the API logs the unexpected errors with their request (`{service_name="agro-api"} | detected_level="error" | url_path!=""`).
+- **Threshold**: provisional; review it after the first week of production traffic.
+
+### MongoDB unreachable
+
+- **Query**: `max by (job) (agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"})`, fires above `60` for `2m`. Severity `critical`.
+- **No data**: `Normal`: a stopped or scaled-down process sends nothing.
+- **When it fires**: the `job` label names the process. The MongoDB driver heartbeats every 10 s, so a minute without one means the process lost the database. Check MongoDB (`docker ps`) and the process's warnings.
+
+### Kafka unreachable
+
+- **Query**: `max by (job) (agro_dependency_heartbeat_age_seconds{agro_dependency="kafka"})`, fires above `60` for `2m`. Severity `critical`.
+- **Covers** the consumer worker only, whose consumer group heartbeats every 3 s. The outbox worker's producer has no idle heartbeat; the outbox lag rule covers it.
+- **When it fires**: check Kafka (`docker ps`, Kafka UI) and the consumer worker's warnings.
+
+### MongoDB connection failed at start
+
+- **Query** (Loki): `count_over_time({deployment_environment_name="local"} |= "MongoDB connection failed after all attempts" [5m])`, fires above `0`. Severity `critical`.
+- **Covers** a process that gives up after its 3 connection attempts and exits: its heartbeat age never reaches 60 s. The rule matches the fixed message of `MongoClientFactory`; changing that text means changing the rule.
 
 ## Everyday queries
 
@@ -105,13 +126,12 @@ Run them in Grafana → Explore → Prometheus.
 
 The files are the source of truth.
 
-- **Dashboard**: edit it in Grafana, then Dashboard → **Export** → **Export as JSON** with "Export the dashboard to use in another instance" **off**. Keep `"uid": "agro-metrics"` and the datasource uid `prometheus`, overwrite `docker/grafana/dashboards/agro-metrics.json`, and reload as in the [logs runbook](local-observability-logs.md#keep-a-dashboard-change).
-- **Alert rules**: Grafana refuses or forgets on restart a change to a provisioned rule. Copy it to a new rule in the UI, or edit the YAML directly. To bring a rule from the UI into the repo: **Alerting** → **Alert rules** → **Export** (YAML), replace the `agro` group in `docker/grafana/alerting/agro-alerts.yaml` (keep the `uid`s), then restart the container (`docker restart agro-api-lgtm`).
+- **Dashboard**: edit it in Grafana, then Dashboard → **Export** → **Export as JSON** with "Export the dashboard to use in another instance" **off**. Keep `"uid": "agro-metrics"` and every datasource as the dashboard variable (`${prometheus}`, `${tempo}`), not a concrete uid, overwrite `docker/grafana/dashboards/agro-metrics.json`, and reload as in the [logs runbook](local-observability-logs.md#keep-a-dashboard-change).
+- **Alert rules**: Grafana refuses or forgets on restart a change to a provisioned rule. Copy it to a new rule in the UI, or edit the YAML directly. To bring a rule from the UI into the repo: **Alerting** → **Alert rules** → **Export** (YAML), replace the `agro` group in `docker/grafana/alerting/agro-alerts.yaml` (keep the `uid`s, put back the `${AGRO_…}` placeholders and write no other `$`), then restart the container (`docker restart agro-api-lgtm`).
 
 ## Limitations
 
 - Counters live in the process: a restart starts them again from `0`. `rate` and `increase` handle the reset.
 - A counter series that appears with its first increment hides that increment from `increase`. The retry and DLQ series start at `0` when the consumer worker starts, so the first dead letter fires the alert. HTTP series are new for each route and status: the stack passes `--enable-feature=created-timestamp-zero-ingestion` to Prometheus so that the first 5xx burst of a route counts too.
-- `host_name` is a label. It is stable on this machine; in a container platform that changes the host name on every deploy, each deploy would start new series (to revisit in Iteration 45).
-- Two replicas of the same process would write the same series: there is no instance id. The outbox lag uses `max` for that reason.
-- No notification leaves the machine until Iteration 45.
+- Locally, two copies of the same process would write the same series: there is no replica id outside Railway. The outbox lag uses `max` for that reason.
+- No notification leaves the machine.

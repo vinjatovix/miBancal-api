@@ -2,6 +2,9 @@
 # is lost on restart: export the group (Alerting > Alert rules > Export, YAML),
 # replace it here and restart the container. See
 # docs/runbooks/local-observability-metrics.md.
+# The environment matcher is written as the literal "local": Grafana fills in
+# ${...} in datasourceUid but not inside a query's model. The upload script
+# rewrites it to "prod" for Grafana Cloud.
 apiVersion: 1
 
 groups:
@@ -18,10 +21,10 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: prometheus
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
             model:
               refId: A
-              expr: max(agro_outbox_lag_seconds{job="outbox-worker"})
+              expr: max(agro_outbox_lag_seconds{deployment_environment_name="local",job="outbox-worker"})
               instant: true
               range: false
           - refId: B
@@ -68,10 +71,10 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: prometheus
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
             model:
               refId: A
-              expr: sum(increase(agro_consumer_dlq_messages_total{job="consumer-worker"}[24h]))
+              expr: sum(increase(agro_consumer_dlq_messages_total{deployment_environment_name="local",job="consumer-worker"}[24h]))
               instant: true
               range: false
           - refId: B
@@ -118,13 +121,13 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: prometheus
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
             model:
               refId: A
               expr: >-
-                (sum(increase(http_server_request_duration_seconds_count{job="agro-api",http_response_status_code=~"5.."}[5m]))
-                / sum(increase(http_server_request_duration_seconds_count{job="agro-api"}[5m])))
-                and on() (sum(increase(http_server_request_duration_seconds_count{job="agro-api"}[5m])) >= 10)
+                (sum(increase(http_server_request_duration_seconds_count{deployment_environment_name="local",job="agro-api",http_response_status_code=~"5.."}[5m]))
+                / sum(increase(http_server_request_duration_seconds_count{deployment_environment_name="local",job="agro-api"}[5m])))
+                and on() (sum(increase(http_server_request_duration_seconds_count{deployment_environment_name="local",job="agro-api"}[5m])) >= 10)
               instant: true
               range: false
           - refId: B
@@ -159,5 +162,157 @@ groups:
           summary: More than 5 % of the API requests in the last 5 minutes were 5xx.
           description: >-
             Only fires with at least 10 requests in the window, so a lone error
-            on a quiet API does not page anyone.
+            on a quiet API does not page anyone. The 5 % threshold is
+            provisional: review it after the first week of production traffic.
           runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#api-5xx-responses-above-5-
+
+      - uid: agro-mongodb-unreachable
+        title: MongoDB unreachable
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
+            model:
+              refId: A
+              expr: max by (job) (agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb",deployment_environment_name="local"})
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [60]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: A process has had no MongoDB heartbeat for over a minute.
+          description: >-
+            The MongoDB driver heartbeats every 10 seconds, so a minute
+            without one means the process named by the job label lost the
+            database. A stopped process sends nothing and does not fire.
+          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#mongodb-unreachable
+
+      - uid: agro-kafka-unreachable
+        title: Kafka unreachable
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
+            model:
+              refId: A
+              expr: max by (job) (agro_dependency_heartbeat_age_seconds{agro_dependency="kafka",deployment_environment_name="local"})
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [60]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: The consumer worker has had no Kafka heartbeat for over a minute.
+          description: >-
+            The consumer group heartbeats every 3 seconds, so a minute
+            without one means the consumer worker lost the brokers. The
+            outbox worker's producer has no idle heartbeat; the outbox lag
+            rule covers it.
+          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#kafka-unreachable
+
+      - uid: agro-mongodb-start-failure
+        title: MongoDB connection failed at start
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: count_over_time({deployment_environment_name="local"} |= "MongoDB connection failed after all attempts" [5m])
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: A process gave up connecting to MongoDB at start and exited.
+          description: >-
+            The process exhausted its connection attempts, so it never sends a
+            heartbeat and the unreachable rule cannot fire for it. The rule
+            matches the fixed message of MongoClientFactory; changing that
+            text means changing this rule.
+          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#mongodb-connection-failed-at-start

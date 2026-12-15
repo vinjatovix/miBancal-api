@@ -4,8 +4,13 @@ import {
   createFatalErrorExit,
   installCrashGuards
 } from './apps/shared/index.js';
-import { stopTelemetry } from './Contexts/shared/infrastructure/telemetry/index.js';
+import {
+  reportMissingInstrumentation,
+  stopTelemetry
+} from './Contexts/shared/infrastructure/telemetry/index.js';
 import { buildLogger } from './Contexts/shared/plugins/logger.plugin.js';
+
+reportMissingInstrumentation(process.env);
 
 const logger = buildLogger('agroAPI');
 const exitOnFatalError = createFatalErrorExit({ logger });

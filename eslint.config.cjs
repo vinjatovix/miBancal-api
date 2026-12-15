@@ -159,6 +159,9 @@ module.exports = defineConfig([
     files: ['src/**/*.ts'],
     rules: {
       '@typescript-eslint/explicit-module-boundary-types': 'error',
+      // Every entry goes through the logger, which masks it and writes the
+      // console that Railway shows.
+      'no-console': 'error',
       'no-restricted-syntax': [
         'error',
         {

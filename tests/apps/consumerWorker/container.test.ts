@@ -32,14 +32,13 @@ import { KafkaMessagePublisher } from '../../../src/Contexts/shared/infrastructu
 import { MongoProcessedEventsRepository } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
-import { REDACTED } from '../../../src/Contexts/shared/plugins/masking/fieldRules.js';
+import { fakeLogger } from '../../Contexts/shared/infrastructure/mailer/fakeLogger.js';
 import {
   buildInMemoryMeter,
   type CollectedValuePoint,
   type InMemoryMeter,
   isHistogramPoint
 } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/inMemoryMetrics.js';
-import { seeded } from '../../Contexts/shared/plugins/masking/__fixtures__/seededValues.js';
 
 describe('createConsumerContainer', () => {
   const logger: AppLogger = {
@@ -387,27 +386,26 @@ describe('createConsumerContainer', () => {
     );
   });
 
-  it.each(['kafka', 'retryKafka'])('masks what the %s client logs', (name) => {
-    const written = jest
-      .spyOn(console, 'error')
-      .mockImplementation(() => undefined);
-    const container = createConsumerContainer({
-      db,
-      client,
-      logger,
-      consumerConfig
-    });
+  it.each(['kafka', 'retryKafka'])(
+    'routes what the %s client logs through the process logger',
+    (name) => {
+      const processLogger = fakeLogger();
+      const container = createConsumerContainer({
+        db,
+        client,
+        logger: processLogger,
+        consumerConfig
+      });
 
-    container
-      .resolve<Kafka>(name)
-      .logger()
-      .error(`no group for ${seeded.email}`);
+      container.resolve<Kafka>(name).logger().error('Group coordinator lost');
 
-    const line = String(written.mock.calls[0]?.[0]);
-    written.mockRestore();
-    expect(line).toContain(`no group for ${REDACTED}`);
-    expect(line).not.toContain(seeded.email);
-  });
+      expect(processLogger.error).toHaveBeenCalledWith(
+        'Group coordinator lost',
+        undefined,
+        expect.any(Object)
+      );
+    }
+  );
 
   describe('retry counts', () => {
     const RETRY_METRIC = 'agro.consumer.retry.messages';

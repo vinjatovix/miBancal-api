@@ -39,11 +39,12 @@ import {
   RetryRouter
 } from '../../Contexts/shared/application/consumers/index.js';
 import { KafkaMessagePublisher } from '../../Contexts/shared/infrastructure/consumers/index.js';
-import { maskedKafkaLogCreator } from '../../Contexts/shared/infrastructure/consumers/maskedKafkaLogCreator.js';
+import { kafkaLogCreator } from '../../Contexts/shared/infrastructure/consumers/kafkaLogCreator.js';
 import { MongoProcessedEventsRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import {
   agroMeter,
+  DependencyHeartbeatGauge,
   OtelConsumerFailureMetrics
 } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type {
@@ -79,11 +80,14 @@ export function createConsumerContainer({
     logger: asValue(logger),
     consumerConfig: asValue(consumerConfig),
     kafka: asFunction(
-      ({ consumerConfig: config }: ConsumerContainerCradle) =>
+      ({
+        consumerConfig: config,
+        logger: appLogger
+      }: ConsumerContainerCradle) =>
         new Kafka({
           clientId: config.kafka.clientId,
           brokers: config.kafka.brokers,
-          logCreator: maskedKafkaLogCreator
+          logCreator: kafkaLogCreator(appLogger)
         })
     ).singleton(),
     kafkaConsumer: asFunction(
@@ -94,11 +98,14 @@ export function createConsumerContainer({
       ({ consumerConfig: config }: ConsumerContainerCradle) => config.retry
     ).singleton(),
     retryKafka: asFunction(
-      ({ consumerConfig: config }: ConsumerContainerCradle) =>
+      ({
+        consumerConfig: config,
+        logger: appLogger
+      }: ConsumerContainerCradle) =>
         new Kafka({
           clientId: config.retry.clientId,
           brokers: config.kafka.brokers,
-          logCreator: maskedKafkaLogCreator
+          logCreator: kafkaLogCreator(appLogger)
         })
     ).singleton(),
     kafkaRetryProducer: asFunction(
@@ -129,6 +136,14 @@ export function createConsumerContainer({
           meter: agroMeter(),
           eventNames: consumedEventNames(container),
           retryLevels: config.retry.levels.map((level) => level.label)
+        })
+    ).singleton(),
+    dependencyHeartbeatGauge: asFunction(
+      () =>
+        new DependencyHeartbeatGauge({
+          meter: agroMeter(),
+          now: Date.now,
+          dependencies: ['mongodb', 'kafka']
         })
     ).singleton(),
     processedEventsRepository: asClass(

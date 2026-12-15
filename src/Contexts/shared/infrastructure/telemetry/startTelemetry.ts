@@ -1,3 +1,4 @@
+import type * as Resources from '@opentelemetry/resources';
 import type {
   ResourceDetector,
   resourceFromAttributes
@@ -15,15 +16,19 @@ import type {
 import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 
 import { loadEnvFile } from '../../../../shared/infrastructure/config/loadEnvFile.js';
-import { maskArguments } from '../../plugins/masking/maskValue.js';
 import { OutageNoticingLogExporter } from './OutageNoticingLogExporter.js';
 import { OutageNoticingMetricExporter } from './OutageNoticingMetricExporter.js';
+import { ReplicaIdentifyingMetricExporter } from './ReplicaIdentifyingMetricExporter.js';
 import {
   batchLogProcessorLimits,
+  DEPLOYMENT_ENVIRONMENT_ATTRIBUTE,
+  deploymentEnvironment,
+  isDeployedEnvironmentRefused,
   isLogExportEnabled,
   isMetricExportEnabled,
   isTraceExportEnabled,
-  metricReaderLimits
+  metricReaderLimits,
+  replicaInstanceId
 } from './telemetryEnv.js';
 import {
   buildTracing,
@@ -32,6 +37,7 @@ import {
   type TracingConfiguration,
   type TracingSdk
 } from './tracingSetup.js';
+import { writeTelemetryNotice } from './writeTelemetryNotice.js';
 
 export type StartedTelemetry = { shutdown(): Promise<void> };
 
@@ -69,6 +75,22 @@ const SERVICE_NAME_ATTRIBUTE = 'service.name';
 let startup: Promise<void> | undefined;
 let started: StartedTelemetry | undefined;
 
+type DetectorModule = Pick<
+  typeof Resources,
+  'resourceAttributesEnvDetector' | 'processDetector'
+>;
+
+// No serviceInstanceIdDetector: its id changes on every restart and Loki would
+// index each one as a new label value. No hostDetector: on Railway the host
+// name is a container id that changes per deploy, so each deploy would start
+// new metric series.
+export const telemetryResourceDetectors = (
+  resources: DetectorModule
+): ResourceDetector[] => [
+  resources.resourceAttributesEnvDetector,
+  resources.processDetector
+];
+
 // Loaded only when an export is on, so a process without an endpoint starts
 // exactly as it did before telemetry existed.
 const defaultSdkLoader: TelemetrySdkLoader = async () => {
@@ -92,13 +114,7 @@ const defaultSdkLoader: TelemetrySdkLoader = async () => {
     createMetricExporter: metricExporter.createOtlpMetricExporter,
     loadTracing: loadTracingSdk,
     resourceFromAttributes: resources.resourceFromAttributes,
-    // No serviceInstanceIdDetector: its id changes on every restart and Loki
-    // would index each one as a new label value.
-    resourceDetectors: [
-      resources.resourceAttributesEnvDetector,
-      resources.hostDetector,
-      resources.processDetector
-    ]
+    resourceDetectors: telemetryResourceDetectors(resources)
   };
 };
 
@@ -123,7 +139,11 @@ const buildMetricReaders = (
     ? [
         sdk.createMetricReader({
           exporter: new OutageNoticingMetricExporter(
-            sdk.createMetricExporter()
+            new ReplicaIdentifyingMetricExporter(
+              sdk.createMetricExporter(),
+              replicaInstanceId(process.env),
+              sdk.resourceFromAttributes
+            )
           ),
           ...metricReaderLimits(process.env)
         })
@@ -152,7 +172,8 @@ const buildNodeSdk = async (
 ): Promise<StartableTelemetry> =>
   sdk.createNodeSdk({
     resource: sdk.resourceFromAttributes({
-      [SERVICE_NAME_ATTRIBUTE]: options.serviceName
+      [SERVICE_NAME_ATTRIBUTE]: options.serviceName,
+      [DEPLOYMENT_ENVIRONMENT_ATTRIBUTE]: deploymentEnvironment(process.env)
     }),
     resourceDetectors: sdk.resourceDetectors,
     logRecordProcessors: buildLogProcessors(sdk, signals),
@@ -173,6 +194,13 @@ const launch = async (
   loadSdk: TelemetrySdkLoader
 ): Promise<void> => {
   loadEnvFile();
+  if (isDeployedEnvironmentRefused(process.env)) {
+    writeTelemetryNotice(
+      'error',
+      'Telemetry export is off: a deployed process needs deployment.environment.name dev or prod'
+    );
+    return;
+  }
   const signals = exportedSignals(options);
   if (!Object.values(signals).some(Boolean)) return;
 
@@ -181,10 +209,9 @@ const launch = async (
     nodeSdk.start();
     started = nodeSdk;
   } catch (error) {
-    console.warn(
-      '[telemetry] Export could not start; the process keeps running without it.',
-      ...maskArguments([error])
-    );
+    writeTelemetryNotice('warn', 'Telemetry export could not start', {
+      cause: error instanceof Error ? error.message : error
+    });
   }
 };
 

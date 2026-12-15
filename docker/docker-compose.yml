@@ -111,6 +111,9 @@ services:
       # Prometheus writes a 0 at the start of each new counter series, so that
       # `increase` sees the first increment of a route's first 5xx burst.
       - PROMETHEUS_EXTRA_ARGS=--enable-feature=created-timestamp-zero-ingestion
+      # The alert rules' datasourceUid; the upload script renders the Cloud UIDs.
+      - AGRO_PROMETHEUS_UID=prometheus
+      - AGRO_LOKI_UID=loki
     healthcheck:
       test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/api/health']
       interval: 10s

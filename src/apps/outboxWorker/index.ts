@@ -1,7 +1,12 @@
-import { stopTelemetry } from '../../Contexts/shared/infrastructure/telemetry/index.js';
+import {
+  reportMissingInstrumentation,
+  stopTelemetry
+} from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import { buildLogger } from '../../Contexts/shared/plugins/index.js';
 import { createFatalErrorExit, installCrashGuards } from '../shared/index.js';
 import { OutboxWorkerApp } from './OutboxWorkerApp.js';
+
+reportMissingInstrumentation(process.env);
 
 const logger = buildLogger('outboxWorker');
 const exitOnFatalError = createFatalErrorExit({ logger });

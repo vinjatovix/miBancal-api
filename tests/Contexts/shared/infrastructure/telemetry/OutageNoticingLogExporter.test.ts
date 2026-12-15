@@ -7,18 +7,18 @@ import {
   EXPORT_SUCCEEDED,
   type FakeLogExporter
 } from './__fixtures__/fakeLogExporter.js';
+import { captureNoticesByLevel } from './__fixtures__/telemetryNotices.js';
 
 describe('OutageNoticingLogExporter', () => {
   let inner: FakeLogExporter;
   let exporter: OutageNoticingLogExporter;
-  let warn: jest.SpyInstance;
-  let info: jest.SpyInstance;
+  let warn: jest.Mock;
+  let info: jest.Mock;
 
   beforeEach(() => {
     inner = buildFakeLogExporter();
     exporter = new OutageNoticingLogExporter(inner);
-    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    ({ warn, info } = captureNoticesByLevel());
   });
 
   afterEach(() => {
@@ -48,7 +48,8 @@ describe('OutageNoticingLogExporter', () => {
     exportOnce();
 
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(EXPORT_FAILURE.message)
+      expect.any(String),
+      expect.objectContaining({ cause: EXPORT_FAILURE.message })
     );
   });
 

@@ -20,7 +20,7 @@ import type {
   WatchdogScheduler
 } from '../../Contexts/shared/application/outbox/index.js';
 import { OutboxWatchdog } from '../../Contexts/shared/application/outbox/index.js';
-import { maskedKafkaLogCreator } from '../../Contexts/shared/infrastructure/consumers/maskedKafkaLogCreator.js';
+import { kafkaLogCreator } from '../../Contexts/shared/infrastructure/consumers/kafkaLogCreator.js';
 import {
   ChangeStreamOutboxTailer,
   IntervalWatchdogScheduler,
@@ -34,6 +34,7 @@ import { MongoOutboxDispatchRepository } from '../../Contexts/shared/infrastruct
 import { MongoOutboxProgressRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoOutboxProgressRepository.js';
 import {
   agroMeter,
+  DependencyHeartbeatGauge,
   OutboxLagGauge
 } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
@@ -59,6 +60,7 @@ export type WorkerContainerCradle = {
   watchdog: OutboxWatchdog;
   outboxBacklog: OutboxBacklog;
   outboxLagGauge: OutboxLagGauge;
+  dependencyHeartbeatGauge: DependencyHeartbeatGauge;
 };
 
 export type WorkerContainer = AwilixContainer<WorkerContainerCradle>;
@@ -88,11 +90,11 @@ export function createWorkerContainer({
     logger: asValue(logger),
     workerConfig: asValue(workerConfig),
     kafka: asFunction(
-      ({ workerConfig: config }: WorkerContainerCradle) =>
+      ({ workerConfig: config, logger: appLogger }: WorkerContainerCradle) =>
         new Kafka({
           clientId: config.kafka.clientId,
           brokers: config.kafka.brokers,
-          logCreator: maskedKafkaLogCreator,
+          logCreator: kafkaLogCreator(appLogger),
           retry: {
             retries: config.kafka.producerRetries,
             initialRetryTime: config.kafka.producerRetryBackoffMs
@@ -157,6 +159,14 @@ export function createWorkerContainer({
           logger: appLogger,
           meter: agroMeter(),
           now: Date.now
+        })
+    ).singleton(),
+    dependencyHeartbeatGauge: asFunction(
+      () =>
+        new DependencyHeartbeatGauge({
+          meter: agroMeter(),
+          now: Date.now,
+          dependencies: ['mongodb']
         })
     ).singleton()
   });

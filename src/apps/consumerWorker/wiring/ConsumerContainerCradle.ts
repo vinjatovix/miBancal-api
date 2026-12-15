@@ -30,6 +30,7 @@ import type {
 } from '../../../Contexts/shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../Contexts/shared/application/interfaces/index.js';
 import type { ProcessedEventsRepository } from '../../../Contexts/shared/domain/events/index.js';
+import type { DependencyHeartbeatGauge } from '../../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../../Contexts/shared/plugins/index.js';
 import type { ConsumerConfig } from '../config/consumerConfig.js';
 
@@ -53,6 +54,7 @@ export type ConsumerContainerCradle = {
   delayGate: DelayGate;
   retryRouter: RetryRouter;
   consumerFailureMetrics: ConsumerFailureMetrics;
+  dependencyHeartbeatGauge: DependencyHeartbeatGauge;
   processedEventsRepository: ProcessedEventsRepository;
   plantLikesCounterRepository: PlantLikesCounterRepository;
   plantRepository: PlantRepository;

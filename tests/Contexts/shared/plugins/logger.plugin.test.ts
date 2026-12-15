@@ -1,6 +1,7 @@
 import winston from 'winston';
 
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { REDACTED } from '../../../../src/Contexts/shared/plugins/masking/fieldRules.js';
 import {
   LOCAL_CONSOLE_TEXT,
   RAW_ERROR
@@ -9,22 +10,13 @@ import {
   buildWinstonEntry,
   type WinstonEntry
 } from './__fixtures__/winstonEntries.js';
+import { seeded } from './masking/__fixtures__/seededValues.js';
 
-type TransportOptions = {
-  silent?: boolean;
-  filename?: string;
-  level?: string;
-  maxFiles?: string;
-  utc?: boolean;
-  expireAfterSeconds?: number;
-  collection?: string;
-};
+type TransportOptions = { silent?: boolean; format?: unknown };
 
 type LoadedLogger = {
   winston: FakeWinston;
-  dailyRotateFile: jest.Mock;
   otlpTransport: jest.Mock;
-  attachMongoTransport: (client: unknown) => void;
 };
 
 type FakeLoggerInstance = {
@@ -37,7 +29,7 @@ type FakeLoggerInstance = {
 };
 
 type FakeWinston = {
-  createLogger: jest.Mock<FakeLoggerInstance>;
+  createLogger: jest.Mock<FakeLoggerInstance, [{ transports: unknown[] }]>;
   format: jest.Mock & {
     combine: jest.Mock;
     timestamp: jest.Mock;
@@ -45,7 +37,7 @@ type FakeWinston = {
     colorize: jest.Mock;
     printf: jest.Mock;
   };
-  transports: { File: jest.Mock; Console: jest.Mock; MongoDB: jest.Mock };
+  transports: { Console: jest.Mock };
 };
 
 type Environment = { NODE_ENV: string; TEST_LOGS: boolean };
@@ -60,6 +52,10 @@ const TELEMETRY_MODULE =
 const OTLP_TRANSPORT_MODULE = '@opentelemetry/winston-transport';
 
 const OTLP_ENTRY_FORMAT = { name: 'otlp entry format' };
+const JSON_FORMAT = { name: 'json format' };
+const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const ANSI_ESCAPE = `${String.fromCodePoint(27)}[`;
+const MESSAGE = Symbol.for('message');
 
 const createFakeWinston = (): FakeWinston => {
   const loggerInstance: FakeLoggerInstance = {
@@ -72,18 +68,20 @@ const createFakeWinston = (): FakeWinston => {
   };
 
   return {
-    createLogger: jest.fn(() => loggerInstance),
+    createLogger: jest.fn<FakeLoggerInstance, [{ transports: unknown[] }]>(
+      () => loggerInstance
+    ),
     format: Object.assign(
       jest.fn(() => () => OTLP_ENTRY_FORMAT),
       {
         combine: jest.fn(),
         timestamp: jest.fn(),
-        json: jest.fn(),
+        json: jest.fn(() => JSON_FORMAT),
         colorize: jest.fn(),
         printf: jest.fn()
       }
     ),
-    transports: { File: jest.fn(), Console: jest.fn(), MongoDB: jest.fn() }
+    transports: { Console: jest.fn() }
   };
 };
 
@@ -92,19 +90,10 @@ const loadLogger = (
   { logExportEnabled = false }: LoadOptions = {}
 ): LoadedLogger => {
   const winston = createFakeWinston();
-  const dailyRotateFile = jest.fn();
   const otlpTransport = jest.fn();
-  let loaded:
-    | Omit<LoadedLogger, 'winston' | 'dailyRotateFile' | 'otlpTransport'>
-    | undefined;
 
   jest.isolateModules(() => {
     jest.doMock('winston', () => ({ __esModule: true, default: winston }));
-    jest.doMock('winston-mongodb', () => ({}));
-    jest.doMock('winston-daily-rotate-file', () => ({
-      __esModule: true,
-      default: dailyRotateFile
-    }));
     jest.doMock(OTLP_TRANSPORT_MODULE, () => ({
       OpenTelemetryTransportV3: otlpTransport
     }));
@@ -112,32 +101,31 @@ const loadLogger = (
       isLogExportEnabled: () => logExportEnabled
     }));
     jest.doMock(ENVS_MODULE, () => ({ getLoggerEnv: () => environment }));
-    const module = jest.requireActual<{
-      buildLogger: (s: string) => AppLogger;
-      attachMongoTransport: (client: unknown) => void;
-    }>(LOGGER_MODULE);
-    module.buildLogger('test').info('trigger');
-    loaded = { attachMongoTransport: module.attachMongoTransport };
+    jest
+      .requireActual<{ buildLogger: (s: string) => AppLogger }>(LOGGER_MODULE)
+      .buildLogger('test')
+      .info('trigger');
   });
 
-  if (loaded === undefined) throw new TypeError('The logger did not load');
-  return { winston, dailyRotateFile, otlpTransport, ...loaded };
+  return { winston, otlpTransport };
 };
 
 const loadLoggerWith = (environment: Environment): FakeWinston =>
   loadLogger(environment).winston;
-
-const rotatedFileOptions = (dailyRotateFile: jest.Mock): TransportOptions[] =>
-  dailyRotateFile.mock.calls.map(([options]: [TransportOptions]) => options);
-
-const NINETY_DAYS_IN_SECONDS = 90 * 24 * 60 * 60;
 
 const consoleOptions = (winston: FakeWinston): TransportOptions[] =>
   winston.transports.Console.mock.calls.map(
     ([options]: [TransportOptions]) => options
   );
 
-const MESSAGE = Symbol.for('message');
+const rootTransports = ({ winston, otlpTransport }: LoadedLogger): string[] =>
+  (winston.createLogger.mock.calls[0]?.[0].transports ?? []).map(
+    (transport) => {
+      if (transport instanceof winston.transports.Console) return 'console';
+      if (transport instanceof otlpTransport) return 'otlp';
+      return 'other';
+    }
+  );
 
 const serializedKeys = (entry: WinstonEntry): string[] => {
   const jsonFormat = winston.format.json();
@@ -157,6 +145,40 @@ const symbolKeysOfFirstCall = (method: jest.Mock): symbol[] => {
   return Object.getOwnPropertySymbols(entry);
 };
 
+type WrittenLines = { logger: AppLogger; lines: () => string[] };
+
+const loadRealLogger = (environment: Environment): WrittenLines => {
+  const lines: string[] = [];
+  let logger: AppLogger | undefined;
+
+  jest.isolateModules(() => {
+    jest.doMock(TELEMETRY_MODULE, () => ({ isLogExportEnabled: () => false }));
+    jest.doMock(ENVS_MODULE, () => ({ getLoggerEnv: () => environment }));
+    const realWinston = jest.requireActual<typeof winston>('winston');
+    // The fake winston other tests register with doMock outlives their isolation.
+    jest.doMock('winston', () => ({ __esModule: true, default: realWinston }));
+    const createLogger = jest.spyOn(realWinston, 'createLogger');
+    logger = jest
+      .requireActual<{ buildLogger: (s: string) => AppLogger }>(LOGGER_MODULE)
+      .buildLogger('consoleShape');
+    logger.debug('Creates the root logger');
+    const root = createLogger.mock.results[0]?.value as winston.Logger;
+    for (const transport of root.transports) {
+      jest
+        .spyOn(transport, 'log')
+        .mockImplementation(
+          (info: Record<symbol, unknown>, done: () => void) => {
+            lines.push(String(info[MESSAGE]));
+            done();
+          }
+        );
+    }
+  });
+
+  if (logger === undefined) throw new TypeError('The logger did not load');
+  return { logger, lines: () => [...lines] };
+};
+
 const buildTestLogger = (): {
   logger: AppLogger;
   rootLogger: FakeLoggerInstance;
@@ -166,7 +188,6 @@ const buildTestLogger = (): {
 
   jest.isolateModules(() => {
     jest.doMock('winston', () => ({ __esModule: true, default: fakeWinston }));
-    jest.doMock('winston-mongodb', () => ({}));
     jest.doMock(ENVS_MODULE, () => ({
       getLoggerEnv: () => ({ NODE_ENV: 'test', TEST_LOGS: false })
     }));
@@ -187,24 +208,32 @@ const buildTestLogger = (): {
 describe('logger plugin transports', () => {
   afterEach(() => {
     jest.resetModules();
+    jest.restoreAllMocks();
+  });
+
+  describe.each(['production', 'development', 'test'])(
+    'under %s',
+    (nodeEnv) => {
+      it('should write only to the console when the export is off', () => {
+        const loaded = loadLogger({ NODE_ENV: nodeEnv, TEST_LOGS: false });
+
+        expect(rootTransports(loaded)).toEqual(['console']);
+      });
+    }
+  );
+
+  describe.each(['production', 'development'])('under %s', (nodeEnv) => {
+    it('should write only to the console and the OTLP export when the export is on', () => {
+      const loaded = loadLogger(
+        { NODE_ENV: nodeEnv, TEST_LOGS: false },
+        { logExportEnabled: true }
+      );
+
+      expect(rootTransports(loaded)).toEqual(['console', 'otlp']);
+    });
   });
 
   describe('under test', () => {
-    it('should build no file transport', () => {
-      const winston = loadLoggerWith({ NODE_ENV: 'test', TEST_LOGS: false });
-
-      expect(winston.transports.File).not.toHaveBeenCalled();
-    });
-
-    it('should build no rotated file transport', () => {
-      const { dailyRotateFile } = loadLogger({
-        NODE_ENV: 'test',
-        TEST_LOGS: false
-      });
-
-      expect(dailyRotateFile).not.toHaveBeenCalled();
-    });
-
     it('should keep the console silent by default', () => {
       const winston = loadLoggerWith({ NODE_ENV: 'test', TEST_LOGS: false });
 
@@ -219,75 +248,111 @@ describe('logger plugin transports', () => {
       expect(consoleOptions(winston)).toEqual([
         expect.objectContaining({ silent: false })
       ]);
-      expect(winston.transports.File).not.toHaveBeenCalled();
     });
   });
 
   describe('under development', () => {
-    it('should build both rotated file transports and a printing console', () => {
-      const { winston, dailyRotateFile } = loadLogger({
+    it('should print colored lines to the console', () => {
+      const winston = loadLoggerWith({
         NODE_ENV: 'development',
         TEST_LOGS: false
       });
 
-      expect(dailyRotateFile).toHaveBeenCalledTimes(2);
-      expect(winston.transports.File).not.toHaveBeenCalled();
       expect(consoleOptions(winston)).toEqual([
         expect.objectContaining({ silent: false })
       ]);
+      expect(winston.format.colorize).toHaveBeenCalledWith({ all: true });
+    });
+
+    it('should write the colored line format unchanged', () => {
+      const { logger, lines } = loadRealLogger({
+        NODE_ENV: 'development',
+        TEST_LOGS: false
+      });
+
+      logger.info('Bed created', { bedId: 'bed-1' });
+
+      expect(lines()).toHaveLength(1);
+      expect(lines()[0]).toContain(ANSI_ESCAPE);
+      expect(lines()[0]).toContain('consoleShape');
+      expect(lines()[0]).toContain('bedId=bed-1');
     });
   });
 
   describe('under production', () => {
-    it('should build both rotated file transports and no console', () => {
-      const { winston, dailyRotateFile } = loadLogger({
+    it('should write every level of the console as JSON to standard output', () => {
+      const winston = loadLoggerWith({
         NODE_ENV: 'production',
         TEST_LOGS: false
       });
 
-      expect(dailyRotateFile).toHaveBeenCalledTimes(2);
-      expect(winston.transports.Console).not.toHaveBeenCalled();
+      expect(consoleOptions(winston)).toEqual([{ format: JSON_FORMAT }]);
     });
 
-    it('should write one file per UTC day for info and for errors, kept 89 days', () => {
-      const { dailyRotateFile } = loadLogger({
+    it('should write each entry as one line that parses as one JSON object', () => {
+      const { logger, lines } = loadRealLogger({
         NODE_ENV: 'production',
         TEST_LOGS: false
       });
 
-      expect(rotatedFileOptions(dailyRotateFile)).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            filename: 'logs/info-%DATE%.log',
-            maxFiles: '89d',
-            utc: true
-          }),
-          expect.objectContaining({
-            filename: 'logs/error-%DATE%.log',
-            level: 'error',
-            maxFiles: '89d',
-            utc: true
-          })
-        ])
+      logger.warn(
+        'MongoDB connection failed, retrying',
+        new TypeError('down'),
+        {
+          attempt: 1
+        }
       );
+
+      expect(lines()).toHaveLength(1);
+      expect(lines()[0]).not.toContain('\n');
+      expect(JSON.parse(lines()[0] ?? '')).toEqual({
+        level: 'warn',
+        service: 'consoleShape',
+        timestamp: expect.stringMatching(ISO_8601) as unknown,
+        message: 'MongoDB connection failed, retrying',
+        error: expect.stringContaining('TypeError: down') as unknown,
+        attempt: 1
+      });
     });
-  });
 
-  describe('log retention', () => {
-    it('should let the database expire stored logs after the same 90 days', () => {
-      const { winston, attachMongoTransport } = loadLogger({
+    it('should mask a sensitive field in the console line', () => {
+      const { logger, lines } = loadRealLogger({
         NODE_ENV: 'production',
         TEST_LOGS: false
       });
 
-      attachMongoTransport({});
+      logger.info('Login refused', {
+        password: seeded.secret,
+        detail: seeded.email
+      });
 
-      expect(winston.transports.MongoDB).toHaveBeenCalledWith(
-        expect.objectContaining({
-          collection: 'logs',
-          expireAfterSeconds: NINETY_DAYS_IN_SECONDS
-        })
-      );
+      expect(JSON.parse(lines()[0] ?? '')).toMatchObject({
+        password: REDACTED,
+        detail: REDACTED
+      });
+      expect(lines().join('')).not.toContain(seeded.secret);
+      expect(lines().join('')).not.toContain(seeded.email);
+    });
+
+    it('should write no export-only or local-only value in the console line', () => {
+      const { logger, lines } = loadRealLogger({
+        NODE_ENV: 'production',
+        TEST_LOGS: false
+      });
+      const rawError = new TypeError('raw only for the export');
+
+      logger.error('Request failed', rawError, { requestId: 'req-1' });
+
+      const keys = Object.keys(JSON.parse(lines()[0] ?? '') as object);
+      expect(keys.toSorted((a, b) => a.localeCompare(b))).toEqual([
+        'error',
+        'level',
+        'message',
+        'requestId',
+        'service',
+        'timestamp'
+      ]);
+      expect(lines()[0]).not.toContain(ANSI_ESCAPE);
     });
   });
 
@@ -396,7 +461,7 @@ describe('logger plugin transports', () => {
       expect(otlpTransport).not.toHaveBeenCalled();
     });
 
-    it('should keep the JSON written to files unchanged by the export-only fields', () => {
+    it('should keep the console JSON unchanged by the export-only and local-only fields', () => {
       const plain = buildWinstonEntry({ level: 'error', meta: { attempt: 1 } });
       const withExportFields = {
         ...buildWinstonEntry({

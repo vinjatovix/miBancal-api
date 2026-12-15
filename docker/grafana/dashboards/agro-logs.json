@@ -19,11 +19,43 @@
         "label": "Logs",
         "type": "datasource",
         "query": "loki",
-        "current": {},
+        "current": {
+          "selected": true,
+          "text": "Loki",
+          "value": "loki"
+        },
         "hide": 0,
         "refresh": 1,
         "regex": "",
         "options": []
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "${datasource}"
+        },
+        "definition": "label_values(deployment_environment_name)",
+        "query": {
+          "type": 1,
+          "label": "deployment_environment_name",
+          "stream": "",
+          "refId": "LokiVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "multi": false,
+        "includeAll": false,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": "local",
+          "value": "local"
+        },
+        "options": [],
+        "hide": 0,
+        "regex": ""
       },
       {
         "name": "service",
@@ -128,7 +160,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum(count_over_time({service_name=\"agro-api\"} | http_response_status_code!=\"\" [$__range]))",
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" [$__range]))",
           "editorMode": "code",
           "queryType": "instant"
         }
@@ -190,7 +222,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum(count_over_time({service_name=\"agro-api\"} | http_response_status_code >= 500 [$__range]))",
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code >= 500 [$__range]))",
           "editorMode": "code",
           "queryType": "instant"
         }
@@ -248,7 +280,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum(count_over_time({service_name=\"agro-api\"} | http_response_status_code >= 400 | http_response_status_code < 500 [$__range]))",
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code >= 400 | http_response_status_code < 500 [$__range]))",
           "editorMode": "code",
           "queryType": "instant"
         }
@@ -307,7 +339,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "quantile_over_time(0.95, {service_name=\"agro-api\"} | http_response_status_code!=\"\" | unwrap http_server_request_duration_ms [$__range]) by ()",
+          "expr": "quantile_over_time(0.95, {deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" | unwrap http_server_request_duration_ms [$__range]) by ()",
           "editorMode": "code",
           "queryType": "instant"
         }
@@ -370,7 +402,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum(count_over_time({service_name=~\"$service\"} | detected_level=\"error\" [$__range]))",
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=\"error\" [$__range]))",
           "editorMode": "code",
           "queryType": "instant"
         }
@@ -429,7 +461,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum(count_over_time({service_name=~\"$service\"} | detected_level=\"warn\" [$__range]))",
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=\"warn\" [$__range]))",
           "editorMode": "code",
           "queryType": "instant"
         }
@@ -495,7 +527,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (detected_level) (count_over_time({service_name=~\"$service\"} | detected_level=~\"$level\" | line_format `{{__line__}}{{if .url_path}} {{.http_request_method}} {{.url_path}}{{end}}{{if .http_response_status_code}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms{{end}}{{if .request_id}} requestId={{.request_id}}{{end}}{{if .client_address}} {{.client_address}}{{end}}{{if .user_agent_original}} ua=\"{{.user_agent_original}}\"{{end}}` |~ `(?i)${search:regex}` [$__auto]))",
+          "expr": "sum by (detected_level) (count_over_time({deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=~\"$level\" | line_format `{{__line__}}{{if .url_path}} {{.http_request_method}} {{.url_path}}{{end}}{{if .http_response_status_code}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms{{end}}{{if .request_id}} requestId={{.request_id}}{{end}}{{if .client_address}} {{.client_address}}{{end}}{{if .user_agent_original}} ua=\"{{.user_agent_original}}\"{{end}}` |~ `(?i)${search:regex}` [$__auto]))",
           "editorMode": "code",
           "queryType": "range",
           "legendFormat": "{{detected_level}}"
@@ -535,7 +567,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "{service_name=~\"$service\"} | detected_level=~\"$level\" | line_format `{{__line__}}{{if .url_path}} {{.http_request_method}} {{.url_path}}{{end}}{{if .http_response_status_code}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms{{end}}{{if .request_id}} requestId={{.request_id}}{{end}}{{if .client_address}} {{.client_address}}{{end}}{{if .user_agent_original}} ua=\"{{.user_agent_original}}\"{{end}}` |~ `(?i)${search:regex}`",
+          "expr": "{deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=~\"$level\" | line_format `{{__line__}}{{if .url_path}} {{.http_request_method}} {{.url_path}}{{end}}{{if .http_response_status_code}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms{{end}}{{if .request_id}} requestId={{.request_id}}{{end}}{{if .client_address}} {{.client_address}}{{end}}{{if .user_agent_original}} ua=\"{{.user_agent_original}}\"{{end}}` |~ `(?i)${search:regex}`",
           "editorMode": "code",
           "queryType": "range"
         }
@@ -601,7 +633,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (http_response_status_code) (count_over_time({service_name=\"agro-api\"} | http_response_status_code!=\"\" [$__auto]))",
+          "expr": "sum by (http_response_status_code) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" [$__auto]))",
           "editorMode": "code",
           "queryType": "range",
           "legendFormat": "{{http_response_status_code}}"
@@ -655,7 +687,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, quantile_over_time(0.95, {service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_route!=\"unmatched\" | unwrap http_server_request_duration_ms [$__auto]) by (http_route))",
+          "expr": "topk(10, quantile_over_time(0.95, {deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_route!=\"unmatched\" | unwrap http_server_request_duration_ms [$__auto]) by (http_route))",
           "editorMode": "code",
           "queryType": "range",
           "legendFormat": "{{http_route}}"
@@ -706,7 +738,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, sum by (http_request_method, http_route) (count_over_time({service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_route!=\"unmatched\" [$__range])))",
+          "expr": "topk(10, sum by (http_request_method, http_route) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_route!=\"unmatched\" [$__range])))",
           "editorMode": "code",
           "queryType": "instant",
           "legendFormat": "{{http_request_method}} {{http_route}}"
@@ -745,7 +777,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "{service_name=\"agro-api\"} | http_response_status_code >= 400 | line_format `{{.http_request_method}} {{.url_path}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms`",
+          "expr": "{deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code >= 400 | line_format `{{.http_request_method}} {{.url_path}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms`",
           "editorMode": "code",
           "queryType": "range"
         }
@@ -784,7 +816,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "{service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_server_request_duration_ms > 100 | line_format `{{.http_request_method}} {{.url_path}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms`",
+          "expr": "{deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_server_request_duration_ms > 100 | line_format `{{.http_request_method}} {{.url_path}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms`",
           "editorMode": "code",
           "queryType": "range"
         }
@@ -850,7 +882,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (service_name) (count_over_time({service_name=~\"$service\"} [$__auto]))",
+          "expr": "sum by (service_name) (count_over_time({deployment_environment_name=\"$environment\", service_name=~\"$service\"} [$__auto]))",
           "editorMode": "code",
           "queryType": "range",
           "legendFormat": "{{service_name}}"
@@ -904,7 +936,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (service_name, detected_level) (count_over_time({service_name=~\"$service\"} | detected_level=~\"warn|error\" [$__auto]))",
+          "expr": "sum by (service_name, detected_level) (count_over_time({deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=~\"warn|error\" [$__auto]))",
           "editorMode": "code",
           "queryType": "range",
           "legendFormat": "{{service_name}} {{detected_level}}"
@@ -968,7 +1000,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum(count_over_time({service_name=\"consumer-worker\"} | event=\"domain-event.dead-lettered\" [$__range]))",
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=\"consumer-worker\"} | event=\"domain-event.dead-lettered\" [$__range]))",
           "editorMode": "code",
           "queryType": "instant"
         }
@@ -1006,7 +1038,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "{service_name=~\"outbox-worker|consumer-worker|weather-worker\"} | detected_level=~\"warn|error\"",
+          "expr": "{deployment_environment_name=\"$environment\", service_name=~\"outbox-worker|consumer-worker|weather-worker\"} | detected_level=~\"warn|error\"",
           "editorMode": "code",
           "queryType": "range"
         }
