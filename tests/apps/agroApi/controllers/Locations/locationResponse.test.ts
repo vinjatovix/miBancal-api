@@ -20,8 +20,17 @@ describe('toLocationResponse', () => {
       createdAt: location.metadata.createdAt,
       createdBy: location.metadata.createdBy,
       updatedAt: location.metadata.updatedAt,
-      updatedBy: location.metadata.updatedBy
+      updatedBy: location.metadata.updatedBy,
+      version: location.version
     });
+  });
+
+  it('carries the location version so list items can be written with If-Match', () => {
+    const location = LocationFactory.domainBase({ version: 3 });
+
+    const response = toLocationResponse(location);
+
+    expect(response.version).toBe(3);
   });
 
   it('never leaks internal status fields', () => {

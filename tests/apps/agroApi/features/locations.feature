@@ -100,9 +100,12 @@ Feature: User Locations
             """
             {
                 "id": "11111111-1111-4111-8111-111111111121",
-                "name": "Parcela con coordenadas"
+                "name": "Parcela con coordenadas",
+                "version": 1
             }
             """
+        And the response body should not have the fields "latitude,longitude"
+        And response matches OpenAPI contract
 
     Scenario: Adding coordinates to a coordinate-less location succeeds
         Given a POST user request to "/api/v1/locations" with body

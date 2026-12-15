@@ -1,4 +1,6 @@
-# agro-back [![Version](https://img.shields.io/badge/Version-v1.0.0-blue.svg)](https://semver.org)
+# miBancal-api [![Version](https://img.shields.io/badge/Version-v2.0.1)](https://semver.org) <!-- x-release-please-version -->
+
+REST API behind [miBancal](https://www.mibancal.app), an app to plan and run a vegetable garden: beds and their crops, a plant catalog with companion relations, a seed bank, reminders, and pest and disease risk alerts driven by each site's weather.
 
 ## Quality report
 
@@ -13,10 +15,13 @@
 ## Architecture TL;DR
 
 - Express (layered architecture)
-- Domain-driven design (light, bounded contexts)
+- Domain-driven design (light, bounded contexts: Agro, Auth, PersonalData, Weather)
 - Awilix DI container per request scope
-- OpenAPI-driven contract validation
-- MongoDB persistence layer
+- OpenAPI-driven contract validation, request schemas with Zod
+- MongoDB persistence layer (native driver, `migrate-mongo` migrations)
+- Transactional outbox + Kafka event bus, with an outbox worker and a consumer worker
+- Weather worker (ERA5 history backfill and climatology)
+- OpenTelemetry logs, metrics and traces exported to Grafana
 - Resilient cache (Redis with in-memory fallback; optional, degrades gracefully)
 - Jest + Cucumber testing pyramid (unit / feature / contract)
 
@@ -27,13 +32,13 @@
 - Node.js version = 24.x (>= 24.22.1)
 - npm version >= 10.1.0
 
-A `.tool-versions` file is provided to easily work with [asdf](https://asdf-vm.com/)
+The Node.js version is pinned in `.tool-versions` for [asdf](https://asdf-vm.com/) and in `.nvmrc` for [nvm](https://github.com/nvm-sh/nvm) or [fnm](https://github.com/Schniz/fnm) (`nvm use`). CI reads `.nvmrc`.
 
 - Clone the repository:
 
 ```bash
-git clone https://github.com/vinjatovix/agro-back.git
-cd agro-back
+git clone https://github.com/vinjatovix/miBancal-api.git
+cd miBancal-api
 ```
 
 - Install dependencies:
@@ -44,7 +49,7 @@ npm install
 
 ### Usage
 
-Please rename `.env_example` to `.env` And fill in the variables.
+Copy `.env_example` to `.env` and fill in the variables.
 
 #### Run in dev mode
 
@@ -56,7 +61,7 @@ npm run dev:all
 
 This command:
 
-1. Executes `npm run docker:infra` in the background and waits until all containers (MongoDB, Kafka, Redis, Kafbat UI) are healthy and ready.
+1. Executes `npm run docker:infra` in the background and waits until all containers (MongoDB, Kafka, Redis, Kafbat UI, Grafana LGTM) are healthy and ready.
 2. Automatically launches all four services concurrently in the same terminal with distinct colored prefixes:
    - **Consumer Worker** (`consumer:dev`)
    - **Outbox Worker** (`worker:dev`)
@@ -85,25 +90,20 @@ The deployed weather worker is a Railway cron service that runs `npm run start:w
 
 #### Run the build
 
-You can build and run it locally with:
+Build and run the compiled API from `dist/`, to catch problems the dev server (`tsx`) hides, such as a missing asset or a path that only breaks once compiled. It still reads your `.env`:
 
 ```bash
 npm run start:local
 ```
 
-Or just with:
-
-```bash
-npm run docker:local
-```
-
 #### Architecture of workers (event bus & consumers)
 
-The HTTP API, the **outbox worker**, and the **consumer worker** are separate processes that share the same codebase:
+The HTTP API, the **outbox worker**, the **consumer worker** and the **weather worker** are separate processes that share the same codebase:
 
 - The **API**, inside each write transaction, stages domain events into the `outbox` collection.
 - The **outbox worker** tails that collection (via MongoDB change streams) and publishes staged events to Kafka downstream.
 - The **consumer worker** subscribes to Kafka topics (e.g. `agro.domain.events`) and processes incoming events.
+- The **weather worker** does not use the event bus: it backfills ERA5 history and computes climatology on a schedule (see [`docs/runbooks/weather-worker-one-shot.md`](docs/runbooks/weather-worker-one-shot.md)).
 
 See [`docs/spec/modules/event-bus.md`](docs/spec/modules/event-bus.md) for the full design.
 
@@ -111,7 +111,7 @@ The local Mongo from `npm run docker:infra` runs as replica set `rs0` (required 
 
 ### Setup Local Infrastructure
 
-- Starts local development infrastructure (MongoDB, Kafka broker, Redis, and Kafbat Web UI):
+- Starts local development infrastructure (MongoDB, Kafka broker, Redis, Kafbat Web UI and a Grafana LGTM stack):
 
 ```bash
 npm run docker:infra
@@ -123,20 +123,19 @@ npm run docker:infra
 npm run docker:infra:down
 ```
 
-- Provisioning the db
-  Provisioning the local mongo with cloud `$ENV` data
+- Provision the local Mongo with a copy of a cloud environment. It dumps the remote database, then replaces the local one with it:
 
 ```bash
-npm run restoreDB <env> <database> <user> <password>
+npm run restoreDB <ENV> <database> <user> <password>   # ENV: DES, PRE, PREINT or PRO
 ```
 
-- Or restore previous dumped data.
+> Use the development environment (`DES`). Any other environment holds real users' personal data, which should not leave it: copy it only when a problem cannot be reproduced otherwise, and delete the local copy afterwards.
+
+- Restore a dump taken earlier by `restoreDB`, without connecting to the cloud again:
 
 ```bash
-npm run restoreDump $ENV
+npm run restoreDump <ENV>
 ```
-
-> Note this will only work if previous data for such `$ENV` was dumped and restored before
 
 ### Local Kafka & Kafbat Web UI
 
@@ -160,6 +159,15 @@ To run Kafbat UI on a custom host port (e.g. `8085` if port `8080` is in use), s
 ```bash
 KAFKA_UI_PORT=8085 npm run docker:infra
 ```
+
+### Local observability (Grafana)
+
+`npm run docker:infra` also starts `agro-api-lgtm` (Grafana, Loki, Prometheus and Tempo). The `.env_example` already points `OTEL_EXPORTER_OTLP_ENDPOINT` at it, so every process exports its logs, metrics and traces once you restart it.
+
+- Grafana: `http://localhost:3030` (`LGTM_GRAFANA_PORT` to change it)
+- OTLP/HTTP receiver: `http://localhost:4318` (`LGTM_OTLP_HTTP_PORT` to change it)
+
+See the runbooks in [`docs/runbooks`](docs/runbooks) ([logs](docs/runbooks/local-observability-logs.md), [metrics](docs/runbooks/local-observability-metrics.md), [traces](docs/runbooks/local-observability-traces.md)). Tests never export.
 
 ### Cache (Redis, optional)
 
@@ -189,6 +197,8 @@ docker start agro-api-redis                             # recovers automatically
 ---
 
 ### Testing Strategy
+
+> `npm run docker:infra` must be running for `test:unit` (its `db` group), `test:unit:db` and `test:features`: they use the local MongoDB. Only `test:unit:nodb` runs without Docker.
 
 - Unit tests → domain logic (pure)
 - Feature tests → HTTP API (controllers + flow)
@@ -223,15 +233,74 @@ npm run test:unit:leaks  # slow diagnostic: shows where a leaked timer/socket wa
 npm run test
 ```
 
+### Quality checks
+
+```bash
+npm run check        # lint, typecheck, DI wiring and formatting, without tests
+npm run full-check   # format, lint, typecheck, build, circular dependencies and every test: run it before opening a PR
+```
+
+Git hooks (husky) run part of this for you:
+
+- **pre-commit**: ESLint and Prettier on the staged files, and the DI wiring check
+- **commit-msg**: [Conventional Commits](https://www.conventionalcommits.org) (commitlint)
+- **pre-push**: circular dependencies, lint and every test
+
+## API documentation
+
+- Swagger UI: `/docs` (served from `src/apps/agroApi/openapi/openapi.yaml`, the contract every response is tested against)
+- Health check: `GET /api/v1/health`
+
+## Deployment
+
+The API and the three workers run as separate services on [Railway](https://railway.com), in a `dev` and a `prod` environment, all built from this repository.
+
+| Service         | Start script                 | Runs                        |
+| --------------- | ---------------------------- | --------------------------- |
+| API             | `npm start`                  | Always                      |
+| Outbox worker   | `npm run start:worker`       | Always, exactly one replica |
+| Consumer worker | `npm run start:consumer`     | Always                      |
+| Weather worker  | `npm run start:weather:once` | Cron, every 6 h             |
+
+- Railway must run the `node --import …` command behind each script, not `npm`, so `SIGTERM` reaches the process and the last telemetry is flushed. The exact commands are in the [production observability runbook](docs/runbooks/production-observability.md#start-commands).
+- The API applies pending MongoDB migrations when it starts; there is no separate migration step.
+- Releases are cut by [release-please](https://github.com/googleapis/release-please) from `develop` (version, `CHANGELOG.md` and the badge above) and land on `main`.
+
+### Observability in production
+
+`dev` and `prod` send logs, metrics and traces over OTLP to Grafana Cloud. The label `deployment_environment_name` tells them apart, and the alert rules only fire for `prod`. No process writes log files or stores logs in MongoDB.
+
+The dashboards and alert rules live in `docker/grafana/`: the local stack loads them on start, and Grafana Cloud receives them through the upload script:
+
+```bash
+GRAFANA_CLOUD_URL=https://<stack>.grafana.net \
+GRAFANA_CLOUD_TOKEN=<service account token> \
+npm run grafana:upload
+```
+
+- The token is a service account token with dashboard and alerting write scopes. Keep it in your shell, never in a file of the repository.
+- A second run changes nothing. A change made in the Grafana UI is lost at the next upload: copy it into `docker/grafana/` first.
+
+Variables, alert rules, retention and how to read the `telemetry` console lines: [production observability runbook](docs/runbooks/production-observability.md).
+
+## Documentation
+
+- [`ARCHITECTURE.md`](ARCHITECTURE.md): layers and boundaries
+- [`CODING-CONVENTIONS.md`](CODING-CONVENTIONS.md): code and test conventions
+- [`docs/spec/modules`](docs/spec/modules): one spec per module (event bus, weather, reminders…)
+- [`docs/adr`](docs/adr): architecture decisions
+- [`docs/runbooks`](docs/runbooks): operational runbooks
+- [`docs/roadmap.md`](docs/roadmap.md): roadmap
+
 ## Contributing
 
 Feel free to contribute to this project but keep in mind the guidelines in [CONTRIBUTING.md](CONTRIBUTING.md)
 
-Open an issue or create a [pull request](https://github.com/vinjatovix/agro-back/pulls).
+Open an issue or create a [pull request](https://github.com/vinjatovix/miBancal-api/pulls).
 
 ### Bugs and Issues
 
-Please report [bugs](https://github.com/vinjatovix/agro-back/issues/new?assignees=&labels=&projects=&template=bug_report.md&title=), [issues](https://github.com/vinjatovix/agro-back/issues/new?assignees=&labels=&projects=&template=feature_request.md&title=) or [Report a vulnerability](https://github.com/vinjatovix/agro-back/security/advisories/new) at GitHub [Issues](https://github.com/vinjatovix/agro-back/issues).
+Please report [bugs](https://github.com/vinjatovix/miBancal-api/issues/new?assignees=&labels=&projects=&template=bug_report.md&title=), [issues](https://github.com/vinjatovix/miBancal-api/issues/new?assignees=&labels=&projects=&template=feature_request.md&title=) or [Report a vulnerability](https://github.com/vinjatovix/miBancal-api/security/advisories/new) at GitHub [Issues](https://github.com/vinjatovix/miBancal-api/issues).
 
 ## License
 
@@ -241,11 +310,11 @@ See [LICENSE](LICENSE) for details.
 
 ## Changelog
 
-[CHANGELOG](https://github.com/vinjatovix/agro-back/releases)
+[CHANGELOG.md](CHANGELOG.md), also published as [GitHub releases](https://github.com/vinjatovix/miBancal-api/releases).
 
 ## Repository
 
-<https://github.com/vinjatovix/agro-back>
+<https://github.com/vinjatovix/miBancal-api>
 
 ### Author
 

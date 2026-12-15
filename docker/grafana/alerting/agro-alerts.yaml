@@ -61,7 +61,7 @@ groups:
             Domain events are piling up in the outbox: the outbox worker is
             stopped or stuck, or Kafka is not accepting them. "No data" means
             the outbox worker is not exporting or cannot reach MongoDB.
-          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#outbox-events-waiting-over-5-minutes
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#outbox-events-waiting-over-5-minutes
 
       - uid: agro-dlq-message
         title: Domain event sent to the DLQ
@@ -111,7 +111,7 @@ groups:
             A consumer could not process an event after its retries, rejected
             it for good, or its retry header was corrupt. The rule resolves on
             its own after 24 hours without new dead letters.
-          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#domain-event-sent-to-the-dlq
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#domain-event-sent-to-the-dlq
 
       - uid: agro-api-5xx-ratio
         title: API 5xx responses above 5 %
@@ -164,7 +164,7 @@ groups:
             Only fires with at least 10 requests in the window, so a lone error
             on a quiet API does not page anyone. The 5 % threshold is
             provisional: review it after the first week of production traffic.
-          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#api-5xx-responses-above-5-
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#api-5xx-responses-above-5-
 
       - uid: agro-mongodb-unreachable
         title: MongoDB unreachable
@@ -214,7 +214,7 @@ groups:
             The MongoDB driver heartbeats every 10 seconds, so a minute
             without one means the process named by the job label lost the
             database. A stopped process sends nothing and does not fire.
-          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#mongodb-unreachable
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#mongodb-unreachable
 
       - uid: agro-kafka-unreachable
         title: Kafka unreachable
@@ -265,7 +265,7 @@ groups:
             without one means the consumer worker lost the brokers. The
             outbox worker's producer has no idle heartbeat; the outbox lag
             rule covers it.
-          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#kafka-unreachable
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#kafka-unreachable
 
       - uid: agro-mongodb-start-failure
         title: MongoDB connection failed at start
@@ -315,4 +315,4 @@ groups:
             heartbeat and the unreachable rule cannot fire for it. The rule
             matches the fixed message of MongoClientFactory; changing that
             text means changing this rule.
-          runbook_url: https://github.com/vinjatovix/agro-back/blob/develop/docs/runbooks/local-observability-metrics.md#mongodb-connection-failed-at-start
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#mongodb-connection-failed-at-start

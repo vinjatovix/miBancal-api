@@ -6,6 +6,10 @@
       "release-type": "node",
       "extra-files": [
         {
+          "type": "generic",
+          "path": "README.md"
+        },
+        {
           "type": "yaml",
           "path": "src/apps/agroApi/openapi/openapi.yaml",
           "jsonpath": "$.info.version"

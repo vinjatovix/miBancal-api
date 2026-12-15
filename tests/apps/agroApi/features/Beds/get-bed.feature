@@ -57,6 +57,41 @@ Feature: GetBed
             }
             """
 
+    Scenario: Get a bed with include=location omits the coordinates its location does not have
+        Given a POST user request to "/api/v1/locations" with body
+            """
+            {
+                "id": "e3333333-3333-4333-8333-333333333302",
+                "name": "Finca Sin Coordenadas"
+            }
+            """
+        Then the response status code should be 201
+        And a POST user request to "/api/v1/beds" with body
+            """
+            {
+                "id": "b3333333-3333-4333-8333-333333333302",
+                "name": "Bed Without Coordinates",
+                "width": 100,
+                "height": 200,
+                "depth": 30,
+                "locationId": "e3333333-3333-4333-8333-333333333302"
+            }
+            """
+        Then the response status code should be 201
+        When I send a GET user request to "/api/v1/beds/b3333333-3333-4333-8333-333333333302?include=location"
+        Then the response status code should be 200
+        And the response body should contain
+            """
+            {
+                "location": {
+                    "id": "e3333333-3333-4333-8333-333333333302",
+                    "name": "Finca Sin Coordenadas"
+                }
+            }
+            """
+        And the response body should not have the fields "location.latitude,location.longitude"
+        And response matches OpenAPI contract
+
     Scenario: Get a non-existing bed
         Given a GET user request to "/api/v1/beds/12384ea3-e55d-4f69-8b0c-b54cccb9f443"
         Then the response status code should be 404
