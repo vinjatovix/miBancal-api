@@ -36,7 +36,6 @@
     "start:weather": "node --import ./dist/src/apps/weatherWorker/instrumentation.js ./dist/src/apps/weatherWorker/index.js",
     "start:weather:once": "node --import ./dist/src/apps/weatherWorker/instrumentation.js ./dist/src/apps/weatherWorker/runOnce.js",
     "start:local": "npm run build && npm start",
-    "docker:local": "npm run build && docker compose up --build",
     "test": "npm run test:coverage",
     "test:coverage": "npm run test:clean:coverage && npm run test:all",
     "test:clean:coverage": "rm -rf coverage",
