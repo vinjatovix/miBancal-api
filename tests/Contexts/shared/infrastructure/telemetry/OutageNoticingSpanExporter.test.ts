@@ -9,18 +9,18 @@ import {
   buildReadableSpan,
   type FakeSpanExporter
 } from './__fixtures__/spanFixtures.js';
+import { captureNoticesByLevel } from './__fixtures__/telemetryNotices.js';
 
 describe('OutageNoticingSpanExporter', () => {
   let inner: FakeSpanExporter;
   let exporter: OutageNoticingSpanExporter;
-  let warn: jest.SpyInstance;
-  let info: jest.SpyInstance;
+  let warn: jest.Mock;
+  let info: jest.Mock;
 
   beforeEach(() => {
     inner = buildFakeSpanExporter();
     exporter = new OutageNoticingSpanExporter(inner);
-    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    ({ warn, info } = captureNoticesByLevel());
   });
 
   afterEach(() => {
@@ -41,9 +41,13 @@ describe('OutageNoticingSpanExporter', () => {
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(EXPORT_FAILURE.message)
+      expect.any(String),
+      expect.objectContaining({ cause: EXPORT_FAILURE.message })
     );
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Trace export'));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('Trace export'),
+      expect.objectContaining({ signal: 'Trace' })
+    );
     expect(info).not.toHaveBeenCalled();
   });
 

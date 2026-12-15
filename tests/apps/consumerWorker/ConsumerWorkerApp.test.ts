@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+
 import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { EachBatchPayload } from 'kafkajs';
 import type { MongoClient } from 'mongodb';
@@ -11,6 +13,7 @@ import type {
 import { ConsumerDispatchFailure } from '../../../src/Contexts/shared/application/consumers/index.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
 import { createError } from '../../../src/shared/errors/index.js';
+import { buildFakeHeartbeatGauge } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/fakeHeartbeatGauge.js';
 import {
   startTestTracing,
   type TestTracing
@@ -95,7 +98,13 @@ const buildHarness = () => {
   let eachBatchHandler:
     ((payload: EachBatchPayload) => Promise<void>) | undefined;
 
+  const consumerEvents = new EventEmitter();
   const kafkaConsumer = {
+    events: { HEARTBEAT: 'consumer.heartbeat' },
+    on: jest.fn((event: string, listener: () => void) => {
+      consumerEvents.on(event, listener);
+      return () => consumerEvents.off(event, listener);
+    }),
     connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
     disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
     subscribe: jest.fn<Promise<void>, [unknown]>().mockResolvedValue(undefined),
@@ -158,7 +167,10 @@ const buildHarness = () => {
       .mockResolvedValue(1209600)
   };
 
+  const heartbeatGauge = buildFakeHeartbeatGauge();
+
   const resolveMap: Record<string, unknown> = {
+    dependencyHeartbeatGauge: heartbeatGauge,
     processedEventsRepository,
     kafkaConsumer,
     consumerDispatcher,
@@ -173,7 +185,11 @@ const buildHarness = () => {
 
   const close = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
   const db = jest.fn().mockReturnValue({});
-  const client = { db, close } as unknown as MongoClient;
+  const clientEvents = new EventEmitter();
+  const client = Object.assign(clientEvents, {
+    db,
+    close
+  }) as unknown as MongoClient;
   const connect = jest.fn<Promise<MongoClient>, []>().mockResolvedValue(client);
 
   const buildContainer = jest.fn(
@@ -249,6 +265,9 @@ const buildHarness = () => {
   return {
     app,
     logger,
+    heartbeatGauge,
+    clientEvents,
+    consumerEvents,
     kafkaConsumer,
     consumerDispatcher,
     retryRouter,
@@ -281,6 +300,36 @@ const validEnvelope = (): string =>
   });
 
 describe('ConsumerWorkerApp', () => {
+  describe('dependency heartbeats', () => {
+    it('records a MongoDB heartbeat for each successful server heartbeat', async () => {
+      const { app, heartbeatGauge, clientEvents } = buildHarness();
+      await app.start();
+
+      clientEvents.emit('serverHeartbeatSucceeded');
+
+      expect(heartbeatGauge.start).toHaveBeenCalledTimes(1);
+      expect(heartbeatGauge.heartbeat.mock.calls).toEqual([['mongodb']]);
+    });
+
+    it('records a Kafka heartbeat for each consumer group heartbeat', async () => {
+      const { app, heartbeatGauge, consumerEvents } = buildHarness();
+      await app.start();
+
+      consumerEvents.emit('consumer.heartbeat');
+
+      expect(heartbeatGauge.heartbeat.mock.calls).toEqual([['kafka']]);
+    });
+
+    it('stops measuring the heartbeats when it stops', async () => {
+      const { app, heartbeatGauge } = buildHarness();
+      await app.start();
+
+      await app.stop();
+
+      expect(heartbeatGauge.stop).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('startup', () => {
     it('connects the retry producer, ensures retry/DLQ topics, and subscribes to main + retry topics only', async () => {
       const { app, kafkaConsumer, kafkaRetryProducer, messagePublisher } =

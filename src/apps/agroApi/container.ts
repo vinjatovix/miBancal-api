@@ -45,6 +45,10 @@ import { createMailer } from '../../Contexts/shared/infrastructure/mailer/index.
 import { MongoOutboxRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoOutboxRepository.js';
 import { MongoUnitOfWork } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import {
+  agroMeter,
+  DependencyHeartbeatGauge
+} from '../../Contexts/shared/infrastructure/telemetry/index.js';
+import {
   buildLogger,
   type AppLogger
 } from '../../Contexts/shared/plugins/index.js';
@@ -172,7 +176,15 @@ export function buildExplicitRegistrations({
         })
     ).singleton(),
     lunarEphemeris: asClass(AstronomyEngineLunarEphemeris).singleton(),
-    siteWeatherReader: asClass(OutlookSiteWeatherReader).scoped()
+    siteWeatherReader: asClass(OutlookSiteWeatherReader).scoped(),
+    dependencyHeartbeatGauge: asFunction(
+      () =>
+        new DependencyHeartbeatGauge({
+          meter: agroMeter(),
+          now: Date.now,
+          dependencies: ['mongodb']
+        })
+    ).singleton()
   };
 }
 

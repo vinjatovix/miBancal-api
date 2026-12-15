@@ -36,6 +36,7 @@ import {
   type DbTestContext
 } from '../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { random } from '../../../shared/fixtures/random.js';
+import { buildFakeHeartbeatGauge } from '../telemetry/__fixtures__/fakeHeartbeatGauge.js';
 import {
   startTestTracing,
   type TestTracing
@@ -156,8 +157,11 @@ const buildApp = (): ConsumerWorkerApp => {
       seek: (position: Parameters<Consumer['seek']>[0]) =>
         consumer.seek(position),
       resume: (topics: Parameters<Consumer['resume']>[0]) =>
-        consumer.resume(topics)
+        consumer.resume(topics),
+      events: consumer.events,
+      on: consumer.on.bind(consumer)
     },
+    dependencyHeartbeatGauge: buildFakeHeartbeatGauge(),
     kafkaRetryProducer: retryProducer,
     messagePublisher,
     retryContext,
@@ -194,7 +198,8 @@ const buildApp = (): ConsumerWorkerApp => {
     connect: () =>
       Promise.resolve({
         db: () => ({}),
-        close: () => Promise.resolve()
+        close: () => Promise.resolve(),
+        on: () => undefined
       } as unknown as MongoClient),
     buildContainer: (_deps: CreateConsumerContainerDeps) =>
       ({

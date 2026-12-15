@@ -1,9 +1,18 @@
 import { inspect } from 'node:util';
 
-import { REDACTED } from '../../../../../src/Contexts/shared/plugins/masking/fieldRules.js';
 import type { MongoConfig } from '../../../../../src/shared/infrastructure/persistence/mongo/interfaces/index.js';
 import { MongoClientFactory } from '../../../../../src/shared/infrastructure/persistence/mongo/MongoClientFactory.js';
+import type * as RecordedLogger from '../../../../Contexts/Auth/application/__fixtures__/recordedLogger.js';
+import { recordedLogger } from '../../../../Contexts/Auth/application/__fixtures__/recordedLogger.js';
 import { seeded } from '../../../../Contexts/shared/plugins/masking/__fixtures__/seededValues.js';
+
+jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
+  jest
+    .requireActual<typeof RecordedLogger>(
+      '../../../../Contexts/Auth/application/__fixtures__/recordedLogger.js'
+    )
+    .loggerPluginMock()
+);
 
 const createIndex = jest.fn();
 const collection = jest.fn(() => ({ createIndex }));
@@ -14,6 +23,9 @@ const close = jest.fn(() => Promise.resolve());
 jest.mock('mongodb', () => ({
   MongoClient: jest.fn(() => ({ connect, close, db }))
 }));
+
+const RETRY_INTERVAL_MS = 5000;
+const MAX_ATTEMPTS = 3;
 
 const { MongoClient: mockMongoClient } = jest.requireMock<{
   MongoClient: jest.Mock;
@@ -88,24 +100,72 @@ describe('MongoClientFactory', () => {
     expect(inspect(refused)).not.toContain(seeded.secret);
   });
 
-  it('should mask personal data in the final connection failure', async () => {
-    jest.useFakeTimers();
-    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const written = jest
-      .spyOn(console, 'error')
-      .mockImplementation(() => undefined);
-    const failure = new TypeError(`auth failed for ${seeded.email}`);
-    connect.mockRejectedValue(failure);
-
-    const refused = expect(
-      MongoClientFactory.createClient('failing-ctx', buildConfig())
-    ).rejects.toBe(failure);
-    await jest.runAllTimersAsync();
-    await refused;
-
-    expect((written.mock.calls[0]?.[1] as Error).message).toBe(
-      `auth failed for ${REDACTED}`
+  it('should log the connection through the logger', async () => {
+    const consoleSpies = ['info', 'warn', 'error'].map((method) =>
+      jest.spyOn(console, method as 'info')
     );
-    expect(inspect(written.mock.calls)).not.toContain(seeded.email);
+
+    await MongoClientFactory.createClient('logged-ctx', buildConfig());
+
+    expect(recordedLogger.info).toHaveBeenCalledWith(
+      'MongoDB client connected'
+    );
+    consoleSpies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+    await MongoClientFactory.closeClient('logged-ctx');
+  });
+
+  describe('when every connection attempt fails', () => {
+    const failure = new TypeError(`auth failed for ${seeded.email}`);
+
+    const failEveryAttempt = async (): Promise<void> => {
+      jest.useFakeTimers();
+      connect.mockRejectedValue(failure);
+      const refused = expect(
+        MongoClientFactory.createClient('failing-ctx', buildConfig())
+      ).rejects.toBe(failure);
+      await jest.runAllTimersAsync();
+      await refused;
+    };
+
+    it('should warn once per retry with the error and the attempt', async () => {
+      await failEveryAttempt();
+
+      expect(recordedLogger.warn.mock.calls).toEqual(
+        [1, 2].map((attempt) => [
+          'MongoDB connection failed, retrying',
+          failure,
+          {
+            attempt,
+            maxAttempts: MAX_ATTEMPTS,
+            retryInMs: RETRY_INTERVAL_MS
+          }
+        ])
+      );
+    });
+
+    it('should log one error after the last attempt', async () => {
+      await failEveryAttempt();
+
+      expect(recordedLogger.error.mock.calls).toEqual([
+        [
+          'MongoDB connection failed after all attempts',
+          failure,
+          { maxAttempts: MAX_ATTEMPTS }
+        ]
+      ]);
+    });
+
+    it('should write nothing to the console', async () => {
+      const consoleSpies = ['info', 'warn', 'error', 'log'].map((method) =>
+        jest.spyOn(console, method as 'info')
+      );
+
+      await failEveryAttempt();
+
+      consoleSpies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
+      expect(inspect(consoleSpies.map((spy) => spy.mock.calls))).not.toContain(
+        seeded.email
+      );
+    });
   });
 });

@@ -1,7 +1,12 @@
-import { stopTelemetry } from '../../Contexts/shared/infrastructure/telemetry/index.js';
+import {
+  reportMissingInstrumentation,
+  stopTelemetry
+} from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import { buildLogger } from '../../Contexts/shared/plugins/index.js';
 import { createFatalErrorExit, installCrashGuards } from '../shared/index.js';
 import { ConsumerWorkerApp } from './ConsumerWorkerApp.js';
+
+reportMissingInstrumentation(process.env);
 
 const logger = buildLogger('consumerWorker');
 const exitOnFatalError = createFatalErrorExit({ logger });

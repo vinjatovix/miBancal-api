@@ -6,7 +6,11 @@ import type {
   OutboxWatchdog
 } from '../../Contexts/shared/application/outbox/index.js';
 import { isConnectableEventForwarder } from '../../Contexts/shared/application/outbox/index.js';
-import type { OutboxLagGauge } from '../../Contexts/shared/infrastructure/telemetry/index.js';
+import {
+  type DependencyHeartbeatGauge,
+  type OutboxLagGauge,
+  trackMongoHeartbeats
+} from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
 import {
   DBClientFactory,
@@ -38,6 +42,7 @@ export class OutboxWorkerApp {
   private tailer?: OutboxTailer;
   private watchdog?: OutboxWatchdog;
   private lagGauge?: OutboxLagGauge;
+  private heartbeatGauge?: DependencyHeartbeatGauge;
   private connectableForwarder?: ConnectableEventForwarder;
 
   constructor({
@@ -70,6 +75,9 @@ export class OutboxWorkerApp {
     this.watchdog = container.resolve('watchdog');
     this.lagGauge = container.resolve('outboxLagGauge');
     this.lagGauge.start();
+    this.heartbeatGauge = container.resolve('dependencyHeartbeatGauge');
+    this.heartbeatGauge.start();
+    trackMongoHeartbeats(this.client, this.heartbeatGauge);
 
     const eventForwarder = container.resolve('eventForwarder');
     if (isConnectableEventForwarder(eventForwarder)) {
@@ -86,6 +94,7 @@ export class OutboxWorkerApp {
 
   public async stop(): Promise<void> {
     this.lagGauge?.stop();
+    this.heartbeatGauge?.stop();
 
     if (this.watchdog) {
       this.watchdog.stop();

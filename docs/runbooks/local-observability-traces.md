@@ -29,7 +29,7 @@ Tests (`NODE_ENV=test`) never export. Restart the processes after changing these
 
 To record one trace in ten, set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG=0.1`. The decision is taken where the trace starts and travels with the event, so a trace is recorded whole or not at all. Log entries of a discarded trace still carry a `trace_id`, with no trace behind it.
 
-When the stack is down, each process prints **one** `[telemetry] Trace export to the OTLP endpoint is failing…` warning and keeps serving and processing; when it comes back, one `…has recovered` line. Spans that could not be sent are lost.
+When the stack is down, each process prints **one** JSON `telemetry` line `Trace export to the OTLP endpoint is failing` and keeps serving and processing; when it comes back, one `…has recovered` line. Spans that could not be sent are lost.
 
 ## Find a trace
 

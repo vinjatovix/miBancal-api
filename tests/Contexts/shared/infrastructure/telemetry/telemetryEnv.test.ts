@@ -1,12 +1,16 @@
 import {
   batchLogProcessorLimits,
   batchSpanProcessorLimits,
+  deploymentEnvironment,
+  isDeployedEnvironmentRefused,
   isLogExportEnabled,
   isMetricExportEnabled,
   isTraceExportEnabled,
-  metricReaderLimits
+  metricReaderLimits,
+  replicaInstanceId
 } from '../../../../../src/Contexts/shared/infrastructure/telemetry/index.js';
 import {
+  buildDeployedTelemetryEnv,
   buildExportingTelemetryEnv,
   buildTelemetryEnv,
   LOCAL_OTLP_ENDPOINT
@@ -56,14 +60,15 @@ describe('isLogExportEnabled', () => {
     expect(isLogExportEnabled(env)).toBe(true);
   });
 
-  it.each(['production', 'development'])(
-    'should export under %s when an endpoint is set',
-    (nodeEnv) => {
-      const env = buildExportingTelemetryEnv({ NODE_ENV: nodeEnv });
+  it('should export under development when an endpoint is set', () => {
+    const env = buildExportingTelemetryEnv({ NODE_ENV: 'development' });
 
-      expect(isLogExportEnabled(env)).toBe(true);
-    }
-  );
+    expect(isLogExportEnabled(env)).toBe(true);
+  });
+
+  it('should export from a deployed process tagged with a deployed environment', () => {
+    expect(isLogExportEnabled(buildDeployedTelemetryEnv('prod'))).toBe(true);
+  });
 
   it('should keep exporting when the disable switch is not true', () => {
     const env = buildExportingTelemetryEnv({ OTEL_SDK_DISABLED: 'false' });
@@ -249,5 +254,133 @@ describe('batchSpanProcessorLimits', () => {
       scheduledDelayMillis: 500,
       exportTimeoutMillis: 3000
     });
+  });
+});
+
+describe('deploymentEnvironment', () => {
+  it('should default to local when no resource attribute is set', () => {
+    expect(deploymentEnvironment(buildTelemetryEnv())).toBe('local');
+  });
+
+  it('should default to local when the resource attributes name no environment', () => {
+    const env = buildTelemetryEnv({
+      OTEL_RESOURCE_ATTRIBUTES: 'service.version=1.2.3'
+    });
+
+    expect(deploymentEnvironment(env)).toBe('local');
+  });
+
+  it('should read the environment among other attributes and surrounding spaces', () => {
+    const env = buildTelemetryEnv({
+      OTEL_RESOURCE_ATTRIBUTES:
+        'service.version=1.2.3 , deployment.environment.name = prod ,team=agro'
+    });
+
+    expect(deploymentEnvironment(env)).toBe('prod');
+  });
+
+  it('should decode a percent-encoded environment', () => {
+    const env = buildTelemetryEnv({
+      OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=dev%2Dblue'
+    });
+
+    expect(deploymentEnvironment(env)).toBe('dev-blue');
+  });
+
+  it('should keep a malformed percent-encoded environment as written', () => {
+    const env = buildTelemetryEnv({
+      OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=dev%E0'
+    });
+
+    expect(deploymentEnvironment(env)).toBe('dev%E0');
+  });
+
+  it('should default to local when the environment is empty', () => {
+    const env = buildTelemetryEnv({
+      OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name= '
+    });
+
+    expect(deploymentEnvironment(env)).toBe('local');
+  });
+});
+
+describe('the gate for deployed processes', () => {
+  const exportSwitches = [
+    isLogExportEnabled,
+    isMetricExportEnabled,
+    isTraceExportEnabled
+  ];
+
+  it.each([
+    ['without an environment', undefined],
+    ['tagged local', 'local'],
+    ['tagged with an unknown environment', 'staging']
+  ])('should refuse every export from a deployed process %s', (_case, name) => {
+    const env = buildDeployedTelemetryEnv(name);
+
+    expect(exportSwitches.map((enabled) => enabled(env))).toEqual([
+      false,
+      false,
+      false
+    ]);
+    expect(isDeployedEnvironmentRefused(env)).toBe(true);
+  });
+
+  it.each(['dev', 'prod'])(
+    'should export every signal from a deployed process tagged %s',
+    (name) => {
+      const env = buildDeployedTelemetryEnv(name);
+
+      expect(exportSwitches.map((enabled) => enabled(env))).toEqual([
+        true,
+        true,
+        true
+      ]);
+      expect(isDeployedEnvironmentRefused(env)).toBe(false);
+    }
+  );
+
+  it('should export under local from a process that is not deployed', () => {
+    const env = buildExportingTelemetryEnv({ NODE_ENV: 'development' });
+
+    expect(isLogExportEnabled(env)).toBe(true);
+    expect(isDeployedEnvironmentRefused(env)).toBe(false);
+  });
+
+  it('should refuse nothing from a deployed process without an endpoint', () => {
+    const env = buildTelemetryEnv({ NODE_ENV: 'production' });
+
+    expect(isDeployedEnvironmentRefused(env)).toBe(false);
+  });
+
+  it('should stay off under test, whatever the environment', () => {
+    const env = buildExportingTelemetryEnv({
+      NODE_ENV: 'test',
+      OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=prod'
+    });
+
+    expect(exportSwitches.map((enabled) => enabled(env))).toEqual([
+      false,
+      false,
+      false
+    ]);
+    expect(isDeployedEnvironmentRefused(env)).toBe(false);
+  });
+});
+
+describe('replicaInstanceId', () => {
+  it('should return the replica id the host sets', () => {
+    const env = buildTelemetryEnv({ RAILWAY_REPLICA_ID: 'replica-7' });
+
+    expect(replicaInstanceId(env)).toBe('replica-7');
+  });
+
+  it.each([
+    ['unset', undefined],
+    ['empty', ' ']
+  ])('should return nothing when the replica id is %s', (_case, value) => {
+    const env = buildTelemetryEnv({ RAILWAY_REPLICA_ID: value });
+
+    expect(replicaInstanceId(env)).toBeUndefined();
   });
 });

@@ -93,7 +93,7 @@ export class Server {
   async listen(): Promise<void> {
     await migrations.up();
     const router = Router();
-    await registerRoutes(router);
+    await registerRoutes(router, this.logger);
     this.express.use(router);
     this.express.use(
       errorHandler({

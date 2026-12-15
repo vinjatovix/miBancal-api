@@ -18,6 +18,10 @@ import {
   type RetryRouter
 } from '../../Contexts/shared/application/consumers/index.js';
 import { type ProcessedEventsRepository } from '../../Contexts/shared/domain/events/index.js';
+import {
+  type DependencyHeartbeatGauge,
+  trackMongoHeartbeats
+} from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import { markActiveSpanFailed } from '../../Contexts/shared/infrastructure/telemetry/runInSpan.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
 import { createError } from '../../shared/errors/index.js';
@@ -86,6 +90,7 @@ export class ConsumerWorkerApp {
   private client?: MongoClient;
   private consumer?: Consumer;
   private retryProducer?: Producer;
+  private heartbeatGauge?: DependencyHeartbeatGauge;
   private periodicTasks: PeriodicTask[] = [];
 
   constructor({
@@ -122,6 +127,10 @@ export class ConsumerWorkerApp {
       logger: this.logger,
       consumerConfig: this.consumerConfig
     });
+    const heartbeatGauge = container.resolve('dependencyHeartbeatGauge');
+    this.heartbeatGauge = heartbeatGauge;
+    heartbeatGauge.start();
+    trackMongoHeartbeats(this.client, heartbeatGauge);
 
     await this.assertClaimsOutliveTopicRetention(
       container.resolve('processedEventsRepository')
@@ -147,6 +156,9 @@ export class ConsumerWorkerApp {
     await this.consumer.subscribe({ topics, fromBeginning: false });
     this.logger.info('Kafka consumer subscribed', { topics });
 
+    this.consumer.on(this.consumer.events.HEARTBEAT, () => {
+      heartbeatGauge.heartbeat('kafka');
+    });
     await this.consumer.run({
       eachBatchAutoResolve: false,
       eachBatch: (payload) => this.processBatch(payload, routing)
@@ -158,6 +170,7 @@ export class ConsumerWorkerApp {
   }
 
   public async stop(): Promise<void> {
+    this.heartbeatGauge?.stop();
     try {
       await Promise.all(this.periodicTasks.map((task) => task.stop()));
       this.periodicTasks = [];

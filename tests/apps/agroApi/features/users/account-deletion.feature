@@ -195,10 +195,6 @@ Feature: Account deletion
     Then the signed-in account should no longer be stored
     And the plant should still be stored as created and last edited by the erased gardener
 
-  Scenario: Stored application logs expire after the log retention of 90 days
-    When the indexes of the migrated "logs" collection are read
-    Then the index "timestamp_1" should expire documents after 90 days, the log retention of the code
-
-  Scenario: Stored change events expire after the log retention of 90 days
+  Scenario: Stored change events expire after 90 days, the erasure deadline
     When the indexes of the migrated "outbox" collection are read
-    Then the index "outbox_createdAt_ttl" should expire documents after 90 days, the log retention of the code
+    Then the index "outbox_createdAt_ttl" should expire documents after 90 days, the erasure deadline

@@ -1,5 +1,16 @@
 export * from './agroMeter.js';
 export {
+  DependencyHeartbeatGauge,
+  type DependencyHeartbeatGaugeDependencies,
+  type HeartbeatDependency,
+  type MongoHeartbeatSource,
+  trackMongoHeartbeats
+} from './DependencyHeartbeatGauge.js';
+export {
+  markInstrumentationLoaded,
+  reportMissingInstrumentation
+} from './instrumentationMarker.js';
+export {
   OtelConsumerFailureMetrics,
   type OtelConsumerFailureMetricsDependencies
 } from './OtelConsumerFailureMetrics.js';
@@ -16,3 +27,4 @@ export {
 } from './startTelemetry.js';
 export * from './stopTelemetry.js';
 export * from './telemetryEnv.js';
+export * from './writeTelemetryNotice.js';

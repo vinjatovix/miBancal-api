@@ -14,3 +14,18 @@ export const buildExportingTelemetryEnv = (
     OTEL_EXPORTER_OTLP_ENDPOINT: LOCAL_OTLP_ENDPOINT,
     ...overrides
   });
+
+export const deploymentEnvironmentAttribute = (name: string): string =>
+  `deployment.environment.name=${name}`;
+
+export const buildDeployedTelemetryEnv = (
+  environment: string | undefined,
+  overrides: NodeJS.ProcessEnv = {}
+): NodeJS.ProcessEnv =>
+  buildExportingTelemetryEnv({
+    NODE_ENV: 'production',
+    ...(environment !== undefined && {
+      OTEL_RESOURCE_ATTRIBUTES: deploymentEnvironmentAttribute(environment)
+    }),
+    ...overrides
+  });

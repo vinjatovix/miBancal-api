@@ -1,5 +1,4 @@
 import { EventEmitter } from 'node:events';
-import { inspect } from 'node:util';
 
 import {
   createFatalErrorExit,
@@ -49,28 +48,53 @@ describe('fatal errors', () => {
     expect(steps).toEqual(['logged', 'flushed', 'exited 1']);
   });
 
-  it('still writes the error to standard error', async () => {
+  it('writes nothing to the console when the logger works', async () => {
     const { exitOnFatalError } = buildExit();
-    const failure = new Error('boom');
 
-    await exitOnFatalError('Error starting the worker', failure);
+    await exitOnFatalError('Error starting the worker', new Error('boom'));
 
-    expect(consoleError).toHaveBeenCalledWith(
-      'Error starting the worker:',
-      failure
-    );
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
-  it('masks personal data on standard error', async () => {
-    const { exitOnFatalError } = buildExit();
+  describe('when the logger itself fails', () => {
+    const failingLogger = () => {
+      const built = buildExit();
+      built.logger.error.mockImplementation(() => {
+        throw new Error('logger down');
+      });
+      return built;
+    };
 
-    await exitOnFatalError('boom', new Error(`no user ${seeded.email}`));
+    it('writes one masked JSON line to the console instead', async () => {
+      const { exitOnFatalError } = failingLogger();
 
-    expect(consoleError).toHaveBeenCalledWith(
-      'boom:',
-      expect.objectContaining({ message: `no user ${REDACTED}` })
-    );
-    expect(inspect(consoleError.mock.calls)).not.toContain(seeded.email);
+      await exitOnFatalError(
+        'Error starting the worker',
+        new Error(`no user ${seeded.email}`)
+      );
+
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      const [firstCall] = consoleError.mock.calls as unknown[][];
+      const line = String(firstCall?.[0]);
+      expect(JSON.parse(line) as unknown).toEqual({
+        level: 'error',
+        service: 'fatalErrors',
+        timestamp: expect.any(String) as unknown,
+        message: 'Error starting the worker',
+        error: expect.stringContaining(`no user ${REDACTED}`) as unknown
+      });
+      expect(line).not.toContain(seeded.email);
+    });
+
+    it('still sends pending telemetry and exits once', async () => {
+      const { exitOnFatalError, steps, flush, exit } = failingLogger();
+
+      await exitOnFatalError('Error starting the worker', new Error('boom'));
+
+      expect(steps).toEqual(['flushed', 'exited 1']);
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('still exits when the error cannot be masked', async () => {
@@ -83,17 +107,6 @@ describe('fatal errors', () => {
     });
 
     expect(steps).toContain('exited 1');
-  });
-
-  it('still sends pending telemetry and exits when the logger itself fails', async () => {
-    const { exitOnFatalError, logger, steps } = buildExit();
-    logger.error.mockImplementation(() => {
-      throw new Error('logger down');
-    });
-
-    await exitOnFatalError('Error starting the worker', new Error('boom'));
-
-    expect(steps).toEqual(['flushed', 'exited 1']);
   });
 
   it('handles only the first fatal error when another arrives while exiting', async () => {

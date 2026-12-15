@@ -33,12 +33,14 @@ npm run docker:infra
 | ------------------------------------------------------------ | ----------------------------------------------------------------- |
 | `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`          | On. Unset or empty: off, and the SDK is not even loaded.          |
 | `OTEL_SDK_DISABLED=true`                                     | Off, even with an endpoint.                                       |
-| `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=local` | Optional: adds the `deployment_environment_name` label.           |
+| `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=local` | Optional: the code already tags every process `local` without it. |
 | `OTEL_BLRP_MAX_QUEUE_SIZE` (default 2048)                    | Most entries waiting to be sent; once full, new ones are dropped. |
 
 Tests (`NODE_ENV=test`) never export. Restart the processes after changing these variables: the npm scripts load each process's `instrumentation.ts` with `--import` before the entry point.
 
-When the stack is down, each process prints **one** `[telemetry] Log export to the OTLP endpoint is failing…` warning to the console and keeps running; when the stack comes back it prints one `…has recovered` line and the new entries arrive without a restart. On a normal stop, every process waits at most 5 seconds to send what is still queued.
+When the stack is down, each process prints **one** JSON line `{"level":"warn","service":"telemetry","message":"Log export to the OTLP endpoint is failing",…}` to the console and keeps running; when the stack comes back it prints one `…has recovered` line and the new entries arrive without a restart. On a normal stop, every process waits at most 5 seconds to send what is still queued. A process started without its `--import …instrumentation.ts` prints one `telemetry` error line and exports nothing; the npm scripts always load it.
+
+No process writes a `logs/` directory or the MongoDB `logs` collection any more: the console and Loki are the only outputs.
 
 ## What Loki indexes
 
@@ -73,7 +75,7 @@ No field holds the query string. The message text is fixed; the path is in `url_
 
 ## What is masked
 
-Every output (console, files, the `logs` collection and Loki) is masked before it is written; spans follow the same rules.
+Every output (console and Loki) is masked before it is written; spans follow the same rules.
 
 - A field whose name holds `password`, `token`, `authorization`, `cookie`, `secret`, `apikey`, `email`, `latitude`, `longitude`, `position`, `coordinates` or `username` shows `[REDACTED]`. `resumeToken` and `emailValidated` stay.
 - Emails, JWTs and `…token=` query or fragment values inside any text show `[REDACTED]`.
@@ -86,7 +88,7 @@ Run them in Grafana → Explore → Loki. The dashboard queries use `$__auto`, G
 
 ### Dashboard "Agro · Logs"
 
-Grafana → Dashboards → **Agro · Logs**, loaded from the repo on start. Three controls at the top filter it: **Service** and **Level** (several values, or All) and **Search**, a text that a log line must contain, without regard to case. Service filters the Errors and Warnings counters, the Search row and the two Services charts; Level and Search filter only the Search row. The API panels always show `agro-api`.
+Grafana → Dashboards → **Agro · Logs**, loaded from the repo on start. **Logs** picks the Loki datasource (default `loki`) and **Environment** one environment at a time (default `local`); every query filters `deployment_environment_name="$environment"`, so the same file serves the Grafana Cloud stack with `dev` or `prod`. Three more controls filter it: **Service** and **Level** (several values, or All) and **Search**, a text that a log line must contain, without regard to case. Service filters the Errors and Warnings counters, the Search row and the two Services charts; Level and Search filter only the Search row. The API panels always show `agro-api`.
 
 | Row      | Panels                                                                                                                                                                                  |
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

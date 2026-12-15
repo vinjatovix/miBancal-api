@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+
 import type { MongoClient } from 'mongodb';
 
 import type {
@@ -6,6 +8,7 @@ import type {
 } from '../../../src/apps/outboxWorker/container.js';
 import { OutboxWorkerApp } from '../../../src/apps/outboxWorker/OutboxWorkerApp.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { buildFakeHeartbeatGauge } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/fakeHeartbeatGauge.js';
 
 const buildLogger = (): AppLogger => ({
   debug: jest.fn(),
@@ -58,9 +61,15 @@ const buildHarness = () => {
     disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
   };
 
+  const heartbeatGauge = buildFakeHeartbeatGauge();
+
   const close = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
   const db = jest.fn().mockReturnValue({});
-  const client = { db, close } as unknown as MongoClient;
+  const clientEvents = new EventEmitter();
+  const client = Object.assign(clientEvents, {
+    db,
+    close
+  }) as unknown as MongoClient;
 
   const connect = jest.fn<Promise<MongoClient>, []>().mockResolvedValue(client);
 
@@ -74,6 +83,7 @@ const buildHarness = () => {
           if (name === 'watchdog') return watchdog;
           if (name === 'eventForwarder') return eventForwarder;
           if (name === 'outboxLagGauge') return lagGauge;
+          if (name === 'dependencyHeartbeatGauge') return heartbeatGauge;
           return undefined;
         })
       } as unknown as WorkerContainer;
@@ -92,6 +102,8 @@ const buildHarness = () => {
     tailer,
     watchdog,
     lagGauge,
+    heartbeatGauge,
+    clientEvents,
     eventForwarder,
     client,
     close,
@@ -184,6 +196,25 @@ describe('OutboxWorkerApp', () => {
       lagGauge.stop.mock.invocationCallOrder[0] ?? Infinity;
     const closeOrder = close.mock.invocationCallOrder[0] ?? -Infinity;
     expect(gaugeStopOrder).toBeLessThan(closeOrder);
+  });
+
+  it('records a MongoDB heartbeat for each successful server heartbeat', async () => {
+    const { app, heartbeatGauge, clientEvents } = buildHarness();
+    await app.start();
+
+    clientEvents.emit('serverHeartbeatSucceeded');
+
+    expect(heartbeatGauge.start).toHaveBeenCalledTimes(1);
+    expect(heartbeatGauge.heartbeat.mock.calls).toEqual([['mongodb']]);
+  });
+
+  it('stops measuring the heartbeats when it stops', async () => {
+    const { app, heartbeatGauge } = buildHarness();
+    await app.start();
+
+    await app.stop();
+
+    expect(heartbeatGauge.stop).toHaveBeenCalledTimes(1);
   });
 
   it('stops cleanly when starting failed before the lag gauge was resolved', async () => {

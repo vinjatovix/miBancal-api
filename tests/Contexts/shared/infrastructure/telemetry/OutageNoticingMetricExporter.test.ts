@@ -16,16 +16,16 @@ import {
   METRIC_EXPORT_FAILURE,
   METRIC_EXPORT_SUCCEEDED
 } from './__fixtures__/fakeMetricExporter.js';
+import { captureNoticesByLevel } from './__fixtures__/telemetryNotices.js';
 
-const METRIC_OUTAGE_NOTICE =
-  '[telemetry] Metric export to the OTLP endpoint is failing; the process keeps running and retries on the next export.';
+const METRIC_OUTAGE_NOTICE = 'Metric export to the OTLP endpoint is failing';
 
 describe('OutageNoticingMetricExporter', () => {
   let inner: FakeMetricExporter;
   let exporter: OutageNoticingMetricExporter;
   let metrics: ResourceMetrics;
-  let warn: jest.SpyInstance;
-  let info: jest.SpyInstance;
+  let warn: jest.Mock;
+  let info: jest.Mock;
 
   beforeEach(() => {
     inner = buildFakeMetricExporter();
@@ -33,8 +33,7 @@ describe('OutageNoticingMetricExporter', () => {
     metrics = buildEmptyResourceMetrics(
       resourceFromAttributes({ 'service.name': 'agro-api' })
     );
-    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    ({ warn, info } = captureNoticesByLevel());
   });
 
   afterEach(() => {
@@ -72,7 +71,8 @@ describe('OutageNoticingMetricExporter', () => {
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
-      `${METRIC_OUTAGE_NOTICE} Cause: ${METRIC_EXPORT_FAILURE.message}`
+      METRIC_OUTAGE_NOTICE,
+      expect.objectContaining({ cause: METRIC_EXPORT_FAILURE.message })
     );
   });
 

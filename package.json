@@ -48,6 +48,7 @@
     "test:unit:leaks": "cross-env NODE_ENV=test jest --detectOpenHandles --runInBand --coverage=false",
     "test:features": "cross-env NODE_ENV=test NODE_OPTIONS='--loader ts-node/esm' cucumber-js",
     "debug:features": "cross-env NODE_ENV=test NODE_OPTIONS='--loader ts-node/esm' node --inspect-brk ./node_modules/@cucumber/cucumber/bin/cucumber-js",
+    "grafana:upload": "tsx ./scripts/uploadGrafanaCloud.ts",
     "bench:catalog-read": "cross-env NODE_ENV=test tsx ./scripts/bench/catalogReadMapping.ts",
     "prepare": "husky"
   },
@@ -153,13 +154,6 @@
     "swagger-ui-express": "^5.0.1",
     "uuid": "^14.0.2",
     "winston": "^3.19.0",
-    "winston-daily-rotate-file": "^5.0.0",
-    "winston-mongodb": "^7.0.1",
     "zod": "^4.6.7"
-  },
-  "overrides": {
-    "winston-mongodb": {
-      "mongodb": "$mongodb"
-    }
   }
 }

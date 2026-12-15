@@ -3,6 +3,7 @@ import { inspect } from 'node:util';
 
 import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';
 import type { HttpInstrumentationConfig } from '@opentelemetry/instrumentation-http';
+import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   AggregationTemporality,
   AggregationType,
@@ -16,6 +17,7 @@ import type * as OutageNoticingMetrics from '../../../../../src/Contexts/shared/
 import { REDACTED } from '../../../../../src/Contexts/shared/plugins/masking/fieldRules.js';
 import { seeded } from '../../plugins/masking/__fixtures__/seededValues.js';
 import { EXPORT_FAILED } from './__fixtures__/fakeLogExporter.js';
+import { buildEmptyResourceMetrics } from './__fixtures__/fakeMetricExporter.js';
 import {
   buildFakeTelemetrySdk,
   type FakeTelemetrySdk
@@ -25,10 +27,16 @@ import {
   KEPT_SPAN_ATTRIBUTES
 } from './__fixtures__/spanFixtures.js';
 import {
+  buildDeployedTelemetryEnv,
   buildExportingTelemetryEnv,
   buildTelemetryEnv,
+  deploymentEnvironmentAttribute,
   LOCAL_OTLP_ENDPOINT
 } from './__fixtures__/telemetryEnvFixtures.js';
+import {
+  captureNoticesByLevel,
+  captureTelemetryNotices
+} from './__fixtures__/telemetryNotices.js';
 
 const TELEMETRY_MODULE =
   '../../../../../src/Contexts/shared/infrastructure/telemetry/index.js';
@@ -40,8 +48,11 @@ const LOAD_ENV_MODULE =
   '../../../../../src/shared/infrastructure/config/loadEnvFile.js';
 const SDK_NODE_MODULE = '@opentelemetry/sdk-node';
 const SERVICE_NAME = 'service.name';
-const START_FAILED_NOTICE =
-  '[telemetry] Export could not start; the process keeps running without it.';
+const ENVIRONMENT_NAME = 'deployment.environment.name';
+const SERVICE_INSTANCE_ID = 'service.instance.id';
+const ENVIRONMENT_REFUSED_NOTICE =
+  'Telemetry export is off: a deployed process needs deployment.environment.name dev or prod';
+const START_FAILED_NOTICE = 'Telemetry export could not start';
 
 type LoadedTelemetry = {
   telemetry: typeof Telemetry;
@@ -128,10 +139,10 @@ describe('startTelemetry', () => {
   };
 
   describe('when the export is off', () => {
-    let warn: jest.SpyInstance;
+    let warn: jest.Mock;
 
     beforeEach(() => {
-      warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      ({ warn } = captureNoticesByLevel());
     });
 
     it('should not load the SDK without an endpoint', async () => {
@@ -251,6 +262,66 @@ describe('startTelemetry', () => {
     });
   });
 
+  describe('the environment of the exported data', () => {
+    it('should tag the resource local when no environment is set', async () => {
+      process.env = buildExportingTelemetryEnv();
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(LOGS_ONLY, fake.loadSdk);
+
+      expect(onlyConfiguration().resource?.attributes[ENVIRONMENT_NAME]).toBe(
+        'local'
+      );
+    });
+
+    it('should tag the resource with the environment set in the resource attributes', async () => {
+      process.env = buildExportingTelemetryEnv({
+        OTEL_RESOURCE_ATTRIBUTES: deploymentEnvironmentAttribute('dev')
+      });
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(LOGS_ONLY, fake.loadSdk);
+
+      expect(onlyConfiguration().resource?.attributes[ENVIRONMENT_NAME]).toBe(
+        'dev'
+      );
+    });
+
+    it('should start the SDK from a deployed process tagged prod', async () => {
+      process.env = buildDeployedTelemetryEnv('prod');
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(LOGS_ONLY, fake.loadSdk);
+
+      expect(fake.start).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['without an environment', undefined],
+      ['tagged local', 'local']
+    ])(
+      'should load no SDK and write one error from a deployed process %s',
+      async (_case, environment) => {
+        const captured = captureTelemetryNotices();
+        process.env = buildDeployedTelemetryEnv(environment);
+        const { telemetry } = loadTelemetry();
+
+        await expect(
+          telemetry.startTelemetry(WITH_TRACING, fake.loadSdk)
+        ).resolves.toBeUndefined();
+
+        expect(fake.loadSdk).not.toHaveBeenCalled();
+        expect(captured.notices()).toEqual([
+          expect.objectContaining({
+            level: 'error',
+            service: 'telemetry',
+            message: ENVIRONMENT_REFUSED_NOTICE
+          })
+        ]);
+      }
+    );
+  });
+
   describe('when the metrics export is on', () => {
     beforeEach(() => {
       process.env = buildExportingTelemetryEnv();
@@ -281,6 +352,44 @@ describe('startTelemetry', () => {
       );
       await exporter?.forceFlush();
       expect(fake.otlpMetricExporter.forceFlush).toHaveBeenCalledTimes(1);
+    });
+
+    it('should export the metrics with the replica id, inside the outage-noticing exporter', async () => {
+      process.env = buildExportingTelemetryEnv({
+        RAILWAY_REPLICA_ID: 'replica-7f3c'
+      });
+      const { telemetry, outageNoticingMetrics } = loadTelemetry();
+      await telemetry.startTelemetry(WITH_METRICS, fake.loadSdk);
+      const exporter = fake.metricReaderOptions[0]?.exporter;
+
+      exporter?.export(
+        buildEmptyResourceMetrics(
+          resourceFromAttributes({ [SERVICE_NAME]: 'agro-api' })
+        ),
+        jest.fn()
+      );
+
+      expect(exporter).toBeInstanceOf(
+        outageNoticingMetrics.OutageNoticingMetricExporter
+      );
+      const [batch] = fake.otlpMetricExporter.export.mock.calls[0] ?? [];
+      expect(batch?.resource.attributes).toMatchObject({
+        [SERVICE_NAME]: 'agro-api',
+        [SERVICE_INSTANCE_ID]: 'replica-7f3c'
+      });
+    });
+
+    it('should keep the replica id off the resource that logs and traces share', async () => {
+      process.env = buildExportingTelemetryEnv({
+        RAILWAY_REPLICA_ID: 'replica-7f3c'
+      });
+      const { telemetry } = loadTelemetry();
+
+      await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
+
+      expect(onlyConfiguration().resource?.attributes).not.toHaveProperty(
+        SERVICE_INSTANCE_ID
+      );
     });
 
     it('should pass the export interval and timeout set in the environment', async () => {
@@ -391,9 +500,7 @@ describe('startTelemetry', () => {
     });
 
     it('should warn when the span export fails', async () => {
-      const warn = jest
-        .spyOn(console, 'warn')
-        .mockImplementation(() => undefined);
+      const { warn } = captureNoticesByLevel();
       fake.otlpSpanExporter.answerWith(EXPORT_FAILED);
       const { telemetry } = loadTelemetry();
       await telemetry.startTelemetry(WITH_TRACING, fake.loadSdk);
@@ -401,7 +508,8 @@ describe('startTelemetry', () => {
       fake.spanProcessorOptions[0]?.exporter.export([], jest.fn());
 
       expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining('Trace export')
+        expect.stringContaining('Trace export'),
+        expect.objectContaining({ signal: 'Trace' })
       );
     });
 
@@ -500,11 +608,11 @@ describe('startTelemetry', () => {
   });
 
   describe('when the SDK cannot start', () => {
-    let warn: jest.SpyInstance;
+    let warn: jest.Mock;
 
     beforeEach(() => {
       process.env = buildExportingTelemetryEnv();
-      warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      ({ warn } = captureNoticesByLevel());
     });
 
     it('should keep the process running and warn once when starting fails', async () => {
@@ -519,7 +627,7 @@ describe('startTelemetry', () => {
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(
         START_FAILED_NOTICE,
-        expect.any(TypeError)
+        expect.objectContaining({ cause: 'Invalid OTLP endpoint' })
       );
     });
 
@@ -533,7 +641,7 @@ describe('startTelemetry', () => {
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(
         START_FAILED_NOTICE,
-        expect.any(TypeError)
+        expect.objectContaining({ cause: 'Cannot find module' })
       );
     });
 
@@ -544,8 +652,8 @@ describe('startTelemetry', () => {
       await telemetry.startTelemetry(WITH_METRICS, fake.loadSdk);
 
       expect(warn).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({ message: `denied ${REDACTED}` })
+        START_FAILED_NOTICE,
+        expect.objectContaining({ cause: `denied ${REDACTED}` })
       );
       expect(inspect(warn.mock.calls)).not.toContain(seeded.email);
     });
@@ -600,7 +708,7 @@ describe('startTelemetry', () => {
       );
     });
 
-    it('should detect environment, host and process attributes but no instance id', async () => {
+    it('should detect environment and process attributes but no host and no instance id', async () => {
       const telemetry = loadWithRealModules();
 
       await telemetry?.startTelemetry({
@@ -615,7 +723,6 @@ describe('startTelemetry', () => {
       );
       expect(detectorNames).toEqual([
         'ResourceAttributesEnvDetector',
-        'HostDetector',
         'ProcessDetector'
       ]);
     });

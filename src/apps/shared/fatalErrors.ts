@@ -1,6 +1,6 @@
 import { stopTelemetry } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
-import { maskArguments } from '../../Contexts/shared/plugins/masking/maskValue.js';
+import { maskRecord } from '../../Contexts/shared/plugins/masking/maskValue.js';
 
 export type FatalErrorDeps = {
   logger: AppLogger;
@@ -18,6 +18,27 @@ type ProcessEvents = {
   on(event: 'unhandledRejection', listener: (reason: unknown) => void): unknown;
 };
 
+const FALLBACK_SERVICE = 'fatalErrors';
+
+const errorText = (error: unknown): unknown =>
+  error instanceof Error ? (error.stack ?? error.message) : error;
+
+const writeFallbackLine = (message: string, error: unknown): void => {
+  try {
+    // eslint-disable-next-line no-console -- last resort when the logger itself threw
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        service: FALLBACK_SERVICE,
+        timestamp: new Date().toISOString(),
+        ...maskRecord({ message, error: errorText(error) })
+      })
+    );
+  } catch {
+    // Nothing is left to report with; the process still has to exit.
+  }
+};
+
 const logQuietly = (
   logger: AppLogger,
   message: string,
@@ -26,7 +47,7 @@ const logQuietly = (
   try {
     logger.error(message, error);
   } catch {
-    // Already on standard error; a failing logger must not keep the process alive.
+    writeFallbackLine(message, error);
   }
 };
 
@@ -41,9 +62,6 @@ export const createFatalErrorExit = ({
     if (exiting) return;
     exiting = true;
 
-    // The production logger writes no console, and standard error is what the
-    // host's log viewer shows; it also works when the logger itself failed.
-    console.error(`${message}:`, ...maskArguments([error]));
     logQuietly(logger, message, error);
     await flush();
     exit(1);

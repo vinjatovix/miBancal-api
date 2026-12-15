@@ -874,6 +874,16 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Status**: Partially done (spec `specs/037-client-ip-rate-limit/`, commits `3e6eab1`, `a07c819`; not a numbered iteration — cross-cutting middleware with no product-behaviour change of its own). The per-user rate limiter on authenticated routes and the client-IP resolution are in place (`middlewares/rateLimiters.ts`), on top of the `authLimiter`/`registrationLimiter`/`passwordResetLimiter` introduced in Iterations 26 and 26b.
 - **Still open (`tasks.md`)**: route the request logger through the shared client-IP resolver (T007), run the quickstart validation (T009), and make sure rate limits are bypassed under test so runs stay fast and deterministic (T010).
 - **Dependencies**: Iteration 26 (`authLimiter`).
+- **Proposal (from the Iteration 45 planning, 2026-12-14, not yet decided; own PR; required before the API runs more than one replica)**: a shared store for the rate limiters.
+  - Today `express-rate-limit` keeps its counters in the memory of each process.
+  - With N replicas, each limit grows N times: the five failed logins allowed per 15 minutes become 5 × N.
+  - Options: a shared store such as Redis, or Cloudflare rate-limiting rules in front of the API.
+  - Client IPs need no change while Railway balances its own replicas: `TRUST_PROXY_HOPS` stays `2`. A load balancer of our own in front would add one hop.
+- **Proposal (from the Iteration 45 planning, 2026-12-14, not yet decided)**: check client addresses that fall in Cloudflare's own ranges.
+  - A dev request log showed `client.address = 104.22.118.19`, a Cloudflare address. Most entries show real client addresses, so `TRUST_PROXY_HOPS=2` works for normal traffic.
+  - The likely causes are requests sent from inside Cloudflare's network, such as Cloudflare WARP or a request that Cloudflare itself generates.
+  - Count them in Loki over 7 days: ``sum by (client_address) (count_over_time({service_name="agro-api"} | client_address=~`104\.(1[6-9]|2[0-7])\..*|172\.(6[4-9]|7[01])\..*` [7d]))``.
+  - Act only if they are frequent, because they also share one rate-limit budget. Options then: trust Cloudflare's published ranges, or read `CF-Connecting-IP` once the origin accepts only Cloudflare traffic.
 
 ---
 
@@ -1207,6 +1217,11 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Dependencies**: Iterations 43 and 44.
 - **Also in scope (from Iteration 43b)**: an alert for MongoDB or Kafka unreachable; whether `host.name` stays a metric label (Railway gives each deploy a new host name, which would start new series); an instance id per replica, so two replicas do not write the same series; and the metric export interval and the 5xx alert threshold, tuned with real traffic.
 - **Risks**: The free tier's ingestion limits; the spec sizes the volume and the sampling against them.
+- **Status**: 🟡 Release A implemented (2026-12-15, branch `126-otel-prod-export`, spec `specs/126-otel-prod-export/`), not yet merged or deployed; all gates, the local quickstart checks and the local alert test (MongoDB and Kafka unreachable fired) passed. Shipped in code: the file and MongoDB log outputs and their two dependencies removed; masked JSON console lines with `NODE_ENV=production`; every raw console writer routed through the logger (`no-console` lint); the environment gate (`local` default, a deployed process needs `dev` or `prod`) and the instrumentation check; `service.instance.id` from `RAILWAY_REPLICA_ID` on metrics only, no host detector; the dependency heartbeat gauge and three new alert rules (MongoDB and Kafka unreachable, MongoDB connection failed at start); dashboards and rules filtered by environment, with `npm run grafana:upload` for Grafana Cloud; constitution 1.12.0. See the [production runbook](runbooks/production-observability.md).
+  - **Pending, owner (after release A merges)**: create the prod OTLP token, stage the prod variables, set the prod start commands, confirm the Cloud datasource UIDs, deploy both environments, run `npm run grafana:upload`, and verify quickstart §7. Record the release A deploy date here.
+  - **Pending, release B (own branch and PR)**: the migration that drops `logs`, after the runbook check that all four services run release A and that no `logs` entry is newer than its deploy.
+  - **Follow-up, one week after the prod deploy (does not block closing)**: compare the weekly logs GB, traces GB and active series with the free-tier limits; review the 5xx threshold; compare `RAILWAY_REPLICA_ID` before and after one redeploy; compare p95 read and write latency with the 100 ms and 150 ms budgets.
+  - **Before opening to the public**: the privacy policy names Grafana Labs as a processor, and the owner signs Grafana Labs' data processing agreement.
 - **Prompt for /speckit.specify**:
   ```text
   EXPORT TELEMETRY FROM PRODUCTION AND RETIRE THE FILE AND MONGODB LOG TRANSPORTS

@@ -181,6 +181,7 @@ import type { EventBus } from '../../../Contexts/shared/application/eventBus/ind
 import type { UnitOfWork } from '../../../Contexts/shared/application/interfaces/index.js';
 import type { Mailer } from '../../../Contexts/shared/application/mailer/index.js';
 import type { OutboxRepository } from '../../../Contexts/shared/application/outbox/index.js';
+import type { DependencyHeartbeatGauge } from '../../../Contexts/shared/infrastructure/telemetry/index.js';
 import type {
   AppLogger,
   EncrypterTool,
@@ -373,6 +374,7 @@ export type ContainerCradle = {
   forecastProvider: ForecastProvider;
   lunarEphemeris: LunarEphemeris;
   siteWeatherReader: SiteWeatherReader;
+  dependencyHeartbeatGauge: DependencyHeartbeatGauge;
   weatherHistoryRepository: WeatherHistoryRepository;
   weatherCellRepository: WeatherCellRepository;
   archiveSpendingRepository: ArchiveSpendingRepository;

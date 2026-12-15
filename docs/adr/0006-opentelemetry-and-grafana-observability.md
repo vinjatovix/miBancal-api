@@ -31,6 +31,7 @@ None of that was built: logs still go to daily rotated files, to the `logs` coll
 - The outbox document gains the trace context. It is technical metadata, never read by domain code.
 - New runtime dependencies (`@opentelemetry/*` packages) load before the app's modules through the SDK's preload, which changes how each process starts.
 - Loki indexes only the labels it sets by default for OTLP (`service_name` and fixed resource attributes such as the environment), with no custom Loki configuration. The level goes as structured metadata (`detected_level`), as Loki 3 does by default and Grafana recommends; request ids, user ids, routes and any per-start value such as an instance id go as structured metadata or log fields, never as labels, so the label set stays small.
+- **Note, 2026-12-15 (Iteration 45, release A):** Railway's `dev` and `prod` environments both export to one Grafana Cloud free-tier stack in the EU region, told apart by `deployment_environment_name`. No log goes to files or to the database any more: `winston-mongodb`, `winston-daily-rotate-file` and the `overrides` entry are removed, and a later release drops the `logs` collection.
 
 ## Alternatives considered
 
