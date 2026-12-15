@@ -71,7 +71,7 @@ The dashboards have an **Environment** selector (one environment at a time) and 
 
 ## Alert rules
 
-All six rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. No contact point is configured yet: the rules show in Alerting → Alert rules.
+All six rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. They notify through the contact point described in [Alert notifications](#alert-notifications).
 
 | Rule                                 | Fires when                                                                            | Covers                                                                                                                     |
 | ------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -83,6 +83,25 @@ All six rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `
 | MongoDB connection failed at start   | A process logged `MongoDB connection failed after all attempts` in the last 5 minutes | A process that exits at start because it cannot connect: its heartbeat age never reaches 60 s.                             |
 
 The heartbeat rules read the gauge `agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"|"kafka"}`: seconds since the last successful heartbeat, or since start before the first one. A stopped or scaled-down service sends no data, and the rules treat that as OK.
+
+## Alert notifications
+
+Firing alerts reach the owner's Telegram through a bot. The contact point lives only in Grafana Cloud: the upload script does not create it and does not touch it, and neither the bot token nor the chat id goes into the repository.
+
+| Item               | Value                                                                 |
+| ------------------ | --------------------------------------------------------------------- |
+| Contact point      | `telegram-owner`, integration Telegram                                |
+| Routing            | The default notification policy sends every alert to `telegram-owner` |
+| Bot token, chat id | Stored only in the contact point; the token comes from `@BotFather`   |
+
+To set it up, or to rebuild it in a new stack:
+
+1. In Telegram, write `/newbot` to `@BotFather` (the verified account with exactly that username; look-alikes exist) and keep the token it returns.
+2. Send any message to the new bot, then open `https://api.telegram.org/bot<token>/getUpdates` and read `chat.id`. A group chat id is negative.
+3. In Alerting → Contact points, create `telegram-owner` with the token and the chat id, and press **Test**: a message must arrive.
+4. In Alerting → Notification policies, set `telegram-owner` as the contact point of the default policy. Without it, rules fire and notify nobody.
+
+If the token leaks, send `/revoke` to `@BotFather`, choose the bot, and paste the new token into the contact point.
 
 ## Retention
 
