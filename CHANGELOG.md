@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.1](https://github.com/vinjatovix/miBancal-api/compare/v2.0.0...v2.0.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **locations:** send the location version and drop null from embedded location summaries ([d5f6475](https://github.com/vinjatovix/miBancal-api/commit/d5f6475daf588b8fd2de6de2bf32b1d44e8b6191))
+* **openapi:** declare the layout location version and drop null from location responses ([3f139bf](https://github.com/vinjatovix/miBancal-api/commit/3f139bf68e840c5538bb004908d1de18f78a9f3c))
+
 ## [2.0.0](https://github.com/vinjatovix/miBancal-api/compare/v1.0.1...v2.0.0) (2026-12-15)
 
 
