@@ -1,4 +1,4 @@
-FROM node:24.22.1 AS base
+FROM node:24.22.1-slim AS base
 WORKDIR /app
 COPY package*.json ./
 
@@ -15,7 +15,7 @@ COPY . .
 
 RUN npm run build
 
-FROM node:24.22.1 AS production
+FROM node:24.22.1-slim AS production
 
 WORKDIR /app
 
