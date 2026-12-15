@@ -4134,10 +4134,8 @@ components:
           type: string
         latitude:
           type: number
-          nullable: true
         longitude:
           type: number
-          nullable: true
     Location:
       type: object
       required:
@@ -4147,6 +4145,7 @@ components:
         - createdBy
         - updatedAt
         - updatedBy
+        - version
       properties:
         id:
           type: string

@@ -65,7 +65,8 @@ describe('GetUserLocationsController', () => {
           createdAt: location.metadata.createdAt,
           createdBy: location.metadata.createdBy,
           updatedAt: location.metadata.updatedAt,
-          updatedBy: location.metadata.updatedBy
+          updatedBy: location.metadata.updatedBy,
+          version: location.version
         }
       ],
       pagination: {
