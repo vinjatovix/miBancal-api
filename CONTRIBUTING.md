@@ -1,4 +1,4 @@
-# Contributing to Agro Back
+# Contributing to miBancal-api
 
 This repository enforces strict engineering discipline focused on:
 
@@ -6,7 +6,7 @@ This repository enforces strict engineering discipline focused on:
 - Explicit domain modeling
 - OpenAPI contract enforcement
 - Test-driven validation of behavior
-- Reproducible builds (Docker-first execution)
+- Reproducible builds (Docker for the local infrastructure and the production image)
 
 ---
 
@@ -16,11 +16,7 @@ Each PR must represent a **single cohesive change**.
 
 ### Before opening a PR
 
-- `npm run build` passes
-- `npm run test` passes
-- `tsc` compiles with no errors
-- No OpenAPI contract violations
-- No circular dependency issues
+- `npm run full-check` passes (format, lint, typecheck, build, circular dependencies and every test, OpenAPI contract assertions included)
 
 ### PR requirements
 
@@ -67,14 +63,15 @@ chore: update dependencies
 
 ### Supporting branches
 
-- `feature/*`
-- `bugfix/*`
+- `<NNN>-<short-name>` for features, numbered after their spec (e.g. `127-layout-greenhouses`)
+- `fix/*`
 - `hotfix/*`
-- `release/*`
+
+Releases have no branch: [release-please](https://github.com/googleapis/release-please) opens the release PR on `develop`, and the released `develop` is merged into `main`.
 
 ### Branching Rules
 
-- Branch naming is free-form after prefix (`feature/*`, etc.)
+- Branch naming is free-form after the number or prefix
 - No external tracking system required in branch names
 - Branches must be short-lived
 - No direct commits to `main` or `develop`
@@ -143,7 +140,7 @@ This system is contract-driven.
 - Multi-stage build required
 - Production image must not include dev dependencies
 - Application runs as non-root user
-- Filesystem writes only in explicitly allowed locations (e.g. logs)
+- No filesystem writes: logs go to the console and over OTLP
 
 ---
 

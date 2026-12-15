@@ -62,18 +62,18 @@
   },
   "engines": {
     "node": ">=24.22.1",
-    "npm": ">=10.0.0"
+    "npm": ">=10.1.0"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vinjatovix/agro-back.git"
+    "url": "git+https://github.com/vinjatovix/miBancal-api.git"
   },
   "author": "vinjadevix",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/vinjatovix/agro-back/issues"
+    "url": "https://github.com/vinjatovix/miBancal-api/issues"
   },
-  "homepage": "https://github.com/vinjatovix/agro-back#readme",
+  "homepage": "https://github.com/vinjatovix/miBancal-api#readme",
   "devDependencies": {
     "@commitlint/cli": "^21.0.0",
     "@commitlint/config-conventional": "^21.0.0",
