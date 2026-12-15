@@ -198,3 +198,7 @@ Feature: Account deletion
   Scenario: Stored change events expire after 90 days, the erasure deadline
     When the indexes of the migrated "outbox" collection are read
     Then the index "outbox_createdAt_ttl" should expire documents after 90 days, the erasure deadline
+
+  Scenario: The application log collection no longer exists once the migrations have run
+    When the collections of the migrated database are listed
+    Then the migrated database should have no "logs" collection

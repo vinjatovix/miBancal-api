@@ -109,7 +109,7 @@ Grafana Cloud's free tier keeps logs, metrics and traces 14 days. That is within
 
 ## Before dropping the `logs` collection
 
-The collection `logs` stays until a later release drops it. Before merging that release, check in each environment:
+Migration `20261215230000-drop-logs-collection` drops it; this check ran before merging it (results in the [roadmap](../roadmap.md)). Keep it as the pattern for retiring a collection that an old process could recreate. Check in each environment:
 
 1. Railway shows the commit of the release that removed the MongoDB log output on all four services.
 2. In `logs`, the newest `timestamp` is older than that release's deploy:
