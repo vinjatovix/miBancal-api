@@ -87,12 +87,16 @@ const config: Config = {
 
   collectCoverageFrom: [
     'src/**/*.ts',
+    'scripts/**/*.ts',
 
     '!src/**/*.d.ts',
     '!src/index.ts',
+    '!src/apps/*/instrumentation.ts',
+    '!src/apps/consumerWorker/index.ts',
     '!src/apps/outboxWorker/index.ts',
+    '!src/apps/weatherWorker/index.ts',
     '!src/apps/weatherWorker/runOnce.ts',
-    '!src/apps/weatherWorker/crashGuards.ts',
+    '!scripts/uploadGrafanaCloud.ts',
 
     '!src/**/interfaces/**',
     '!src/**/types/**',

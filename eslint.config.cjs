@@ -119,6 +119,9 @@ module.exports = defineConfig([
           alphabetize: { order: 'asc', caseInsensitive: true }
         }
       ],
+      // Local counterpart of SonarCloud S3863. It does not flag a namespace
+      // import next to named imports of the same module; Sonar still does.
+      'import-x/no-duplicates': 'error',
       '@typescript-eslint/no-misused-promises': [
         'error',
         {
