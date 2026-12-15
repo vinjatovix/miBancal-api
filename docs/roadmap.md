@@ -1244,6 +1244,21 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Move the logger interface, its OTLP and console formats and the telemetry start and stop into a versioned package with its own repository and CI, and install it in the API.
   ```
 
+## Iteration 45f (Proposal, unscheduled): Alert on a Consumer Group That Keeps Rebalancing
+
+**Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
+
+- **Value delivered**: A consumer worker stuck rejoining its Kafka group, and so barely processing events, raises an alert instead of passing unnoticed among warnings.
+- **Why now**: kafkajs logs a broker's error reply at `error` and then retries it, so every redeploy added about 36 errors (`Response Heartbeat` during a rebalance) to the dev dashboard. `kafkaLogCreator` now writes those replies as warnings. The consumer, the producer and the broker pool still log their own failures as errors (a consumer crash, `Failed to send messages`, `Failed to connect to broker`), so a failure the client cannot recover from still reaches the error level, but a rebalance loop does not crash the consumer, so today it would show only as a steady flow of warnings: nothing measures consumer lag or group joins.
+- **Definition of Done**: The consumer worker counts its group joins (kafkajs `consumer.events.GROUP_JOIN`) as a metric with no unbounded labels, the dashboard shows it, and a prod alert rule fires when the joins in a window exceed what a redeploy causes (threshold set with real traffic).
+- **Dependencies**: Iteration 45 (alert rules in Grafana Cloud).
+- **Prompt for /speckit.specify**:
+  ```text
+  ALERT ON A CONSUMER GROUP THAT KEEPS REBALANCING
+  WHY: A consumer stuck rejoining its Kafka group processes almost nothing and logs only warnings, so nobody notices.
+  WHAT: Count the consumer worker's group joins as a metric, show it on the dashboard and add a prod alert when joins exceed what a redeploy causes.
+  ```
+
 ---
 
 # Phase 7: Distributed Event Bus
