@@ -45,7 +45,10 @@ const distanceToSegment = (
   return point.distanceTo(from.add(segment.multiply(ratio)));
 };
 
-const nearestEdgeDistance = (circle: Circle, polygon: ConvexPolygon): number =>
+export const nearestEdgeDistance = (
+  circle: Circle,
+  polygon: ConvexPolygon
+): number =>
   Math.min(
     ...polygon.vertices.map((vertex, index) =>
       distanceToSegment(

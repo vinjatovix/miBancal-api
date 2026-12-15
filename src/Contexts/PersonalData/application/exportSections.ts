@@ -1,6 +1,7 @@
 import type { Nullable } from '../../../shared/domain/types/Nullable.js';
 import type { BedPrimitives } from '../../Agro/Beds/domain/entities/types/BedPrimitives.js';
 import type { UserBookmarksPrimitives } from '../../Agro/Bookmarks/domain/entities/types/UserBookmarksPrimitives.js';
+import type { GreenhousePrimitives } from '../../Agro/Greenhouses/domain/entities/types/GreenhousePrimitives.js';
 import type { LocationPrimitives } from '../../Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import type { TransplantRecordPrimitives } from '../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
 import type { PlantInstancePrimitives } from '../../Agro/PlantInstances/domain/entities/types/PlantInstancePrimitives.js';
@@ -20,6 +21,7 @@ import type {
   ExportedBedPosition,
   ExportedBookmark,
   ExportedCrop,
+  ExportedGreenhouse,
   ExportedLocation,
   ExportedPlantLike,
   ExportedReminder,
@@ -35,6 +37,7 @@ export type OwnedRecords = {
   readonly beds: readonly BedPrimitives[];
   readonly crops: readonly PlantInstancePrimitives[];
   readonly seedLots: readonly SeedLotPrimitives[];
+  readonly greenhouses: readonly GreenhousePrimitives[];
   readonly reminders: readonly ReminderPrimitives[];
   readonly bookmarks: Nullable<UserBookmarksPrimitives>;
   readonly plantLikes: readonly PlantLikePrimitives[];
@@ -259,6 +262,23 @@ const toSeedLotExport = (
   updatedAt: instant(seedLot.metadata.updatedAt)
 });
 
+const toGreenhouseExport = (
+  greenhouse: GreenhousePrimitives
+): ExportedGreenhouse => ({
+  id: greenhouse.id,
+  locationId: greenhouse.locationId,
+  name: greenhouse.name,
+  width: greenhouse.width,
+  height: greenhouse.height,
+  shape: greenhouse.shape,
+  ...optional('position', mapDefined(greenhouse.position, toPositionExport)),
+  ...optional('rotation', greenhouse.rotation),
+  status: greenhouse.status,
+  ...optional('deletedAt', greenhouse.deletedAt),
+  createdAt: instant(greenhouse.metadata.createdAt),
+  updatedAt: instant(greenhouse.metadata.updatedAt)
+});
+
 const toReminderExport = (reminder: ReminderPrimitives): ExportedReminder => ({
   id: reminder.id,
   scope: reminder.scope,
@@ -320,6 +340,10 @@ export const toPersonalDataSections = (
   ),
   seedLots: sortedBy(
     records.seedLots.map((seedLot) => toSeedLotExport(seedLot, names)),
+    creationThenId
+  ),
+  greenhouses: sortedBy(
+    records.greenhouses.map(toGreenhouseExport),
     creationThenId
   ),
   reminders: sortedBy(records.reminders.map(toReminderExport), creationThenId),

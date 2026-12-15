@@ -32,17 +32,29 @@ describe('MongoPlantRelationReadRepository (db)', () => {
   const REL_2 = createPlantRelationId('0192e201-0000-7000-8000-000000000002');
   const REL_3 = createPlantRelationId('0192e201-0000-7000-8000-000000000003');
 
-  const createRelation = (
-    id: typeof REL_1,
-    source: typeof BASIL_ID,
-    target: typeof TOMATO_ID,
-    type: 'beneficial' | 'detrimental',
-    mechanism: PlantRelationMechanism,
-    strength: number,
-    minDistance: number,
-    maxDistance: number | null,
-    reason: string
-  ) =>
+  type RelationSpec = {
+    id: typeof REL_1;
+    source: typeof BASIL_ID;
+    target: typeof TOMATO_ID;
+    type: 'beneficial' | 'detrimental';
+    mechanism: PlantRelationMechanism;
+    strength: number;
+    minDistance: number;
+    maxDistance: number | null;
+    reason: string;
+  };
+
+  const createRelation = ({
+    id,
+    source,
+    target,
+    type,
+    mechanism,
+    strength,
+    minDistance,
+    maxDistance,
+    reason
+  }: RelationSpec) =>
     PlantRelationMother.create({
       id,
       sourcePlantId: source,
@@ -96,17 +108,17 @@ describe('MongoPlantRelationReadRepository (db)', () => {
     });
 
     it('should find relation and map document to PlantRelationReadView correctly', async () => {
-      const relation = createRelation(
-        REL_1,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil repels pests that attack tomato.'
-      );
+      const relation = createRelation({
+        id: REL_1,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil repels pests that attack tomato.'
+      });
       await writeRepository.save(relation);
 
       const result = await readRepository.findById(REL_1);
@@ -137,39 +149,39 @@ describe('MongoPlantRelationReadRepository (db)', () => {
 
   describe('findAll', () => {
     beforeEach(async () => {
-      const rel1 = createRelation(
-        REL_1,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil repels pests.'
-      );
-      const rel2 = createRelation(
-        REL_2,
-        TOMATO_ID,
-        PEPPER_ID,
-        'detrimental',
-        'disease_vector',
-        2,
-        10,
-        null,
-        'Shared blight risk.'
-      );
-      const rel3 = createRelation(
-        REL_3,
-        PEPPER_ID,
-        BASIL_ID,
-        'beneficial',
-        'growth_stimulator',
-        5,
-        0,
-        30,
-        'Pepper benefits from basil.'
-      );
+      const rel1 = createRelation({
+        id: REL_1,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil repels pests.'
+      });
+      const rel2 = createRelation({
+        id: REL_2,
+        source: TOMATO_ID,
+        target: PEPPER_ID,
+        type: 'detrimental',
+        mechanism: 'disease_vector',
+        strength: 2,
+        minDistance: 10,
+        maxDistance: null,
+        reason: 'Shared blight risk.'
+      });
+      const rel3 = createRelation({
+        id: REL_3,
+        source: PEPPER_ID,
+        target: BASIL_ID,
+        type: 'beneficial',
+        mechanism: 'growth_stimulator',
+        strength: 5,
+        minDistance: 0,
+        maxDistance: 30,
+        reason: 'Pepper benefits from basil.'
+      });
 
       await writeRepository.save(rel1);
       await writeRepository.save(rel2);

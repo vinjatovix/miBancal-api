@@ -12,7 +12,9 @@ import {
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
+import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
@@ -43,7 +45,9 @@ describe('UpdateBed', () => {
       bedRepository: repository,
       plantInstanceRepository,
       locationRepository,
-      cropSpatialService: new CropSpatialService()
+      cropSpatialService: new CropSpatialService(),
+      greenhouseRepository: new GreenhouseRepositoryMock(),
+      unitOfWork: new UnitOfWorkMock()
     });
   });
 

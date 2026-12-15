@@ -393,6 +393,20 @@ Feature: Thermal progress of a crop
         And the crop thermal progress should warn "greenhouse"
         And the harvest milestone should have accumulated 200 degree days at 20 %
 
+    Scenario: A crop in a bed inside a drawn greenhouse is tracked with a warning
+        Given a greenhouse named "Túnel" of 600 by 300 is placed at 0, 0 in location "Huerta"
+        And a bed "Dentro" with no type is placed at 50, 50 in location "Huerta"
+        And the bed "Dentro" is stored with the environment "greenhouse"
+        And a plant with base 10 °C and cut-off 30 °C has the milestones:
+            | milestone | targetGdd | fromEvent |
+            | harvest   | 1000      | sowing    |
+        And a crop "Tomatera" sown 20 days ago grows in bed "Dentro"
+        And site "Huerta" recorded 14 to 26 °C on each of the last 20 days
+        When I send a GET user request to "/api/v1/plant-instances/<Tomatera>?include=thermalProgress"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the crop thermal progress should warn "greenhouse"
+
     Scenario: A crop now outdoors keeps the warning for the days it spent in a greenhouse
         Given a greenhouse bed "Invernadero" of type raised_bed in site "Huerta"
         And a plant with base 10 °C and cut-off 30 °C has the milestones:

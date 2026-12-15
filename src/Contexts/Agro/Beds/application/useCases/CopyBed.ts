@@ -6,9 +6,16 @@ import {
   DomainConflictException,
   DomainNotFoundException
 } from '../../../../shared/domain/errors/index.js';
+import type { GreenhouseRepository } from '../../../Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import { readLocationLayout } from '../../../Locations/application/useCases/readLocationLayout.js';
 import type { Location } from '../../../Locations/domain/entities/Location.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
+import { canvasConflicts } from '../../../Locations/domain/services/canvasConflicts.js';
+import {
+  type CanvasWall,
+  placeAmongGreenhouses,
+  placedWalls
+} from '../../../Locations/domain/services/canvasRules.js';
 import type { SeedLotLookup } from '../../../PlantInstances/application/queries/index.js';
 import type { PlantInstance } from '../../../PlantInstances/domain/entities/PlantInstance.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -28,6 +35,7 @@ import { toBedGeographicSnapshot } from './toBedGeographicSnapshot.js';
 export type CopyBedDependencies = {
   bedRepository: BedRepository;
   locationRepository: LocationRepository;
+  greenhouseRepository: GreenhouseRepository;
   plantInstanceRepository: PlantInstanceRepository;
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
@@ -50,6 +58,7 @@ type CropsToCopy = {
 export class CopyBed {
   private readonly bedRepository: BedRepository;
   private readonly locationRepository: LocationRepository;
+  private readonly greenhouseRepository: GreenhouseRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
@@ -58,6 +67,7 @@ export class CopyBed {
   constructor({
     bedRepository,
     locationRepository,
+    greenhouseRepository,
     plantInstanceRepository,
     seedLotLookup,
     unitOfWork,
@@ -65,6 +75,7 @@ export class CopyBed {
   }: CopyBedDependencies) {
     this.bedRepository = bedRepository;
     this.locationRepository = locationRepository;
+    this.greenhouseRepository = greenhouseRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
@@ -93,6 +104,11 @@ export class CopyBed {
       copiesWithCrops.map((item) => item.bed),
       userBeds,
       location.id
+    );
+    await this.settleInGreenhouses(
+      copiesWithCrops.map((item) => item.bed),
+      location.id,
+      user
     );
 
     await this.persistCopiesAndCrops(originalBed, location, copiesWithCrops);
@@ -271,6 +287,43 @@ export class CopyBed {
     }
   }
 
+  private async settleInGreenhouses(
+    copies: Bed[],
+    locationId: string,
+    user: UserSessionInfo
+  ): Promise<void> {
+    const walls = placedWalls(
+      await this.greenhouseRepository.findActiveByLocation(locationId, user.id)
+    );
+    const at = this.clock();
+
+    for (const [index, copy] of copies.entries()) {
+      this.settleCopy(copy, index, walls, user.username, at);
+    }
+  }
+
+  private settleCopy(
+    copy: Bed,
+    index: number,
+    walls: readonly CanvasWall[],
+    actor: string,
+    at: Date
+  ): void {
+    const placement = placeAmongGreenhouses(
+      copy.footprintAt(copy.position!, copy.rotation ?? 0),
+      walls
+    );
+
+    if (placement.kind === 'crossing') {
+      throw canvasConflicts.structureBoundary({
+        bedId: copy.id,
+        greenhouseId: placement.greenhouseId,
+        copyIndex: String(index)
+      });
+    }
+    if (placement.kind === 'inside') copy.enterGreenhouse(actor, at);
+  }
+
   private async persistCopiesAndCrops(
     originalBed: Bed,
     location: Location,
@@ -304,6 +357,7 @@ export class CopyBed {
       {
         locationRepository: this.locationRepository,
         bedRepository: this.bedRepository,
+        greenhouseRepository: this.greenhouseRepository,
         plantInstanceRepository: this.plantInstanceRepository
       },
       locationId,

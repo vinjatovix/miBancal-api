@@ -117,9 +117,9 @@ Plants located near the perimeter of a bed can exert beneficial or harmful effec
 
 ## 4.5 Bed-Level Collision Detection (shared figures) (Feature 052, Iteration 58a)
 
-When planning bed placement on a location canvas (`PATCH /api/v1/locations/:id/beds-layout`):
+When planning bed placement on a location canvas (`PATCH /api/v1/locations/:id/layout`):
 
-- `BedFootprint` models each bed as a `Figure` from the shared spatial domain: a convex polygon (a rectangle rotated around its top-left corner) or a circle (centred at `position + (width/2, height/2)`). The same figures serve crops (`figureContainsPoint` against the bed's outline) and, later, greenhouses.
+- `BedFootprint` models each bed as a `Figure` from the shared spatial domain: a convex polygon (a rectangle rotated around its top-left corner) or a circle (centred at `position + (width/2, height/2)`). The same figures serve crops (`figureContainsPoint` against the bed's outline) and greenhouses (Iteration 58c): `figureWithin` and `classifyAgainst` answer whether a bed is inside, outside or crossing a greenhouse.
 - Validates confinement within `Location.canvasDimensions` (all 4 corners of each bed must remain within $[0, \text{canvasWidth}] \times [0, \text{canvasHeight}]$).
 - Validates pairwise separation with `figuresOverlap`: the **Separating Axis Theorem** for two polygons, centre distance for two circles, and centre-inside or nearest-edge distance for a circle and a polygon. Touching is never overlapping.
 - Any intersection or boundary violation halts execution with a domain validation error.

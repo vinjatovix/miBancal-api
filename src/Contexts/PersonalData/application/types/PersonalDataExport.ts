@@ -1,6 +1,7 @@
 import type { BedEnvironment } from '../../../Agro/Beds/domain/valueObjects/BedEnvironment.js';
 import type { BedShape } from '../../../Agro/Beds/domain/valueObjects/BedShape.js';
 import type { BedType } from '../../../Agro/Beds/domain/valueObjects/BedType.js';
+import type { GreenhouseShape } from '../../../Agro/Greenhouses/domain/valueObjects/GreenhouseShape.js';
 import type { TransplantRecordPrimitives } from '../../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
 import type {
   CropEndReason,
@@ -130,6 +131,21 @@ export type ExportedSeedLot = {
   readonly updatedAt: string;
 };
 
+export type ExportedGreenhouse = {
+  readonly id: string;
+  readonly locationId: string;
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly shape: GreenhouseShape;
+  readonly position?: ExportedBedPosition;
+  readonly rotation?: number;
+  readonly status: ExportedRecordStatus;
+  readonly deletedAt?: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+
 export type ExportedReminder = {
   readonly id: string;
   readonly scope: ReminderScope;
@@ -165,6 +181,7 @@ type ExportedSectionEntry = {
   beds: ExportedBed;
   crops: ExportedCrop;
   seedLots: ExportedSeedLot;
+  greenhouses: ExportedGreenhouse;
   reminders: ExportedReminder;
   bookmarks: ExportedBookmark;
   plantLikes: ExportedPlantLike;

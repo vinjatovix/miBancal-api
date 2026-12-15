@@ -511,6 +511,23 @@ Given(
 );
 
 Given(
+  'the greenhouse {string} is renamed to {string}',
+  async function (this: AgroWorld, name: string, renamed: string) {
+    await changeStored('greenhouses', namedId(this, name), { name: renamed });
+  }
+);
+
+Given(
+  'the greenhouse {string} is deleted',
+  async function (this: AgroWorld, name: string) {
+    await changeStored('greenhouses', namedId(this, name), {
+      status: 'deleted',
+      deletedAt: new Date()
+    });
+  }
+);
+
+Given(
   'the bed {string} is deleted',
   async function (this: AgroWorld, bedName: string) {
     await changeBed(this, bedName, { deleted: true, deletedAt: new Date() });

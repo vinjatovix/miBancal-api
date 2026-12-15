@@ -946,4 +946,59 @@ describe('MongoBedRepository', () => {
       });
     });
   });
+
+  describe('updateCanvasStates', () => {
+    const placed = (): Bed => {
+      const bed = BedFactory.create();
+      bed.place({ x: 10, y: 20 }, 0, 90, 'grower', new Date());
+      return bed;
+    };
+
+    it('writes the placement and environment and raises the version', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+      bed.place({ x: 10, y: 20 }, 0, 90, 'grower', new Date());
+      bed.enterGreenhouse('grower', new Date());
+
+      await repository.updateCanvasStates([bed]);
+
+      const found = await findExisting(bed.id);
+      expect(found.position).toEqual({ x: 10, y: 20 });
+      expect(found.netOrientation).toBe(90);
+      expect(found.environment).toBe('greenhouse');
+      expect(found.version).toBe(1);
+    });
+
+    it('removes the placement of an unplaced bed and keeps its environment', async () => {
+      const bed = placed();
+      bed.enterGreenhouse('grower', new Date());
+      await repository.save(bed);
+      bed.unplace('grower', new Date());
+
+      await repository.updateCanvasStates([bed]);
+
+      const stored = await client
+        .db()
+        .collection<MongoBedDocument>('beds')
+        .findOne({ _id: toMongoId(bed.id) });
+      expect(stored).not.toHaveProperty('position');
+      expect(stored).not.toHaveProperty('rotation');
+      expect(stored).not.toHaveProperty('netOrientation');
+      expect(stored?.environment).toBe('greenhouse');
+    });
+
+    it('names the bed that changed since it was read', async () => {
+      const current = placed();
+      const stale = placed();
+      await repository.save(current);
+      await repository.save(stale);
+      await repository.conditionalIncrementVersion(stale.id, 0);
+
+      await expect(
+        repository.updateCanvasStates([current, stale])
+      ).rejects.toMatchObject({
+        errors: { conflictType: 'concurrentModification', bedId: stale.id }
+      });
+    });
+  });
 });

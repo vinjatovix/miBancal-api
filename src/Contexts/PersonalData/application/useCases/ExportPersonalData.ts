@@ -1,6 +1,7 @@
 import type { BedRepository } from '../../../Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { bedDomainMapper } from '../../../Agro/Beds/mappers/bedDomainMapper.js';
 import type { UserBookmarksRepository } from '../../../Agro/Bookmarks/domain/repositories/interfaces/UserBookmarksRepository.js';
+import type { GreenhouseRepository } from '../../../Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import type { LocationRepository } from '../../../Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
 import { locationDomainMapper } from '../../../Agro/Locations/mappers/locationDomainMapper.js';
 import type { PlantInstanceRepository } from '../../../Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -33,6 +34,7 @@ export type ExportPersonalDataDependencies = {
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
   seedLotRepository: SeedLotRepository;
+  greenhouseRepository: GreenhouseRepository;
   reminderRepository: ReminderRepository;
   userBookmarksRepository: UserBookmarksRepository;
   plantLikeRepository: PlantLikeRepository;
@@ -46,6 +48,7 @@ export class ExportPersonalData {
   private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly seedLotRepository: SeedLotRepository;
+  private readonly greenhouseRepository: GreenhouseRepository;
   private readonly reminderRepository: ReminderRepository;
   private readonly userBookmarksRepository: UserBookmarksRepository;
   private readonly plantLikeRepository: PlantLikeRepository;
@@ -58,6 +61,7 @@ export class ExportPersonalData {
     bedRepository,
     plantInstanceRepository,
     seedLotRepository,
+    greenhouseRepository,
     reminderRepository,
     userBookmarksRepository,
     plantLikeRepository,
@@ -69,6 +73,7 @@ export class ExportPersonalData {
     this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.seedLotRepository = seedLotRepository;
+    this.greenhouseRepository = greenhouseRepository;
     this.reminderRepository = reminderRepository;
     this.userBookmarksRepository = userBookmarksRepository;
     this.plantLikeRepository = plantLikeRepository;
@@ -96,16 +101,25 @@ export class ExportPersonalData {
   }
 
   private async ownedRecords(userId: string): Promise<OwnedRecords> {
-    const [locations, beds, crops, seedLots, reminders, bookmarks, plantLikes] =
-      await Promise.all([
-        this.locationRepository.findAllOwnedBy(userId),
-        this.bedRepository.findAllOwnedBy(userId),
-        this.plantInstanceRepository.findAllOwnedBy(userId),
-        this.seedLotRepository.findAllOwnedBy(userId),
-        this.reminderRepository.findAllOwnedBy(userId),
-        this.userBookmarksRepository.findByUserId(createUserId(userId)),
-        this.plantLikeRepository.findAllOwnedBy(userId)
-      ]);
+    const [
+      locations,
+      beds,
+      crops,
+      seedLots,
+      greenhouses,
+      reminders,
+      bookmarks,
+      plantLikes
+    ] = await Promise.all([
+      this.locationRepository.findAllOwnedBy(userId),
+      this.bedRepository.findAllOwnedBy(userId),
+      this.plantInstanceRepository.findAllOwnedBy(userId),
+      this.seedLotRepository.findAllOwnedBy(userId),
+      this.greenhouseRepository.findAllOwnedBy(userId),
+      this.reminderRepository.findAllOwnedBy(userId),
+      this.userBookmarksRepository.findByUserId(createUserId(userId)),
+      this.plantLikeRepository.findAllOwnedBy(userId)
+    ]);
 
     return {
       locations: locations.map((location) =>
@@ -114,6 +128,7 @@ export class ExportPersonalData {
       beds: beds.map((bed) => bedDomainMapper.toPrimitives(bed)),
       crops: crops.map((crop) => crop.toPrimitives()),
       seedLots: seedLots.map((seedLot) => seedLot.toPrimitives()),
+      greenhouses: greenhouses.map((greenhouse) => greenhouse.toPrimitives()),
       reminders: reminders.map((reminder) => reminder.toPrimitives()),
       bookmarks: bookmarks?.toPrimitives() ?? null,
       plantLikes: plantLikes.map((like) => like.toPrimitives())
