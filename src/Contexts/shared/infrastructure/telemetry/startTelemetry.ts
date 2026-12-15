@@ -1,9 +1,5 @@
 import type * as Resources from '@opentelemetry/resources';
 import type {
-  ResourceDetector,
-  resourceFromAttributes
-} from '@opentelemetry/resources';
-import type {
   BatchLogRecordProcessorOptions,
   LogRecordExporter,
   LogRecordProcessor
@@ -56,8 +52,8 @@ export type TelemetrySdk = {
   ) => IMetricReader;
   createMetricExporter: () => PushMetricExporter;
   loadTracing: () => Promise<TracingSdk>;
-  resourceFromAttributes: typeof resourceFromAttributes;
-  resourceDetectors: ResourceDetector[];
+  resourceFromAttributes: typeof Resources.resourceFromAttributes;
+  resourceDetectors: Resources.ResourceDetector[];
 };
 
 export type TelemetrySdkLoader = () => Promise<TelemetrySdk>;
@@ -86,7 +82,7 @@ type DetectorModule = Pick<
 // new metric series.
 export const telemetryResourceDetectors = (
   resources: DetectorModule
-): ResourceDetector[] => [
+): Resources.ResourceDetector[] => [
   resources.resourceAttributesEnvDetector,
   resources.processDetector
 ];
