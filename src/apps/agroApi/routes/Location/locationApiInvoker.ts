@@ -5,8 +5,8 @@ import type { DeleteLocationController } from '../../controllers/Locations/Delet
 import type { GetLocationAnomalyOutlookController } from '../../controllers/Locations/GetLocationAnomalyOutlookController.js';
 import type { GetLocationByIdController } from '../../controllers/Locations/GetLocationByIdController.js';
 import type { GetUserLocationsController } from '../../controllers/Locations/GetUserLocationsController.js';
-import type { LocationBedsLayoutPatchController } from '../../controllers/Locations/LocationBedsLayoutPatchController.js';
 import type { LocationLayoutGetController } from '../../controllers/Locations/LocationLayoutGetController.js';
+import type { LocationLayoutPatchController } from '../../controllers/Locations/LocationLayoutPatchController.js';
 import type { UpdateLocationController } from '../../controllers/Locations/UpdateLocationController.js';
 
 const api = ({
@@ -15,7 +15,7 @@ const api = ({
   getLocationByIdController,
   updateLocationController,
   deleteLocationController,
-  locationBedsLayoutPatchController,
+  locationLayoutPatchController,
   locationLayoutGetController,
   getLocationAnomalyOutlookController
 }: {
@@ -24,7 +24,7 @@ const api = ({
   getLocationByIdController: GetLocationByIdController;
   updateLocationController: UpdateLocationController;
   deleteLocationController: DeleteLocationController;
-  locationBedsLayoutPatchController: LocationBedsLayoutPatchController;
+  locationLayoutPatchController: LocationLayoutPatchController;
   locationLayoutGetController: LocationLayoutGetController;
   getLocationAnomalyOutlookController: GetLocationAnomalyOutlookController;
 }) => ({
@@ -33,7 +33,7 @@ const api = ({
   getLocationById: getLocationByIdController.run,
   updateLocation: updateLocationController.run,
   deleteLocation: deleteLocationController.run,
-  updateBedsLayout: locationBedsLayoutPatchController.run,
+  updateLocationLayout: locationLayoutPatchController.run,
   getLocationLayout: locationLayoutGetController.run,
   getLocationAnomalyOutlook: getLocationAnomalyOutlookController.run
 });

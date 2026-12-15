@@ -109,29 +109,36 @@ export const listLocationsRequest = {
   body: emptyBody
 } satisfies RequestSchemas;
 
-const bedPositionSchema = z.object({
+const canvasPositionSchema = z.object({
   x: z.number(),
   y: z.number()
 });
 
-const bedLayoutPlacementItemSchema = z.object({
+const layoutPlacementItemSchema = z.strictObject({
   id: z.uuid(),
-  position: z.union([bedPositionSchema, z.null()]),
-  rotation: z.number().int().min(0).max(359).optional()
+  position: z.union([canvasPositionSchema, z.null()]),
+  rotation: z.number().int().min(0).max(359).exactOptional()
 });
 
-const updateLocationBedsLayoutBody = z
-  .array(bedLayoutPlacementItemSchema)
-  .min(1)
+const layoutPlacementListSchema = z
+  .array(layoutPlacementItemSchema)
   .refine(
-    (items) => {
-      const ids = new Set(items.map((item) => item.id));
-      return ids.size === items.length;
-    },
-    { message: 'Bed layout items must have unique IDs' }
+    (items) => new Set(items.map((item) => item.id)).size === items.length,
+    { message: 'Layout items must have unique IDs' }
+  )
+  .exactOptional();
+
+const updateLocationLayoutBody = z
+  .strictObject({
+    beds: layoutPlacementListSchema,
+    greenhouses: layoutPlacementListSchema
+  })
+  .refine(
+    ({ beds = [], greenhouses = [] }) => beds.length + greenhouses.length > 0,
+    { message: 'At least one bed or greenhouse is required' }
   );
 
-export const updateLocationBedsLayoutRequest = {
+export const updateLocationLayoutRequest = {
   params: locationIdParams,
-  body: updateLocationBedsLayoutBody
+  body: updateLocationLayoutBody
 } satisfies RequestSchemas;

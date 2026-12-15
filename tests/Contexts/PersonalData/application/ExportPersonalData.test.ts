@@ -12,6 +12,8 @@ import { BedRepositoryMock } from '../../Agro/Beds/__mocks__/BedRepositoryMock.j
 import { BedFactory } from '../../Agro/Beds/domain/mothers/BedFactory.js';
 import { UserBookmarksRepositoryMock } from '../../Agro/Bookmarks/__mocks__/UserBookmarksRepositoryMock.js';
 import { UserBookmarksMother } from '../../Agro/Bookmarks/domain/entities/UserBookmarksMother.js';
+import { GreenhouseRepositoryMock } from '../../Agro/Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
+import { GreenhouseFactory } from '../../Agro/Greenhouses/domain/mothers/GreenhouseFactory.js';
 import { LocationRepositoryMock } from '../../Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../Agro/Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceRepositoryMock } from '../../Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
@@ -59,6 +61,7 @@ describe('ExportPersonalData', () => {
   let bedRepository: BedRepositoryMock;
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let seedLotRepository: SeedLotRepositoryMock;
+  let greenhouseRepository: GreenhouseRepositoryMock;
   let reminderRepository: ReminderRepositoryMock;
   let userBookmarksRepository: UserBookmarksRepositoryMock;
   let plantLikeRepository: PlantLikeRepositoryMock;
@@ -79,6 +82,7 @@ describe('ExportPersonalData', () => {
     bedRepository = new BedRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     seedLotRepository = new SeedLotRepositoryMock();
+    greenhouseRepository = new GreenhouseRepositoryMock();
     reminderRepository = new ReminderRepositoryMock();
     userBookmarksRepository = new UserBookmarksRepositoryMock();
     plantLikeRepository = new PlantLikeRepositoryMock();
@@ -88,6 +92,7 @@ describe('ExportPersonalData', () => {
       locationRepository,
       bedRepository,
       plantInstanceRepository,
+      greenhouseRepository,
       seedLotRepository,
       reminderRepository,
       userBookmarksRepository,
@@ -98,6 +103,30 @@ describe('ExportPersonalData', () => {
   });
 
   describe('sections', () => {
+    it('exports the greenhouses of the user, deleted ones included', async () => {
+      const { id: userId } = account();
+      const placed = GreenhouseFactory.placed({ userId: createUserId(userId) });
+      const deleted = GreenhouseFactory.deleted({
+        userId: createUserId(userId)
+      });
+      greenhouseRepository.addToStorage(placed);
+      greenhouseRepository.addToStorage(deleted);
+      greenhouseRepository.addToStorage(GreenhouseFactory.create());
+
+      const { greenhouses } = await exportFor(userId);
+
+      expect(sorted(idsOf(greenhouses))).toEqual(
+        sorted([placed.id, deleted.id])
+      );
+      expect(greenhouses).toContainEqual(
+        expect.objectContaining({
+          id: placed.id,
+          position: { x: 0, y: 0 },
+          status: 'active'
+        })
+      );
+    });
+
     it('exports the shape of every bed', async () => {
       const { id: userId } = account();
       const rectangle = BedFactory.create({ userId: createUserId(userId) });

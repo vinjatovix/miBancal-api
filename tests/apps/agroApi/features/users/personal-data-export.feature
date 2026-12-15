@@ -11,6 +11,7 @@ Feature: Personal data export
     And the gardener owns a growing crop and a crop harvested on "2026-09-15"
     And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
+    And the gardener owns a greenhouse and a greenhouse deleted at "2026-11-18T10:00:00.000Z"
     And a family exists
     And a plant exists
     And the gardener grows, bookmarked and liked the plant
@@ -23,6 +24,7 @@ Feature: Personal data export
     And the export section "crops" lists exactly "growing crop, harvested crop, plant crop"
     And the export section "seedLots" lists exactly "live seed lot, deleted seed lot"
     And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
+    And the export section "greenhouses" lists exactly "active greenhouse, deleted greenhouse"
     And the export section "bookmarks" names exactly the plant
     And the export section "plantLikes" names exactly the plant
 
@@ -166,7 +168,7 @@ Feature: Personal data export
     And response matches OpenAPI contract
 
   Scenario: The export never holds another gardener's records
-    Given another gardener owns a garden, a bed, a crop, a seed lot, a reminder, a bookmark and a like
+    Given another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a bookmark and a like
     And I am signed in as a gardener
     And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder

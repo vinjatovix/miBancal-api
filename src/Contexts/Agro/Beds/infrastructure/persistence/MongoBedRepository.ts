@@ -161,55 +161,48 @@ export class MongoBedRepository
     }
   }
 
-  async updateLayouts(beds: Bed[]): Promise<void> {
-    if (beds.length === 0) return;
+  // One write per bed, not a `bulkWrite`: the refusal has to name the bed that
+  // missed, and a bulk result only counts them.
+  async updateCanvasStates(beds: readonly Bed[]): Promise<void> {
+    for (const bed of beds) {
+      const { matchedCount } = await this.collection().updateOne(
+        {
+          _id: toMongoId(bed.id),
+          $and: [this.activeFilter(), this.versionFilter(bed.version)]
+        },
+        this.canvasStateUpdate(bed),
+        this.sessionOptions()
+      );
 
-    const operations = beds.map((bed) => {
-      const doc = this.toMongoDocument(bed);
-      const setFields: Record<string, unknown> = {
-        metadata: doc.metadata
-      };
-      const unsetFields: Record<string, ''> = {};
-
-      if (doc.position !== undefined) {
-        setFields.position = doc.position;
-      } else {
-        unsetFields.position = '';
+      if (matchedCount === 0) {
+        throw new DomainConflictException(
+          `Bed was modified concurrently: ${bed.id}`,
+          { conflictType: 'concurrentModification', bedId: bed.id }
+        );
       }
+    }
+  }
 
-      if (doc.rotation !== undefined) {
-        setFields.rotation = doc.rotation;
-      } else {
-        unsetFields.rotation = '';
-      }
+  private canvasStateUpdate(bed: Bed): UnknownRecord {
+    const { position, rotation, netOrientation, environment, metadata } =
+      this.toMongoDocument(bed);
+    const placement = { position, rotation, netOrientation };
+    const set: UnknownRecord = {
+      metadata,
+      ...(environment !== undefined && { environment })
+    };
+    const unset: Record<string, ''> = {};
 
-      if (doc.netOrientation !== undefined) {
-        setFields.netOrientation = doc.netOrientation;
-      } else {
-        unsetFields.netOrientation = '';
-      }
+    for (const [field, value] of Object.entries(placement)) {
+      if (value === undefined) unset[field] = '';
+      else set[field] = value;
+    }
 
-      const update: Record<string, unknown> = {
-        $set: setFields,
-        $inc: { version: 1 }
-      };
-
-      if (Object.keys(unsetFields).length > 0) {
-        update.$unset = unsetFields;
-      }
-
-      return {
-        updateOne: {
-          filter: {
-            _id: doc._id,
-            ...this.activeFilter()
-          },
-          update
-        }
-      };
-    });
-
-    await this.collection().bulkWrite(operations, this.sessionOptions());
+    return {
+      $set: set,
+      ...(Object.keys(unset).length > 0 && { $unset: unset }),
+      $inc: { version: 1 }
+    };
   }
 
   async saveMany(beds: Bed[]): Promise<void> {

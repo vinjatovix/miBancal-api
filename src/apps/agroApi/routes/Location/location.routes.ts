@@ -7,7 +7,7 @@ import {
   getLocationByIdRequest,
   getLocationLayoutRequest,
   listLocationsRequest,
-  updateLocationBedsLayoutRequest,
+  updateLocationLayoutRequest,
   updateLocationRequest
 } from '../../controllers/Locations/requestSchemas.js';
 import {
@@ -66,11 +66,11 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
   );
 
   router.patch(
-    `${prefix}/:id/beds-layout`,
+    `${prefix}/:id/layout`,
     auth,
     requireIfMatch,
-    validateRequest(updateLocationBedsLayoutRequest),
-    locationApiInvoker('updateBedsLayout')
+    validateRequest(updateLocationLayoutRequest),
+    locationApiInvoker('updateLocationLayout')
   );
 
   router.delete(

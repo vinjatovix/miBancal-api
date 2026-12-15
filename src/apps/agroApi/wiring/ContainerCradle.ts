@@ -54,6 +54,15 @@ import type {
 import type { MongoGardenInputRepository } from '../../../Contexts/Agro/GardenInputs/infrastructure/persistence/MongoGardenInputRepository.js';
 import type { GardenInputPersistenceMapper } from '../../../Contexts/Agro/GardenInputs/mappers/interfaces/GardenInputPersistenceMapper.js';
 import type {
+  CreateGreenhouse,
+  DeleteGreenhouse,
+  GetGreenhouse,
+  ListGreenhouses,
+  UpdateGreenhouse
+} from '../../../Contexts/Agro/Greenhouses/application/useCases/index.js';
+import type { MongoGreenhouseRepository } from '../../../Contexts/Agro/Greenhouses/infrastructure/persistence/MongoGreenhouseRepository.js';
+import type { GreenhousePersistenceMapper } from '../../../Contexts/Agro/Greenhouses/mappers/interfaces/GreenhousePersistenceMapper.js';
+import type {
   CreateLocation,
   DeleteLocation,
   GetAnomalyAlertSummary,
@@ -62,7 +71,7 @@ import type {
   GetLocationLayout,
   ListUserLocations,
   UpdateLocation,
-  UpdateLocationBedsLayout
+  UpdateLocationLayout
 } from '../../../Contexts/Agro/Locations/application/useCases/index.js';
 import type { MongoLocationRepository } from '../../../Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
 import type { LocationPersistenceMapper } from '../../../Contexts/Agro/Locations/mappers/interfaces/LocationPersistenceMapper.js';
@@ -250,6 +259,13 @@ import type {
   ListGardenInputsController,
   UpdateGardenInputController
 } from '../controllers/GardenInputs/index.js';
+import type {
+  CreateGreenhouseController,
+  DeleteGreenhouseController,
+  GetGreenhouseController,
+  ListGreenhousesController,
+  UpdateGreenhouseController
+} from '../controllers/Greenhouses/index.js';
 import type { HealthController } from '../controllers/health/HealthController.js';
 import type {
   CreateLocationController,
@@ -257,7 +273,7 @@ import type {
   GetLocationAnomalyOutlookController,
   GetLocationByIdController,
   GetUserLocationsController,
-  LocationBedsLayoutPatchController,
+  LocationLayoutPatchController,
   LocationLayoutGetController,
   UpdateLocationController
 } from '../controllers/Locations/index.js';
@@ -337,6 +353,7 @@ export type ContainerCradle = {
   plantRelationPersistenceMapper: PlantRelationPersistenceMapper;
   reminderPersistenceMapper: ReminderPersistenceMapper;
   seedLotPersistenceMapper: SeedLotPersistenceMapper;
+  greenhousePersistenceMapper: GreenhousePersistenceMapper;
   cropSpatialService: CropSpatialService;
   companionEvaluationService: CompanionEvaluationService;
   unitOfWork: UnitOfWork;
@@ -403,6 +420,7 @@ export type ContainerCradle = {
   plantRelationRepository: MongoPlantRelationRepository;
   reminderRepository: MongoReminderRepository;
   seedLotRepository: MongoSeedLotRepository;
+  greenhouseRepository: MongoGreenhouseRepository;
   seedLotLookup: SeedLotLookup;
   sownSeedReader: SownSeedReader;
   plantRelationReadRepository: PlantRelationReadRepository;
@@ -447,9 +465,14 @@ export type ContainerCradle = {
   getLocationAnomalyOutlook: GetLocationAnomalyOutlook;
   getAnomalyAlertSummary: GetAnomalyAlertSummary;
   updateLocation: UpdateLocation;
-  updateLocationBedsLayout: UpdateLocationBedsLayout;
+  updateLocationLayout: UpdateLocationLayout;
   deleteLocation: DeleteLocation;
   createReminder: CreateReminder;
+  createGreenhouse: CreateGreenhouse;
+  listGreenhouses: ListGreenhouses;
+  getGreenhouse: GetGreenhouse;
+  updateGreenhouse: UpdateGreenhouse;
+  deleteGreenhouse: DeleteGreenhouse;
   createSeedLot: CreateSeedLot;
   listSeedLots: ListSeedLots;
   getSeedLotById: GetSeedLotById;
@@ -539,9 +562,14 @@ export type ContainerCradle = {
   getLocationAnomalyOutlookController: GetLocationAnomalyOutlookController;
   getAnomalyAlertSummaryController: GetAnomalyAlertSummaryController;
   updateLocationController: UpdateLocationController;
-  locationBedsLayoutPatchController: LocationBedsLayoutPatchController;
+  locationLayoutPatchController: LocationLayoutPatchController;
   deleteLocationController: DeleteLocationController;
   createReminderController: CreateReminderController;
+  createGreenhouseController: CreateGreenhouseController;
+  listGreenhousesController: ListGreenhousesController;
+  getGreenhouseController: GetGreenhouseController;
+  updateGreenhouseController: UpdateGreenhouseController;
+  deleteGreenhouseController: DeleteGreenhouseController;
   createSeedLotController: CreateSeedLotController;
   listSeedLotsController: ListSeedLotsController;
   getSeedLotByIdController: GetSeedLotByIdController;

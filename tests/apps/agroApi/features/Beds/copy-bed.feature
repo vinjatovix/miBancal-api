@@ -730,3 +730,28 @@ Feature: Copy Bed
         And response matches OpenAPI contract
         And the response should contain 20 copies
         And each copy should list 60 crop ids
+
+    Scenario: A copy placed inside a greenhouse is a greenhouse bed
+        Given a greenhouse named "Tunnel" of 600 by 300 is placed at 2000, 0 in location "Huerto Principal"
+        And a bed "North" with no type is placed at 0, 0 in location "Huerto Principal"
+        When I send a POST user request to copy the bed "North" with body
+            """
+            { "includeCrops": false, "copies": [{ "id": "44444444-4444-4444-8444-444444444401", "position": { "x": 2050, "y": 50 } }] }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And every copy should have the environment "greenhouse"
+
+    Scenario: A copy across a greenhouse wall creates nothing
+        Given a greenhouse named "Tunnel" of 600 by 300 is placed at 2000, 0 in location "Huerto Principal"
+        And a bed "North" with no type is placed at 0, 0 in location "Huerto Principal"
+        When I send a POST user request to copy the bed "North" with body
+            """
+            { "includeCrops": false, "copies": [{ "id": "44444444-4444-4444-8444-444444444402", "position": { "x": 2550, "y": 50 } }] }
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "errors": { "conflictType": "structureBoundary" } }
+            """

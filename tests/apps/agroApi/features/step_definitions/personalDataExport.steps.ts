@@ -3,6 +3,7 @@ import { assert } from 'chai';
 
 import type { BedRepository } from '../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import type { UserBookmarksRepository } from '../../../../../src/Contexts/Agro/Bookmarks/domain/repositories/interfaces/UserBookmarksRepository.js';
+import type { GreenhouseRepository } from '../../../../../src/Contexts/Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import type { LocationRepository } from '../../../../../src/Contexts/Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
 import { CropEndReason } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -17,6 +18,7 @@ import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/per
 import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/index.js';
 import { BedFactory } from '../../../../Contexts/Agro/Beds/domain/mothers/BedFactory.js';
 import { UserBookmarksMother } from '../../../../Contexts/Agro/Bookmarks/domain/entities/UserBookmarksMother.js';
+import { GreenhouseFactory } from '../../../../Contexts/Agro/Greenhouses/domain/mothers/GreenhouseFactory.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { PlantLikeMother } from '../../../../Contexts/Agro/PlantLikes/domain/PlantLikeMother.js';
@@ -194,6 +196,29 @@ const seedSeedLots = async (
   }
 };
 
+const seedGreenhouses = async (
+  world: AgroWorld,
+  userId: string,
+  deletedAt: Date,
+  prefix = ''
+): Promise<void> => {
+  const owner = createUserId(userId);
+  const greenhouses = {
+    'active greenhouse': GreenhouseFactory.placed({ userId: owner }),
+    'deleted greenhouse': GreenhouseFactory.deleted({
+      userId: owner,
+      deletedAt
+    })
+  };
+  const repository = component<GreenhouseRepository>('greenhouseRepository');
+  await Promise.all(
+    Object.values(greenhouses).map((each) => repository.create(each))
+  );
+  for (const [name, greenhouse] of Object.entries(greenhouses)) {
+    remember(world, `${prefix}${name}`, greenhouse.id);
+  }
+};
+
 const seedPlantRecords = async (
   world: AgroWorld,
   userId: string,
@@ -341,6 +366,13 @@ Given(
 );
 
 Given(
+  'the gardener owns a greenhouse and a greenhouse deleted at {string}',
+  async function (this: AgroWorld, deletedAt: string) {
+    await seedGreenhouses(this, signedInGardener(this).id, new Date(deletedAt));
+  }
+);
+
+Given(
   'the gardener owns a crop sown from a seed lot in a hole that germinated on {string}',
   async function (this: AgroWorld, germinatedAt: string) {
     const crop = PlantInstanceMother.sownFromLot({
@@ -387,7 +419,7 @@ Given(
 );
 
 Given(
-  'another gardener owns a garden, a bed, a crop, a seed lot, a reminder, a bookmark and a like',
+  'another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a bookmark and a like',
   async function (this: AgroWorld) {
     const { id } = await suite().seeders.user.create();
     const deletedAt = new Date('2026-11-01T10:00:00.000Z');
@@ -402,6 +434,7 @@ Given(
       OTHER_GARDENER
     );
     await seedSeedLots(this, id, deletedAt, OTHER_GARDENER);
+    await seedGreenhouses(this, id, deletedAt, OTHER_GARDENER);
     await seedReminders(this, id, OTHER_GARDENER);
     await seedPlantRecords(this, id, random.uuid(), OTHER_GARDENER);
   }

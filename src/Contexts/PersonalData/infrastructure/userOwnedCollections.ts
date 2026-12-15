@@ -7,6 +7,7 @@ export const USER_OWNED_COLLECTIONS: Readonly<
   beds: 'beds',
   crops: 'plant_instances',
   seedLots: 'seed_lots',
+  greenhouses: 'greenhouses',
   reminders: 'reminders',
   bookmarks: 'user_bookmarks',
   plantLikes: 'plant_likes'

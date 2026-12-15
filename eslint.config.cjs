@@ -96,6 +96,7 @@ module.exports = defineConfig([
 
     rules: {
       complexity: ['error', 10],
+      'max-params': ['error', 7],
       'sonarjs/cognitive-complexity': ['error', 15],
       // @typescript-eslint/no-unused-vars already governs dead bindings and
       // honours the `^_` intentional-discard convention (destructuring omit);
@@ -167,6 +168,12 @@ module.exports = defineConfig([
       'no-console': 'error',
       'no-restricted-syntax': [
         'error',
+        {
+          selector:
+            ':function > AssignmentPattern.params > ObjectExpression.right[properties.length>0]',
+          message:
+            'No object literal as a parameter default (sonarjs S7737): make the parameter optional and resolve the default in the body.'
+        },
         {
           selector: "NewExpression[callee.name='Error']",
           message: RAW_ERROR_MESSAGE

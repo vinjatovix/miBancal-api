@@ -260,6 +260,15 @@ export class Bed extends AggregateRoot<BedId> {
     this.props = Object.freeze({ ...nextProps, ...next });
   }
 
+  enterGreenhouse(actor: string, at: Date): void {
+    if (this.isDeleted) {
+      throw new DomainConflictException('Cannot reclassify a deleted bed');
+    }
+    if (this.props.environment === 'greenhouse') return;
+
+    this.commit({ environment: 'greenhouse' }, actor, at);
+  }
+
   /**
    * Sets/replaces the geographic coordinates snapshot (`geo`) or clears it (`null`),
    * mirroring `rename`/`reshape`. No-op when the resolved snapshot does not change.

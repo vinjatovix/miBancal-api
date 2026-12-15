@@ -41,6 +41,8 @@ tags:
     description: Authenticated weather forecast and durable daily history for a coordinate.
   - name: Reminders
     description: A gardener's care tasks for a bed or a crop, with their due day and state.
+  - name: Greenhouses
+    description: Greenhouses drawn on the canvas of one of the user's locations.
   - name: SeedLots
     description: A gardener's private seed packets and how well they germinate.
 paths:
@@ -1772,53 +1774,6 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '500':
           $ref: '#/components/responses/InternalServerError'
-  /api/v1/locations/{id}/beds-layout:
-    patch:
-      tags:
-        - Locations
-      summary: >-
-        Batch update bed spatial coordinates and rotations within a location
-        canvas
-      description: >
-        Applies batch placement or relocation of beds in a single optimistic
-        concurrency transaction. Placed beds must not overlap: each bed is
-        checked with its real shape (a rectangle rotated around its top-left
-        corner, or a circle centred at `position` + (`width`/2, `height`/2)),
-        not its bounding box, and touching is not overlapping. An overlap → 400.
-        A rotation sent for a circle is accepted and stored as 0.
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/LocationId'
-        - $ref: '#/components/parameters/IfMatch'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: array
-              items:
-                $ref: '#/components/schemas/BedLayoutPlacementInput'
-      responses:
-        '204':
-          description: Layout successfully updated.
-          headers:
-            ETag:
-              $ref: '#/components/headers/ETag'
-        '400':
-          $ref: '#/components/responses/ValidationError'
-        '401':
-          $ref: '#/components/responses/UnauthorizedError'
-        '404':
-          $ref: '#/components/responses/NotFoundError'
-        '409':
-          $ref: '#/components/responses/ConflictError'
-        '412':
-          $ref: '#/components/responses/PreconditionFailedError'
-        '428':
-          $ref: '#/components/responses/PreconditionRequiredError'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
   /api/v1/locations/{id}/layout:
     get:
       tags:
@@ -1840,8 +1795,9 @@ paths:
         location (placed or unplaced) or a listed crop changes, appears or
         disappears. Revalidating with `If-None-Match` answers `304` only when
         nothing shown changed. The same tag is a valid `If-Match` for `PATCH
-        /api/v1/locations/{id}/beds-layout`, which checks the location version
-        only.
+        /api/v1/locations/{id}/layout`, which checks the location version only.
+        Active greenhouses, placed or not, are listed apart from the beds, and
+        the counter also moves with any of them.
       security:
         - bearerAuth: []
       parameters:
@@ -1863,6 +1819,255 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags:
+        - Locations
+      summary: Move beds and greenhouses on the canvas in one atomic step
+      description: >
+        Applies every placement or none. All rules are checked on the resulting
+        canvas: placed beds must not overlap, placed greenhouses must not
+        overlap, and a placed bed lies wholly inside a greenhouse or wholly
+        outside all of them (touching is allowed). A bed left inside a
+        greenhouse is stored with `environment: greenhouse`, whether or not the
+        request names it. An omitted `rotation` keeps the stored one; `position:
+        null` takes the item off the canvas. The location version is raised
+        once.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLocationLayout'
+      responses:
+        '200':
+          description: The resulting layout, with the same tag as `GET` on this path.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ReadETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationLayoutResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: A rule of the canvas would be broken, or it changed meanwhile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LayoutConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/locations/{locationId}/greenhouses:
+    get:
+      tags:
+        - Greenhouses
+      summary: List the active greenhouses of a location
+      description: >
+        Newest first, paginated. A location that is missing, deleted or not
+        owned → 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/GreenhouseLocationId'
+        - in: query
+          name: pagination
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/ListPagination'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GreenhouseListResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - Greenhouses
+      summary: Draw a greenhouse in a location
+      description: >
+        Created placed, the beds it holds are stored with `environment:
+        greenhouse` in the same step. It may not overlap another placed
+        greenhouse, and no bed may cross its walls.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/GreenhouseLocationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGreenhouse'
+      responses:
+        '201':
+          description: Greenhouse created
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Location:
+              description: Path of the new greenhouse.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Greenhouse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: >-
+            The id is in use, a canvas rule would be broken, or the canvas
+            changed meanwhile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GreenhouseCreateConflictError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/locations/{locationId}/greenhouses/{id}:
+    get:
+      tags:
+        - Greenhouses
+      summary: Get a greenhouse
+      description: >
+        A missing or deleted greenhouse, one of another location or another
+        user's → 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/GreenhouseLocationId'
+        - $ref: '#/components/parameters/GreenhouseId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Greenhouse
+          headers:
+            ETag:
+              $ref: '#/components/headers/ReadETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Greenhouse'
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags:
+        - Greenhouses
+      summary: Rename, resize, place or unplace a greenhouse
+      description: >
+        Partial update: an absent field is kept and only `position` accepts
+        `null`. Beds never move with it: the beds it holds afterwards become
+        `greenhouse`, and the ones left outside keep their environment. To move
+        it with its beds, use `PATCH /api/v1/locations/{id}/layout`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/GreenhouseLocationId'
+        - $ref: '#/components/parameters/GreenhouseId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateGreenhouse'
+      responses:
+        '200':
+          description: Updated greenhouse
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Greenhouse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: A canvas rule would be broken, or the canvas changed meanwhile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GreenhouseConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags:
+        - Greenhouses
+      summary: Delete a greenhouse
+      description: |
+        Soft delete. The beds it held stay where they are, unchanged.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/GreenhouseLocationId'
+        - $ref: '#/components/parameters/GreenhouseId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: The canvas changed meanwhile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GreenhouseConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plant-instances:
@@ -3908,6 +4113,22 @@ components:
       in: path
       required: true
       description: Location identifier (UUID).
+      schema:
+        type: string
+        format: uuid
+    GreenhouseLocationId:
+      name: locationId
+      in: path
+      required: true
+      description: Location identifier (UUID).
+      schema:
+        type: string
+        format: uuid
+    GreenhouseId:
+      name: id
+      in: path
+      required: true
+      description: Greenhouse identifier (UUID).
       schema:
         type: string
         format: uuid
@@ -9334,10 +9555,15 @@ components:
               enum:
                 - bounds
                 - bedOverlap
+                - structureBoundary
+                - greenhouseEnvironment
                 - concurrentModification
               description: >-
                 `bounds`: an active crop would fall outside the bed.
                 `bedOverlap`: the bed would overlap another placed bed.
+                `structureBoundary`: the bed would cross a greenhouse wall.
+                `greenhouseEnvironment`: the bed lies inside a greenhouse, so
+                its environment cannot be anything else.
                 `concurrentModification`: the bed or its location was changed by
                 another request at the same time.
             cropId:
@@ -9362,6 +9588,12 @@ components:
               description: >-
                 With `concurrentModification`, the bed's location when it was
                 the one that changed.
+            greenhouseId:
+              type: string
+              format: uuid
+              description: >-
+                With `structureBoundary` or `greenhouseEnvironment`, the
+                greenhouse.
           additionalProperties:
             type: string
           example:
@@ -9391,6 +9623,7 @@ components:
               type: string
               enum:
                 - bedOverlap
+                - structureBoundary
                 - concurrentModification
             bedId:
               type: string
@@ -9398,12 +9631,18 @@ components:
               description: >-
                 With `bedOverlap`, the other bed (a bed of the location or
                 another copy). With `concurrentModification`, the original when
-                it was the one that changed. Without `conflictType`, the copy id
-                already in use.
+                it was the one that changed. With `structureBoundary`, the copy.
+                Without `conflictType`, the copy id already in use.
             copyIndex:
               type: string
               pattern: ^(0|[1-9][0-9]?)$
-              description: With `bedOverlap`, the 0-based index of the copy in `copies`.
+              description: >-
+                With `bedOverlap` or `structureBoundary`, the 0-based index of
+                the copy in `copies`.
+            greenhouseId:
+              type: string
+              format: uuid
+              description: With `structureBoundary`, the greenhouse.
             locationId:
               type: string
               format: uuid
@@ -9835,8 +10074,9 @@ components:
             Y coordinate in centimeters, representing vertical displacement from
             an unbounded relative reference origin (0, 0).
           example: 200
-    BedLayoutPlacementInput:
+    LayoutPlacementItem:
       type: object
+      additionalProperties: false
       required:
         - id
         - position
@@ -9844,22 +10084,354 @@ components:
         id:
           type: string
           format: uuid
-          description: Identifier of the bed belonging to this location.
+          description: A bed or greenhouse of this location.
         position:
+          type: object
           nullable: true
-          oneOf:
-            - $ref: '#/components/schemas/BedPosition'
-            - type: 'null'
-          description: >-
-            Coordinate position of the bed origin (0, 0). Null indicates an
-            unplaced bed.
+          required:
+            - x
+            - 'y'
+          properties:
+            x:
+              type: number
+            'y':
+              type: number
+          description: Top-left corner before rotation; `null` takes it off the canvas.
         rotation:
           type: integer
           minimum: 0
           maximum: 359
-          default: 0
-          description: Clockwise rotation in degrees around the bed origin.
+          description: Clockwise degrees; omitted keeps the stored one.
           example: 90
+    UpdateLocationLayout:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        At least one of the lists must have an item. An id may appear once per
+        list.
+      properties:
+        beds:
+          type: array
+          items:
+            $ref: '#/components/schemas/LayoutPlacementItem'
+        greenhouses:
+          type: array
+          items:
+            $ref: '#/components/schemas/LayoutPlacementItem'
+    LayoutConflictError:
+      type: object
+      description: Only the first conflict found is reported; nothing is changed.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Human-readable text; it may change without notice.
+        errors:
+          type: object
+          description: >-
+            Every value is a string. Keys not listed here may be added later and
+            should be ignored.
+          properties:
+            conflictType:
+              type: string
+              enum:
+                - bedOverlap
+                - greenhouseOverlap
+                - structureBoundary
+                - concurrentModification
+            bedId:
+              type: string
+              format: uuid
+              description: The bed, or the first of two overlapping ones.
+            otherBedId:
+              type: string
+              format: uuid
+              description: With `bedOverlap`, the second bed.
+            greenhouseId:
+              type: string
+              format: uuid
+              description: The greenhouse, or the first of two overlapping ones.
+            otherGreenhouseId:
+              type: string
+              format: uuid
+              description: With `greenhouseOverlap`, the second greenhouse.
+            locationId:
+              type: string
+              format: uuid
+              description: With `concurrentModification`, the location when it changed.
+          additionalProperties:
+            type: string
+    Greenhouse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - locationId
+        - name
+        - width
+        - height
+        - shape
+        - position
+        - rotation
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        locationId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        width:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        height:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        shape:
+          $ref: '#/components/schemas/GreenhouseShape'
+        position:
+          type: object
+          nullable: true
+          required:
+            - x
+            - 'y'
+          properties:
+            x:
+              type: number
+            'y':
+              type: number
+        rotation:
+          type: integer
+          minimum: 0
+          maximum: 359
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    GreenhouseShape:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - rectangle
+    GreenhouseSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - width
+        - height
+        - shape
+        - position
+        - rotation
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        width:
+          type: number
+        height:
+          type: number
+        shape:
+          $ref: '#/components/schemas/GreenhouseShape'
+        position:
+          type: object
+          nullable: true
+          required:
+            - x
+            - 'y'
+          properties:
+            x:
+              type: number
+            'y':
+              type: number
+        rotation:
+          type: integer
+          minimum: 0
+          maximum: 359
+        version:
+          type: integer
+          minimum: 0
+    CreateGreenhouse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - width
+        - height
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        width:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        height:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        shape:
+          $ref: '#/components/schemas/GreenhouseShape'
+        position:
+          type: object
+          nullable: true
+          required:
+            - x
+            - 'y'
+          properties:
+            x:
+              type: number
+            'y':
+              type: number
+        rotation:
+          type: integer
+          minimum: 0
+          maximum: 359
+    UpdateGreenhouse:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        width:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        height:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        shape:
+          $ref: '#/components/schemas/GreenhouseShape'
+        position:
+          type: object
+          nullable: true
+          required:
+            - x
+            - 'y'
+          properties:
+            x:
+              type: number
+            'y':
+              type: number
+        rotation:
+          type: integer
+          minimum: 0
+          maximum: 359
+    GreenhouseListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Greenhouse'
+        pagination:
+          $ref: '#/components/schemas/PaginationResponse'
+    GreenhouseCreateConflictError:
+      type: object
+      description: Without `conflictType`, the greenhouse id is already in use.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Human-readable text; it may change without notice.
+        errors:
+          type: object
+          description: >-
+            Every value is a string. Keys not listed here may be added later and
+            should be ignored.
+          properties:
+            conflictType:
+              type: string
+              enum:
+                - greenhouseOverlap
+                - structureBoundary
+                - concurrentModification
+            greenhouseId:
+              type: string
+              format: uuid
+              description: >-
+                The id in use, the other greenhouse, or the one whose wall is
+                crossed.
+            bedId:
+              type: string
+              format: uuid
+              description: The bed that crosses a wall or changed meanwhile.
+            locationId:
+              type: string
+              format: uuid
+              description: The location, when it changed meanwhile.
+          additionalProperties:
+            type: string
+    GreenhouseConflictError:
+      type: object
+      description: Only the first conflict found is reported; nothing is changed.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Human-readable text; it may change without notice.
+        errors:
+          type: object
+          description: >-
+            Every value is a string. Keys not listed here may be added later and
+            should be ignored.
+          properties:
+            conflictType:
+              type: string
+              enum:
+                - greenhouseOverlap
+                - structureBoundary
+                - concurrentModification
+            greenhouseId:
+              type: string
+              format: uuid
+              description: >-
+                The other greenhouse, the one whose wall is crossed, or the one
+                that changed.
+            bedId:
+              type: string
+              format: uuid
+              description: The bed that crosses a wall or changed meanwhile.
+            locationId:
+              type: string
+              format: uuid
+              description: The location, when it changed meanwhile.
+          additionalProperties:
+            type: string
     PlacedBedSummary:
       type: object
       required:
@@ -9899,6 +10471,10 @@ components:
           minimum: 0
           maximum: 359
           example: 135
+        environment:
+          description: Present only when the bed states its environment.
+          allOf:
+            - $ref: '#/components/schemas/BedEnvironment'
         bedType:
           description: Present only when the bed states its type.
           allOf:
@@ -10004,6 +10580,10 @@ components:
           type: integer
           default: 0
           example: 0
+        environment:
+          description: Present only when the bed states its environment.
+          allOf:
+            - $ref: '#/components/schemas/BedEnvironment'
         bedType:
           description: Present only when the bed states its type.
           allOf:
@@ -10014,6 +10594,7 @@ components:
         - location
         - placedBeds
         - unplacedBeds
+        - greenhouses
       properties:
         location:
           type: object
@@ -10044,6 +10625,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UnplacedBedSummary'
+        greenhouses:
+          type: array
+          description: Active greenhouses, placed or not, oldest first.
+          items:
+            $ref: '#/components/schemas/GreenhouseSummary'
     LocationBedSummary:
       type: object
       required:
@@ -11258,6 +11844,7 @@ components:
         - beds
         - crops
         - seedLots
+        - greenhouses
         - reminders
         - bookmarks
         - plantLikes
@@ -11290,6 +11877,11 @@ components:
           description: Every seed lot of the user, deleted ones included.
           items:
             $ref: '#/components/schemas/ExportedSeedLot'
+        greenhouses:
+          type: array
+          description: Every greenhouse of the user, deleted ones included.
+          items:
+            $ref: '#/components/schemas/ExportedGreenhouse'
         reminders:
           type: array
           items:
@@ -11589,6 +12181,52 @@ components:
           type: string
         notes:
           type: string
+        status:
+          $ref: '#/components/schemas/ExportedRecordStatus'
+        deletedAt:
+          type: string
+          format: date-time
+          description: Present only when `status` is `deleted`.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ExportedGreenhouse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - locationId
+        - name
+        - width
+        - height
+        - shape
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        locationId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        width:
+          type: number
+        height:
+          type: number
+        shape:
+          $ref: '#/components/schemas/GreenhouseShape'
+        position:
+          $ref: '#/components/schemas/BedPosition'
+        rotation:
+          type: integer
+          minimum: 0
+          maximum: 359
         status:
           $ref: '#/components/schemas/ExportedRecordStatus'
         deletedAt:

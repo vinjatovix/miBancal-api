@@ -15,6 +15,7 @@ export class BedRepositoryMock
   private readonly findOwnedActiveByIdsMock = jest.fn();
   private readonly findOwnedByIdsMock = jest.fn();
   public saveManyCalls: Bed[][] = [];
+  public canvasStateCalls: Bed[][] = [];
   private forceConfirmVersionConflict = false;
 
   simulateConfirmVersionConflict(): void {
@@ -148,14 +149,24 @@ export class BedRepositoryMock
     return Promise.resolve(beds);
   }
 
-  updateLayouts(beds: Bed[]): Promise<void> {
+  updateCanvasStates(beds: readonly Bed[]): Promise<void> {
+    this.canvasStateCalls.push([...beds]);
+    const stale = beds.find(
+      (bed) => this.storage.get(bed.id)?.version !== bed.version
+    );
+    if (stale) {
+      return Promise.reject(
+        new DomainConflictException(
+          `Bed was modified concurrently: ${stale.id}`,
+          { conflictType: 'concurrentModification', bedId: stale.id }
+        )
+      );
+    }
+
     for (const bed of beds) {
-      const stored = this.storage.get(bed.id);
-      if (stored) {
-        const primitives = this.toPrimitives(bed);
-        primitives.version = stored.version + 1;
-        this.storage.set(bed.id, this.toDomain(primitives));
-      }
+      const primitives = this.toPrimitives(bed);
+      primitives.version += 1;
+      this.addToStorage(this.toDomain(primitives));
     }
     return Promise.resolve();
   }

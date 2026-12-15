@@ -27,6 +27,7 @@ The system exposes the following domain resources:
 - Plants
 - PlantInstances
 - Beds
+- Greenhouses (structures on a location's canvas)
 - Events
 - Users / Auth
 - Families
@@ -257,6 +258,16 @@ Every Families route validates with `validateRequest` (schemas in `controllers/F
 ### 5.9.1 Beds (CRUD)
 
 Every Bed route validates with `validateRequest` (schemas in `controllers/Beds/requestSchemas.ts`, since [Iteration 14](../../roadmap.md#iteration-14-migrate-beds-and-query-dsl-to-zod)); controllers read `getValidatedRequest` and hold no manual checks. Order: `auth → validateRequest` on `POST`, `GET /beds` and `GET /beds/:id`; `auth → requireIfMatch → validateRequest` on `PATCH` and `DELETE`. `GET /beds` takes no query and no body.
+
+---
+
+### 5.9.2 Greenhouses (Delivered — [Iteration 58c](../../roadmap.md#iteration-58c-proposal-greenhouses-on-the-location-layout))
+
+Rectangular structures drawn on a location's canvas, owned by the user and nested under their location (`/locations/{locationId}/greenhouses[/{id}]`). The rules that tie them to beds and to the layout batch are in [location.md](location.md) and [spatial.md](spatial.md).
+
+> **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
+
+Every route validates with `validateRequest` (schemas in `controllers/Greenhouses/requestSchemas.ts`). The list is paginated; reads and writes of one greenhouse follow the `ETag` / `If-Match` rules of the other private resources.
 
 ---
 

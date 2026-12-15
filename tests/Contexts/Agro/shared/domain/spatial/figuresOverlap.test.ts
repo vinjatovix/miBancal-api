@@ -4,23 +4,69 @@ import { FigureMother } from './FigureMother.js';
 describe('figuresOverlap', () => {
   describe('two rectangles', () => {
     it.each([
-      [{ x: 0, y: 0 }, 10, 10, 0, { x: 20, y: 0 }, 10, 10, 0, false],
-      [{ x: 0, y: 0 }, 10, 10, 0, { x: 10, y: 0 }, 10, 10, 0, false],
-      [{ x: 0, y: 0 }, 10, 10, 0, { x: 5, y: 5 }, 10, 10, 0, true],
-      [{ x: 0, y: 0 }, 20, 20, 0, { x: 5, y: 5 }, 5, 5, 0, true],
-      [{ x: 0, y: 0 }, 10, 10, 45, { x: 20, y: 0 }, 10, 10, 45, false],
-      [{ x: 0, y: 0 }, 10, 10, 45, { x: 7, y: 7 }, 10, 10, 45, true],
-      [{ x: 0, y: 0 }, 10, 10, 0, { x: 9, y: 9 }, 10, 10, 0, true],
-      [{ x: 0, y: 0 }, 10, 10, 0, { x: 10.01, y: 10.01 }, 10, 10, 0, false],
-      [{ x: -100, y: -100 }, 50, 50, 0, { x: -80, y: -80 }, 50, 50, 0, true],
-      [{ x: -100, y: -100 }, 50, 50, 0, { x: -40, y: -40 }, 50, 50, 0, false],
-      [{ x: -30, y: -30 }, 50, 50, 0, { x: 10, y: 10 }, 50, 50, 0, true],
-      [{ x: -50, y: 10 }, 50, 50, 0, { x: 10, y: 10 }, 50, 50, 0, false]
+      {
+        first: FigureMother.rectangle({ x: 0, y: 0 }, 10, 10, 0),
+        second: FigureMother.rectangle({ x: 20, y: 0 }, 10, 10, 0),
+        expected: false
+      },
+      {
+        first: FigureMother.rectangle({ x: 0, y: 0 }, 10, 10, 0),
+        second: FigureMother.rectangle({ x: 10, y: 0 }, 10, 10, 0),
+        expected: false
+      },
+      {
+        first: FigureMother.rectangle({ x: 0, y: 0 }, 10, 10, 0),
+        second: FigureMother.rectangle({ x: 5, y: 5 }, 10, 10, 0),
+        expected: true
+      },
+      {
+        first: FigureMother.rectangle({ x: 0, y: 0 }, 20, 20, 0),
+        second: FigureMother.rectangle({ x: 5, y: 5 }, 5, 5, 0),
+        expected: true
+      },
+      {
+        first: FigureMother.rectangle({ x: 0, y: 0 }, 10, 10, 45),
+        second: FigureMother.rectangle({ x: 20, y: 0 }, 10, 10, 45),
+        expected: false
+      },
+      {
+        first: FigureMother.rectangle({ x: 0, y: 0 }, 10, 10, 45),
+        second: FigureMother.rectangle({ x: 7, y: 7 }, 10, 10, 45),
+        expected: true
+      },
+      {
+        first: FigureMother.rectangle({ x: 0, y: 0 }, 10, 10, 0),
+        second: FigureMother.rectangle({ x: 9, y: 9 }, 10, 10, 0),
+        expected: true
+      },
+      {
+        first: FigureMother.rectangle({ x: 0, y: 0 }, 10, 10, 0),
+        second: FigureMother.rectangle({ x: 10.01, y: 10.01 }, 10, 10, 0),
+        expected: false
+      },
+      {
+        first: FigureMother.rectangle({ x: -100, y: -100 }, 50, 50, 0),
+        second: FigureMother.rectangle({ x: -80, y: -80 }, 50, 50, 0),
+        expected: true
+      },
+      {
+        first: FigureMother.rectangle({ x: -100, y: -100 }, 50, 50, 0),
+        second: FigureMother.rectangle({ x: -40, y: -40 }, 50, 50, 0),
+        expected: false
+      },
+      {
+        first: FigureMother.rectangle({ x: -30, y: -30 }, 50, 50, 0),
+        second: FigureMother.rectangle({ x: 10, y: 10 }, 50, 50, 0),
+        expected: true
+      },
+      {
+        first: FigureMother.rectangle({ x: -50, y: 10 }, 50, 50, 0),
+        second: FigureMother.rectangle({ x: 10, y: 10 }, 50, 50, 0),
+        expected: false
+      }
     ])(
       'tells whether the rectangles really overlap',
-      (p1, w1, h1, r1, p2, w2, h2, r2, expected) => {
-        const first = FigureMother.rectangle(p1, w1, h1, r1);
-        const second = FigureMother.rectangle(p2, w2, h2, r2);
+      ({ first, second, expected }) => {
         expect(figuresOverlap(first, second)).toBe(expected);
       }
     );

@@ -1,23 +1,27 @@
-import { UpdateLocationBedsLayout } from '../../../../../../src/Contexts/Agro/Locations/application/useCases/UpdateLocationBedsLayout.js';
+import { UpdateLocationLayout } from '../../../../../../src/Contexts/Agro/Locations/application/useCases/UpdateLocationLayout.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
+  DomainConflictException,
   DomainNotFoundException,
   DomainStaleVersionException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
+import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
+import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
 
-describe('UpdateLocationBedsLayout', () => {
+describe('UpdateLocationLayout', () => {
   const CURRENT_VERSION = 0;
   let locationRepository: LocationRepositoryMock;
   let bedRepository: BedRepositoryMock;
-  let useCase: UpdateLocationBedsLayout;
+  let useCase: UpdateLocationLayout;
 
   const USER: UserSessionInfo = {
     username: 'layout-designer',
@@ -29,9 +33,12 @@ describe('UpdateLocationBedsLayout', () => {
   beforeEach(() => {
     locationRepository = new LocationRepositoryMock();
     bedRepository = new BedRepositoryMock();
-    useCase = new UpdateLocationBedsLayout({
+    useCase = new UpdateLocationLayout({
       locationRepository,
-      bedRepository
+      bedRepository,
+      greenhouseRepository: new GreenhouseRepositoryMock(),
+      plantInstanceRepository: new PlantInstanceRepositoryMock(),
+      unitOfWork: new UnitOfWorkMock()
     });
   });
 
@@ -74,11 +81,12 @@ describe('UpdateLocationBedsLayout', () => {
       bedRepository.addToStorage(bedA);
       bedRepository.addToStorage(bedB);
 
-      const updatedLocation = await useCase.execute(
+      const { layout: updated } = await useCase.execute(
         {
           locationId: location.id,
           userId: USER.id,
-          layouts: [
+          greenhouses: [],
+          beds: [
             { id: bedA.id, position: posA, rotation: 0 },
             { id: bedB.id, position: posB, rotation: 90 }
           ]
@@ -87,13 +95,13 @@ describe('UpdateLocationBedsLayout', () => {
         [CURRENT_VERSION]
       );
 
-      expect(updatedLocation.version).toBe(CURRENT_VERSION + 1);
-      expect(bedA.position).toEqual(expectedPosA);
-      expect(bedA.rotation).toBe(0);
-      expect(bedA.netOrientation).toBe(45);
-      expect(bedB.position).toEqual(expectedPosB);
-      expect(bedB.rotation).toBe(90);
-      expect(bedB.netOrientation).toBe(135);
+      expect(updated.location.version).toBe(CURRENT_VERSION + 1);
+      expect(bedRepository.getStored(bedA.id)?.position).toEqual(expectedPosA);
+      expect(bedRepository.getStored(bedA.id)?.rotation).toBe(0);
+      expect(bedRepository.getStored(bedA.id)?.netOrientation).toBe(45);
+      expect(bedRepository.getStored(bedB.id)?.position).toEqual(expectedPosB);
+      expect(bedRepository.getStored(bedB.id)?.rotation).toBe(90);
+      expect(bedRepository.getStored(bedB.id)?.netOrientation).toBe(135);
     }
   );
 
@@ -124,19 +132,24 @@ describe('UpdateLocationBedsLayout', () => {
       {
         locationId: location.id,
         userId: USER.id,
-        layouts: [
-          { id: targetBed.id, position: { x: 300, y: 300 }, rotation: 0 }
-        ]
+        greenhouses: [],
+        beds: [{ id: targetBed.id, position: { x: 300, y: 300 }, rotation: 0 }]
       },
       USER,
       [CURRENT_VERSION]
     );
 
-    expect(omittedBed.position).toEqual({ x: 50, y: 50 });
-    expect(omittedBed.rotation).toBe(0);
-    expect(targetBed.position).toEqual({ x: 300, y: 300 });
-    expect(targetBed.rotation).toBe(0);
-    expect(targetBed.netOrientation).toBe(0);
+    expect(bedRepository.getStored(omittedBed.id)?.position).toEqual({
+      x: 50,
+      y: 50
+    });
+    expect(bedRepository.getStored(omittedBed.id)?.rotation).toBe(0);
+    expect(bedRepository.getStored(targetBed.id)?.position).toEqual({
+      x: 300,
+      y: 300
+    });
+    expect(bedRepository.getStored(targetBed.id)?.rotation).toBe(0);
+    expect(bedRepository.getStored(targetBed.id)?.netOrientation).toBe(0);
   });
 
   it('unplaces a placed bed when position is explicitly provided as null', async () => {
@@ -153,20 +166,23 @@ describe('UpdateLocationBedsLayout', () => {
     });
     bedRepository.addToStorage(placedBed);
 
-    const updatedLocation = await useCase.execute(
+    const { layout: updated } = await useCase.execute(
       {
         locationId: location.id,
         userId: USER.id,
-        layouts: [{ id: placedBed.id, position: null }]
+        greenhouses: [],
+        beds: [{ id: placedBed.id, position: null }]
       },
       USER,
       [CURRENT_VERSION]
     );
 
-    expect(updatedLocation.version).toBe(CURRENT_VERSION + 1);
-    expect(placedBed.position).toBeUndefined();
-    expect(placedBed.rotation).toBeUndefined();
-    expect(placedBed.netOrientation).toBeUndefined();
+    expect(updated.location.version).toBe(CURRENT_VERSION + 1);
+    expect(bedRepository.getStored(placedBed.id)?.position).toBeUndefined();
+    expect(bedRepository.getStored(placedBed.id)?.rotation).toBeUndefined();
+    expect(
+      bedRepository.getStored(placedBed.id)?.netOrientation
+    ).toBeUndefined();
   });
 
   it('throws not found exception when location does not exist', async () => {
@@ -174,9 +190,8 @@ describe('UpdateLocationBedsLayout', () => {
       {
         locationId: random.uuid(),
         userId: USER.id,
-        layouts: [
-          { id: random.uuid(), position: { x: 10, y: 10 }, rotation: 0 }
-        ]
+        greenhouses: [],
+        beds: [{ id: random.uuid(), position: { x: 10, y: 10 }, rotation: 0 }]
       },
       USER,
       [CURRENT_VERSION]
@@ -196,7 +211,8 @@ describe('UpdateLocationBedsLayout', () => {
       {
         locationId: location.id,
         userId: USER.id,
-        layouts: []
+        greenhouses: [],
+        beds: []
       },
       USER,
       [2]
@@ -220,9 +236,8 @@ describe('UpdateLocationBedsLayout', () => {
       {
         locationId: location.id,
         userId: USER.id,
-        layouts: [
-          { id: externalBed.id, position: { x: 10, y: 10 }, rotation: 0 }
-        ]
+        greenhouses: [],
+        beds: [{ id: externalBed.id, position: { x: 10, y: 10 }, rotation: 0 }]
       },
       USER,
       [CURRENT_VERSION]
@@ -230,7 +245,7 @@ describe('UpdateLocationBedsLayout', () => {
     await expect(execution).rejects.toBeInstanceOf(DomainNotFoundException);
   });
 
-  it('throws invalid argument exception when two beds in the batch overlap', async () => {
+  it('throws conflict exception when two beds in the batch overlap', async () => {
     const location = LocationFactory.domainBase({
       userId: createUserId(USER.id)
     });
@@ -255,7 +270,8 @@ describe('UpdateLocationBedsLayout', () => {
       {
         locationId: location.id,
         userId: USER.id,
-        layouts: [
+        greenhouses: [],
+        beds: [
           { id: bedA.id, position: { x: 100, y: 100 }, rotation: 0 },
           { id: bedB.id, position: { x: 120, y: 120 }, rotation: 0 }
         ]
@@ -264,10 +280,10 @@ describe('UpdateLocationBedsLayout', () => {
       [CURRENT_VERSION]
     );
 
-    await expect(execution).rejects.toBeInstanceOf(InvalidArgumentException);
+    await expect(execution).rejects.toBeInstanceOf(DomainConflictException);
   });
 
-  it('throws invalid argument exception when a batch bed overlaps an existing omitted placed bed', async () => {
+  it('throws conflict exception when a batch bed overlaps an existing omitted placed bed', async () => {
     const location = LocationFactory.domainBase({
       userId: createUserId(USER.id)
     });
@@ -294,15 +310,14 @@ describe('UpdateLocationBedsLayout', () => {
       {
         locationId: location.id,
         userId: USER.id,
-        layouts: [
-          { id: batchBed.id, position: { x: 120, y: 120 }, rotation: 0 }
-        ]
+        greenhouses: [],
+        beds: [{ id: batchBed.id, position: { x: 120, y: 120 }, rotation: 0 }]
       },
       USER,
       [CURRENT_VERSION]
     );
 
-    await expect(execution).rejects.toBeInstanceOf(InvalidArgumentException);
+    await expect(execution).rejects.toBeInstanceOf(DomainConflictException);
   });
 
   it('places 50 beds well within the 150ms latency budget', async () => {
@@ -332,11 +347,12 @@ describe('UpdateLocationBedsLayout', () => {
     }
 
     const start = performance.now();
-    const updatedLocation = await useCase.execute(
+    const { layout: updated } = await useCase.execute(
       {
         locationId: location.id,
         userId: USER.id,
-        layouts
+        greenhouses: [],
+        beds: layouts
       },
       USER,
       [CURRENT_VERSION]
@@ -344,7 +360,7 @@ describe('UpdateLocationBedsLayout', () => {
     const duration = performance.now() - start;
 
     expect(duration).toBeLessThan(150);
-    expect(updatedLocation.version).toBe(CURRENT_VERSION + 1);
+    expect(updated.location.version).toBe(CURRENT_VERSION + 1);
     for (let i = 0; i < 50; i += 1) {
       const layout = layouts[i];
       if (!layout) {
@@ -352,7 +368,7 @@ describe('UpdateLocationBedsLayout', () => {
       }
       const col = i % 10;
       const row = Math.floor(i / 10);
-      const bed = await bedRepository.findById(layout.id);
+      const bed = bedRepository.getStored(layout.id);
       expect(bed?.position).toEqual({ x: col * 150, y: row * 150 });
       expect(bed?.rotation).toBe(0);
     }
@@ -376,7 +392,8 @@ describe('UpdateLocationBedsLayout', () => {
       {
         locationId: location.id,
         userId: USER.id,
-        layouts: [
+        greenhouses: [],
+        beds: [
           { id: bed.id, position: { x: 10, y: 10 }, rotation: 0 },
           { id: bed.id, position: { x: 200, y: 200 }, rotation: 0 }
         ]

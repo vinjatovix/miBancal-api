@@ -176,6 +176,16 @@ Feature: How many pests and diseases threaten my crops now or soon, per location
     And the response should not have an ETag
     And the anomaly alerts of site "Huerta" should be 1 now and 0 soon
 
+  Scenario: Crops in a bed inside a drawn greenhouse are counted
+    Given a greenhouse named "Túnel" of 600 by 300 is placed at 0, 0 in location "Huerta"
+    And a bed "Dentro" with no type is placed at 50, 50 in location "Huerta"
+    And the bed "Dentro" is stored with the environment "greenhouse"
+    And a crop "Bajo plástico" of plant "Patata" grows in bed "Dentro"
+    When I send a GET user request to "/api/v1/anomaly-alerts"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the anomaly alerts of site "Huerta" should be 1 now and 0 soon
+
   # Only my own active sites, in a stable order
 
   Scenario: A grower whose only site was deleted gets no site and no alert

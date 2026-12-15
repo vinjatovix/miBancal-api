@@ -1,24 +1,27 @@
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
+import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
-import {
-  DomainConflictException,
-  InvalidArgumentException
-} from '../../../../shared/domain/errors/index.js';
+import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
+import type { WriteOutcome } from '../../../../shared/domain/repositories/WriteOutcome.js';
+import type { GreenhouseRepository } from '../../../Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
+import type { Location } from '../../../Locations/domain/entities/Location.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { CropSpatialService } from '../../../PlantInstances/domain/services/CropSpatialService.js';
 import type { Bed } from '../../domain/entities/Bed.js';
-import type { BedChanges } from '../../domain/entities/types/BedChanges.js';
 import type { BedGeographicSnapshot } from '../../domain/entities/types/BedGeographicSnapshot.js';
-import type { BedPosition } from '../../domain/entities/types/BedPosition.js';
 import type { BedPrimitives } from '../../domain/entities/types/BedPrimitives.js';
 import type { BedRepository } from '../../domain/repositories/interfaces/BedRepository.js';
-import { BedFootprint } from '../../domain/services/spatial/BedFootprint.js';
 import { bedDomainMapper } from '../../mappers/bedDomainMapper.js';
 import { bedInputMapper } from '../../mappers/bedInputMapper.js';
 import { attachCropsToBed, type BedWithCrops } from './attachCrops.js';
 import type { UpdateBedInput } from './interfaces/UpdateBedInput.js';
+import {
+  type BedCanvasRequest,
+  hasOutlineChanged,
+  settleBedCanvas
+} from './settleBedCanvas.js';
 import { toBedGeographicSnapshot } from './toBedGeographicSnapshot.js';
 
 export type UpdateBedDependencies = {
@@ -26,32 +29,32 @@ export type UpdateBedDependencies = {
   plantInstanceRepository: PlantInstanceRepository;
   locationRepository: LocationRepository;
   cropSpatialService: CropSpatialService;
+  greenhouseRepository: GreenhouseRepository;
+  unitOfWork: UnitOfWork;
 };
-
-const hasOutlineChanged = (
-  before: BedPrimitives,
-  after: BedPrimitives
-): boolean =>
-  before.shape.kind !== after.shape.kind ||
-  before.width !== after.width ||
-  before.height !== after.height;
 
 export class UpdateBed {
   private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly locationRepository: LocationRepository;
   private readonly cropSpatialService: CropSpatialService;
+  private readonly greenhouseRepository: GreenhouseRepository;
+  private readonly unitOfWork: UnitOfWork;
 
   constructor({
     bedRepository,
     plantInstanceRepository,
     locationRepository,
-    cropSpatialService
+    cropSpatialService,
+    greenhouseRepository,
+    unitOfWork
   }: UpdateBedDependencies) {
     this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.locationRepository = locationRepository;
     this.cropSpatialService = cropSpatialService;
+    this.greenhouseRepository = greenhouseRepository;
+    this.unitOfWork = unitOfWork;
   }
 
   async execute(
@@ -92,12 +95,14 @@ export class UpdateBed {
       bed.relocate(changes.locationId, geo, user.username, at);
     }
 
-    await this.settleSpatialChanges(bed, before, changes, user, at);
-
-    const after = bedDomainMapper.toPrimitives(bed);
-
-    // Always called: an empty diff is still confirmed against storage.
-    bed.syncVersion(await this.bedRepository.updateWithDiff(before, after));
+    const location = await this.settleSpatialChanges(bed, {
+      before,
+      changes,
+      userId: user.id,
+      actor: user.username,
+      at
+    });
+    await this.write(bed, before, location);
 
     return attachCropsToBed(this.plantInstanceRepository, bed, user.id, {
       embedCrops: false
@@ -106,29 +111,22 @@ export class UpdateBed {
 
   private async settleSpatialChanges(
     bed: Bed,
-    before: BedPrimitives,
-    changes: BedChanges,
-    user: UserSessionInfo,
-    at: Date
-  ): Promise<void> {
-    const outlineChanged = hasOutlineChanged(
-      before,
-      bedDomainMapper.toPrimitives(bed)
-    );
-    if (outlineChanged) {
-      await this.assertCropsStayInside(bed, user.id);
+    request: BedCanvasRequest
+  ): Promise<Location | undefined> {
+    const { before, userId } = request;
+    if (hasOutlineChanged(before, bedDomainMapper.toPrimitives(bed))) {
+      await this.assertCropsStayInside(bed, userId);
     }
 
-    if (changes.position !== undefined || changes.rotation !== undefined) {
-      await this.handleSpatialPlacement(bed, changes, user, at);
-    } else if (outlineChanged && bed.position) {
-      await this.validatePlacementAndBumpLocation(
-        bed,
-        bed.position,
-        bed.rotation ?? 0,
-        user.id
-      );
-    }
+    return settleBedCanvas(
+      {
+        bedRepository: this.bedRepository,
+        locationRepository: this.locationRepository,
+        greenhouseRepository: this.greenhouseRepository
+      },
+      bed,
+      request
+    );
   }
 
   private async assertCropsStayInside(bed: Bed, userId: string): Promise<void> {
@@ -146,105 +144,28 @@ export class UpdateBed {
     });
   }
 
-  private async handleSpatialPlacement(
+  private async write(
     bed: Bed,
-    changes: { position?: { x: number; y: number } | null; rotation?: number },
-    user: UserSessionInfo,
-    at: Date
+    before: BedPrimitives,
+    location: Location | undefined
   ): Promise<void> {
-    if (changes.position === null) {
-      bed.unplace(user.username, at);
-      await this.tryIncrementLocationVersion(bed.locationId, user.id);
-      return;
-    }
+    const after = bedDomainMapper.toPrimitives(bed);
+    // Always called: an empty diff is still confirmed against storage.
+    const update = (): Promise<WriteOutcome> =>
+      this.bedRepository.updateWithDiff(before, after);
 
-    const nextPosition = changes.position ?? bed.position;
-    const nextRotation = changes.rotation ?? bed.rotation ?? 0;
+    const outcome =
+      location === undefined
+        ? await update()
+        : await this.unitOfWork.run(async () => {
+            await this.locationRepository.conditionalIncrementVersion(
+              location.id,
+              location.version
+            );
+            return update();
+          });
 
-    if (!nextPosition) {
-      throw new InvalidArgumentException(
-        'Position must be provided when setting rotation for unplaced bed'
-      );
-    }
-
-    let canvasNorth: number | undefined;
-    if (bed.locationId) {
-      canvasNorth = await this.validatePlacementAndBumpLocation(
-        bed,
-        nextPosition,
-        nextRotation,
-        user.id
-      );
-    }
-
-    bed.place(nextPosition, nextRotation, canvasNorth, user.username, at);
-  }
-
-  private async tryIncrementLocationVersion(
-    locationId: string | null,
-    userId: string
-  ): Promise<void> {
-    if (!locationId) return;
-    const location = await this.locationRepository.findOwnedActiveById(
-      locationId,
-      userId
-    );
-    if (location) {
-      await this.locationRepository.conditionalIncrementVersion(
-        location.id,
-        location.version
-      );
-    }
-  }
-
-  private async validatePlacementAndBumpLocation(
-    bed: Bed,
-    position: BedPosition,
-    rotation: number,
-    userId: string
-  ): Promise<number | undefined> {
-    if (!bed.locationId) return undefined;
-    const location = ensureFound(
-      await this.locationRepository.findOwnedActiveById(bed.locationId, userId),
-      'Location',
-      bed.locationId
-    );
-
-    const siblings = await this.bedRepository.findByUserId(userId, {
-      locationId: bed.locationId
-    });
-    const placedSiblings = siblings.flatMap((sibling) =>
-      sibling.id !== bed.id && sibling.position
-        ? [
-            {
-              id: sibling.id,
-              figure: sibling.footprintAt(
-                sibling.position,
-                sibling.rotation ?? 0
-              )
-            }
-          ]
-        : []
-    );
-    const collision = BedFootprint.firstOverlap(
-      bed.footprintAt(position, rotation),
-      placedSiblings
-    );
-    if (collision) {
-      throw new DomainConflictException(
-        'Bed placement collides with another bed',
-        {
-          conflictType: 'bedOverlap',
-          bedId: collision.id
-        }
-      );
-    }
-
-    await this.locationRepository.conditionalIncrementVersion(
-      location.id,
-      location.version
-    );
-    return location.northAngle;
+    bed.syncVersion(outcome);
   }
 
   private async resolveSnapshot(

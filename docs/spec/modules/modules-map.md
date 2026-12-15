@@ -458,7 +458,7 @@ Rules:
 - Per-user `Location` aggregate (collection `locations`): owner-scoped CRUD, optional geography (`latitude`, `longitude`), spatial configuration (`northAngle`, `canvasDimensions`), soft delete.
 - Single source of truth for geography and site canvas; `User` carries none.
 - Source of the immutable geographic snapshot copied into a `Bed` via `locationId` (see §5.9).
-- Site layout engine: `GET /locations/:id/layout` (canvas, placed beds with their active crops, unplaced beds; no projection or cross-bed graph since [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)) and `PATCH /locations/:id/beds-layout` (batch position/rotation update with OBB/SAT collision detection).
+- Site layout engine: `GET /locations/:id/layout` (canvas, placed beds with their active crops, unplaced beds; no projection or cross-bed graph since [Iteration 84v](../../roadmap.md#iteration-84v-crops-in-the-location-layout-companion-graph-out)) and `PATCH /locations/:id/layout` (atomic batch placement of beds and greenhouses). Greenhouses have their own module (`Agro/Greenhouses`, [location.md §3.3](./location.md#33-greenhouses-iteration-58c)).
 
 Rules:
 

@@ -29,6 +29,12 @@ const bumped = <T extends { version: number }>(item: T, by = 1): T => ({
   version: item.version + by
 });
 
+const digestOf = (
+  beds: BedVersion[],
+  crops: PlantInstanceOutline[],
+  greenhouses: BedVersion[] = []
+): number => layoutDigest(beds, crops, greenhouses);
+
 describe('layoutDigest', () => {
   const first = bed();
   const second = bed();
@@ -36,61 +42,73 @@ describe('layoutDigest', () => {
   const crop = outline(first.id);
   const other = outline(first.id);
   const crops = [crop, other];
-  const digestNow = layoutDigest(beds, crops);
+  const digestNow = digestOf(beds, crops);
+
+  it('changes when a greenhouse is added, changed or removed', () => {
+    const greenhouse = bed();
+    const added = digestOf(beds, crops, [greenhouse]);
+
+    expect(added).not.toBe(digestNow);
+    expect(digestOf(beds, crops, [bumped(greenhouse)])).not.toBe(added);
+    expect(digestOf(beds, crops, [])).toBe(digestNow);
+  });
+
+  it('is not zero for a location with only a greenhouse', () => {
+    expect(digestOf([], [], [bed()])).not.toBe(0);
+  });
 
   it('is zero for a location without beds', () => {
-    expect(layoutDigest([], [])).toBe(0);
+    expect(digestOf([], [])).toBe(0);
   });
 
   it('is the same for the same beds and crops', () => {
-    expect(layoutDigest(beds, crops)).toBe(digestNow);
+    expect(digestOf(beds, crops)).toBe(digestNow);
   });
 
   it('does not depend on the order the beds come in', () => {
-    expect(layoutDigest([second, first], crops)).toBe(digestNow);
+    expect(digestOf([second, first], crops)).toBe(digestNow);
   });
 
   it.each([
     [
       'a crop is added',
-      (): number => layoutDigest(beds, [...crops, outline(second.id)])
+      (): number => digestOf(beds, [...crops, outline(second.id)])
     ],
-    ['a crop is removed', (): number => layoutDigest(beds, [crop])],
+    ['a crop is removed', (): number => digestOf(beds, [crop])],
     [
       'a crop moves to another bed',
-      (): number => layoutDigest(beds, [{ ...crop, bedId: second.id }, other])
+      (): number => digestOf(beds, [{ ...crop, bedId: second.id }, other])
     ],
     [
       'a crop version is bumped',
-      (): number => layoutDigest(beds, [bumped(crop), other])
+      (): number => digestOf(beds, [bumped(crop), other])
     ],
     [
       'a crop gets another seed lot',
       (): number =>
-        layoutDigest(beds, [{ ...crop, seedLotId: random.uuid() }, other])
+        digestOf(beds, [{ ...crop, seedLotId: random.uuid() }, other])
     ],
     [
       'a crop gets another sowing hole',
-      (): number =>
-        layoutDigest(beds, [{ ...crop, holeId: random.uuid() }, other])
+      (): number => digestOf(beds, [{ ...crop, holeId: random.uuid() }, other])
     ],
-    ['a bed is added', (): number => layoutDigest([...beds, bed()], crops)],
-    ['a bed is removed', (): number => layoutDigest([first], crops)],
+    ['a bed is added', (): number => digestOf([...beds, bed()], crops)],
+    ['a bed is removed', (): number => digestOf([first], crops)],
     [
       'a bed version is bumped',
-      (): number => layoutDigest([first, bumped(second)], crops)
+      (): number => digestOf([first, bumped(second)], crops)
     ],
     [
       'one crop is removed and another placed',
-      (): number => layoutDigest(beds, [crop, outline(first.id)])
+      (): number => digestOf(beds, [crop, outline(first.id)])
     ]
   ])('changes when %s', (_change, digestAfter) => {
     expect(digestAfter()).not.toBe(digestNow);
   });
 
   it('tells two bumps on one crop from one bump on each of two crops', () => {
-    const twiceOnOne = layoutDigest(beds, [bumped(crop, 2), other]);
-    const onceOnEach = layoutDigest(beds, [bumped(crop), bumped(other)]);
+    const twiceOnOne = digestOf(beds, [bumped(crop, 2), other]);
+    const onceOnEach = digestOf(beds, [bumped(crop), bumped(other)]);
 
     expect(twiceOnOne).not.toBe(onceOnEach);
   });
@@ -98,8 +116,8 @@ describe('layoutDigest', () => {
   it('tells a seed lot from a sowing hole with the same id', () => {
     const id = random.uuid();
 
-    expect(layoutDigest(beds, [{ ...crop, seedLotId: id }, other])).not.toBe(
-      layoutDigest(beds, [{ ...crop, holeId: id }, other])
+    expect(digestOf(beds, [{ ...crop, seedLotId: id }, other])).not.toBe(
+      digestOf(beds, [{ ...crop, holeId: id }, other])
     );
   });
 
@@ -111,11 +129,11 @@ describe('layoutDigest', () => {
         id: '22222222-2222-4222-8222-222222222222'
       });
 
-      expect(layoutDigest([storedBed], [storedCrop])).not.toBe(87709307546522);
+      expect(digestOf([storedBed], [storedCrop])).not.toBe(87709307546522);
     });
 
     it('still matches a garden without crops', () => {
-      expect(layoutDigest([storedBed], [])).toBe(62262546633209);
+      expect(digestOf([storedBed], [])).toBe(62262546633209);
     });
   });
 
