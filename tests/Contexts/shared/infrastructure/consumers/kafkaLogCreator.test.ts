@@ -5,14 +5,17 @@ import { fakeLogger } from '../mailer/fakeLogger.js';
 
 const KAFKA_TIMESTAMP = '2026-12-14T10:00:00.000Z';
 
+const HEARTBEAT_RESPONSE = 'Response Heartbeat(key: 12, version: 3)';
+
 const buildKafkaEntry = (
   level: logLevel,
-  log: Record<string, unknown> = {}
+  log: Record<string, unknown> = {},
+  namespace = 'Connection'
 ): LogEntry => ({
-  namespace: 'Connection',
+  namespace,
   level,
   label: logLevel[level],
-  log: { timestamp: KAFKA_TIMESTAMP, message: 'Response rejected', ...log }
+  log: { timestamp: KAFKA_TIMESTAMP, message: 'Connection timeout', ...log }
 });
 
 describe('kafka log creator', () => {
@@ -35,7 +38,7 @@ describe('kafka log creator', () => {
 
       expect(logger[method].mock.calls).toEqual([
         [
-          'Response rejected',
+          'Connection timeout',
           failure,
           { namespace: 'Connection', broker: 'kafka:9092' }
         ]
@@ -57,7 +60,7 @@ describe('kafka log creator', () => {
 
       expect(logger[method].mock.calls).toEqual([
         [
-          'Response rejected',
+          'Connection timeout',
           { namespace: 'Connection', groupId: 'agro-consumers' }
         ]
       ]);
@@ -69,7 +72,55 @@ describe('kafka log creator', () => {
 
     kafkaLogCreator(logger)(logLevel.INFO)(buildKafkaEntry(logLevel.INFO));
 
-    expect(logger.info.mock.calls[0]?.[0]).toBe('Response rejected');
+    expect(logger.info.mock.calls[0]?.[0]).toBe('Connection timeout');
+  });
+
+  it('should pass a broker error reply that kafkajs rethrows to the logger as a warning', () => {
+    const logger = fakeLogger();
+    const rebalancing = 'The group is rebalancing, so a rejoin is needed';
+
+    kafkaLogCreator(logger)(logLevel.INFO)(
+      buildKafkaEntry(logLevel.ERROR, {
+        message: HEARTBEAT_RESPONSE,
+        error: rebalancing,
+        correlationId: 19
+      })
+    );
+
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.warn.mock.calls).toEqual([
+      [
+        HEARTBEAT_RESPONSE,
+        rebalancing,
+        { namespace: 'Connection', correlationId: 19 }
+      ]
+    ]);
+  });
+
+  it('should keep a broker reply logged outside the connection as an error', () => {
+    const logger = fakeLogger();
+
+    kafkaLogCreator(logger)(logLevel.INFO)(
+      buildKafkaEntry(
+        logLevel.ERROR,
+        { message: HEARTBEAT_RESPONSE, error: 'no leader' },
+        'Producer'
+      )
+    );
+
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('should keep a successful broker reply at the debug level', () => {
+    const logger = fakeLogger();
+
+    kafkaLogCreator(logger)(logLevel.DEBUG)(
+      buildKafkaEntry(logLevel.DEBUG, { message: HEARTBEAT_RESPONSE })
+    );
+
+    expect(logger.debug).toHaveBeenCalledTimes(1);
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('should write nothing to the console', () => {

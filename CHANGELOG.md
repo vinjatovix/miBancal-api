@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.2](https://github.com/vinjatovix/miBancal-api/compare/v2.0.1...v2.0.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **consumers:** log kafkajs broker error replies as warnings ([368a4bd](https://github.com/vinjatovix/miBancal-api/commit/368a4bd28c28a5575348b3582f019a6151b772e4))
+
 ## [2.0.1](https://github.com/vinjatovix/miBancal-api/compare/v2.0.0...v2.0.1) (2026-12-15)
 
 
