@@ -64,7 +64,7 @@ export class MongoPlantRepository
     return this.plantPersistenceMapper.toMongoDocument(plant);
   }
 
-  protected toMongoFilter(filter: PlantFilter) {
+  protected toMongoFilter(filter: PlantFilter): UnknownRecord {
     return this.plantQueryMapper.toMongo(filter);
   }
 

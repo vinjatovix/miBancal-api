@@ -173,13 +173,36 @@ Feature: Delete a bed
         And the bed should be unchanged
         And response matches OpenAPI contract
 
-    Scenario: Deleting a bed with active crops cascades to soft-delete the crops
+    Scenario: Deleting a bed with active crops answers without waiting for its crops to be retired
         Given a bed exists
         And the bed has a plant
         And I use If-Match '"0"'
         When I send a DELETE user request to "/api/v1/beds/<bedId>"
         Then the response status code should be 204
-        And the bed should have no active crops
+        And response matches OpenAPI contract
+        And a complete "bed.deleted" outbox record should be staged for the bed
+        And the crop should still be active
+
+    Scenario: The crops of a deleted bed are retired once its staged deletion is consumed
+        Given a bed exists
+        And the bed has a plant
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/beds/<bedId>"
+        Then the response status code should be 204
+        When the crop cascade consumer processes staged events
+        Then the bed should have no active crops
+        And the bed crops should be retired by the bed deleter at the deletion instant
+
+    Scenario: Consuming a staged bed deletion again changes nothing further
+        Given a bed exists
+        And the bed has a plant
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/beds/<bedId>"
+        Then the response status code should be 204
+        When the crop cascade consumer processes staged events
+        And the crop cascade consumer processes staged events again
+        Then the crop should be at version 1
+        And the bed crops should be retired by the bed deleter at the deletion instant
 
     Scenario: A soft delete records who deleted the bed and when
         Given a bed exists

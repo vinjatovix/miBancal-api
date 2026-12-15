@@ -11,6 +11,14 @@ import {
 } from '../../__mocks__/index.js';
 import { EmailTokenMother } from '../../domain/mothers/EmailTokenMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
+import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
+
+jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
+  jest
+    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
+    .loggerPluginMock()
+);
 
 const NEW_PASSWORD = 'NewPassword1!';
 
@@ -162,5 +170,32 @@ describe('ResetPassword', () => {
 
     expect(repository.updateCount()).toBe(1);
     notifier.assertNothingSent();
+  });
+
+  it('validates password with PlainPassword and passes validated value to encrypter', async () => {
+    const user = UserMother.activeWithResetToken(
+      EmailTokenMother.passwordReset({ tokenHash })
+    );
+    repository.setSearchByEmailTokenResult(user);
+
+    await resetPassword.run({
+      token,
+      password: NEW_PASSWORD,
+      repeatPassword: NEW_PASSWORD
+    });
+
+    encrypter.assertHashHasBeenCalledWith(NEW_PASSWORD);
+  });
+
+  it('should name the user by id alone in the reset log', async () => {
+    const user = UserMother.activeWithResetToken(
+      EmailTokenMother.passwordReset({ tokenHash })
+    );
+    repository.setSearchByEmailTokenResult(user);
+    recordedLogger.info.mockClear();
+
+    await runWithNewPassword();
+
+    expect(loggedMeta('Password reset')).toEqual({ userId: user.id });
   });
 });

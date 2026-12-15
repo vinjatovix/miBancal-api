@@ -1,6 +1,7 @@
 import type { PlantFilter } from '../../../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantFilter.js';
 import { PlantStatus } from '../../../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantStatus.js';
 import { PlantQueryMapper } from '../../../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
+import { toMongoId } from '../../../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 
 describe('PlantQueryMapper', () => {
   const plantQueryMapper = new PlantQueryMapper();
@@ -205,6 +206,84 @@ describe('PlantQueryMapper', () => {
     });
   });
 
+  it('should map id in/nin to _id correctly', () => {
+    const filter: PlantFilter = {
+      id: { in: ['id_1', 'id_2'], nin: ['id_3'] }
+    };
+    const result = plantQueryMapper.toMongo(filter);
+
+    expect(result).toEqual({
+      _id: { $in: ['id_1', 'id_2'], $nin: ['id_3'] }
+    });
+  });
+
+  it('should map id in to _id', () => {
+    const filter: PlantFilter = {
+      id: { in: ['id_1'] }
+    };
+    const result = plantQueryMapper.toMongo(filter);
+
+    expect(result).toEqual({
+      _id: { $in: ['id_1'] }
+    });
+  });
+
+  it('should map id nin to _id', () => {
+    const filter: PlantFilter = {
+      id: { nin: ['id_3'] }
+    };
+    const result = plantQueryMapper.toMongo(filter);
+
+    expect(result).toEqual({
+      _id: { $nin: ['id_3'] }
+    });
+  });
+
+  describe('id filter', () => {
+    const plantA = '0190a6a0-0000-7000-8000-000000000001';
+    const plantB = '0190a6a0-0000-7000-8000-000000000002';
+
+    it('should map id eq to a match on that one _id', () => {
+      const result = plantQueryMapper.toMongo({ id: { eq: plantA } });
+
+      expect(result).toEqual({ _id: { $in: [toMongoId(plantA)] } });
+    });
+
+    it('should keep nin alongside id eq', () => {
+      const result = plantQueryMapper.toMongo({
+        id: { eq: plantA, nin: [plantB] }
+      });
+
+      expect(result).toEqual({
+        _id: { $in: [toMongoId(plantA)], $nin: [toMongoId(plantB)] }
+      });
+    });
+
+    it('should map id in to $in over _id', () => {
+      const result = plantQueryMapper.toMongo({ id: { in: [plantA, plantB] } });
+
+      expect(result).toEqual({
+        _id: { $in: [toMongoId(plantA), toMongoId(plantB)] }
+      });
+    });
+
+    it('should map id in and nin together on _id', () => {
+      const result = plantQueryMapper.toMongo({
+        id: { in: [plantA], nin: [plantB] }
+      });
+
+      expect(result).toEqual({
+        _id: { $in: [toMongoId(plantA)], $nin: [toMongoId(plantB)] }
+      });
+    });
+
+    it('should keep an empty in so it matches no plant', () => {
+      const result = plantQueryMapper.toMongo({ id: { in: [] } });
+
+      expect(result).toEqual({ _id: { $in: [] } });
+    });
+  });
+
   it('should escape regex special characters in identity contains', () => {
     const filter: PlantFilter = {
       identity: { contains: 'ro.se*[]' }
@@ -313,6 +392,54 @@ describe('PlantQueryMapper', () => {
     const result = plantQueryMapper.toMongo(filter as PlantFilter);
 
     expect(result).toEqual(expected);
+  });
+
+  describe('genus filter', () => {
+    it('should map genus.eq to identity.genus exact match', () => {
+      const filter: PlantFilter = { genus: { eq: 'Allium' } };
+      const result = plantQueryMapper.toMongo(filter);
+      expect(result).toEqual({ 'identity.genus': 'Allium' });
+    });
+
+    it('should map genus.in to identity.genus $in', () => {
+      const filter: PlantFilter = { genus: { in: ['Allium', 'Ocimum'] } };
+      const result = plantQueryMapper.toMongo(filter);
+      expect(result).toEqual({
+        'identity.genus': { $in: ['Allium', 'Ocimum'] }
+      });
+    });
+  });
+
+  describe('anomaly filter', () => {
+    it('matches the plants whose anomalies list holds the slug', () => {
+      const filter: PlantFilter = { anomaly: { eq: 'pulgones' } };
+
+      expect(plantQueryMapper.toMongo(filter)).toEqual({
+        anomalies: 'pulgones'
+      });
+    });
+
+    it('matches the plants whose anomalies list holds any of the slugs', () => {
+      const filter: PlantFilter = {
+        anomaly: { in: ['pulgones', 'fusarium'] }
+      };
+
+      expect(plantQueryMapper.toMongo(filter)).toEqual({
+        anomalies: { $in: ['pulgones', 'fusarium'] }
+      });
+    });
+
+    it('combines with another filter so both must hold', () => {
+      const filter: PlantFilter = {
+        anomaly: { eq: 'pulgones' },
+        edible: { eq: true }
+      };
+
+      expect(plantQueryMapper.toMongo(filter)).toEqual({
+        anomalies: 'pulgones',
+        'traits.ecological.edible': true
+      });
+    });
   });
 
   it('should keep both $or clauses when identity and sowingMethod in are combined', () => {

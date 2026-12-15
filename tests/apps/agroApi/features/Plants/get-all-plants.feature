@@ -212,7 +212,7 @@ Feature: Get All Plants
     And a plant exists
     When I send a GET request to "/api/v1/plants"
     Then the response status code should be 200
-    And each item should hold exactly the fields "id,version,identity,traits,phenology,knowledge,image,metadata,status,deletedAt"
+    And each item should hold exactly the fields "id,slug,version,identity,traits,phenology,knowledge,image,metadata,status,deletedAt,likesCount"
     And response matches OpenAPI contract
 
   Scenario: List plants with their image and without their knowledge
@@ -259,6 +259,30 @@ Feature: Get All Plants
     And every listed plant should carry the summary of its own family
     And response matches OpenAPI contract
 
+  Scenario: Listing a sowing-free plant omits its sowing block
+    Given a family exists
+    And a plant without a sowing block exists
+    When I send a GET request to "/api/v1/plants?fields[plants]=phenology"
+    Then the response status code should be 200
+    And the list should contain at least 1 item
+    And every item should match:
+      | field               | operator | value |
+      | phenology.flowering | exists   |       |
+      | phenology.sowing    | absent   |       |
+    And response matches OpenAPI contract
+
+  Scenario: The sowing-month filter excludes sowing-free plants
+    Given a family exists
+    And a plant that sows in 3 exists
+    And a plant without a sowing block exists
+    When I send a GET request to "/api/v1/plants?filter[sowingMonths][has]=3"
+    Then the response status code should be 200
+    And the list should contain at least 1 item
+    And every item should match:
+      | field                   | operator | value |
+      | phenology.sowing.months | hasAny   | 3     |
+    And response matches OpenAPI contract
+
   Scenario Outline: A malformed fields or include on the listing answers 400 (<query>)
     When I send a GET request to "/api/v1/plants?<query>"
     Then the response status code should be 400
@@ -275,3 +299,152 @@ Feature: Get All Plants
       | fields[plants]=identity.name     | fields.plants   | identity.name |
       | fields[plants]=Identity          | fields.plants   | Identity      |
       | fields=traits                    | fields          | traits        |
+
+  Scenario: The listing sends each plant's thermal profile only when it has one
+    Given a family exists
+    And a plant without a thermal profile exists
+    And a plant with a thermal profile exists
+    When I send a GET request to "/api/v1/plants"
+    Then the response status code should be 200
+    And every listed plant should send the thermal profile it has stored
+    And response matches OpenAPI contract
+
+  Scenario: Visitor lists, in one read, the plants named by their ids
+    Given a family exists
+    And the following named plants exist:
+      | name  |
+      | Rose  |
+      | Tulip |
+      | Lily  |
+      | Daisy |
+    When I send a GET request to "/api/v1/plants?filter[id][in]=<Rose>,<Tulip>,<Lily>"
+    Then the response status code should be 200
+    And the listed plants should be exactly "Rose,Tulip,Lily"
+    And response matches OpenAPI contract
+
+  Scenario: Visitor reads only some fields and the family of the plants named by their ids
+    Given a family exists
+    And the following named plants exist:
+      | name  |
+      | Rose  |
+      | Tulip |
+    When I send a GET request to "/api/v1/plants?filter[id][in]=<Rose>,<Tulip>&fields[plants]=identity,image&include=family"
+    Then the response status code should be 200
+    And the listed plants should be exactly "Rose,Tulip"
+    And each item should hold exactly the fields "id,identity,image"
+    And every listed plant should carry the summary of its own family
+    And response matches OpenAPI contract
+
+  Scenario: Regular user only gets the active plants among the requested ids
+    Given a family exists
+    And the following named plants exist:
+      | name |
+      | Rose |
+    And a soft-deleted plant named "Wilted" exists
+    When I send a GET user request to "/api/v1/plants?filter[id][in]=<Rose>,<Wilted>,0190a6a0-0000-7000-8000-0000000000ff"
+    Then the response status code should be 200
+    And the listed plants should be exactly "Rose"
+    And response matches OpenAPI contract
+
+  Scenario: Administrator also gets the deleted plants among the requested ids
+    Given a family exists
+    And the following named plants exist:
+      | name |
+      | Rose |
+    And a soft-deleted plant named "Wilted" exists
+    When I send a GET admin request to "/api/v1/plants?filter[id][in]=<Rose>,<Wilted>,0190a6a0-0000-7000-8000-0000000000ff"
+    Then the response status code should be 200
+    And the listed plants should be exactly "Rose,Wilted"
+    And response matches OpenAPI contract
+
+  Scenario: Visitor combines the requested ids with another filter
+    Given a family exists
+    And the following named plants exist:
+      | name    | traits.lifecycle |
+      | Tomate  | annual           |
+      | Lechuga | biennial         |
+      | Romero  | perennial        |
+    When I send a GET request to "/api/v1/plants?filter[id][in]=<Tomate>,<Lechuga>&filter[lifeCycle][eq]=annual"
+    Then the response status code should be 200
+    And the listed plants should be exactly "Tomate"
+    And response matches OpenAPI contract
+
+  Scenario Outline: Signed-in user intersects the requested ids with their favourites (bookmarked <bookmarked>)
+    Given a family exists
+    And the following named plants exist:
+      | name  |
+      | Rose  |
+      | Tulip |
+    And the plant "Rose" is in my favorites
+    When I send a GET user request to "/api/v1/plants?filter[id][in]=<Rose>,<Tulip>&filter[bookmarked][eq]=<bookmarked>"
+    Then the response status code should be 200
+    And the listed plants should be exactly "<listed>"
+    And response matches OpenAPI contract
+
+    Examples:
+      | bookmarked | listed |
+      | true       | Rose   |
+      | false      | Tulip  |
+
+  Scenario: Visitor without a session cannot intersect the requested ids with favourites
+    Given a family exists
+    And the following named plants exist:
+      | name |
+      | Rose |
+    When I send a GET request to "/api/v1/plants?filter[id][in]=<Rose>&filter[bookmarked][eq]=true"
+    Then the response status code should be 401
+
+  Scenario: Visitor reads one plant with filter[id][eq]
+    Given a family exists
+    And the following named plants exist:
+      | name  |
+      | Rose  |
+      | Tulip |
+    When I send a GET request to "/api/v1/plants?filter[id][eq]=<Rose>"
+    Then the response status code should be 200
+    And the listed plants should be exactly "Rose"
+    And response matches OpenAPI contract
+
+  Scenario: Visitor gets an empty page when none of the requested plants exists
+    Given no plants exist
+    When I send a GET request to "/api/v1/plants?filter[id][in]=0190a6a0-0000-7000-8000-0000000000fe,0190a6a0-0000-7000-8000-0000000000ff"
+    Then the response status code should be 200
+    And the list should be empty
+    And the response body should contain
+      """
+      {
+        "pagination": {
+          "totalItems": 0
+        }
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Visitor cannot ask for more than 100 plants at once
+    When I list the plants with 101 ids
+    Then the response status code should be 400
+    And the response errors should include "filter.id.in"
+
+  Scenario: Visitor cannot combine eq and in on the plant ids
+    When I send a GET request to "/api/v1/plants?filter[id][eq]=0190a6a0-0000-7000-8000-0000000000fe&filter[id][in]=0190a6a0-0000-7000-8000-0000000000ff"
+    Then the response status code should be 400
+    And the response errors should include "filter.id"
+
+  Scenario Outline: Visitor fetches every page of the plant listing at once without repeats or gaps (<order>)
+    Given a family exists
+    And the following named plants exist, stored in descending id order:
+      | key     | name    |
+      | Rosa 1  | Rosa    |
+      | Rosa 2  | rosa    |
+      | Rosa 3  | Rosa    |
+      | Abeto   | Abeto   |
+      | Tulipán | Tulipán |
+    When I request pages 1 to 3 of "/api/v1/plants?<query>pagination[limit]=2" together
+    Then all responses should have status 200
+    And the pages together should list each of "Rosa 1,Rosa 2,Rosa 3,Abeto,Tulipán" exactly once
+    And the pages together should be ordered by <order>
+
+    Examples:
+      | query           | order                                       |
+      | sort[name]=asc& | "identity.name.primary" and then by id      |
+      |                 | id                                          |

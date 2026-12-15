@@ -74,7 +74,12 @@ export const COMPONENT_ROLES: readonly ComponentRole[] = [
   {
     name: 'repository',
     globs: ['Contexts/**/infrastructure/persistence/**/[A-Z]*.{ts,js}'],
-    ignore: [...COMMON_IGNORES, '**/Contexts/shared/**', '**/*QueryMapper.*'],
+    ignore: [
+      ...COMMON_IGNORES,
+      '**/Contexts/shared/**',
+      '**/*QueryMapper.*',
+      '**/*Reader.*'
+    ],
     classRule: (className: string): boolean =>
       className.startsWith('Mongo') &&
       className.endsWith('Repository') &&

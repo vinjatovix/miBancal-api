@@ -6,7 +6,15 @@ import {
   EncrypterAdapterMock
 } from '../../__mocks__/index.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
+import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 import { LoginUserRequestMother } from '../mothers/index.js';
+
+jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
+  jest
+    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
+    .loggerPluginMock()
+);
 
 const errorOf = (promise: Promise<unknown>): Promise<unknown> =>
   promise.then(
@@ -80,5 +88,36 @@ describe('LoginUserLocal', () => {
     expect(compareSpy).toHaveBeenCalledTimes(1);
     encrypter = new EncrypterAdapterMock({ login: false });
     expect(refused).toEqual(await errorOf(build().run(request)));
+  });
+
+  it('should refuse an account waiting to be deleted with the same answer as a wrong password, after checking the password', async () => {
+    const request = LoginUserRequestMother.random();
+    repository.setSearchResult(
+      UserMother.pendingDeletion(
+        UserMother.active({ email: new Email(request.email) })
+      )
+    );
+    const compareSpy = jest.spyOn(encrypter, 'compare');
+
+    const refused = await errorOf(loginUser.run(request));
+
+    expect(refused).toBeInstanceOf(DomainUnauthorizedException);
+    expect(compareSpy).toHaveBeenCalledTimes(1);
+    encrypter = new EncrypterAdapterMock({ login: false });
+    expect(refused).toEqual(await errorOf(build().run(request)));
+  });
+
+  it('should name the user by id alone in the sign-in log', async () => {
+    const request = LoginUserRequestMother.random();
+    const user = UserMother.active({ email: new Email(request.email) });
+    repository.setSearchResult(user);
+    recordedLogger.info.mockClear();
+
+    await loginUser.run(request);
+
+    expect(loggedMeta('User logged in')).toEqual({
+      userId: user.id,
+      provider: 'local'
+    });
   });
 });

@@ -131,39 +131,39 @@ export class PlantKnowledge {
     return rest;
   }
 
-  get soil() {
+  get soil(): PlantKnowledgeProps['soil'] {
     return this.props.soil;
   }
 
-  get watering() {
+  get watering(): PlantKnowledgeProps['watering'] {
     return this.props.watering;
   }
 
-  get light() {
+  get light(): PlantKnowledgeProps['light'] {
     return this.props.light;
   }
 
-  get pruning() {
+  get pruning(): PlantKnowledgeProps['pruning'] {
     return this.props.pruning;
   }
 
-  get propagation() {
+  get propagation(): PlantKnowledgeProps['propagation'] {
     return this.props.propagation;
   }
 
-  get ecology() {
+  get ecology(): PlantKnowledgeProps['ecology'] {
     return this.props.ecology;
   }
 
-  get resources() {
+  get resources(): PlantKnowledgeProps['resources'] {
     return this.props.resources;
   }
 
-  get notes() {
+  get notes(): PlantKnowledgeProps['notes'] {
     return this.props.notes;
   }
 
-  get rootSystem() {
+  get rootSystem(): PlantKnowledgeProps['rootSystem'] {
     return this.props.rootSystem;
   }
 

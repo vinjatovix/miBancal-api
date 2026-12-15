@@ -12,7 +12,7 @@ export class HealthController {
     this.checkHealth = checkHealth;
   }
 
-  run = (req: Request, res: Response, next: NextFunction) => {
+  run = (req: Request, res: Response, next: NextFunction): void => {
     try {
       const healthInfo = this.checkHealth.run();
       res.status(httpStatus.OK).json(healthInfo);

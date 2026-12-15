@@ -2,9 +2,8 @@ import { MailDeliveryException } from '../../../../../src/Contexts/shared/applic
 import { InProcessBackgroundTasks } from '../../../../../src/Contexts/shared/infrastructure/background/index.js';
 import {
   type FakeLogger,
-  fakeLogger,
-  firstMessage,
-  loggedMessages
+  everythingLogged,
+  fakeLogger
 } from '../mailer/fakeLogger.js';
 
 const LABEL = 'Account email activation to example.com';
@@ -81,8 +80,14 @@ describe('InProcessBackgroundTasks', () => {
     await tasks.idle();
 
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(firstMessage(logger.warn)).toBe(`${LABEL} failed: timeout`);
-    expect(logger.warn.mock.calls[0]).toHaveLength(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Background task failed',
+      undefined,
+      {
+        task: LABEL,
+        reason: 'timeout'
+      }
+    );
   });
 
   it('should log the class name of any other error', async () => {
@@ -90,7 +95,14 @@ describe('InProcessBackgroundTasks', () => {
 
     await tasks.idle();
 
-    expect(firstMessage(logger.warn)).toBe(`${LABEL} failed: TypeError`);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Background task failed',
+      undefined,
+      {
+        task: LABEL,
+        reason: 'TypeError'
+      }
+    );
   });
 
   it('should catch a synchronous throw from the task', async () => {
@@ -102,15 +114,28 @@ describe('InProcessBackgroundTasks', () => {
 
     await tasks.idle();
 
-    expect(firstMessage(logger.warn)).toBe(`${LABEL} failed: RangeError`);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Background task failed',
+      undefined,
+      {
+        task: LABEL,
+        reason: 'RangeError'
+      }
+    );
   });
 
   it('should never log what the task carried', async () => {
-    const payload = 'token=abc123 ana@example.com';
-    tasks.run(LABEL, () => Promise.reject(new Error(payload)));
+    const token = 'abc123';
+    const email = 'ana@example.com';
+    tasks.run(LABEL, () =>
+      Promise.reject(new Error(`token=${token} ${email}`))
+    );
 
     await tasks.idle();
 
-    expect(loggedMessages(logger).join(' ')).not.toContain(payload);
+    const logged = everythingLogged(logger);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logged).not.toContain(token);
+    expect(logged).not.toContain(email);
   });
 });

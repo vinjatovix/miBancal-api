@@ -1,0 +1,357 @@
+import { v7 as uuidv7 } from 'uuid';
+
+import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import {
+  CropEndReason,
+  CropGrowthStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  PlantInstanceRemoved,
+  PlantInstanceTransplanted
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
+import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { DismissRemindersOnBedEmptiedConsumer } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
+import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
+import type { ReminderType } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
+import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/shared/application/consumers/index.js';
+import {
+  DomainConcurrentModificationException,
+  InvalidArgumentException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import type { ProcessedEventsRepository } from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
+import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
+import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
+import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
+import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
+import { ReminderRepositoryMock } from '../../__mocks__/ReminderRepositoryMock.js';
+import { ReminderMother } from '../../domain/mothers/ReminderMother.js';
+
+const CONSUMER_NAME = 'bed-emptied-reminder-dismissal';
+const LEFT_AT = new Date('2026-12-08T10:15:30.000Z');
+const NOW = new Date('2026-12-08T10:15:31.000Z');
+
+describe('DismissRemindersOnBedEmptiedConsumer', () => {
+  const claim = jest.fn<Promise<void>, [string, string, Date?]>();
+  const has = jest.fn<Promise<boolean>, [string, string]>();
+  const logger: AppLogger = {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn()
+  };
+
+  let bedRepository: BedRepositoryMock;
+  let plantInstanceRepository: PlantInstanceRepositoryMock;
+  let reminderRepository: ReminderRepositoryMock;
+  let unitOfWork: UnitOfWorkMock;
+  let consumer: DismissRemindersOnBedEmptiedConsumer;
+
+  const ownerId = randomUserId();
+  const bedId = randomBedId();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    claim.mockResolvedValue(undefined);
+    has.mockResolvedValue(false);
+    bedRepository = new BedRepositoryMock();
+    plantInstanceRepository = new PlantInstanceRepositoryMock();
+    reminderRepository = new ReminderRepositoryMock();
+    unitOfWork = new UnitOfWorkMock();
+    bedRepository.addToStorage(
+      BedFactory.create({ id: bedId, userId: ownerId })
+    );
+
+    const processedEventsRepository: ProcessedEventsRepository = {
+      claim,
+      has,
+      count: jest.fn().mockResolvedValue(0),
+      claimTtlSeconds: jest.fn()
+    };
+
+    consumer = new DismissRemindersOnBedEmptiedConsumer({
+      processedEventsRepository,
+      bedRepository,
+      plantInstanceRepository,
+      reminderRepository,
+      unitOfWork,
+      logger,
+      clock: () => NOW
+    });
+  });
+
+  const asEnvelope = (
+    event: PlantInstanceRemoved | PlantInstanceTransplanted,
+    payload: Record<string, unknown>
+  ): KafkaDomainEventEnvelope => ({
+    ...event.toPrimitives(),
+    eventId: uuidv7(),
+    payload: { ...event.payload, ...payload }
+  });
+
+  const cropRemovedEnvelope = (
+    payload: Record<string, unknown> = {}
+  ): KafkaDomainEventEnvelope =>
+    asEnvelope(
+      new PlantInstanceRemoved(
+        {
+          plantInstanceId: randomPlantInstanceId(),
+          ownerId,
+          bedId,
+          reason: CropEndReason.HARVESTED,
+          removedAt: LEFT_AT.toISOString(),
+          removedBy: 'gardener'
+        },
+        LEFT_AT
+      ),
+      payload
+    );
+
+  const cropMovedOutEnvelope = (
+    payload: Record<string, unknown> = {}
+  ): KafkaDomainEventEnvelope =>
+    asEnvelope(
+      new PlantInstanceTransplanted(
+        {
+          plantInstanceId: randomPlantInstanceId(),
+          ownerId,
+          fromBedId: bedId,
+          toBedId: randomBedId(),
+          transplantedAt: '2026-12-08',
+          transplantedBy: 'gardener'
+        },
+        LEFT_AT
+      ),
+      payload
+    );
+
+  const bedReminderOfType = (type: ReminderType): Reminder => {
+    const reminder = ReminderMother.forBed(bedId, { userId: ownerId, type });
+    reminderRepository.addToStorage(reminder);
+
+    return reminder;
+  };
+
+  const statusOf = (reminder: Reminder): string | undefined =>
+    reminderRepository.getStored(reminder.id)?.status;
+
+  it('declares a stable name and handles crops leaving a bed', () => {
+    expect(consumer.name).toBe(CONSUMER_NAME);
+    expect([...consumer.eventNames]).toEqual([
+      'plant-instance.removed',
+      'plant-instance.transplanted'
+    ]);
+  });
+
+  it.each([
+    ['its last crop is removed', cropRemovedEnvelope],
+    ['its last crop is moved out', cropMovedOutEnvelope]
+  ])(
+    'dismisses the crop-dependent reminders of the bed when %s',
+    async (_case, envelopeOf) => {
+      const watering = bedReminderOfType('watering');
+      const seeded = watering.toPrimitives();
+
+      await consumer.handle(envelopeOf());
+
+      expect(reminderRepository.getStored(watering.id)?.toPrimitives()).toEqual(
+        {
+          ...seeded,
+          status: 'dismissed',
+          resolutionCode: 'bedEmptied',
+          resolvedAt: NOW,
+          version: seeded.version + 1,
+          metadata: { ...seeded.metadata, updatedBy: 'system', updatedAt: NOW }
+        }
+      );
+    }
+  );
+
+  it('dismisses only the reminders that need a crop and keeps the preparation work', async () => {
+    const needCrops = (
+      ['watering', 'pruning', 'treatment', 'harvest'] as const
+    ).map(bedReminderOfType);
+    const preparation = (
+      ['fertilization', 'rotation', 'transplant'] as const
+    ).map(bedReminderOfType);
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect(needCrops.map(statusOf)).toEqual([
+      'dismissed',
+      'dismissed',
+      'dismissed',
+      'dismissed'
+    ]);
+    expect(preparation.map(statusOf)).toEqual([
+      'pending',
+      'pending',
+      'pending'
+    ]);
+  });
+
+  it('reads the bed and the reminders of the owner and bed the crop left', async () => {
+    await consumer.handle(cropMovedOutEnvelope());
+
+    bedRepository.assertFindOwnedActiveByIdHasBeenCalledWith(bedId, ownerId);
+    reminderRepository.assertFindPendingForBedHasBeenCalledWith(ownerId, bedId);
+  });
+
+  it('writes inside the claim unit and reports how many it dismissed', async () => {
+    bedReminderOfType('watering');
+    bedReminderOfType('fertilization');
+    const envelope = cropRemovedEnvelope();
+
+    await consumer.handle(envelope);
+
+    expect(unitOfWork.runCount).toBe(1);
+    expect(claim).toHaveBeenCalledWith(CONSUMER_NAME, envelope.eventId);
+    expect(logger.info).toHaveBeenCalledWith('Domain event applied', {
+      dismissedReminders: 1,
+      eventId: envelope.eventId,
+      eventName: envelope.eventName,
+      aggregateId: envelope.aggregateId
+    });
+  });
+
+  it('writes nothing for a bed with only preparation reminders', async () => {
+    bedReminderOfType('fertilization');
+    const write = jest.spyOn(reminderRepository, 'updateWithDiff');
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect(write).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      'Domain event applied',
+      expect.objectContaining({ dismissedReminders: 0 })
+    );
+  });
+
+  it('leaves the reminders of a bed that still holds a crop', async () => {
+    const watering = bedReminderOfType('watering');
+    plantInstanceRepository.addToStorage(
+      PlantInstanceMother.create({ userId: ownerId, bedId })
+    );
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect(statusOf(watering)).toBe('pending');
+    expect(logger.info).toHaveBeenCalledWith(
+      'Domain event applied',
+      expect.objectContaining({ skipped: 'bedHoldsCrops' })
+    );
+  });
+
+  it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
+    'counts a crop only marked %s as still holding the bed',
+    async (growthStatus) => {
+      const watering = bedReminderOfType('watering');
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.withGrowthStatus(growthStatus, {
+          userId: ownerId,
+          bedId
+        })
+      );
+
+      await consumer.handle(cropRemovedEnvelope());
+
+      expect(statusOf(watering)).toBe('pending');
+    }
+  );
+
+  it('leaves the reminders of a bed that was deleted to the bed deletion', async () => {
+    const watering = bedReminderOfType('watering');
+    bedRepository.addToStorage(
+      BedFactory.create({
+        id: bedId,
+        userId: ownerId,
+        deleted: true,
+        deletedAt: LEFT_AT
+      })
+    );
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect(statusOf(watering)).toBe('pending');
+    reminderRepository.assertFindPendingForBedNotCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      'Domain event applied',
+      expect.objectContaining({ skipped: 'bedDeleted' })
+    );
+  });
+
+  it("leaves another gardener's bed alone", async () => {
+    const watering = bedReminderOfType('watering');
+
+    await consumer.handle(cropRemovedEnvelope({ ownerId: randomUserId() }));
+
+    expect(statusOf(watering)).toBe('pending');
+  });
+
+  it('never touches the reminders of crop sets', async () => {
+    const cropReminder = ReminderMother.forCrops(
+      bedId,
+      [randomPlantInstanceId(), randomPlantInstanceId()],
+      { userId: ownerId }
+    );
+    reminderRepository.addToStorage(cropReminder);
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect(statusOf(cropReminder)).toBe('pending');
+  });
+
+  it('does not apply an event it already processed', async () => {
+    const watering = bedReminderOfType('watering');
+    has.mockResolvedValue(true);
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect(unitOfWork.runCount).toBe(0);
+    expect(statusOf(watering)).toBe('pending');
+  });
+
+  it('leaves a concurrent change to be retried', async () => {
+    bedReminderOfType('watering');
+    jest
+      .spyOn(reminderRepository, 'updateWithDiff')
+      .mockRejectedValue(new DomainConcurrentModificationException());
+
+    await expect(consumer.handle(cropRemovedEnvelope())).rejects.toBeInstanceOf(
+      DomainConcurrentModificationException
+    );
+  });
+
+  it.each([
+    [
+      'a removal without an owner',
+      () => cropRemovedEnvelope({ ownerId: undefined })
+    ],
+    [
+      'a removal produced before it named the bed',
+      () => cropRemovedEnvelope({ bedId: undefined })
+    ],
+    [
+      'a move without an owner',
+      () => cropMovedOutEnvelope({ ownerId: 'nobody' })
+    ],
+    [
+      'a move without the bed it left',
+      () => cropMovedOutEnvelope({ fromBedId: undefined })
+    ]
+  ])(
+    'rejects %s with an invalid argument exception',
+    async (_case, envelopeOf) => {
+      const watering = bedReminderOfType('watering');
+
+      await expect(consumer.handle(envelopeOf())).rejects.toBeInstanceOf(
+        InvalidArgumentException
+      );
+
+      expect(unitOfWork.runCount).toBe(0);
+      expect(statusOf(watering)).toBe('pending');
+    }
+  );
+});

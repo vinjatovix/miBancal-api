@@ -30,11 +30,15 @@ const expectedObject = (
   >;
 
 async function getResponseData(world: AgroWorld): Promise<unknown[]> {
-  const body = (await currentResponse(world)).body as { data?: unknown };
+  const body = (await currentResponse(world)).body as {
+    data?: unknown;
+    emergenceWindows?: unknown;
+  };
+  const items = body.data ?? body.emergenceWindows;
 
-  assert.isArray(body.data);
+  assert.isArray(items);
 
-  return body.data as unknown[];
+  return items as unknown[];
 }
 
 const listedValues = async (
@@ -117,8 +121,13 @@ Then(
 
 Then('the list should be empty', async function (this: AgroWorld) {
   const response = (await currentResponse(this)) as {
-    body: { data: unknown[] };
+    body: unknown[] | { data: unknown[] };
   };
+
+  if (Array.isArray(response.body)) {
+    assert.lengthOf(response.body, 0);
+    return;
+  }
 
   assert.isArray(response.body.data);
   assert.lengthOf(response.body.data, 0);
@@ -135,6 +144,8 @@ Then(
     }));
 
     const items = await getResponseData(this);
+
+    assert.isNotEmpty(items, 'The list has no items to check');
 
     for (const item of items) {
       for (const row of rows) {
@@ -195,10 +206,28 @@ const assertExactFields = (item: unknown, expected: string[]): void => {
   assert.sameMembers(Object.keys(item as object), expected);
 };
 
+const assertNotFields = (item: unknown, forbidden: string[]): void => {
+  assert.isObject(item, 'Response body is not an object');
+  for (const field of forbidden) {
+    assert.notNestedProperty(
+      item as object,
+      field,
+      `Expected response body NOT to have field "${field}"`
+    );
+  }
+};
+
 Then(
   'the response body should hold exactly the fields {string}',
   async function (this: AgroWorld, fields: string) {
     assertExactFields((await currentResponse(this)).body, csvValues(fields));
+  }
+);
+
+Then(
+  'the response body should not have the fields {string}',
+  async function (this: AgroWorld, fields: string) {
+    assertNotFields((await currentResponse(this)).body, csvValues(fields));
   }
 );
 

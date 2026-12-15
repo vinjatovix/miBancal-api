@@ -3,6 +3,7 @@ import request from 'supertest';
 
 import {
   interpolateRoute,
+  type Role,
   prepareRequest,
   suite,
   type AgroWorld
@@ -12,6 +13,16 @@ When(
   'I send a GET request to {string} from origin {string}',
   function (this: AgroWorld, route: string, origin: string) {
     this.request = prepareRequest(this, { method: 'GET', route }).set(
+      'Origin',
+      origin
+    );
+  }
+);
+
+When(
+  'I send a GET {role} request to {string} from origin {string}',
+  function (this: AgroWorld, role: Role, route: string, origin: string) {
+    this.request = prepareRequest(this, { method: 'GET', route, role }).set(
       'Origin',
       origin
     );

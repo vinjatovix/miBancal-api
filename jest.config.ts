@@ -58,7 +58,8 @@ const baseProjectConfig: Config = {
   ],
 
   moduleNameMapper: {
-    '^(\\.{1,2}/.*)\\.js$': '$1'
+    '^(\\.{1,2}/.*)\\.js$': '$1',
+    '^@src/(.*)$': '<rootDir>/src/$1'
   },
 
   cacheDirectory: '.tmp/jestCache'
@@ -86,9 +87,16 @@ const config: Config = {
 
   collectCoverageFrom: [
     'src/**/*.ts',
+    'scripts/**/*.ts',
 
     '!src/**/*.d.ts',
     '!src/index.ts',
+    '!src/apps/*/instrumentation.ts',
+    '!src/apps/consumerWorker/index.ts',
+    '!src/apps/outboxWorker/index.ts',
+    '!src/apps/weatherWorker/index.ts',
+    '!src/apps/weatherWorker/runOnce.ts',
+    '!scripts/uploadGrafanaCloud.ts',
 
     '!src/**/interfaces/**',
     '!src/**/types/**',
@@ -97,7 +105,7 @@ const config: Config = {
     '!src/**/*.interface.ts',
     '!src/**/*.interfaces.ts',
     '!src/**/*.types.ts',
-    '!src/**/*.dto.ts'
+    'src/**/*.dto.ts'
   ],
 
   coverageDirectory: 'coverage',

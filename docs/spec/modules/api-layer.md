@@ -32,7 +32,7 @@ The system exposes the following domain resources:
 - Families
 - Anomalies
 - GardenInputs
-- SeedBank (seed inventories & germination tests)
+- SeedBank (seed lots & germination ratio)
 - Plant Relations (companion system)
 - Ecological Attributes
 
@@ -96,6 +96,8 @@ The route query schemas decode `fields[<type>]` and `include` into typed `QueryO
 - the read repository narrows its inclusion projection to `_id` plus the requested fields, and per-field mappers apply the same defaults as the full view;
 - the derived plant field `image` ([Iteration 19b](../../roadmap.md#iteration-19b-expose-primary-plant-image-as-a-first-level-field)) is a computed projection key, the first `knowledge.resources` entry of type `image` (`$first` of `$filter`, `limit: 1`), used whether or not `knowledge` is selected; its mapper keeps `url`, `title` and `source` (persistence.md §5.8.8). Write responses (`POST`, `PATCH`) add it through `toPlantResponse`, from `PlantKnowledge.primaryImage()`;
 - `include=family` on plants is resolved by `ListPlants` / `GetPlant` through the Plants-owned `FamilySummaryReader` port (served by the family read repository, registered as `familySummaryReader`): one `$in` read per page; a family that is not found keeps the plain id; skipped when the fieldset leaves out `identity`;
+- `include=remedies` on anomalies is resolved by `ListAnomalies` / `GetAnomalyBySlug` through the Anomalies-owned `RemedySummaryReader` port (served by the garden-input read repository, registered as `remedySummaryReader`): each `remedies[].input` becomes `{ id, slug, name, category, actions? }`, with one `$in` read per response, after the catalog cache read, so a renamed input shows at once; an input that is not active keeps its plain slug and nothing is dropped; skipped when the fieldset leaves out `remedies`; no `ETag` on the included representation. The reverse query is `filter[remedy]` (`eq` / `in`, slugs only) on the anomaly listing;
+- `DeleteAnomaly` counts the active plants naming the anomaly through the Anomalies-owned `AffectedPlantsReader` port (`countActiveNaming(slug)`), implemented structurally by `MongoPlantReadRepository` and registered as `affectedPlantsReader: aliasTo('plantReadRepository')`, the same pattern as `remedySummaryReader`, so neither context imports the other. A positive count throws `AnomalyNamedByPlantsException` (a `DomainConflictException`, `409`), after the `404`/`412` checks. The count reads Mongo with the plant collation, never the catalog cache. The plant listing accepts `filter[anomaly]` (`eq` / `in`, kebab-case slugs only, no catalog lookup) to list those plants;
 - the controller checks a tailored body with `schema.pick({ id, ...requested })`, so each sent field keeps its contract shape;
 - `ETag` (and so `304`) is sent only when the read uses neither parameter (`isFullRepresentation`).
 
@@ -152,14 +154,17 @@ The PlantInstance properties include a `warnings` field (an array of strings), r
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
+**Crop dates and seedbeds** ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)): every placement carries a required `sownAt` calendar day (`YYYY-MM-DD`, future days allowed); updates may correct it but never clear it, and not past the first transplant; `transplantedAt` and `transplants` are read-only (Iteration 75). Zod (`z.iso.date()`) checks the shape and the `CalendarDate` value object repeats the rule in the domain. In a `seedbed`, placements and moves check only the bed's edges and one crop per position (`409` on equal coordinates); crops placed there without `growthStatus` start as `seeded`. The location layout's bed summaries carry `bedType` when the bed has one.
+
 _Note on Deletion:_ Removing a plant instance MUST execute a soft delete by changing its status to `'removed'` and setting `deletedAt` (ISODate) to preserve event history integrity. This soft delete immediately liberates the spatial occupancy of the instance, allowing new plant instances to be placed in that same location without collision alerts.
 
-#### 5.2.1 Transplant API `[TARGET STATE (Pending [Iteration 75](../../roadmap.md#iteration-75-implement-transplant-api-with-spatial-validation))]`
+#### 5.2.1 Batch Transplant API ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations))
 
-- **Endpoint:** `POST /api/v1/plant-instances/:id/transplant`
-- **Behavior:** Takes a target `bedId` and coordinates `(x, y)`. Executes on-the-fly Bed boundary validations, geometric/volumetric spatial collision tests, and companion plant proximity checks.
-- **State Transition:** Updates the instance's `bedId`, `position` coordinates `(x, y)`, and sets `growthStatus` to `'vegetative'`.
-- **Events:** Registers a `'transplant'` Event in the chronological cultivation log.
+- **Endpoint:** `POST /api/v1/plant-instances/transplant` (authenticated). Body `{ transplantedAt, items: [{ id, version, bedId, position? }] }`: one required calendar day for the whole request, 1–1000 items with unique crop ids, strict objects at every depth (`transplants`, `growthStatus` or any other unknown field → `400`). No `ETag` and no `If-Match`: concurrency is per item through `version`, as in the other crop batches.
+- **Behavior:** moves each crop to its target bed, which may be in any of the user's locations, with the given position or none. Rules live in `PlantInstance.transplantTo` (plant-instance.md §5.3) and the `TransplantPlantInstances` use case; spatial checks use the placement rule of each target bed, with every crop of the request excluded from its old bed's occupancy.
+- **Error precedence** (all checks run before anything is written; the first failure refuses the whole request): shape `400` → day not a real calendar day `400` → a crop missing, removed or foreign `404` → an origin or target bed missing, deleted or foreign `404` (no existence leak) → stale crop version `412` → crop rules (target is the current bed `400`, harvested `409`, day before `sownAt` (before `boughtSeedling.plantedAt` for a bought seedling) or before the latest transplant `400`) → bounds, spacing or one-per-position `409` → a bed changed concurrently at commit `409`.
+- **Atomicity:** one unit of work raises each touched bed's version once (origin and target), writes each crop's diff and stages one `plant-instance.transplanted` event per crop in the outbox. Nothing is written or published on any refusal.
+- **Response:** `200` with the moved crops in request order, each a `PlantInstanceResponse` carrying `transplantedAt` and `transplants`.
 
 ---
 
@@ -177,7 +182,7 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 #### 5.3.2 Consolidated Batch Save (Transactional) `[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`
 
 - **Endpoint:** `PUT /api/v1/beds/:id/layout`
-- **Precondition:** requires `If-Match: "<bed version>"` (see §7.1). Missing or `*` → `428`, malformed → `400`, outdated → `412`, checked before any layout or stock validation. The response carries the new `ETag`. The dry-run `POST …/layout/validate` writes nothing and needs no `If-Match`.
+- **Precondition:** requires `If-Match: "<bed version>"` (see §7.1). Missing or `*` → `428`, malformed → `400`, outdated → `412`, checked before any layout validation. The response carries the new `ETag`. The dry-run `POST …/layout/validate` writes nothing and needs no `If-Match`.
 - **Open question (decide when specifying this endpoint):** should `412` carry the current version as `ETag`? Today `412` returns only the standard error body and the client reloads with `GET`. A version header would only help if the layout editor wants to tell the user "someone saved in the meantime" before reloading; it does not replace the reload, because the client still needs the other user's changes.
 - **Behavior:** Clears previous active plant instances for this Bed and batch-persists the new layout coordinates in a single database transaction.
 - **Database Action:** Transactional update. Pre-calculates and persists the resulting `ecologicalReport` on the `Bed` document and the calculated `warnings` on each `PlantInstance` document, optimizing all subsequent read operations.
@@ -209,29 +214,31 @@ _Exposed endpoints contract can be referenced in Section 3.1 of this document._
 
 ---
 
-### 5.6 Anomalies `[TARGET STATE (Pending [Iteration 39](../../roadmap.md#iteration-39-implement-anomaly-domain-and-crud-endpoints))]`
+### 5.6 Anomalies `[DELIVERED (specs 041 & 042, Iteration 39)]`
 
-Unifies pests, diseases (pathogens), physiological disorders, and weeds into a single domain concept under Phase 5 ([Iteration 39](../../roadmap.md#iteration-39-implement-anomaly-domain-and-crud-endpoints)).
-
-> **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
-
----
-
-### 5.7 GardenInputs `[TARGET STATE (Pending [Iteration 40](../../roadmap.md#iteration-40-implement-gardeninput-domain-and-crud-endpoints))]`
-
-Unifies organic remedies, treatments, repellents, and organic fertilizers into a single domain concept under Phase 5 ([Iteration 40](../../roadmap.md#iteration-40-implement-gardeninput-domain-and-crud-endpoints)).
+Unifies pests, diseases (pathogens), and physiological disorders into a single diagnostic catalog with public read and curator write.
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
 ---
 
-### 5.8 Seed Bank (user) `[TARGET STATE (Pending [Iteration 52](../../roadmap.md#iteration-52-implement-seedbatch-aggregate-and-repository))]`
+### 5.7 GardenInputs `[DELIVERED (spec 043, Iteration 40)]`
 
-Manages seed packets (lots), quantities, and germination test runs as a private user-owned inventory.
+Unifies organic remedies, treatments, repellents, bio-stimulants, and organic fertilizers into a single catalog with structured recipes, precise dosages, and academic citations.
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
-_Note on Germination tests:_ Logging a germination test triggers dynamic `germinationRate` recalculation.
+---
+
+### 5.8 Seed Bank (user) (Delivered — [Iteration 52](../../roadmap.md#iteration-52-seed-lots-sowing-holes-and-germination-ratio))
+
+Manages seed lots (packets, without quantities) as private user-owned records and exposes the germination ratio computed from the crops sown.
+
+> **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
+
+_Note on germination:_ the ratio is computed on read from the crops' `germinatedAt` and end reasons; nothing is stored on the lot.
+
+Seed lot lists support Query DSL filtering (`filter[plantId]`), sorting and pagination (`validateRequest(listSeedLotsRequest)`); reads and writes of one lot follow the `ETag` / `If-Match` rules of the other private resources. The germination ratio carries no `ETag`, because it changes with every crop write and is never the base of a conditional write.
 
 ---
 
@@ -289,6 +296,7 @@ Refer strictly to **Module: Validation (validation.md) Section 4 and 5** for the
 - Precedence: `401/403 → 428 → 400 (If-Match) → 400 (body/params) → 404 → 412 → 409 → success`.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /beds/{id}/layout` joins this list with the same rules.
 - The version-tag helpers live in `apps/agroApi/shared/versionTags.ts` (`setVersionETag`, `ifMatchSchema`, `getExpectedVersions`), so controllers do not import from a middleware.
+- Computed reads have no stored version of their own and carry no `ETag`: the weather forecast and history, and a location's anomaly outlook (`GET /locations/{id}/anomaly-outlook`, [location.md §3.1](location.md)), as constitution 1.9.2 states. A tag borrowed from a related resource's version would let a client keep stale content.
 - CORS exposes `ETag` (`Access-Control-Expose-Headers`) and reflects requested headers, so browsers can send `If-Match`.
 - A matching `If-None-Match` on a single-resource `GET` returns `304` with no body. This is accepted framework behavior; no caching headers are added.
 
@@ -325,20 +333,25 @@ To guarantee resilience against network instability (e.g., poor 3G/4G connectivi
 ### Implemented
 
 - Plants, Beds: READ + CREATE + PATCH + DELETE
-- Families: READ + CREATE + PATCH (DELETE is pending `[TARGET STATE (Pending [Iteration 32](../../roadmap.md#iteration-32-implement-deletefamily-and-enable-polymorphic-lookups-for-family-mutations))]`)
-- Auth system (functional end-to-end, Swagger tested)
-- validation middleware: Zod `validateRequest` on every route, listings included (`express-validator`, `validateReqSchema` and `validateBody` removed in Iteration 14)
-- error handling (structured)
+- Families: READ + CREATE + PATCH + DELETE (polymorphic lookups)
+- PlantInstances: READ + CREATE + PATCH + DELETE (standalone aggregate with spatial collision check)
+- Anomalies: READ + CREATE + PATCH + DELETE (polymorphic lookups, visual SupportResources, confusedWith)
+- GardenInputs: READ + CREATE + PATCH + DELETE (polymorphic lookups, structured recipes and dosages)
+- User Bookmarks: READ + CREATE + DELETE
+- Plant Likes: CREATE + DELETE (atomic counters)
+- Auth system: local, Google OAuth, GitHub OAuth, email activation, password reset, roles (`admin`, `collaborator`, `user`)
+- Validation middleware: Zod `validateRequest` on every route
+- Error handling (structured `errorHandler`)
 
 ### Partially designed
 
-- PlantInstances
 - Events system
 
-### Missing
+### Missing / Target State
 
-- Anomalies and GardenInputs system (Mock Data Only)
-- email provider integration
+- SeedBank (seed lots & germination ratio)
+- Plant Relations (companion biological graph)
+- Reminders & Weather integration (Open-Meteo)
 
 ---
 

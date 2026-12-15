@@ -11,7 +11,8 @@ Feature: Register a new user
         "username": "register1",
         "email": "register@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 202
@@ -36,7 +37,8 @@ Feature: Register a new user
         "username": "notowner",
         "email": "owner@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 202
@@ -56,7 +58,8 @@ Feature: Register a new user
         "username": "waiting2",
         "email": "waiting@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 202
@@ -74,7 +77,8 @@ Feature: Register a new user
         "username": "replacer1",
         "email": "expired@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 202
@@ -96,7 +100,8 @@ Feature: Register a new user
         "username": "replacer2",
         "email": "tokenless@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 202
@@ -114,7 +119,8 @@ Feature: Register a new user
         "username": "expired2",
         "email": "expired2@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 202
@@ -136,7 +142,8 @@ Feature: Register a new user
         "username": "expired3",
         "email": "intruder3@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 409
@@ -159,7 +166,8 @@ Feature: Register a new user
         "username": "patatillas",
         "email": "patatillas@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 409
@@ -181,7 +189,8 @@ Feature: Register a new user
         "username": "someoneelse",
         "email": "idowner2@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 409
@@ -203,7 +212,8 @@ Feature: Register a new user
         "username": "takenname",
         "email": "takenname@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 409
@@ -225,7 +235,8 @@ Feature: Register a new user
         "username": "nameowner",
         "email": "nameowner@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 409
@@ -246,7 +257,8 @@ Feature: Register a new user
         "username": "register",
         "email": "register@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%1"
+        "repeatPassword": "#aD3fe2.0%1",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -259,7 +271,8 @@ Feature: Register a new user
       {
         "email": "aaJaa",
         "password": 7654321,
-        "repeatPassword": 7654321
+        "repeatPassword": 7654321,
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -280,7 +293,8 @@ Feature: Register a new user
         "username": "strictmail",
         "email": "a!b@example.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -296,7 +310,8 @@ Feature: Register a new user
         "username": "strictid",
         "email": "strictid@aa.com",
         "password": "#aD3fe2.0%",
-        "repeatPassword": "#aD3fe2.0%"
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -313,7 +328,8 @@ Feature: Register a new user
         "email": "unknownfield@aa.com",
         "password": "#aD3fe2.0%",
         "repeatPassword": "#aD3fe2.0%",
-        "role": "admin"
+        "role": "admin",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -331,6 +347,7 @@ Feature: Register a new user
     And the response errors should include "username"
     And the response errors should include "password"
     And the response errors should include "repeatPassword"
+    And the response errors should include "acceptedTermsVersion"
     And response matches OpenAPI contract
 
   Scenario Outline: Password outside the domain rule is rejected
@@ -341,7 +358,8 @@ Feature: Register a new user
         "username": "weakpass",
         "email": "weakpass@aa.com",
         "password": "<password>",
-        "repeatPassword": "<password>"
+        "repeatPassword": "<password>",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 400
@@ -366,7 +384,8 @@ Feature: Register a new user
         "username": "shortpass",
         "email": "shortpass@aa.com",
         "password": "Abcdef1!",
-        "repeatPassword": "Abcdef1!"
+        "repeatPassword": "Abcdef1!",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 202
@@ -380,8 +399,134 @@ Feature: Register a new user
         "username": "unicodepass",
         "email": "unicodepass@aa.com",
         "password": "Abcdefg1ñ",
-        "repeatPassword": "Abcdefg1ñ"
+        "repeatPassword": "Abcdefg1ñ",
+        "acceptedTermsVersion": "2026-12-01"
       }
       """
     Then the response status code should be 202
     And response matches OpenAPI contract
+
+  Scenario: A new registration records the accepted terms at the creation of the account
+    When a POST request to "/api/v1/auth/register" with body
+      """
+      {
+        "id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        "username": "termsnew",
+        "email": "terms.new@aa.com",
+        "password": "#aD3fe2.0%",
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 202
+    And the response body should be empty
+    And response matches OpenAPI contract
+    And the stored user "terms.new@aa.com" should hold the terms acceptance "2026-12-01" made at its creation
+
+  Scenario: A terms version other than the current one is refused and nothing is stored
+    When a POST request to "/api/v1/auth/register" with body
+      """
+      {
+        "id": "1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e",
+        "username": "termsold",
+        "email": "terms.old@aa.com",
+        "password": "#aD3fe2.0%",
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-06-01"
+      }
+      """
+    Then the response status code should be 400
+    And the response body should be
+      """
+      {
+        "message": "The accepted terms version is not the current one"
+      }
+      """
+    And response matches OpenAPI contract
+    And 0 users should be stored with email "terms.old@aa.com"
+    And no email should have been sent
+
+  Scenario Outline: A missing or malformed terms version is refused and nothing is stored
+    When a POST request to "/api/v1/auth/register" with body
+      """
+      {
+        "id": "2c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f",
+        "username": "termsbad",
+        "email": "terms.bad@aa.com",
+        "password": "#aD3fe2.0%",
+        "repeatPassword": "#aD3fe2.0%"<terms>
+      }
+      """
+    Then the response status code should be 400
+    And the response errors should include "acceptedTermsVersion"
+    And response matches OpenAPI contract
+    And 0 users should be stored with email "terms.bad@aa.com"
+    And no email should have been sent
+
+    Examples:
+      | terms                          |
+      |                                |
+      | , "acceptedTermsVersion": ""   |
+      | , "acceptedTermsVersion": 123  |
+
+  Scenario: A wrong terms version gets the same answer for the email of an active account
+    Given an active account exists with email "terms.owner@aa.com"
+    And the stored user "terms.owner@aa.com" is recorded
+    When a POST request to "/api/v1/auth/register" with body
+      """
+      {
+        "id": "3d4e5f6a-7b8c-4d9e-9f0a-2b3c4d5e6f7a",
+        "username": "termsowner2",
+        "email": "terms.owner@aa.com",
+        "password": "#aD3fe2.0%",
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-06-01"
+      }
+      """
+    Then the response status code should be 400
+    And the response body should be
+      """
+      {
+        "message": "The accepted terms version is not the current one"
+      }
+      """
+    And response matches OpenAPI contract
+    And the stored user "terms.owner@aa.com" should be unchanged
+    And no email should have been sent
+
+  Scenario: The replacement of an expired pending account holds its own terms acceptance
+    Given a pending account with an expired activation token exists with email "terms.expired@aa.com", id "4e5f6a7b-8c9d-4e0f-8a1b-3c4d5e6f7a8b" and username "termsexp1"
+    When a POST request to "/api/v1/auth/register" with body
+      """
+      {
+        "id": "5f6a7b8c-9d0e-4f1a-9b2c-4d5e6f7a8b9c",
+        "username": "termsexp2",
+        "email": "terms.expired@aa.com",
+        "password": "#aD3fe2.0%",
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 202
+    And response matches OpenAPI contract
+    And the user seeded with email "terms.expired@aa.com" should no longer be stored
+    And the stored user "terms.expired@aa.com" should hold the terms acceptance "2026-12-01" made at its creation
+
+  Scenario: Registering again the email of an active account records nothing
+    Given an active account without terms acceptance exists with email "terms.active@aa.com"
+    And the stored user "terms.active@aa.com" is recorded
+    When a POST request to "/api/v1/auth/register" with body
+      """
+      {
+        "id": "6a7b8c9d-0e1f-4a2b-8c3d-5e6f7a8b9c0d",
+        "username": "termsactive2",
+        "email": "terms.active@aa.com",
+        "password": "#aD3fe2.0%",
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 202
+    And response matches OpenAPI contract
+    And the stored user "terms.active@aa.com" should be unchanged
+    And the stored user "terms.active@aa.com" should hold no terms acceptance

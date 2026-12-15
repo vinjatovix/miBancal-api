@@ -1,4 +1,11 @@
-npm run check-circular   
+migration_tests=$(find tests/migrations -type f ! -name migrationsConfig.test.ts)
+if [ -n "$migration_tests" ]; then
+  echo "Migration tests are local-only; delete them before pushing:" >&2
+  echo "$migration_tests" >&2
+  exit 1
+fi
+
+npm run check-circular
 
 npm run lint 
 

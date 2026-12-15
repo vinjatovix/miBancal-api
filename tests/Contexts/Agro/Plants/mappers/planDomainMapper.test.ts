@@ -1,5 +1,7 @@
 import { plantDomainMapper } from '../../../../../src/Contexts/Agro/Plants/mappers/plantDomainMapper.js';
 import { PlantFactory } from '../domain/mothers/PlantFactory.js';
+import { PlantPhenologyBuilder } from '../domain/mothers/PlantPhenologyBuilder.js';
+import { PlantThermalBuilder } from '../domain/mothers/PlantThermalBuilder.js';
 import { PlantTraitsBuilder } from '../domain/mothers/PlantTraitsBuilder.js';
 
 describe('PlantDomainMapper', () => {
@@ -24,17 +26,42 @@ describe('PlantDomainMapper', () => {
 
     expect(p.traits.spacingCm).toEqual(plant.traits.spacingCm.toPrimitives());
 
-    expect(p.phenology.sowing.seedsPerHole).toEqual(
-      plant.phenology.sowing.seedsPerHole
+    expect(p.phenology.sowing?.seedsPerHole).toEqual(
+      plant.phenology.sowing?.seedsPerHole
     );
 
-    expect(p.phenology.sowing.germinationDays).toEqual(
-      plant.phenology.sowing.germinationDays
+    expect(p.phenology.sowing?.germinationDays).toEqual(
+      plant.phenology.sowing?.germinationDays
     );
 
-    expect(p.phenology.sowing.methods.direct.depthCm).toEqual(
-      plant.phenology.sowing.methods.direct.depthCm
+    expect(p.phenology.sowing?.methods.direct.depthCm).toEqual(
+      plant.phenology.sowing?.methods.direct.depthCm
     );
+  });
+
+  it('should keep the thermal profile both ways', () => {
+    const plant = PlantFactory.tomato({
+      phenology: PlantPhenologyBuilder.withThermal(
+        PlantThermalBuilder.tomato().build()
+      )
+    });
+
+    const primitives = plantDomainMapper.toPrimitives(plant);
+
+    expect(primitives.phenology.thermal).toEqual(
+      PlantThermalBuilder.tomato().buildPrimitives()
+    );
+    expect(
+      plantDomainMapper.toPrimitives(
+        plantDomainMapper.fromPrimitives(primitives)
+      )
+    ).toEqual(primitives);
+  });
+
+  it('should omit the thermal profile when the plant has none', () => {
+    const primitives = plantDomainMapper.toPrimitives(PlantFactory.tomato());
+
+    expect(primitives.phenology).not.toHaveProperty('thermal');
   });
 
   it('should include pollination when present', () => {

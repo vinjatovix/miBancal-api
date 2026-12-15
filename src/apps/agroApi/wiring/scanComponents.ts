@@ -18,7 +18,7 @@ export type ScannedComponent = {
 function findFilesForRole(sourceRoot: string, role: ComponentRole): string[] {
   const matches = globSync(role.globs as string[], {
     cwd: sourceRoot,
-    ignore: role.ignore as string[],
+    ignore: role.ignore,
     absolute: true
   });
   return matches;

@@ -37,7 +37,9 @@ export class ForgotPassword {
   async run({ email }: ForgotPasswordRequest): Promise<void> {
     const emailVO = new Email(email);
     const user = await this.authRepository.search(emailVO.value);
-    if (user === null) {
+    // A reset could never lead to a session for an account waiting to be
+    // erased, so it gets the same silent answer as an unknown email.
+    if (user === null || user.isPendingDeletion()) {
       return;
     }
 

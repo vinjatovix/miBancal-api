@@ -2,6 +2,7 @@ import type { RangePrimitives } from '../../../../../../shared/domain/value-obje
 import type { PlantEcologicalTraits } from '../../../domain/entities/types/PlantEcologicalTraits.js';
 import type { PlantKnowledgePrimitives } from '../../../domain/entities/types/PlantKnowledgePrimitives.js';
 import type { PlantLifecycleValue } from '../../../domain/entities/types/PlantLifecycleValue.js';
+import type { PlantThermalPrimitives } from '../../../domain/entities/types/PlantThermalPrimitives.js';
 import type { PollinationType } from '../../../domain/entities/types/PollinationType.js';
 
 // Create requires the sections every plant has; the rest stay optional.
@@ -36,7 +37,9 @@ export interface CreatePlantDto {
   };
 
   phenology: {
-    sowing: {
+    // Absent for plants that propagate vegetatively or have no viable seeds;
+    // when present it must be a full, valid block.
+    sowing?: {
       months: number[];
       seedsPerHole: RangePrimitives;
       germinationDays: RangePrimitives;
@@ -57,7 +60,11 @@ export interface CreatePlantDto {
       months: number[];
       description?: string;
     };
+    thermal?: PlantThermalPrimitives;
   };
 
   knowledge: CreatePlantKnowledgeDto;
+
+  /** Slugs of catalog anomalies this plant is susceptible to. */
+  anomalies?: string[];
 }

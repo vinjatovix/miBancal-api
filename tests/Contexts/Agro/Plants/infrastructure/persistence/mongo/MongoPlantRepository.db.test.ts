@@ -1,6 +1,7 @@
 import { asClass } from 'awilix';
 import { Collection, type MongoClient, MongoServerError } from 'mongodb';
 import type { Plant } from '../../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
+import type { PlantPhenologyChanges } from '../../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantPhenologyChanges.js';
 import type { PlantPrimitives } from '../../../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantPrimitives.js';
 import type { PlantRepository } from '../../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import { PlantQueryMapper } from '../../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
@@ -19,6 +20,11 @@ import {
 import { random } from '../../../../../shared/fixtures/random.js';
 import { PlantFactory } from '../../../domain/mothers/PlantFactory.js';
 import { PlantIdentityBuilder } from '../../../domain/mothers/PlantIdentityBuilder.js';
+import { PlantPhenologyBuilder } from '../../../domain/mothers/PlantPhenologyBuilder.js';
+import {
+  PlantThermalBuilder,
+  ThermalMilestoneMother
+} from '../../../domain/mothers/PlantThermalBuilder.js';
 
 let context: DbTestContext;
 let repository: PlantRepository;
@@ -134,9 +140,9 @@ describe('MongoPlantRepository', () => {
         random.uuid()
       ]);
 
-      expect(found.map((plant) => plant.id).sort()).toEqual(
-        [active.id, deleted.id].sort()
-      );
+      expect(
+        found.map((plant) => plant.id).sort((a, b) => a.localeCompare(b))
+      ).toEqual([active.id, deleted.id].sort((a, b) => a.localeCompare(b)));
     });
 
     it('should return an empty list for no ids', async () => {
@@ -311,6 +317,102 @@ describe('MongoPlantRepository', () => {
 
       expect(plant.identity.name.aliases).toBeDefined();
       expect(result.identity.name.aliases).toBeUndefined();
+    });
+
+    it('should $unset phenology.sowing when sowing is cleared, keeping the rest', async () => {
+      const plant = PlantFactory.random();
+      const current = plantDomainMapper.toPrimitives(plant);
+      await repository.save(plant);
+
+      const { sowing: _cleared, ...phenology } = current.phenology;
+      const updated: PlantPrimitives = { ...current, phenology };
+
+      await repository.updateWithDiff(current, updated);
+
+      const result = await findExisting(plant.id);
+      expect(result.phenology.sowing).toBeUndefined();
+      expect(result.phenology.flowering).toEqual(plant.phenology.flowering);
+      expect(result.phenology.harvest).toEqual(plant.phenology.harvest);
+
+      // Only this plant exists (context.reset runs before each test), so the
+      // single stored document is the one just updated.
+      const stored = await client
+        .db()
+        .collection('plants')
+        .findOne<{ phenology: Record<string, unknown> }>({});
+      expect(stored?.phenology).toBeDefined();
+      expect(stored?.phenology).not.toHaveProperty('sowing');
+    });
+
+    describe('thermal profile', () => {
+      type StoredThermal = { phenology: { thermal?: Record<string, unknown> } };
+
+      const storedThermal = async (): Promise<
+        Record<string, unknown> | undefined
+      > => {
+        const stored = await client
+          .db()
+          .collection('plants')
+          .findOne<StoredThermal>({});
+        return stored?.phenology.thermal;
+      };
+
+      const saveAndUpdate = async (
+        changes: PlantPhenologyChanges
+      ): Promise<void> => {
+        const plant = PlantFactory.tomato({
+          phenology: PlantPhenologyBuilder.withThermal(
+            PlantThermalBuilder.tomato()
+              .withMilestones([
+                ThermalMilestoneMother.floweringFromSowing(),
+                ThermalMilestoneMother.harvestFromTransplant()
+              ])
+              .build()
+          )
+        });
+        await repository.save(plant);
+        const current = plantDomainMapper.toPrimitives(plant);
+        plant.updatePhenology(changes, 'test-user');
+
+        await repository.updateWithDiff(
+          current,
+          plantDomainMapper.toPrimitives(plant)
+        );
+      };
+
+      it('should leave no thermal key once the profile is removed', async () => {
+        await saveAndUpdate({ thermal: null });
+
+        const stored = await client
+          .db()
+          .collection('plants')
+          .findOne<StoredThermal>({});
+        expect(stored?.phenology).not.toHaveProperty('thermal');
+        expect(stored?.phenology).toHaveProperty('harvest');
+      });
+
+      it('should leave no cut-off nor sources keys once they are removed', async () => {
+        await saveAndUpdate({
+          thermal: { upperCutoff: null, sources: null }
+        });
+
+        const thermal = await storedThermal();
+        expect(thermal).toBeDefined();
+        expect(thermal).not.toHaveProperty('upperCutoff');
+        expect(thermal).not.toHaveProperty('sources');
+        expect(JSON.stringify(thermal)).not.toContain('null');
+      });
+
+      it('should store exactly the new milestone list in its submitted order', async () => {
+        const milestones = [
+          ThermalMilestoneMother.maturityFromSowing(),
+          ThermalMilestoneMother.floweringFromSowing()
+        ];
+
+        await saveAndUpdate({ thermal: { milestones } });
+
+        expect((await storedThermal())?.['milestones']).toEqual(milestones);
+      });
     });
 
     it('should NOT overwrite untouched fields', async () => {

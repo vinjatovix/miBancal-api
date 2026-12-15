@@ -126,19 +126,19 @@ _(Note: For complete details on repository implementation and data projection ru
 
 ---
 
-## 7.2 TELEMETRY AND BUSINESS EVENTS BOUNDARY `[TARGET STATE (Pending Iterations [48](../../roadmap.md#iteration-48-implement-mongodb-change-stream-tailer-for-outbox) & [43](../../roadmap.md#iteration-43-implement-winston-kafka-transport))]`
+## 7.2 TELEMETRY AND BUSINESS EVENTS BOUNDARY
 
-To prevent architectural erosion and ensure optimal performance, strict rules are established for the usage of the Kafka cluster:
+Domain events travel through Kafka since [Iteration 48](../../roadmap.md#iteration-48-implement-mongodb-change-stream-tailer-for-outbox); telemetry travels over OpenTelemetry from [Phase 6](../../roadmap.md#phase-6-observability) on ([ADR 0006](../../adr/0006-opentelemetry-and-grafana-observability.md)). The two never share a channel:
 
-1.  **Strict Topic Isolation:**
-    - Business events (Domain Events) travel exclusively through the `agro.domain.events` topic.
-    - Technical system logs (Telemetry) travel exclusively through the `agro.app.logs` topic.
-2.  **Prohibition of Cross-Topic Consumption:**
-    - No business service or use case (e.g., `RemindersEngine`) is allowed to consume or react to the `agro.app.logs` topic to drive operational decisions.
-    - No log visualization service or ingestion agent (e.g., Vector, Loki, Grafana) is allowed to inject data or alter the state of transactional MongoDB collections through technical Kafka events.
-3.  **Asymmetric Fault Handling (Fail-Handling vs Fail-Safe):**
+1.  **Kafka carries domain events only:**
+    - Business events travel through `agro.domain.events` and its retry and DLQ topics. No log, metric or trace is ever published to Kafka.
+    - Telemetry is exported over OTLP to the observability backend ([observability-pipeline.md](observability-pipeline.md)).
+2.  **No decisions from telemetry:**
+    - No business service or use case (e.g., `RemindersEngine`) reads logs, metrics or traces to drive operational decisions.
+    - No observability service (Loki, Prometheus, Tempo, Grafana) writes to or alters transactional MongoDB collections.
+3.  **Asymmetric Fault Handling (Fail-Safe vs Fail-Silent):**
     - **Domain Events (Fail-Safe):** Prioritizes data consistency and integrity over immediate throughput. If the Kafka cluster is down, transactional writes are protected in the local MongoDB `outbox` collection until Kafka recovers. No messages are discarded.
-    - **Telemetry Logs (Fail-Silent):** Prioritizes HTTP server stability and low API latency over observability metrics. If the Kafka cluster is down, the Winston log transport silently discards asynchronous logs or fallback-redirects them to the standard console standard out stream to prevent RAM saturation (Out-Of-Memory) of the Node.js application, failing gracefully.
+    - **Telemetry (Fail-Silent):** Prioritizes HTTP server stability and low API latency over observability. If the OTLP endpoint is unreachable, the exporters' bounded queues drop data and the console transport keeps writing, so the process never runs out of memory or waits on telemetry.
 
 ---
 

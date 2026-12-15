@@ -18,7 +18,9 @@ import {
 import { PlantFactory } from '../../../domain/mothers/PlantFactory.js';
 import { PlantIdentityBuilder } from '../../../domain/mothers/PlantIdentityBuilder.js';
 import { PlantKnowledgeBuilder } from '../../../domain/mothers/PlantKnowledgeBuilder.js';
+import { PlantPhenologyBuilder } from '../../../domain/mothers/PlantPhenologyBuilder.js';
 import { PlantResourceBuilder } from '../../../domain/mothers/PlantResourceBuilder.js';
+import { PlantThermalBuilder } from '../../../domain/mothers/PlantThermalBuilder.js';
 import { PlantTraitsBuilder } from '../../../domain/mothers/PlantTraitsBuilder.js';
 import { projectedPlantDocument } from './projectedPlantDocument.js';
 
@@ -64,6 +66,34 @@ describe('toPlantReadView', () => {
       ['a lettuce', () => PlantFactory.lettuce()],
       ['a fully described plant', () => PlantFactory.full()],
       [
+        'a plant with a thermal profile',
+        () =>
+          PlantFactory.tomato({
+            phenology: PlantPhenologyBuilder.withThermal(
+              PlantThermalBuilder.tomato().build()
+            )
+          })
+      ],
+      [
+        'a plant with an approximate milestone',
+        () =>
+          PlantFactory.tomato({
+            phenology: PlantPhenologyBuilder.withThermal(
+              PlantThermalBuilder.tomato().withApproximateHarvest().build()
+            )
+          })
+      ],
+      [
+        'a plant with a minimal thermal profile',
+        () =>
+          PlantFactory.lettuce({
+            phenology: PlantPhenologyBuilder.withThermal(
+              PlantThermalBuilder.minimal().build(),
+              PlantPhenologyBuilder.lettuce()
+            )
+          })
+      ],
+      [
         'a plant with full knowledge',
         () => PlantFactory.random({ knowledge: PlantKnowledgeBuilder.full() })
       ],
@@ -87,7 +117,9 @@ describe('toPlantReadView', () => {
     ])('for %s', (_case, build) => {
       const document = stored(build());
 
-      expect(readView(document)).toEqual(domainRoundTrip(document));
+      const read = readView(document);
+
+      expect(read).toEqual(domainRoundTrip(document));
     });
 
     it('when the stored version is missing (read as 0)', () => {
@@ -161,6 +193,45 @@ describe('toPlantReadView', () => {
     expect(readView(stored(plant)).identity.family).toBe(plant.identity.family);
   });
 
+  describe('genus (derived, hardened)', () => {
+    it('derives genus from scientificName (tomato → Solanum)', () => {
+      const document = stored(PlantFactory.tomato());
+
+      expect(readView(document).identity.genus).toBe('Solanum');
+    });
+
+    it('strips a stale stored genus and re-derives the correct one', () => {
+      const document = stored(PlantFactory.tomato());
+      const stale = {
+        ...document,
+        identity: { ...document.identity, genus: 'Stale' }
+      };
+
+      expect(readView(stale).identity.genus).toBe('Solanum');
+    });
+
+    it('omits genus for a hybrid-prefix scientific name', () => {
+      const document = stored(PlantFactory.tomato());
+      const hybrid = {
+        ...document,
+        identity: { ...document.identity, scientificName: '×Brassicoraphanus' }
+      };
+
+      expect(readView(hybrid).identity).not.toHaveProperty('genus');
+    });
+
+    it('read-view genus equals write-response genus (parity)', () => {
+      const document = stored(PlantFactory.tomato());
+
+      const view = readView(document);
+      const response = domainRoundTrip(document) as {
+        identity: { genus?: string };
+      };
+
+      expect(view.identity.genus).toBe(response.identity.genus);
+    });
+  });
+
   it('builds no aggregate: a document breaking a business rule is copied', () => {
     const document = stored(PlantFactory.tomato());
     const broken = {
@@ -196,7 +267,11 @@ describe('toPlantSparseView', () => {
 
     const view = toPlantSparseView(projected(document, fields), fields);
 
-    expect(Object.keys(view).sort()).toEqual(['id', 'identity', 'traits']);
+    expect(Object.keys(view).sort((a, b) => a.localeCompare(b))).toEqual([
+      'id',
+      'identity',
+      'traits'
+    ]);
     expect(view.identity).toEqual(toPlantReadView(document).identity);
   });
 
@@ -243,6 +318,50 @@ describe('toPlantSparseView', () => {
       );
     }
   );
+});
+
+describe('likesCount projection', () => {
+  it('projects the stored likesCount into the read view', () => {
+    const document = { ...stored(PlantFactory.tomato()), likesCount: 42 };
+
+    expect(readView(document).likesCount).toBe(42);
+  });
+
+  it('defaults likesCount to 0 when the document has none', () => {
+    const document = stored(PlantFactory.tomato());
+
+    expect(document).not.toHaveProperty('likesCount');
+    expect(readView(document).likesCount).toBe(0);
+  });
+});
+
+describe('genus projection', () => {
+  const withScientificName = (name: string): MongoPlantDocument => {
+    const document = stored(PlantFactory.tomato());
+
+    return {
+      ...document,
+      identity: { ...document.identity, scientificName: name }
+    };
+  };
+
+  it('derives the capitalized genus from the first word of the scientific name', () => {
+    expect(
+      readView(withScientificName('solanum lycopersicum')).identity.genus
+    ).toBe('Solanum');
+  });
+
+  it('takes the genus even when a hybrid "×" marker follows it', () => {
+    expect(readView(withScientificName('citrus × limon')).identity.genus).toBe(
+      'Citrus'
+    );
+  });
+
+  it('omits genus when none can be derived (leading hybrid "×")', () => {
+    const view = readView(withScientificName('× Citrofortunella microcarpa'));
+
+    expect(view.identity).not.toHaveProperty('genus');
+  });
 });
 
 describe('toPlantImage', () => {

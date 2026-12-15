@@ -22,10 +22,14 @@ import {
   runWithValidation
 } from '../../shared/fixtures/httpFakes.js';
 import {
+  buildCreatePlantBodyWithThermal,
   buildFullCreatePlantBody,
   buildMinimalCreatePlantBody,
   buildPruningEntryBody,
-  buildResourceBody
+  buildResourceBody,
+  buildThermalBody,
+  buildThermalMilestoneBody,
+  buildThermalUpdateBody
 } from './fixtures/plantBodies.js';
 
 type RequestParts = Parameters<typeof buildRequest>[0];
@@ -66,6 +70,17 @@ describe('Plant requestSchemas', () => {
       expect(error).toBeUndefined();
     });
 
+    it('should accept a payload that omits the optional phenology.sowing', async () => {
+      const body = withoutPath(
+        buildMinimalCreatePlantBody(),
+        'phenology.sowing'
+      );
+
+      const error = await validate(createPlantRequest, { body });
+
+      expect(error).toBeUndefined();
+    });
+
     it.each([['id'], ['identity'], ['traits'], ['phenology'], ['knowledge']])(
       'should reject when top-level field "%s" is missing',
       async (field) => {
@@ -85,7 +100,6 @@ describe('Plant requestSchemas', () => {
       ['traits.lifecycle'],
       ['traits.size.height'],
       ['traits.spacingCm'],
-      ['phenology.sowing'],
       ['knowledge.rootSystem'],
       ['knowledge.soil'],
       ['knowledge.light'],
@@ -822,20 +836,27 @@ describe('Plant requestSchemas', () => {
     });
   });
 
-  describe.each([
-    ['getPlantByIdRequest', getPlantByIdRequest],
-    ['deletePlantRequest', deletePlantRequest]
-  ])('%s', (_, schemas) => {
+  describe('getPlantByIdRequest', () => {
     const params = { id: randomPlantId() };
 
     it('should accept a valid UUID param without query or body', async () => {
-      const error = await validate(schemas, { params });
+      const error = await validate(getPlantByIdRequest, { params });
 
       expect(error).toBeUndefined();
     });
 
-    it('should reject an invalid UUID param', async () => {
-      const errors = await errorsOf(schemas, { params: { id: 'not-a-uuid' } });
+    it('should accept a slug as the id param', async () => {
+      const error = await validate(getPlantByIdRequest, {
+        params: { id: 'solanum-lycopersicum' }
+      });
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject an empty id param', async () => {
+      const errors = await errorsOf(getPlantByIdRequest, {
+        params: { id: '' }
+      });
 
       expect(errors).toHaveProperty(['id']);
     });
@@ -843,7 +864,7 @@ describe('Plant requestSchemas', () => {
     it('should reject unknown query parameters', async () => {
       const query = { extraQuery: 'not-allowed' };
 
-      const errors = await errorsOf(schemas, { params, query });
+      const errors = await errorsOf(getPlantByIdRequest, { params, query });
 
       expect(errors).toHaveProperty(['extraQuery'], 'Unknown field');
     });
@@ -851,7 +872,41 @@ describe('Plant requestSchemas', () => {
     it('should reject an unexpected body payload', async () => {
       const body = { unexpected: true };
 
-      const errors = await errorsOf(schemas, { params, body });
+      const errors = await errorsOf(getPlantByIdRequest, { params, body });
+
+      expect(errors).toHaveProperty(['unexpected'], 'Unknown field');
+    });
+  });
+
+  describe('deletePlantRequest', () => {
+    const params = { id: randomPlantId() };
+
+    it('should accept a valid UUID param without query or body', async () => {
+      const error = await validate(deletePlantRequest, { params });
+
+      expect(error).toBeUndefined();
+    });
+
+    it('should reject an invalid UUID param', async () => {
+      const errors = await errorsOf(deletePlantRequest, {
+        params: { id: 'not-a-uuid' }
+      });
+
+      expect(errors).toHaveProperty(['id']);
+    });
+
+    it('should reject unknown query parameters', async () => {
+      const query = { extraQuery: 'not-allowed' };
+
+      const errors = await errorsOf(deletePlantRequest, { params, query });
+
+      expect(errors).toHaveProperty(['extraQuery'], 'Unknown field');
+    });
+
+    it('should reject an unexpected body payload', async () => {
+      const body = { unexpected: true };
+
+      const errors = await errorsOf(deletePlantRequest, { params, body });
 
       expect(errors).toHaveProperty(['unexpected'], 'Unknown field');
     });
@@ -906,6 +961,20 @@ describe('Plant requestSchemas', () => {
       expect(query.filter).toHaveProperty([field, operator]);
     });
 
+    it.each([['true'], ['false']])(
+      'should accept filter[bookmarked][eq]=%s',
+      async (value) => {
+        const query = await listQueryOf({
+          filter: { bookmarked: { eq: value } }
+        });
+
+        expect(query.filter).toHaveProperty(
+          ['bookmarked', 'eq'],
+          value === 'true'
+        );
+      }
+    );
+
     it.each([
       ['family', 'contains'],
       ['spacingCm', 'lte'],
@@ -951,6 +1020,121 @@ describe('Plant requestSchemas', () => {
         lifeCycle: { in: ['annual', 'biennial'] },
         spacingCm: { eq: 30 },
         sowingMonths: { hasAny: [3, 4] }
+      });
+    });
+
+    describe('filter by id', () => {
+      const ONE_OPERATOR = 'Use one operator per field';
+      const ids = (count: number): string[] =>
+        Array.from({ length: count }, () => random.uuid());
+
+      it('should accept one plant with eq', async () => {
+        const [id] = ids(1);
+
+        const query = await listQueryOf({ filter: { id: { eq: id } } });
+
+        expect(query.filter).toEqual({ id: { eq: id } });
+      });
+
+      it.each([1, REQUEST_LIMITS.batchIds])(
+        'should accept %i plants with in',
+        async (count) => {
+          const requested = ids(count);
+
+          const query = await listQueryOf({
+            filter: { id: { in: requested.join(',') } }
+          });
+
+          expect(query.filter?.id?.in).toEqual(requested);
+        }
+      );
+
+      it.each([
+        ['distinct plants', ids(REQUEST_LIMITS.batchIds + 1)],
+        [
+          'entries repeating one plant',
+          Array.from({ length: REQUEST_LIMITS.batchIds + 1 }, () => ids(1)[0])
+        ]
+      ])('should reject more than the cap of %s', async (_label, requested) => {
+        const errors = await listErrorsOf({
+          filter: { id: { in: requested } }
+        });
+
+        expect(Object.keys(errors)).toEqual(['filter.id.in']);
+      });
+
+      it('should reject a list with no entry', async () => {
+        const errors = await listErrorsOf({ filter: { id: { in: ' , ' } } });
+
+        expect(Object.keys(errors)).toEqual(['filter.id.in']);
+      });
+
+      it('should report a malformed id at its index', async () => {
+        const errors = await listErrorsOf({
+          filter: { id: { in: `${random.uuid()},not-a-uuid` } }
+        });
+
+        expect(Object.keys(errors)).toEqual(['filter.id.in.1']);
+      });
+
+      it('should reject eq and in together', async () => {
+        const [first, second] = ids(2);
+
+        const errors = await listErrorsOf({
+          filter: { id: { eq: first, in: second } }
+        });
+
+        expect(errors).toEqual({ 'filter.id': ONE_OPERATOR });
+      });
+    });
+
+    describe('filter by anomaly', () => {
+      it.each([
+        ['a kebab-case slug', { eq: 'pulgones' }, { eq: 'pulgones' }],
+        [
+          'a UUID-shaped slug',
+          { eq: '0a1b2c3d-1111-4222-8333-444455556666' },
+          { eq: '0a1b2c3d-1111-4222-8333-444455556666' }
+        ],
+        [
+          'a comma-separated list, trimmed and without blanks',
+          { in: ' pulgones , ,mosca-blanca' },
+          { in: ['pulgones', 'mosca-blanca'] }
+        ],
+        [
+          'a repeated key',
+          { in: ['pulgones', 'fusarium'] },
+          { in: ['pulgones', 'fusarium'] }
+        ]
+      ])('accepts %s', async (_case, anomaly, expected) => {
+        const query = await listQueryOf({ filter: { anomaly } });
+
+        expect(query.filter).toEqual({ anomaly: expected });
+      });
+
+      it.each([
+        ['a value that is not a slug', { eq: 'Not A Slug' }],
+        ['an uppercase slug', { eq: 'PULGONES' }],
+        ['a blank value', { eq: '' }],
+        [
+          'more slugs than allowed',
+          {
+            in: Array.from(
+              { length: REQUEST_LIMITS.listItems + 1 },
+              (_, index) => `anomaly-${index}`
+            ).join(',')
+          }
+        ],
+        ['two operators at once', { eq: 'pulgones', in: 'fusarium' }],
+        ['an unknown operator', { ne: 'pulgones' }]
+      ])('rejects %s at the anomaly filter', async (_case, anomaly) => {
+        const errors = await listErrorsOf({ filter: { anomaly } });
+        const paths = Object.keys(errors);
+
+        expect(paths).not.toHaveLength(0);
+        for (const path of paths) {
+          expect(path).toMatch(/^filter\.anomaly(\.|$)/);
+        }
       });
     });
 
@@ -1013,5 +1197,201 @@ describe('Plant requestSchemas', () => {
 
       expect(errors).toHaveProperty([path]);
     });
+  });
+});
+
+describe('Plant requestSchemas: thermal profile', () => {
+  const params = { id: randomPlantId() };
+  const thermalWith = (path: string, value: unknown) =>
+    withPath(buildThermalBody(), path, value);
+  const milestoneWith = (overrides: Record<string, unknown>) =>
+    buildThermalBody({
+      milestones: [buildThermalMilestoneBody(overrides)]
+    });
+
+  describe('on create', () => {
+    it.each([
+      ['a complete profile', buildThermalBody()],
+      [
+        'a profile without cut-off nor sources',
+        withoutPath(withoutPath(buildThermalBody(), 'upperCutoff'), 'sources')
+      ],
+      ['a base temperature of -5', thermalWith('baseTemperature', -5)],
+      ['a base temperature of 35', thermalWith('baseTemperature', 35)]
+    ])('should accept %s', async (_case, thermal) => {
+      const body = buildCreatePlantBodyWithThermal(thermal);
+
+      expect(await validate(createPlantRequest, { body })).toBeUndefined();
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+      [
+        'a base below -5',
+        thermalWith('baseTemperature', -6),
+        'phenology.thermal.baseTemperature'
+      ],
+      [
+        'a base above 35',
+        thermalWith('baseTemperature', 36),
+        'phenology.thermal.baseTemperature'
+      ],
+      [
+        'a cut-off above 50',
+        thermalWith('upperCutoff', 51),
+        'phenology.thermal.upperCutoff'
+      ],
+      [
+        'a target of zero',
+        milestoneWith({ targetGdd: 0 }),
+        'phenology.thermal.milestones.0.targetGdd'
+      ],
+      [
+        'a negative target',
+        milestoneWith({ targetGdd: -1 }),
+        'phenology.thermal.milestones.0.targetGdd'
+      ],
+      [
+        'an empty milestone list',
+        thermalWith('milestones', []),
+        'phenology.thermal.milestones'
+      ],
+      [
+        'more than three milestones',
+        thermalWith('milestones', [
+          buildThermalMilestoneBody({ milestone: 'flowering' }),
+          buildThermalMilestoneBody({ milestone: 'harvest' }),
+          buildThermalMilestoneBody({ milestone: 'maturity' }),
+          buildThermalMilestoneBody({ milestone: 'harvest' })
+        ]),
+        'phenology.thermal.milestones'
+      ],
+      [
+        'an unknown milestone',
+        milestoneWith({ milestone: 'germination' }),
+        'phenology.thermal.milestones.0.milestone'
+      ],
+      [
+        'an unknown starting event',
+        milestoneWith({ fromEvent: 'emergence' }),
+        'phenology.thermal.milestones.0.fromEvent'
+      ],
+      [
+        'a blank description',
+        milestoneWith({ description: '   ' }),
+        'phenology.thermal.milestones.0.description'
+      ],
+      [
+        'a null description',
+        milestoneWith({ description: null }),
+        'phenology.thermal.milestones.0.description'
+      ],
+      [
+        'a blank citation',
+        thermalWith('sources', ['FAO 56', ' ']),
+        'phenology.thermal.sources.1'
+      ],
+      [
+        'a missing base temperature',
+        withoutPath(buildThermalBody(), 'baseTemperature'),
+        'phenology.thermal.baseTemperature'
+      ],
+      [
+        'missing milestones',
+        withoutPath(buildThermalBody(), 'milestones'),
+        'phenology.thermal.milestones'
+      ],
+      [
+        'an unknown key',
+        thermalWith('unit', 'celsius'),
+        'phenology.thermal.unit'
+      ]
+    ])('should reject %s', async (_case, thermal, path) => {
+      const body = buildCreatePlantBodyWithThermal(thermal);
+
+      const errors = await errorsOf(createPlantRequest, { body });
+
+      expect(errors).toHaveProperty([path]);
+    });
+
+    it('should leave the cut-off rule and repeated names to the domain', async () => {
+      const thermal = buildThermalBody({
+        baseTemperature: 20,
+        upperCutoff: 10,
+        milestones: [buildThermalMilestoneBody(), buildThermalMilestoneBody()]
+      });
+      const body = buildCreatePlantBodyWithThermal(thermal);
+
+      expect(await validate(createPlantRequest, { body })).toBeUndefined();
+    });
+  });
+
+  describe('on update', () => {
+    it.each([
+      ['a complete profile', buildThermalBody()],
+      ['a null profile', null],
+      ['a null cut-off', { upperCutoff: null }],
+      ['null sources', { sources: null }],
+      ['an empty profile', {}]
+    ])('should accept %s', async (_case, thermal) => {
+      const body = buildThermalUpdateBody(thermal);
+
+      expect(
+        await validate(updatePlantRequest, { params, body })
+      ).toBeUndefined();
+    });
+
+    it.each<[string, unknown, string]>([
+      [
+        'a null base temperature',
+        { baseTemperature: null },
+        'phenology.thermal.baseTemperature'
+      ],
+      ['null milestones', { milestones: null }, 'phenology.thermal.milestones'],
+      [
+        'a null description inside a milestone',
+        { milestones: [buildThermalMilestoneBody({ description: null })] },
+        'phenology.thermal.milestones.0.description'
+      ]
+    ])('should reject %s', async (_case, thermal, path) => {
+      const body = buildThermalUpdateBody(thermal);
+
+      const errors = await errorsOf(updatePlantRequest, { params, body });
+
+      expect(errors).toHaveProperty([path]);
+    });
+  });
+
+  describe('approximate milestones', () => {
+    it.each([true, false])(
+      'should accept a milestone marked approximate %s on create and update',
+      async (approximate) => {
+        const thermal = milestoneWith({ approximate });
+
+        expect(
+          await validate(createPlantRequest, {
+            body: buildCreatePlantBodyWithThermal(thermal)
+          })
+        ).toBeUndefined();
+        expect(
+          await validate(updatePlantRequest, {
+            params,
+            body: buildThermalUpdateBody(thermal)
+          })
+        ).toBeUndefined();
+      }
+    );
+
+    it.each(['yes', 1, null])(
+      'should reject %p as the approximate flag',
+      async (approximate) => {
+        const errors = await errorsOf(createPlantRequest, {
+          body: buildCreatePlantBodyWithThermal(milestoneWith({ approximate }))
+        });
+
+        expect(errors).toHaveProperty([
+          'phenology.thermal.milestones.0.approximate'
+        ]);
+      }
+    );
   });
 });

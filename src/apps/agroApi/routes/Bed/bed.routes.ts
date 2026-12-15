@@ -1,6 +1,7 @@
 import type { Router } from 'express';
 
 import {
+  copyBedRequest,
   createBedRequest,
   deleteBedRequest,
   getBedByIdRequest,
@@ -24,6 +25,13 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(createBedRequest),
     bedApiInvoker('createBed')
+  );
+
+  router.post(
+    `${prefix}/:id/copies`,
+    auth,
+    validateRequest(copyBedRequest),
+    bedApiInvoker('copyBed')
   );
 
   router.get(

@@ -1,4 +1,4 @@
-import { asClass } from 'awilix';
+import { asClass, asValue } from 'awilix';
 import type { Db } from 'mongodb';
 
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
@@ -11,12 +11,17 @@ import {
   UpdatePlantInstance
 } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/index.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
-import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  PlantInstanceLifecycleStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { createPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import { PlantQueryMapper } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import { MongoSeedLotRepository } from '../../../../../../src/Contexts/Agro/SeedLots/infrastructure/persistence/MongoSeedLotRepository.js';
+import { seedLotPersistenceMapper } from '../../../../../../src/Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import {
@@ -31,6 +36,7 @@ import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js
 
 const WRITE_BUDGET_MS = 150;
 const LATENCY_RUNS = 10;
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
 const START = new Coordinates(10, 10);
 const TARGET = { x: 60, y: 60 };
 
@@ -105,6 +111,8 @@ describe('Crop transactions (integration)', () => {
       plantInstanceRepository: asClass(
         MongoPlantInstanceRepository
       ).singleton(),
+      seedLotPersistenceMapper: asValue(seedLotPersistenceMapper),
+      seedLotLookup: asClass(MongoSeedLotRepository).singleton(),
       placePlantInstance: asClass(PlacePlantInstance).scoped(),
       removePlantInstance: asClass(RemovePlantInstance).scoped(),
       updatePlantInstance: asClass(UpdatePlantInstance).scoped()
@@ -159,7 +167,8 @@ describe('Crop transactions (integration)', () => {
         useCase<RemovePlantInstance>('removePlantInstance').execute(
           crop.id,
           owner,
-          [crop.version]
+          [crop.version],
+          BY_MISTAKE
         )
       ).rejects.toBeInstanceOf(ForcedFailure);
 
@@ -191,7 +200,8 @@ describe('Crop transactions (integration)', () => {
       await useCase<RemovePlantInstance>('removePlantInstance').execute(
         crop.id,
         owner,
-        [crop.version]
+        [crop.version],
+        BY_MISTAKE
       );
 
       expect(await storedBedVersion(bed)).toBe(bed.version + 1);
@@ -220,7 +230,13 @@ describe('Crop transactions (integration)', () => {
 
         return () =>
           place.execute(
-            { id: random.uuid(), bedId: bed.id, plantId, position: TARGET },
+            {
+              id: random.uuid(),
+              bedId: bed.id,
+              plantId,
+              position: TARGET,
+              sownAt: PlantInstanceMother.DEFAULT_SOWN_AT
+            },
             ownerOf(bed)
           );
       });
@@ -247,7 +263,7 @@ describe('Crop transactions (integration)', () => {
         const { crop, owner } = await seedPlacedCrop();
         const remove = useCase<RemovePlantInstance>('removePlantInstance');
 
-        return () => remove.execute(crop.id, owner, [crop.version]);
+        return () => remove.execute(crop.id, owner, [crop.version], BY_MISTAKE);
       });
 
       expect(result).toBeLessThan(WRITE_BUDGET_MS);

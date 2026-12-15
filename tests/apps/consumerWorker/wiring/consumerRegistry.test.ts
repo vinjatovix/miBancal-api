@@ -1,0 +1,171 @@
+import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
+
+import type {
+  ConsumerContainer,
+  ConsumerContainerCradle
+} from '../../../../src/apps/consumerWorker/wiring/ConsumerContainerCradle.js';
+import {
+  buildConsumerDispatcher,
+  CONSUMER_REGISTRATIONS
+} from '../../../../src/apps/consumerWorker/wiring/consumerRegistry.js';
+import {
+  ConsumerDispatcher,
+  type KafkaDomainEventEnvelope
+} from '../../../../src/Contexts/shared/application/consumers/index.js';
+import type { AppLogger } from '../../../../src/Contexts/shared/plugins/index.js';
+
+type FakeConsumer = {
+  name: string;
+  eventNames: ReadonlySet<string>;
+  handle: jest.Mock<Promise<void>, [KafkaDomainEventEnvelope]>;
+};
+
+const buildLogger = (): AppLogger => ({
+  debug: jest.fn(),
+  info: jest.fn(),
+  warn: jest.fn(),
+  error: jest.fn()
+});
+
+const buildConsumer = (
+  name: string,
+  eventNames: readonly string[]
+): FakeConsumer => ({
+  name,
+  eventNames: new Set(eventNames),
+  handle: jest
+    .fn<Promise<void>, [KafkaDomainEventEnvelope]>()
+    .mockResolvedValue(undefined)
+});
+
+const buildEnvelope = (eventName: string): KafkaDomainEventEnvelope => {
+  const plantId = uuidv4();
+  return {
+    eventId: uuidv7(),
+    eventName,
+    aggregateId: plantId,
+    occurredAt: new Date().toISOString(),
+    payload: { plantId }
+  };
+};
+
+const buildContainer = (
+  consumersByKey: Record<string, FakeConsumer>,
+  logger: AppLogger
+): { container: ConsumerContainer; resolve: jest.Mock } => {
+  const resolve = jest.fn((key: keyof ConsumerContainerCradle) => {
+    if (key === 'logger') return logger;
+    return consumersByKey[key as string];
+  });
+  return { container: { resolve } as unknown as ConsumerContainer, resolve };
+};
+
+describe('consumerRegistry', () => {
+  it('registers the plant likes counter, the bed deletion crop cascade and the reminder dismissal consumers', () => {
+    expect(CONSUMER_REGISTRATIONS).toEqual([
+      'plantLikesCounterConsumer',
+      'removeCropsOnBedDeletedConsumer',
+      'dismissRemindersOnCropRemovedConsumer',
+      'dismissRemindersOnBedDeletedConsumer',
+      'dismissRemindersOnBedEmptiedConsumer'
+    ]);
+  });
+
+  it('resolves every registered consumer key and the logger from the container into a ConsumerDispatcher', () => {
+    const logger = buildLogger();
+    const plantLikesConsumer = buildConsumer('plant-likes-counter', [
+      'plant.liked',
+      'plant.unliked'
+    ]);
+    const consumersByKey: Record<string, FakeConsumer> = {
+      plantLikesCounterConsumer: plantLikesConsumer,
+      removeCropsOnBedDeletedConsumer: buildConsumer(
+        'bed-deleted-crop-cascade',
+        ['bed.deleted']
+      ),
+      dismissRemindersOnCropRemovedConsumer: buildConsumer(
+        'crop-removed-reminder-dismissal',
+        ['plant-instance.removed']
+      ),
+      dismissRemindersOnBedDeletedConsumer: buildConsumer(
+        'bed-deleted-reminder-dismissal',
+        ['bed.deleted']
+      ),
+      dismissRemindersOnBedEmptiedConsumer: buildConsumer(
+        'bed-emptied-reminder-dismissal',
+        ['plant-instance.removed', 'plant-instance.transplanted']
+      )
+    };
+    const { container, resolve } = buildContainer(consumersByKey, logger);
+
+    const dispatcher = buildConsumerDispatcher(container);
+
+    expect(dispatcher).toBeInstanceOf(ConsumerDispatcher);
+    for (const key of CONSUMER_REGISTRATIONS) {
+      expect(resolve).toHaveBeenCalledWith(key);
+    }
+    expect(resolve).toHaveBeenCalledWith('logger');
+  });
+
+  it('builds a dispatcher that routes declared events to registered consumers and ignores undeclared events', async () => {
+    const logger = buildLogger();
+    const plantLikesConsumer = buildConsumer('plant-likes-counter', [
+      'plant.liked',
+      'plant.unliked'
+    ]);
+    const cropCascadeConsumer = buildConsumer('bed-deleted-crop-cascade', [
+      'bed.deleted'
+    ]);
+    const reminderDismissalConsumer = buildConsumer(
+      'crop-removed-reminder-dismissal',
+      ['plant-instance.removed']
+    );
+    const bedReminderDismissalConsumer = buildConsumer(
+      'bed-deleted-reminder-dismissal',
+      ['bed.deleted']
+    );
+    const bedEmptiedConsumer = buildConsumer('bed-emptied-reminder-dismissal', [
+      'plant-instance.removed',
+      'plant-instance.transplanted'
+    ]);
+    const consumersByKey: Record<string, FakeConsumer> = {
+      plantLikesCounterConsumer: plantLikesConsumer,
+      removeCropsOnBedDeletedConsumer: cropCascadeConsumer,
+      dismissRemindersOnCropRemovedConsumer: reminderDismissalConsumer,
+      dismissRemindersOnBedDeletedConsumer: bedReminderDismissalConsumer,
+      dismissRemindersOnBedEmptiedConsumer: bedEmptiedConsumer
+    };
+    const { container } = buildContainer(consumersByKey, logger);
+    const dispatcher = buildConsumerDispatcher(container);
+
+    await dispatcher.dispatch(buildEnvelope('plant.liked'));
+    await dispatcher.dispatch(buildEnvelope('bed.deleted'));
+    await dispatcher.dispatch(buildEnvelope('plant-instance.removed'));
+    await dispatcher.dispatch(buildEnvelope('plant-instance.transplanted'));
+    await dispatcher.dispatch(buildEnvelope('unrelated.event'));
+
+    expect(plantLikesConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(plantLikesConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant.liked' })
+    );
+    expect(cropCascadeConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(cropCascadeConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'bed.deleted' })
+    );
+    expect(reminderDismissalConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(reminderDismissalConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.removed' })
+    );
+    expect(bedReminderDismissalConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(bedReminderDismissalConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'bed.deleted' })
+    );
+    expect(bedEmptiedConsumer.handle).toHaveBeenCalledTimes(2);
+    expect(bedEmptiedConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.removed' })
+    );
+    expect(bedEmptiedConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.transplanted' })
+    );
+  });
+});

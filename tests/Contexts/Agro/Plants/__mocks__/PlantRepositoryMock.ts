@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import { Plant } from '../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import type { PlantFilter } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantFilter.js';
 import type { PlantPrimitives } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantPrimitives.js';
@@ -29,11 +28,13 @@ export class PlantRepositoryMock
   }
 
   // Like the Mongo repository: soft-deleted plants are returned too.
-  async findByIds(ids: string[]): Promise<Plant[]> {
-    return ids
-      .map((id) => this.storage.get(id))
-      .filter((p): p is Plant => p !== undefined)
-      .map((p) => this.toDomain(this.toPrimitives(p)));
+  findByIds(ids: string[]): Promise<Plant[]> {
+    return Promise.resolve(
+      ids
+        .map((id) => this.storage.get(id))
+        .filter((p): p is Plant => p !== undefined)
+        .map((p) => this.toDomain(this.toPrimitives(p)))
+    );
   }
 
   async findAll(

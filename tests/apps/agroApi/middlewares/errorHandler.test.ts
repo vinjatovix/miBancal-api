@@ -4,15 +4,18 @@ import httpStatus from 'http-status';
 import { errorHandler } from '../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import {
   DomainException,
+  DomainConcurrentModificationException,
   DomainConflictException,
   DomainForbiddenException,
   DomainNotFoundException,
+  DomainServiceUnavailableException,
   DomainStaleVersionException,
   DomainUnauthorizedException,
   InvalidArgumentException
 } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
 import { createError, HttpError } from '../../../../src/shared/errors/index.js';
+import { buildFakeRequest } from './fixtures/requestLoggerFakes.js';
 
 class MockAppLogger implements AppLogger {
   debug = jest.fn();
@@ -39,7 +42,11 @@ describe('errorHandler middleware', () => {
       json: jest.fn().mockReturnThis(),
       set: jest.fn().mockReturnThis()
     };
-    req = {} as Request;
+    req = buildFakeRequest({
+      method: 'POST',
+      path: '/api/v1/beds/42',
+      routePath: '/api/v1/beds/:id'
+    });
     next = jest.fn() as NextFunction;
     res = mockRes as unknown as Response;
   });
@@ -78,7 +85,12 @@ describe('errorHandler middleware', () => {
 
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Unexpected error at error handler',
-      error
+      error,
+      expect.objectContaining({
+        'http.request.method': 'POST',
+        'http.route': '/api/v1/beds/:id',
+        'url.path': '/api/v1/beds/42'
+      })
     );
     expect(mockRes.status).toHaveBeenCalledWith(
       httpStatus.INTERNAL_SERVER_ERROR
@@ -129,6 +141,18 @@ describe('errorHandler middleware', () => {
     });
   });
 
+  it('should map DomainConcurrentModificationException to 409 Conflict', () => {
+    const error = new DomainConcurrentModificationException();
+
+    errorHandler({ logger: mockLogger })(error, req, res, next);
+
+    expect(mockRes.status).toHaveBeenCalledWith(httpStatus.CONFLICT);
+    expect(mockRes.json).toHaveBeenCalledWith({
+      message: 'The resource was modified concurrently, try again',
+      errors: { conflictType: 'concurrentModification' }
+    });
+  });
+
   it('should map DomainStaleVersionException to 412 Precondition Failed without ETag', () => {
     const error = new DomainStaleVersionException('Bed version mismatch: 1');
 
@@ -157,6 +181,17 @@ describe('errorHandler middleware', () => {
     expect(mockRes.status).toHaveBeenCalledWith(httpStatus.UNAUTHORIZED);
     expect(mockRes.json).toHaveBeenCalledWith({
       message: 'Unauthorized action'
+    });
+  });
+
+  it('should map DomainServiceUnavailableException to 503 Service Unavailable', () => {
+    const error = new DomainServiceUnavailableException('Provider down');
+
+    errorHandler({ logger: mockLogger })(error, req, res, next);
+
+    expect(mockRes.status).toHaveBeenCalledWith(httpStatus.SERVICE_UNAVAILABLE);
+    expect(mockRes.json).toHaveBeenCalledWith({
+      message: 'Provider down'
     });
   });
 
@@ -222,7 +257,12 @@ describe('errorHandler middleware', () => {
 
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Unexpected error at error handler',
-      error
+      error,
+      expect.objectContaining({
+        'http.request.method': 'POST',
+        'http.route': '/api/v1/beds/:id',
+        'url.path': '/api/v1/beds/42'
+      })
     );
     expect(mockRes.status).toHaveBeenCalledWith(
       httpStatus.INTERNAL_SERVER_ERROR
@@ -244,7 +284,12 @@ describe('errorHandler middleware', () => {
 
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Unexpected error at error handler',
-      error
+      error,
+      expect.objectContaining({
+        'http.request.method': 'POST',
+        'http.route': '/api/v1/beds/:id',
+        'url.path': '/api/v1/beds/42'
+      })
     );
     expect(mockRes.status).toHaveBeenCalledWith(
       httpStatus.INTERNAL_SERVER_ERROR

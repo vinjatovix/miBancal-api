@@ -3,7 +3,10 @@ import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../../shared/domain/types/UnknownRecord.js';
 import { DomainConflictException } from '../../../../shared/domain/errors/index.js';
 import { MongoCrudRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoCrudRepository.js';
-import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
+import {
+  fromMongoId,
+  toMongoId
+} from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import type { Bed } from '../../domain/entities/Bed.js';
 import type { BedFilter } from '../../domain/entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../domain/entities/types/BedPrimitives.js';
@@ -41,14 +44,49 @@ export class MongoBedRepository
     return this.bedPersistenceMapper.toMongoDocument(entity);
   }
 
-  async findByUserId(userId: string): Promise<Bed[]> {
+  protected override normalizePatch(diff: UnknownRecord): {
+    set: UnknownRecord;
+    unset: Record<string, ''>;
+  } {
+    const patch = super.normalizePatch(diff);
+    if (typeof patch.set.locationId === 'string') {
+      patch.set.locationId = toMongoId(patch.set.locationId);
+    }
+    return patch;
+  }
+
+  async findByUserId(userId: string, filter?: BedFilter): Promise<Bed[]> {
     const collection = this.collection();
 
-    const documents = await collection
-      .find({ userId: toMongoId(userId) })
-      .toArray();
+    const query: Record<string, unknown> = {
+      userId: toMongoId(userId),
+      ...this.activeFilter()
+    };
+
+    if (filter?.locationId !== undefined) {
+      const locationIdVal =
+        typeof filter.locationId === 'object' &&
+        // eslint-disable-next-line sonarjs/different-types-comparison -- runtime null guard: typeof null is object, so the explicit null check the static type omits is required
+        filter.locationId !== null &&
+        'eq' in filter.locationId
+          ? filter.locationId.eq
+          : filter.locationId;
+      if (typeof locationIdVal === 'string') {
+        query.locationId = toMongoId(locationIdVal);
+      }
+    }
+
+    const documents = await collection.find(query).toArray();
 
     return documents.map((doc) => this.toDomain(doc as MongoBedDocument));
+  }
+
+  async findAllOwnedBy(userId: string): Promise<Bed[]> {
+    const documents = await this.collection()
+      .find<MongoBedDocument>({ userId: toMongoId(userId) })
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
   }
 
   async findOwnedActiveById(
@@ -60,6 +98,39 @@ export class MongoBedRepository
       userId: toMongoId(userId),
       ...this.activeFilter()
     });
+  }
+
+  async findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoBedDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(userId),
+          ...this.activeFilter()
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
+  async findOwnedByIds(ids: string[], userId: string): Promise<Bed[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoBedDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(userId)
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
   }
 
   async conditionalIncrementVersion(
@@ -80,7 +151,112 @@ export class MongoBedRepository
     );
 
     if (result.matchedCount === 0) {
-      throw new DomainConflictException(`Bed was modified concurrently: ${id}`);
+      throw new DomainConflictException(
+        `Bed was modified concurrently: ${id}`,
+        {
+          conflictType: 'concurrentModification',
+          bedId: id
+        }
+      );
+    }
+  }
+
+  async updateLayouts(beds: Bed[]): Promise<void> {
+    if (beds.length === 0) return;
+
+    const operations = beds.map((bed) => {
+      const doc = this.toMongoDocument(bed);
+      const setFields: Record<string, unknown> = {
+        metadata: doc.metadata
+      };
+      const unsetFields: Record<string, ''> = {};
+
+      if (doc.position !== undefined) {
+        setFields.position = doc.position;
+      } else {
+        unsetFields.position = '';
+      }
+
+      if (doc.rotation !== undefined) {
+        setFields.rotation = doc.rotation;
+      } else {
+        unsetFields.rotation = '';
+      }
+
+      if (doc.netOrientation !== undefined) {
+        setFields.netOrientation = doc.netOrientation;
+      } else {
+        unsetFields.netOrientation = '';
+      }
+
+      const update: Record<string, unknown> = {
+        $set: setFields,
+        $inc: { version: 1 }
+      };
+
+      if (Object.keys(unsetFields).length > 0) {
+        update.$unset = unsetFields;
+      }
+
+      return {
+        updateOne: {
+          filter: {
+            _id: doc._id,
+            ...this.activeFilter()
+          },
+          update
+        }
+      };
+    });
+
+    await this.collection().bulkWrite(operations, this.sessionOptions());
+  }
+
+  async saveMany(beds: Bed[]): Promise<void> {
+    if (beds.length === 0) return;
+
+    const mongoDocuments = beds.map((bed) => this.toMongoDocument(bed));
+
+    await this.handleMongoError(() =>
+      this.collection().insertMany(mongoDocuments, this.sessionOptions())
+    );
+  }
+
+  async findExistingIds(ids: string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) }
+        },
+        {
+          projection: { _id: 1 },
+          ...this.sessionOptions()
+        }
+      )
+      .toArray();
+
+    return documents.map((doc) => fromMongoId(doc._id));
+  }
+
+  async confirmVersion(id: string, version: number): Promise<void> {
+    const count = await this.collection().countDocuments(
+      {
+        _id: toMongoId(id),
+        $and: [this.activeFilter(), this.versionFilter(version)]
+      },
+      { limit: 1, ...this.sessionOptions() }
+    );
+
+    if (count === 0) {
+      throw new DomainConflictException(
+        `Bed was modified concurrently: ${id}`,
+        {
+          conflictType: 'concurrentModification',
+          bedId: id
+        }
+      );
     }
   }
 

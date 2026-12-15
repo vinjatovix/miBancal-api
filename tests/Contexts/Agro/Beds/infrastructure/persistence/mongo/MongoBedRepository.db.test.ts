@@ -1,20 +1,25 @@
 import { asClass } from 'awilix';
 import { Collection, type MongoClient } from 'mongodb';
+import { up as createBedsSoftDeletedIndex } from '../../../../../../../migrations/scripts/20261117120000-create-beds-soft-deleted-index.js';
 import { randomBedId } from '../../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedPrimitives } from '../../../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
 import type { BedRepository } from '../../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { MongoBedRepository } from '../../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import type { MongoBedDocument } from '../../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/types/MongoBedDocument.js';
 import { bedDomainMapper } from '../../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
+import { randomUserId } from '../../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
   DomainConflictException,
   DomainNotFoundException,
   DomainStaleVersionException
 } from '../../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { toMongoId } from '../../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { planOfTheOnlyFind } from '../../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { random } from '../../../../../shared/fixtures/random.js';
 import { BedFactory } from '../../../domain/mothers/BedFactory.js';
 
@@ -39,6 +44,7 @@ describe('MongoBedRepository', () => {
     });
     client = context.client;
     repository = context.container.resolve<BedRepository>('bedRepository');
+    await createBedsSoftDeletedIndex(client.db());
   });
 
   beforeEach(async () => {
@@ -61,6 +67,28 @@ describe('MongoBedRepository', () => {
       expect(found.width.value).toBe(bed.width.value);
       expect(found.height.value).toBe(bed.height.value);
       expect(found.name.value).toBe(bed.name.value);
+    });
+
+    it('should save and retrieve a bed with locationId', async () => {
+      const locationId = random.uuid();
+      const bed = BedFactory.create({ locationId });
+
+      await repository.save(bed);
+
+      const found = await findExisting(bed.id);
+
+      expect(found.locationId).toBe(locationId);
+    });
+
+    it.each([
+      ['a rectangle', BedFactory.create()],
+      ['a circle', BedFactory.circle(40)]
+    ])('keeps the shape of %s through a round trip', async (_label, bed) => {
+      await repository.save(bed);
+
+      const found = await findExisting(bed.id);
+
+      expect(found.shape).toEqual(bed.shape);
     });
 
     it('should return the bed reconstructed as the saved one', async () => {
@@ -143,6 +171,158 @@ describe('MongoBedRepository', () => {
       await expect(
         repository.findOwnedActiveById(randomBedId(), random.uuid())
       ).resolves.toBeNull();
+    });
+  });
+
+  describe('findOwnedActiveByIds', () => {
+    it('returns the active beds of the owner among the ids', async () => {
+      const userId = randomUserId();
+      const first = BedFactory.create({ userId });
+      const second = BedFactory.create({ userId });
+      const unrelated = BedFactory.create({ userId });
+      for (const bed of [first, second, unrelated]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findOwnedActiveByIds(
+        [first.id, second.id],
+        userId
+      );
+
+      expect(found.map((bed) => bed.id)).toHaveLength(2);
+      expect(found.map((bed) => bed.id)).toEqual(
+        expect.arrayContaining([first.id, second.id])
+      );
+    });
+
+    it('leaves out deleted beds and beds of another user', async () => {
+      const userId = randomUserId();
+      const own = BedFactory.create({ userId });
+      const deleted = BedFactory.create({
+        userId,
+        deleted: true,
+        deletedAt: new Date()
+      });
+      const foreign = BedFactory.create();
+      for (const bed of [own, deleted, foreign]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findOwnedActiveByIds(
+        [own.id, deleted.id, foreign.id],
+        userId
+      );
+
+      expect(found.map((bed) => bed.id)).toEqual([own.id]);
+    });
+
+    it('returns an empty list when no id matches', async () => {
+      await expect(
+        repository.findOwnedActiveByIds([randomBedId()], random.uuid())
+      ).resolves.toEqual([]);
+    });
+  });
+
+  describe('findOwnedByIds', () => {
+    it("returns the owner's active and deleted beds among the ids", async () => {
+      const userId = randomUserId();
+      const active = BedFactory.create({ userId });
+      const deleted = BedFactory.create({
+        userId,
+        deleted: true,
+        deletedAt: new Date()
+      });
+      const unrelated = BedFactory.create({ userId });
+      for (const bed of [active, deleted, unrelated]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findOwnedByIds(
+        [active.id, deleted.id],
+        userId
+      );
+
+      expect(found.map((bed) => bed.id)).toHaveLength(2);
+      expect(found.map((bed) => bed.id)).toEqual(
+        expect.arrayContaining([active.id, deleted.id])
+      );
+    });
+
+    it('skips unknown ids and beds of another user', async () => {
+      const userId = randomUserId();
+      const own = BedFactory.create({ userId });
+      const foreign = BedFactory.create();
+      for (const bed of [own, foreign]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findOwnedByIds(
+        [own.id, foreign.id, randomBedId()],
+        userId
+      );
+
+      expect(found.map((bed) => bed.id)).toEqual([own.id]);
+    });
+
+    it('returns an empty list for no ids', async () => {
+      await expect(
+        repository.findOwnedByIds([], random.uuid())
+      ).resolves.toEqual([]);
+    });
+
+    it('reads the beds through the primary key, never a collection scan', async () => {
+      const userId = randomUserId();
+      const beds = [
+        BedFactory.create({ userId }),
+        BedFactory.create({ userId })
+      ];
+      for (const bed of beds) {
+        await repository.save(bed);
+      }
+
+      const stages = await planOfTheOnlyFind('beds', () =>
+        repository.findOwnedByIds(
+          beds.map((bed) => bed.id),
+          userId
+        )
+      );
+
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(stages).toContainEqual({ stage: 'IXSCAN', indexName: '_id_' });
+    });
+  });
+
+  describe('findAllOwnedBy', () => {
+    it("returns every bed of the owner, deleted and unplaced ones included, and none of another user's", async () => {
+      const userId = randomUserId();
+      const active = BedFactory.create({ userId });
+      const deleted = BedFactory.create({
+        userId,
+        deleted: true,
+        deletedAt: new Date()
+      });
+      const unplaced = BedFactory.create({ userId, locationId: null });
+      const foreign = BedFactory.create();
+      for (const bed of [active, deleted, unplaced, foreign]) {
+        await repository.save(bed);
+      }
+
+      const found = await repository.findAllOwnedBy(userId);
+
+      expect(
+        found.map((bed) => bed.id).sort((a, b) => a.localeCompare(b))
+      ).toEqual(
+        [active.id, deleted.id, unplaced.id].sort((a, b) => a.localeCompare(b))
+      );
+      expect(found.find((bed) => bed.id === deleted.id)?.isDeleted).toBe(true);
+    });
+
+    it('returns an empty list for a user who owns no bed', async () => {
+      await repository.save(BedFactory.create());
+
+      await expect(repository.findAllOwnedBy(randomUserId())).resolves.toEqual(
+        []
+      );
     });
   });
 
@@ -341,6 +521,17 @@ describe('MongoBedRepository', () => {
       ).rejects.toThrow(DomainConflictException);
     });
 
+    it('reports a bed changed concurrently with a stable conflict type', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      await expect(
+        repository.conditionalIncrementVersion(bed.id, 99)
+      ).rejects.toMatchObject({
+        errors: { conflictType: 'concurrentModification', bedId: bed.id }
+      });
+    });
+
     it('should not report a stale version as a business conflict', async () => {
       const bed = BedFactory.create();
       await repository.save(bed);
@@ -474,6 +665,87 @@ describe('MongoBedRepository', () => {
         countSpy.mockRestore();
       }
     });
+
+    it('should persist relocated locationId as BSON Binary so it is retrievable via findByUserId filter', async () => {
+      const userId = randomUserId();
+      const initialLocationId = random.uuid();
+      const newLocationId = random.uuid();
+      const bed = BedFactory.create({ userId, locationId: initialLocationId });
+      await repository.save(bed);
+
+      const current = bedDomainMapper.toPrimitives(bed);
+      const updated = { ...current, locationId: newLocationId };
+      await repository.updateWithDiff(current, updated);
+
+      const found = await repository.findByUserId(userId, {
+        locationId: newLocationId
+      });
+
+      expect(found).toHaveLength(1);
+      expect(found[0]?.id).toBe(bed.id);
+      expect(found[0]?.locationId).toBe(newLocationId);
+    });
+  });
+
+  describe('environment and bed type', () => {
+    const storedDocument = async (bed: Bed): Promise<MongoBedDocument | null> =>
+      client
+        .db()
+        .collection<MongoBedDocument>('beds')
+        .findOne({ _id: toMongoId(bed.id) });
+
+    it('stores a set attribute as its exact text and raises the version by one', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+      const current = bedDomainMapper.toPrimitives(bed);
+
+      bed.reclassify({ environment: 'greenhouse' }, 'editor');
+      await repository.updateWithDiff(
+        current,
+        bedDomainMapper.toPrimitives(bed)
+      );
+
+      const document = await storedDocument(bed);
+      expect(document?.environment).toBe('greenhouse');
+      expect(document?.version).toBe(current.version + 1);
+    });
+
+    it('removes the key from the stored document when an attribute is cleared', async () => {
+      const bed = BedFactory.create({
+        environment: 'outdoor',
+        bedType: 'raised_bed'
+      });
+      await repository.save(bed);
+      const current = bedDomainMapper.toPrimitives(bed);
+
+      bed.reclassify({ environment: null }, 'editor');
+      await repository.updateWithDiff(
+        current,
+        bedDomainMapper.toPrimitives(bed)
+      );
+
+      const document = await storedDocument(bed);
+      expect(document).not.toHaveProperty('environment');
+      expect(document?.bedType).toBe('raised_bed');
+      expect(document?.version).toBe(current.version + 1);
+    });
+
+    it('writes nothing and keeps the version when the attributes do not change', async () => {
+      const bed = BedFactory.create({ environment: 'indoor' });
+      await repository.save(bed);
+      const current = bedDomainMapper.toPrimitives(bed);
+
+      bed.reclassify({ environment: 'indoor', bedType: null }, 'editor');
+      const outcome = await repository.updateWithDiff(
+        current,
+        bedDomainMapper.toPrimitives(bed)
+      );
+
+      const document = await storedDocument(bed);
+      expect(outcome).toBe('unchanged');
+      expect(document?.environment).toBe('indoor');
+      expect(document?.version).toBe(current.version);
+    });
   });
 
   describe('findByUserId', () => {
@@ -494,6 +766,184 @@ describe('MongoBedRepository', () => {
       const found = await repository.findByUserId(random.uuid());
 
       expect(found).toEqual([]);
+    });
+
+    it('should filter beds by locationId string', async () => {
+      const userId = randomUserId();
+      const locA = random.uuid();
+      const locB = random.uuid();
+      const bedA1 = BedFactory.create({ userId, locationId: locA });
+      const bedA2 = BedFactory.create({ userId, locationId: locA });
+      const bedB = BedFactory.create({ userId, locationId: locB });
+
+      await repository.save(bedA1);
+      await repository.save(bedA2);
+      await repository.save(bedB);
+
+      const found = await repository.findByUserId(userId, { locationId: locA });
+
+      expect(found.map((b) => b.id).sort((a, b) => a.localeCompare(b))).toEqual(
+        [bedA1.id, bedA2.id].sort((a, b) => a.localeCompare(b))
+      );
+    });
+
+    it('should filter beds by locationId exact object { eq }', async () => {
+      const userId = randomUserId();
+      const locA = random.uuid();
+      const bed = BedFactory.create({ userId, locationId: locA });
+
+      await repository.save(bed);
+
+      const found = await repository.findByUserId(userId, {
+        locationId: { eq: locA }
+      });
+
+      expect(found).toHaveLength(1);
+      expect(found[0]?.id).toBe(bed.id);
+    });
+
+    it('should return empty array for non-matching locationId', async () => {
+      const userId = randomUserId();
+      const bed = BedFactory.create({ userId, locationId: random.uuid() });
+
+      await repository.save(bed);
+
+      const found = await repository.findByUserId(userId, {
+        locationId: random.uuid()
+      });
+
+      expect(found).toEqual([]);
+    });
+  });
+
+  describe('saveMany', () => {
+    it('saves all beds in a single batch', async () => {
+      const bed1 = BedFactory.create();
+      const bed2 = BedFactory.create();
+
+      await repository.saveMany([bed1, bed2]);
+
+      const found1 = await findExisting(bed1.id);
+      const found2 = await findExisting(bed2.id);
+
+      expect(found1.id).toBe(bed1.id);
+      expect(found2.id).toBe(bed2.id);
+    });
+
+    it('throws DomainConflictException on duplicate key', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      const duplicate = BedFactory.create({ id: bed.id });
+      const promise = repository.saveMany([duplicate]);
+
+      await expect(promise).rejects.toThrow(DomainConflictException);
+    });
+
+    it('resolves without writing when given an empty list', async () => {
+      await expect(repository.saveMany([])).resolves.toBeUndefined();
+    });
+  });
+
+  describe('findExistingIds', () => {
+    it('returns ids of beds belonging to another user and deleted beds, omitting nonexistent ids', async () => {
+      const ownBed = BedFactory.create();
+      const foreignBed = BedFactory.create({ userId: randomUserId() });
+      const deletedBed = BedFactory.create({
+        deleted: true,
+        deletedAt: new Date()
+      });
+      const nonexistentId = randomBedId();
+
+      await repository.save(ownBed);
+      await repository.save(foreignBed);
+      await repository.save(deletedBed);
+
+      const existingIds = await repository.findExistingIds([
+        ownBed.id,
+        foreignBed.id,
+        deletedBed.id,
+        nonexistentId
+      ]);
+
+      expect(existingIds.toSorted((a, b) => a.localeCompare(b))).toEqual(
+        [ownBed.id, foreignBed.id, deletedBed.id].toSorted((a, b) =>
+          a.localeCompare(b)
+        )
+      );
+    });
+
+    it('returns empty array when given empty list', async () => {
+      const result = await repository.findExistingIds([]);
+
+      expect(result).toEqual([]);
+    });
+
+    it('deduplicates requested ids when querying storage', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      const result = await repository.findExistingIds([bed.id, bed.id]);
+
+      expect(result).toEqual([bed.id]);
+    });
+  });
+
+  describe('confirmVersion', () => {
+    it('does not throw when bed is active and version matches', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      await expect(
+        repository.confirmVersion(bed.id, bed.version)
+      ).resolves.toBeUndefined();
+    });
+
+    it('throws concurrentModification conflict with bedId when version differs', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+
+      const promise = repository.confirmVersion(bed.id, bed.version + 1);
+
+      await expect(promise).rejects.toThrow(DomainConflictException);
+      await expect(promise).rejects.toMatchObject({
+        errors: {
+          conflictType: 'concurrentModification',
+          bedId: bed.id
+        }
+      });
+    });
+
+    it('throws concurrentModification conflict with bedId when bed is deleted', async () => {
+      const bed = BedFactory.create({
+        deleted: true,
+        deletedAt: new Date()
+      });
+      await repository.save(bed);
+
+      const promise = repository.confirmVersion(bed.id, bed.version);
+
+      await expect(promise).rejects.toThrow(DomainConflictException);
+      await expect(promise).rejects.toMatchObject({
+        errors: {
+          conflictType: 'concurrentModification',
+          bedId: bed.id
+        }
+      });
+    });
+
+    it('throws concurrentModification conflict with bedId when bed does not exist', async () => {
+      const missingId = randomBedId();
+
+      const promise = repository.confirmVersion(missingId, 0);
+
+      await expect(promise).rejects.toThrow(DomainConflictException);
+      await expect(promise).rejects.toMatchObject({
+        errors: {
+          conflictType: 'concurrentModification',
+          bedId: missingId
+        }
+      });
     });
   });
 });

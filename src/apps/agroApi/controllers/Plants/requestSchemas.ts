@@ -7,16 +7,19 @@ import {
   type PlantRelation
 } from '../../../../Contexts/Agro/Plants/application/queries/index.js';
 import {
-  PLANT_RESOURCE_TYPES,
   PollinationType,
-  SEASONS
+  SEASONS,
+  ThermalMilestoneName,
+  ThermalOriginEvent
 } from '../../../../Contexts/Agro/Plants/domain/entities/types/index.js';
 import type { PlantFilter } from '../../../../Contexts/Agro/Plants/domain/entities/types/PlantFilter.js';
 import type { QueryOptions } from '../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
+import { anomalySlugSchema } from '../../shared/anomalySlugSchema.js';
 import {
   booleanField,
   enumField,
+  exactField,
   fieldsetSchema,
   identifierField,
   includeSchema,
@@ -25,20 +28,25 @@ import {
   monthItem,
   rangeField,
   readQuerySchema,
-  textField
+  textField,
+  textItem
 } from '../../shared/listQuerySchema.js';
 import {
   boundedRecordSchema,
+  citationSourcesSchema,
+  degreeDayBaseTemperatureSchema,
+  degreeDayUpperCutoffSchema,
   emptyBody,
   emptyQuery,
-  httpUrlSchema,
   listSchema,
   longTextSchema,
   partialRangeSchema,
   rangeSchema,
   REQUEST_LIMITS,
+  requiredLongTextSchema,
   requiredShortTextSchema,
   shortTextSchema,
+  supportResourceSchema,
   trimmedShortTextSchema
 } from '../../shared/requestSchemas.js';
 
@@ -76,12 +84,39 @@ const camelCaseKeySchema = z
 // Empty aliases are dropped by the domain, not rejected.
 const aliasesSchema = listSchema(trimmedShortTextSchema);
 
+// Blanks/dups dropped by the domain.
+const anomaliesSchema = listSchema(anomalySlugSchema);
+
 // Optional, but never blank when sent.
 const harvestDescriptionSchema = z
   .string()
   .trim()
   .min(1)
   .max(REQUEST_LIMITS.longText);
+
+// Cross-field rules (cut-off above base, unique names and citations, complete
+// new profile) belong to the domain `PlantThermal`: it sees the resulting
+// profile, not only the submitted fragment.
+// A milestone is always sent whole: its description is omitted, never `null`.
+const thermalMilestoneSchema = z.object({
+  milestone: z.enum(ThermalMilestoneName),
+  targetGdd: z.number().positive(),
+  fromEvent: z.enum(ThermalOriginEvent),
+  description: requiredLongTextSchema.exactOptional(),
+  approximate: z.boolean().exactOptional()
+});
+
+const thermalMilestonesSchema = z
+  .array(thermalMilestoneSchema)
+  .min(1)
+  .max(Object.keys(ThermalMilestoneName).length);
+
+const createThermalSchema = z.object({
+  baseTemperature: degreeDayBaseTemperatureSchema,
+  upperCutoff: degreeDayUpperCutoffSchema.exactOptional(),
+  milestones: thermalMilestonesSchema,
+  sources: citationSourcesSchema.exactOptional()
+});
 
 const pruningItemSchema = z.object({
   type: requiredShortTextSchema,
@@ -91,13 +126,9 @@ const pruningItemSchema = z.object({
   bestPractices: textListSchema.exactOptional()
 });
 
-const resourceItemSchema = z.object({
-  type: z.enum(PLANT_RESOURCE_TYPES),
-  url: httpUrlSchema,
-  title: shortTextSchema.exactOptional(),
-  source: shortTextSchema.exactOptional(),
-  tags: labelListSchema.exactOptional()
-});
+// The single shared support-resource shape; the plant's mandatory-image rule is
+// enforced by the domain (`Plant.requireImage`), not by this schema.
+const resourceItemSchema = supportResourceSchema;
 
 // Optional, but never blank when sent.
 const toxicityNotesSchema = z
@@ -140,6 +171,10 @@ const plantIdParams = z.object({
   id: z.uuid()
 });
 
+const plantIdOrSlugParams = z.object({
+  id: z.string().trim().min(1)
+});
+
 const createPlantBody = z.object({
   id: z.uuid(),
   identity: z.object({
@@ -160,17 +195,21 @@ const createPlantBody = z.object({
     ecological: ecologicalTraitsSchema.exactOptional()
   }),
   phenology: z.object({
-    sowing: z.object({
-      months: monthsSchema.min(1),
-      seedsPerHole: rangeSchema,
-      germinationDays: rangeSchema,
-      methods: z.object({
-        direct: z.object({ depthCm: rangeSchema }),
-        starter: z.object({ depthCm: rangeSchema }).exactOptional()
+    // Omittable for plants that propagate vegetatively or have no viable
+    // seeds; when present every sub-field invariant still applies.
+    sowing: z
+      .object({
+        months: monthsSchema.min(1),
+        seedsPerHole: rangeSchema,
+        germinationDays: rangeSchema,
+        methods: z.object({
+          direct: z.object({ depthCm: rangeSchema }),
+          starter: z.object({ depthCm: rangeSchema }).exactOptional()
+        })
       })
-    }),
-    // Every plant is sown, but not every plant flowers or is harvested: those
-    // sections are optional, and their months may be empty.
+      .exactOptional(),
+    // Not every plant flowers or is harvested: those sections are optional,
+    // and their months may be empty.
     flowering: z
       .object({
         months: monthsSchema,
@@ -187,7 +226,8 @@ const createPlantBody = z.object({
         months: monthsSchema,
         description: harvestDescriptionSchema.exactOptional()
       })
-      .exactOptional()
+      .exactOptional(),
+    thermal: createThermalSchema.exactOptional()
   }),
   knowledge: z.object({
     rootSystem: z.object({
@@ -218,7 +258,8 @@ const createPlantBody = z.object({
     // Required: every plant has an image resource (checked by `Plant`).
     resources: listSchema(resourceItemSchema),
     notes: textListSchema.exactOptional()
-  })
+  }),
+  anomalies: anomaliesSchema.exactOptional()
 });
 
 export const createPlantRequest = {
@@ -261,8 +302,11 @@ const updatePlantBody = z.object({
     .exactOptional(),
   phenology: z
     .object({
-      sowing: z
-        .object({
+      // `null` clears the block; a partial object merges when sowing exists, or
+      // must be a full valid block when the plant has none. Sub-field
+      // invariants hold whenever a value is supplied.
+      sowing: clearable(
+        z.object({
           months: monthsSchema.min(1).exactOptional(),
           seedsPerHole: partialRangeSchema.exactOptional(),
           germinationDays: partialRangeSchema.exactOptional(),
@@ -277,7 +321,7 @@ const updatePlantBody = z.object({
             })
             .exactOptional()
         })
-        .exactOptional(),
+      ),
       // `types` is optional here: it replaces the stored list, and the domain
       // rejects a new pollination without one.
       flowering: z
@@ -296,7 +340,17 @@ const updatePlantBody = z.object({
           months: monthsSchema.exactOptional(),
           description: clearable(harvestDescriptionSchema)
         })
-        .exactOptional()
+        .exactOptional(),
+      // `baseTemperature` and `milestones` are required while a profile
+      // exists, so they reject `null`.
+      thermal: clearable(
+        z.object({
+          baseTemperature: degreeDayBaseTemperatureSchema.exactOptional(),
+          upperCutoff: clearable(degreeDayUpperCutoffSchema),
+          milestones: thermalMilestonesSchema.exactOptional(),
+          sources: clearable(citationSourcesSchema)
+        })
+      )
     })
     .exactOptional(),
   knowledge: z
@@ -342,7 +396,8 @@ const updatePlantBody = z.object({
       resources: clearable(listSchema(resourceItemSchema)),
       notes: clearable(textListSchema)
     })
-    .exactOptional()
+    .exactOptional(),
+  anomalies: clearable(anomaliesSchema)
 });
 
 export const updatePlantRequest = {
@@ -358,7 +413,7 @@ const plantSelection = {
 };
 
 export const getPlantByIdRequest = {
-  params: plantIdParams,
+  params: plantIdOrSlugParams,
   query: readQuerySchema(plantSelection),
   body: emptyBody
 } satisfies RequestSchemas;
@@ -373,8 +428,11 @@ export const deletePlantRequest = {
 // type is checked against what `ListPlants` takes.
 const listPlantsQuery = listQuerySchema({
   filter: {
+    id: identifierField({ maxItems: REQUEST_LIMITS.batchIds }),
     identity: textField(),
     family: identifierField(),
+    genus: exactField(textItem),
+    anomaly: exactField(anomalySlugSchema),
     lifeCycle: enumField(LIFECYCLES),
     sowingMethod: enumField(['direct', 'starter']),
     lightType: textField(),
@@ -385,7 +443,8 @@ const listPlantsQuery = listQuerySchema({
     lightHoursMin: rangeField(),
     sowingMonths: listField(monthItem),
     edible: booleanField(),
-    toxic: booleanField()
+    toxic: booleanField(),
+    bookmarked: booleanField()
   },
   sortableKeys: ['name', 'scientificName'],
   ...plantSelection

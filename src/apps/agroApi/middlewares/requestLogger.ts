@@ -1,74 +1,48 @@
 import type { NextFunction, Request, Response } from 'express';
+
 import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
+import { requestLogFields, stripQueryAndFragment } from './helpers/index.js';
 
-const REDACTED_VALUE = '[REDACTED]';
-const SENSITIVE_QUERY_PARAMS = new Set(['token']);
+export const REQUEST_COMPLETED = 'Request completed';
+export const REQUEST_ABORTED = 'Request aborted';
 
-const getClientIp = (req: Request): string => {
-  const forwardedFor = req.headers['x-forwarded-for'];
-  const headerIp = Array.isArray(forwardedFor)
-    ? forwardedFor[0]
-    : forwardedFor?.split(',')[0]?.trim();
+const REQUEST_ATTRIBUTE_NAMES = {
+  statusCode: 'http.response.status_code',
+  durationMs: 'http.server.request.duration_ms',
+  aborted: 'http.request.aborted',
+  userAgent: 'user_agent.original',
+  origin: 'origin',
+  referer: 'referer'
+} as const;
 
-  return headerIp ?? req.ip ?? req.socket.remoteAddress ?? 'unknown';
-};
+const roundToHundredths = (value: number): number =>
+  Math.round(value * 100) / 100;
 
-const getRoutePath = (req: Request): string => {
-  const routePath = (req.route as { path?: string } | undefined)?.path;
+const optionalField = (
+  name: string,
+  value: string | undefined
+): Record<string, string> => (value ? { [name]: value } : {});
 
-  if (typeof routePath === 'string') {
-    return `${req.baseUrl}${routePath}` || req.path;
-  }
-
-  return req.path;
-};
-
-const getSanitizedQueryString = (req: Request): string => {
-  const originalUrl = req.originalUrl;
-  const queryIndex = originalUrl.indexOf('?');
-
-  if (queryIndex === -1) {
-    return '';
-  }
-
-  const searchParams = new URLSearchParams(originalUrl.slice(queryIndex + 1));
-
-  for (const key of searchParams.keys()) {
-    if (SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
-      searchParams.set(key, REDACTED_VALUE);
-    }
-  }
-
-  const queryString = searchParams.toString();
-
-  return queryString ? `?${queryString}` : '';
-};
-
-const getLoggableUrl = (req: Request): string => {
-  return `${getRoutePath(req)}${getSanitizedQueryString(req)}`;
-};
-
-const getRequestSource = (req: Request): string => {
-  const parts = [
-    req.get('origin') && `origin="${req.get('origin')}"`,
-    req.get('referer') && `referer="${req.get('referer')}"`
-  ].filter(Boolean);
-
-  return parts.length > 0 ? ` ${parts.join(' ')}` : '';
-};
-
-const buildLogMessage = (
+const requestEntryFields = (
   req: Request,
   res: Response,
-  elapsedMs: number
-): string => {
-  const clientIp = getClientIp(req);
-  const userAgent = req.get('user-agent') ?? 'unknown';
-  const requestId = req.get('x-request-id') ?? 'none';
-  const url = getLoggableUrl(req);
-  const source = getRequestSource(req);
+  elapsedMs: number,
+  aborted: boolean
+): Record<string, unknown> => {
+  const referer = req.get('referer');
 
-  return `[request] ${clientIp} ${res.statusCode} ${req.method} ${url} ${elapsedMs.toFixed(2)}ms ua="${userAgent}" requestId=${requestId}${source}`;
+  return {
+    ...requestLogFields(req),
+    [REQUEST_ATTRIBUTE_NAMES.statusCode]: res.statusCode,
+    [REQUEST_ATTRIBUTE_NAMES.durationMs]: roundToHundredths(elapsedMs),
+    [REQUEST_ATTRIBUTE_NAMES.aborted]: aborted,
+    ...optionalField(REQUEST_ATTRIBUTE_NAMES.userAgent, req.get('user-agent')),
+    ...optionalField(REQUEST_ATTRIBUTE_NAMES.origin, req.get('origin')),
+    ...optionalField(
+      REQUEST_ATTRIBUTE_NAMES.referer,
+      referer && stripQueryAndFragment(referer)
+    )
+  };
 };
 
 export const createRequestLoggerMiddleware =
@@ -90,14 +64,14 @@ export const createRequestLoggerMiddleware =
       logged = true;
 
       const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
-      const message = buildLogMessage(req, res, elapsedMs);
+      const fields = requestEntryFields(req, res, elapsedMs, aborted);
 
       if (aborted) {
-        logger.warn(`${message} aborted=true`);
+        logger.warn(REQUEST_ABORTED, undefined, fields);
         return;
       }
 
-      logger.info(message);
+      logger.info(REQUEST_COMPLETED, fields);
     };
 
     res.once('finish', () => {

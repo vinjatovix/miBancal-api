@@ -1,20 +1,27 @@
+import type * as http from 'node:http';
 import type { MongoClient, Db } from 'mongodb';
-import type { AppLogger } from '../../Contexts/shared/plugins/logger.plugin.js';
 import {
-  attachMongoTransport,
-  detachMongoTransport
-} from '../../Contexts/shared/plugins/logger.plugin.js';
+  type DependencyHeartbeatGauge,
+  trackMongoHeartbeats
+} from '../../Contexts/shared/infrastructure/telemetry/index.js';
+import type { AppLogger } from '../../Contexts/shared/plugins/logger.plugin.js';
 import {
   DBClientFactory,
   DBConfigFactory
 } from '../../shared/infrastructure/persistence/index.js';
-import { createAppContainer, type AppContainer } from './container.js';
+import {
+  createAppContainer,
+  type AppContainer,
+  type CreateAppContainerDeps
+} from './container.js';
 import { Server } from './server.js';
 
 export interface AgroBackAppConfig {
   host: string;
   port: string;
   sourceRoot: string;
+  /** Test doubles for external providers; production passes nothing. */
+  overrides?: CreateAppContainerDeps['overrides'];
 }
 
 export class AgroBackApp {
@@ -22,24 +29,28 @@ export class AgroBackApp {
   private db?: Db;
   private server?: Server;
   private appContainer?: AppContainer;
+  private heartbeatGauge?: DependencyHeartbeatGauge;
   private host?: string;
 
   constructor(private readonly config: AgroBackAppConfig) {}
 
   async start(logger: AppLogger): Promise<void> {
-    const { host, port, sourceRoot } = this.config;
+    const { host, port, sourceRoot, overrides } = this.config;
     this.client = await DBClientFactory.createClient(
       'agroApi',
       DBConfigFactory.createConfig()
     );
     this.db = this.client.db();
-    attachMongoTransport(this.client);
     const container = await createAppContainer({
       db: this.db,
       client: this.client,
-      sourceRoot
+      sourceRoot,
+      ...(overrides && { overrides })
     });
     this.appContainer = container;
+    this.heartbeatGauge = container.resolve('dependencyHeartbeatGauge');
+    this.heartbeatGauge.start();
+    trackMongoHeartbeats(this.client, this.heartbeatGauge);
     this.server = new Server(host, port, logger, container);
 
     await this.server.listen();
@@ -52,12 +63,12 @@ export class AgroBackApp {
   }
 
   async stop(logger: AppLogger): Promise<void> {
+    this.heartbeatGauge?.stop();
+
     if (this.server) {
       await this.server.stop();
       logger.info('Server stopped');
     }
-
-    detachMongoTransport();
 
     if (this.client) {
       await this.client.close();
@@ -65,7 +76,7 @@ export class AgroBackApp {
     }
   }
 
-  get httpServer() {
+  get httpServer(): http.Server | undefined {
     return this.server?.getHTTPServer();
   }
 

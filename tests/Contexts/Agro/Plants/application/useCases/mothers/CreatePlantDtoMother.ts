@@ -7,6 +7,7 @@ import {
   ASTERACEAE_FAMILY_ID,
   SOLANACEAE_FAMILY_ID
 } from '../../../domain/mothers/PlantIdentityBuilder.js';
+import { PlantThermalBuilder } from '../../../domain/mothers/PlantThermalBuilder.js';
 
 const lifecycle = (): PlantLifecycleValue =>
   random.arrayElement(['annual', 'biennial', 'perennial']);
@@ -110,7 +111,7 @@ export class CreatePlantDtoMother {
         ...dto.phenology,
 
         sowing: {
-          ...dto.phenology.sowing,
+          ...dto.phenology.sowing!,
           months: [2]
         },
 
@@ -136,6 +137,21 @@ export class CreatePlantDtoMother {
         name: { ...dto.identity.name, aliases: ['Tomatera'] }
       }
     };
+  }
+
+  /** A vegetatively propagated / sterile crop: no sowing block at all. */
+  static withThermal(
+    thermal = PlantThermalBuilder.tomato().buildPrimitives()
+  ): CreatePlantDto {
+    const dto = CreatePlantDtoMother.tomato();
+    return { ...dto, phenology: { ...dto.phenology, thermal } };
+  }
+
+  static withoutSowing(): CreatePlantDto {
+    const dto = base();
+    const { sowing: _sowing, ...phenology } = dto.phenology;
+
+    return { ...dto, phenology };
   }
 
   /** A plant that never flowers and is not harvested. */

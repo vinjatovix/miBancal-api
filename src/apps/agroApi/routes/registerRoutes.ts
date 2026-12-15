@@ -2,6 +2,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Router } from 'express';
 import { globSync } from 'glob';
+import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
+import { reportRouteLoadFailure } from './reportRouteLoadFailure.js';
 import type { RouteModule } from './route.types.js';
 import { getRegisterRouteOrThrow } from './routeModuleValidation.js';
 
@@ -25,32 +27,33 @@ const loadRouteFiles = (): string[] =>
     ignore: [CURRENT_FILE_GLOB]
   }).map(toUnixPath);
 
-const reportFailure = (file: string, err: unknown): never => {
-  console.error(`Failed to load route file ${file}:`, err);
-  throw err;
-};
-
 const importRouteModule = async (
+  logger: AppLogger,
   file: string
 ): Promise<Partial<RouteModule>> => {
   try {
     return (await import(file)) as Partial<RouteModule>;
   } catch (err) {
-    return reportFailure(file, err);
+    return reportRouteLoadFailure(logger, file, err);
   }
 };
 
-export async function registerRoutes(router: Router): Promise<void> {
+export async function registerRoutes(
+  router: Router,
+  logger: AppLogger
+): Promise<void> {
   const files = loadRouteFiles();
   // Modules load concurrently; routes are registered in file order, which
   // Express matching depends on.
-  const modules = await Promise.all(files.map(importRouteModule));
+  const modules = await Promise.all(
+    files.map((file) => importRouteModule(logger, file))
+  );
 
   files.forEach((file, index) => {
     try {
       getRegisterRouteOrThrow(modules[index] ?? {}, file)(router);
     } catch (err) {
-      reportFailure(file, err);
+      reportRouteLoadFailure(logger, file, err);
     }
   });
 }

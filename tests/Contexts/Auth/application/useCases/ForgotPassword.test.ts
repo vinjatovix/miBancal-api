@@ -79,6 +79,20 @@ describe('ForgotPassword', () => {
     repository.assertNotWritten();
   });
 
+  it('should treat an account waiting to be deleted like an unknown email', async () => {
+    const user = UserMother.pendingDeletion();
+    repository.setSearchResult(user);
+
+    await expect(
+      forgotPassword.run({ email: user.email.value })
+    ).resolves.toBeUndefined();
+    await backgroundTasks.idle();
+
+    expect(backgroundTasks.labels).toHaveLength(0);
+    notifier.assertNothingSent();
+    repository.assertNotWritten();
+  });
+
   it('should reject an invalid email format synchronously', async () => {
     await expect(
       forgotPassword.run({ email: 'invalid-email' })

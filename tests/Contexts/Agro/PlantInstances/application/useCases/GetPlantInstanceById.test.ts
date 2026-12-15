@@ -1,48 +1,69 @@
 import { GetPlantInstanceById } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/GetPlantInstanceById.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantLifecycleStatus.js';
-import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import {
   createUserId,
   randomUserId
 } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
-import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
+import { ThermalProgressWorld } from './ThermalProgressWorld.js';
 
 describe('GetPlantInstanceById', () => {
-  let repository: PlantInstanceRepositoryMock;
+  let world: ThermalProgressWorld;
   let useCase: GetPlantInstanceById;
 
-  const user: UserSessionInfo = {
-    id: random.uuid(),
-    username: 'gardener',
-    email: random.email(),
-    roles: ['user']
-  };
-
   beforeEach(() => {
-    repository = new PlantInstanceRepositoryMock();
-    useCase = new GetPlantInstanceById({ plantInstanceRepository: repository });
+    world = new ThermalProgressWorld();
+    useCase = new GetPlantInstanceById({
+      plantInstanceRepository: world.plantInstanceRepository,
+      computeThermalProgress: world.computeThermalProgress()
+    });
   });
 
   it('returns an owned active plant instance', async () => {
-    const crop = PlantInstanceMother.create({
-      userId: createUserId(user.id),
-      instanceStatus: PlantInstanceLifecycleStatus.ACTIVE
-    });
-    repository.addToStorage(crop);
+    const crop = world.cropIn(world.bed(world.site()), world.plant());
 
-    const result = await useCase.execute(crop.id, user);
+    const result = await useCase.execute(crop.id, world.user);
 
-    expect(result.id).toBe(crop.id);
-    expect(result.userId).toBe(user.id);
+    expect(result.crop.id).toBe(crop.id);
+    expect(result.crop.userId).toBe(world.user.id);
   });
 
-  it('throws DomainNotFoundException when crop does not exist', async () => {
-    await expect(useCase.execute(random.uuid(), user)).rejects.toThrow(
-      DomainNotFoundException
-    );
+  it('reads no progress, plant, bed, location or weather without the option', async () => {
+    const crop = world.cropIn(world.bed(world.site()), world.plant());
+    const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+
+    const result = await useCase.execute(crop.id, world.user);
+
+    expect(result).not.toHaveProperty('thermalProgress');
+    expect(findPlants).not.toHaveBeenCalled();
+    expect(world.bedRepository.findOwnedByIdsCalls()).toEqual([]);
+    expect(world.locationRepository.findOwnedByIdsCalls()).toEqual([]);
+    expect(world.siteWeatherReader.readCount).toBe(0);
+  });
+
+  it('adds the thermal progress when it is asked', async () => {
+    const crop = world.cropIn(world.bed(world.site()), world.plant());
+
+    const result = await useCase.execute(crop.id, world.user, {
+      includeThermalProgress: true
+    });
+
+    expect(result.thermalProgress).toMatchObject({ status: 'tracked' });
+    expect(world.siteWeatherReader.readCount).toBe(1);
+  });
+
+  it('fails as not found before reading any progress', async () => {
+    const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+
+    await expect(
+      useCase.execute(random.uuid(), world.user, {
+        includeThermalProgress: true
+      })
+    ).rejects.toThrow(DomainNotFoundException);
+    expect(findPlants).not.toHaveBeenCalled();
+    expect(world.siteWeatherReader.readCount).toBe(0);
   });
 
   it('throws DomainNotFoundException when crop belongs to another user', async () => {
@@ -50,22 +71,22 @@ describe('GetPlantInstanceById', () => {
       userId: randomUserId(),
       instanceStatus: PlantInstanceLifecycleStatus.ACTIVE
     });
-    repository.addToStorage(crop);
+    world.plantInstanceRepository.addToStorage(crop);
 
-    await expect(useCase.execute(crop.id, user)).rejects.toThrow(
+    await expect(useCase.execute(crop.id, world.user)).rejects.toThrow(
       DomainNotFoundException
     );
   });
 
   it('throws DomainNotFoundException when crop is marked as removed', async () => {
     const crop = PlantInstanceMother.create({
-      userId: createUserId(user.id),
+      userId: createUserId(world.user.id),
       instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
       removedAt: new Date()
     });
-    repository.addToStorage(crop);
+    world.plantInstanceRepository.addToStorage(crop);
 
-    await expect(useCase.execute(crop.id, user)).rejects.toThrow(
+    await expect(useCase.execute(crop.id, world.user)).rejects.toThrow(
       DomainNotFoundException
     );
   });

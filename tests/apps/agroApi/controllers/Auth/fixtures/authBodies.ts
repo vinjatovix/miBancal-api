@@ -1,4 +1,5 @@
 import { RegisterUserRequestMother } from '../../../../../Contexts/Auth/application/mothers/index.js';
+import { CURRENT_TERMS_VERSION } from '../../../../../Contexts/Auth/domain/mothers/index.js';
 
 // Meets the strength rule: 8+ characters with all four classes.
 export const STRONG_PASSWORD = 'Abcdef1!';
@@ -19,6 +20,14 @@ export const buildLoginBody = (overrides: Body = {}): Body => {
 
 export const buildGoogleAuthBody = (overrides: Body = {}): Body => ({
   idToken: 'google-id-token',
+  acceptedTermsVersion: CURRENT_TERMS_VERSION,
+  ...overrides
+});
+
+export const buildGithubAuthBody = (overrides: Body = {}): Body => ({
+  code: 'github-code',
+  codeVerifier: 'github-code-verifier',
+  acceptedTermsVersion: CURRENT_TERMS_VERSION,
   ...overrides
 });
 

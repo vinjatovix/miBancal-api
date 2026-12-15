@@ -16,6 +16,7 @@ describe('bedInputMapper', () => {
       expect(bed).toBeInstanceOf(Bed);
       expect(bed.id).toBe(input.id);
       expect(bed.userId).toBe(input.userId);
+      expect(bed.locationId).toBe(input.locationId);
       expect(bed.name.value).toBe(input.name);
       expect(bed.width.value).toBe(input.width);
       expect(bed.height.value).toBe(input.height);
@@ -43,6 +44,53 @@ describe('bedInputMapper', () => {
         bedInputMapper.fromCreateInputToDomain(input, 'tester')
       ).toThrow();
     });
+
+    it('should map creator geographic snapshot when provided', () => {
+      const input = CreateBedInputMother.random();
+      const geoSnapshot = {
+        latitude: 40.4168,
+        longitude: -3.7038
+      };
+
+      const bed = bedInputMapper.fromCreateInputToDomain(
+        input,
+        'tester',
+        geoSnapshot
+      );
+
+      expect(bed.latitude).toBe(40.4168);
+      expect(bed.longitude).toBe(-3.7038);
+    });
+
+    it('defaults the shape to a rectangle when the input has none', () => {
+      const input = CreateBedInputMother.random();
+
+      const bed = bedInputMapper.fromCreateInputToDomain(input, 'tester');
+
+      expect(bed.shape).toEqual({ kind: 'rectangle' });
+    });
+
+    it('builds a round bed when the input asks for one', () => {
+      const input = {
+        ...CreateBedInputMother.random(),
+        width: 40,
+        height: 40,
+        shape: { kind: 'circle' as const }
+      };
+
+      const bed = bedInputMapper.fromCreateInputToDomain(input, 'tester');
+
+      expect(bed.shape).toEqual({ kind: 'circle' });
+    });
+
+    it('should leave geographic fields undefined when snapshot is omitted', () => {
+      const input = CreateBedInputMother.random();
+
+      const bed = bedInputMapper.fromCreateInputToDomain(input, 'tester');
+
+      expect(bed.latitude).toBeUndefined();
+      expect(bed.longitude).toBeUndefined();
+    });
   });
 
   describe('toChanges', () => {
@@ -51,25 +99,39 @@ describe('bedInputMapper', () => {
       const changes = bedInputMapper.toChanges(input);
 
       expect(changes.name).toBe(input.name);
-      expect(changes.dimensions.width).toBe(input.width);
-      expect(changes.dimensions.height).toBe(input.height);
-      expect(changes.dimensions.depth).toBe(input.depth);
+      expect(changes.geometry.width).toBe(input.width);
+      expect(changes.geometry.height).toBe(input.height);
+      expect(changes.geometry.depth).toBe(input.depth);
     });
 
     it('carries only provided dimension fields', () => {
       const input: UpdateBedInput = { id: random.uuid(), width: 300 };
       const changes = bedInputMapper.toChanges(input);
 
-      expect(changes.dimensions.width).toBe(300);
-      expect(changes.dimensions.height).toBeUndefined();
-      expect(changes.dimensions.depth).toBeUndefined();
+      expect(changes.geometry.width).toBe(300);
+      expect(changes.geometry.height).toBeUndefined();
+      expect(changes.geometry.depth).toBeUndefined();
+    });
+
+    it('carries the shape together with the size', () => {
+      const input: UpdateBedInput = {
+        id: random.uuid(),
+        shape: { kind: 'circle' },
+        width: 40
+      };
+      const changes = bedInputMapper.toChanges(input);
+
+      expect(changes.geometry).toEqual({
+        shape: { kind: 'circle' },
+        width: 40
+      });
     });
 
     it('passes a zero width through without validation', () => {
       const input: UpdateBedInput = { id: random.uuid(), width: 0 };
       const changes = bedInputMapper.toChanges(input);
 
-      expect(changes.dimensions.width).toBe(0);
+      expect(changes.geometry.width).toBe(0);
     });
 
     it('does not include id, userId, or plantInstances', () => {
@@ -98,6 +160,58 @@ describe('bedInputMapper', () => {
         bedInputMapper.fromCreateInputToDomain(input, 'tester');
 
       expect(create).toThrow(InvalidArgumentException);
+    });
+  });
+
+  describe('environment and bed type', () => {
+    it('should carry both attributes into the new bed', () => {
+      const bed = bedInputMapper.fromCreateInputToDomain(
+        CreateBedInputMother.classified(),
+        'tester'
+      );
+
+      expect(bed.environment).toBe('greenhouse');
+      expect(bed.bedType).toBe('container');
+    });
+
+    it('should create a bed holding neither when the input has none', () => {
+      const bed = bedInputMapper.fromCreateInputToDomain(
+        CreateBedInputMother.random(),
+        'tester'
+      );
+
+      expect(bed.environment).toBeUndefined();
+      expect(bed.bedType).toBeUndefined();
+    });
+
+    it('should always return a classification, empty when nothing was sent', () => {
+      const changes = bedInputMapper.toChanges(
+        UpdateBedInputMother.classificationOnly()
+      );
+
+      expect(changes.classification).toEqual({});
+    });
+
+    it('should carry a sent value and keep null as null', () => {
+      const changes = bedInputMapper.toChanges(
+        UpdateBedInputMother.classificationOnly({
+          environment: 'indoor',
+          bedType: null
+        })
+      );
+
+      expect(changes.classification).toEqual({
+        environment: 'indoor',
+        bedType: null
+      });
+    });
+
+    it('should leave out an attribute that was not sent', () => {
+      const changes = bedInputMapper.toChanges(
+        UpdateBedInputMother.classificationOnly({ bedType: 'seedbed' })
+      );
+
+      expect(changes.classification).toEqual({ bedType: 'seedbed' });
     });
   });
 });

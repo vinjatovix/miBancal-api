@@ -1,14 +1,20 @@
-import { MongoServerError, type MongoClient } from 'mongodb';
+import type { MongoClient } from 'mongodb';
 
-import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import {
+  DomainConcurrentModificationException,
+  DomainConflictException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { MONGO_ERROR_CODES } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/mongoErrorCodes.js';
 import { currentSession } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoSessionContext.js';
 import { MongoUnitOfWork } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
-
-const TRANSIENT = 'TransientTransactionError';
-const UNKNOWN_COMMIT = 'UnknownTransactionCommitResult';
-const SHUTDOWN_IN_PROGRESS = 91;
+import {
+  mongoServerError,
+  transientTransactionError,
+  TRANSIENT_TRANSACTION_LABEL,
+  unknownCommitResultError,
+  UNKNOWN_COMMIT_RESULT_LABEL
+} from '../../../../../shared/infrastructure/persistence/mongo/mongoDriverErrors.js';
 
 type FakeSession = {
   startTransaction: jest.Mock;
@@ -48,16 +54,6 @@ function createFixture(): Fixture {
   };
 }
 
-function labelledError(
-  label: string,
-  code: number = SHUTDOWN_IN_PROGRESS
-): MongoServerError {
-  const error = new MongoServerError({ message: label, code });
-  error.addErrorLabel(label);
-
-  return error;
-}
-
 describe('MongoUnitOfWork (retry policy, fake driver)', () => {
   it('commits once and resolves with the value of work', async () => {
     const { unitOfWork, session } = createFixture();
@@ -92,7 +88,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
 
   it('aborts, rethrows unchanged and never retries a non-labelled error', async () => {
     const { unitOfWork, session } = createFixture();
-    const failure = new MongoServerError({ message: 'boom', code: 2 });
+    const failure = mongoServerError(2);
     const work = jest.fn().mockRejectedValue(failure);
 
     await expect(unitOfWork.run(work)).rejects.toBe(failure);
@@ -128,9 +124,10 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
 
   it('retries the whole unit after a transient error and logs the retry', async () => {
     const { unitOfWork, session, logger } = createFixture();
+    const transient = transientTransactionError();
     const work = jest
       .fn()
-      .mockRejectedValueOnce(labelledError(TRANSIENT))
+      .mockRejectedValueOnce(transient)
       .mockResolvedValue('done');
 
     await expect(unitOfWork.run(work)).resolves.toBe('done');
@@ -140,19 +137,19 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     expect(session.abortTransaction).toHaveBeenCalledTimes(1);
     expect(session.commitTransaction).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringMatching(new RegExp(`attempt 1.*${TRANSIENT}`)),
-      expect.any(MongoServerError)
-    );
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), transient, {
+      attempt: 1,
+      errorLabel: TRANSIENT_TRANSACTION_LABEL
+    });
   });
 
   it('gives up after 3 attempts and rethrows the last transient driver error', async () => {
     const { unitOfWork, session, logger } = createFixture();
-    const last = labelledError(TRANSIENT);
+    const last = transientTransactionError();
     const work = jest
       .fn()
-      .mockRejectedValueOnce(labelledError(TRANSIENT))
-      .mockRejectedValueOnce(labelledError(TRANSIENT))
+      .mockRejectedValueOnce(transientTransactionError())
+      .mockRejectedValueOnce(transientTransactionError())
       .mockRejectedValueOnce(last);
 
     await expect(unitOfWork.run(work)).rejects.toBe(last);
@@ -161,27 +158,47 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     expect(session.abortTransaction).toHaveBeenCalledTimes(3);
     expect(session.commitTransaction).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledTimes(3);
-    expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), last);
+    expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), last, {
+      attempts: 3,
+      errorLabel: TRANSIENT_TRANSACTION_LABEL
+    });
     expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
   it('maps a write conflict that outlasts the budget to a domain conflict and logs its cause', async () => {
     const { unitOfWork, logger } = createFixture();
-    const conflict = labelledError(TRANSIENT, MONGO_ERROR_CODES.WRITE_CONFLICT);
+    const conflict = transientTransactionError(
+      MONGO_ERROR_CODES.WRITE_CONFLICT
+    );
     const work = jest.fn().mockRejectedValue(conflict);
 
-    await expect(unitOfWork.run(work)).rejects.toBeInstanceOf(
-      DomainConflictException
-    );
+    let thrownError: unknown;
+    try {
+      await unitOfWork.run(work);
+    } catch (error: unknown) {
+      thrownError = error;
+    }
+
+    expect(thrownError).toBeInstanceOf(DomainConcurrentModificationException);
+    expect(thrownError).toBeInstanceOf(DomainConflictException);
+    expect(thrownError).toMatchObject({
+      message: 'The resource was modified concurrently, try again',
+      errors: { conflictType: 'concurrentModification' }
+    });
     expect(work).toHaveBeenCalledTimes(3);
-    expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), conflict);
+    expect(logger.warn).toHaveBeenLastCalledWith(
+      expect.any(String),
+      conflict,
+      expect.objectContaining({ attempts: 3 })
+    );
   });
 
   it('retries only the commit when its result is unknown', async () => {
     const { unitOfWork, session, logger } = createFixture();
     const work = jest.fn().mockResolvedValue('done');
+    const unknownCommit = unknownCommitResultError();
     session.commitTransaction
-      .mockRejectedValueOnce(labelledError(UNKNOWN_COMMIT))
+      .mockRejectedValueOnce(unknownCommit)
       .mockResolvedValue(undefined);
 
     await expect(unitOfWork.run(work)).resolves.toBe('done');
@@ -189,14 +206,18 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     expect(work).toHaveBeenCalledTimes(1);
     expect(session.commitTransaction).toHaveBeenCalledTimes(2);
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining(UNKNOWN_COMMIT),
-      expect.any(MongoServerError)
+      expect.any(String),
+      unknownCommit,
+      {
+        attempt: 1,
+        errorLabel: UNKNOWN_COMMIT_RESULT_LABEL
+      }
     );
   });
 
   it('gives up on an unknown commit result after 3 attempts', async () => {
     const { unitOfWork, session } = createFixture();
-    const failure = labelledError(UNKNOWN_COMMIT);
+    const failure = unknownCommitResultError();
     session.commitTransaction.mockRejectedValue(failure);
 
     await expect(unitOfWork.run(() => Promise.resolve())).rejects.toBe(failure);
@@ -207,10 +228,10 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
 
   it('shares one budget between unit retries and commit retries', async () => {
     const { unitOfWork, session } = createFixture();
-    const failure = labelledError(UNKNOWN_COMMIT);
+    const failure = unknownCommitResultError();
     const work = jest
       .fn()
-      .mockRejectedValueOnce(labelledError(TRANSIENT))
+      .mockRejectedValueOnce(transientTransactionError())
       .mockResolvedValue('done');
     session.commitTransaction.mockRejectedValue(failure);
 
@@ -224,7 +245,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     const { unitOfWork, session } = createFixture();
     const work = jest.fn().mockResolvedValue('done');
     session.commitTransaction
-      .mockRejectedValueOnce(labelledError(TRANSIENT))
+      .mockRejectedValueOnce(transientTransactionError())
       .mockResolvedValue(undefined);
 
     await expect(unitOfWork.run(work)).resolves.toBe('done');
@@ -238,7 +259,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     const { unitOfWork, session, startSession } = createFixture();
     const inner = jest
       .fn()
-      .mockRejectedValueOnce(labelledError(TRANSIENT))
+      .mockRejectedValueOnce(transientTransactionError())
       .mockResolvedValue('inner');
     const outer = jest.fn(() => unitOfWork.run(inner));
 

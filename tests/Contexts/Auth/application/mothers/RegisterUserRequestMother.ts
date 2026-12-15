@@ -4,6 +4,7 @@ import { Username } from '../../../../../src/Contexts/Auth/domain/value-objects/
 import { Email } from '../../../../../src/Contexts/shared/domain/valueObject/index.js';
 import { EmailMother } from '../../../shared/domain/mothers/EmailMother.js';
 import { random } from '../../../shared/fixtures/index.js';
+import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 
 export class RegisterUserRequestMother {
   static create(
@@ -16,7 +17,8 @@ export class RegisterUserRequestMother {
       id,
       email: email.value,
       username: username.value,
-      password: password.value
+      password: password.value,
+      acceptedTermsVersion: CURRENT_TERMS_VERSION
     };
   }
 

@@ -2,31 +2,42 @@ import type { Request, Response, NextFunction } from 'express';
 import type { EncrypterTool } from '../../../Contexts/shared/plugins/EncrypterTool.js';
 import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
 import { createError, HttpError } from '../../../shared/errors/index.js';
+import {
+  AUTHENTICATION_FAILED,
+  AUTHENTICATION_REJECTED,
+  authRejectionFields,
+  requestLogFields
+} from './helpers/index.js';
 
 type AuthDeps = {
   logger: AppLogger;
   encrypter: EncrypterTool;
 };
 
-const getClientIp = (req: Request): string => {
-  const forwardedFor = req.headers['x-forwarded-for'];
-  const headerIp = Array.isArray(forwardedFor)
-    ? forwardedFor[0]
-    : forwardedFor?.split(',')[0]?.trim();
-
-  return headerIp ?? req.ip ?? req.socket.remoteAddress ?? 'unknown';
-};
-
-const getRequestContext = (req: Request): string => {
-  const requestId = req.get('x-request-id') ?? 'none';
-
-  return `ip=${getClientIp(req)} method=${req.method} path=${req.originalUrl} requestId=${requestId}`;
-};
+const ACCESS_DENIED = 'Access denied';
 
 const getAdminDenyReason = (user: unknown): string | null => {
   if (!user || !Array.isArray((user as { roles?: unknown }).roles))
     return 'missing_roles';
   if (!(user as { roles: string[] }).roles.includes('admin'))
+    return 'insufficient_role';
+
+  return null;
+};
+
+const CATALOG_MAINTAINER_ROLES: ReadonlySet<string> = new Set([
+  'admin',
+  'collaborator'
+]);
+
+const getCatalogMaintainerDenyReason = (user: unknown): string | null => {
+  if (!user || !Array.isArray((user as { roles?: unknown }).roles))
+    return 'missing_roles';
+  if (
+    !(user as { roles: string[] }).roles.some((role) =>
+      CATALOG_MAINTAINER_ROLES.has(role)
+    )
+  )
     return 'insufficient_role';
 
   return null;
@@ -42,7 +53,11 @@ export class EnsureAuthentication {
     try {
       const token: string = req.headers.authorization ?? '';
       if (!token?.startsWith('Bearer ')) {
-        logger.warn(`[auth] missing_bearer ${getRequestContext(req)}`);
+        logger.warn(
+          AUTHENTICATION_REJECTED,
+          undefined,
+          authRejectionFields(req, 'missing_bearer')
+        );
         return next(createError.auth('Invalid token'));
       }
 
@@ -50,7 +65,11 @@ export class EnsureAuthentication {
 
       const userData = await encrypter.verifyToken(trimmedToken);
       if (!userData) {
-        logger.warn(`[auth] invalid_token ${getRequestContext(req)}`);
+        logger.warn(
+          AUTHENTICATION_REJECTED,
+          undefined,
+          authRejectionFields(req, 'invalid_token')
+        );
         return next(createError.auth('Invalid token'));
       }
 
@@ -58,10 +77,7 @@ export class EnsureAuthentication {
       next();
     } catch (error) {
       if (!(error instanceof HttpError)) {
-        logger.error(
-          `[auth] auth_middleware_failure ${getRequestContext(req)}`,
-          error
-        );
+        logger.error(AUTHENTICATION_FAILED, error, requestLogFields(req));
       }
       next(error);
     }
@@ -77,7 +93,32 @@ export class EnsureAuthentication {
     const denyReason = getAdminDenyReason(user);
 
     if (denyReason) {
-      logger.warn(`[auth] ${denyReason} ${getRequestContext(req)}`);
+      logger.warn(
+        ACCESS_DENIED,
+        undefined,
+        authRejectionFields(req, denyReason)
+      );
+      throw createError.forbidden('Insufficient permissions');
+    }
+
+    return next();
+  }
+
+  static isCatalogMaintainer(
+    { logger }: Pick<AuthDeps, 'logger'>,
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): void {
+    const user = res.locals.user as { roles?: string[] };
+    const denyReason = getCatalogMaintainerDenyReason(user);
+
+    if (denyReason) {
+      logger.warn(
+        ACCESS_DENIED,
+        undefined,
+        authRejectionFields(req, denyReason)
+      );
       throw createError.forbidden('Insufficient permissions');
     }
 

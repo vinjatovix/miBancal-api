@@ -61,3 +61,18 @@ Feature: Bed Include Plant Instances
         When I send a GET user request to "/api/v1/beds?include=invalidRelation"
         Then the response status code should be 400
         And response matches OpenAPI contract
+
+    Scenario: Embedded crops come earliest sown first, then by crop id
+        Given a bed exists
+        And a crop with id "00000000-0000-4000-8000-000000000004" sown on "2026-03-10" exists in the bed at 10, 10
+        And a crop with id "00000000-0000-4000-8000-000000000003" sown on "2026-03-01" exists in the bed at 30, 30
+        And a crop with id "00000000-0000-4000-8000-000000000002" sown on "2026-03-05" exists in the bed at 50, 50
+        And a crop with id "00000000-0000-4000-8000-000000000001" sown on "2026-03-05" exists in the bed at 70, 70
+        When I send a GET user request to "/api/v1/beds/<bedId>?include=plantInstances"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body matches "00000000-0000-4000-8000-000000000003" for field "plantInstances.0.id"
+        And the response body matches "00000000-0000-4000-8000-000000000001" for field "plantInstances.1.id"
+        And the response body matches "00000000-0000-4000-8000-000000000002" for field "plantInstances.2.id"
+        And the response body matches "00000000-0000-4000-8000-000000000004" for field "plantInstances.3.id"
+        And the response body matches "2026-03-01" for field "plantInstances.0.sownAt"

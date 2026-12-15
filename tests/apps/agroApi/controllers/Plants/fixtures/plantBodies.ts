@@ -157,3 +157,33 @@ export const buildFullCreatePlantBody = (overrides: Body = {}): Body => ({
   },
   ...overrides
 });
+
+export const buildThermalMilestoneBody = (overrides: Body = {}): Body => ({
+  milestone: 'harvest',
+  targetGdd: 1200,
+  fromEvent: 'transplant',
+  description: 'Standard mid-season cultivar',
+  ...overrides
+});
+
+export const buildThermalBody = (overrides: Body = {}): Body => ({
+  baseTemperature: 10,
+  upperCutoff: 30,
+  milestones: [buildThermalMilestoneBody()],
+  sources: ['UC Davis IPM, Tomato degree-day model'],
+  ...overrides
+});
+
+export const buildCreatePlantBodyWithThermal = (
+  thermal: Body = buildThermalBody()
+): Body => {
+  const body = buildMinimalCreatePlantBody();
+  return {
+    ...body,
+    phenology: { ...(body['phenology'] as Body), thermal }
+  };
+};
+
+export const buildThermalUpdateBody = (thermal: unknown): Body => ({
+  phenology: { thermal }
+});

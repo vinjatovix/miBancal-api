@@ -1,7 +1,7 @@
 import { Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
-import { envs } from '../../../../../src/apps/agroApi/config/plugins/envs.plugin.js';
+import { getEnvs } from '../../../../../src/apps/agroApi/config/plugins/envs.plugin.js';
 import { API_PREFIXES } from '../../../../../src/apps/agroApi/routes/shared/apiPrefixes.js';
 import type { EmailMessage } from '../../../../../src/Contexts/shared/application/mailer/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
@@ -18,6 +18,7 @@ import {
   parseJsonObject,
   prepareRequest,
   rawCollection,
+  sendConcurrently,
   settledMailbox,
   suite,
   type AgroWorld
@@ -25,6 +26,7 @@ import {
 
 const ACTIVATE_ROUTE = `${API_PREFIXES.auth}/activate`;
 const LOGIN_ROUTE = `${API_PREFIXES.auth}/login`;
+const REFRESH_ROUTE = `${API_PREFIXES.auth}/refresh`;
 const FORGOT_PASSWORD_ROUTE = `${API_PREFIXES.auth}/password/forgot`;
 const RESET_PASSWORD_ROUTE = `${API_PREFIXES.auth}/password/reset`;
 const TOKEN_IN_LINK = /\/activate#token=([A-Za-z0-9_%-]+)/;
@@ -266,6 +268,24 @@ Given(
 );
 
 Given(
+  'an active account without terms acceptance exists with email {string}',
+  async function (this: AgroWorld, email: string) {
+    await seedAccount(this, 'active', { email, withoutTermsAcceptance: true });
+  }
+);
+
+Given(
+  'an active account without terms acceptance exists with email {string} and password {string}',
+  async function (this: AgroWorld, email: string, password: string) {
+    await seedAccount(this, 'active', {
+      email,
+      password,
+      withoutTermsAcceptance: true
+    });
+  }
+);
+
+Given(
   'a pending account exists with email {string} and password {string}',
   async function (this: AgroWorld, email: string, password: string) {
     await seedAccount(this, 'pending', { email, password });
@@ -276,6 +296,13 @@ Given(
   'an account linked to Google identity {string} exists with email {string}',
   async function (this: AgroWorld, googleSub: string, email: string) {
     await seedAccount(this, 'googleLinked', { email, googleSub });
+  }
+);
+
+Given(
+  'an account linked to GitHub identity {string} exists with email {string}',
+  async function (this: AgroWorld, githubUserId: string, email: string) {
+    await seedAccount(this, 'githubLinked', { email, githubUserId });
   }
 );
 
@@ -378,7 +405,7 @@ Then(
 
     assert.include(
       message.text,
-      `${envs.FRONTEND_BASE_URL}/activate#token=${token}`
+      `${getEnvs().FRONTEND_BASE_URL}/activate#token=${token}`
     );
     assert.notInclude(message.subject, token);
   }
@@ -436,6 +463,50 @@ Then(
     assert.notInclude(JSON.stringify(user), emailed);
   }
 );
+
+Then(
+  'the stored user {string} should hold the terms acceptance {string} made at its creation',
+  async function (this: AgroWorld, email: string, version: string) {
+    const user = await storedUser(email);
+    const metadata = user.metadata as { createdAt?: unknown };
+
+    assert.deepEqual(user.termsAcceptance, {
+      version,
+      acceptedAt: metadata.createdAt
+    });
+    assert.instanceOf(metadata.createdAt, Date);
+  }
+);
+
+Then(
+  'the stored user {string} should hold no terms acceptance',
+  async function (this: AgroWorld, email: string) {
+    assert.notProperty(await storedUser(email), 'termsAcceptance');
+  }
+);
+
+Then(
+  'the stored user {string} should keep the recorded terms acceptance',
+  async function (this: AgroWorld, email: string) {
+    assert.exists(this.storedDocument, 'No stored user was recorded');
+    assert.exists(
+      this.storedDocument.termsAcceptance,
+      `${email} was recorded without terms acceptance`
+    );
+    assert.deepEqual(
+      (await storedUser(email)).termsAcceptance,
+      this.storedDocument.termsAcceptance
+    );
+  }
+);
+
+Then('the Google provider should not have been contacted', function () {
+  assert.strictEqual(suite().fakes.google.callCount, 0);
+});
+
+Then('the GitHub provider should not have been contacted', function () {
+  assert.strictEqual(suite().fakes.github.callCount, 0);
+});
 
 Then(
   'the stored user {string} should be unchanged',
@@ -628,7 +699,7 @@ Then(
 
     assert.include(
       message.text,
-      `${envs.FRONTEND_BASE_URL}/reset-password#token=${token}`
+      `${getEnvs().FRONTEND_BASE_URL}/reset-password#token=${token}`
     );
     assert.notInclude(message.subject, token);
   }
@@ -682,5 +753,164 @@ Then(
     assert.strictEqual(tokens[0]?.purpose, 'passwordReset');
     assert.match(String(tokens[0]?.tokenHash), TOKEN_HASH);
     assert.notInclude(JSON.stringify(user), emailed);
+  }
+);
+
+type TokenClaims = Record<string, unknown> & { iat: number; exp: number };
+
+/** Claims of a session token, read without checking its signature. */
+const decodeClaims = (token: string): TokenClaims => {
+  const [, payload] = token.split('.');
+  assert.exists(payload, 'The auth token is not a JWT');
+
+  return JSON.parse(
+    Buffer.from(payload, 'base64url').toString('utf-8')
+  ) as TokenClaims;
+};
+
+const tokenInResponse = async (world: AgroWorld): Promise<string> => {
+  const { token } = (await currentResponse(world)).body as { token?: unknown };
+  if (typeof token !== 'string') {
+    assert.fail('No auth token in the response');
+  }
+
+  return token;
+};
+
+When(
+  'I send {int} concurrent anonymous POST requests to {string} with body',
+  async function (this: AgroWorld, count: number, route: string, body: string) {
+    await sendConcurrently(this, count, { method: 'POST', route, body });
+  }
+);
+
+Then(
+  'all responses should have status {int}',
+  function (this: AgroWorld, status: number) {
+    assert.exists(this.responses, 'No concurrent responses recorded');
+    assert.deepEqual(
+      this.responses.map((response) => response.status),
+      this.responses.map(() => status)
+    );
+  }
+);
+
+Then(
+  'the stored user {string} should be a Google account with identity {string}',
+  async function (this: AgroWorld, email: string, googleSub: string) {
+    const user = await storedUser(email);
+    const methods = user.authMethods as Array<Record<string, unknown>>;
+
+    assert.isTrue(user.emailValidated);
+    assert.notProperty(user, 'password');
+    assert.notProperty(user, 'emailTokens');
+    assert.deepEqual(user.roles, ['user']);
+    assert.deepEqual(
+      methods.map(({ provider, providerUserId }) => ({
+        provider,
+        providerUserId
+      })),
+      [{ provider: 'google', providerUserId: googleSub }]
+    );
+  }
+);
+
+Then(
+  'the stored user {string} should be a GitHub account with identity {string}',
+  async function (this: AgroWorld, email: string, githubUserId: string) {
+    const user = await storedUser(email);
+    const methods = user.authMethods as Array<Record<string, unknown>>;
+
+    assert.isTrue(user.emailValidated);
+    assert.notProperty(user, 'password');
+    assert.notProperty(user, 'emailTokens');
+    assert.deepEqual(user.roles, ['user']);
+    assert.deepEqual(
+      methods.map(({ provider, providerUserId }) => ({
+        provider,
+        providerUserId
+      })),
+      [{ provider: 'github', providerUserId: githubUserId }]
+    );
+  }
+);
+
+Then(
+  'the stored user {string} should keep GitHub identity {string}',
+  async function (this: AgroWorld, email: string, githubUserId: string) {
+    const methods = ((await storedUser(email)).authMethods ?? []) as Array<
+      Record<string, unknown>
+    >;
+
+    assert.isTrue(
+      methods.some(
+        ({ provider, providerUserId }) =>
+          provider === 'github' && providerUserId === githubUserId
+      ),
+      `${email} no longer holds GitHub identity ${githubUserId}`
+    );
+  }
+);
+
+Then(
+  'the stored user {string} should have a username starting with {string} other than it',
+  async function (this: AgroWorld, email: string, base: string) {
+    const { username } = await storedUser(email);
+
+    assert.match(String(username), new RegExp(`^${base}.+`));
+  }
+);
+
+Then(
+  'the auth token in the response should identify the account seeded with email {string}',
+  async function (this: AgroWorld, email: string) {
+    const claims = decodeClaims(await tokenInResponse(this));
+
+    assert.strictEqual(claims.id, seededUser(this, email).id);
+  }
+);
+
+Then(
+  'the auth token in the response should carry no terms acceptance',
+  async function (this: AgroWorld) {
+    const claims = decodeClaims(await tokenInResponse(this));
+
+    assert.isEmpty(
+      Object.keys(claims).filter((key) => /terms|accepted/i.test(key))
+    );
+  }
+);
+
+Then(
+  'the auth token in the response should be accepted by the token refresh',
+  async function (this: AgroWorld) {
+    const response = await buildRequest({
+      method: 'post',
+      route: REFRESH_ROUTE,
+      token: await tokenInResponse(this)
+    });
+
+    assert.strictEqual(response.status, 200);
+  }
+);
+
+Then(
+  'the auth token in the response should have the claims and lifetime of a password login of {string} with password {string}',
+  async function (this: AgroWorld, email: string, password: string) {
+    const login = await buildRequest({
+      method: 'post',
+      route: LOGIN_ROUTE,
+      body: { email, password }
+    });
+    const { token: loginToken } = login.body as { token?: unknown };
+    if (typeof loginToken !== 'string') {
+      assert.fail(`Login failed for ${email}`);
+    }
+
+    const google = decodeClaims(await tokenInResponse(this));
+    const local = decodeClaims(loginToken);
+
+    assert.sameMembers(Object.keys(google), Object.keys(local));
+    assert.strictEqual(google.exp - google.iat, local.exp - local.iat);
   }
 );

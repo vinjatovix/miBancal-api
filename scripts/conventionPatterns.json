@@ -1,0 +1,3 @@
+{
+  "specIdPattern": "\\b(?:(?:FR|NFR|SC|CHK)-?\\d{3}|T\\d{3}|US\\d+(?:\\.\\d+)?|[A-Z]-\\d{2})\\b"
+}

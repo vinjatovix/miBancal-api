@@ -1,0 +1,109 @@
+import { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
+import {
+  CropEndReason,
+  CropGrowthStatus,
+  PlantInstanceLifecycleStatus,
+  type PlantInstancePrimitives
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { InvalidArgumentException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { PlantInstanceMother } from '../mothers/PlantInstanceMother.js';
+
+const REMOVED_AT = '2026-09-16T08:00:00.000Z';
+
+const storedCrop = (
+  overrides: Partial<PlantInstancePrimitives>
+): PlantInstancePrimitives => ({
+  ...PlantInstanceMother.create({
+    sownAt: PlantInstanceMother.sownOn('2026-03-10')
+  }).toPrimitives(),
+  ...overrides
+});
+
+const removedCrop = (
+  overrides: Partial<PlantInstancePrimitives>
+): PlantInstancePrimitives =>
+  storedCrop({
+    instanceStatus: PlantInstanceLifecycleStatus.REMOVED,
+    removedAt: REMOVED_AT,
+    ...overrides
+  });
+
+describe('PlantInstance ending invariants', () => {
+  it.each([
+    [
+      'an end reason on a crop still in its bed',
+      storedCrop({ endReason: CropEndReason.MISTAKE })
+    ],
+    [
+      'a harvest without an end day',
+      removedCrop({
+        endReason: CropEndReason.HARVESTED,
+        growthStatus: CropGrowthStatus.HARVESTED
+      })
+    ],
+    [
+      'a death without an end day',
+      removedCrop({
+        endReason: CropEndReason.DEAD,
+        growthStatus: CropGrowthStatus.DEAD
+      })
+    ],
+    [
+      'a harvest whose growth status is not harvested',
+      removedCrop({
+        endReason: CropEndReason.HARVESTED,
+        endedAt: '2026-09-15',
+        growthStatus: CropGrowthStatus.GROWING
+      })
+    ],
+    [
+      'a death whose growth status is harvested',
+      removedCrop({
+        endReason: CropEndReason.DEAD,
+        endedAt: '2026-09-15',
+        growthStatus: CropGrowthStatus.HARVESTED
+      })
+    ],
+    [
+      'a mistake with an end day',
+      removedCrop({ endReason: CropEndReason.MISTAKE, endedAt: '2026-09-15' })
+    ],
+    ['an end day without an end reason', removedCrop({ endedAt: '2026-09-15' })]
+  ])('refuses to load %s', (_case, primitives) => {
+    expect(() => PlantInstance.fromPrimitives(primitives)).toThrow(
+      InvalidArgumentException
+    );
+  });
+
+  it('loads a crop removed before end reasons existed', () => {
+    const crop = PlantInstance.fromPrimitives(removedCrop({}));
+
+    expect(crop.endReason).toBeUndefined();
+    expect(crop.endedAt).toBeUndefined();
+  });
+
+  it('loads a crop removed by mistake keeping its living growth status', () => {
+    const crop = PlantInstance.fromPrimitives(
+      removedCrop({
+        endReason: CropEndReason.MISTAKE,
+        growthStatus: CropGrowthStatus.GROWING
+      })
+    );
+
+    expect(crop.endReason).toBe(CropEndReason.MISTAKE);
+    expect(crop.growthStatus).toBe(CropGrowthStatus.GROWING);
+  });
+
+  it('loads a harvested crop with its end day', () => {
+    const crop = PlantInstance.fromPrimitives(
+      removedCrop({
+        endReason: CropEndReason.HARVESTED,
+        endedAt: '2026-09-15',
+        growthStatus: CropGrowthStatus.HARVESTED
+      })
+    );
+
+    expect(crop.endReason).toBe(CropEndReason.HARVESTED);
+    expect(crop.endedAt?.toString()).toBe('2026-09-15');
+  });
+});

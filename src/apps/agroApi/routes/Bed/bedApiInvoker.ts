@@ -1,4 +1,5 @@
 import { makeInvoker } from 'awilix-express';
+import type { CopyBedController } from '../../controllers/Beds/CopyBedController.js';
 import type { CreateBedController } from '../../controllers/Beds/CreateBedController.js';
 import type { DeleteBedController } from '../../controllers/Beds/DeleteBedController.js';
 import type { GetBedByIdController } from '../../controllers/Beds/GetBedByIdController.js';
@@ -7,18 +8,21 @@ import type { UpdateBedController } from '../../controllers/Beds/UpdateBedContro
 
 const api = ({
   createBedController,
+  copyBedController,
   getUserBedsController,
   getBedByIdController,
   updateBedController,
   deleteBedController
 }: {
   createBedController: CreateBedController;
+  copyBedController: CopyBedController;
   getUserBedsController: GetUserBedsController;
   getBedByIdController: GetBedByIdController;
   updateBedController: UpdateBedController;
   deleteBedController: DeleteBedController;
 }) => ({
   createBed: createBedController.run,
+  copyBed: copyBedController.run,
   listUserBeds: getUserBedsController.run,
   getBedById: getBedByIdController.run,
   updateBed: updateBedController.run,

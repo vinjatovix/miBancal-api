@@ -1,3 +1,4 @@
+export * from './CopyBedController.js';
 export * from './CreateBedController.js';
 export * from './GetUserBedsController.js';
 export * from './GetBedByIdController.js';

@@ -3,6 +3,12 @@ import type { EncrypterTool } from '../../../Contexts/shared/plugins/EncrypterTo
 import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
 import { createError } from '../../../shared/errors/index.js';
 import type { AppContainer } from '../container.js';
+import {
+  AUTHENTICATION_FAILED,
+  AUTHENTICATION_REJECTED,
+  authRejectionFields,
+  requestLogFields
+} from './helpers/index.js';
 
 type RequestWithContainer = Request & {
   container: AppContainer;
@@ -31,7 +37,11 @@ export const optionalAuth = async (
     }
 
     if (!token.startsWith('Bearer ')) {
-      logger.warn('[auth] invalid_bearer_optional');
+      logger.warn(
+        AUTHENTICATION_REJECTED,
+        undefined,
+        authRejectionFields(req, 'invalid_bearer')
+      );
       return next(createError.auth('Invalid token'));
     }
 
@@ -39,7 +49,11 @@ export const optionalAuth = async (
 
     const userData = await encrypter.verifyToken(trimmed);
     if (!userData) {
-      logger.warn('[auth] invalid_token_optional');
+      logger.warn(
+        AUTHENTICATION_REJECTED,
+        undefined,
+        authRejectionFields(req, 'invalid_token')
+      );
       return next(createError.auth('Invalid token'));
     }
 
@@ -50,7 +64,7 @@ export const optionalAuth = async (
 
     next();
   } catch (error) {
-    logger.error('[auth] optional_auth_failure', error);
+    logger.error(AUTHENTICATION_FAILED, error, requestLogFields(req));
     next(error);
   }
 };

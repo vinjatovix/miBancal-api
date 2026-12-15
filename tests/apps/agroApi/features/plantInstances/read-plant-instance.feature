@@ -33,3 +33,26 @@ Feature: Read Plant Instance (Crop)
         When I send a GET user request to "/api/v1/plant-instances/<cropId>"
         Then the response status code should be 404
         And response matches OpenAPI contract
+
+    Scenario: A crop is read with its sowing day and without transplant or planting dates
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567870" sown on "2026-03-01" exists in the bed at 30, 30
+        When I send a GET user request to "/api/v1/plant-instances/<cropId>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body matches "2026-03-01" for field "sownAt"
+        And the response body should not have the fields "transplantedAt,plantedAt"
+
+    Scenario: A transplanted crop is read with its sowing and transplant days
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567871" sown on "2026-03-01" and transplanted on "2026-04-10" exists in the bed at 30, 30
+        When I send a GET user request to "/api/v1/plant-instances/<cropId>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body matches "2026-03-01" for field "sownAt"
+        And the response body matches "2026-04-10" for field "transplantedAt"
+        And the response crop should list its moves on the days "2026-04-10"

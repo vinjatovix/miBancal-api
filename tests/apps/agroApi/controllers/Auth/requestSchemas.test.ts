@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import {
   activateRequest,
+  githubAuthRequest,
   googleAuthRequest,
   loginRequest,
   registerRequest,
@@ -12,6 +13,7 @@ import {
 import type { RequestSchemas } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { PASSWORDS_DO_NOT_MATCH_MESSAGE } from '../../../../../src/Contexts/Auth/application/index.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
+import { CURRENT_TERMS_VERSION } from '../../../../Contexts/Auth/domain/mothers/index.js';
 import { UNKNOWN_FIELD_MESSAGE } from '../../middlewares/fixtures/validationErrorContract.js';
 
 import {
@@ -20,6 +22,7 @@ import {
   runWithValidation
 } from '../../shared/fixtures/httpFakes.js';
 import {
+  buildGithubAuthBody,
   buildGoogleAuthBody,
   buildLoginBody,
   buildRegisterBody,
@@ -46,6 +49,16 @@ const errorsOf = async (
 
   return (error as HttpError).errors ?? {};
 };
+
+const withoutTermsVersion = (body: Record<string, unknown>) => {
+  const { acceptedTermsVersion: _acceptedTermsVersion, ...rest } = body;
+  return rest;
+};
+
+const INVALID_TERMS_VERSIONS: Array<[string, unknown]> = [
+  ['an empty', ''],
+  ['a numeric', 123]
+];
 
 const issuesOf = (result: z.ZodSafeParseResult<unknown>): z.core.$ZodIssue[] =>
   result.success ? [] : result.error.issues;
@@ -122,7 +135,8 @@ describe('Auth request schemas', () => {
         'email',
         'username',
         'password',
-        'repeatPassword'
+        'repeatPassword',
+        'acceptedTermsVersion'
       ]);
       Object.values(errors).forEach((message) => {
         expect(message).not.toContain('aaJaa');
@@ -163,6 +177,33 @@ describe('Auth request schemas', () => {
         repeatPassword: PASSWORDS_DO_NOT_MATCH_MESSAGE
       });
     });
+
+    it('requires the accepted terms version', async () => {
+      const errors = await errorsOf(registerRequest, {
+        body: withoutTermsVersion(buildRegisterBody())
+      });
+
+      expect(Object.keys(errors)).toEqual(['acceptedTermsVersion']);
+    });
+
+    it.each(INVALID_TERMS_VERSIONS)(
+      'rejects %s accepted terms version',
+      async (_case, acceptedTermsVersion) => {
+        const errors = await errorsOf(registerRequest, {
+          body: buildRegisterBody({ acceptedTermsVersion })
+        });
+
+        expect(Object.keys(errors)).toEqual(['acceptedTermsVersion']);
+      }
+    );
+
+    it('leaves the comparison with the current terms version to the application', async () => {
+      await expect(
+        validate(registerRequest, {
+          body: buildRegisterBody({ acceptedTermsVersion: '2026-06-01' })
+        })
+      ).resolves.toBeUndefined();
+    });
   });
 
   describe('loginRequest', () => {
@@ -201,9 +242,65 @@ describe('Auth request schemas', () => {
     });
 
     it('rejects a missing idToken', async () => {
-      const errors = await errorsOf(googleAuthRequest, { body: {} });
+      const errors = await errorsOf(googleAuthRequest, {
+        body: { acceptedTermsVersion: CURRENT_TERMS_VERSION }
+      });
 
       expect(Object.keys(errors)).toEqual(['idToken']);
+    });
+
+    it('requires the accepted terms version', async () => {
+      const errors = await errorsOf(googleAuthRequest, {
+        body: withoutTermsVersion(buildGoogleAuthBody())
+      });
+
+      expect(Object.keys(errors)).toEqual(['acceptedTermsVersion']);
+    });
+
+    it.each(INVALID_TERMS_VERSIONS)(
+      'rejects %s accepted terms version',
+      async (_case, acceptedTermsVersion) => {
+        const errors = await errorsOf(googleAuthRequest, {
+          body: buildGoogleAuthBody({ acceptedTermsVersion })
+        });
+
+        expect(Object.keys(errors)).toEqual(['acceptedTermsVersion']);
+      }
+    );
+  });
+
+  describe('githubAuthRequest', () => {
+    it('accepts a valid body', async () => {
+      await expect(
+        validate(githubAuthRequest, { body: buildGithubAuthBody() })
+      ).resolves.toBeUndefined();
+    });
+
+    it('requires the accepted terms version', async () => {
+      const errors = await errorsOf(githubAuthRequest, {
+        body: withoutTermsVersion(buildGithubAuthBody())
+      });
+
+      expect(Object.keys(errors)).toEqual(['acceptedTermsVersion']);
+    });
+
+    it.each(INVALID_TERMS_VERSIONS)(
+      'rejects %s accepted terms version',
+      async (_case, acceptedTermsVersion) => {
+        const errors = await errorsOf(githubAuthRequest, {
+          body: buildGithubAuthBody({ acceptedTermsVersion })
+        });
+
+        expect(Object.keys(errors)).toEqual(['acceptedTermsVersion']);
+      }
+    );
+
+    it('still rejects an unknown field sent next to the terms version', async () => {
+      const errors = await errorsOf(githubAuthRequest, {
+        body: buildGithubAuthBody({ extra: 'x' })
+      });
+
+      expect(errors).toEqual({ extra: UNKNOWN_FIELD_MESSAGE });
     });
   });
 

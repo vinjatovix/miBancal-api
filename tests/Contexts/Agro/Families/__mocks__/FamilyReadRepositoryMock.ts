@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import type {
   FamilyField,
   FamilyReadRepository,
@@ -26,7 +25,7 @@ export class FamilyReadRepositoryMock implements FamilyReadRepository {
   private readonly findSummariesByIdsMock = jest.fn();
   private readonly storage = new Map<string, FamilyReadView>();
 
-  async findById(
+  findById(
     id: string,
     options: ReadOptions<FamilyField> = {}
   ): Promise<Nullable<FamilySparseView>> {
@@ -34,10 +33,10 @@ export class FamilyReadRepositoryMock implements FamilyReadRepository {
 
     const view = this.storage.get(id);
 
-    return view ? this.select(view, options) : null;
+    return Promise.resolve(view ? this.select(view, options) : null);
   }
 
-  async findBySlug(
+  findBySlug(
     slug: string,
     options: ReadOptions<FamilyField> = {}
   ): Promise<Nullable<FamilySparseView>> {
@@ -45,10 +44,10 @@ export class FamilyReadRepositoryMock implements FamilyReadRepository {
 
     const view = [...this.storage.values()].find((item) => item.slug === slug);
 
-    return view ? this.select(view, options) : null;
+    return Promise.resolve(view ? this.select(view, options) : null);
   }
 
-  async findAll(
+  findAll(
     options?: Omit<QueryOptions<FamilyFilter, FamilyField>, 'include'>
   ): Promise<PaginatedResult<FamilySparseView>> {
     this.findAllMock(options);
@@ -57,7 +56,7 @@ export class FamilyReadRepositoryMock implements FamilyReadRepository {
       this.select(view, options ?? {})
     );
 
-    return {
+    return Promise.resolve({
       data,
       pagination: {
         page: 1,
@@ -65,19 +64,21 @@ export class FamilyReadRepositoryMock implements FamilyReadRepository {
         totalPages: data.length > 0 ? 1 : 0,
         totalItems: data.length
       }
-    };
+    });
   }
 
-  async findSummariesByIds(
+  findSummariesByIds(
     ids: readonly string[]
   ): Promise<readonly FamilySummary[]> {
     this.findSummariesByIdsMock(ids);
 
-    return ids.flatMap((id) => {
-      const view = this.storage.get(id);
+    return Promise.resolve(
+      ids.flatMap((id) => {
+        const view = this.storage.get(id);
 
-      return view ? [{ id: view.id, name: view.name, slug: view.slug }] : [];
-    });
+        return view ? [{ id: view.id, name: view.name, slug: view.slug }] : [];
+      })
+    );
   }
 
   private select(

@@ -9,6 +9,10 @@ import type { BedPrimitives } from '../../entities/types/BedPrimitives.js';
 export interface BedRepository {
   findById(id: string): Promise<Nullable<Bed>>;
   findOwnedActiveById(id: string, userId: string): Promise<Nullable<Bed>>;
+  /** Active beds of the owner among `ids`; missing, deleted or foreign ones are left out. */
+  findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]>;
+  /** Beds of the owner among `ids`, deleted ones included; missing or foreign ones are left out. */
+  findOwnedByIds(ids: string[], userId: string): Promise<Bed[]>;
   conditionalIncrementVersion(
     id: string,
     expectedVersion: number
@@ -31,5 +35,17 @@ export interface BedRepository {
   ): Promise<WriteOutcome>;
   findAll(options?: QueryOptions<BedFilter>): Promise<PaginatedResult<Bed>>;
   exists(id: string): Promise<boolean>;
-  findByUserId(userId: string): Promise<Bed[]>;
+  findByUserId(userId: string, filter?: BedFilter): Promise<Bed[]>;
+  /** Every bed of the owner, deleted ones included, in no particular order. */
+  findAllOwnedBy(userId: string): Promise<Bed[]>;
+  updateLayouts(beds: Bed[]): Promise<void>;
+  /** Inserts multiple beds using the unit of work session; a duplicate key throws a domain conflict like save. */
+  saveMany(beds: Bed[]): Promise<void>;
+  /** Returns the subset of `ids` that already exist in storage, belonging to any user and deleted ones included. */
+  findExistingIds(ids: string[]): Promise<string[]>;
+  /**
+   * Confirms within `unitOfWork.run` that the bed remains active at `version` without advancing it.
+   * Throws `DomainConflictException` with `conflictType: 'concurrentModification'` and `bedId` if not.
+   */
+  confirmVersion(id: string, version: number): Promise<void>;
 }

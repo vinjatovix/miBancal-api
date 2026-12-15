@@ -39,12 +39,6 @@
 - **Opportunity:** Use geospatial indexing like H3 (Uber's hexagons). By grouping farms, a single call to Open-Meteo is made for the entire block.
 - **Benefit:** Drastically minimizes rate-limit risks and accelerates large-scale reminder generation.
 
-### 2.7 Partial Event Sourcing Architecture for the Seed Bank `[OUT OF SCOPE for v1.x]`
-
-- **Technical Reason:** Directly mutating the `remainingQuantity` stock field is a collision-prone point.
-- **Opportunity:** Treat inventory as an append-only ledger of seed transactions (`StockAdjusted`, `SeedSown`).
-- **Benefit:** Eliminates OCC inventory collisions and allows for a perfect audit history.
-
 ### 2.8 Typed Auto-Wiring and Static Dependency Inspection `[OUT OF SCOPE for v1.x]`
 
 - **Technical Reason:** Dynamic auto-wiring sacrifices static safety in TypeScript.
@@ -93,10 +87,10 @@
 - **Opportunity:** Calculate the daily evapotranspiration (ET) rate using the Penman-Monteith Formula to recommend the exact liters of water needed.
 - **Benefit:** Prevents water stress and maximizes water efficiency with scientific rigor.
 
-### 2.16 Predictive Alerts for Viability Loss in the Seed Batch `[OUT OF SCOPE for v1.x]`
+### 2.16 Predictive Alerts for Viability Loss in a Seed Lot `[OUT OF SCOPE for v1.x]`
 
-- **Technical Reason:** The seed bank dynamically evaluates viability.
-- **Opportunity:** Regression algorithm to suggest new germination tests if the success rate drops below the expected curve.
+- **Technical Reason:** The germination ratio of a seed lot is computed from the crops sown.
+- **Opportunity:** Warn when a lot's ratio over successive sowings drops below the expected curve.
 - **Benefit:** Minimizes sowing failures in seedbeds.
 
 ### 2.17 Solar and Shadow Auto-Discovery via Physical Orientation `[PRODUCT FEATURE - Backlog]`
@@ -128,3 +122,15 @@
 - **Technical Reason:** Executing complex, data-mutating migrations (e.g., backfilling `sowingMethod` to `establishment`) during the Node.js application startup phase (`app.listen`) is highly dangerous in orchestrated environments (Kubernetes/Docker Swarm).
 - **Opportunity/Risk:** Multiple replicated pods starting simultaneously will attempt to run the same backfill scripts, causing database locking contention or data corruption.
 - **Benefit/Mitigation:** Extract schema migration execution (`migrate-mongo`) completely out of the Express lifecycle. Migrations should be executed by isolated `init-containers` or dedicated CI/CD release jobs before the application pods are updated.
+
+### 2.22 Taxonomic Propagation and Hierarchical Evaluation of Companion Relations `[PRODUCT FEATURE - Backlog]`
+
+- **Technical Reason:** Biological relationships in companion planting are predominantly conserved at the genus or family level (e.g., all _Allium_ species deter pests but inhibit _Fabaceae_ nodulation; all _Brassicaceae_ suffer from _Pieris_ caterpillars; _Juglandaceae_ secrete allelopathic juglone against _Solanaceae_), or operate as broadcast soil/neighborhood services (e.g., _Trifolium_ fixing nitrogen or _Tagetes_ exuding nematicidal compounds for any adjacent crop within proximity). Defining strictly pairwise species edges (`sourcePlantId`, `targetPlantId`) creates knowledge blind spots whenever a grower uses a specific cultivar, sub-variety, or unlinked neighbor species.
+- **Opportunity:** Introduce a multi-tier hierarchical companion resolution strategy (Species -> Genus -> Family -> Broadcast `all` within proximity radius) with explicit scoping support on companion relations.
+- **Benefit:** Guarantees universal compatibility coverage for thousands of catalog cultivars and varieties without bloating the database graph with combinatorial millions of redundant edges.
+
+### 2.23 Open-Meteo Free Tier: Non-Commercial Use and a Shared Quota `[OUT OF SCOPE for v1.x]`
+
+- **Technical Reason:** The weather worker (Iteration 84k) fills five years of ERA5 history per tracked cell from Open-Meteo's free archive API, whose terms allow non-commercial use only. Its free limits (600/min, 5,000/h, 10,000/day, 300,000/month) are shared with the forecast traffic of the API, which the worker's budget does not see.
+- **Opportunity/Risk:** Monetising MiBancal breaks the free-tier terms. A burst of new cells, or heavy forecast traffic, can bring the combined use close to the provider's limits; the worker's own budget (half the free tier by default) and its 429 handling protect only the archive side.
+- **Benefit/Mitigation:** Before any commercial launch, move to a commercial Open-Meteo plan (a key changes the endpoint and the limits) and revisit `WEATHER_ARCHIVE_BUDGET_PER_MINUTE`, `_PER_HOUR` and `_PER_DAY` together with the forecast cache TTLs.
