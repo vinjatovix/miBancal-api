@@ -20,6 +20,7 @@ import type { OwnedRecordsEraser } from '../../../Contexts/PersonalData/domain/i
 import type {
   ConsumerDispatcher,
   ConsumerFailureMetrics,
+  ConsumerGroupMetrics,
   DelayGate,
   FailureClassifier,
   MessagePublisher,
@@ -54,6 +55,7 @@ export type ConsumerContainerCradle = {
   delayGate: DelayGate;
   retryRouter: RetryRouter;
   consumerFailureMetrics: ConsumerFailureMetrics;
+  consumerGroupMetrics: ConsumerGroupMetrics;
   dependencyHeartbeatGauge: DependencyHeartbeatGauge;
   processedEventsRepository: ProcessedEventsRepository;
   plantLikesCounterRepository: PlantLikesCounterRepository;

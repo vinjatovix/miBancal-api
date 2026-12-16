@@ -36,6 +36,7 @@ import {
   type DbTestContext
 } from '../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { random } from '../../../shared/fixtures/random.js';
+import { buildFakeConsumerGroupMetrics } from '../telemetry/__fixtures__/fakeConsumerGroupMetrics.js';
 import { buildFakeHeartbeatGauge } from '../telemetry/__fixtures__/fakeHeartbeatGauge.js';
 import {
   startTestTracing,
@@ -162,6 +163,7 @@ const buildApp = (): ConsumerWorkerApp => {
       on: consumer.on.bind(consumer)
     },
     dependencyHeartbeatGauge: buildFakeHeartbeatGauge(),
+    consumerGroupMetrics: buildFakeConsumerGroupMetrics(),
     kafkaRetryProducer: retryProducer,
     messagePublisher,
     retryContext,

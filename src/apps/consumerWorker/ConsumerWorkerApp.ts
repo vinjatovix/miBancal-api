@@ -159,6 +159,10 @@ export class ConsumerWorkerApp {
     this.consumer.on(this.consumer.events.HEARTBEAT, () => {
       heartbeatGauge.heartbeat('kafka');
     });
+    const consumerGroupMetrics = container.resolve('consumerGroupMetrics');
+    this.consumer.on(this.consumer.events.GROUP_JOIN, () => {
+      consumerGroupMetrics.groupJoined();
+    });
     await this.consumer.run({
       eachBatchAutoResolve: false,
       eachBatch: (payload) => this.processBatch(payload, routing)

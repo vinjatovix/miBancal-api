@@ -13,6 +13,7 @@ import type {
 import { ConsumerDispatchFailure } from '../../../src/Contexts/shared/application/consumers/index.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
 import { createError } from '../../../src/shared/errors/index.js';
+import { buildFakeConsumerGroupMetrics } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/fakeConsumerGroupMetrics.js';
 import { buildFakeHeartbeatGauge } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/fakeHeartbeatGauge.js';
 import {
   startTestTracing,
@@ -100,7 +101,10 @@ const buildHarness = () => {
 
   const consumerEvents = new EventEmitter();
   const kafkaConsumer = {
-    events: { HEARTBEAT: 'consumer.heartbeat' },
+    events: {
+      HEARTBEAT: 'consumer.heartbeat',
+      GROUP_JOIN: 'consumer.group_join'
+    },
     on: jest.fn((event: string, listener: () => void) => {
       consumerEvents.on(event, listener);
       return () => consumerEvents.off(event, listener);
@@ -168,9 +172,11 @@ const buildHarness = () => {
   };
 
   const heartbeatGauge = buildFakeHeartbeatGauge();
+  const consumerGroupMetrics = buildFakeConsumerGroupMetrics();
 
   const resolveMap: Record<string, unknown> = {
     dependencyHeartbeatGauge: heartbeatGauge,
+    consumerGroupMetrics,
     processedEventsRepository,
     kafkaConsumer,
     consumerDispatcher,
@@ -266,6 +272,7 @@ const buildHarness = () => {
     app,
     logger,
     heartbeatGauge,
+    consumerGroupMetrics,
     clientEvents,
     consumerEvents,
     kafkaConsumer,
@@ -318,6 +325,16 @@ describe('ConsumerWorkerApp', () => {
       consumerEvents.emit('consumer.heartbeat');
 
       expect(heartbeatGauge.heartbeat.mock.calls).toEqual([['kafka']]);
+    });
+
+    it('counts each time the consumer joins its group', async () => {
+      const { app, consumerGroupMetrics, consumerEvents } = buildHarness();
+      await app.start();
+
+      consumerEvents.emit('consumer.group_join');
+      consumerEvents.emit('consumer.group_join');
+
+      expect(consumerGroupMetrics.groupJoined).toHaveBeenCalledTimes(2);
     });
 
     it('stops measuring the heartbeats when it stops', async () => {
