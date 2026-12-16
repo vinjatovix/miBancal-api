@@ -32,6 +32,7 @@ Prometheus names: dots become underscores, `s` adds `_seconds`, counters add `_t
 | `agro.outbox.lag`               | `agro_outbox_lag_seconds`                                       | `outbox-worker`                                | —                                                                              | Seconds the oldest pending outbox event has waited; `0` with nothing pending; no sample when not measured.                      |
 | `agro.consumer.retry.messages`  | `agro_consumer_retry_messages_total`                            | `consumer-worker`                              | `agro_event_name`, `agro_retry_level`                                          | Messages sent to a retry topic, counted once the broker acknowledged them.                                                      |
 | `agro.consumer.dlq.messages`    | `agro_consumer_dlq_messages_total`                              | `consumer-worker`                              | `agro_event_name`, `agro_dlq_reason`                                           | Messages sent to the dead letter topic, counted once the broker acknowledged them.                                              |
+| `agro.consumer.group.joins`     | `agro_consumer_group_joins_total`                               | `consumer-worker`                              | —                                                                              | Times the consumer worker joined its consumer group (each start and each rebalance).                                            |
 | `agro.dependency.heartbeat.age` | `agro_dependency_heartbeat_age_seconds`                         | `agro-api`, `outbox-worker`, `consumer-worker` | `agro_dependency` (`mongodb`; also `kafka` in `consumer-worker`)               | Seconds since the last successful MongoDB driver heartbeat or Kafka consumer group heartbeat; since start before the first one. |
 
 | Label                       | Values                                                                                                                         |
@@ -61,6 +62,7 @@ Grafana → Dashboards → **Agro · Metrics**. **Metrics** and **Traces** pick 
 | Outbox lag                             | `max(agro_outbox_lag_seconds{job="outbox-worker"})` — line at 300 s; "No data" when the worker is not exporting or cannot measure                                                                                                                                                                                       |
 | Retries by level and event             | `sum by (agro_retry_level, agro_event_name) (increase(agro_consumer_retry_messages_total{job="consumer-worker"}[$__rate_interval]))`                                                                                                                                                                                    |
 | DLQ messages by event and reason       | `sum by (agro_event_name, agro_dlq_reason) (increase(agro_consumer_dlq_messages_total{job="consumer-worker"}[$__rate_interval]))`                                                                                                                                                                                       |
+| Consumer group joins                   | `sum(increase(agro_consumer_group_joins_total{job="consumer-worker"}[$__rate_interval]))` — a burst means the group is rebalancing                                                                                                                                                                                      |
 | Failed traces (Tempo, TraceQL)         | `{status=error}`, any process; the Route control does not apply                                                                                                                                                                                                                                                         |
 | Slow requests: traces (Tempo, TraceQL) | `{resource.service.name="agro-api" && kind=server && span.http.route=~"$route" && ((span.http.request.method=~"GET\|HEAD" && duration>100ms) \|\| (span.http.request.method=~"POST\|PUT\|PATCH\|DELETE" && duration>150ms))}`                                                                                           |
 
@@ -108,6 +110,14 @@ Every rule filters `deployment_environment_name="local"` and reads its datasourc
 - **Query** (Loki): `count_over_time({deployment_environment_name="local"} |= "MongoDB connection failed after all attempts" [5m])`, fires above `0`. Severity `critical`.
 - **Covers** a process that gives up after its 3 connection attempts and exits: its heartbeat age never reaches 60 s. The rule matches the fixed message of `MongoClientFactory`; changing that text means changing the rule.
 
+### Consumer group keeps rebalancing
+
+- **Query**: `sum(increase(agro_consumer_group_joins_total{job="consumer-worker"}[15m]))`, fires above `10` at once. Severity `critical`.
+- **Threshold**: `increase` extrapolates to the window, so it compares an estimate rather than an exact count; five redeploys in a row measured 6.07 for 5 real joins, which is why the threshold is `10`. The value is provisional until it is reviewed against real redeploys.
+- **No data**: `Normal` (consumer worker not running or exporting).
+- **Covers** a worker that keeps leaving and rejoining its group and so barely consumes. It does not cover a worker that crashes and restarts in a loop: its counter restarts at `0` with each process.
+- **When it fires**: the panel "Consumer group joins" shows when the burst began; check the consumer worker's warnings (`{service_name="consumer-worker"} | detected_level="warn"`), a slow message holding the batch past the session timeout, and the broker (`docker ps`, Kafka UI). The rule resolves on its own 15 minutes after the last join.
+
 ## Everyday queries
 
 Run them in Grafana → Explore → Prometheus.
@@ -132,6 +142,6 @@ The files are the source of truth.
 ## Limitations
 
 - Counters live in the process: a restart starts them again from `0`. `rate` and `increase` handle the reset.
-- A counter series that appears with its first increment hides that increment from `increase`. The retry and DLQ series start at `0` when the consumer worker starts, so the first dead letter fires the alert. HTTP series are new for each route and status: the stack passes `--enable-feature=created-timestamp-zero-ingestion` to Prometheus so that the first 5xx burst of a route counts too.
+- A counter series that appears with its first increment hides that increment from `increase`. The retry, DLQ and group join series start at `0` when the consumer worker starts, so the first dead letter fires the alert. HTTP series are new for each route and status: the stack passes `--enable-feature=created-timestamp-zero-ingestion` to Prometheus so that the first 5xx burst of a route counts too.
 - Locally, two copies of the same process would write the same series: there is no replica id outside Railway. The outbox lag uses `max` for that reason.
 - No notification leaves the machine.

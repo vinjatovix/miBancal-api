@@ -45,7 +45,8 @@ import { MongoUnitOfWork } from '../../Contexts/shared/infrastructure/persistenc
 import {
   agroMeter,
   DependencyHeartbeatGauge,
-  OtelConsumerFailureMetrics
+  OtelConsumerFailureMetrics,
+  OtelConsumerGroupMetrics
 } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type {
   ConsumerContainer,
@@ -137,6 +138,9 @@ export function createConsumerContainer({
           eventNames: consumedEventNames(container),
           retryLevels: config.retry.levels.map((level) => level.label)
         })
+    ).singleton(),
+    consumerGroupMetrics: asFunction(
+      () => new OtelConsumerGroupMetrics({ meter: agroMeter() })
     ).singleton(),
     dependencyHeartbeatGauge: asFunction(
       () =>

@@ -1,4 +1,5 @@
 export { ConsumerDispatcher } from './ConsumerDispatcher.js';
+export type { ConsumerGroupMetrics } from './ConsumerGroupMetrics.js';
 export type {
   ConsumerFailureMetrics,
   DeadLetterReason

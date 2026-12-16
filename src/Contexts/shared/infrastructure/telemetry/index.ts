@@ -11,6 +11,10 @@ export {
   reportMissingInstrumentation
 } from './instrumentationMarker.js';
 export {
+  OtelConsumerGroupMetrics,
+  type OtelConsumerGroupMetricsDependencies
+} from './OtelConsumerGroupMetrics.js';
+export {
   OtelConsumerFailureMetrics,
   type OtelConsumerFailureMetricsDependencies
 } from './OtelConsumerFailureMetrics.js';

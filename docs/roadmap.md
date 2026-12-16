@@ -1244,10 +1244,12 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Move the logger interface, its OTLP and console formats and the telemetry start and stop into a versioned package with its own repository and CI, and install it in the API.
   ```
 
-## Iteration 45f (Proposal, unscheduled): Alert on a Consumer Group That Keeps Rebalancing
+## Iteration 45f: Alert on a Consumer Group That Keeps Rebalancing
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
+- **Status**: ✅ Delivered (2026-12-16, branch `128-kafka-rebalance-alert`). `agro.consumer.group.joins` counts the group joins of the consumer worker, the `Agro · Metrics` dashboard shows them and the prod alert `Consumer group keeps rebalancing` fires above 10 joins (a first threshold of 6 fired on five consecutive redeploys, whose 5 real joins `increase` extrapolated to 6.07) in 15 minutes.
+- **Follow-up (2026-12-16, not blocking closure)**: review the threshold of 10 against the joins of real redeploys in Grafana Cloud and adjust it in the rule file, the runbook and the module spec together.
 - **Value delivered**: A consumer worker stuck rejoining its Kafka group, and so barely processing events, raises an alert instead of passing unnoticed among warnings.
 - **Why now**: kafkajs logs a broker's error reply at `error` and then retries it, so every redeploy added about 36 errors (`Response Heartbeat` during a rebalance) to the dev dashboard. `kafkaLogCreator` now writes those replies as warnings. The consumer, the producer and the broker pool still log their own failures as errors (a consumer crash, `Failed to send messages`, `Failed to connect to broker`), so a failure the client cannot recover from still reaches the error level, but a rebalance loop does not crash the consumer, so today it would show only as a steady flow of warnings: nothing measures consumer lag or group joins.
 - **Definition of Done**: The consumer worker counts its group joins (kafkajs `consumer.events.GROUP_JOIN`) as a metric with no unbounded labels, the dashboard shows it, and a prod alert rule fires when the joins in a window exceed what a redeploy causes (threshold set with real traffic).

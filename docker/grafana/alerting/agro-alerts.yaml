@@ -316,3 +316,54 @@ groups:
             matches the fixed message of MongoClientFactory; changing that
             text means changing this rule.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#mongodb-connection-failed-at-start
+
+      - uid: agro-consumer-rebalance-loop
+        title: Consumer group keeps rebalancing
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
+            model:
+              refId: A
+              expr: sum(increase(agro_consumer_group_joins_total{deployment_environment_name="local",job="consumer-worker"}[15m]))
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [10]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: The consumer worker joined its consumer group more than 10 times in 15 minutes.
+          description: >-
+            The worker keeps leaving and rejoining its group, so it spends its
+            time rebalancing instead of consuming. A normal redeploy joins a
+            few times and stays below the threshold. The rule resolves on its
+            own once 15 minutes pass without new joins.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#consumer-group-keeps-rebalancing
