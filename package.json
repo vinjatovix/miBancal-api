@@ -47,7 +47,7 @@
     "test:unit:leaks": "cross-env NODE_ENV=test jest --detectOpenHandles --runInBand --coverage=false",
     "test:features": "cross-env NODE_ENV=test NODE_OPTIONS='--loader ts-node/esm' cucumber-js",
     "debug:features": "cross-env NODE_ENV=test NODE_OPTIONS='--loader ts-node/esm' node --inspect-brk ./node_modules/@cucumber/cucumber/bin/cucumber-js",
-    "grafana:upload": "tsx ./scripts/uploadGrafanaCloud.ts",
+    "grafana:upload": "tsx --env-file-if-exists=.env ./scripts/uploadGrafanaCloud.ts",
     "bench:catalog-read": "cross-env NODE_ENV=test tsx ./scripts/bench/catalogReadMapping.ts",
     "prepare": "husky"
   },

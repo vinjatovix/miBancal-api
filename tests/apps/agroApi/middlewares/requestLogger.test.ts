@@ -21,6 +21,7 @@ const ABORTED = 'http.request.aborted';
 const PATH = 'url.path';
 const CLIENT_ADDRESS = 'client.address';
 const USER_AGENT = 'user_agent.original';
+const CLOUDFLARE_WORKER = 'cloudflare.worker';
 
 type Handled = {
   logger: RecordingLogger;
@@ -73,7 +74,8 @@ describe('request logger middleware', () => {
             'x-request-id': 'qs-1',
             'user-agent': 'curl/8.0',
             origin: 'https://app.example',
-            referer: 'https://app.example/garden'
+            referer: 'https://app.example/garden',
+            'cf-worker': 'scanner.example'
           }
         }),
         buildFakeResponse({ statusCode: 204 })
@@ -90,14 +92,21 @@ describe('request logger middleware', () => {
         [CLIENT_ADDRESS]: '203.0.113.7',
         [USER_AGENT]: 'curl/8.0',
         origin: 'https://app.example',
-        referer: 'https://app.example/garden'
+        referer: 'https://app.example/garden',
+        [CLOUDFLARE_WORKER]: 'scanner.example'
       });
     });
 
     it('should leave out the fields whose header is missing', () => {
       const fields = completedFields();
 
-      for (const name of [REQUEST_ID, USER_AGENT, 'origin', 'referer']) {
+      for (const name of [
+        REQUEST_ID,
+        USER_AGENT,
+        'origin',
+        'referer',
+        CLOUDFLARE_WORKER
+      ]) {
         expect(fields).not.toHaveProperty([name]);
       }
     });

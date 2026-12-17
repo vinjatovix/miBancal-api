@@ -12,7 +12,8 @@ const REQUEST_ATTRIBUTE_NAMES = {
   aborted: 'http.request.aborted',
   userAgent: 'user_agent.original',
   origin: 'origin',
-  referer: 'referer'
+  referer: 'referer',
+  cloudflareWorker: 'cloudflare.worker'
 } as const;
 
 const roundToHundredths = (value: number): number =>
@@ -41,6 +42,12 @@ const requestEntryFields = (
     ...optionalField(
       REQUEST_ATTRIBUTE_NAMES.referer,
       referer && stripQueryAndFragment(referer)
+    ),
+    // Cloudflare names the zone whose Worker sent the request; anyone who
+    // reaches the origin directly can forge it, so it only guides a report.
+    ...optionalField(
+      REQUEST_ATTRIBUTE_NAMES.cloudflareWorker,
+      req.get('cf-worker')
     )
   };
 };

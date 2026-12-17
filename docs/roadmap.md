@@ -878,12 +878,12 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - Today `express-rate-limit` keeps its counters in the memory of each process.
   - With N replicas, each limit grows N times: the five failed logins allowed per 15 minutes become 5 × N.
   - Options: a shared store such as Redis, or Cloudflare rate-limiting rules in front of the API.
-  - Client IPs need no change while Railway balances its own replicas: `TRUST_PROXY_HOPS` stays `2`. A load balancer of our own in front would add one hop.
-- **Proposal (from the Iteration 45 planning, 2026-12-14, not yet decided)**: check client addresses that fall in Cloudflare's own ranges.
-  - A dev request log showed `client.address = 104.22.118.19`, a Cloudflare address. Most entries show real client addresses, so `TRUST_PROXY_HOPS=2` works for normal traffic.
-  - The likely causes are requests sent from inside Cloudflare's network, such as Cloudflare WARP or a request that Cloudflare itself generates.
-  - Count them in Loki over 7 days: ``sum by (client_address) (count_over_time({service_name="agro-api"} | client_address=~`104\.(1[6-9]|2[0-7])\..*|172\.(6[4-9]|7[01])\..*` [7d]))``.
-  - Act only if they are frequent, because they also share one rate-limit budget. Options then: trust Cloudflare's published ranges, or read `CF-Connecting-IP` once the origin accepts only Cloudflare traffic.
+  - Client IPs need no change while Railway balances its own replicas: the socket peer stays Railway's proxy. A load balancer of our own in front would have to be trusted too (`isTrustedProxy`).
+- **Decided and done (2026-12-16, branch `129-client-ip-cloudflare`)**: trust Cloudflare's published ranges instead of a fixed hop count.
+  - The Cloudflare proxy is sometimes switched off, because LaLiga's court-ordered blocks in Spain cut access to Cloudflare addresses on match days. With the proxy off, the old `TRUST_PROXY_HOPS=2` reached into an `X-Forwarded-For` entry the client wrote itself, so any client could pick the address the rate limiters counted. A count of 1 would instead put every user behind the same Cloudflare edge into one budget.
+  - Express now trusts the socket peer (Railway's proxy) and, past it, only addresses in Cloudflare's published ranges (`src/shared/infrastructure/http/trustedProxy.ts`, ranges in `cloudflareAddresses.ts`). The real client is resolved with the proxy on or off, and an address the client writes is never taken unless the request already leaves from Cloudflare's published ranges (a Worker, below). WARP egress addresses are not in those ranges, so WARP users cannot forge either. `TRUST_PROXY_HOPS` is gone; the Railway variable can be deleted.
+  - `CF-Connecting-IP` is not read: it is absent with the proxy off, and with the proxy off anyone can send it.
+  - Requests sent from a Cloudflare Worker still show a Cloudflare address, which is where they really come from (two `.env` and WordPress scans in prod on 2026-12-16). A Worker can still forge `X-Forwarded-For` entries to the left of its own address; this is accepted. The request log now carries `cloudflare.worker` (the `CF-Worker` header, the zone that runs the Worker) so such traffic can be reported to Cloudflare.
 
 ---
 
@@ -1259,6 +1259,30 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   ALERT ON A CONSUMER GROUP THAT KEEPS REBALANCING
   WHY: A consumer stuck rejoining its Kafka group processes almost nothing and logs only warnings, so nobody notices.
   WHAT: Count the consumer worker's group joins as a metric, show it on the dashboard and add a prod alert when joins exceed what a redeploy causes.
+  ```
+
+## Iteration 45g (Proposal, unscheduled): Watch Attacks and Unusual Requests
+
+**Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
+
+- **Status**: ⬜ Proposal (2026-12-17, from the review of the Cloudflare client-address work on branch `129-client-ip-cloudflare`). Not yet decided.
+- **Value delivered**: The clients that push hardest against the API are visible by address, a distributed attack on sign-in raises an alert, and the dashboard separates background scanning from targeted probing.
+- **Why**: Since branch `129-client-ip-cloudflare`, `client.address` is the real client with the Cloudflare proxy on or off, and the `Agro · Logs` dashboard ranks the clients with most failed requests. Three gaps remain:
+  - The global rate limiter runs before the request logger, so its `429` answers reach only the request metric, which has no client address: a client disappears from the logs exactly when it turns aggressive. The `429` answers of the sign-in, registration and password-reset limiters are logged, but nothing says which limiter fired.
+  - The sign-in limiter counts per address (5 failed attempts in 15 minutes). Credential stuffing spread over many addresses never trips it, and no alert counts failed sign-ins overall.
+  - Scanners (`unmatched` paths such as `/.env`, `/wp-admin`, `/firebase-key.json`, all `404`) and probing of real routes (`401`/`403` on route templates) share one panel today.
+- **Definition of Done**:
+  - Each rate limiter (global, sign-in, registration, password reset, per user) writes one `warn` `Rate limit reached` when a client uses up its budget, with `client.address`, the limiter name, `http.route` and `url.path`: one entry per client and window, not one per rejected request, so a flood cannot exhaust the Grafana Cloud log quota.
+  - A prod alert rule fires when failed sign-ins (`401` on the sign-in routes, all clients together) exceed a threshold in 15 minutes (first value 50, tuned with real traffic). Scanners get no alert: they are constant background noise.
+  - A **Security** row in `Agro · Logs` shows `unmatched` requests over time (the scanning baseline), `401` and `403` on real routes by client, rate limits reached by limiter, and the clients with most failed requests (moved from the API row).
+  - The runbook lists the LogQL queries and what to do with each finding (report a Cloudflare Worker zone, block at Cloudflare's edge when the proxy is on).
+- **Open questions**: which routes count as sign-in for the alert (local, Google and GitHub sign-in, activation); the alert threshold; whether `Rate limit reached` also feeds a metric.
+- **Dependencies**: Branch `129-client-ip-cloudflare` (trusted client address and `cloudflare.worker`); Iteration 45 (alert rules in Grafana Cloud).
+- **Prompt for /speckit.specify**:
+  ```text
+  WATCH ATTACKS AND UNUSUAL REQUESTS
+  WHY: Rate-limited clients leave no address in the logs, sign-in attacks spread over many addresses raise no alert, and scanners hide targeted probing.
+  WHAT: Log once per client and window when a rate limiter fires, alert in prod on failed sign-ins across all clients, and add a Security row to the logs dashboard with scanning, probing and rate-limit panels.
   ```
 
 ---

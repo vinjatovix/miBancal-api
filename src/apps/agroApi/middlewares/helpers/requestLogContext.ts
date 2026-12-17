@@ -5,7 +5,7 @@ const UNMATCHED_ROUTE = 'unmatched';
 
 const QUERY_OR_FRAGMENT = /[?#]/;
 
-// Express resolves `req.ip` through the trusted proxy hops only; the raw
+// Express resolves `req.ip` through the trusted proxies only; the raw
 // X-Forwarded-For header is whatever the client chose to send.
 export const getClientAddress = (req: Request): string =>
   req.ip ?? req.socket.remoteAddress ?? 'unknown';

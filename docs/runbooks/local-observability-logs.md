@@ -53,23 +53,24 @@ Only two **labels**:
 
 Everything else is **structured metadata**: filter it after the selector (`{…} | field="value"`), never inside the braces. Dots in OTLP names become underscores.
 
-| Field in Loki                                                 | What it holds                                                                                         |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `detected_level`                                              | `debug`, `info`, `warn` or `error` (`severity_text` holds the same value)                             |
-| `component`                                                   | the logger's name (`agroAPI`, `outboxWorker`, a controller…)                                          |
-| `exception_type`, `exception_message`, `exception_stacktrace` | the error logged with a `warn` or `error` entry                                                       |
-| any meta key                                                  | the extra fields the code passed, nested maps flattened with `_`                                      |
-| `http_request_method`                                         | request logs: `GET`, `POST`…                                                                          |
-| `http_route`                                                  | request logs: route template (`/api/v1/beds/:id`), or `unmatched` with no route                       |
-| `http_response_status_code`                                   | request logs: status sent                                                                             |
-| `http_server_request_duration_ms`                             | request logs: duration in milliseconds, two decimals                                                  |
-| `request_id`                                                  | request logs: the `x-request-id` header; absent when the request did not send it                      |
-| `http_request_aborted`                                        | request logs: `true` when the client cut the request before the response ended                        |
-| `url_path`, `client_address`                                  | request logs, authentication rejections and unexpected API errors: path without query, client address |
-| `user_agent_original`, `origin`, `referer`                    | request logs: the headers when the request sent them; `referer` without its query                     |
-| `userId`                                                      | authentication logs: the account signed in, registered or changed                                     |
-| `reason`                                                      | authentication rejections: `missing_bearer`, `invalid_token`, `insufficient_role`…                    |
-| `host_*`, `process_*`                                         | machine and process that wrote the entry                                                              |
+| Field in Loki                                                 | What it holds                                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `detected_level`                                              | `debug`, `info`, `warn` or `error` (`severity_text` holds the same value)                              |
+| `component`                                                   | the logger's name (`agroAPI`, `outboxWorker`, a controller…)                                           |
+| `exception_type`, `exception_message`, `exception_stacktrace` | the error logged with a `warn` or `error` entry                                                        |
+| any meta key                                                  | the extra fields the code passed, nested maps flattened with `_`                                       |
+| `http_request_method`                                         | request logs: `GET`, `POST`…                                                                           |
+| `http_route`                                                  | request logs: route template (`/api/v1/beds/:id`), or `unmatched` with no route                        |
+| `http_response_status_code`                                   | request logs: status sent                                                                              |
+| `http_server_request_duration_ms`                             | request logs: duration in milliseconds, two decimals                                                   |
+| `request_id`                                                  | request logs: the `x-request-id` header; absent when the request did not send it                       |
+| `http_request_aborted`                                        | request logs: `true` when the client cut the request before the response ended                         |
+| `url_path`, `client_address`                                  | request logs, authentication rejections and unexpected API errors: path without query, client address  |
+| `user_agent_original`, `origin`, `referer`                    | request logs: the headers when the request sent them; `referer` without its query                      |
+| `cloudflare_worker`                                           | request logs: the `CF-Worker` header, the zone whose Worker sent the request; forgeable off Cloudflare |
+| `userId`                                                      | authentication logs: the account signed in, registered or changed                                      |
+| `reason`                                                      | authentication rejections: `missing_bearer`, `invalid_token`, `insufficient_role`…                     |
+| `host_*`, `process_*`                                         | machine and process that wrote the entry                                                               |
 
 No field holds the query string. The message text is fixed; the path is in `url_path` (as the client asked for it: `/api/v1/plants/tomato`, not the template).
 
@@ -90,14 +91,14 @@ Run them in Grafana → Explore → Loki. The dashboard queries use `$__auto`, G
 
 Grafana → Dashboards → **Agro · Logs**, loaded from the repo on start. **Logs** picks the Loki datasource (default `loki`) and **Environment** one environment at a time (default `local`); every query filters `deployment_environment_name="$environment"`, so the same file serves the Grafana Cloud stack with `dev` or `prod`. Three more controls filter it: **Service** and **Level** (several values, or All) and **Search**, a text that a log line must contain, without regard to case. Service filters the Errors and Warnings counters, the Search row and the two Services charts; Level and Search filter only the Search row. The API panels always show `agro-api`.
 
-| Row      | Panels                                                                                                                                                                                  |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (top)    | counters for the selected time range: requests, 5xx, 4xx, p95 latency, errors, warnings                                                                                                 |
-| Search   | entries per level over time, and the entries themselves; expand one to see its fields                                                                                                   |
-| API      | requests per status code, the 10 route templates with the highest p95, the 10 busiest routes, failed requests (status 400 or more) and requests over the 100 ms read latency budget     |
-| Services | entries per service, warnings and errors per service, events the consumer worker dead-lettered (`event="domain-event.dead-lettered"`), and the warnings and errors of the three workers |
+| Row      | Panels                                                                                                                                                                                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (top)    | counters for the selected time range: requests, 5xx, 4xx, p95 latency, errors, warnings                                                                                                                                                                                 |
+| Search   | entries per level over time, and the entries themselves; expand one to see its fields                                                                                                                                                                                   |
+| API      | requests per status code, the 10 route templates with the highest p95, the 10 busiest routes, failed requests (status 400 or more) with their client, the 10 clients with most failed requests (scanners show up here) and requests over the 100 ms read latency budget |
+| Services | entries per service, warnings and errors per service, events the consumer worker dead-lettered (`event="domain-event.dead-lettered"`), and the warnings and errors of the three workers                                                                                 |
 
-Request panels keep only request logs with `| http_response_status_code!=""` (authentication rejections and unexpected errors also carry `http_route`). The message of a request log is fixed, so the request lists and the dashboard search add method, path, status, duration, request id, client network and user agent to the line with `line_format`. The queries are in `docker/grafana/dashboards/agro-logs.json`, and each is a LogQL query you can paste into Explore.
+Request panels keep only request logs with `| http_response_status_code!=""` (authentication rejections and unexpected errors also carry `http_route`). The message of a request log is fixed, so the request lists and the dashboard search add method, path, status, duration, request id, client address, user agent and Cloudflare Worker zone (`cf-worker=`, only when the request came from a Worker) to the line with `line_format`. A Cloudflare address in **Clients with most failed requests** next to a Worker zone is traffic sent from a Cloudflare Worker; report the zone to Cloudflare. The queries are in `docker/grafana/dashboards/agro-logs.json`, and each is a LogQL query you can paste into Explore.
 
 ### Search in Logs Drilldown
 
@@ -154,6 +155,12 @@ Number of 5xx responses per route template in the last hour:
 
 ```logql
 sum by (http_route) (count_over_time({service_name="agro-api"} | http_response_status_code >= 500 [1h]))
+```
+
+Clients behind the most failed requests in the last day, with the Worker zone when a Cloudflare Worker sent them:
+
+```logql
+topk(10, sum by (client_address, cloudflare_worker) (count_over_time({service_name="agro-api"} | http_response_status_code >= 400 [1d])))
 ```
 
 Requests the client cut before the response ended (logged as `warn`):
