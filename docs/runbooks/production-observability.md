@@ -55,12 +55,11 @@ Lines with `"service":"telemetry"` come from the export itself. They go to the c
 The files under `docker/grafana/` are the only source. The local stack loads them on start. Grafana Cloud receives them through the upload script:
 
 ```bash
-GRAFANA_CLOUD_URL=https://<stack>.grafana.net \
-GRAFANA_CLOUD_TOKEN=glsa_… \
 npm run grafana:upload
 ```
 
-- The token is a service-account token with dashboard and alerting write scopes. Keep it in your shell, never in a file of the repository.
+- The script reads `GRAFANA_CLOUD_URL` (`https://<stack>.grafana.net`) and `GRAFANA_CLOUD_TOKEN` from your local `.env`, which git ignores (see `.env_example`). A value exported in the shell wins over the file, so `GRAFANA_CLOUD_TOKEN=glsa_… npm run grafana:upload` still works for a one-off token.
+- The token is a service-account token with dashboard and alerting write scopes. Keep it in `.env` or in your shell, never in a file git tracks.
 - The script renders the rules for `prod` with the Cloud datasources (`grafanacloud-prom`, `grafanacloud-logs`), finds or creates the folder `Agro`, uploads both dashboards and every rule group, and prints one line per item.
 - It stops before any request when a variable or a placeholder is missing, and at the first refused request, naming the item and the HTTP status.
 - A second run changes nothing.

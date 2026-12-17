@@ -527,7 +527,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "sum by (detected_level) (count_over_time({deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=~\"$level\" | line_format `{{__line__}}{{if .url_path}} {{.http_request_method}} {{.url_path}}{{end}}{{if .http_response_status_code}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms{{end}}{{if .request_id}} requestId={{.request_id}}{{end}}{{if .client_address}} {{.client_address}}{{end}}{{if .user_agent_original}} ua=\"{{.user_agent_original}}\"{{end}}` |~ `(?i)${search:regex}` [$__auto]))",
+          "expr": "sum by (detected_level) (count_over_time({deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=~\"$level\" | line_format `{{__line__}}{{if .url_path}} {{.http_request_method}} {{.url_path}}{{end}}{{if .http_response_status_code}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms{{end}}{{if .request_id}} requestId={{.request_id}}{{end}}{{if .client_address}} {{.client_address}}{{end}}{{if .user_agent_original}} ua=\"{{.user_agent_original}}\"{{end}}{{if .cloudflare_worker}} cf-worker={{.cloudflare_worker}}{{end}}` |~ `(?i)${search:regex}` [$__auto]))",
           "editorMode": "code",
           "queryType": "range",
           "legendFormat": "{{detected_level}}"
@@ -567,7 +567,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "{deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=~\"$level\" | line_format `{{__line__}}{{if .url_path}} {{.http_request_method}} {{.url_path}}{{end}}{{if .http_response_status_code}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms{{end}}{{if .request_id}} requestId={{.request_id}}{{end}}{{if .client_address}} {{.client_address}}{{end}}{{if .user_agent_original}} ua=\"{{.user_agent_original}}\"{{end}}` |~ `(?i)${search:regex}`",
+          "expr": "{deployment_environment_name=\"$environment\", service_name=~\"$service\"} | detected_level=~\"$level\" | line_format `{{__line__}}{{if .url_path}} {{.http_request_method}} {{.url_path}}{{end}}{{if .http_response_status_code}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms{{end}}{{if .request_id}} requestId={{.request_id}}{{end}}{{if .client_address}} {{.client_address}}{{end}}{{if .user_agent_original}} ua=\"{{.user_agent_original}}\"{{end}}{{if .cloudflare_worker}} cf-worker={{.cloudflare_worker}}{{end}}` |~ `(?i)${search:regex}`",
           "editorMode": "code",
           "queryType": "range"
         }
@@ -696,8 +696,9 @@
     },
     {
       "id": 13,
-      "type": "bargauge",
+      "type": "table",
       "title": "Busiest routes",
+      "description": "The 10 route templates with most requests in the selected time range.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
@@ -710,27 +711,104 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "min": 0,
-          "color": {
-            "mode": "continuous-BlYlRd"
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
       },
       "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "valueMode": "text",
-        "namePlacement": "top",
-        "reduceOptions": {
-          "calcs": ["lastNotNull"],
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": ["sum"],
           "fields": "",
-          "values": false
+          "countRows": false
         }
       },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "http_request_method": 0,
+              "http_route": 1,
+              "Value": 2,
+              "Value #A": 2
+            },
+            "renameByName": {
+              "http_request_method": "Method",
+              "http_route": "Route",
+              "Value": "Requests",
+              "Value #A": "Requests"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Requests",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
       "targets": [
         {
           "refId": "A",
@@ -740,8 +818,7 @@
           },
           "expr": "topk(10, sum by (http_request_method, http_route) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_route!=\"unmatched\" [$__range])))",
           "editorMode": "code",
-          "queryType": "instant",
-          "legendFormat": "{{http_request_method}} {{http_route}}"
+          "queryType": "instant"
         }
       ]
     },
@@ -777,9 +854,137 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "{deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code >= 400 | line_format `{{.http_request_method}} {{.url_path}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms`",
+          "expr": "{deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code >= 400 | line_format `{{.http_request_method}} {{.url_path}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms {{.client_address}}{{if .cloudflare_worker}} cf-worker={{.cloudflare_worker}}{{end}}`",
           "editorMode": "code",
           "queryType": "range"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "type": "table",
+      "title": "Clients with most failed requests",
+      "description": "The 10 client addresses behind most 4xx and 5xx responses in the selected time range; scanners show up here. A Cloudflare address with a Worker zone is traffic sent from a Cloudflare Worker: report the zone to Cloudflare.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 44
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": ["sum"],
+          "fields": "",
+          "countRows": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "client_address": 0,
+              "cloudflare_worker": 1,
+              "Value": 2,
+              "Value #A": 2
+            },
+            "renameByName": {
+              "client_address": "Client",
+              "cloudflare_worker": "Cloudflare Worker",
+              "Value": "Failed requests",
+              "Value #A": "Failed requests"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Failed requests",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "topk(10, sum by (client_address, cloudflare_worker) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code >= 400 | client_address!=\"\" [$__range])))",
+          "editorMode": "code",
+          "queryType": "instant"
         }
       ]
     },
@@ -794,8 +999,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 24,
-        "x": 0,
+        "w": 12,
+        "x": 12,
         "y": 44
       },
       "options": {
