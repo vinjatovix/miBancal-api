@@ -1657,7 +1657,10 @@ paths:
       summary: Delete location (soft delete)
       description: >
         Check order — authentication, If-Match, then request validation. No
-        query, no body. The name is reusable afterwards.
+        query, no body. The name is reusable afterwards. The location's
+        greenhouses and beds are deleted asynchronously, a few seconds after
+        the response; the beds' crops are retired and their reminders
+        dismissed as for any deleted bed.
       security:
         - bearerAuth: []
       parameters:
@@ -1665,7 +1668,9 @@ paths:
         - $ref: '#/components/parameters/IfMatch'
       responses:
         '204':
-          description: No content
+          description: >-
+            No content. Greenhouses and beds are deleted asynchronously through
+            an outbox domain event.
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':

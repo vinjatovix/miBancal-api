@@ -109,6 +109,40 @@ describe('KafkaEventBusAdapter', () => {
       expect(resolved).toBe(true);
     });
 
+    it('carries causationId in message value when the record has it', async () => {
+      const producer = buildProducer();
+      const adapter = buildAdapter(producer, buildAdmin());
+
+      await adapter.forward(
+        record({ causationId: '0193a000-0000-7000-8000-000000000088' })
+      );
+
+      const sent = producer.send.mock.calls[0]?.[0] as {
+        messages: { value: string }[];
+      };
+      const parsed = JSON.parse(sent.messages[0]?.value ?? '{}') as Record<
+        string,
+        unknown
+      >;
+      expect(parsed.causationId).toBe('0193a000-0000-7000-8000-000000000088');
+    });
+
+    it('has no causationId key in message value when the record does not have it', async () => {
+      const producer = buildProducer();
+      const adapter = buildAdapter(producer, buildAdmin());
+
+      await adapter.forward(record());
+
+      const sent = producer.send.mock.calls[0]?.[0] as {
+        messages: { value: string }[];
+      };
+      const parsed = JSON.parse(sent.messages[0]?.value ?? '{}') as Record<
+        string,
+        unknown
+      >;
+      expect('causationId' in parsed).toBe(false);
+    });
+
     it('rejects when the producer fails to publish', async () => {
       const producer = buildProducer();
       producer.send.mockRejectedValue(new Error('broker unavailable'));

@@ -32,6 +32,24 @@ describe('derivePartitionKey', () => {
     expect(derivePartitionKey(record)).toBe('aggregate-7');
   });
 
+  it('keys a location.deleted record by its aggregateId (the location id)', () => {
+    const record: OutboxRecord = {
+      eventId: '0193a000-0000-7000-8000-000000000002',
+      eventName: 'location.deleted',
+      aggregateId: 'location-42',
+      occurredAt: new Date('2026-12-17T10:00:00.000Z'),
+      payload: {
+        locationId: 'location-42',
+        ownerId: 'grower-1',
+        deletedBy: 'grower-1',
+        occurredAt: '2026-12-17T10:00:00.000Z'
+      },
+      createdAt: new Date('2026-12-17T10:00:01.000Z')
+    };
+
+    expect(derivePartitionKey(record)).toBe('location-42');
+  });
+
   it('ignores empty or non-string scoped ids and uses the next priority', () => {
     expect(derivePartitionKey(buildRecord({ plantInstanceId: '' }))).toBe(
       'aggregate-7'

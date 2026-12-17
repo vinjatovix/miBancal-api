@@ -18,6 +18,7 @@ import {
   type RetryRouter
 } from '../../Contexts/shared/application/consumers/index.js';
 import { type ProcessedEventsRepository } from '../../Contexts/shared/domain/events/index.js';
+import { runWithCausation } from '../../Contexts/shared/infrastructure/outbox/causationScope.js';
 import {
   type DependencyHeartbeatGauge,
   trackMongoHeartbeats
@@ -220,14 +221,14 @@ export class ConsumerWorkerApp {
   }
 
   private startPeriodicTasks(container: ConsumerContainer): void {
-    const sweeper = container.resolve('orphanedCropSweeper');
+    const sweeps = container.resolve('reconciliationSweeps');
     const eraseDueAccounts = container.resolve('eraseDueAccounts');
 
     this.periodicTasks = [
       this.periodicTask(
         'Reconciliation sweep',
         this.consumerConfig.reconciliation.sweepIntervalMs,
-        () => sweeper.sweep()
+        () => sweeps.run()
       ),
       this.periodicTask(
         'Account erasure',
@@ -347,7 +348,9 @@ export class ConsumerWorkerApp {
     attempt: number
   ): Promise<MessageAction> {
     try {
-      await routing.dispatcher.dispatch(context.envelope);
+      await runWithCausation(context.envelope.eventId, () =>
+        routing.dispatcher.dispatch(context.envelope)
+      );
       return { kind: 'resolve' };
     } catch (error: unknown) {
       if (!(error instanceof ConsumerDispatchFailure)) {

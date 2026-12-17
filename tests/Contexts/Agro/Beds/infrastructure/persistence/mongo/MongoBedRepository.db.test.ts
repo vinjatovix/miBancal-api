@@ -1,5 +1,6 @@
 import { asClass } from 'awilix';
 import { Collection, type MongoClient } from 'mongodb';
+import { up as createBedLocationIdIndex } from '../../../../../../../migrations/scripts/20261105120000-bed-location-id-index.js';
 import { up as createBedsSoftDeletedIndex } from '../../../../../../../migrations/scripts/20261117120000-create-beds-soft-deleted-index.js';
 import { randomBedId } from '../../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
@@ -9,6 +10,7 @@ import { MongoBedRepository } from '../../../../../../../src/Contexts/Agro/Beds/
 import type { MongoBedDocument } from '../../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/types/MongoBedDocument.js';
 import { bedDomainMapper } from '../../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
 import { randomUserId } from '../../../../../../../src/Contexts/Auth/domain/UserId.js';
+import type { UnitOfWork } from '../../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import {
   DomainConflictException,
   DomainNotFoundException,
@@ -26,6 +28,7 @@ import { BedFactory } from '../../../domain/mothers/BedFactory.js';
 let context: DbTestContext;
 let repository: BedRepository;
 let client: MongoClient;
+let unitOfWork: UnitOfWork;
 
 async function findExisting(id: string): Promise<Bed> {
   const found = await repository.findById(id);
@@ -44,7 +47,9 @@ describe('MongoBedRepository', () => {
     });
     client = context.client;
     repository = context.container.resolve<BedRepository>('bedRepository');
+    unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
     await createBedsSoftDeletedIndex(client.db());
+    await createBedLocationIdIndex(client.db());
   });
 
   beforeEach(async () => {
@@ -171,6 +176,81 @@ describe('MongoBedRepository', () => {
       await expect(
         repository.findOwnedActiveById(randomBedId(), random.uuid())
       ).resolves.toBeNull();
+    });
+  });
+
+  describe('findActiveByLocation', () => {
+    it("returns only the owner's active beds of that location", async () => {
+      const userId = randomUserId();
+      const locationId = random.uuid();
+      const first = BedFactory.create({ userId, locationId });
+      const second = BedFactory.create({ userId, locationId });
+      await repository.save(first);
+      await repository.save(second);
+
+      const found = await repository.findActiveByLocation(locationId, userId);
+
+      expect(found.map((b) => b.id).sort((a, b) => a.localeCompare(b))).toEqual(
+        [first.id, second.id].sort((a, b) => a.localeCompare(b))
+      );
+    });
+
+    it('excludes deleted beds, beds of another location and beds of another owner', async () => {
+      const userId = randomUserId();
+      const otherUserId = randomUserId();
+      const locationId = random.uuid();
+      const otherLocationId = random.uuid();
+
+      const activeMatch = BedFactory.create({ userId, locationId });
+      const deletedBed = BedFactory.create({ userId, locationId });
+      deletedBed.markAsDeleted('deleter', new Date());
+      const otherLocationBed = BedFactory.create({
+        userId,
+        locationId: otherLocationId
+      });
+      const otherOwnerBed = BedFactory.create({
+        userId: otherUserId,
+        locationId
+      });
+
+      await repository.save(activeMatch);
+      await repository.save(deletedBed);
+      await repository.save(otherLocationBed);
+      await repository.save(otherOwnerBed);
+
+      const found = await repository.findActiveByLocation(locationId, userId);
+
+      expect(found.map((b) => b.id)).toEqual([activeMatch.id]);
+    });
+
+    it('sees a bed written earlier in the same uncommitted transaction inside unitOfWork.run', async () => {
+      const userId = randomUserId();
+      const locationId = random.uuid();
+      const bed = BedFactory.create({ userId, locationId });
+
+      const foundInside = await unitOfWork.run<Bed[]>(async () => {
+        await repository.save(bed);
+        return repository.findActiveByLocation(locationId, userId);
+      });
+
+      expect(foundInside.map((b) => b.id)).toEqual([bed.id]);
+    });
+
+    it('uses the compound index without a collection scan', async () => {
+      const userId = randomUserId();
+      const locationId = random.uuid();
+      const bed = BedFactory.create({ userId, locationId });
+      await repository.save(bed);
+
+      const stages = await planOfTheOnlyFind('beds', () =>
+        repository.findActiveByLocation(locationId, userId)
+      );
+
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'beds_userId_locationId'
+      });
     });
   });
 

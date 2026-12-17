@@ -1,3 +1,4 @@
+import { CASCADE_GRACE_PERIOD_MS } from '../../../../shared/application/consumers/index.js';
 import type { AppLogger } from '../../../../shared/plugins/index.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { OrphanedCropBed, OrphanedCropReader } from '../queries/index.js';
@@ -16,13 +17,6 @@ export type OrphanedCropSweepOutcome = {
   beds: number;
   crops: number;
 };
-
-/**
- * Outlasts the consumer's retry ladder (5 s + 30 s + 5 min by default; the
- * consumer config rejects longer ones), so the sweep only takes over beds the
- * cascade gave up on, never one still in flight.
- */
-export const CASCADE_GRACE_PERIOD_MS = 10 * 60 * 1000;
 
 export class OrphanedCropSweeper {
   private readonly orphanedCropReader: OrphanedCropReader;

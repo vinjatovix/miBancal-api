@@ -3,7 +3,13 @@ import type { Kafka } from 'kafkajs';
 import type { MongoClient } from 'mongodb';
 
 import { createConsumerContainer } from '../../../src/apps/consumerWorker/container.js';
+import { ReconciliationSweeps } from '../../../src/apps/consumerWorker/ReconciliationSweeps.js';
 import { MongoBedRepository } from '../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import { MongoGreenhouseRepository } from '../../../src/Contexts/Agro/Greenhouses/infrastructure/persistence/MongoGreenhouseRepository.js';
+import { DeleteContentsOnLocationDeletedConsumer } from '../../../src/Contexts/Agro/Locations/application/consumers/DeleteContentsOnLocationDeletedConsumer.js';
+import { DeletedLocationSweeper } from '../../../src/Contexts/Agro/Locations/application/services/DeletedLocationSweeper.js';
+import { LocationContentsCascade } from '../../../src/Contexts/Agro/Locations/application/services/LocationContentsCascade.js';
+import { MongoDeletedLocationReader } from '../../../src/Contexts/Agro/Locations/infrastructure/persistence/MongoDeletedLocationReader.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { OrphanedCropSweeper } from '../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import { MongoOrphanedCropReader } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
@@ -29,6 +35,7 @@ import {
   RetryRouter
 } from '../../../src/Contexts/shared/application/consumers/index.js';
 import { KafkaMessagePublisher } from '../../../src/Contexts/shared/infrastructure/consumers/index.js';
+import { MongoOutboxRepository } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoOutboxRepository.js';
 import { MongoProcessedEventsRepository } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
@@ -123,10 +130,22 @@ describe('createConsumerContainer', () => {
     expect(container.resolve('plantRepository')).toBeInstanceOf(
       MongoPlantRepository
     );
+    expect(container.resolve('greenhouseRepository')).toBeInstanceOf(
+      MongoGreenhouseRepository
+    );
+    expect(container.resolve('outboxRepository')).toBeInstanceOf(
+      MongoOutboxRepository
+    );
     expect(container.resolve('unitOfWork')).toBeInstanceOf(MongoUnitOfWork);
     expect(container.resolve('plantLikesCounterConsumer')).toBeInstanceOf(
       PlantLikesCounterConsumer
     );
+    expect(container.resolve('locationContentsCascade')).toBeInstanceOf(
+      LocationContentsCascade
+    );
+    expect(
+      container.resolve('deleteContentsOnLocationDeletedConsumer')
+    ).toBeInstanceOf(DeleteContentsOnLocationDeletedConsumer);
     expect(container.resolve('consumerDispatcher')).toBeInstanceOf(
       ConsumerDispatcher
     );
@@ -151,6 +170,15 @@ describe('createConsumerContainer', () => {
     );
     expect(container.resolve('orphanedCropSweeper')).toBeInstanceOf(
       OrphanedCropSweeper
+    );
+    expect(container.resolve('deletedLocationReader')).toBeInstanceOf(
+      MongoDeletedLocationReader
+    );
+    expect(container.resolve('deletedLocationSweeper')).toBeInstanceOf(
+      DeletedLocationSweeper
+    );
+    expect(container.resolve('reconciliationSweeps')).toBeInstanceOf(
+      ReconciliationSweeps
     );
   });
 
@@ -414,7 +442,8 @@ describe('createConsumerContainer', () => {
       'plant.unliked',
       'bed.deleted',
       'plant-instance.removed',
-      'plant-instance.transplanted'
+      'plant-instance.transplanted',
+      'location.deleted'
     ];
     let inMemory: InMemoryMeter;
 

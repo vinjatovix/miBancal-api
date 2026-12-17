@@ -9,7 +9,7 @@ import {
   getConsumerConfig,
   resetConsumerConfigCache
 } from '../../../../src/apps/consumerWorker/config/consumerConfig.js';
-import { CASCADE_GRACE_PERIOD_MS } from '../../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
+import { CASCADE_GRACE_PERIOD_MS } from '../../../../src/Contexts/shared/application/consumers/index.js';
 
 const CONSUMER_KEYS = [
   'KAFKA_BROKERS',

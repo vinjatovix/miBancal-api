@@ -62,6 +62,7 @@ type MessageValue = {
   aggregateId: string;
   occurredAt: Date;
   payload: object;
+  causationId?: string;
 };
 
 const resolveAcks = (acks: string): number => {
@@ -137,7 +138,10 @@ export class KafkaEventBusAdapter implements ConnectableEventForwarder {
       eventName: record.eventName,
       aggregateId: record.aggregateId,
       occurredAt: record.occurredAt,
-      payload: record.payload
+      payload: record.payload,
+      ...(record.causationId !== undefined
+        ? { causationId: record.causationId }
+        : {})
     };
   }
 
