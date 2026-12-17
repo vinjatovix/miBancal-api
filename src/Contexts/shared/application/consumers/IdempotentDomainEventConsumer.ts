@@ -114,7 +114,10 @@ export abstract class IdempotentDomainEventConsumer<
       ...context,
       eventId,
       eventName,
-      aggregateId
+      aggregateId,
+      ...(envelope.causationId !== undefined
+        ? { causationId: envelope.causationId }
+        : {})
     });
   }
 }

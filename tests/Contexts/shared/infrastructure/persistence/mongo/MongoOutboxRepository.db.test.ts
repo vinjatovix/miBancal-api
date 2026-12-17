@@ -9,6 +9,7 @@ import {
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import type { OutboxRepository } from '../../../../../../src/Contexts/shared/application/outbox/index.js';
 import type { DomainEvent } from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import { runWithCausation } from '../../../../../../src/Contexts/shared/infrastructure/outbox/causationScope.js';
 import {
   createDbTestContext,
   type DbTestContext
@@ -25,6 +26,7 @@ type StoredOutbox = {
   payload: Record<string, unknown>;
   createdAt: Date;
   processedAt?: Date;
+  causationId?: string;
 };
 
 class ForcedFailure extends Error {}
@@ -169,6 +171,30 @@ describe('MongoOutboxRepository (integration)', () => {
       } finally {
         insertMany.mockRestore();
       }
+    });
+  });
+
+  describe('causationId', () => {
+    it('stores causationId when stage runs inside runWithCausation', async () => {
+      const event = bedDeleted();
+      const parentEventId = '0193a000-0000-7000-8000-000000000099';
+
+      await runWithCausation(parentEventId, () =>
+        unitOfWork.run(() => outboxRepository.stage([event]))
+      );
+
+      const doc = await firstStored();
+      expect(doc.causationId).toBe(parentEventId);
+    });
+
+    it('stores no causationId field at all (not null) outside any scope', async () => {
+      const event = bedDeleted();
+
+      await unitOfWork.run(() => outboxRepository.stage([event]));
+
+      const doc = await firstStored();
+      expect('causationId' in doc).toBe(false);
+      expect(doc.causationId).toBeUndefined();
     });
   });
 });

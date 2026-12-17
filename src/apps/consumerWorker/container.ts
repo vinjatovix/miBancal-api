@@ -10,6 +10,13 @@ import { Kafka } from 'kafkajs';
 import type { BedRepository } from '../../Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { MongoBedRepository } from '../../Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
+import type { GreenhouseRepository } from '../../Contexts/Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
+import { MongoGreenhouseRepository } from '../../Contexts/Agro/Greenhouses/infrastructure/persistence/MongoGreenhouseRepository.js';
+import { greenhousePersistenceMapper } from '../../Contexts/Agro/Greenhouses/mappers/greenhousePersistenceMapper.js';
+import { DeleteContentsOnLocationDeletedConsumer } from '../../Contexts/Agro/Locations/application/consumers/DeleteContentsOnLocationDeletedConsumer.js';
+import { DeletedLocationSweeper } from '../../Contexts/Agro/Locations/application/services/DeletedLocationSweeper.js';
+import { LocationContentsCascade } from '../../Contexts/Agro/Locations/application/services/LocationContentsCascade.js';
+import { MongoDeletedLocationReader } from '../../Contexts/Agro/Locations/infrastructure/persistence/MongoDeletedLocationReader.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { OrphanedCropSweeper } from '../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import type { PlantInstanceRepository } from '../../Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -40,6 +47,7 @@ import {
 } from '../../Contexts/shared/application/consumers/index.js';
 import { KafkaMessagePublisher } from '../../Contexts/shared/infrastructure/consumers/index.js';
 import { kafkaLogCreator } from '../../Contexts/shared/infrastructure/consumers/kafkaLogCreator.js';
+import { MongoOutboxRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoOutboxRepository.js';
 import { MongoProcessedEventsRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import {
@@ -48,6 +56,7 @@ import {
   OtelConsumerFailureMetrics,
   OtelConsumerGroupMetrics
 } from '../../Contexts/shared/infrastructure/telemetry/index.js';
+import { ReconciliationSweeps } from './ReconciliationSweeps.js';
 import type {
   ConsumerContainer,
   ConsumerContainerCradle,
@@ -176,6 +185,13 @@ export function createConsumerContainer({
       ({ db: database }: ConsumerContainerCradle): BedRepository =>
         new MongoBedRepository({ db: database, bedPersistenceMapper })
     ).singleton(),
+    greenhouseRepository: asFunction(
+      ({ db: database }: ConsumerContainerCradle): GreenhouseRepository =>
+        new MongoGreenhouseRepository({
+          db: database,
+          greenhousePersistenceMapper
+        })
+    ).singleton(),
     reminderRepository: asFunction(
       ({ db: database }: ConsumerContainerCradle): ReminderRepository =>
         new MongoReminderRepository({
@@ -184,6 +200,7 @@ export function createConsumerContainer({
         })
     ).singleton(),
     clock: asValue(() => new Date()),
+    outboxRepository: asClass(MongoOutboxRepository).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
     plantLikesCounterConsumer: asClass(PlantLikesCounterConsumer).singleton(),
     removeCropsOnBedDeletedConsumer: asClass(
@@ -198,7 +215,14 @@ export function createConsumerContainer({
     dismissRemindersOnBedEmptiedConsumer: asClass(
       DismissRemindersOnBedEmptiedConsumer
     ).singleton(),
+    locationContentsCascade: asClass(LocationContentsCascade).singleton(),
+    deleteContentsOnLocationDeletedConsumer: asClass(
+      DeleteContentsOnLocationDeletedConsumer
+    ).singleton(),
     orphanedCropSweeper: asClass(OrphanedCropSweeper).singleton(),
+    deletedLocationReader: asClass(MongoDeletedLocationReader).singleton(),
+    deletedLocationSweeper: asClass(DeletedLocationSweeper).singleton(),
+    reconciliationSweeps: asClass(ReconciliationSweeps).singleton(),
     authRepository: asClass(MongoAuthRepository).singleton(),
     ownedRecordsEraser: asClass(MongoOwnedRecordsEraser).singleton(),
     sessionLifetimeMs: asFunction(

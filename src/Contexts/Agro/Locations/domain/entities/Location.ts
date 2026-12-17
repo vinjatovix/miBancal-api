@@ -9,6 +9,7 @@ import {
   versionAfter
 } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
+import { LocationDeleted } from '../events/index.js';
 import type { LocationId } from '../LocationId.js';
 import { Latitude } from '../value-objects/Latitude.js';
 import { Longitude } from '../value-objects/Longitude.js';
@@ -234,6 +235,15 @@ export class Location extends AggregateRoot<LocationId> {
     }
 
     this.commit({ status: 'deleted', deletedAt: at }, actor, at);
+
+    this.record(
+      new LocationDeleted({
+        locationId: this.id,
+        ownerId: this.props.userId,
+        deletedBy: actor,
+        occurredAt: at.toISOString()
+      })
+    );
   }
 
   syncVersion(outcome: WriteOutcome): void {

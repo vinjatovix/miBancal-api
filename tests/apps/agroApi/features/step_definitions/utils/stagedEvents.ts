@@ -19,6 +19,9 @@ export const readStagedEnvelopes = async (): Promise<
       doc.occurredAt instanceof Date
         ? doc.occurredAt.toISOString()
         : (doc.occurredAt as string),
-    payload: (doc.payload ?? {}) as KafkaDomainEventEnvelope['payload']
+    payload: (doc.payload ?? {}) as KafkaDomainEventEnvelope['payload'],
+    ...(typeof doc.causationId === 'string'
+      ? { causationId: doc.causationId }
+      : {})
   }));
 };

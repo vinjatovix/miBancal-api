@@ -11,6 +11,7 @@ import type {
   CreateConsumerContainerDeps
 } from '../../../src/apps/consumerWorker/container.js';
 import { ConsumerDispatchFailure } from '../../../src/Contexts/shared/application/consumers/index.js';
+import { currentCausationId } from '../../../src/Contexts/shared/infrastructure/outbox/causationScope.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
 import { createError } from '../../../src/shared/errors/index.js';
 import { buildFakeConsumerGroupMetrics } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/fakeConsumerGroupMetrics.js';
@@ -73,7 +74,13 @@ const CONSUMER_CONFIG = {
   }
 };
 
-type SweepOutcome = { beds: number; crops: number };
+type SweepOutcome = {
+  beds: number;
+  crops: number;
+  locations: number;
+  deletedGreenhouses: number;
+  deletedBeds: number;
+};
 
 type ErasureOutcome = {
   erasedAccounts: number;
@@ -152,10 +159,14 @@ const buildHarness = () => {
     connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
     disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
   };
-  const orphanedCropSweeper = {
-    sweep: jest
-      .fn<Promise<SweepOutcome>, []>()
-      .mockResolvedValue({ beds: 0, crops: 0 })
+  const reconciliationSweeps = {
+    run: jest.fn<Promise<SweepOutcome>, []>().mockResolvedValue({
+      beds: 0,
+      crops: 0,
+      locations: 0,
+      deletedGreenhouses: 0,
+      deletedBeds: 0
+    })
   };
   const eraseDueAccounts = {
     execute: jest.fn<Promise<ErasureOutcome>, []>().mockResolvedValue({
@@ -185,7 +196,7 @@ const buildHarness = () => {
     retryContext,
     messagePublisher,
     kafkaRetryProducer,
-    orphanedCropSweeper,
+    reconciliationSweeps,
     eraseDueAccounts
   };
 
@@ -289,7 +300,7 @@ const buildHarness = () => {
     erasureSchedule,
     sweepTick,
     erasureTick,
-    orphanedCropSweeper,
+    reconciliationSweeps,
     eraseDueAccounts,
     processedEventsRepository,
     resolveOffset,
@@ -492,6 +503,31 @@ describe('ConsumerWorkerApp', () => {
 
       expect(resolveOffset).toHaveBeenCalledWith('1');
       expect(resolveOffset).toHaveBeenCalledWith('2');
+    });
+
+    it('runs dispatch inside runWithCausation with the envelope eventId and resets afterwards', async () => {
+      const { app, consumerDispatcher, triggerBatch } = buildHarness();
+      let observedCausationId: string | undefined;
+
+      consumerDispatcher.dispatch.mockImplementation(() => {
+        observedCausationId = currentCausationId();
+        return Promise.resolve();
+      });
+
+      const eventId = uuidv7();
+      const envelope = JSON.stringify({
+        eventId,
+        eventName: 'plant.liked',
+        aggregateId: uuidv4(),
+        occurredAt: new Date().toISOString(),
+        payload: {}
+      });
+
+      await app.start();
+      await triggerBatch([{ value: envelope, offset: '1' }]);
+
+      expect(observedCausationId).toBe(eventId);
+      expect(currentCausationId()).toBeUndefined();
     });
 
     it('routes a corrupt attempt count straight to the DLQ and resolves', async () => {
@@ -736,7 +772,7 @@ describe('ConsumerWorkerApp', () => {
 
   describe('reconciliation sweep', () => {
     it('schedules the sweep at the configured cadence once the consumer is running', async () => {
-      const { app, scheduleInterval, orphanedCropSweeper } = buildHarness();
+      const { app, scheduleInterval, reconciliationSweeps } = buildHarness();
 
       await app.start();
 
@@ -744,12 +780,18 @@ describe('ConsumerWorkerApp', () => {
         expect.any(Function),
         CONSUMER_CONFIG.reconciliation.sweepIntervalMs
       );
-      expect(orphanedCropSweeper.sweep).not.toHaveBeenCalled();
+      expect(reconciliationSweeps.run).not.toHaveBeenCalled();
     });
 
     it('runs the sweep on every tick and reports what it retired', async () => {
-      const { app, logger, sweepTick, orphanedCropSweeper } = buildHarness();
-      orphanedCropSweeper.sweep.mockResolvedValue({ beds: 2, crops: 5 });
+      const { app, logger, sweepTick, reconciliationSweeps } = buildHarness();
+      reconciliationSweeps.run.mockResolvedValue({
+        beds: 2,
+        crops: 5,
+        locations: 1,
+        deletedGreenhouses: 1,
+        deletedBeds: 2
+      });
       await app.start();
 
       sweepTick();
@@ -757,17 +799,23 @@ describe('ConsumerWorkerApp', () => {
       sweepTick();
       await flushPromises();
 
-      expect(orphanedCropSweeper.sweep).toHaveBeenCalledTimes(2);
+      expect(reconciliationSweeps.run).toHaveBeenCalledTimes(2);
       expect(logger.info).toHaveBeenCalledWith(
         'Reconciliation sweep completed',
-        { beds: 2, crops: 5 }
+        {
+          beds: 2,
+          crops: 5,
+          locations: 1,
+          deletedGreenhouses: 1,
+          deletedBeds: 2
+        }
       );
     });
 
     it('skips a tick while the previous sweep is still running', async () => {
-      const { app, logger, sweepTick, orphanedCropSweeper } = buildHarness();
+      const { app, logger, sweepTick, reconciliationSweeps } = buildHarness();
       let finishSweep: ((outcome: SweepOutcome) => void) | undefined;
-      orphanedCropSweeper.sweep.mockReturnValueOnce(
+      reconciliationSweeps.run.mockReturnValueOnce(
         new Promise<SweepOutcome>((resolve) => {
           finishSweep = resolve;
         })
@@ -777,22 +825,28 @@ describe('ConsumerWorkerApp', () => {
       sweepTick();
       sweepTick();
 
-      expect(orphanedCropSweeper.sweep).toHaveBeenCalledTimes(1);
+      expect(reconciliationSweeps.run).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledWith(
         'Reconciliation sweep still running; skipping this tick'
       );
 
-      finishSweep?.({ beds: 0, crops: 0 });
+      finishSweep?.({
+        beds: 0,
+        crops: 0,
+        locations: 0,
+        deletedGreenhouses: 0,
+        deletedBeds: 0
+      });
       await flushPromises();
       sweepTick();
 
-      expect(orphanedCropSweeper.sweep).toHaveBeenCalledTimes(2);
+      expect(reconciliationSweeps.run).toHaveBeenCalledTimes(2);
     });
 
     it('logs a failed sweep and keeps sweeping on later ticks', async () => {
-      const { app, logger, sweepTick, orphanedCropSweeper } = buildHarness();
+      const { app, logger, sweepTick, reconciliationSweeps } = buildHarness();
       const failure = new Error('database connection lost');
-      orphanedCropSweeper.sweep.mockRejectedValueOnce(failure);
+      reconciliationSweeps.run.mockRejectedValueOnce(failure);
       await app.start();
 
       sweepTick();
@@ -804,14 +858,14 @@ describe('ConsumerWorkerApp', () => {
         'Reconciliation sweep failed',
         failure
       );
-      expect(orphanedCropSweeper.sweep).toHaveBeenCalledTimes(2);
+      expect(reconciliationSweeps.run).toHaveBeenCalledTimes(2);
     });
 
     it('cancels the schedule and lets a running sweep finish before closing Mongo on stop', async () => {
-      const { app, close, sweepSchedule, sweepTick, orphanedCropSweeper } =
+      const { app, close, sweepSchedule, sweepTick, reconciliationSweeps } =
         buildHarness();
       let finishSweep: ((outcome: SweepOutcome) => void) | undefined;
-      orphanedCropSweeper.sweep.mockReturnValueOnce(
+      reconciliationSweeps.run.mockReturnValueOnce(
         new Promise<SweepOutcome>((resolve) => {
           finishSweep = resolve;
         })
@@ -825,7 +879,13 @@ describe('ConsumerWorkerApp', () => {
       expect(sweepSchedule().cancel).toHaveBeenCalledTimes(1);
       expect(close).not.toHaveBeenCalled();
 
-      finishSweep?.({ beds: 0, crops: 0 });
+      finishSweep?.({
+        beds: 0,
+        crops: 0,
+        locations: 0,
+        deletedGreenhouses: 0,
+        deletedBeds: 0
+      });
       await stopping;
 
       expect(close).toHaveBeenCalledTimes(1);

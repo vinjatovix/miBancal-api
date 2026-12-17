@@ -192,7 +192,10 @@ export class RetryRouter {
       attempt: input.attempt,
       failingConsumers: metadata.failingConsumers,
       lastError: metadata.lastError,
-      deadLetteredAt
+      deadLetteredAt,
+      ...(input.envelope.causationId !== undefined
+        ? { causationId: input.envelope.causationId }
+        : {})
     });
 
     return { kind: 'dead-lettered' };

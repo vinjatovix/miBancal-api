@@ -71,6 +71,19 @@ export class BedRepositoryMock
     );
   }
 
+  findActiveByLocation(locationId: string, userId: string): Promise<Bed[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (bed) =>
+            bed.userId === userId &&
+            bed.locationId === locationId &&
+            this.isActive(bed)
+        )
+        .map((bed) => this.toDomain(this.toPrimitives(bed)))
+    );
+  }
+
   findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]> {
     this.findOwnedActiveByIdsMock(ids, userId);
 

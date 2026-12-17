@@ -351,12 +351,33 @@ describe('Location aggregate', () => {
       expect(location.isDeleted()).toBe(true);
     });
 
-    it('rejects deleting an already-deleted location', () => {
+    it('records exactly one location.deleted event with aggregateId, occurredAt and payload', () => {
+      const location = LocationFactory.domainBase({});
+      const at = new Date('2026-12-17T10:00:00.000Z');
+
+      location.markAsDeleted(USER, at);
+      const events = location.pullDomainEvents();
+
+      expect(events).toHaveLength(1);
+      const [event] = events;
+      expect(event?.eventName).toBe('location.deleted');
+      expect(event?.aggregateId).toBe(location.id);
+      expect(event?.occurredAt).toEqual(at);
+      expect(event?.payload).toEqual({
+        locationId: location.id,
+        ownerId: location.userId,
+        deletedBy: USER,
+        occurredAt: at.toISOString()
+      });
+    });
+
+    it('rejects deleting an already-deleted location and records no event', () => {
       const location = LocationFactory.deleted();
 
       const deleteAction = () => location.markAsDeleted(USER, new Date());
 
       expect(deleteAction).toThrow(DomainConflictException);
+      expect(location.pullDomainEvents()).toHaveLength(0);
     });
   });
 

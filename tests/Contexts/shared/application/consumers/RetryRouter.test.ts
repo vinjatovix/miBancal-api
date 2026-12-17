@@ -191,6 +191,56 @@ describe('RetryRouter', () => {
     );
   });
 
+  it('adds causationId to Domain event dead-lettered meta fields when envelope carries one', async () => {
+    const { router, error } = buildHarness();
+    const causationId = uuidv7();
+    const envelope = { ...buildEnvelope(), causationId };
+
+    await router.route({
+      sourceTopic: 'agro.domain.events.retry.5m',
+      key: envelope.aggregateId,
+      value: Buffer.from('{}'),
+      headers: {},
+      attempt: 3,
+      corrupt: false,
+      failure: retryableFailure(),
+      envelope,
+      now: NOW
+    });
+
+    expect(error).toHaveBeenCalledWith(
+      'Domain event dead-lettered',
+      undefined,
+      expect.objectContaining({
+        eventId: envelope.eventId,
+        causationId
+      })
+    );
+  });
+
+  it('omits causationId from Domain event dead-lettered meta fields when envelope lacks one', async () => {
+    const { router, error } = buildHarness();
+    const envelope = buildEnvelope();
+
+    await router.route({
+      sourceTopic: 'agro.domain.events.retry.5m',
+      key: envelope.aggregateId,
+      value: Buffer.from('{}'),
+      headers: {},
+      attempt: 3,
+      corrupt: false,
+      failure: retryableFailure(),
+      envelope,
+      now: NOW
+    });
+
+    const errorCalls = (
+      error as jest.Mock<void, [string, unknown, Record<string, unknown>]>
+    ).mock.calls;
+    const meta = errorCalls[0]?.[2];
+    expect(meta && 'causationId' in meta).toBe(false);
+  });
+
   it('dead-letters an all-non-retryable failure directly without a retry level', async () => {
     const { router, send } = buildHarness();
     const envelope = buildEnvelope();

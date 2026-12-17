@@ -646,4 +646,62 @@ describe('ChangeStreamOutboxTailer', () => {
       expect(status.lastForwardedAt).toBeInstanceOf(Date);
     });
   });
+
+  describe('causationId propagation', () => {
+    it('copies causationId on live insert when present and omits it when absent', async () => {
+      const docWithCausation = {
+        ...outboxDocument('id-1'),
+        causationId: '0193a000-0000-7000-8000-000000000010'
+      };
+      const docWithoutCausation = outboxDocument('id-2');
+      const collection = new FakeOutboxCollection([
+        {
+          inserts: [
+            { _id: { _data: 't1' }, fullDocument: docWithCausation },
+            { _id: { _data: 't2' }, fullDocument: docWithoutCausation }
+          ]
+        }
+      ]);
+      const forwarder = resolvingForwarder();
+      const { tailer } = buildTailer(collection, {}, forwarder);
+
+      await tailer.start();
+
+      expect(forwarder.forward).toHaveBeenCalledTimes(2);
+      expect(forwarder.forward.mock.calls[0]?.[0].causationId).toBe(
+        '0193a000-0000-7000-8000-000000000010'
+      );
+      expect(
+        'causationId' in (forwarder.forward.mock.calls[1]?.[0] ?? {})
+      ).toBe(false);
+    });
+
+    it('copies causationId on fallback drain when present and omits it when absent', async () => {
+      const docWithCausation = {
+        ...outboxDocument('id-2'),
+        causationId: '0193a000-0000-7000-8000-000000000020'
+      };
+      const docWithoutCausation = outboxDocument('id-3');
+      const collection = new FakeOutboxCollection(
+        [{ throwError: mongoError(286) }, { inserts: [] }],
+        [[docWithCausation, docWithoutCausation]]
+      );
+      const forwarder = resolvingForwarder();
+      const { tailer } = buildTailer(
+        collection,
+        { resumeToken: { _data: 'stale' }, lastForwardedId: 'id-1' },
+        forwarder
+      );
+
+      await tailer.start();
+
+      expect(forwarder.forward).toHaveBeenCalledTimes(2);
+      expect(forwarder.forward.mock.calls[0]?.[0].causationId).toBe(
+        '0193a000-0000-7000-8000-000000000020'
+      );
+      expect(
+        'causationId' in (forwarder.forward.mock.calls[1]?.[0] ?? {})
+      ).toBe(false);
+    });
+  });
 });

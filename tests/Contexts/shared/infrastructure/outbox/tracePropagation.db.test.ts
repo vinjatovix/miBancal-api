@@ -21,6 +21,7 @@ import {
   RetryPolicy,
   RetryRouter
 } from '../../../../../src/Contexts/shared/application/consumers/index.js';
+import type { UnitOfWork } from '../../../../../src/Contexts/shared/application/interfaces/index.js';
 import type { OutboxRepository } from '../../../../../src/Contexts/shared/application/outbox/index.js';
 import { KafkaMessagePublisher } from '../../../../../src/Contexts/shared/infrastructure/consumers/index.js';
 import {
@@ -433,5 +434,32 @@ describe('trace propagation through the outbox and Kafka', () => {
 
     expect(deadLetters[0]?.traceparent).toContain(traceId);
     expect(deadLetters[0]?.['x-retry-attempt']).toBe('1');
+  });
+
+  it('propagates trace id and sets causationId when a consumer stages a downstream event', async () => {
+    const rootEvent = bedDeleted();
+    const downstreamEvent = bedDeleted();
+    const unitOfWork = dbContext.container.resolve<UnitOfWork>('unitOfWork');
+
+    onDispatch = async () => {
+      await unitOfWork.run(() => outboxRepository.stage([downstreamEvent]));
+    };
+
+    const stopTailer = await startTailer();
+    const traceId = await stageInRequest(rootEvent);
+    await waitFor(() => consumerSpansOf(rootEvent.eventId).length === 1);
+    await stopTailer();
+
+    const downstreamRecord =
+      (await dbContext.db
+        .collection<{
+          _id: string;
+          traceContext?: { traceparent?: string };
+          causationId?: string;
+        }>('outbox')
+        .findOne({ _id: downstreamEvent.eventId })) ?? null;
+
+    expect(downstreamRecord?.traceContext?.traceparent).toContain(traceId);
+    expect(downstreamRecord?.causationId).toBe(rootEvent.eventId);
   });
 });

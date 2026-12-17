@@ -19,7 +19,8 @@ export const CONSUMER_REGISTRATIONS: readonly DomainEventConsumerComponentKey[] 
     'removeCropsOnBedDeletedConsumer',
     'dismissRemindersOnCropRemovedConsumer',
     'dismissRemindersOnBedDeletedConsumer',
-    'dismissRemindersOnBedEmptiedConsumer'
+    'dismissRemindersOnBedEmptiedConsumer',
+    'deleteContentsOnLocationDeletedConsumer'
   ];
 
 export function consumedEventNames(

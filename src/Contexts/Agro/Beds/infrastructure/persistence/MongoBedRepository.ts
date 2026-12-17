@@ -100,6 +100,24 @@ export class MongoBedRepository
     });
   }
 
+  async findActiveByLocation(
+    locationId: string,
+    userId: string
+  ): Promise<Bed[]> {
+    const documents = await this.collection()
+      .find<MongoBedDocument>(
+        {
+          userId: toMongoId(userId),
+          locationId: toMongoId(locationId),
+          deleted: false
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   async findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]> {
     if (ids.length === 0) return [];
 

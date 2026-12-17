@@ -46,7 +46,7 @@ Every route is auth-guarded and owner-scoped; cross-owner access answers
 | `GET`    | `/api/v1/locations`                      | Paginated `{ data, pagination }`; sortable by `name`, `createdAt`.                                                                                                                                                                                                                                           |
 | `GET`    | `/api/v1/locations/{id}`                 | Strong ETag. Returns location details including spatial attributes.                                                                                                                                                                                                                                          |
 | `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`.                                                                                                                                |
-| `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`.                                                                                                                                                                                                                                                                    |
+| `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`. Stages `location.deleted` in the outbox in the same transaction; the location's greenhouses and beds are deleted asynchronously (ADR 0007).                                                                                                                        |
 | `GET`    | `/api/v1/locations/{id}/layout`          | Placed beds with their active crops (each with `enteredAt`, Iteration 84x, and `seedLotId`/`holeId` when recorded, Iteration 58f), unplaced beds without, and every active greenhouse (§3.3); no companion graph (Iteration 84v). ETag `"<version>-<digest>"` moves with any bed, greenhouse or listed crop. |
 | `POST`   | `/api/v1/beds/{id}/copies`               | Duplicating a bed in the location increments the location version once and returns `ETag: "<version>-<digest>"`.                                                                                                                                                                                             |
 | `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and weather risks (season and infection events) at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                                                                                                                         |
@@ -258,7 +258,9 @@ A write that changes the canvas also raises the location version.
   - **Geographic Snapshot**: see bed.md §4.3 — `CreateBed`/`UpdateBed` accept an
     optional `locationId` that resolves to an owned active `Location` and
     copies its geography into the bed as a static, immutable snapshot.
-    Editing or deleting the source `Location` never changes an existing bed's geographic snapshot.
+    Editing the source `Location` never changes an existing bed's geographic snapshot.
+    Deleting a `Location` soft-deletes the location and asynchronously cascades deletion
+    to its greenhouses and beds (ADR 0007).
   - **Spatial Placement & Layout**: Beds referencing a `locationId` can be positioned
     inside the Location's 2D canvas (`position: { x, y }`, `rotation: 0–359`). The Location
     aggregates placed beds and coordinates validation (preventing overlapping beds and canvas overflow).

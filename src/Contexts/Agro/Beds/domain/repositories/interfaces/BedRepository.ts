@@ -9,6 +9,8 @@ import type { BedPrimitives } from '../../entities/types/BedPrimitives.js';
 export interface BedRepository {
   findById(id: string): Promise<Nullable<Bed>>;
   findOwnedActiveById(id: string, userId: string): Promise<Nullable<Bed>>;
+  /** Active beds of the location owned by `userId`; deleted beds, beds of other locations or foreign ones are left out. */
+  findActiveByLocation(locationId: string, userId: string): Promise<Bed[]>;
   /** Active beds of the owner among `ids`; missing, deleted or foreign ones are left out. */
   findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]>;
   /** Beds of the owner among `ids`, deleted ones included; missing or foreign ones are left out. */
