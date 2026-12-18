@@ -5,6 +5,7 @@ import type { UserSessionInfo } from '../../../../../src/Contexts/Auth/applicati
 import { ExportPersonalData } from '../../../../../src/Contexts/PersonalData/application/index.js';
 import { BedRepositoryMock } from '../../../../Contexts/Agro/Beds/__mocks__/BedRepositoryMock.js';
 import { UserBookmarksRepositoryMock } from '../../../../Contexts/Agro/Bookmarks/__mocks__/UserBookmarksRepositoryMock.js';
+import { CultivationLogEntryRepositoryMock } from '../../../../Contexts/Agro/CultivationLogs/__mocks__/CultivationLogEntryRepositoryMock.js';
 import { GreenhouseRepositoryMock } from '../../../../Contexts/Agro/Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { PlantInstanceRepositoryMock } from '../../../../Contexts/Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
@@ -39,6 +40,7 @@ describe('ExportPersonalDataController', () => {
       greenhouseRepository: new GreenhouseRepositoryMock(),
       seedLotRepository: new SeedLotRepositoryMock(),
       reminderRepository: new ReminderRepositoryMock(),
+      cultivationLogEntryRepository: new CultivationLogEntryRepositoryMock(),
       userBookmarksRepository: new UserBookmarksRepositoryMock(),
       plantLikeRepository: new PlantLikeRepositoryMock(),
       plantNameReader: new PlantNameReaderMock(),

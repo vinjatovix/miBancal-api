@@ -1,6 +1,13 @@
 import type { Nullable } from '../../../shared/domain/types/Nullable.js';
 import type { BedPrimitives } from '../../Agro/Beds/domain/entities/types/BedPrimitives.js';
 import type { UserBookmarksPrimitives } from '../../Agro/Bookmarks/domain/entities/types/UserBookmarksPrimitives.js';
+import type {
+  CultivationLogDetailsByType,
+  CultivationLogEntryPrimitives,
+  CultivationLogType,
+  LoggedProductPrimitives,
+  MeasuredQuantity
+} from '../../Agro/CultivationLogs/domain/entities/types/index.js';
 import type { GreenhousePrimitives } from '../../Agro/Greenhouses/domain/entities/types/GreenhousePrimitives.js';
 import type { LocationPrimitives } from '../../Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import type { TransplantRecordPrimitives } from '../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
@@ -21,6 +28,7 @@ import type {
   ExportedBedPosition,
   ExportedBookmark,
   ExportedCrop,
+  ExportedCultivationLogEntry,
   ExportedGreenhouse,
   ExportedLocation,
   ExportedPlantLike,
@@ -39,11 +47,12 @@ export type OwnedRecords = {
   readonly seedLots: readonly SeedLotPrimitives[];
   readonly greenhouses: readonly GreenhousePrimitives[];
   readonly reminders: readonly ReminderPrimitives[];
+  readonly cultivationLogEntries: readonly CultivationLogEntryPrimitives[];
   readonly bookmarks: Nullable<UserBookmarksPrimitives>;
   readonly plantLikes: readonly PlantLikePrimitives[];
 };
 
-type SortKeys = readonly [string, string];
+type SortKeys = readonly string[];
 
 const optional = <K extends string, V>(
   key: K,
@@ -72,18 +81,17 @@ const compareText = (left: string, right: string): number => {
   return left < right ? -1 : 1;
 };
 
+const compareKeys = (left: SortKeys, right: SortKeys): number =>
+  left.reduce(
+    (order, key, index) => order || compareText(key, right[index] ?? ''),
+    0
+  );
+
 const sortedBy = <T>(
   entries: readonly T[],
   keysOf: (entry: T) => SortKeys
 ): T[] =>
-  [...entries].sort((left, right) => {
-    const [leftFirst, leftSecond] = keysOf(left);
-    const [rightFirst, rightSecond] = keysOf(right);
-
-    return (
-      compareText(leftFirst, rightFirst) || compareText(leftSecond, rightSecond)
-    );
-  });
+  [...entries].sort((left, right) => compareKeys(keysOf(left), keysOf(right)));
 
 const creationThenId = (entry: { createdAt: string; id: string }): SortKeys => [
   entry.createdAt,
@@ -302,6 +310,70 @@ const toReminderExport = (reminder: ReminderPrimitives): ExportedReminder => ({
   updatedAt: instant(reminder.metadata.updatedAt)
 });
 
+const toQuantityExport = <TUnit extends string>({
+  value,
+  unit
+}: MeasuredQuantity<TUnit>): MeasuredQuantity<TUnit> => ({ value, unit });
+
+const toLoggedProductExport = (
+  product: LoggedProductPrimitives
+): LoggedProductPrimitives =>
+  'name' in product
+    ? { name: product.name }
+    : { gardenInputSlug: product.gardenInputSlug };
+
+const LOG_DETAILS_EXPORTS: {
+  readonly [T in CultivationLogType]: (
+    details: CultivationLogDetailsByType[T]
+  ) => CultivationLogDetailsByType[T];
+} = {
+  watering: ({ amountLiters }) => optional('amountLiters', amountLiters),
+  fertilization: ({ product, method, amount, concentration }) => ({
+    product: toLoggedProductExport(product),
+    method,
+    ...optional('amount', mapDefined(amount, toQuantityExport)),
+    ...optional('concentration', mapDefined(concentration, toQuantityExport))
+  }),
+  pruning: ({ kind, intensity }) => ({
+    ...optional('kind', kind),
+    ...optional('intensity', intensity)
+  }),
+  harvest: ({ yieldGrams }) => optional('yieldGrams', yieldGrams),
+  treatment: ({ target, product, amount, concentration, anomalySlug }) => ({
+    target,
+    product: toLoggedProductExport(product),
+    ...optional('amount', mapDefined(amount, toQuantityExport)),
+    ...optional('concentration', mapDefined(concentration, toQuantityExport)),
+    ...optional('anomalySlug', anomalySlug)
+  }),
+  transplant: ({ fromBedId, toBedId }) => ({ fromBedId, toBedId }),
+  recovery: ({ anomalySlug }) => ({ anomalySlug })
+};
+
+const toLogDetailsExport = <T extends CultivationLogType>(
+  type: T,
+  details: CultivationLogDetailsByType[T]
+): CultivationLogDetailsByType[T] => LOG_DETAILS_EXPORTS[type](details);
+
+const toCultivationLogEntryExport = (
+  entry: CultivationLogEntryPrimitives
+): ExportedCultivationLogEntry => ({
+  id: entry.id,
+  scope: entry.scope,
+  bedId: entry.bedId,
+  ...optional('plantInstanceId', entry.plantInstanceId),
+  type: entry.type,
+  date: entry.date,
+  ...optional(
+    'details',
+    mapDefined(entry.details, (details) =>
+      toLogDetailsExport(entry.type, details)
+    )
+  ),
+  ...optional('notes', entry.notes),
+  recordedAt: instant(entry.recordedAt)
+});
+
 const toBookmarkExports = (
   bookmarks: Nullable<UserBookmarksPrimitives>,
   names: PlantNamesById
@@ -347,6 +419,10 @@ export const toPersonalDataSections = (
     creationThenId
   ),
   reminders: sortedBy(records.reminders.map(toReminderExport), creationThenId),
+  cultivationLogEntries: sortedBy(
+    records.cultivationLogEntries.map(toCultivationLogEntryExport),
+    ({ date, recordedAt, id }) => [date, recordedAt, id]
+  ),
   bookmarks: sortedBy(
     toBookmarkExports(records.bookmarks, names),
     ({ bookmarkedAt, plant }) => [bookmarkedAt, plant.id]

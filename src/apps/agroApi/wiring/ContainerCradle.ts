@@ -33,6 +33,12 @@ import type {
 } from '../../../Contexts/Agro/Bookmarks/application/useCases/index.js';
 import type { MongoUserBookmarksRepository } from '../../../Contexts/Agro/Bookmarks/infrastructure/persistence/MongoUserBookmarksRepository.js';
 import type { UserBookmarksPersistenceMapper } from '../../../Contexts/Agro/Bookmarks/mappers/interfaces/UserBookmarksPersistenceMapper.js';
+import type {
+  DeleteCultivationLogEntry,
+  RecordCultivationLogEntry
+} from '../../../Contexts/Agro/CultivationLogs/application/useCases/index.js';
+import type { MongoCultivationLogEntryRepository } from '../../../Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
+import type { CultivationLogEntryPersistenceMapper } from '../../../Contexts/Agro/CultivationLogs/mappers/interfaces/CultivationLogEntryPersistenceMapper.js';
 import type { FamilyReadRepository } from '../../../Contexts/Agro/Families/application/queries/index.js';
 import type {
   CreateFamily,
@@ -354,6 +360,7 @@ export type ContainerCradle = {
   reminderPersistenceMapper: ReminderPersistenceMapper;
   seedLotPersistenceMapper: SeedLotPersistenceMapper;
   greenhousePersistenceMapper: GreenhousePersistenceMapper;
+  cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenceMapper;
   cropSpatialService: CropSpatialService;
   companionEvaluationService: CompanionEvaluationService;
   unitOfWork: UnitOfWork;
@@ -421,6 +428,7 @@ export type ContainerCradle = {
   reminderRepository: MongoReminderRepository;
   seedLotRepository: MongoSeedLotRepository;
   greenhouseRepository: MongoGreenhouseRepository;
+  cultivationLogEntryRepository: MongoCultivationLogEntryRepository;
   seedLotLookup: SeedLotLookup;
   sownSeedReader: SownSeedReader;
   plantRelationReadRepository: PlantRelationReadRepository;
@@ -468,6 +476,8 @@ export type ContainerCradle = {
   updateLocationLayout: UpdateLocationLayout;
   deleteLocation: DeleteLocation;
   createReminder: CreateReminder;
+  recordCultivationLogEntry: RecordCultivationLogEntry;
+  deleteCultivationLogEntry: DeleteCultivationLogEntry;
   createGreenhouse: CreateGreenhouse;
   listGreenhouses: ListGreenhouses;
   getGreenhouse: GetGreenhouse;

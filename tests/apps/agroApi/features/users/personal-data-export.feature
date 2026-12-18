@@ -12,6 +12,7 @@ Feature: Personal data export
     And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
     And the gardener owns a greenhouse and a greenhouse deleted at "2026-11-18T10:00:00.000Z"
+    And the gardener owns a cultivation log entry for a bed and another for a crop
     And a family exists
     And a plant exists
     And the gardener grows, bookmarked and liked the plant
@@ -24,6 +25,7 @@ Feature: Personal data export
     And the export section "crops" lists exactly "growing crop, harvested crop, plant crop"
     And the export section "seedLots" lists exactly "live seed lot, deleted seed lot"
     And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
+    And the export section "cultivationLogEntries" lists exactly "bed entry, crop entry"
     And the export section "greenhouses" lists exactly "active greenhouse, deleted greenhouse"
     And the export section "bookmarks" names exactly the plant
     And the export section "plantLikes" names exactly the plant
@@ -116,6 +118,41 @@ Feature: Personal data export
       """
     And response matches OpenAPI contract
 
+  Scenario: Cultivation log entries appear with the work, its day and when it was recorded
+    Given I am signed in as a gardener
+    And the gardener owns a cultivation log entry for a bed and another for a crop
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "bed entry" of section "cultivationLogEntries" should contain
+      """
+      {
+        "scope": "bed",
+        "type": "watering",
+        "date": "2026-12-10",
+        "details": { "amountLiters": 10 },
+        "notes": "Under the leaves",
+        "recordedAt": "2026-12-10T18:20:00.000Z"
+      }
+      """
+    And the export entry "bed entry" of section "cultivationLogEntries" should not have the field "plantInstanceId"
+    And the export entry "crop entry" of section "cultivationLogEntries" should contain
+      """
+      {
+        "scope": "instance",
+        "type": "pruning",
+        "details": { "kind": "maintenance", "intensity": "low" }
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Every type of logged work appears in the export
+    Given I am signed in as a gardener
+    And the gardener logged every type of work in each scope it allows, with and without its optional details, and with every choice of detail
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "cultivationLogEntries" holds all that work with its details
+    And response matches OpenAPI contract
+
   Scenario: A recent account exports the terms it accepted at sign-up
     Given I am signed in as a gardener
     When I send a GET logged-in request to "/api/v1/users/me/export"
@@ -168,7 +205,7 @@ Feature: Personal data export
     And response matches OpenAPI contract
 
   Scenario: The export never holds another gardener's records
-    Given another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a bookmark and a like
+    Given another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a cultivation log entry, a bookmark and a like
     And I am signed in as a gardener
     And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder

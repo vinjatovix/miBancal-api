@@ -3,6 +3,8 @@ import { assert } from 'chai';
 
 import type { BedRepository } from '../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import type { UserBookmarksRepository } from '../../../../../src/Contexts/Agro/Bookmarks/domain/repositories/interfaces/UserBookmarksRepository.js';
+import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type { CultivationLogEntryRepository } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { GreenhouseRepository } from '../../../../../src/Contexts/Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import type { LocationRepository } from '../../../../../src/Contexts/Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
 import { CropEndReason } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
@@ -18,6 +20,7 @@ import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/per
 import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/index.js';
 import { BedFactory } from '../../../../Contexts/Agro/Beds/domain/mothers/BedFactory.js';
 import { UserBookmarksMother } from '../../../../Contexts/Agro/Bookmarks/domain/entities/UserBookmarksMother.js';
+import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { GreenhouseFactory } from '../../../../Contexts/Agro/Greenhouses/domain/mothers/GreenhouseFactory.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
@@ -46,6 +49,8 @@ type DatabaseInventory = {
 const OTHER_GARDENER = 'other ';
 
 const inspectedDatabases = new WeakMap<AgroWorld, DatabaseInventory>();
+
+const loggedWork = new WeakMap<AgroWorld, readonly CultivationLogEntry[]>();
 
 const component = <T>(name: string): T => suite().container.resolve<T>(name);
 
@@ -175,6 +180,30 @@ const seedReminders = async (
   );
   for (const [name, reminder] of Object.entries(reminders)) {
     remember(world, `${prefix}${name}`, reminder.id);
+  }
+};
+
+const storeLogEntries = async (
+  entries: readonly CultivationLogEntry[]
+): Promise<void> => {
+  const repository = component<CultivationLogEntryRepository>(
+    'cultivationLogEntryRepository'
+  );
+  await Promise.all(entries.map((entry) => repository.create(entry)));
+};
+
+const seedCultivationLog = async (
+  world: AgroWorld,
+  userId: string,
+  prefix = ''
+): Promise<void> => {
+  const entries = {
+    'bed entry': CultivationLogEntryMother.forBed({ userId }),
+    'crop entry': CultivationLogEntryMother.forCrop({ userId })
+  };
+  await storeLogEntries(Object.values(entries));
+  for (const [name, entry] of Object.entries(entries)) {
+    remember(world, `${prefix}${name}`, entry.id);
   }
 };
 
@@ -399,6 +428,29 @@ Given(
 );
 
 Given(
+  'the gardener owns a cultivation log entry for a bed and another for a crop',
+  async function (this: AgroWorld) {
+    await seedCultivationLog(this, signedInGardener(this).id);
+  }
+);
+
+Given(
+  'the gardener logged every type of work in each scope it allows, with and without its optional details, and with every choice of detail',
+  async function (this: AgroWorld) {
+    const { id: userId } = signedInGardener(this);
+    const entries = [
+      ...CultivationLogEntryMother.KINDS.flatMap((kind) => [
+        CultivationLogEntryMother.of(kind, { userId }, 'full'),
+        CultivationLogEntryMother.of(kind, { userId }, 'minimum')
+      ]),
+      ...CultivationLogEntryMother.withEveryDetailChoice({ userId })
+    ];
+    await storeLogEntries(entries);
+    loggedWork.set(this, entries);
+  }
+);
+
+Given(
   'the gardener grows, bookmarked and liked the plant',
   async function (this: AgroWorld) {
     assert.exists(this.plantId, 'No plant was seeded in this scenario');
@@ -419,7 +471,7 @@ Given(
 );
 
 Given(
-  'another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a bookmark and a like',
+  'another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a cultivation log entry, a bookmark and a like',
   async function (this: AgroWorld) {
     const { id } = await suite().seeders.user.create();
     const deletedAt = new Date('2026-11-01T10:00:00.000Z');
@@ -436,6 +488,7 @@ Given(
     await seedSeedLots(this, id, deletedAt, OTHER_GARDENER);
     await seedGreenhouses(this, id, deletedAt, OTHER_GARDENER);
     await seedReminders(this, id, OTHER_GARDENER);
+    await seedCultivationLog(this, id, OTHER_GARDENER);
     await seedPlantRecords(this, id, random.uuid(), OTHER_GARDENER);
   }
 );
@@ -474,6 +527,23 @@ Then(
     assert.sameMembers(
       entries.map(({ id }) => id),
       csv(names).map((name) => namedId(this, name))
+    );
+  }
+);
+
+Then(
+  'the export section "cultivationLogEntries" holds all that work with its details',
+  async function (this: AgroWorld) {
+    const logged = loggedWork.get(this);
+    assert.isNotEmpty(logged, 'The gardener logged no work');
+
+    assert.sameDeepMembers(
+      await exportSection(this, 'cultivationLogEntries'),
+      (logged ?? []).map((entry) => {
+        const { userId: _userId, recordedAt, ...fields } = entry.toPrimitives();
+
+        return { ...fields, recordedAt: recordedAt.toISOString() };
+      })
     );
   }
 );

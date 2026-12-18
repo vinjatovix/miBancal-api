@@ -206,7 +206,7 @@ PaginationParams {
 
 ---
 
-### 6.2 Cursor Pagination (Keyset) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-cultivationlog-crud-endpoints))]`
+### 6.2 Cursor Pagination (Keyset) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
 Used for immutable time-series data, high-volume logs, and infinite-scroll interfaces (e.g., `Events`, `Reminders`).
 
@@ -217,11 +217,12 @@ CursorPaginationParams {
 }
 ```
 
-#### Rules (Cursor) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-cultivationlog-crud-endpoints))]`
+#### Rules (Cursor) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
 - `cursor` is optional on the first request. Subsequent requests pass the `nextCursor` returned in the previous response payload.
 - **Deterministic Tie-Breaker Rule:** To prevent ghost records or infinite scroll loops when multiple entities share the exact same timestamp (e.g., two events generated in the same millisecond), the `cursor` MUST ALWAYS encode a mathematically unique, time-sortable identifier.
 - **UUIDv7 Synergy:** Because the system enforces **UUIDv7** (which embeds a 48-bit timestamp followed by random data) for all domain entities, the entity's `id` itself acts as the perfect, native cursor. There is no longer a need to encode complex `[createdAt, _id]` tuples; the raw UUIDv7 string guarantees absolute $O(1)$ chronological sorting with deterministic tie-breaking.
+- **Exception, the cultivation log:** its id alone is not a valid cursor, because the client provides the id and an entry can be about a past day. Its order is `date`, `recordedAt`, `_id` ([cultivation-logs.md](cultivation-logs.md) §6), so the cursor has to encode the three. Iteration 72 settles its form.
 - Guarantees $O(1)$ database seeking performance on massive collections.
 - Immutable to concurrent inserts (users scrolling a feed will never see duplicated or skipped events).
 

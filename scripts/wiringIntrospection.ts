@@ -18,6 +18,7 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'reminderPersistenceMapper',
   'seedLotPersistenceMapper',
   'greenhousePersistenceMapper',
+  'cultivationLogEntryPersistenceMapper',
   'userBookmarksPersistenceMapper',
   'cropSpatialService',
   'companionEvaluationService',

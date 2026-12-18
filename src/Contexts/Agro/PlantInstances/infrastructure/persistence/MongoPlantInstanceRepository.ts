@@ -182,6 +182,16 @@ export class MongoPlantInstanceRepository
     });
   }
 
+  async findOwnedById(
+    id: string,
+    userId: string
+  ): Promise<Nullable<PlantInstance>> {
+    return this.findOneDomain({
+      _id: toMongoId(id),
+      userId: toMongoId(userId)
+    });
+  }
+
   async findOwnedActiveByIds(
     ids: string[],
     userId: string

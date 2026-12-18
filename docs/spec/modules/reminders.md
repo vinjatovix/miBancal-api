@@ -160,7 +160,7 @@ System codes written by later iterations go to `resolutionCode`, never to `dismi
 Reminders are never generated in isolation. They are passively managed through an event-driven architecture triggered by the chronological logging journal:
 
 - **Creation:** Logging a cultivation `Event` (e.g., watering or fertilizing) completes any matching pending `Reminder` (`resolutionCode: 'actionLogged'`) and automatically schedules the next chronological task based on the plant's advisory intervals, as a new reminder with `origin: 'system'` and `cause: { kind: 'followUp', previousReminderId }` (§3.7; there is no recurrence rule).
-- **Modification / Deletion:** Mutating (`PATCH`) or removing historical `Event` logs triggers an automatic cascading recalculation of future scheduled tasks.
+- **Deletion:** An entry of the cultivation log never changes, but its owner can delete it ([cultivation-logs.md](cultivation-logs.md) §2). What that does to the reminders it completed or scheduled is settled in Iteration 80; today it does nothing to them.
 - **Anomaly Resolution (Recovery):** Logging a `recovery` (anomaly resolved) event explicitly signals the end of a disease or pest cycle. This triggers the Reminders Engine to automatically dismiss every pending `treatment` reminder with that `anomalySlug`, user-made or system-made, with `resolutionCode: 'anomalyRecovered'`, preventing indefinite task loops.
 
 ---

@@ -1,6 +1,11 @@
 import type { BedEnvironment } from '../../../Agro/Beds/domain/valueObjects/BedEnvironment.js';
 import type { BedShape } from '../../../Agro/Beds/domain/valueObjects/BedShape.js';
 import type { BedType } from '../../../Agro/Beds/domain/valueObjects/BedType.js';
+import type {
+  CultivationLogDetails,
+  CultivationLogScope,
+  CultivationLogType
+} from '../../../Agro/CultivationLogs/domain/entities/types/index.js';
 import type { GreenhouseShape } from '../../../Agro/Greenhouses/domain/valueObjects/GreenhouseShape.js';
 import type { TransplantRecordPrimitives } from '../../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
 import type {
@@ -166,6 +171,18 @@ export type ExportedReminder = {
   readonly updatedAt: string;
 };
 
+export type ExportedCultivationLogEntry = {
+  readonly id: string;
+  readonly scope: CultivationLogScope;
+  readonly bedId: string;
+  readonly plantInstanceId?: string;
+  readonly type: CultivationLogType;
+  readonly date: string;
+  readonly details?: Readonly<CultivationLogDetails>;
+  readonly notes?: string;
+  readonly recordedAt: string;
+};
+
 export type ExportedBookmark = {
   readonly plant: CatalogPlantReference;
   readonly bookmarkedAt: string;
@@ -183,6 +200,7 @@ type ExportedSectionEntry = {
   seedLots: ExportedSeedLot;
   greenhouses: ExportedGreenhouse;
   reminders: ExportedReminder;
+  cultivationLogEntries: ExportedCultivationLogEntry;
   bookmarks: ExportedBookmark;
   plantLikes: ExportedPlantLike;
 };
