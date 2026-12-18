@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: MiBancal API
-  version: 2.0.2
+  version: 2.1.0
   description: API for managing plants and user authentication in the MiBancal application.
   termsOfService: http://example.com/terms/
   contact:
@@ -1658,9 +1658,9 @@ paths:
       description: >
         Check order — authentication, If-Match, then request validation. No
         query, no body. The name is reusable afterwards. The location's
-        greenhouses and beds are deleted asynchronously, a few seconds after
-        the response; the beds' crops are retired and their reminders
-        dismissed as for any deleted bed.
+        greenhouses and beds are deleted asynchronously, a few seconds after the
+        response; the beds' crops are retired and their reminders dismissed as
+        for any deleted bed.
       security:
         - bearerAuth: []
       parameters:
