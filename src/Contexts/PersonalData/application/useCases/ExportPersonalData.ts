@@ -1,6 +1,7 @@
 import type { BedRepository } from '../../../Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { bedDomainMapper } from '../../../Agro/Beds/mappers/bedDomainMapper.js';
 import type { UserBookmarksRepository } from '../../../Agro/Bookmarks/domain/repositories/interfaces/UserBookmarksRepository.js';
+import type { CultivationLogEntryRepository } from '../../../Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { GreenhouseRepository } from '../../../Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import type { LocationRepository } from '../../../Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
 import { locationDomainMapper } from '../../../Agro/Locations/mappers/locationDomainMapper.js';
@@ -36,6 +37,7 @@ export type ExportPersonalDataDependencies = {
   seedLotRepository: SeedLotRepository;
   greenhouseRepository: GreenhouseRepository;
   reminderRepository: ReminderRepository;
+  cultivationLogEntryRepository: CultivationLogEntryRepository;
   userBookmarksRepository: UserBookmarksRepository;
   plantLikeRepository: PlantLikeRepository;
   plantNameReader: PlantNameReader;
@@ -50,6 +52,7 @@ export class ExportPersonalData {
   private readonly seedLotRepository: SeedLotRepository;
   private readonly greenhouseRepository: GreenhouseRepository;
   private readonly reminderRepository: ReminderRepository;
+  private readonly cultivationLogEntryRepository: CultivationLogEntryRepository;
   private readonly userBookmarksRepository: UserBookmarksRepository;
   private readonly plantLikeRepository: PlantLikeRepository;
   private readonly plantNameReader: PlantNameReader;
@@ -63,6 +66,7 @@ export class ExportPersonalData {
     seedLotRepository,
     greenhouseRepository,
     reminderRepository,
+    cultivationLogEntryRepository,
     userBookmarksRepository,
     plantLikeRepository,
     plantNameReader,
@@ -75,6 +79,7 @@ export class ExportPersonalData {
     this.seedLotRepository = seedLotRepository;
     this.greenhouseRepository = greenhouseRepository;
     this.reminderRepository = reminderRepository;
+    this.cultivationLogEntryRepository = cultivationLogEntryRepository;
     this.userBookmarksRepository = userBookmarksRepository;
     this.plantLikeRepository = plantLikeRepository;
     this.plantNameReader = plantNameReader;
@@ -108,6 +113,7 @@ export class ExportPersonalData {
       seedLots,
       greenhouses,
       reminders,
+      cultivationLogEntries,
       bookmarks,
       plantLikes
     ] = await Promise.all([
@@ -117,6 +123,7 @@ export class ExportPersonalData {
       this.seedLotRepository.findAllOwnedBy(userId),
       this.greenhouseRepository.findAllOwnedBy(userId),
       this.reminderRepository.findAllOwnedBy(userId),
+      this.cultivationLogEntryRepository.findAllOwnedBy(userId),
       this.userBookmarksRepository.findByUserId(createUserId(userId)),
       this.plantLikeRepository.findAllOwnedBy(userId)
     ]);
@@ -130,6 +137,9 @@ export class ExportPersonalData {
       seedLots: seedLots.map((seedLot) => seedLot.toPrimitives()),
       greenhouses: greenhouses.map((greenhouse) => greenhouse.toPrimitives()),
       reminders: reminders.map((reminder) => reminder.toPrimitives()),
+      cultivationLogEntries: cultivationLogEntries.map((entry) =>
+        entry.toPrimitives()
+      ),
       bookmarks: bookmarks?.toPrimitives() ?? null,
       plantLikes: plantLikes.map((like) => like.toPrimitives())
     };

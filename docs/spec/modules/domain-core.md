@@ -86,7 +86,7 @@ Responsible for:
 ## 3. VALUE OBJECTS & BRANDED TYPES
 
 - **Functional Branded Types (Completed):**
-  - To prevent "Primitive Obsession" and structural type blindness, all identity fields (such as `PlantId`, `BedId`, `UserId`, `FamilyId`, `PlantInstanceId`, `EventId`, `FertilizerId`, `ProductId`) are modeled as **Functional Branded Types** (TypeScript intersection types) rather than instances of a generic class or raw strings:
+  - To prevent "Primitive Obsession" and structural type blindness, all identity fields (such as `PlantId`, `BedId`, `UserId`, `FamilyId`, `PlantInstanceId`, `SeedLotId`, `ReminderId`, `CultivationLogEntryId`) are modeled as **Functional Branded Types** (TypeScript intersection types) rather than instances of a generic class or raw strings:
     ```typescript
     export type Brand<K, T> = K & { readonly __brand: T };
     export type PlantId = Brand<string, 'PlantId'>;

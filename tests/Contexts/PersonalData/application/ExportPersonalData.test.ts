@@ -12,6 +12,8 @@ import { BedRepositoryMock } from '../../Agro/Beds/__mocks__/BedRepositoryMock.j
 import { BedFactory } from '../../Agro/Beds/domain/mothers/BedFactory.js';
 import { UserBookmarksRepositoryMock } from '../../Agro/Bookmarks/__mocks__/UserBookmarksRepositoryMock.js';
 import { UserBookmarksMother } from '../../Agro/Bookmarks/domain/entities/UserBookmarksMother.js';
+import { CultivationLogEntryRepositoryMock } from '../../Agro/CultivationLogs/__mocks__/CultivationLogEntryRepositoryMock.js';
+import { CultivationLogEntryMother } from '../../Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { GreenhouseRepositoryMock } from '../../Agro/Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { GreenhouseFactory } from '../../Agro/Greenhouses/domain/mothers/GreenhouseFactory.js';
 import { LocationRepositoryMock } from '../../Agro/Locations/__mocks__/LocationRepositoryMock.js';
@@ -63,6 +65,7 @@ describe('ExportPersonalData', () => {
   let seedLotRepository: SeedLotRepositoryMock;
   let greenhouseRepository: GreenhouseRepositoryMock;
   let reminderRepository: ReminderRepositoryMock;
+  let cultivationLogEntryRepository: CultivationLogEntryRepositoryMock;
   let userBookmarksRepository: UserBookmarksRepositoryMock;
   let plantLikeRepository: PlantLikeRepositoryMock;
   let plantNameReader: PlantNameReaderMock;
@@ -84,6 +87,7 @@ describe('ExportPersonalData', () => {
     seedLotRepository = new SeedLotRepositoryMock();
     greenhouseRepository = new GreenhouseRepositoryMock();
     reminderRepository = new ReminderRepositoryMock();
+    cultivationLogEntryRepository = new CultivationLogEntryRepositoryMock();
     userBookmarksRepository = new UserBookmarksRepositoryMock();
     plantLikeRepository = new PlantLikeRepositoryMock();
     plantNameReader = new PlantNameReaderMock();
@@ -95,6 +99,7 @@ describe('ExportPersonalData', () => {
       greenhouseRepository,
       seedLotRepository,
       reminderRepository,
+      cultivationLogEntryRepository,
       userBookmarksRepository,
       plantLikeRepository,
       plantNameReader,
@@ -295,6 +300,55 @@ describe('ExportPersonalData', () => {
       });
     });
 
+    it.each(CultivationLogEntryMother.KINDS)(
+      'exports every field of a $type logged with scope $scope but its owner',
+      async (kind) => {
+        const { id: userId } = account();
+        const entry = CultivationLogEntryMother.of(kind, { userId });
+        cultivationLogEntryRepository.addToStorage(entry);
+        cultivationLogEntryRepository.addToStorage(
+          CultivationLogEntryMother.of(kind)
+        );
+        const { userId: _userId, ...fields } = entry.toPrimitives();
+
+        const { cultivationLogEntries } = await exportFor(userId);
+
+        expect(cultivationLogEntries).toStrictEqual([
+          { ...fields, recordedAt: fields.recordedAt.toISOString() }
+        ]);
+      }
+    );
+
+    it('exports a logged product that is not in the catalog by its name', async () => {
+      const { id: userId } = account();
+      const details = CultivationLogEntryMother.detailsOf(
+        'fertilization',
+        'minimum'
+      );
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(
+          { type: 'fertilization', scope: 'bed' },
+          { userId, details }
+        )
+      );
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]?.details).toStrictEqual(details);
+    });
+
+    it('leaves no key for what a cultivation log entry does not hold', async () => {
+      const { id: userId } = account();
+      const entry = CultivationLogEntryMother.withoutOptionalFields({ userId });
+      cultivationLogEntryRepository.addToStorage(entry);
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      for (const field of ['plantInstanceId', 'details', 'notes']) {
+        expect(cultivationLogEntries[0]).not.toHaveProperty(field);
+      }
+    });
+
     it('flattens bookmarks and exports likes with the moment they were made', async () => {
       const { id: userId } = account();
       const bookmarkedPlant = randomPlantId();
@@ -330,6 +384,7 @@ describe('ExportPersonalData', () => {
         crops: [],
         seedLots: [],
         reminders: [],
+        cultivationLogEntries: [],
         bookmarks: [],
         plantLikes: []
       });
@@ -469,6 +524,46 @@ describe('ExportPersonalData', () => {
       ]);
     });
 
+    it('orders the cultivation log by day, then by when it was recorded, then by id', async () => {
+      const { id: userId } = account();
+      const logged = (date: string, recordedAt: string, id: string) =>
+        CultivationLogEntryMother.forBed({
+          userId,
+          date,
+          recordedAt: new Date(recordedAt),
+          id
+        });
+      const inOrder = [
+        logged(
+          '2026-11-01',
+          '2026-12-09T08:00:00.000Z',
+          '0193d1a0-0000-7000-8000-000000000004'
+        ),
+        logged(
+          '2026-11-02',
+          '2026-11-02T08:00:00.000Z',
+          '0193d1a0-0000-7000-8000-000000000003'
+        ),
+        logged(
+          '2026-11-02',
+          '2026-11-03T08:00:00.000Z',
+          '0193d1a0-0000-7000-8000-000000000001'
+        ),
+        logged(
+          '2026-11-02',
+          '2026-11-03T08:00:00.000Z',
+          '0193d1a0-0000-7000-8000-000000000002'
+        )
+      ];
+      jest
+        .spyOn(cultivationLogEntryRepository, 'findAllOwnedBy')
+        .mockResolvedValue([...inOrder].reverse());
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(idsOf(cultivationLogEntries)).toEqual(idsOf(inOrder));
+    });
+
     it('orders gardens by creation time whatever order storage gives them', async () => {
       const { id: userId } = account();
       const older = LocationFactory.domainBase({
@@ -517,6 +612,9 @@ describe('ExportPersonalData', () => {
         PlantInstanceMother.create({ userId, plantId })
       );
       reminderRepository.addToStorage(ReminderMother.completed({ userId }));
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.forCrop({ userId })
+      );
       userBookmarksRepository.addToStorage(
         UserBookmarksMother.ofPlants(userId, [plantId])
       );

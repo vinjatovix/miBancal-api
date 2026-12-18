@@ -1,4 +1,4 @@
-import { boundedText } from './boundedText.js';
+import { boundedText } from '../../../../../shared/domain/utils/boundedText.js';
 
 export const DISMISSAL_REASON_MAX_LENGTH = 200;
 

@@ -2737,14 +2737,14 @@ paths:
       description: >
         Returns, as one JSON document offered as a file to download, the
         authenticated user's account details and every record they own: gardens
-        (locations), beds, crops, reminders, bookmarks and plant likes, in every
-        state the app keeps them (deleted gardens and beds, ended crops,
-        reminders in every status). Catalog plants appear by reference (id and
-        names). Credentials, email tokens, external provider account ids and
-        document versions are never included. Computed on each request and never
-        stored; no pagination, no ETag, and marked so that no cache keeps a
-        copy. Only ever concerns the requester: there is no way to export
-        another user's data.
+        (locations), beds, crops, seed lots, greenhouses, reminders, cultivation
+        log entries, bookmarks and plant likes, in every state the app keeps
+        them (deleted gardens and beds, ended crops, reminders in every status).
+        Catalog plants appear by reference (id and names). Credentials, email
+        tokens, external provider account ids and document versions are never
+        included. Computed on each request and never stored; no pagination, no
+        ETag, and marked so that no cache keeps a copy. Only ever concerns the
+        requester: there is no way to export another user's data.
       operationId: exportPersonalData
       security:
         - bearerAuth: []
@@ -7986,8 +7986,10 @@ components:
         Not earlier than the day the crop entered its current bed (latest
         transplant day, else a bought seedling's planting day, else `sownAt`),
         which the location layout lists as each crop's `enteredAt`, and not a
-        day that has not yet started anywhere on Earth. Send the gardener's
-        local day.
+        day that has not yet started anywhere on Earth. Clients should always
+        send the gardener's local day: the server does not know their time zone,
+        so the default can be the day before or after it, and the crop then
+        keeps that wrong end day for good.
     CropStayEndReason:
       type: string
       enum:
@@ -11851,6 +11853,7 @@ components:
         - seedLots
         - greenhouses
         - reminders
+        - cultivationLogEntries
         - bookmarks
         - plantLikes
       properties:
@@ -11891,6 +11894,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ExportedReminder'
+        cultivationLogEntries:
+          type: array
+          description: >
+            Every entry of the user's cultivation log, by `date` and then in the
+            order it was recorded.
+          items:
+            $ref: '#/components/schemas/ExportedCultivationLogEntry'
         bookmarks:
           type: array
           items:
@@ -12302,6 +12312,236 @@ components:
         updatedAt:
           type: string
           format: date-time
+    ExportedCultivationLogEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        type:
+          $ref: '#/components/schemas/CultivationLogType'
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gave it.
+        details:
+          $ref: '#/components/schemas/CultivationLogDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    CultivationLogScope:
+      type: string
+      enum:
+        - bed
+        - instance
+    CultivationLogType:
+      type: string
+      enum:
+        - watering
+        - fertilization
+        - pruning
+        - harvest
+        - treatment
+        - transplant
+        - recovery
+    CultivationLogNotes:
+      type: string
+      minLength: 1
+      maxLength: 1000
+    CultivationLogDetails:
+      description: What was done. Its form depends on the `type` of the entry.
+      oneOf:
+        - $ref: '#/components/schemas/CultivationLogWateringDetails'
+        - $ref: '#/components/schemas/CultivationLogFertilizationDetails'
+        - $ref: '#/components/schemas/CultivationLogPruningDetails'
+        - $ref: '#/components/schemas/CultivationLogHarvestDetails'
+        - $ref: '#/components/schemas/CultivationLogTreatmentDetails'
+        - $ref: '#/components/schemas/CultivationLogTransplantDetails'
+        - $ref: '#/components/schemas/CultivationLogRecoveryDetails'
+    CultivationLogWateringDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        amountLiters:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Litres of water.
+    CultivationLogFertilizationDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - product
+        - method
+      properties:
+        product:
+          $ref: '#/components/schemas/LoggedProduct'
+        method:
+          type: string
+          enum:
+            - soil
+            - foliar
+            - fertigation
+        amount:
+          $ref: '#/components/schemas/LoggedAmount'
+        concentration:
+          $ref: '#/components/schemas/LoggedConcentration'
+    CultivationLogPruningDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        kind:
+          type: string
+          enum:
+            - formation
+            - maintenance
+            - rejuvenation
+        intensity:
+          type: string
+          enum:
+            - low
+            - moderate
+            - high
+    CultivationLogHarvestDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        yieldGrams:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Grams harvested.
+    CultivationLogTreatmentDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - target
+        - product
+      properties:
+        target:
+          type: string
+          enum:
+            - pest
+            - fungus
+            - disease
+        product:
+          $ref: '#/components/schemas/LoggedProduct'
+        amount:
+          $ref: '#/components/schemas/LoggedAmount'
+        concentration:
+          $ref: '#/components/schemas/LoggedConcentration'
+        anomalySlug:
+          type: string
+          minLength: 1
+          description: Slug of the anomaly the treatment fights.
+    CultivationLogTransplantDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - fromBedId
+        - toBedId
+      properties:
+        fromBedId:
+          type: string
+          format: uuid
+        toBedId:
+          type: string
+          format: uuid
+    CultivationLogRecoveryDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - anomalySlug
+      properties:
+        anomalySlug:
+          type: string
+          minLength: 1
+          description: Slug of the anomaly that is over.
+    LoggedProduct:
+      description: A garden input of the catalog, or the name of any other product.
+      oneOf:
+        - $ref: '#/components/schemas/LoggedCatalogProduct'
+        - $ref: '#/components/schemas/LoggedNamedProduct'
+    LoggedCatalogProduct:
+      type: object
+      additionalProperties: false
+      required:
+        - gardenInputSlug
+      properties:
+        gardenInputSlug:
+          type: string
+          minLength: 1
+          description: Slug of the garden input.
+    LoggedNamedProduct:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    LoggedAmount:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+        - unit
+      properties:
+        value:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Amount of product used.
+        unit:
+          type: string
+          enum:
+            - g
+            - kg
+            - ml
+            - l
+    LoggedConcentration:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+        - unit
+      properties:
+        value:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Product per litre of water.
+        unit:
+          type: string
+          enum:
+            - ml/l
+            - g/l
     ExportedBookmark:
       type: object
       additionalProperties: false

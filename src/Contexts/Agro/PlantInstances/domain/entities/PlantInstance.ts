@@ -380,6 +380,29 @@ export class PlantInstance
       : [...left, this.lastStay(current, removedAt)];
   }
 
+  bedOn(day: CalendarDate): BedId | undefined {
+    if (this.lastPossibleDay()?.isBefore(day) === true) return undefined;
+
+    return this.residences().findLast(({ from }) => !day.isBefore(from))?.bedId;
+  }
+
+  hasMoved({
+    on,
+    fromBedId,
+    toBedId
+  }: {
+    on: CalendarDate;
+    fromBedId: BedId;
+    toBedId: BedId;
+  }): boolean {
+    return this.history().some(
+      (move) =>
+        move.transplantedAt.equals(on) &&
+        move.fromBedId === fromBedId &&
+        move.toBedId === toBedId
+    );
+  }
+
   moveTo(
     newPosition: Coordinates,
     actingUser: string,
@@ -659,6 +682,19 @@ export class PlantInstance
       ...(endReason !== undefined && { endReason }),
       ...(position !== undefined && { position })
     };
+  }
+
+  // A removal with no end day only says when it was written down. A gardener
+  // ahead of UTC may have done it on a day UTC had not reached yet.
+  private lastPossibleDay(): CalendarDate | undefined {
+    const { endedAt, removedAt } = this.props;
+
+    return (
+      endedAt ??
+      (removedAt === undefined
+        ? undefined
+        : CalendarDate.latestDayOnEarth(removedAt))
+    );
   }
 
   private currentBedEntryDay(): CalendarDate {

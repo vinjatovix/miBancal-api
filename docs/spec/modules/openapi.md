@@ -281,17 +281,18 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 ---
 
-### 6.6 Events (user) `[TARGET STATE (Pending Iterations [70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes) & [72](../../roadmap.md#iteration-72-expose-cultivationlog-crud-endpoints))]`
+### 6.6 Cultivation log (user) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-- event ingestion API
+- record, list and delete the entries of [cultivation-logs.md](cultivation-logs.md); an entry is never edited
 - filtering by plantInstance / bed / type
 
-#### Endpoints `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-cultivationlog-crud-endpoints))]`
+#### Endpoints `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+
+The path is still open; `events` is the working name.
 
 - POST /api/v1/events
 - GET /api/v1/events
 - GET /api/v1/events/:id
-- PATCH /api/v1/events/:id
 - DELETE /api/v1/events/:id
 
 #### Query parameters
@@ -299,6 +300,12 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 - filter (by type, entity references)
 - sort
 - pagination
+
+#### Schemas `[DELIVERED (Iteration 70), used by the personal data export]`
+
+- ExportedCultivationLogEntry, CultivationLogScope, CultivationLogType, CultivationLogNotes
+- CultivationLogDetails (`oneOf`, one schema per type): CultivationLogWateringDetails, CultivationLogFertilizationDetails, CultivationLogPruningDetails, CultivationLogHarvestDetails, CultivationLogTreatmentDetails, CultivationLogTransplantDetails, CultivationLogRecoveryDetails
+- LoggedProduct (`oneOf` LoggedCatalogProduct, LoggedNamedProduct), LoggedAmount, LoggedConcentration
 
 ---
 

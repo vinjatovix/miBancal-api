@@ -193,13 +193,13 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 
 ---
 
-### 5.4 Events (user) `[TARGET STATE (Pending Iterations [70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes) & [72](../../roadmap.md#iteration-72-expose-cultivationlog-crud-endpoints))]`
+### 5.4 Cultivation log (user) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-Lifecycle events associated with Beds or PlantInstances (governed by the explicit `scope: 'bed' | 'instance'` field).
+The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'instance'` says. Entries are recorded, listed and deleted, never edited ([cultivation-logs.md](cultivation-logs.md)).
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
-Event payloads require `scope` and `bedId`; `plantInstanceId` is only allowed and mandatory if `scope === 'instance'`. If `scope === 'bed'`, `plantInstanceId` is forbidden, and the presence of `plantId` (UUID) is governed by strict agronomic rules:
+The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and forbids `plantInstanceId`. With `scope === 'instance'` it requires `plantInstanceId` and forbids `bedId`, because the crop gives the bed. With `scope === 'bed'`, the presence of `plantId` (UUID) is governed by agronomic rules (pending [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)):
 
 - **`harvest`**: `plantId` is **mandatory** in the payload to identify the harvested botanical species.
 - **`pruning`**: `plantId` is **optional** in the payload to optionally target a specific botanical species in a mixed bed.

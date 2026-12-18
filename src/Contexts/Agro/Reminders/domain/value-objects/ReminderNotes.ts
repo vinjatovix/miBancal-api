@@ -1,4 +1,4 @@
-import { boundedText } from './boundedText.js';
+import { boundedText } from '../../../../../shared/domain/utils/boundedText.js';
 
 export const REMINDER_NOTES_MAX_LENGTH = 1000;
 

@@ -1,0 +1,119 @@
+import { boundedText } from '../../../../../shared/domain/utils/boundedText.js';
+import { requireOneOf } from '../../../../../shared/domain/utils/requireOneOf.js';
+import { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
+import type { BedId } from '../../../Beds/domain/BedId.js';
+import type { UncheckedDetails } from '../entities/types/CultivationLogDetails.js';
+import { CULTIVATION_LOG_SCOPES } from '../entities/types/CultivationLogScope.js';
+import { CULTIVATION_LOG_TYPES } from '../entities/types/CultivationLogType.js';
+import type { LoggedCrop } from '../LoggedCrop.js';
+import { rejectField } from './fieldChecks.js';
+import { LoggedWork } from './LoggedWork.js';
+import { LogTarget, type LogTargetInput } from './LogTarget.js';
+
+export const LOG_NOTES_MAX_LENGTH = 1000;
+
+export type ReportedWorkInput = LogTargetInput & {
+  type: string;
+  date: string;
+  details?: UncheckedDetails | undefined;
+  notes?: string | undefined;
+};
+
+type ReportedWorkProps = {
+  readonly target: LogTarget;
+  readonly date: CalendarDate;
+  readonly work: LoggedWork;
+  readonly notes?: string;
+};
+
+const assertOnlyCropsMove = (type: string, scope: string): void => {
+  if (type === 'transplant' && scope !== 'instance') {
+    rejectField('scope', 'must be instance when the type is transplant');
+  }
+};
+
+const assertHasStarted = (day: CalendarDate, now: Date): void => {
+  if (CalendarDate.latestDayOnEarth(now).isBefore(day)) {
+    rejectField('date', 'must not be in the future');
+  }
+};
+
+export class ReportedWork {
+  private constructor(private readonly props: ReportedWorkProps) {}
+
+  static create(input: ReportedWorkInput, now: Date): ReportedWork {
+    return ReportedWork.parse(input, {
+      targetOf: (target) => LogTarget.create(target),
+      checkDay: (day) => assertHasStarted(day, now)
+    });
+  }
+
+  static fromStored(stored: ReportedWorkInput): ReportedWork {
+    return ReportedWork.parse(stored, {
+      targetOf: (target) => LogTarget.fromStored(target),
+      checkDay: () => undefined
+    });
+  }
+
+  // The order of the checks is part of the contract: the first one that fails
+  // is the one reported.
+  private static parse(
+    input: ReportedWorkInput,
+    {
+      targetOf,
+      checkDay
+    }: {
+      targetOf: (target: LogTargetInput) => LogTarget;
+      checkDay: (day: CalendarDate) => void;
+    }
+  ): ReportedWork {
+    const scope = requireOneOf(CULTIVATION_LOG_SCOPES, input.scope, 'scope');
+    const type = requireOneOf(CULTIVATION_LOG_TYPES, input.type, 'type');
+    const target = targetOf(input);
+    assertOnlyCropsMove(type, scope);
+
+    const date = CalendarDate.parse(input.date, 'date');
+    checkDay(date);
+
+    return new ReportedWork({
+      target,
+      date,
+      work: LoggedWork.create(type, input.details),
+      ...(input.notes !== undefined && {
+        notes: boundedText(input.notes, 'notes', LOG_NOTES_MAX_LENGTH)
+      })
+    });
+  }
+
+  get target(): LogTarget {
+    return this.props.target;
+  }
+
+  get date(): CalendarDate {
+    return this.props.date;
+  }
+
+  get work(): LoggedWork {
+    return this.props.work;
+  }
+
+  get notes(): string | undefined {
+    return this.props.notes;
+  }
+
+  bedIn(crop: LoggedCrop): BedId {
+    const { date, work } = this.props;
+    const { bedChange } = work;
+
+    if (bedChange === undefined) {
+      return (
+        crop.bedOn(date) ??
+        rejectField('date', 'must be a day the crop was in a bed')
+      );
+    }
+
+    return crop.hasMoved({ on: date, ...bedChange })
+      ? bedChange.toBedId
+      : rejectField('date', 'must be the day of that move of the crop');
+  }
+}

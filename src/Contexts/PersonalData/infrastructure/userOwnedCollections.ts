@@ -9,6 +9,7 @@ export const USER_OWNED_COLLECTIONS: Readonly<
   seedLots: 'seed_lots',
   greenhouses: 'greenhouses',
   reminders: 'reminders',
+  cultivationLogEntries: 'cultivation_log_entries',
   bookmarks: 'user_bookmarks',
   plantLikes: 'plant_likes'
 };

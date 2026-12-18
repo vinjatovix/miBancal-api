@@ -13,6 +13,7 @@ import { RemoveCropsOnBedDeletedConsumer } from '../../../../../src/Contexts/Agr
 import { MongoPlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import { DismissRemindersOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
+import { DismissRemindersOnBedEmptiedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
 import { MongoReminderRepository } from '../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
@@ -194,6 +195,15 @@ const buildConsumers = (): DomainEventConsumer[] => {
     }),
     new DismissRemindersOnCropRemovedConsumer({
       processedEventsRepository,
+      reminderRepository,
+      unitOfWork,
+      logger,
+      clock
+    }),
+    new DismissRemindersOnBedEmptiedConsumer({
+      processedEventsRepository,
+      bedRepository,
+      plantInstanceRepository,
       reminderRepository,
       unitOfWork,
       logger,

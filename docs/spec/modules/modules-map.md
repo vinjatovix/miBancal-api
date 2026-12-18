@@ -101,8 +101,8 @@ Rules:
 
 Rules:
 
-- append-only model (future)
-- references PlantInstance + Bed
+- append-only: an entry is recorded once, never edited, and only its owner deletes it
+- every entry references a Bed; it references a PlantInstance only with scope `instance`
 - no domain mutation
 
 ---
@@ -620,7 +620,7 @@ No mutation allowed
 
 - Reminders reference Beds and optional PlantInstances.
 - Deleting a Bed or soft-deleting a PlantInstance triggers automatic cascading invalidations (dismissal) of corresponding future Reminders.
-- Creating, editing, or deleting cultivation Events triggers automatic scheduling and adjustment of scheduled Reminders.
+- Recording entries in the cultivation log will complete and schedule Reminders ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
 
 ---
 

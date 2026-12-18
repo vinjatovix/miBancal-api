@@ -1,0 +1,116 @@
+import type { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
+import { createUserId, type UserId } from '../../../../Auth/domain/UserId.js';
+import { AggregateRoot } from '../../../../shared/domain/entities/AggregateRoot.js';
+import type { Serializable } from '../../../../shared/domain/interfaces/Serializable.js';
+import type { AnomalyCategory } from '../../../Anomalies/domain/entities/types/AnomalyCategory.js';
+import { type BedId, createBedId } from '../../../Beds/domain/BedId.js';
+import type { PlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
+import {
+  createCultivationLogEntryId,
+  type CultivationLogEntryId
+} from '../CultivationLogEntryId.js';
+import { ReportedWork } from '../value-objects/ReportedWork.js';
+import type {
+  CultivationLogDetails,
+  CultivationLogEntryPrimitives,
+  CultivationLogScope,
+  CultivationLogType,
+  StoredCultivationLogEntry
+} from './types/index.js';
+
+type CultivationLogEntryProps = {
+  readonly id: CultivationLogEntryId;
+  readonly userId: UserId;
+  readonly bedId: BedId;
+  readonly reported: ReportedWork;
+  readonly recordedAt: Date;
+};
+
+export type RecordedWork = CultivationLogEntryProps & {
+  readonly anomalyCategory?: AnomalyCategory | undefined;
+};
+
+export class CultivationLogEntry
+  extends AggregateRoot<CultivationLogEntryId>
+  implements Serializable<CultivationLogEntryPrimitives>
+{
+  private constructor(private readonly props: CultivationLogEntryProps) {
+    super(props.id);
+  }
+
+  static record({
+    anomalyCategory,
+    ...props
+  }: RecordedWork): CultivationLogEntry {
+    if (anomalyCategory !== undefined) {
+      props.reported.work.assertFightsA(anomalyCategory);
+    }
+
+    return new CultivationLogEntry(props);
+  }
+
+  static fromPrimitives(
+    stored: StoredCultivationLogEntry
+  ): CultivationLogEntry {
+    return new CultivationLogEntry({
+      id: createCultivationLogEntryId(stored.id),
+      userId: createUserId(stored.userId),
+      bedId: createBedId(stored.bedId),
+      reported: ReportedWork.fromStored(stored),
+      recordedAt: stored.recordedAt
+    });
+  }
+
+  get userId(): UserId {
+    return this.props.userId;
+  }
+
+  get scope(): CultivationLogScope {
+    return this.props.reported.target.scope;
+  }
+
+  get bedId(): BedId {
+    return this.props.bedId;
+  }
+
+  get plantInstanceId(): PlantInstanceId | undefined {
+    return this.props.reported.target.plantInstanceId;
+  }
+
+  get type(): CultivationLogType {
+    return this.props.reported.work.type;
+  }
+
+  get date(): CalendarDate {
+    return this.props.reported.date;
+  }
+
+  get details(): CultivationLogDetails | undefined {
+    return this.props.reported.work.details;
+  }
+
+  get notes(): string | undefined {
+    return this.props.reported.notes;
+  }
+
+  get recordedAt(): Date {
+    return this.props.recordedAt;
+  }
+
+  toPrimitives(): CultivationLogEntryPrimitives {
+    const { plantInstanceId, details, notes } = this;
+
+    return {
+      id: this.id,
+      userId: this.userId,
+      scope: this.scope,
+      bedId: this.bedId,
+      ...(plantInstanceId !== undefined && { plantInstanceId }),
+      type: this.type,
+      date: this.date.toString(),
+      ...(details !== undefined && { details }),
+      ...(notes !== undefined && { notes }),
+      recordedAt: this.recordedAt
+    };
+  }
+}

@@ -1104,6 +1104,34 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  describe('findOwnedById', () => {
+    it('returns a growing crop and a removed one to their owner', async () => {
+      const growing = PlantInstanceMother.create();
+      const harvested = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED
+      );
+      await repository.saveMany([growing, harvested]);
+
+      for (const crop of [growing, harvested]) {
+        const found = await repository.findOwnedById(crop.id, crop.userId);
+
+        expect(found?.toPrimitives()).toEqual(crop.toPrimitives());
+      }
+    });
+
+    it('returns nothing for a crop of another user or a missing one', async () => {
+      const crop = PlantInstanceMother.create();
+      await repository.save(crop);
+
+      await expect(
+        repository.findOwnedById(crop.id, randomUserId())
+      ).resolves.toBeNull();
+      await expect(
+        repository.findOwnedById(PlantInstanceMother.create().id, crop.userId)
+      ).resolves.toBeNull();
+    });
+  });
+
   describe('findAllOwnedBy', () => {
     it("returns every crop of the owner, removed ones included, and none of another user's", async () => {
       const userId = randomUserId();

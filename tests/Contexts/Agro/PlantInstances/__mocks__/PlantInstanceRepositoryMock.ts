@@ -116,6 +116,17 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     return Promise.resolve(detached(instance));
   }
 
+  readonly ownedByIdQueries: Array<{ id: string; userId: string }> = [];
+
+  findOwnedById(id: string, userId: string): Promise<Nullable<PlantInstance>> {
+    this.ownedByIdQueries.push({ id, userId });
+    const instance = this.storage.get(id);
+
+    return Promise.resolve(
+      instance && instance.userId === userId ? detached(instance) : null
+    );
+  }
+
   readonly activeByIdsQueries: Array<{ ids: string[]; userId: string }> = [];
 
   findOwnedActiveByIds(
