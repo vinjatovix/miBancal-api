@@ -367,3 +367,56 @@ groups:
             few times and stays below the threshold. The rule resolves on its
             own once 15 minutes pass without new joins.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#consumer-group-keeps-rebalancing
+      - uid: agro-failed-sign-ins
+        title: Failed sign-ins above 50 in 15 minutes
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
+            model:
+              refId: A
+              expr: sum(increase(http_server_request_duration_seconds_count{deployment_environment_name="local",job="agro-api",http_request_method="POST",http_route=~"/api/v1/auth/(login|google|github)",http_response_status_code="401"}[15m]))
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [50]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 50 sign-ins failed in 15 minutes over all clients.
+          description: >-
+            Counts 401 answers of local, Google and GitHub sign-in from every
+            client together, so it sees credential stuffing spread over
+            addresses that each stay under the per-address limiter. Rate-limit
+            refusals (429) and invalid activation or reset tokens (400) do not
+            count. The 50 threshold is provisional: review it against real
+            failed sign-ins. The rule resolves on its own once 15 minutes pass
+            below the threshold.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#failed-sign-ins-above-50-in-15-minutes

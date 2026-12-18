@@ -5,8 +5,17 @@ export {
 } from './authLogEntry.js';
 export { domainExceptionMapper } from './domainExceptionMapper.js';
 export {
+  createReportedWindowGate,
+  RATE_LIMIT_REACHED,
+  rateLimitEntryFields,
+  type RateLimiterName,
+  type ReportedWindowGate
+} from './rateLimitLogEntry.js';
+export {
+  clientHeaderFields,
   getClientAddress,
   getRouteTemplate,
+  optionalField,
   requestLogFields,
   stripQueryAndFragment
 } from './requestLogContext.js';

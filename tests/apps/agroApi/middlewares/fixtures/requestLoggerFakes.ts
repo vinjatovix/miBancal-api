@@ -66,3 +66,18 @@ export const buildRecordingLogger = (): RecordingLogger => ({
   warn: jest.fn<void, Parameters<AppLogger['warn']>>(),
   error: jest.fn<void, Parameters<AppLogger['error']>>()
 });
+
+const componentLoggers = new Map<string, RecordingLogger>();
+
+/** Stands in for `buildLogger`: one recording logger per component name. */
+export const componentLogger = (component: string): RecordingLogger => {
+  const known = componentLoggers.get(component);
+  if (known) {
+    return known;
+  }
+
+  const logger = buildRecordingLogger();
+  componentLoggers.set(component, logger);
+
+  return logger;
+};

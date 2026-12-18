@@ -118,6 +118,16 @@ Every rule filters `deployment_environment_name="local"` and reads its datasourc
 - **Covers** a worker that keeps leaving and rejoining its group and so barely consumes. It does not cover a worker that crashes and restarts in a loop: its counter restarts at `0` with each process.
 - **When it fires**: the panel "Consumer group joins" shows when the burst began; check the consumer worker's warnings (`{service_name="consumer-worker"} | detected_level="warn"`), a slow message holding the batch past the session timeout, and the broker (`docker ps`, Kafka UI). The rule resolves on its own 15 minutes after the last join.
 
+### Failed sign-ins above 50 in 15 minutes
+
+- **Query**: `sum(increase(http_server_request_duration_seconds_count{job="agro-api",http_request_method="POST",http_route=~"/api/v1/auth/(login|google|github)",http_response_status_code="401"}[15m]))`, fires above `50` at once (`for: 0s`). Severity `warning`.
+- **Threshold**: `50` is provisional until it is reviewed against real failed sign-ins.
+- **No data**: `Normal` (no sign-in has failed since the API started).
+- **Covers** `401` answers of `POST /api/v1/auth/login`, `/api/v1/auth/google` and `/api/v1/auth/github`, summed over all clients. It sees credential stuffing spread over many addresses, each under the per-address `authentication` limiter.
+- **Does not cover** the `429` refusals of the `authentication` limiter, or the `400` answers of `activate` and `password/reset` (invalid or expired token).
+- **Limit**: `increase` misses the increment that creates a series. Where Prometheus does not ingest created timestamps (see [Limitations](#limitations)), the `401` answers of the first export interval after each process start stay invisible to the rule.
+- **When it fires**: run the probing query of the [Security row](local-observability-logs.md#security-row), narrowed to the sign-in routes, to see which addresses fail and where. The rule resolves on its own once 15 minutes pass at or below the threshold.
+
 ## Everyday queries
 
 Run them in Grafana → Explore → Prometheus.

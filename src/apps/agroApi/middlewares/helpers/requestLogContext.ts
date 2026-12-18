@@ -5,6 +5,11 @@ const UNMATCHED_ROUTE = 'unmatched';
 
 const QUERY_OR_FRAGMENT = /[?#]/;
 
+const CLIENT_HEADER_NAMES = {
+  userAgent: 'user_agent.original',
+  cloudflareWorker: 'cloudflare.worker'
+} as const;
+
 // Express resolves `req.ip` through the trusted proxies only; the raw
 // X-Forwarded-For header is whatever the client chose to send.
 export const getClientAddress = (req: Request): string =>
@@ -45,3 +50,15 @@ export const requestLogFields = (req: Request): Record<string, string> => {
     ...(requestId ? { 'request.id': requestId } : {})
   };
 };
+
+export const optionalField = (
+  name: string,
+  value: string | undefined
+): Record<string, string> => (value ? { [name]: value } : {});
+
+export const clientHeaderFields = (req: Request): Record<string, string> => ({
+  ...optionalField(CLIENT_HEADER_NAMES.userAgent, req.get('user-agent')),
+  // Cloudflare names the zone whose Worker sent the request; anyone who
+  // reaches the origin directly can forge it, so it only guides a report.
+  ...optionalField(CLIENT_HEADER_NAMES.cloudflareWorker, req.get('cf-worker'))
+});
