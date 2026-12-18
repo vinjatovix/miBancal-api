@@ -861,6 +861,296 @@
       ]
     },
     {
+      "id": 15,
+      "type": "logs",
+      "title": "Slow requests (over 100 ms)",
+      "description": "Requests over the 100 ms read latency budget.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 44
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "enableInfiniteScrolling": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "{deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_server_request_duration_ms > 100 | line_format `{{.http_request_method}} {{.url_path}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms`",
+          "editorMode": "code",
+          "queryType": "range"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "row",
+      "title": "Security",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 52
+      },
+      "panels": []
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Scanning (unmatched paths, 404)",
+      "description": "Requests for paths no route matches, answered 404: background scanning of the internet. Act only on a sudden change of baseline.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 53
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_route=\"unmatched\" | http_response_status_code=404 [$__auto]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "404 on unmatched paths"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Rate limits reached",
+      "description": "One entry per limiter, client and window in each replica. A global refusal leaves no request log, so this is its only trace with an address.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 53
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (agro_rate_limiter) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} |= \"Rate limit reached\" | agro_rate_limiter!=\"\" [$__auto]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "{{agro_rate_limiter}}"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "type": "table",
+      "title": "Probing of real routes (401, 403)",
+      "description": "The 20 client and route pairs behind most 401 and 403 answers on real routes in the selected time range, sign-in routes included.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 61
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": ["sum"],
+          "fields": "",
+          "countRows": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "client_address": 0,
+              "http_route": 1,
+              "Value": 2,
+              "Value #A": 2
+            },
+            "renameByName": {
+              "client_address": "Client",
+              "http_route": "Route",
+              "Value": "Refused requests",
+              "Value #A": "Refused requests"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Refused requests",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "topk(20, sum by (client_address, http_route) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_route!=\"unmatched\" | http_response_status_code=~\"401|403\" [$__range])))",
+          "editorMode": "code",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
       "id": 21,
       "type": "table",
       "title": "Clients with most failed requests",
@@ -872,8 +1162,8 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
-        "y": 44
+        "x": 12,
+        "y": 61
       },
       "fieldConfig": {
         "defaults": {
@@ -989,45 +1279,6 @@
       ]
     },
     {
-      "id": 15,
-      "type": "logs",
-      "title": "Slow requests (over 100 ms)",
-      "description": "Requests over the 100 ms read latency budget.",
-      "datasource": {
-        "type": "loki",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 44
-      },
-      "options": {
-        "showTime": true,
-        "showLabels": false,
-        "showCommonLabels": false,
-        "wrapLogMessage": true,
-        "prettifyLogMessage": false,
-        "enableLogDetails": true,
-        "enableInfiniteScrolling": true,
-        "dedupStrategy": "none",
-        "sortOrder": "Descending"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "expr": "{deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code!=\"\" | http_server_request_duration_ms > 100 | line_format `{{.http_request_method}} {{.url_path}} {{.http_response_status_code}} {{.http_server_request_duration_ms}}ms`",
-          "editorMode": "code",
-          "queryType": "range"
-        }
-      ]
-    },
-    {
       "id": 16,
       "type": "row",
       "title": "Services",
@@ -1036,7 +1287,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 52
+        "y": 69
       },
       "panels": []
     },
@@ -1052,7 +1303,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 53
+        "y": 70
       },
       "fieldConfig": {
         "defaults": {
@@ -1106,7 +1357,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 53
+        "y": 70
       },
       "fieldConfig": {
         "defaults": {
@@ -1161,7 +1412,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 61
+        "y": 78
       },
       "fieldConfig": {
         "defaults": {
@@ -1223,7 +1474,7 @@
         "h": 8,
         "w": 20,
         "x": 4,
-        "y": 61
+        "y": 78
       },
       "options": {
         "showTime": true,

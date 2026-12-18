@@ -1261,11 +1261,12 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Count the consumer worker's group joins as a metric, show it on the dashboard and add a prod alert when joins exceed what a redeploy causes.
   ```
 
-## Iteration 45g (Proposal, unscheduled): Watch Attacks and Unusual Requests
+## Iteration 45g: Watch Attacks and Unusual Requests
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
-- **Status**: ⬜ Proposal (2026-12-17, from the review of the Cloudflare client-address work on branch `129-client-ip-cloudflare`). Not yet decided.
+- **Status**: ✅ Delivered (2026-12-18, branch `131-watch-attacks`). Each mounted rate limiter writes one `warn` `Rate limit reached` per client and window with its name in `agro.rate_limiter`, the prod alert `Failed sign-ins above 50 in 15 minutes` counts `401` answers of sign-in over all clients, and the **Security** row of `Agro · Logs` separates scanning, probing, rate limits reached and the clients with most failed requests.
+- **Follow-up (2026-12-18, not blocking closure)**: by 2027-01-31, review the threshold of 50 against real failed sign-ins in Grafana Cloud and adjust it in the rule file, both runbooks and the module spec together.
 - **Value delivered**: The clients that push hardest against the API are visible by address, a distributed attack on sign-in raises an alert, and the dashboard separates background scanning from targeted probing.
 - **Why**: Since branch `129-client-ip-cloudflare`, `client.address` is the real client with the Cloudflare proxy on or off, and the `Agro · Logs` dashboard ranks the clients with most failed requests. Three gaps remain:
   - The global rate limiter runs before the request logger, so its `429` answers reach only the request metric, which has no client address: a client disappears from the logs exactly when it turns aggressive. The `429` answers of the sign-in, registration and password-reset limiters are logged, but nothing says which limiter fired.
@@ -1276,7 +1277,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - A prod alert rule fires when failed sign-ins (`401` on the sign-in routes, all clients together) exceed a threshold in 15 minutes (first value 50, tuned with real traffic). Scanners get no alert: they are constant background noise.
   - A **Security** row in `Agro · Logs` shows `unmatched` requests over time (the scanning baseline), `401` and `403` on real routes by client, rate limits reached by limiter, and the clients with most failed requests (moved from the API row).
   - The runbook lists the LogQL queries and what to do with each finding (report a Cloudflare Worker zone, block at Cloudflare's edge when the proxy is on).
-- **Open questions**: which routes count as sign-in for the alert (local, Google and GitHub sign-in, activation); the alert threshold; whether `Rate limit reached` also feeds a metric.
+- **Decisions**: the alert counts local, Google and GitHub sign-in only (activation and password reset answer `400` and stay out); the threshold is 50, provisional; `Rate limit reached` feeds no metric.
 - **Dependencies**: Branch `129-client-ip-cloudflare` (trusted client address and `cloudflare.worker`); Iteration 45 (alert rules in Grafana Cloud).
 - **Prompt for /speckit.specify**:
   ```text
