@@ -3,6 +3,11 @@ import type { Admin, Consumer, Kafka, Producer } from 'kafkajs';
 import type { Db, MongoClient } from 'mongodb';
 
 import type { BedRepository } from '../../../Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import type { GreenhouseRepository } from '../../../Contexts/Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
+import type { DeleteContentsOnLocationDeletedConsumer } from '../../../Contexts/Agro/Locations/application/consumers/DeleteContentsOnLocationDeletedConsumer.js';
+import type { DeletedLocationReader } from '../../../Contexts/Agro/Locations/application/queries/index.js';
+import type { DeletedLocationSweeper } from '../../../Contexts/Agro/Locations/application/services/index.js';
+import type { LocationContentsCascade } from '../../../Contexts/Agro/Locations/application/services/LocationContentsCascade.js';
 import type { RemoveCropsOnBedDeletedConsumer } from '../../../Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import type { OrphanedCropReader } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
 import type { OrphanedCropSweeper } from '../../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
@@ -20,6 +25,7 @@ import type { OwnedRecordsEraser } from '../../../Contexts/PersonalData/domain/i
 import type {
   ConsumerDispatcher,
   ConsumerFailureMetrics,
+  ConsumerGroupMetrics,
   DelayGate,
   FailureClassifier,
   MessagePublisher,
@@ -29,10 +35,12 @@ import type {
   RetryRouter
 } from '../../../Contexts/shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../Contexts/shared/application/interfaces/index.js';
+import type { OutboxRepository } from '../../../Contexts/shared/application/outbox/index.js';
 import type { ProcessedEventsRepository } from '../../../Contexts/shared/domain/events/index.js';
 import type { DependencyHeartbeatGauge } from '../../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../../Contexts/shared/plugins/index.js';
 import type { ConsumerConfig } from '../config/consumerConfig.js';
+import type { ReconciliationSweeps } from '../ReconciliationSweeps.js';
 
 export type ConsumerContainerCradle = {
   db: Db;
@@ -54,6 +62,7 @@ export type ConsumerContainerCradle = {
   delayGate: DelayGate;
   retryRouter: RetryRouter;
   consumerFailureMetrics: ConsumerFailureMetrics;
+  consumerGroupMetrics: ConsumerGroupMetrics;
   dependencyHeartbeatGauge: DependencyHeartbeatGauge;
   processedEventsRepository: ProcessedEventsRepository;
   plantLikesCounterRepository: PlantLikesCounterRepository;
@@ -61,15 +70,22 @@ export type ConsumerContainerCradle = {
   orphanedCropReader: OrphanedCropReader;
   plantInstanceRepository: PlantInstanceRepository;
   bedRepository: BedRepository;
+  greenhouseRepository: GreenhouseRepository;
   reminderRepository: ReminderRepository;
   clock: () => Date;
+  outboxRepository: OutboxRepository;
   unitOfWork: UnitOfWork;
   plantLikesCounterConsumer: PlantLikesCounterConsumer;
   removeCropsOnBedDeletedConsumer: RemoveCropsOnBedDeletedConsumer;
   dismissRemindersOnCropRemovedConsumer: DismissRemindersOnCropRemovedConsumer;
   dismissRemindersOnBedDeletedConsumer: DismissRemindersOnBedDeletedConsumer;
   dismissRemindersOnBedEmptiedConsumer: DismissRemindersOnBedEmptiedConsumer;
+  locationContentsCascade: LocationContentsCascade;
+  deleteContentsOnLocationDeletedConsumer: DeleteContentsOnLocationDeletedConsumer;
   orphanedCropSweeper: OrphanedCropSweeper;
+  deletedLocationReader: DeletedLocationReader;
+  deletedLocationSweeper: DeletedLocationSweeper;
+  reconciliationSweeps: ReconciliationSweeps;
   authRepository: AuthRepository;
   ownedRecordsEraser: OwnedRecordsEraser;
   sessionLifetimeMs: number;

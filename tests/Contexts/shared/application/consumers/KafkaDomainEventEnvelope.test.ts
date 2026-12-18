@@ -52,4 +52,32 @@ describe('kafkaDomainEventEnvelopeSchema', () => {
 
     expect(parsed.payload).toHaveProperty('customAttribute', 'extra-info');
   });
+
+  it('keeps causationId when it is a valid UUIDv7', () => {
+    const causationId = uuidv7();
+    const envelope = envelopeWith({ causationId });
+
+    const parsed = kafkaDomainEventEnvelopeSchema.parse(envelope);
+
+    expect(parsed.causationId).toBe(causationId);
+  });
+
+  it('parses successfully when causationId is absent', () => {
+    const envelope = envelopeWith();
+
+    const parsed = kafkaDomainEventEnvelopeSchema.parse(envelope);
+
+    expect(parsed.causationId).toBeUndefined();
+  });
+
+  it('rejects an envelope when causationId is not a UUIDv7', () => {
+    const invalidEnvelope = envelopeWith({ causationId: uuidv4() });
+
+    const result = kafkaDomainEventEnvelopeSchema.safeParse(invalidEnvelope);
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([
+      ['causationId']
+    ]);
+  });
 });

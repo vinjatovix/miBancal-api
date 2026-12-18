@@ -8,7 +8,9 @@ import {
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/valueObject/PositiveNumber.js';
+import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
@@ -73,7 +75,9 @@ describe('UpdateBed changing the shape or the size', () => {
       bedRepository: repository,
       plantInstanceRepository,
       locationRepository,
-      cropSpatialService: new CropSpatialService()
+      cropSpatialService: new CropSpatialService(),
+      greenhouseRepository: new GreenhouseRepositoryMock(),
+      unitOfWork: new UnitOfWorkMock()
     });
   });
 

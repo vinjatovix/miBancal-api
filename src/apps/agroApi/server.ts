@@ -9,6 +9,7 @@ import migrations from '../../../migrations/index.js';
 import type { BackgroundTasks } from '../../Contexts/shared/application/background/index.js';
 import { agroMeter } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/logger.plugin.js';
+import { isTrustedProxy } from '../../shared/infrastructure/http/trustedProxy.js';
 import { getEnvs } from './config/plugins/envs.plugin.js';
 import type { AppContainer } from './container.js';
 import { errorHandler } from './middlewares/errorHandler.js';
@@ -53,7 +54,7 @@ export class Server {
     this.port = port;
     this.host = host;
     this.express = express();
-    this.express.set('trust proxy', envs.TRUST_PROXY_HOPS);
+    this.express.set('trust proxy', isTrustedProxy);
     // The version ETag set by controllers is the only entity tag emitted.
     this.express.set('etag', false);
     this.container = container;

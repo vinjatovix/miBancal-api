@@ -106,6 +106,16 @@ Feature: Which of my crops each pest and disease threatens, how urgently, and wh
     And the response should not have an ETag
     And the outlook window of "mosca-de-la-zanahoria" should affect exactly the crops "Bajo plástico,Al aire,Plantel,Sin decir"
 
+  Scenario: A crop in a bed inside a drawn greenhouse is warned
+    Given a greenhouse named "Túnel" of 600 by 300 is placed at 0, 0 in location "Huerta"
+    And a bed "Dentro" with no type is placed at 50, 50 in location "Huerta"
+    And the bed "Dentro" is stored with the environment "greenhouse"
+    And a crop "Bajo plástico" of plant "Zanahoria" grows in bed "Dentro"
+    When I send a GET user request to "/api/v1/locations/<Huerta>/anomaly-outlook"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the outlook window of "mosca-de-la-zanahoria" should affect exactly the crops "Bajo plástico"
+
   Scenario: A crop of a plant retired from the catalog is still listed with its plant's slug
     Given an outdoor garden bed "Bancal" in site "Huerta"
     And a crop "Antigua" of plant "Zanahoria" grows in bed "Bancal"

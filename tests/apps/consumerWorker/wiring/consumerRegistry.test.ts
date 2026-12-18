@@ -67,7 +67,8 @@ describe('consumerRegistry', () => {
       'removeCropsOnBedDeletedConsumer',
       'dismissRemindersOnCropRemovedConsumer',
       'dismissRemindersOnBedDeletedConsumer',
-      'dismissRemindersOnBedEmptiedConsumer'
+      'dismissRemindersOnBedEmptiedConsumer',
+      'deleteContentsOnLocationDeletedConsumer'
     ]);
   });
 
@@ -94,6 +95,10 @@ describe('consumerRegistry', () => {
       dismissRemindersOnBedEmptiedConsumer: buildConsumer(
         'bed-emptied-reminder-dismissal',
         ['plant-instance.removed', 'plant-instance.transplanted']
+      ),
+      deleteContentsOnLocationDeletedConsumer: buildConsumer(
+        'location-deleted-contents-cascade',
+        ['location.deleted']
       )
     };
     const { container, resolve } = buildContainer(consumersByKey, logger);
@@ -128,12 +133,17 @@ describe('consumerRegistry', () => {
       'plant-instance.removed',
       'plant-instance.transplanted'
     ]);
+    const locationCascadeConsumer = buildConsumer(
+      'location-deleted-contents-cascade',
+      ['location.deleted']
+    );
     const consumersByKey: Record<string, FakeConsumer> = {
       plantLikesCounterConsumer: plantLikesConsumer,
       removeCropsOnBedDeletedConsumer: cropCascadeConsumer,
       dismissRemindersOnCropRemovedConsumer: reminderDismissalConsumer,
       dismissRemindersOnBedDeletedConsumer: bedReminderDismissalConsumer,
-      dismissRemindersOnBedEmptiedConsumer: bedEmptiedConsumer
+      dismissRemindersOnBedEmptiedConsumer: bedEmptiedConsumer,
+      deleteContentsOnLocationDeletedConsumer: locationCascadeConsumer
     };
     const { container } = buildContainer(consumersByKey, logger);
     const dispatcher = buildConsumerDispatcher(container);
@@ -142,6 +152,7 @@ describe('consumerRegistry', () => {
     await dispatcher.dispatch(buildEnvelope('bed.deleted'));
     await dispatcher.dispatch(buildEnvelope('plant-instance.removed'));
     await dispatcher.dispatch(buildEnvelope('plant-instance.transplanted'));
+    await dispatcher.dispatch(buildEnvelope('location.deleted'));
     await dispatcher.dispatch(buildEnvelope('unrelated.event'));
 
     expect(plantLikesConsumer.handle).toHaveBeenCalledTimes(1);
@@ -166,6 +177,10 @@ describe('consumerRegistry', () => {
     );
     expect(bedEmptiedConsumer.handle).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'plant-instance.transplanted' })
+    );
+    expect(locationCascadeConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(locationCascadeConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'location.deleted' })
     );
   });
 });

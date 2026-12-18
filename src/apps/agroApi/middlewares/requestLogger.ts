@@ -1,7 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
 
 import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
-import { requestLogFields, stripQueryAndFragment } from './helpers/index.js';
+import {
+  clientHeaderFields,
+  optionalField,
+  requestLogFields,
+  stripQueryAndFragment
+} from './helpers/index.js';
 
 export const REQUEST_COMPLETED = 'Request completed';
 export const REQUEST_ABORTED = 'Request aborted';
@@ -10,18 +15,12 @@ const REQUEST_ATTRIBUTE_NAMES = {
   statusCode: 'http.response.status_code',
   durationMs: 'http.server.request.duration_ms',
   aborted: 'http.request.aborted',
-  userAgent: 'user_agent.original',
   origin: 'origin',
   referer: 'referer'
 } as const;
 
 const roundToHundredths = (value: number): number =>
   Math.round(value * 100) / 100;
-
-const optionalField = (
-  name: string,
-  value: string | undefined
-): Record<string, string> => (value ? { [name]: value } : {});
 
 const requestEntryFields = (
   req: Request,
@@ -36,7 +35,7 @@ const requestEntryFields = (
     [REQUEST_ATTRIBUTE_NAMES.statusCode]: res.statusCode,
     [REQUEST_ATTRIBUTE_NAMES.durationMs]: roundToHundredths(elapsedMs),
     [REQUEST_ATTRIBUTE_NAMES.aborted]: aborted,
-    ...optionalField(REQUEST_ATTRIBUTE_NAMES.userAgent, req.get('user-agent')),
+    ...clientHeaderFields(req),
     ...optionalField(REQUEST_ATTRIBUTE_NAMES.origin, req.get('origin')),
     ...optionalField(
       REQUEST_ATTRIBUTE_NAMES.referer,

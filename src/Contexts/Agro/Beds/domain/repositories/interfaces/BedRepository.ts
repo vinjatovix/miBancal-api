@@ -9,6 +9,8 @@ import type { BedPrimitives } from '../../entities/types/BedPrimitives.js';
 export interface BedRepository {
   findById(id: string): Promise<Nullable<Bed>>;
   findOwnedActiveById(id: string, userId: string): Promise<Nullable<Bed>>;
+  /** Active beds of the location owned by `userId`; deleted beds, beds of other locations or foreign ones are left out. */
+  findActiveByLocation(locationId: string, userId: string): Promise<Bed[]>;
   /** Active beds of the owner among `ids`; missing, deleted or foreign ones are left out. */
   findOwnedActiveByIds(ids: string[], userId: string): Promise<Bed[]>;
   /** Beds of the owner among `ids`, deleted ones included; missing or foreign ones are left out. */
@@ -38,7 +40,12 @@ export interface BedRepository {
   findByUserId(userId: string, filter?: BedFilter): Promise<Bed[]>;
   /** Every bed of the owner, deleted ones included, in no particular order. */
   findAllOwnedBy(userId: string): Promise<Bed[]>;
-  updateLayouts(beds: Bed[]): Promise<void>;
+  /**
+   * Writes each bed's placement and environment against the version it was read
+   * at; one that changed meanwhile throws `concurrentModification`. The
+   * environment is set when present and never removed.
+   */
+  updateCanvasStates(beds: readonly Bed[]): Promise<void>;
   /** Inserts multiple beds using the unit of work session; a duplicate key throws a domain conflict like save. */
   saveMany(beds: Bed[]): Promise<void>;
   /** Returns the subset of `ids` that already exist in storage, belonging to any user and deleted ones included. */

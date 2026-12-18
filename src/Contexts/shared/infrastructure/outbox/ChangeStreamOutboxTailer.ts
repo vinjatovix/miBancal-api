@@ -263,6 +263,9 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
       createdAt: document.createdAt as Date,
       ...(document.traceContext
         ? { traceContext: document.traceContext as TraceContext }
+        : {}),
+      ...(typeof document.causationId === 'string'
+        ? { causationId: document.causationId }
         : {})
     };
   }

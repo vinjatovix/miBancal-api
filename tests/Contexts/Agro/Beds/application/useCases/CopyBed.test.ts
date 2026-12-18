@@ -19,6 +19,7 @@ import {
 } from '../../../../../../src/shared/domain/value-objects/index.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
@@ -56,6 +57,7 @@ describe('CopyBed', () => {
       locationRepository,
       plantInstanceRepository,
       seedLotLookup,
+      greenhouseRepository: new GreenhouseRepositoryMock(),
       unitOfWork,
       clock: () => FIXED_DATE
     });

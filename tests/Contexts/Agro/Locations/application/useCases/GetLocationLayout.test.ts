@@ -8,6 +8,7 @@ import { PositiveNumber } from '../../../../../../src/Contexts/shared/domain/val
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { TransplantRecordMother } from '../../../PlantInstances/domain/mothers/TransplantRecordMother.js';
@@ -33,7 +34,8 @@ describe('GetLocationLayout', () => {
     useCase = new GetLocationLayout({
       locationRepository,
       bedRepository,
-      plantInstanceRepository
+      plantInstanceRepository,
+      greenhouseRepository: new GreenhouseRepositoryMock()
     });
   });
 
@@ -142,14 +144,14 @@ describe('GetLocationLayout', () => {
       expect(layout.unplacedBeds[0]?.bedType).toBe('seedbed');
     });
 
-    it('leaves out the type of a bed that states none and never shows the environment', async () => {
+    it('leaves out the type of a bed that states none and tells its environment', async () => {
       const location = seedLocation();
       placedBed(location.id, 0, { environment: 'greenhouse' });
 
       const { layout } = await useCase.execute(location.id, USER_ID);
 
       expect(layout.placedBeds[0]).not.toHaveProperty('bedType');
-      expect(layout.placedBeds[0]).not.toHaveProperty('environment');
+      expect(layout.placedBeds[0]?.environment).toBe('greenhouse');
     });
   });
 

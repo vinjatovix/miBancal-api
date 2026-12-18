@@ -8,4 +8,5 @@ export interface OutboxRecord {
   payload: object;
   createdAt: Date;
   traceContext?: TraceContext;
+  causationId?: string;
 }

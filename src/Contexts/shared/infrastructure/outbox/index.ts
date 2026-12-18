@@ -1,3 +1,4 @@
+export { currentCausationId, runWithCausation } from './causationScope.js';
 export { ChangeStreamOutboxTailer } from './ChangeStreamOutboxTailer.js';
 export type {
   ChangeStreamOutboxTailerDependencies,

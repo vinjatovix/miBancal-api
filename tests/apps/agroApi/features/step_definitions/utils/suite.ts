@@ -121,6 +121,9 @@ const buildSuite = async (): Promise<SuiteResources> => {
   const environmentArranger = container.resolve<EnvironmentArranger>(
     'environmentArranger'
   );
+  // Starting the app replays every migration (cleaning also empties the
+  // changelog), and they fail on whatever the previous run left behind.
+  await environmentArranger.arrange();
 
   const app = new AgroBackApp({
     host: process.env.HOST || 'http://localhost',

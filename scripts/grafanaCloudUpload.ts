@@ -66,7 +66,7 @@ const readTarget = (env: UploadDependencies['env']): GrafanaTarget => {
   const token = env.GRAFANA_CLOUD_TOKEN?.trim();
   if (!baseUrl || !token) {
     throw createError.internal(
-      'GRAFANA_CLOUD_URL and GRAFANA_CLOUD_TOKEN must be set in the environment'
+      'GRAFANA_CLOUD_URL and GRAFANA_CLOUD_TOKEN must be set in the environment or in .env'
     );
   }
   return { baseUrl: withoutTrailingSlashes(baseUrl), token };

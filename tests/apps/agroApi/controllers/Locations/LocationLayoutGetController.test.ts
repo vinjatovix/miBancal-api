@@ -9,6 +9,7 @@ import type { UserSessionInfo } from '../../../../../src/Contexts/Auth/applicati
 import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainNotFoundException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import { BedRepositoryMock } from '../../../../Contexts/Agro/Beds/__mocks__/BedRepositoryMock.js';
+import { GreenhouseRepositoryMock } from '../../../../Contexts/Agro/Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../../Contexts/Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
@@ -41,7 +42,8 @@ describe('LocationLayoutGetController', () => {
     getLocationLayout = new GetLocationLayout({
       locationRepository,
       bedRepository,
-      plantInstanceRepository
+      plantInstanceRepository,
+      greenhouseRepository: new GreenhouseRepositoryMock()
     });
 
     controller = new LocationLayoutGetController({
@@ -71,7 +73,8 @@ describe('LocationLayoutGetController', () => {
       expect.objectContaining({
         location: expect.objectContaining({ id: location.id }),
         placedBeds: [],
-        unplacedBeds: []
+        unplacedBeds: [],
+        greenhouses: []
       })
     );
   });
@@ -86,7 +89,8 @@ describe('LocationLayoutGetController', () => {
     const layout = {
       location: { id: location.id, name: location.name, version: 7 },
       placedBeds: [],
-      unplacedBeds: []
+      unplacedBeds: [],
+      greenhouses: []
     };
     jest
       .spyOn(getLocationLayout, 'execute')

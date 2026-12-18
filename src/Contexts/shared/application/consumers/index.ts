@@ -1,4 +1,6 @@
+export { CASCADE_GRACE_PERIOD_MS } from './cascadeGracePeriod.js';
 export { ConsumerDispatcher } from './ConsumerDispatcher.js';
+export type { ConsumerGroupMetrics } from './ConsumerGroupMetrics.js';
 export type {
   ConsumerFailureMetrics,
   DeadLetterReason

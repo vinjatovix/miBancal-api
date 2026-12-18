@@ -74,3 +74,7 @@ The retired crops carry `removedAt` and `metadata.updatedAt` equal to the bed's 
 ### When not to act
 
 If nothing is urgent, waiting is a valid choice: the sweep converges the bed without any replay, at most 10 minutes (its grace period, which outlasts the retry ladder) plus one `CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS` after the deletion. Replaying only shortens that window. Act on the dead-letter alert anyway, because it points to a cause that will hit the next deletion too.
+
+### Note on Location Deletions
+
+In addition to user-initiated bed deletions from the API, `bed.deleted` events are also staged by the worker during an asynchronous location deletion cascade (see [location-deleted-cascade.md](./location-deleted-cascade.md)). When a location was soft-deleted in the past or cleaned up by the location reconciliation sweep, its cascaded `bed.deleted` events carry the location's backdated `deletedAt` timestamp. Consequently, the crop sweep may log an expected `Orphaned crops retired by reconciliation sweep` warning for those beds as it converges their crops.

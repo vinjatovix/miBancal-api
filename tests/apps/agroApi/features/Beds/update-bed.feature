@@ -898,3 +898,149 @@ Feature: Update a bed
                 "name": "Bancal A"
             }
             """
+
+    Scenario Outline: A bed placed against a greenhouse follows its walls
+        Given a location named "Garden" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And a bed "North" with no type is placed at 1000, 1000 in location "Garden"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<North>" with body
+            """
+            <body>
+            """
+        Then the response status code should be <status>
+        And response matches OpenAPI contract
+
+        Examples:
+            | body                                                              | status |
+            | { "position": { "x": 50, "y": 50 } }                              | 200    |
+            | { "position": { "x": 480, "y": 50 } }                             | 200    |
+            | { "position": { "x": 600, "y": 50 } }                             | 200    |
+            | { "position": { "x": 550, "y": 50 } }                             | 409    |
+            | { "position": { "x": 50, "y": 50 }, "environment": "outdoor" }    | 409    |
+
+    Scenario: A bed inside a greenhouse cannot take another environment
+        Given a location named "Garden" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And a bed "North" with no type is placed at 50, 50 in location "Garden"
+        And the bed "North" is stored with the environment "greenhouse"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<North>" with body
+            """
+            { "environment": "outdoor" }
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "errors": { "conflictType": "greenhouseEnvironment", "greenhouseId": "<Tunnel>" } }
+            """
+        And the stored bed "North" should have the environment "greenhouse"
+
+    Scenario: A bed with no environment placed inside a greenhouse becomes a greenhouse bed
+        Given a location named "Garden" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And a bed "North" with no type is placed at 1000, 1000 in location "Garden"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<North>" with body
+            """
+            { "position": { "x": 50, "y": 50 } }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "environment": "greenhouse" }
+            """
+        And the stored bed "North" should have the environment "greenhouse"
+
+    Scenario Outline: A bed set to <environment> becomes a greenhouse bed when placed inside one
+        Given a location named "Garden" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And a bed "North" with no type is placed at 1000, 1000 in location "Garden"
+        And the bed "North" is stored with the environment "<environment>"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<North>" with body
+            """
+            { "position": { "x": 50, "y": 50 } }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored bed "North" should have the environment "greenhouse"
+
+        Examples:
+            | environment |
+            | outdoor     |
+            | indoor      |
+
+    Scenario: A greenhouse bed moved outside keeps its environment
+        Given a location named "Garden" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And a bed "North" with no type is placed at 50, 50 in location "Garden"
+        And the bed "North" is stored with the environment "greenhouse"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<North>" with body
+            """
+            { "position": { "x": 1000, "y": 1000 } }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored bed "North" should have the environment "greenhouse"
+
+    Scenario Outline: A round bed against a greenhouse turned 30 degrees follows its walls
+        Given a location named "Garden" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And the greenhouse "Tunnel" is turned 30 degrees
+        And a round bed "Pea" of 100 cm is placed at 1000, 1000 in location "Garden"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Pea>" with body
+            """
+            { "position": { "x": <x>, "y": <y> } }
+            """
+        Then the response status code should be <status>
+        And response matches OpenAPI contract
+
+        Examples:
+            | x   | y   | status |
+            | 135 | 230 | 200    |
+            | 200 | 117 | 409    |
+
+    Scenario Outline: A bed inside a greenhouse cannot grow across its wall
+        Given a location named "Garden" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And a bed "North" with no type is placed at 50, 50 in location "Garden"
+        And the bed "North" is stored with the environment "greenhouse"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<North>" with body
+            """
+            <body>
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "errors": { "conflictType": "structureBoundary", "bedId": "<North>", "greenhouseId": "<Tunnel>" } }
+            """
+        And the bed "North" should be stored at 50, 50
+
+        Examples:
+            | body                                         |
+            | { "width": 600, "height": 200 }              |
+            | { "shape": { "kind": "circle" }, "width": 700, "height": 700 } |
+
+    Scenario: A bed moved to another location is checked on that canvas
+        Given a location named "Garden" exists
+        And a location named "Orchard" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And a bed "North" with no type is placed at 550, 50 in location "Orchard"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<North>" with body
+            """
+            { "locationId": "<Garden>" }
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "errors": { "conflictType": "structureBoundary", "bedId": "<North>", "greenhouseId": "<Tunnel>" } }
+            """

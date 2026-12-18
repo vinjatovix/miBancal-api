@@ -264,6 +264,22 @@ Feature: Location Visual Layout & Lightweight Embedding
             | an unplaced bed "New" with no type exists in location "Garden"                          |
             | the bed "South" is deleted                                                              |
 
+    Scenario Outline: Revalidating after a change to a greenhouse returns the new layout
+        Given a location named "Garden" exists
+        And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And I hold the layout tag of location "Garden"
+        And <change>
+        When I send a GET user request to "/api/v1/locations/<Garden>/layout"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response ETag should differ from the held layout tag
+
+        Examples:
+            | change                                                      |
+            | the greenhouse "Tunnel" is renamed to "Polytunnel"         |
+            | the greenhouse "Tunnel" is deleted                          |
+            | an unplaced greenhouse named "Spare" exists in location "Garden" |
+
     Scenario: Revalidating after no change answers 304
         Given a location named "Garden" exists
         And a bed "North" with no type is placed at 0, 0 in location "Garden"
@@ -308,13 +324,15 @@ Feature: Location Visual Layout & Lightweight Embedding
         And a crop named "Tomato" that is growing grows in bed "North" at 10, 10 sown on "2026-03-01"
         And I hold the layout tag of location "Garden"
         And I use the held layout tag as If-Match
-        When I send a PATCH user request to "/api/v1/locations/<Garden>/beds-layout" with body
+        When I send a PATCH user request to "/api/v1/locations/<Garden>/layout" with body
             """
-            [
-                { "id": "<North>", "position": { "x": 0, "y": 0 }, "rotation": 0 }
-            ]
+            {
+                "beds": [
+                    { "id": "<North>", "position": { "x": 0, "y": 0 }, "rotation": 0 }
+                ]
+            }
             """
-        Then the response status code should be 204
+        Then the response status code should be 200
         And response matches OpenAPI contract
 
     Scenario: A layout tag naming an older location version fails the bed-layout write
@@ -323,11 +341,13 @@ Feature: Location Visual Layout & Lightweight Embedding
         And I hold the layout tag of location "Garden"
         And the location "Garden" moves to a newer version
         And I use the held layout tag as If-Match
-        When I send a PATCH user request to "/api/v1/locations/<Garden>/beds-layout" with body
+        When I send a PATCH user request to "/api/v1/locations/<Garden>/layout" with body
             """
-            [
-                { "id": "<North>", "position": { "x": 10, "y": 0 }, "rotation": 0 }
-            ]
+            {
+                "beds": [
+                    { "id": "<North>", "position": { "x": 10, "y": 0 }, "rotation": 0 }
+                ]
+            }
             """
         Then the response status code should be 412
         And response matches OpenAPI contract

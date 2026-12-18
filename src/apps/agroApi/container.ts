@@ -16,6 +16,7 @@ import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersis
 import { userBookmarksPersistenceMapper } from '../../Contexts/Agro/Bookmarks/mappers/userBookmarksPersistenceMapper.js';
 import { familyPersistenceMapper } from '../../Contexts/Agro/Families/mappers/familyPersistenceMapper.js';
 import { gardenInputPersistenceMapper } from '../../Contexts/Agro/GardenInputs/mappers/gardenInputPersistenceMapperImpl.js';
+import { greenhousePersistenceMapper } from '../../Contexts/Agro/Greenhouses/mappers/greenhousePersistenceMapper.js';
 import { locationPersistenceMapper } from '../../Contexts/Agro/Locations/mappers/locationPersistenceMapper.js';
 import { CropSpatialService } from '../../Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import { MongoSownSeedReader } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoSownSeedReader.js';
@@ -102,6 +103,7 @@ export function buildExplicitRegistrations({
     plantRelationPersistenceMapper: asValue(plantRelationPersistenceMapper),
     reminderPersistenceMapper: asValue(reminderPersistenceMapper),
     seedLotPersistenceMapper: asValue(seedLotPersistenceMapper),
+    greenhousePersistenceMapper: asValue(greenhousePersistenceMapper),
     cropSpatialService: asClass(CropSpatialService).singleton(),
     companionEvaluationService: asClass(CompanionEvaluationService).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),

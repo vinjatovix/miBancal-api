@@ -110,12 +110,12 @@ Feature: Bed Geographic Snapshot on Creation
             }
             """
 
-    Scenario: Deleting the source location does not alter an existing bed's snapshot
+    Scenario: The geographic snapshot of a bed is preserved when its location is deleted
         Given a POST user request to "/api/v1/locations" with body
             """
             {
                 "id": "a1b2c3d4-0c5a-4e2b-8a7f-1d9c3e5b7a93",
-                "name": "Finca a borrar",
+                "name": "Buenos Aires Garden",
                 "latitude": -34.6037,
                 "longitude": -58.3816
             }
@@ -125,7 +125,7 @@ Feature: Bed Geographic Snapshot on Creation
             """
             {
                 "id": "e4f8b2d1-0c5a-4e2b-8a7f-1d9c3e5b7a93",
-                "name": "Surviving Climate Bed",
+                "name": "Preserved Climate Bed",
                 "width": 150,
                 "height": 300,
                 "depth": 35,
@@ -136,17 +136,8 @@ Feature: Bed Geographic Snapshot on Creation
         When I use If-Match '"0"'
         And I send a DELETE user request to "/api/v1/locations/a1b2c3d4-0c5a-4e2b-8a7f-1d9c3e5b7a93"
         Then the response status code should be 204
-        When I send a GET user request to "/api/v1/beds/e4f8b2d1-0c5a-4e2b-8a7f-1d9c3e5b7a93"
-        Then the response status code should be 200
-        And the response body should contain
-            """
-            {
-                "id": "e4f8b2d1-0c5a-4e2b-8a7f-1d9c3e5b7a93",
-                "name": "Surviving Climate Bed",
-                "latitude": -34.6037,
-                "longitude": -58.3816
-            }
-            """
+        When the domain event consumers process staged events until none remain
+        Then the deleted bed "e4f8b2d1-0c5a-4e2b-8a7f-1d9c3e5b7a93" should keep geographic coordinates -34.6037 and -58.3816
 
     Scenario: Unknown locationId is rejected before the bed is persisted
         When a POST user request to "/api/v1/beds" with body

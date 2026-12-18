@@ -265,6 +265,39 @@ describe('IdempotentDomainEventConsumer', () => {
     });
   });
 
+  it('adds causationId to Domain event applied meta fields when envelope carries one', async () => {
+    const causationId = uuidv7();
+    const consumer = createConsumer();
+    const envelope = { ...createEnvelope(), causationId };
+
+    await consumer.handle(envelope);
+
+    expect(logger.info).toHaveBeenCalledWith('Domain event applied', {
+      eventId: envelope.eventId,
+      eventName: envelope.eventName,
+      aggregateId: envelope.aggregateId,
+      causationId
+    });
+  });
+
+  it('omits causationId from Domain event applied meta fields when envelope lacks one', async () => {
+    const consumer = createConsumer();
+    const envelope = createEnvelope();
+
+    await consumer.handle(envelope);
+
+    expect(logger.info).toHaveBeenCalledWith('Domain event applied', {
+      eventId: envelope.eventId,
+      eventName: envelope.eventName,
+      aggregateId: envelope.aggregateId
+    });
+    const infoCalls = (
+      logger.info as jest.Mock<void, [string, Record<string, unknown>]>
+    ).mock.calls;
+    const logMeta = infoCalls[0]?.[1];
+    expect(logMeta && 'causationId' in logMeta).toBe(false);
+  });
+
   it('acknowledges a claim lost to a concurrent delivery as a duplicate', async () => {
     const consumer = createConsumer();
     const envelope = createEnvelope();

@@ -11,6 +11,12 @@ export const kafkaDomainEventEnvelopeSchema = z.object({
     message: 'Expected aggregateId to be a valid UUID'
   }),
   occurredAt: z.iso.datetime(),
+  causationId: z
+    .string()
+    .refine((id) => UuidValidator.isValidV7(id), {
+      message: 'Expected causationId to be a valid UUIDv7'
+    })
+    .optional(),
   payload: z.looseObject({
     plantId: z
       .string()

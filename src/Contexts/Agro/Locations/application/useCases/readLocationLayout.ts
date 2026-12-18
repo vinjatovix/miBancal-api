@@ -2,6 +2,8 @@ import { ensureFound } from '../../../../shared/application/utils/ensureFound.js
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedPosition } from '../../../Beds/domain/entities/types/BedPosition.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { Greenhouse } from '../../../Greenhouses/domain/entities/Greenhouse.js';
+import type { GreenhouseRepository } from '../../../Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import { bedEntryDayOf } from '../../../PlantInstances/domain/bedEntryDay.js';
 import type {
   PlantInstanceOutline,
@@ -11,6 +13,7 @@ import type { Location } from '../../domain/entities/Location.js';
 import type { LocationRepository } from '../../domain/repositories/interfaces/LocationRepository.js';
 import { layoutDigest } from './layoutDigest.js';
 import type {
+  GreenhouseSummary,
   LayoutCrop,
   LocationCanvasSummary,
   LocationLayoutResult,
@@ -22,8 +25,23 @@ type PlacedBed = Bed & { readonly position: BedPosition };
 
 const isPlaced = (bed: Bed): bed is PlacedBed => bed.position !== undefined;
 
-const bedTypeOf = (bed: Bed): Pick<PlacedBedSummary, 'bedType'> =>
-  bed.bedType === undefined ? {} : { bedType: bed.bedType };
+const classificationOf = (
+  bed: Bed
+): Pick<PlacedBedSummary, 'bedType' | 'environment'> => ({
+  ...(bed.bedType !== undefined && { bedType: bed.bedType }),
+  ...(bed.environment !== undefined && { environment: bed.environment })
+});
+
+const toGreenhouseSummary = (greenhouse: Greenhouse): GreenhouseSummary => ({
+  id: greenhouse.id,
+  name: greenhouse.name.value,
+  width: greenhouse.width.value,
+  height: greenhouse.height.value,
+  shape: greenhouse.shape,
+  position: greenhouse.position ?? null,
+  rotation: greenhouse.rotation,
+  version: greenhouse.version
+});
 
 const netOrientationOf = (location: Location, bed: Bed): number => {
   if (location.northAngle !== undefined && bed.rotation !== undefined) {
@@ -73,7 +91,7 @@ const toPlacedSummary = (
   position: bed.position,
   rotation: bed.rotation ?? 0,
   netOrientation: netOrientationOf(location, bed),
-  ...bedTypeOf(bed),
+  ...classificationOf(bed),
   crops
 });
 
@@ -85,7 +103,7 @@ const toUnplacedSummary = (bed: Bed): UnplacedBedSummary => ({
   shape: bed.shape,
   position: null,
   rotation: 0,
-  ...bedTypeOf(bed)
+  ...classificationOf(bed)
 });
 
 const toCanvasSummary = (location: Location): LocationCanvasSummary => ({
@@ -101,6 +119,7 @@ export type ReadLocationLayoutDependencies = {
   locationRepository: LocationRepository;
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
+  greenhouseRepository: GreenhouseRepository;
 };
 
 export async function readLocationLayout(
@@ -129,6 +148,11 @@ export async function readLocationLayout(
           userId
         );
   const cropsByBed = groupOutlinesByBed(outlines);
+  const greenhouses =
+    await dependencies.greenhouseRepository.findActiveByLocation(
+      locationId,
+      userId
+    );
 
   return {
     layout: {
@@ -138,8 +162,9 @@ export async function readLocationLayout(
       ),
       unplacedBeds: allBeds
         .filter((bed) => !isPlaced(bed))
-        .map(toUnplacedSummary)
+        .map(toUnplacedSummary),
+      greenhouses: greenhouses.map(toGreenhouseSummary)
     },
-    digest: layoutDigest(allBeds, outlines)
+    digest: layoutDigest(allBeds, outlines, greenhouses)
   };
 }

@@ -52,17 +52,29 @@ describe('MongoPlantRelationRepository (db)', () => {
     '0192e201-0000-7000-8000-000000000009'
   );
 
-  const createRelation = (
-    id: typeof REL_BASIL_TOMATO,
-    source: typeof BASIL_ID,
-    target: typeof TOMATO_ID,
-    type: 'beneficial' | 'detrimental',
-    mechanism: PlantRelationMechanism,
-    strength: number,
-    minDistance: number,
-    maxDistance: number | null,
-    reason: string
-  ) =>
+  type RelationSpec = {
+    id: typeof REL_BASIL_TOMATO;
+    source: typeof BASIL_ID;
+    target: typeof TOMATO_ID;
+    type: 'beneficial' | 'detrimental';
+    mechanism: PlantRelationMechanism;
+    strength: number;
+    minDistance: number;
+    maxDistance: number | null;
+    reason: string;
+  };
+
+  const createRelation = ({
+    id,
+    source,
+    target,
+    type,
+    mechanism,
+    strength,
+    minDistance,
+    maxDistance,
+    reason
+  }: RelationSpec) =>
     PlantRelationMother.create({
       id,
       sourcePlantId: source,
@@ -100,17 +112,17 @@ describe('MongoPlantRelationRepository (db)', () => {
 
   describe('findById', () => {
     it('returns the plant relation when present in the collection', async () => {
-      const relation = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
+      const relation = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
       await repository.save(relation);
 
       const found = await repository.findById(REL_BASIL_TOMATO);
@@ -138,39 +150,39 @@ describe('MongoPlantRelationRepository (db)', () => {
 
   describe('findBySourcePlant', () => {
     it('returns all relations originating from the source plant', async () => {
-      const basilTomato = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
-      const basilPepper = createRelation(
-        REL_BASIL_PEPPER,
-        BASIL_ID,
-        PEPPER_ID,
-        'beneficial',
-        'growth_stimulator',
-        3,
-        0,
-        40,
-        'Basil stimulates pepper growth'
-      );
-      const fennelTomato = createRelation(
-        REL_FENNEL_TOMATO,
-        FENNEL_ID,
-        TOMATO_ID,
-        'detrimental',
-        'allelopathy',
-        4,
-        0,
-        150,
-        'Fennel inhibits tomato'
-      );
+      const basilTomato = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
+      const basilPepper = createRelation({
+        id: REL_BASIL_PEPPER,
+        source: BASIL_ID,
+        target: PEPPER_ID,
+        type: 'beneficial',
+        mechanism: 'growth_stimulator',
+        strength: 3,
+        minDistance: 0,
+        maxDistance: 40,
+        reason: 'Basil stimulates pepper growth'
+      });
+      const fennelTomato = createRelation({
+        id: REL_FENNEL_TOMATO,
+        source: FENNEL_ID,
+        target: TOMATO_ID,
+        type: 'detrimental',
+        mechanism: 'allelopathy',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 150,
+        reason: 'Fennel inhibits tomato'
+      });
       await repository.save(basilTomato);
       await repository.save(basilPepper);
       await repository.save(fennelTomato);
@@ -192,28 +204,28 @@ describe('MongoPlantRelationRepository (db)', () => {
 
   describe('findByTargetPlant', () => {
     it('returns all relations impacting the target plant', async () => {
-      const basilTomato = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
-      const fennelTomato = createRelation(
-        REL_FENNEL_TOMATO,
-        FENNEL_ID,
-        TOMATO_ID,
-        'detrimental',
-        'allelopathy',
-        4,
-        0,
-        150,
-        'Fennel inhibits tomato'
-      );
+      const basilTomato = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
+      const fennelTomato = createRelation({
+        id: REL_FENNEL_TOMATO,
+        source: FENNEL_ID,
+        target: TOMATO_ID,
+        type: 'detrimental',
+        mechanism: 'allelopathy',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 150,
+        reason: 'Fennel inhibits tomato'
+      });
       await repository.save(basilTomato);
       await repository.save(fennelTomato);
 
@@ -234,28 +246,28 @@ describe('MongoPlantRelationRepository (db)', () => {
 
   describe('findBetweenPlants', () => {
     it('returns relations matching the exact source and target direction while excluding reverse relations', async () => {
-      const basilTomato = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
-      const tomatoBasil = createRelation(
-        REL_TOMATO_BASIL,
-        TOMATO_ID,
-        BASIL_ID,
-        'beneficial',
-        'shade_provider',
-        3,
-        0,
-        50,
-        'Tomato shades basil'
-      );
+      const basilTomato = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
+      const tomatoBasil = createRelation({
+        id: REL_TOMATO_BASIL,
+        source: TOMATO_ID,
+        target: BASIL_ID,
+        type: 'beneficial',
+        mechanism: 'shade_provider',
+        strength: 3,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Tomato shades basil'
+      });
       await repository.save(basilTomato);
       await repository.save(tomatoBasil);
 
@@ -266,17 +278,17 @@ describe('MongoPlantRelationRepository (db)', () => {
     });
 
     it('returns empty array when queried with reversed direction and no reverse edge exists', async () => {
-      const basilTomato = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
+      const basilTomato = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
       await repository.save(basilTomato);
 
       const results = await repository.findBetweenPlants(TOMATO_ID, BASIL_ID);
@@ -293,28 +305,28 @@ describe('MongoPlantRelationRepository (db)', () => {
 
   describe('findForPlantPair', () => {
     it('returns both directed relations when reciprocal interactions exist between a pair', async () => {
-      const cornToBean = createRelation(
-        REL_CORN_BEAN,
-        CORN_ID,
-        BEAN_ID,
-        'beneficial',
-        'physical_support',
-        5,
-        0,
-        30,
-        'Corn supports bean climbing'
-      );
-      const beanToCorn = createRelation(
-        REL_BEAN_CORN,
-        BEAN_ID,
-        CORN_ID,
-        'beneficial',
-        'nitrogen_fixer',
-        4,
-        0,
-        40,
-        'Bean fixes nitrogen for corn'
-      );
+      const cornToBean = createRelation({
+        id: REL_CORN_BEAN,
+        source: CORN_ID,
+        target: BEAN_ID,
+        type: 'beneficial',
+        mechanism: 'physical_support',
+        strength: 5,
+        minDistance: 0,
+        maxDistance: 30,
+        reason: 'Corn supports bean climbing'
+      });
+      const beanToCorn = createRelation({
+        id: REL_BEAN_CORN,
+        source: BEAN_ID,
+        target: CORN_ID,
+        type: 'beneficial',
+        mechanism: 'nitrogen_fixer',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 40,
+        reason: 'Bean fixes nitrogen for corn'
+      });
       await repository.save(cornToBean);
       await repository.save(beanToCorn);
 
@@ -332,17 +344,17 @@ describe('MongoPlantRelationRepository (db)', () => {
     ])(
       'returns single directed relation when queried in %s',
       async (_description, getPair) => {
-        const basilTomato = createRelation(
-          REL_BASIL_TOMATO,
-          BASIL_ID,
-          TOMATO_ID,
-          'beneficial',
-          'pest_repellent',
-          4,
-          0,
-          50,
-          'Basil protects tomato'
-        );
+        const basilTomato = createRelation({
+          id: REL_BASIL_TOMATO,
+          source: BASIL_ID,
+          target: TOMATO_ID,
+          type: 'beneficial',
+          mechanism: 'pest_repellent',
+          strength: 4,
+          minDistance: 0,
+          maxDistance: 50,
+          reason: 'Basil protects tomato'
+        });
         await repository.save(basilTomato);
         const [first, second] = getPair();
 
@@ -371,17 +383,17 @@ describe('MongoPlantRelationRepository (db)', () => {
 
   describe('save', () => {
     it('persists a new relation document on initial save', async () => {
-      const relation = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
+      const relation = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
 
       await repository.save(relation);
 
@@ -392,17 +404,17 @@ describe('MongoPlantRelationRepository (db)', () => {
     });
 
     it('updates an existing relation and increments version on subsequent save', async () => {
-      const relation = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
+      const relation = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
       await repository.save(relation);
 
       relation.updateParameters(
@@ -426,17 +438,17 @@ describe('MongoPlantRelationRepository (db)', () => {
     });
 
     it('preserves explicit null maxDistanceCm when updated to unbounded proximity', async () => {
-      const relation = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Bounded distance'
-      );
+      const relation = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Bounded distance'
+      });
       await repository.save(relation);
 
       relation.updateParameters(
@@ -457,28 +469,28 @@ describe('MongoPlantRelationRepository (db)', () => {
     });
 
     it('throws DomainConflictException on duplicate compound key collision (source, target, mechanism)', async () => {
-      const firstRelation = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'First relation'
-      );
-      const duplicateRelationWithDifferentId = createRelation(
-        createPlantRelationId('0192e201-0000-7000-8000-000000000099'),
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        3,
-        0,
-        40,
-        'Duplicate pair and mechanism'
-      );
+      const firstRelation = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'First relation'
+      });
+      const duplicateRelationWithDifferentId = createRelation({
+        id: createPlantRelationId('0192e201-0000-7000-8000-000000000099'),
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 3,
+        minDistance: 0,
+        maxDistance: 40,
+        reason: 'Duplicate pair and mechanism'
+      });
       await repository.save(firstRelation);
 
       await expect(
@@ -489,17 +501,17 @@ describe('MongoPlantRelationRepository (db)', () => {
 
   describe('delete', () => {
     it('physically removes existing document and returns true', async () => {
-      const relation = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
+      const relation = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
       await repository.save(relation);
 
       const deleted = await repository.delete(REL_BASIL_TOMATO);
@@ -510,17 +522,17 @@ describe('MongoPlantRelationRepository (db)', () => {
     });
 
     it('physically removes existing document when expectedVersion matches current version', async () => {
-      const relation = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
+      const relation = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
       await repository.save(relation);
 
       const deleted = await repository.delete(
@@ -534,17 +546,17 @@ describe('MongoPlantRelationRepository (db)', () => {
     });
 
     it('returns false and preserves document when expectedVersion does not match current version', async () => {
-      const relation = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Basil protects tomato'
-      );
+      const relation = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Basil protects tomato'
+      });
       await repository.save(relation);
 
       const deleted = await repository.delete(
@@ -574,17 +586,17 @@ describe('MongoPlantRelationRepository (db)', () => {
       const ANOTHER_UNRELATED_ID = createPlantId(
         '0192e200-0000-7000-8000-000000000098'
       );
-      const relSpecies = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Species rule'
-      );
+      const relSpecies = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Species rule'
+      });
       const relGenusToFamily = PlantRelationMother.scoped(
         TaxonomicScope.genus('Tagetes'),
         TaxonomicScope.family(FAMILY_SOLANACEAE),
@@ -603,17 +615,17 @@ describe('MongoPlantRelationRepository (db)', () => {
           reason: 'Clover fixes nitrogen for all'
         }
       );
-      const relUnrelated = createRelation(
-        REL_SQUASH_CORN,
-        UNRELATED_ID,
-        ANOTHER_UNRELATED_ID,
-        'detrimental',
-        'resource_competition',
-        3,
-        0,
-        30,
-        'Unrelated pair'
-      );
+      const relUnrelated = createRelation({
+        id: REL_SQUASH_CORN,
+        source: UNRELATED_ID,
+        target: ANOTHER_UNRELATED_ID,
+        type: 'detrimental',
+        mechanism: 'resource_competition',
+        strength: 3,
+        minDistance: 0,
+        maxDistance: 30,
+        reason: 'Unrelated pair'
+      });
 
       await repository.save(relSpecies);
       await repository.save(relGenusToFamily);
@@ -634,17 +646,17 @@ describe('MongoPlantRelationRepository (db)', () => {
     });
 
     it('returns empty array when source taxa do not match any candidate rules', async () => {
-      const relSpecies = createRelation(
-        REL_BASIL_TOMATO,
-        BASIL_ID,
-        TOMATO_ID,
-        'beneficial',
-        'pest_repellent',
-        4,
-        0,
-        50,
-        'Species rule'
-      );
+      const relSpecies = createRelation({
+        id: REL_BASIL_TOMATO,
+        source: BASIL_ID,
+        target: TOMATO_ID,
+        type: 'beneficial',
+        mechanism: 'pest_repellent',
+        strength: 4,
+        minDistance: 0,
+        maxDistance: 50,
+        reason: 'Species rule'
+      });
       await repository.save(relSpecies);
 
       const results = await repository.findApplicableForTaxa({

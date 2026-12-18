@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.1.0](https://github.com/vinjatovix/miBancal-api/compare/v2.0.2...v2.1.0) (2026-12-18)
+
+
+### Features
+
+* **layout:** add greenhouses to the location canvas and settle beds against them ([73c466f](https://github.com/vinjatovix/miBancal-api/commit/73c466fef5cf23895ba62165a24ef6a08961f89c))
+* **locations:** delete a location's greenhouses and beds asynchronously ([107b628](https://github.com/vinjatovix/miBancal-api/commit/107b628413634a7138bf826cc50ac33f331dc997))
+* **observability:** alert on consumer group rebalance loops ([73fafd0](https://github.com/vinjatovix/miBancal-api/commit/73fafd0492f9ec72fc00dd7b6844b352ae2fd79a))
+* **observability:** drop the retired logs collection ([2bc32e1](https://github.com/vinjatovix/miBancal-api/commit/2bc32e1c54669700b42b6c437a5880ecdae268e9))
+* **observability:** log rate limit refusals and alert on failed sign-ins ([27f318b](https://github.com/vinjatovix/miBancal-api/commit/27f318b27eed61546ff46d010356a96b0482602b))
+
+
+### Bug Fixes
+
+* **http:** resolve the client address through Cloudflare's ranges only ([3668ea9](https://github.com/vinjatovix/miBancal-api/commit/3668ea92ab1f4d40fcc493abd888bbfbea448d4f))
+
 ## [2.0.2](https://github.com/vinjatovix/miBancal-api/compare/v2.0.1...v2.0.2) (2026-12-15)
 
 
