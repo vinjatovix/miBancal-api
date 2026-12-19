@@ -81,7 +81,7 @@ Defined in [plant-instance.md](plant-instance.md):
 | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | `POST`   | `/api/v1/seed-lots`                        | `201` with `ETag`; the plant must exist (`400` otherwise)                                 |
 | `GET`    | `/api/v1/seed-lots`                        | Paginated, newest first, `filter[plantId]`; live lots only                                |
-| `GET`    | `/api/v1/seed-lots/{id}`                   | `ETag`; `404` for a deleted or foreign lot                                                |
+| `GET`    | `/api/v1/seed-lots/{id}`                   | `ETag` (`304` on a matching `If-None-Match`); `404` for a deleted or foreign lot          |
 | `PATCH`  | `/api/v1/seed-lots/{id}`                   | `If-Match` required; `null` clears an optional field; `plantId` cannot be changed (`400`) |
 | `DELETE` | `/api/v1/seed-lots/{id}`                   | `If-Match` required; soft delete, `204`                                                   |
 | `GET`    | `/api/v1/seed-lots/{id}/germination-ratio` | `?include=holes` adds the per-hole breakdown; computed on read, no `ETag`                 |

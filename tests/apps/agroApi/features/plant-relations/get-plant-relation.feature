@@ -50,6 +50,13 @@ Feature: Get Plant Relation By ID
       """
     And response matches OpenAPI contract
 
+  Scenario: A plant relation already read is not sent again
+    Given I use If-None-Match '"0"'
+    When I send a GET request to "/api/v1/plant-relations/0192e201-0000-7000-8000-000000000001"
+    Then the response status code should be 304
+    And the response body should be empty
+    And response matches OpenAPI contract
+
   Scenario: Requesting nonexistent plant relation returns 404
     When I send a GET request to "/api/v1/plant-relations/0192e201-0000-7000-8000-000000000999"
     Then the response status code should be 404

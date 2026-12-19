@@ -47,7 +47,7 @@ Each Reminder is owned by one user and anchored to one of their beds, or to a se
 - `deferral`: `{ originalDate, reason }`, present only when the system moved `scheduledDate` (§3.7).
 - `resolutionCode`: present only when the system completed or dismissed the reminder (§3.7).
 - `metadata`: audit metadata (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`).
-- `version`: optimistic-concurrency version, exposed as a strong `ETag`.
+- `version`: optimistic-concurrency version, exposed as a strong `ETag`. A matching `If-None-Match` on `GET /api/v1/reminders/{id}` answers `304`.
 
 No field is ever stored or answered as `null`: an optional field without a value is left out. The scope, bed and set never change after creation, except that the system takes removed crops out of the set (§6); no operation adds a crop.
 

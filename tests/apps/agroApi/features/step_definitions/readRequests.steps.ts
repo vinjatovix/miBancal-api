@@ -52,7 +52,7 @@ When(
 When(
   'I send a GET request to {string}',
   function (this: AgroWorld, route: string) {
-    prepareRequest(this, { method: 'GET', route });
+    prepareRequest(this, { method: 'GET', route, conditional: true });
   }
 );
 
