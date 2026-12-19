@@ -1,8 +1,16 @@
 import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type { CultivationLogPage } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogPage.js';
+import type { CultivationLogPageQuery } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
+import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 
 export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRepository {
+  readonly findPageOwnedBy = jest.fn<
+    Promise<CultivationLogPage>,
+    [userId: string, query: CultivationLogPageQuery]
+  >();
+
   private readonly storage = new Map<string, CultivationLogEntry>();
 
   create(entry: CultivationLogEntry): Promise<void> {
@@ -21,6 +29,17 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
 
     return Promise.resolve(
       entry !== undefined && entry.userId === userId && this.storage.delete(id)
+    );
+  }
+
+  findOwnedById(
+    id: string,
+    userId: string
+  ): Promise<Nullable<CultivationLogEntry>> {
+    const entry = this.storage.get(id);
+
+    return Promise.resolve(
+      entry !== undefined && entry.userId === userId ? entry : null
     );
   }
 

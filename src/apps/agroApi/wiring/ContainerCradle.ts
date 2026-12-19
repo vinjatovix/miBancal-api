@@ -35,6 +35,8 @@ import type { MongoUserBookmarksRepository } from '../../../Contexts/Agro/Bookma
 import type { UserBookmarksPersistenceMapper } from '../../../Contexts/Agro/Bookmarks/mappers/interfaces/UserBookmarksPersistenceMapper.js';
 import type {
   DeleteCultivationLogEntry,
+  GetCultivationLogEntryById,
+  ListCultivationLogEntries,
   RecordCultivationLogEntry
 } from '../../../Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { MongoCultivationLogEntryRepository } from '../../../Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
@@ -252,6 +254,12 @@ import type {
   GetUserBookmarksController,
   RemovePlantBookmarkController
 } from '../controllers/Bookmarks/index.js';
+import type {
+  DeleteCultivationLogEntryController,
+  GetCultivationLogEntryByIdController,
+  ListCultivationLogEntriesController,
+  RecordCultivationLogEntryController
+} from '../controllers/CultivationLogEntries/index.js';
 import type {
   CreateFamilyController,
   GetAllFamiliesController,
@@ -478,6 +486,8 @@ export type ContainerCradle = {
   createReminder: CreateReminder;
   recordCultivationLogEntry: RecordCultivationLogEntry;
   deleteCultivationLogEntry: DeleteCultivationLogEntry;
+  getCultivationLogEntryById: GetCultivationLogEntryById;
+  listCultivationLogEntries: ListCultivationLogEntries;
   createGreenhouse: CreateGreenhouse;
   listGreenhouses: ListGreenhouses;
   getGreenhouse: GetGreenhouse;
@@ -590,6 +600,10 @@ export type ContainerCradle = {
   listRemindersController: ListRemindersController;
   updateReminderController: UpdateReminderController;
   deleteReminderController: DeleteReminderController;
+  recordCultivationLogEntryController: RecordCultivationLogEntryController;
+  listCultivationLogEntriesController: ListCultivationLogEntriesController;
+  getCultivationLogEntryByIdController: GetCultivationLogEntryByIdController;
+  deleteCultivationLogEntryController: DeleteCultivationLogEntryController;
   createPlantController: CreatePlantController;
   getAllPlantsController: GetAllPlantsController;
   getPlantByIdController: GetPlantByIdController;

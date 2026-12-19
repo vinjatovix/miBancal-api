@@ -281,27 +281,32 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 ---
 
-### 6.6 Cultivation log (user) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+### 6.6 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-- record, list and delete the entries of [cultivation-logs.md](cultivation-logs.md); an entry is never edited
-- filtering by plantInstance / bed / type
+- record, read, list and delete the entries of [cultivation-logs.md](cultivation-logs.md)
+- an entry is never edited: there is no `PATCH` and no `PUT`, and both answer `404`
 
-#### Endpoints `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+#### Endpoints
 
-The path is still open; `events` is the working name.
-
-- POST /api/v1/events
-- GET /api/v1/events
-- GET /api/v1/events/:id
-- DELETE /api/v1/events/:id
+- POST /api/v1/cultivation-log-entries
+- GET /api/v1/cultivation-log-entries
+- GET /api/v1/cultivation-log-entries/:id
+- DELETE /api/v1/cultivation-log-entries/:id (no `If-Match`)
 
 #### Query parameters
 
-- filter (by type, entity references)
-- sort
-- pagination
+- `CultivationLogFilter`: `type`, `scope`, `bedId`, `plantInstanceId`, each with `eq` or `in`
+- `CultivationLogSort`: `date` only, `desc` by default
+- `CultivationLogCursorPagination`: `limit` (1 to 100, default 25) and `cursor`. It has no `page`, and `ListPagination` is not used
 
-#### Schemas `[DELIVERED (Iteration 70), used by the personal data export]`
+#### Request and response schemas
+
+- `RecordCultivationLogEntryRequest` and `CultivationLogEntry`: `oneOf` with one schema per type and `type` as discriminator (`RecordCultivationLogWateringRequest`…, `CultivationLogWateringEntry`…). Each one fixes the value of `type` and the form of `details`, and only `harvest` and `pruning` know `plantId`
+- `CultivationLogPage`: `data` and `pagination` (`CultivationLogPageInfo`: `limit`, and `nextCursor` only when more entries follow)
+- a `transplant` is always about one crop: its request requires `plantInstanceId` and has no `bedId`, and its entry holds the destination as `bedId`
+- `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It never changes. A matching `If-None-Match` on the read by id answers `304`
+
+#### Schemas shared with the personal data export `[DELIVERED (Iteration 70)]`
 
 - ExportedCultivationLogEntry, CultivationLogScope, CultivationLogType, CultivationLogNotes
 - `ExportedCultivationLogEntry.plant` (Iteration 71): a `CatalogPlantReference`, present only on a bed entry that names a species; not required

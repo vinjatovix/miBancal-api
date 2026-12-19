@@ -15,5 +15,6 @@ export const API_PREFIXES = {
   locations: '/api/v1/locations',
   seedLots: '/api/v1/seed-lots',
   reminders: '/api/v1/reminders',
+  cultivationLogEntries: '/api/v1/cultivation-log-entries',
   weather: '/api/v1/weather'
 } as const;

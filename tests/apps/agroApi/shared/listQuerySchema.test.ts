@@ -1,4 +1,5 @@
 import httpStatus from 'http-status';
+import { z } from 'zod';
 
 import {
   getValidatedRequest,
@@ -6,6 +7,7 @@ import {
 } from '../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import {
   booleanField,
+  cursorPaginationSchema,
   dayRangeField,
   enumField,
   fieldsetSchema,
@@ -747,6 +749,72 @@ describe.each<SelectingRoute>(['list', 'read'])(
     });
   }
 );
+
+describe('pagination by cursor', () => {
+  const numberCursor = z
+    .string()
+    .regex(/^n\d+$/)
+    .transform((text) => Number(text.slice(1)));
+  const listByCursorRequest = {
+    query: listQuerySchema({
+      filter: { owner: identifierField() },
+      sortableKeys: ['name'],
+      pagination: cursorPaginationSchema(numberCursor)
+    })
+  } satisfies RequestSchemas;
+
+  const validated = async (pagination?: Query) => {
+    const { res } = buildResponse();
+    const error = await runWithValidation(
+      listByCursorRequest,
+      buildRequest({ query: pagination === undefined ? {} : { pagination } }),
+      res
+    );
+
+    return { res, error };
+  };
+
+  const paginationOf = async (pagination?: Query) => {
+    const { res, error } = await validated(pagination);
+    expect(error).toBeUndefined();
+
+    return getValidatedRequest(res, listByCursorRequest).query.pagination;
+  };
+
+  it('should give the default page size and no cursor when absent', async () => {
+    expect(await paginationOf()).toEqual({
+      limit: LIST_LIMITS.defaultPageSize
+    });
+  });
+
+  it('should decode the cursor with the given schema', async () => {
+    expect(await paginationOf({ limit: '1', cursor: 'n42' })).toEqual({
+      limit: 1,
+      cursor: 42
+    });
+  });
+
+  it('should accept the maximum page size', async () => {
+    expect(
+      await paginationOf({ limit: String(LIST_LIMITS.maxPageSize) })
+    ).toEqual({ limit: LIST_LIMITS.maxPageSize });
+  });
+
+  it.each([
+    ['limit', '0'],
+    ['limit', '2.5'],
+    ['limit', String(LIST_LIMITS.maxPageSize + 1)],
+    ['cursor', '42'],
+    ['page', '2']
+  ])('should reject %s %j', async (key, value) => {
+    const { error } = await validated({ [key]: value });
+
+    expect(error).toBeInstanceOf(HttpError);
+    expect(Object.keys((error as HttpError).errors ?? {})).toEqual([
+      `pagination.${key}`
+    ]);
+  });
+});
 
 describe('readQuerySchema', () => {
   const readOnlyFieldsRequest = {

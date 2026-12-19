@@ -4,7 +4,8 @@ import type request from 'supertest';
 import type { Nullable } from '../../../../../../src/shared/domain/types/Nullable.js';
 import type { SeededUser } from '../../shared/seeders/index.js';
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'OPTIONS';
+export type HttpMethod =
+  'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS';
 
 export type PlaceholderKey =
   | 'bedId'

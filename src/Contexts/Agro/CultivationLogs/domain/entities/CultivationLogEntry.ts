@@ -14,6 +14,7 @@ import { ReportedWork } from '../value-objects/ReportedWork.js';
 import type {
   CultivationLogDetails,
   CultivationLogEntryPrimitives,
+  CultivationLogPosition,
   CultivationLogScope,
   CultivationLogType,
   StoredCultivationLogEntry
@@ -100,6 +101,14 @@ export class CultivationLogEntry
 
   get recordedAt(): Date {
     return this.props.recordedAt;
+  }
+
+  get position(): CultivationLogPosition {
+    return {
+      date: this.date.toString(),
+      recordedAt: this.recordedAt,
+      id: this.id
+    };
   }
 
   toPrimitives(): CultivationLogEntryPrimitives {

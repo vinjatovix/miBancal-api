@@ -193,22 +193,27 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 
 ---
 
-### 5.4 Cultivation log (user) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+### 5.4 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'instance'` says. Entries are recorded, listed and deleted, never edited ([cultivation-logs.md](cultivation-logs.md)).
+The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'instance'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited ([cultivation-logs.md](cultivation-logs.md)).
+
+- **One controller per operation**, in `controllers/CultivationLogEntries/`.
+- **`DELETE` takes no `If-Match`**: an entry has one version, so there is no concurrent edit to protect from.
+- **Strong `ETag`** on `POST` and on the read by id: `"<recordedAt in epoch ms>"`. It is fixed for the life of the entry, and it differs when a deleted id is recorded again.
+- **The listing is paged by cursor**. `logCursor.ts` encodes and decodes the cursor, and the use case receives a position and a direction. The output check is `checkItems`, not `checkPage`, because the page has no totals.
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
 The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and forbids `plantInstanceId`. With `scope === 'instance'` it requires `plantInstanceId` and forbids `bedId`, because the crop gives the bed.
 
-The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints that carry it are pending (Iteration 72). The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
+The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints carry it since Iteration 72. The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
 
 - **`harvest`** with `scope === 'bed'`: `plantId` is **required**, to name the harvested species.
 - **`pruning`** with `scope === 'bed'`: `plantId` is **optional**, to name one species of a mixed bed.
 - **`watering`, `fertilization`, `treatment`, `recovery`** with `scope === 'bed'`: `plantId` is **forbidden**, because the work applies to the whole bed.
 - **Any type** with `scope === 'instance'`: `plantId` is **forbidden**, because the crop gives the species.
 
-The Zod schema of Iteration 72 MUST check only that `plantId`, when present, is a UUID string. The presence rule and the check against the catalog (an active plant) are business rules and stay in the domain and the use case. A refusal answers `400` with `errors.plantId`.
+The Zod schema checks only that `plantId`, when present, is a UUID string. The presence rule and the check against the catalog (an active plant) are business rules and stay in the domain and the use case. A refusal answers `400` with `errors.plantId`.
 
 ---
 
