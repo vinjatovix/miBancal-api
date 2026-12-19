@@ -4091,8 +4091,8 @@ components:
   headers:
     ETag:
       description: >
-        Strong entity tag holding the resource's current `version` as a quoted
-        decimal integer. Always equal to the `version` field of the body.
+        Strong entity tag holding the resource's current version as a quoted
+        decimal integer. Equal to the `version` field when the body has one.
       required: true
       schema:
         type: string

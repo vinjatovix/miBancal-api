@@ -135,14 +135,14 @@ Persistence MUST ONLY receive a **validated final state transition**.
 
 ### 4.3 Optimistic Concurrency Control (OCC)
 
-All aggregates persisted through `MongoCrudRepository` (Bed, Plant, Family) carry an integer `version` (starts at `0`) in their props, primitives and Mongo documents. Entities apply the `0` default at construction, so the getter never has to.
+Every aggregate whose writes require `If-Match` carries an integer `version` (starts at `0`) in its props, primitives and Mongo documents. Entities apply the `0` default at construction, so the getter never has to.
 
 #### Client-supplied version
 
 The client states the version it is modifying; the server never assumes it.
 
-1. Every single-resource response (`GET`, `POST`, `PATCH` of one bed, plant or family) carries a strong `ETag: "<version>"`, always equal to the body's `version`. Lists, `204` and error responses carry no `ETag` (Express's automatic `ETag` is disabled). CORS exposes `ETag` to allowed origins.
-2. `PATCH /beds/{id}`, `PATCH /plants/{id}`, `PATCH /families/{idOrSlug}`, `DELETE /beds/{id}` and `DELETE /plants/{id}` require `If-Match` (RFC 9110 entity-tag list, validation.md §3.1). The `requireIfMatch` middleware runs after `auth`/`isAdmin` and before any body or params validation:
+1. Every `GET`, `POST` and `PATCH` that answers one versioned resource carries a strong `ETag` with its version (api-layer.md §7.1). Lists, `204` and error responses carry no `ETag` (Express's automatic `ETag` is disabled). CORS exposes `ETag` to allowed origins.
+2. Every `PATCH` and `DELETE` of one versioned resource, except the deletion of the requester's own account (`DELETE /users/me`), requires `If-Match` (RFC 9110 entity-tag list, validation.md §3.1). The `requireIfMatch` middleware runs after `auth`/`isAdmin` and before any body or params validation:
    - missing, empty or `*` → `428 Precondition Required`;
    - not an entity-tag list (`3`, `"3`, `"3" "4"`, `*, "3"`) or more than 50 tags → `400` with an `if-match` error key;
    - otherwise the versions named by its strong tags (`"2", "3"` → `[2, 3]`; `W/"3"` or `"abc"` → `[]`) are stored for the controller, which passes them to the use case as `expectedVersions`.
