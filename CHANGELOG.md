@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.0](https://github.com/vinjatovix/miBancal-api/compare/v2.1.0...v2.2.0) (2026-12-19)
+
+
+### Features
+
+* **cultivation-logs:** name the species on bed harvests and prunings ([5fa2f57](https://github.com/vinjatovix/miBancal-api/commit/5fa2f57f1f77f4890c3747c0344e241b1219a1d7))
+* **cultivation-logs:** record gardening work in an append-only log ([5d28095](https://github.com/vinjatovix/miBancal-api/commit/5d2809558bf03d35bd10a1cf8db25031e16f239c))
+
 ## [2.1.0](https://github.com/vinjatovix/miBancal-api/compare/v2.0.2...v2.1.0) (2026-12-18)
 
 
