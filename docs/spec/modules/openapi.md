@@ -304,6 +304,7 @@ The path is still open; `events` is the working name.
 #### Schemas `[DELIVERED (Iteration 70), used by the personal data export]`
 
 - ExportedCultivationLogEntry, CultivationLogScope, CultivationLogType, CultivationLogNotes
+- `ExportedCultivationLogEntry.plant` (Iteration 71): a `CatalogPlantReference`, present only on a bed entry that names a species; not required
 - CultivationLogDetails (`oneOf`, one schema per type): CultivationLogWateringDetails, CultivationLogFertilizationDetails, CultivationLogPruningDetails, CultivationLogHarvestDetails, CultivationLogTreatmentDetails, CultivationLogTransplantDetails, CultivationLogRecoveryDetails
 - LoggedProduct (`oneOf` LoggedCatalogProduct, LoggedNamedProduct), LoggedAmount, LoggedConcentration
 

@@ -33,10 +33,16 @@ Given(
     const bedId = named(this, bedName);
     const userId = fromMongoId((await storedBed(bedId)).userId);
     const plantInstanceId = named(this, cropName);
+    const { plantId } = this;
+    assert.exists(plantId, 'No plant was seeded');
     const entries = [
       CultivationLogEntryMother.forBed({ userId, bedId }),
       CultivationLogEntryMother.withoutOptionalFields({ userId, bedId }),
-      CultivationLogEntryMother.forCrop({ userId, bedId, plantInstanceId })
+      CultivationLogEntryMother.forCrop({ userId, bedId, plantInstanceId }),
+      CultivationLogEntryMother.of(
+        { type: 'harvest', scope: 'bed' },
+        { userId, bedId, plantId }
+      )
     ];
     const repository = suite().container.resolve<CultivationLogEntryRepository>(
       'cultivationLogEntryRepository'

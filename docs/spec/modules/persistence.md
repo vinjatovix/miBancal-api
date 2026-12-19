@@ -788,10 +788,11 @@ Plant domain conversion is handled via:
 #### Rules
 
 - MUST use the dedicated mapper; repositories perform no inline transformation
-- ids are stored as binary UUIDs, `details.fromBedId` and `details.toBedId` included
+- ids are stored as binary UUIDs, `plantId`, `details.fromBedId` and `details.toBedId` included
 - slugs stay strings, even when one has the shape of a UUID
-- an absent `plantInstanceId`, `details` or `notes` leaves no field in the document
-- reading a document runs the domain checks again (`CultivationLogEntry.fromPrimitives`): scope, type, details and notes
+- an absent `plantInstanceId`, `plantId`, `details` or `notes` leaves no field in the document
+- reading a document runs the domain checks again (`CultivationLogEntry.fromPrimitives`): scope, type, the species rule of `plantId`, details and notes. It does not read the plant catalog
+- `plantId` (Iteration 71) needs no index and no migration: no query reads by it yet, and the collection has no validator
 
 The repository only inserts, reads and deletes. It has no update, because an entry never changes.
 

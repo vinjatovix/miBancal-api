@@ -35,8 +35,15 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
     fromMongoDocument(
       document: MongoCultivationLogEntryDocument
     ): CultivationLogEntry {
-      const { _id, userId, bedId, plantInstanceId, details, ...fields } =
-        document;
+      const {
+        _id,
+        userId,
+        bedId,
+        plantInstanceId,
+        plantId,
+        details,
+        ...fields
+      } = document;
 
       return CultivationLogEntry.fromPrimitives({
         ...fields,
@@ -46,6 +53,7 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         ...(plantInstanceId !== undefined && {
           plantInstanceId: fromMongoId(plantInstanceId)
         }),
+        ...(plantId !== undefined && { plantId: fromMongoId(plantId) }),
         ...(details !== undefined && { details: detailsFromMongo(details) })
       });
     },
@@ -53,8 +61,15 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
     toMongoDocument(
       entry: CultivationLogEntry
     ): MongoCultivationLogEntryDocument {
-      const { id, userId, bedId, plantInstanceId, details, ...fields } =
-        entry.toPrimitives();
+      const {
+        id,
+        userId,
+        bedId,
+        plantInstanceId,
+        plantId,
+        details,
+        ...fields
+      } = entry.toPrimitives();
 
       return {
         _id: toMongoId(id),
@@ -63,6 +78,7 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         ...(plantInstanceId !== undefined && {
           plantInstanceId: toMongoId(plantInstanceId)
         }),
+        ...(plantId !== undefined && { plantId: toMongoId(plantId) }),
         ...(details !== undefined && { details: detailsToMongo(details) }),
         ...fields
       };

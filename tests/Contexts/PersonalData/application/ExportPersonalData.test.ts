@@ -4,7 +4,8 @@ import { createUserId } from '../../../../src/Contexts/Auth/domain/UserId.js';
 import { UserAuthMethod } from '../../../../src/Contexts/Auth/domain/value-objects/index.js';
 import {
   ExportPersonalData,
-  type PersonalDataExport
+  type PersonalDataExport,
+  type PlantNames
 } from '../../../../src/Contexts/PersonalData/application/index.js';
 import { DomainNotFoundException } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
@@ -33,6 +34,13 @@ import { PlantNameReaderMock } from '../__mocks__/PlantNameReaderMock.js';
 import { pathsNamedOutsideTermsVersion } from '../fixtures/exportKeyPaths.js';
 
 const NOW = new Date('2026-12-10T09:30:00.000Z');
+const BED_HARVEST = { type: 'harvest', scope: 'bed' } as const;
+
+const namesOf = (id: string): PlantNames => ({
+  id,
+  name: 'Judía',
+  scientificName: 'phaseolus vulgaris'
+});
 
 const SENSITIVE_KEYS = [
   'password',
@@ -309,12 +317,18 @@ describe('ExportPersonalData', () => {
         cultivationLogEntryRepository.addToStorage(
           CultivationLogEntryMother.of(kind)
         );
-        const { userId: _userId, ...fields } = entry.toPrimitives();
+        const { userId: _userId, plantId, ...fields } = entry.toPrimitives();
+        const plant = plantId === undefined ? undefined : namesOf(plantId);
+        if (plant !== undefined) plantNameReader.whenFindNamesByIdsKnows(plant);
 
         const { cultivationLogEntries } = await exportFor(userId);
 
         expect(cultivationLogEntries).toStrictEqual([
-          { ...fields, recordedAt: fields.recordedAt.toISOString() }
+          {
+            ...fields,
+            ...(plant !== undefined && { plant }),
+            recordedAt: fields.recordedAt.toISOString()
+          }
         ]);
       }
     );
@@ -344,7 +358,7 @@ describe('ExportPersonalData', () => {
 
       const { cultivationLogEntries } = await exportFor(userId);
 
-      for (const field of ['plantInstanceId', 'details', 'notes']) {
+      for (const field of ['plantInstanceId', 'plant', 'details', 'notes']) {
         expect(cultivationLogEntries[0]).not.toHaveProperty(field);
       }
     });
@@ -697,6 +711,78 @@ describe('ExportPersonalData', () => {
       await exportFor(userId);
 
       plantNameReader.assertFindNamesByIdsCalledOnceWith([shared, likedOnly]);
+    });
+
+    it('names the plant of a bed harvest with both catalog names', async () => {
+      const { id: userId } = account();
+      const bean = namesOf(randomPlantId());
+      plantNameReader.whenFindNamesByIdsKnows(bean);
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(BED_HARVEST, { userId, plantId: bean.id })
+      );
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]?.plant).toEqual(bean);
+      expect(cultivationLogEntries[0]).not.toHaveProperty('plantId');
+    });
+
+    it('keeps only the id of the plant of a bed harvest the catalog no longer holds', async () => {
+      const { id: userId } = account();
+      const unknownPlant = randomPlantId();
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(BED_HARVEST, {
+          userId,
+          plantId: unknownPlant
+        })
+      );
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]?.plant).toEqual({ id: unknownPlant });
+    });
+
+    it('asks the catalog once for the plants of crops, likes and log entries, each named once', async () => {
+      const { id: userId } = account();
+      const shared = randomPlantId();
+      const harvestedOnly = randomPlantId();
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.create({
+          userId: createUserId(userId),
+          plantId: shared
+        })
+      );
+      plantLikeRepository.whenFindAllOwnedByReturn(
+        PlantLikeMother.of(userId, shared)
+      );
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(BED_HARVEST, { userId, plantId: shared })
+      );
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(BED_HARVEST, {
+          userId,
+          plantId: harvestedOnly
+        })
+      );
+
+      await exportFor(userId);
+
+      plantNameReader.assertFindNamesByIdsCalledOnceWith([
+        shared,
+        harvestedOnly
+      ]);
+    });
+
+    it('names no plant for a log entry without a species', async () => {
+      const { id: userId } = account();
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.forBed({ userId })
+      );
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]).not.toHaveProperty('plant');
+      plantNameReader.assertFindNamesByIdsNotCalled();
     });
 
     it('does not ask the catalog when no record names a plant', async () => {

@@ -10,6 +10,7 @@ import {
   type CultivationLogType
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 
 export type DetailLevel = 'minimum' | 'full';
@@ -21,6 +22,7 @@ export type EntryOverrides = Partial<
     | 'userId'
     | 'bedId'
     | 'plantInstanceId'
+    | 'plantId'
     | 'date'
     | 'details'
     | 'notes'
@@ -77,6 +79,13 @@ const fullDetails = (): DetailsOfEveryType => ({
 const scopesOf = (type: CultivationLogType): CultivationLogScope[] =>
   type === 'transplant' ? ['instance'] : ['bed', 'instance'];
 
+const namesASpecies = (
+  { type, scope }: EntryKind,
+  level: DetailLevel
+): boolean =>
+  scope === 'bed' &&
+  (type === 'harvest' || (type === 'pruning' && level === 'full'));
+
 export class CultivationLogEntryMother {
   static readonly DEFAULT_DAY = '2026-12-10';
   static readonly RECORDED_AT = new Date('2026-12-10T18:20:00.000Z');
@@ -110,10 +119,11 @@ export class CultivationLogEntryMother {
   }
 
   static primitives(
-    { type, scope }: EntryKind,
+    kind: EntryKind,
     overrides: EntryOverrides = {},
     level: DetailLevel = 'full'
   ): CultivationLogEntryPrimitives {
+    const { type, scope } = kind;
     const details =
       overrides.details ?? CultivationLogEntryMother.detailsOf(type, level);
 
@@ -123,6 +133,7 @@ export class CultivationLogEntryMother {
       scope,
       bedId: 'toBedId' in details ? details.toBedId : randomBedId(),
       ...(scope === 'instance' && { plantInstanceId: randomPlantInstanceId() }),
+      ...(namesASpecies(kind, level) && { plantId: randomPlantId() }),
       type,
       date: CultivationLogEntryMother.DEFAULT_DAY,
       ...(level === 'full' && { notes: 'Under the leaves' }),

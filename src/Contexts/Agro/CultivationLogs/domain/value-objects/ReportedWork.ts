@@ -2,11 +2,13 @@ import { boundedText } from '../../../../../shared/domain/utils/boundedText.js';
 import { requireOneOf } from '../../../../../shared/domain/utils/requireOneOf.js';
 import { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
 import type { BedId } from '../../../Beds/domain/BedId.js';
+import type { PlantId } from '../../../Plants/domain/PlantId.js';
 import type { UncheckedDetails } from '../entities/types/CultivationLogDetails.js';
 import { CULTIVATION_LOG_SCOPES } from '../entities/types/CultivationLogScope.js';
 import { CULTIVATION_LOG_TYPES } from '../entities/types/CultivationLogType.js';
 import type { LoggedCrop } from '../LoggedCrop.js';
 import { rejectField } from './fieldChecks.js';
+import { speciesOf } from './loggedSpecies.js';
 import { LoggedWork } from './LoggedWork.js';
 import { LogTarget, type LogTargetInput } from './LogTarget.js';
 
@@ -14,6 +16,7 @@ export const LOG_NOTES_MAX_LENGTH = 1000;
 
 export type ReportedWorkInput = LogTargetInput & {
   type: string;
+  plantId?: string | undefined;
   date: string;
   details?: UncheckedDetails | undefined;
   notes?: string | undefined;
@@ -21,6 +24,7 @@ export type ReportedWorkInput = LogTargetInput & {
 
 type ReportedWorkProps = {
   readonly target: LogTarget;
+  readonly plantId?: PlantId;
   readonly date: CalendarDate;
   readonly work: LoggedWork;
   readonly notes?: string;
@@ -71,12 +75,14 @@ export class ReportedWork {
     const type = requireOneOf(CULTIVATION_LOG_TYPES, input.type, 'type');
     const target = targetOf(input);
     assertOnlyCropsMove(type, scope);
+    const plantId = speciesOf({ scope, type, plantId: input.plantId });
 
     const date = CalendarDate.parse(input.date, 'date');
     checkDay(date);
 
     return new ReportedWork({
       target,
+      ...(plantId !== undefined && { plantId }),
       date,
       work: LoggedWork.create(type, input.details),
       ...(input.notes !== undefined && {
@@ -87,6 +93,10 @@ export class ReportedWork {
 
   get target(): LogTarget {
     return this.props.target;
+  }
+
+  get plantId(): PlantId | undefined {
+    return this.props.plantId;
   }
 
   get date(): CalendarDate {

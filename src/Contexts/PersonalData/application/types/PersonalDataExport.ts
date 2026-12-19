@@ -176,6 +176,7 @@ export type ExportedCultivationLogEntry = {
   readonly scope: CultivationLogScope;
   readonly bedId: string;
   readonly plantInstanceId?: string;
+  readonly plant?: CatalogPlantReference;
   readonly type: CultivationLogType;
   readonly date: string;
   readonly details?: Readonly<CultivationLogDetails>;

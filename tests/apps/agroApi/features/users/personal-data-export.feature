@@ -135,6 +135,8 @@ Feature: Personal data export
       }
       """
     And the export entry "bed entry" of section "cultivationLogEntries" should not have the field "plantInstanceId"
+    And the export entry "bed entry" of section "cultivationLogEntries" should not have the field "plant"
+    And the export entry "crop entry" of section "cultivationLogEntries" should not have the field "plant"
     And the export entry "crop entry" of section "cultivationLogEntries" should contain
       """
       {
@@ -254,6 +256,34 @@ Feature: Personal data export
     When I send a GET logged-in request to "/api/v1/users/me/export"
     Then the response status code should be 200
     And the like of the unknown plant should name it by its id only
+    And response matches OpenAPI contract
+
+  Scenario: A bed harvest names its plant with its catalog names
+    Given I am signed in as a gardener
+    And a family exists
+    And a plant exists
+    And the gardener harvested the plant from a bed
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "bed harvest" of section "cultivationLogEntries" should name the plant with its catalog names only
+    And response matches OpenAPI contract
+
+  Scenario: A bed harvest of a soft-deleted plant keeps the names of its plant
+    Given I am signed in as a gardener
+    And a family exists
+    And a soft-deleted plant exists
+    And the gardener harvested the plant from a bed
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "bed harvest" of section "cultivationLogEntries" should name the plant with its catalog names only
+    And response matches OpenAPI contract
+
+  Scenario: A bed harvest whose plant the catalog no longer holds names it by its id only
+    Given I am signed in as a gardener
+    And the gardener harvested from a bed a plant the catalog does not hold
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "bed harvest" of section "cultivationLogEntries" should name the unknown plant by its id only
     And response matches OpenAPI contract
 
   Scenario: Every collection keyed by user belongs to the personal data inventory

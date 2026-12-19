@@ -48,3 +48,11 @@ Feature: The cultivation log outlives what it talks about
         Then the bed "Raised" should be deleted at the deletion instant of location "Garden"
         And the crops of bed "Raised" should be retired at the deletion instant of location "Garden"
         And the cultivation log should be unchanged since it was seeded
+
+    Scenario: Retiring the plant of a bed harvest leaves the entry as it was
+        Given I use If-Match '"0"'
+        When I send a DELETE admin request to "/api/v1/plants/<plantId>"
+        Then the response status code should be 204
+        And response matches OpenAPI contract
+        And the stored plant has status "DELETED"
+        And the cultivation log should be unchanged since it was seeded

@@ -1,6 +1,7 @@
 import { randomBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { cultivationLogEntryPersistenceMapper } from '../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { randomPlantId } from '../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { random } from '../../../shared/fixtures/random.js';
 import { CultivationLogEntryMother } from '../domain/mothers/CultivationLogEntryMother.js';
@@ -31,6 +32,29 @@ describe('cultivationLogEntryPersistenceMapper', () => {
       bedId: toMongoId(entry.bedId),
       plantInstanceId: toMongoId(plantInstanceId)
     });
+  });
+
+  it('reads back a bed harvest with the plant it names', () => {
+    const plantId = randomPlantId();
+    const entry = CultivationLogEntryMother.of(
+      { type: 'harvest', scope: 'bed' },
+      { plantId }
+    );
+
+    const restored = mapper.fromMongoDocument(mapper.toMongoDocument(entry));
+
+    expect(restored.plantId).toBe(plantId);
+    expect(restored.toPrimitives()).toStrictEqual(entry.toPrimitives());
+  });
+
+  it('stores the plant of a bed harvest as a UUID binary', () => {
+    const plantId = randomPlantId();
+    const entry = CultivationLogEntryMother.of(
+      { type: 'harvest', scope: 'bed' },
+      { plantId }
+    );
+
+    expect(mapper.toMongoDocument(entry).plantId).toEqual(toMongoId(plantId));
   });
 
   it('stores the two beds of a transplant as UUID binaries', () => {
@@ -80,6 +104,7 @@ describe('cultivationLogEntryPersistenceMapper', () => {
     );
 
     expect(document).not.toHaveProperty('plantInstanceId');
+    expect(document).not.toHaveProperty('plantId');
     expect(document).not.toHaveProperty('details');
     expect(document).not.toHaveProperty('notes');
   });

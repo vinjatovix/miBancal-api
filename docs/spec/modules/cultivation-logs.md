@@ -30,9 +30,11 @@ An entry is not a domain event and publishes none. Recording one changes no bed,
 
 ---
 
-## 3. CURRENT STATE `[DELIVERED ([Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes))]`
+## 3. CURRENT STATE `[DELIVERED ([Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes), [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type))]`
 
 Delivered: the `CultivationLogEntry` aggregate, the use cases `RecordCultivationLogEntry` and `DeleteCultivationLogEntry`, the storage, and the place of the log in the personal data export and the account erasure. The code lives in `src/Contexts/Agro/CultivationLogs`.
+
+Iteration 71 added the species of a bed entry (`plantId`, §5.2): the rule for every type and scope, the check against the plant catalog, its storage and its place in the export.
 
 There is no HTTP endpoint yet: see §9.
 
@@ -40,18 +42,19 @@ There is no HTTP endpoint yet: see §9.
 
 ## 4. THE ENTRY
 
-| Field             | Presence               | Rule                                                        |
-| ----------------- | ---------------------- | ----------------------------------------------------------- |
-| `id`              | always                 | UUID given by the caller; an id in use is a conflict        |
-| `userId`          | always                 | the owner                                                   |
-| `scope`           | always                 | `bed` or `instance`                                         |
-| `bedId`           | always                 | given with scope `bed`; taken from the crop with `instance` |
-| `plantInstanceId` | only with `instance`   | required there, refused with `bed`                          |
-| `type`            | always                 | one of the seven types of §5                                |
-| `date`            | always                 | calendar day; refused when it has not started anywhere yet  |
-| `details`         | when the entry has any | by type (§5); an entry with no detail has no `details`      |
-| `notes`           | optional               | trimmed, 1 to 1000 characters                               |
-| `recordedAt`      | always                 | instant of recording, from the server clock                 |
+| Field             | Presence                 | Rule                                                        |
+| ----------------- | ------------------------ | ----------------------------------------------------------- |
+| `id`              | always                   | UUID given by the caller; an id in use is a conflict        |
+| `userId`          | always                   | the owner                                                   |
+| `scope`           | always                   | `bed` or `instance`                                         |
+| `bedId`           | always                   | given with scope `bed`; taken from the crop with `instance` |
+| `plantInstanceId` | only with `instance`     | required there, refused with `bed`                          |
+| `plantId`         | only with `bed`, by type | UUID of a catalog plant (§5.2); stored as a binary UUID     |
+| `type`            | always                   | one of the seven types of §5                                |
+| `date`            | always                   | calendar day; refused when it has not started anywhere yet  |
+| `details`         | when the entry has any   | by type (§5); an entry with no detail has no `details`      |
+| `notes`           | optional                 | trimmed, 1 to 1000 characters                               |
+| `recordedAt`      | always                   | instant of recording, from the server clock                 |
 
 There is no `version` and no audit metadata, because an entry never changes. An absent value leaves no field: `null` is never stored.
 
@@ -113,15 +116,30 @@ A treatment that names an anomaly must aim at something that fits its category:
 | `disease`               | `fungus`, `disease`         |
 | `disorder`              | `pest`, `fungus`, `disease` |
 
-### 5.2 `plantId` in bed entries `[TARGET STATE (Pending [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type))]`
+### 5.2 `plantId` in bed entries `[DELIVERED ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type))]`
 
-An entry with scope `bed` will be able to name the species it was about, depending on its type. With scope `instance` the crop already gives the species.
+An entry with scope `bed` names the species it was about, as its type allows. With scope `instance` the crop already gives the species, so the entry MUST NOT name one.
+
+| `type`          | Scope `bed`    | Scope `instance` |
+| --------------- | -------------- | ---------------- |
+| `harvest`       | required       | refused          |
+| `pruning`       | optional       | refused          |
+| `watering`      | refused        | refused          |
+| `fertilization` | refused        | refused          |
+| `treatment`     | refused        | refused          |
+| `recovery`      | refused        | refused          |
+| `transplant`    | (no bed scope) | refused          |
 
 1. **`harvest` (required).** In a mixed bed (for example maize, beans and squash) a gardener harvests 2 kg of beans, not 2 kg of bed. With the species, yields add up across the bed without one entry per plant.
 2. **`pruning` (optional).** A gardener prunes the tomatoes of a bed and leaves the basil alone. The species lets one entry say so.
 3. **`watering` (refused).** Water soaks into the soil that the whole bed shares. Watering one plant is an entry with scope `instance`.
 4. **`fertilization` (refused).** It amends the soil that every species of the bed shares. A spray on one plant is an entry with scope `instance`.
 5. **`treatment` (refused).** A treatment at bed level covers all the plants of the bed, to keep the problem from spreading. A local treatment is an entry with scope `instance`.
+6. **`recovery` (refused).** The anomaly is over for the bed, whatever species it hit. A crop that recovers is an entry with scope `instance`.
+
+Checks, in this order after the target: the presence rule of the table, then the shape (a text, then a UUID). The use case then reads the catalog: `plantId` MUST name an active plant when the entry is recorded. Every refusal is an `InvalidArgumentException` with the field key `plantId`. The plant does not need a crop in the bed.
+
+The entry keeps its `plantId` after the plant is retired. Reading a stored entry applies the presence rule again and does not read the catalog.
 
 ---
 
@@ -142,6 +160,7 @@ Collection `cultivation_log_entries`, one document per entry, with the index `cu
 The log belongs to the gardener:
 
 - the personal data export has the section `cultivationLogEntries`, with every entry in the order of §6 and without `userId` ([auth.md](auth.md) §3.7);
+- an entry that names a species gets `plant` in the export, with the id and both catalog names, like the plant of a crop. A plant the catalog no longer holds is given by its id only. The export has no `plantId` field;
 - the erasure of the account deletes every entry ([auth.md](auth.md) §7.1).
 
 ---
@@ -159,6 +178,7 @@ Iteration 72 exposes recording, listing and deleting entries. The path is still 
 | [bed.md](bed.md)                       | an entry names the bed where the work was done                                                                                                                                              |
 | [plant-instance.md](plant-instance.md) | a crop entry names its crop; the crop says in which bed it was                                                                                                                              |
 | [knowledge.md](knowledge.md)           | an entry can name a garden input and an anomaly by slug                                                                                                                                     |
+| [plant.md](plant.md)                   | a bed entry can name a catalog plant by id; the entry keeps the id after the plant is retired                                                                                               |
 | [reminders.md](reminders.md)           | recording an entry will complete pending reminders (Iteration 80)                                                                                                                           |
 | Crop rotation and soil fatigue         | computed from the stays of the crops (`PlantInstance.endedStays()`), not from this log ([Iteration 77](../../roadmap.md#iteration-77-compute-36-month-family-occupancy-via-db-aggregation)) |
 
@@ -168,5 +188,6 @@ Iteration 72 exposes recording, listing and deleting entries. The path is still 
 
 - An entry MUST NOT be modified after it is recorded.
 - An entry MUST hold the bed where the work was done, and a crop only with scope `instance`.
+- An entry MUST name a species only as §5.2 allows for its scope and type.
 - Recording or deleting an entry MUST NOT change a bed, a crop or a reminder in the same operation.
 - The domain of the log MUST NOT depend on the API, the storage or a framework.
