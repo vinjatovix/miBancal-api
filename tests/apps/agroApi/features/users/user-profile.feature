@@ -23,6 +23,12 @@ Feature: User Profile (Identity and Roles Only)
             }
             """
 
+    Scenario: No browser or intermediary keeps a copy of a profile
+        When I send a GET user request to "/api/v1/users/profile"
+        Then the response status code should be 200
+        And the response header "Cache-Control" should include "no-store"
+        And response matches OpenAPI contract
+
     Scenario: A profile already read is not sent again
         Given I use If-None-Match '"0"'
         When I send a GET user request to "/api/v1/users/profile"

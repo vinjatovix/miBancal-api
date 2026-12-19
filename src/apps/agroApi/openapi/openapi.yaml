@@ -2622,6 +2622,8 @@ paths:
           headers:
             ETag:
               $ref: '#/components/headers/ReadETag'
+            Cache-Control:
+              $ref: '#/components/headers/NoStoreCacheControl'
           content:
             application/json:
               schema:
@@ -2700,6 +2702,8 @@ paths:
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/NoStoreCacheControl'
           content:
             application/json:
               schema:
