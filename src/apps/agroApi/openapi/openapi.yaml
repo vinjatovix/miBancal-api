@@ -10376,6 +10376,7 @@ components:
         - rotation
         - createdAt
         - updatedAt
+        - version
       properties:
         id:
           type: string
@@ -10418,6 +10419,10 @@ components:
         updatedAt:
           type: string
           format: date-time
+        version:
+          type: integer
+          minimum: 0
+          readOnly: true
     GreenhouseShape:
       type: object
       additionalProperties: false

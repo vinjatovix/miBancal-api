@@ -15,6 +15,7 @@ Feature: Greenhouses on a location
         Then the response status code should be 201
         And response matches OpenAPI contract
         And the response should have ETag '"0"'
+        And the response ETag should match the body version
         And the response body should contain
             """
             { "name": "Tunnel", "shape": { "kind": "rectangle" }, "position": null, "rotation": 0 }
@@ -75,10 +76,12 @@ Feature: Greenhouses on a location
 
     Scenario: A greenhouse is read back with its tag
         Given a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
+        And the greenhouse "Tunnel" is stored at version 3
         When I send a GET user request to "/api/v1/locations/<Garden>/greenhouses/<Tunnel>"
         Then the response status code should be 200
         And response matches OpenAPI contract
-        And the response should have ETag '"0"'
+        And the response should have ETag '"3"'
+        And the response ETag should match the body version
 
     Scenario: Another user's greenhouse is not found
         Given another user's greenhouse named "Theirs" points at location "Garden"
@@ -88,12 +91,18 @@ Feature: Greenhouses on a location
 
     Scenario: Only the active greenhouses of the user are listed
         Given an unplaced greenhouse named "Tunnel" exists in location "Garden"
+        And the greenhouse "Tunnel" is stored at version 3
         And a soft-deleted greenhouse named "Gone" exists in location "Garden"
         And another user's greenhouse named "Theirs" points at location "Garden"
         When I send a GET user request to "/api/v1/locations/<Garden>/greenhouses"
         Then the response status code should be 200
         And response matches OpenAPI contract
         And the response body should contain a paginated list
+        And the listed "name" should be "Tunnel"
+        And the response body should contain
+            """
+            { "data": [{ "id": "<Tunnel>", "version": 3 }] }
+            """
 
     Scenario: The layout lists the greenhouses
         Given a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
@@ -115,6 +124,7 @@ Feature: Greenhouses on a location
         Then the response status code should be 200
         And response matches OpenAPI contract
         And the response should have ETag '"1"'
+        And the response ETag should match the body version
         And the greenhouse "Tunnel" should be stored at 100, 100
 
     Scenario Outline: An update that changes nothing keeps the version
