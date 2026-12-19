@@ -199,11 +199,16 @@ The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'inst
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
-The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and forbids `plantInstanceId`. With `scope === 'instance'` it requires `plantInstanceId` and forbids `bedId`, because the crop gives the bed. With `scope === 'bed'`, the presence of `plantId` (UUID) is governed by agronomic rules (pending [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)):
+The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and forbids `plantInstanceId`. With `scope === 'instance'` it requires `plantInstanceId` and forbids `bedId`, because the crop gives the bed.
 
-- **`harvest`**: `plantId` is **mandatory** in the payload to identify the harvested botanical species.
-- **`pruning`**: `plantId` is **optional** in the payload to optionally target a specific botanical species in a mixed bed.
-- **`watering`, `fertilization`, `treatment`**: `plantId` is **forbidden** because these soil/environmental actions are applied to the entire Bed container.
+The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints that carry it are pending (Iteration 72). The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
+
+- **`harvest`** with `scope === 'bed'`: `plantId` is **required**, to name the harvested species.
+- **`pruning`** with `scope === 'bed'`: `plantId` is **optional**, to name one species of a mixed bed.
+- **`watering`, `fertilization`, `treatment`, `recovery`** with `scope === 'bed'`: `plantId` is **forbidden**, because the work applies to the whole bed.
+- **Any type** with `scope === 'instance'`: `plantId` is **forbidden**, because the crop gives the species.
+
+The Zod schema of Iteration 72 MUST check only that `plantId`, when present, is a UUID string. The presence rule and the check against the catalog (an active plant) are business rules and stay in the domain and the use case. A refusal answers `400` with `errors.plantId`.
 
 ---
 

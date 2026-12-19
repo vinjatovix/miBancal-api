@@ -5,6 +5,8 @@ import type { RecordCultivationLogEntryInput } from '../../../../../../src/Conte
 import type { CultivationLogType } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
+import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import {
   DomainConflictException,
   DomainNotFoundException
@@ -18,6 +20,8 @@ import { GardenInputRepositoryMock } from '../../../GardenInputs/__mocks__/Garde
 import { GardenInputMother } from '../../../GardenInputs/domain/mothers/GardenInputMother.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
+import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
+import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { CultivationLogEntryRepositoryMock } from '../../__mocks__/CultivationLogEntryRepositoryMock.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
 
@@ -29,6 +33,8 @@ describe('RecordCultivationLogEntry', () => {
   let cultivationLogEntryRepository: CultivationLogEntryRepositoryMock;
   let bedRepository: BedRepositoryMock;
   let plantInstanceRepository: PlantInstanceRepositoryMock;
+  let plantRepository: PlantRepositoryMock;
+  let activePlant: Plant;
   let gardenInputRepository: GardenInputRepositoryMock;
   let anomalyRepository: AnomalyRepositoryMock;
   let useCase: RecordCultivationLogEntry;
@@ -37,12 +43,16 @@ describe('RecordCultivationLogEntry', () => {
     cultivationLogEntryRepository = new CultivationLogEntryRepositoryMock();
     bedRepository = new BedRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
+    plantRepository = new PlantRepositoryMock();
+    activePlant = PlantFactory.create();
+    plantRepository.addToStorage(activePlant);
     gardenInputRepository = new GardenInputRepositoryMock();
     anomalyRepository = new AnomalyRepositoryMock();
     useCase = new RecordCultivationLogEntry({
       cultivationLogEntryRepository,
       bedRepository,
       plantInstanceRepository,
+      plantRepository,
       gardenInputRepository,
       anomalyRepository,
       clock: () => NOW
@@ -66,11 +76,18 @@ describe('RecordCultivationLogEntry', () => {
     { id: bedId, userId }: Pick<Bed, 'id' | 'userId'>,
     type: CultivationLogType = 'watering',
     overrides: Partial<RecordCultivationLogEntryInput> = {}
-  ): RecordCultivationLogEntryInput =>
-    CultivationLogEntryMother.input(
+  ): RecordCultivationLogEntryInput => {
+    const input = CultivationLogEntryMother.input(
       { type, scope: 'bed' },
-      { bedId, userId, ...overrides }
+      { bedId, userId }
     );
+
+    return {
+      ...input,
+      ...(input.plantId !== undefined && { plantId: activePlant.id }),
+      ...overrides
+    };
+  };
 
   const onCrop = (
     { id: plantInstanceId, userId }: Pick<PlantInstance, 'id' | 'userId'>,
@@ -257,6 +274,96 @@ describe('RecordCultivationLogEntry', () => {
       gardenInputRepository.assertFindActiveBySlugNotCalled();
       anomalyRepository.assertFindActiveBySlugNotCalled();
       expectNothingStored();
+    });
+  });
+
+  describe('the species of a bed entry', () => {
+    const expectRefusedOnItsPlant = async (
+      input: RecordCultivationLogEntryInput
+    ): Promise<void> => {
+      const errors = await rejectedArgumentErrorsOf(useCase.execute(input));
+
+      expect(Object.keys(errors)).toEqual(['plantId']);
+      expectNothingStored();
+    };
+
+    it.each(['harvest', 'pruning'] as const)(
+      'stores a %s that names an active plant, read once from the catalog',
+      async (type) => {
+        const entry = await useCase.execute(
+          onBed(ownedBed(), type, { plantId: activePlant.id })
+        );
+
+        expect(entry.toPrimitives().plantId).toBe(activePlant.id);
+        expect(cultivationLogEntryRepository.stored()).toEqual([entry]);
+        plantRepository.assertReadCalledTimes('findActiveById', 1);
+        plantRepository.assertFindActiveByIdHasBeenCalledWith(activePlant.id);
+      }
+    );
+
+    it.each(['harvest', 'pruning'] as const)(
+      'refuses a %s that names a plant the catalog does not hold',
+      async (type) => {
+        await expectRefusedOnItsPlant(
+          onBed(ownedBed(), type, { plantId: randomPlantId() })
+        );
+      }
+    );
+
+    it('refuses a harvest that names no plant before anything is read', async () => {
+      await expectRefusedOnItsPlant(
+        onBed(ownedBed(), 'harvest', { plantId: undefined })
+      );
+      expectNothingRead();
+      plantRepository.assertFindActiveByIdNotCalled();
+    });
+
+    it('stores a pruning that names no plant without reading the catalog', async () => {
+      const entry = await useCase.execute(
+        onBed(ownedBed(), 'pruning', { plantId: undefined })
+      );
+
+      expect(entry.toPrimitives()).not.toHaveProperty('plantId');
+      expect(cultivationLogEntryRepository.stored()).toEqual([entry]);
+      plantRepository.assertFindActiveByIdNotCalled();
+    });
+
+    it.each(['watering', 'fertilization', 'treatment', 'recovery'] as const)(
+      'refuses a %s that names a plant before anything is read',
+      async (type) => {
+        await expectRefusedOnItsPlant(
+          onBed(ownedBed(), type, { plantId: activePlant.id })
+        );
+        expectNothingRead();
+        plantRepository.assertFindActiveByIdNotCalled();
+      }
+    );
+
+    it.each([
+      ['of another gardener', (): Bed => foreignBed()],
+      ['that does not exist', (): Bed => BedFactory.create()]
+    ])(
+      'refuses a bed %s as not found before it reads the catalog',
+      async (_label, bedOf) => {
+        await expect(
+          useCase.execute(onBed(bedOf(), 'harvest'))
+        ).rejects.toBeInstanceOf(DomainNotFoundException);
+        plantRepository.assertFindActiveByIdNotCalled();
+        expectNothingStored();
+      }
+    );
+
+    it('refuses a harvest of a crop that names a plant', async () => {
+      await expectRefusedOnItsPlant(
+        onCrop(ownedCrop(), 'harvest', { plantId: activePlant.id })
+      );
+    });
+
+    it('stores a harvest of a crop that names no plant', async () => {
+      const entry = await useCase.execute(onCrop(ownedCrop(), 'harvest'));
+
+      expect(entry.toPrimitives()).not.toHaveProperty('plantId');
+      plantRepository.assertFindActiveByIdNotCalled();
     });
   });
 

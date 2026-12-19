@@ -749,3 +749,16 @@ Then(
     assert.include(stored.anomalies as string[], slug);
   }
 );
+
+Then(
+  'the stored plant has status {string}',
+  async function (this: AgroWorld, status: string) {
+    assert.exists(this.plantId, 'plantId not set');
+    const stored = await rawCollection('plants').findOne({
+      _id: toMongoId(this.plantId)
+    });
+
+    assert.exists(stored, `Plant ${this.plantId} not found`);
+    assert.strictEqual(stored.status, status);
+  }
+);

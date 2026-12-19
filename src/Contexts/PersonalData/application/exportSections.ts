@@ -356,12 +356,17 @@ const toLogDetailsExport = <T extends CultivationLogType>(
 ): CultivationLogDetailsByType[T] => LOG_DETAILS_EXPORTS[type](details);
 
 const toCultivationLogEntryExport = (
-  entry: CultivationLogEntryPrimitives
+  entry: CultivationLogEntryPrimitives,
+  names: PlantNamesById
 ): ExportedCultivationLogEntry => ({
   id: entry.id,
   scope: entry.scope,
   bedId: entry.bedId,
   ...optional('plantInstanceId', entry.plantInstanceId),
+  ...optional(
+    'plant',
+    mapDefined(entry.plantId, (plantId) => plantReference(plantId, names))
+  ),
   type: entry.type,
   date: entry.date,
   ...optional(
@@ -396,7 +401,10 @@ export const referencedPlantIds = (records: OwnedRecords): string[] => [
     ...records.crops.map(({ plantId }) => plantId),
     ...records.seedLots.map(({ plantId }) => plantId),
     ...(records.bookmarks?.plants ?? []).map(({ plantId }) => plantId),
-    ...records.plantLikes.map(({ plantId }) => plantId)
+    ...records.plantLikes.map(({ plantId }) => plantId),
+    ...records.cultivationLogEntries.flatMap(({ plantId }) =>
+      plantId === undefined ? [] : [plantId]
+    )
   ])
 ];
 
@@ -420,7 +428,9 @@ export const toPersonalDataSections = (
   ),
   reminders: sortedBy(records.reminders.map(toReminderExport), creationThenId),
   cultivationLogEntries: sortedBy(
-    records.cultivationLogEntries.map(toCultivationLogEntryExport),
+    records.cultivationLogEntries.map((entry) =>
+      toCultivationLogEntryExport(entry, names)
+    ),
     ({ date, recordedAt, id }) => [date, recordedAt, id]
   ),
   bookmarks: sortedBy(

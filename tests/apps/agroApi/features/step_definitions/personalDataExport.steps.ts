@@ -458,6 +458,37 @@ Given(
   }
 );
 
+const seedBedHarvestOf = async (
+  world: AgroWorld,
+  plantId: string
+): Promise<void> => {
+  const harvest = CultivationLogEntryMother.of(
+    { type: 'harvest', scope: 'bed' },
+    { userId: signedInGardener(world).id, plantId }
+  );
+  await storeLogEntries([harvest]);
+
+  remember(world, 'bed harvest', harvest.id);
+};
+
+Given(
+  'the gardener harvested the plant from a bed',
+  async function (this: AgroWorld) {
+    assert.exists(this.plantId, 'No plant was seeded in this scenario');
+    await seedBedHarvestOf(this, this.plantId);
+  }
+);
+
+Given(
+  'the gardener harvested from a bed a plant the catalog does not hold',
+  async function (this: AgroWorld) {
+    const plantId = random.uuid();
+    await seedBedHarvestOf(this, plantId);
+
+    remember(this, 'unknown plant', plantId);
+  }
+);
+
 Given(
   'the gardener liked a plant the catalog does not hold',
   async function (this: AgroWorld) {
@@ -540,9 +571,18 @@ Then(
     assert.sameDeepMembers(
       await exportSection(this, 'cultivationLogEntries'),
       (logged ?? []).map((entry) => {
-        const { userId: _userId, recordedAt, ...fields } = entry.toPrimitives();
+        const {
+          userId: _userId,
+          plantId,
+          recordedAt,
+          ...fields
+        } = entry.toPrimitives();
 
-        return { ...fields, recordedAt: recordedAt.toISOString() };
+        return {
+          ...fields,
+          ...(plantId !== undefined && { plant: { id: plantId } }),
+          recordedAt: recordedAt.toISOString()
+        };
       })
     );
   }
@@ -706,6 +746,25 @@ Then(
         assert.deepEqual(entry.plant, expected);
       }
     }
+  }
+);
+
+Then(
+  'the export entry {string} of section "cultivationLogEntries" should name the plant with its catalog names only',
+  async function (this: AgroWorld, name: string) {
+    assert.exists(this.plantId, 'No plant was seeded in this scenario');
+    const entry = await exportEntry(this, name, 'cultivationLogEntries');
+
+    assert.deepEqual(entry.plant, await catalogNamesOf(this.plantId));
+  }
+);
+
+Then(
+  'the export entry {string} of section "cultivationLogEntries" should name the unknown plant by its id only',
+  async function (this: AgroWorld, name: string) {
+    const entry = await exportEntry(this, name, 'cultivationLogEntries');
+
+    assert.deepEqual(entry.plant, { id: namedId(this, 'unknown plant') });
   }
 );
 

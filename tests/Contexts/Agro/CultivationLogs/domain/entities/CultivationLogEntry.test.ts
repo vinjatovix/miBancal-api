@@ -13,6 +13,7 @@ import {
   ReportedWork
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/value-objects/ReportedWork.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { domainErrorFields } from '../../../../../shared/domain/errors/domainErrorFields.js';
 import { CultivationLogEntryMother } from '../mothers/CultivationLogEntryMother.js';
@@ -23,6 +24,8 @@ const BED_WATERING = { type: 'watering', scope: 'bed' } as const;
 const CROP_WATERING = { type: 'watering', scope: 'instance' } as const;
 const BED_TREATMENT = { type: 'treatment', scope: 'bed' } as const;
 const CROP_TRANSPLANT = { type: 'transplant', scope: 'instance' } as const;
+const BED_HARVEST = { type: 'harvest', scope: 'bed' } as const;
+const BED_TRANSPLANT = { type: 'transplant', scope: 'bed' } as const;
 
 describe('CultivationLogEntry', () => {
   describe('restoring a stored entry', () => {
@@ -225,6 +228,127 @@ describe('CultivationLogEntry', () => {
 
       expect(entry.pullDomainEvents()).toEqual([]);
     });
+  });
+
+  describe('the species of a bed harvest', () => {
+    const recordHarvest = (
+      overrides: Parameters<typeof CultivationLogEntryMother.input>[1] = {}
+    ): CultivationLogEntry => {
+      const input = CultivationLogEntryMother.input(BED_HARVEST, overrides);
+
+      return CultivationLogEntry.record({
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        bedId: createBedId(input.bedId ?? ''),
+        reported: ReportedWork.create(input, NOW),
+        recordedAt: NOW
+      });
+    };
+    const { plantId: _plant, ...harvestWithoutSpecies } =
+      CultivationLogEntryMother.primitives(BED_HARVEST);
+
+    it('keeps the plant the gardener named', () => {
+      const plantId = randomPlantId();
+
+      const entry = recordHarvest({ plantId });
+
+      expect(entry.plantId).toBe(plantId);
+      expect(entry.toPrimitives().plantId).toBe(plantId);
+    });
+
+    it('refuses a harvest that names no plant', () => {
+      expect(
+        domainErrorFields(() => recordHarvest({ plantId: undefined }))
+      ).toEqual(['plantId']);
+    });
+
+    it('refuses a stored harvest that names no plant', () => {
+      expect(
+        domainErrorFields(() =>
+          CultivationLogEntry.fromPrimitives(harvestWithoutSpecies)
+        )
+      ).toEqual(['plantId']);
+    });
+
+    it.each([
+      [
+        'the target before the plant',
+        BED_HARVEST,
+        { bedId: undefined, plantId: 'north-bed' },
+        'bedId'
+      ],
+      [
+        'that only a crop moves before the plant',
+        BED_TRANSPLANT,
+        { plantId: randomPlantId() },
+        'scope'
+      ],
+      [
+        'the plant before the day',
+        BED_HARVEST,
+        { plantId: 'north-bed', date: '2999-01-01' },
+        'plantId'
+      ]
+    ])('checks %s', (_label, kind, overrides, field) => {
+      expect(
+        domainErrorFields(() =>
+          ReportedWork.create(
+            CultivationLogEntryMother.input(kind, overrides),
+            NOW
+          )
+        )
+      ).toEqual([field]);
+    });
+  });
+
+  describe('work that takes no species', () => {
+    const kindsThatRefuseASpecies = CultivationLogEntryMother.KINDS.filter(
+      ({ scope, type }) =>
+        scope === 'instance' || !['harvest', 'pruning'].includes(type)
+    );
+    const record = (
+      kind: (typeof kindsThatRefuseASpecies)[number],
+      overrides: Parameters<typeof CultivationLogEntryMother.input>[1] = {}
+    ): CultivationLogEntry =>
+      CultivationLogEntry.record({
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        bedId: randomBedId(),
+        reported: ReportedWork.create(
+          CultivationLogEntryMother.input(kind, overrides),
+          NOW
+        ),
+        recordedAt: NOW
+      });
+
+    it.each(kindsThatRefuseASpecies)(
+      'refuses a $type with scope $scope that names a plant',
+      (kind) => {
+        expect(
+          domainErrorFields(() => record(kind, { plantId: randomPlantId() }))
+        ).toEqual(['plantId']);
+      }
+    );
+
+    it.each(kindsThatRefuseASpecies)(
+      'refuses a stored $type with scope $scope that names a plant',
+      (kind) => {
+        const stored = CultivationLogEntryMother.primitives(kind, {
+          plantId: randomPlantId()
+        });
+
+        expect(
+          domainErrorFields(() => CultivationLogEntry.fromPrimitives(stored))
+        ).toEqual(['plantId']);
+      }
+    );
+
+    it.each(kindsThatRefuseASpecies)(
+      'keeps no plant for a $type with scope $scope that names none',
+      (kind) => {
+        expect(record(kind).toPrimitives()).not.toHaveProperty('plantId');
+      }
+    );
   });
 
   describe('finding the bed of work on a crop', () => {

@@ -1,5 +1,5 @@
 import { asClass } from 'awilix';
-import type { Db } from 'mongodb';
+import { Binary, type Db } from 'mongodb';
 
 import { up as createCultivationLogEntries } from '../../../../../../migrations/scripts/20261218120000-create-cultivation-log-entries-collection.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
@@ -8,6 +8,8 @@ import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/Cu
 import type { CultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import type { MongoCultivationLogEntryDocument } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
+import { cultivationLogEntryPersistenceMapper } from '../../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
+import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
@@ -16,6 +18,7 @@ import {
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { planOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
+import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
 
 const EARLIEST_ID = createCultivationLogEntryId(
@@ -119,6 +122,54 @@ describe('MongoCultivationLogEntryRepository', () => {
         expect(await storedDocument(first.id)).toEqual(before);
       }
     );
+  });
+
+  describe('the species of a bed entry', () => {
+    it('stores the plant of a bed harvest as a UUID binary', async () => {
+      const plantId = randomPlantId();
+      const harvest = CultivationLogEntryMother.of(
+        { type: 'harvest', scope: 'bed' },
+        { plantId }
+      );
+
+      await repository.create(harvest);
+
+      const stored = (await storedDocument(harvest.id))?.plantId;
+      expect(stored).toBeInstanceOf(Binary);
+      expect(stored).toEqual(toMongoId(plantId));
+    });
+
+    it('leaves no plant field for a bed pruning that names no plant', async () => {
+      const pruning = CultivationLogEntryMother.of(
+        { type: 'pruning', scope: 'bed' },
+        {},
+        'minimum'
+      );
+
+      await repository.create(pruning);
+
+      const document = await storedDocument(pruning.id);
+      expect(document).not.toBeNull();
+      expect(document).not.toHaveProperty('plantId');
+    });
+
+    it('refuses to read a stored bed harvest that names no plant', async () => {
+      const harvest = CultivationLogEntryMother.of({
+        type: 'harvest',
+        scope: 'bed'
+      });
+      const { plantId: _plant, ...withoutSpecies } =
+        cultivationLogEntryPersistenceMapper.toMongoDocument(harvest);
+      await db
+        .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')
+        .insertOne(withoutSpecies);
+
+      const errors = await rejectedArgumentErrorsOf(
+        repository.findAllOwnedBy(harvest.userId)
+      );
+
+      expect(Object.keys(errors)).toEqual(['plantId']);
+    });
   });
 
   describe('findAllOwnedBy', () => {

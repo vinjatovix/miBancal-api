@@ -5,6 +5,7 @@ import type { Serializable } from '../../../../shared/domain/interfaces/Serializ
 import type { AnomalyCategory } from '../../../Anomalies/domain/entities/types/AnomalyCategory.js';
 import { type BedId, createBedId } from '../../../Beds/domain/BedId.js';
 import type { PlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
+import type { PlantId } from '../../../Plants/domain/PlantId.js';
 import {
   createCultivationLogEntryId,
   type CultivationLogEntryId
@@ -77,6 +78,10 @@ export class CultivationLogEntry
     return this.props.reported.target.plantInstanceId;
   }
 
+  get plantId(): PlantId | undefined {
+    return this.props.reported.plantId;
+  }
+
   get type(): CultivationLogType {
     return this.props.reported.work.type;
   }
@@ -98,7 +103,7 @@ export class CultivationLogEntry
   }
 
   toPrimitives(): CultivationLogEntryPrimitives {
-    const { plantInstanceId, details, notes } = this;
+    const { plantInstanceId, plantId, details, notes } = this;
 
     return {
       id: this.id,
@@ -106,6 +111,7 @@ export class CultivationLogEntry
       scope: this.scope,
       bedId: this.bedId,
       ...(plantInstanceId !== undefined && { plantInstanceId }),
+      ...(plantId !== undefined && { plantId }),
       type: this.type,
       date: this.date.toString(),
       ...(details !== undefined && { details }),

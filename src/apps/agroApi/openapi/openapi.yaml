@@ -12314,6 +12314,9 @@ components:
           format: date-time
     ExportedCultivationLogEntry:
       type: object
+      description: >-
+        `plant` is present only on a bed entry that names a species; a crop
+        entry gets its species from the crop.
       additionalProperties: false
       required:
         - id
@@ -12336,6 +12339,8 @@ components:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plant:
+          $ref: '#/components/schemas/CatalogPlantReference'
         type:
           $ref: '#/components/schemas/CultivationLogType'
         date:
