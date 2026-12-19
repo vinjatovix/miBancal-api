@@ -65,6 +65,18 @@ describe('CultivationLogEntry', () => {
       );
     });
 
+    it.each([
+      ['bed', CultivationLogEntryMother.forBed()],
+      ['crop', CultivationLogEntryMother.forCrop()]
+    ])(
+      'stands in the log by the day, the instant of recording and the id of a %s entry',
+      (_label, entry) => {
+        const { date, recordedAt, id } = entry.toPrimitives();
+
+        expect(entry.position).toStrictEqual({ date, recordedAt, id });
+      }
+    );
+
     it('does not compare the day with today', () => {
       const entry = CultivationLogEntryMother.forBed({ date: '2999-01-01' });
 

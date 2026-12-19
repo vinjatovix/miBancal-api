@@ -1,0 +1,360 @@
+import {
+  encodeLogCursor,
+  type LogCursor
+} from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/logCursor.js';
+import {
+  deleteCultivationLogEntryRequest,
+  getCultivationLogEntryByIdRequest,
+  listCultivationLogEntriesRequest,
+  recordCultivationLogEntryRequest
+} from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/requestSchemas.js';
+import {
+  getValidatedRequest,
+  type RequestSchemas
+} from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
+import { randomBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { randomCultivationLogEntryId } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import { LOG_NOTES_MAX_LENGTH } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/value-objects/ReportedWork.js';
+import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { HttpError } from '../../../../../src/shared/errors/index.js';
+import {
+  CultivationLogEntryMother,
+  type DetailLevel,
+  type EntryKind
+} from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import {
+  buildRequest,
+  buildResponse,
+  runWithValidation
+} from '../../shared/fixtures/httpFakes.js';
+
+type RequestParts = Parameters<typeof buildRequest>[0];
+type Fields = Record<string, unknown>;
+
+const BED_WATERING = { type: 'watering', scope: 'bed' } as const;
+const BED_HARVEST = { type: 'harvest', scope: 'bed' } as const;
+
+const validate = async (
+  schemas: RequestSchemas,
+  parts: RequestParts
+): Promise<unknown> =>
+  runWithValidation(schemas, buildRequest(parts), buildResponse().res);
+
+const refusedFields = async (
+  schemas: RequestSchemas,
+  parts: RequestParts
+): Promise<string[]> => {
+  const error = await validate(schemas, parts);
+
+  expect(error).toBeInstanceOf(HttpError);
+  expect((error as HttpError).statusCode).toBe(400);
+
+  return Object.keys((error as HttpError).errors ?? {});
+};
+
+const bodyOf = (
+  kind: EntryKind,
+  overrides: Fields = {},
+  level: DetailLevel = 'full'
+): Fields => {
+  const { userId: _owner, ...body } = CultivationLogEntryMother.input(
+    kind,
+    {},
+    level
+  );
+
+  return { ...body, ...overrides };
+};
+
+const withDetails = (kind: EntryKind, details: Fields): Fields =>
+  bodyOf(kind, {
+    details: { ...CultivationLogEntryMother.detailsOf(kind.type), ...details }
+  });
+
+const without = (fields: Fields, name: string): Fields =>
+  Object.fromEntries(Object.entries(fields).filter(([key]) => key !== name));
+
+const refusedInBody = (body: Fields): Promise<string[]> =>
+  refusedFields(recordCultivationLogEntryRequest, { body });
+
+const refusedInQuery = (query: Fields): Promise<string[]> =>
+  refusedFields(listCultivationLogEntriesRequest, { query });
+
+const parsedQuery = async (query: Fields) => {
+  const { res } = buildResponse();
+
+  await expect(
+    runWithValidation(
+      listCultivationLogEntriesRequest,
+      buildRequest({ query }),
+      res
+    )
+  ).resolves.toBeUndefined();
+
+  return getValidatedRequest(res, listCultivationLogEntriesRequest).query;
+};
+
+describe('cultivation log request schemas', () => {
+  describe('recording', () => {
+    it.each(CultivationLogEntryMother.KINDS)(
+      'accepts a $type with scope $scope, with every field and with the fewest',
+      async (kind) => {
+        for (const level of ['full', 'minimum'] as const) {
+          await expect(
+            validate(recordCultivationLogEntryRequest, {
+              body: bodyOf(kind, {}, level)
+            })
+          ).resolves.toBeUndefined();
+        }
+      }
+    );
+
+    it.each([
+      ['fertilization', 'instance', 'product'],
+      ['fertilization', 'instance', 'method'],
+      ['treatment', 'instance', 'target'],
+      ['treatment', 'instance', 'product'],
+      ['transplant', 'instance', 'fromBedId'],
+      ['transplant', 'instance', 'toBedId'],
+      ['recovery', 'instance', 'anomalySlug']
+    ] as const)(
+      'refuses a %s with scope %s that lacks the detail %s',
+      async (type, scope, key) => {
+        const body = bodyOf(
+          { type, scope },
+          {
+            details: without(CultivationLogEntryMother.detailsOf(type), key)
+          }
+        );
+
+        expect(await refusedInBody(body)).toEqual([`details.${key}`]);
+      }
+    );
+
+    it.each(['fertilization', 'treatment', 'transplant', 'recovery'] as const)(
+      'refuses a %s without details',
+      async (type) => {
+        const body = without(bodyOf({ type, scope: 'instance' }), 'details');
+
+        expect(await refusedInBody(body)).toEqual(['details']);
+      }
+    );
+
+    it('refuses a detail that belongs to another type', async () => {
+      const body = withDetails(BED_WATERING, { yieldGrams: 3 });
+
+      expect(await refusedInBody(body)).toEqual(['details.yieldGrams']);
+    });
+
+    it.each(['userId', 'recordedAt', 'color'])(
+      'refuses the unknown field %s',
+      async (field) => {
+        expect(
+          await refusedInBody(bodyOf(BED_WATERING, { [field]: 'x' }))
+        ).toEqual([field]);
+      }
+    );
+
+    it.each(['notes', 'plantId', 'bedId', 'plantInstanceId', 'details'])(
+      'refuses an explicit null for %s',
+      async (field) => {
+        expect(
+          await refusedInBody(bodyOf(BED_HARVEST, { [field]: null }))
+        ).toEqual([field]);
+      }
+    );
+
+    it('refuses an explicit null for an optional detail', async () => {
+      const body = withDetails(BED_WATERING, { amountLiters: null });
+
+      expect(await refusedInBody(body)).toEqual(['details.amountLiters']);
+    });
+
+    it.each(['id', 'bedId', 'plantInstanceId', 'plantId'])(
+      'refuses a text that is not a UUID at %s',
+      async (field) => {
+        expect(
+          await refusedInBody(bodyOf(BED_HARVEST, { [field]: 'nope' }))
+        ).toEqual([field]);
+      }
+    );
+
+    it.each([
+      ['scope', 'garden'],
+      ['type', 'sowing'],
+      ['date', '2026-02-30'],
+      ['date', '2026-12-10T08:00:00Z']
+    ])('refuses %s %s', async (field, value) => {
+      expect(
+        await refusedInBody(bodyOf(BED_WATERING, { [field]: value }))
+      ).toEqual([field]);
+    });
+
+    it.each([
+      ['an amount of zero', withDetails(BED_WATERING, { amountLiters: 0 })],
+      [
+        'notes over the limit',
+        bodyOf(BED_WATERING, { notes: 'x'.repeat(LOG_NOTES_MAX_LENGTH + 1) })
+      ],
+      [
+        'a bed harvest that names no species',
+        without(bodyOf(BED_HARVEST), 'plantId')
+      ],
+      [
+        'a bed entry that also names a crop',
+        bodyOf(BED_WATERING, { plantInstanceId: randomPlantInstanceId() })
+      ]
+    ])('leaves %s to the domain', async (_label, body) => {
+      await expect(
+        validate(recordCultivationLogEntryRequest, { body })
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('listing', () => {
+    const cursorOf = (direction: LogCursor['direction']): LogCursor => ({
+      ...CultivationLogEntryMother.forBed().position,
+      direction
+    });
+
+    it('gives the default page size and nothing else when nothing is asked', async () => {
+      expect(await parsedQuery({})).toEqual({ pagination: { limit: 25 } });
+    });
+
+    it('refuses a body', async () => {
+      expect(
+        await refusedFields(listCultivationLogEntriesRequest, {
+          body: { notes: 'x' }
+        })
+      ).toEqual(['notes']);
+    });
+
+    it.each(['asc', 'desc'])('accepts the day sorted %s', async (date) => {
+      expect(await parsedQuery({ sort: { date } })).toMatchObject({
+        sort: { date }
+      });
+    });
+
+    it.each(['recordedAt', 'id', 'type'])(
+      'refuses to sort by %s',
+      async (key) => {
+        expect(await refusedInQuery({ sort: { [key]: 'asc' } })).toEqual([
+          `sort.${key}`
+        ]);
+      }
+    );
+
+    it.each([
+      ['page', '2'],
+      ['limit', '0'],
+      ['limit', '101'],
+      ['limit', '2.5'],
+      ['cursor', 'not-a-cursor']
+    ])('refuses pagination %s %s', async (key, value) => {
+      expect(await refusedInQuery({ pagination: { [key]: value } })).toEqual([
+        `pagination.${key}`
+      ]);
+    });
+
+    it.each([
+      ['desc', undefined],
+      ['desc', { date: 'desc' }],
+      ['asc', { date: 'asc' }]
+    ] as const)(
+      'accepts a cursor given newest or oldest first (%s) with the sort %j',
+      async (direction, sort) => {
+        const cursor = cursorOf(direction);
+
+        const query = await parsedQuery({
+          ...(sort && { sort }),
+          pagination: { cursor: encodeLogCursor(cursor) }
+        });
+
+        expect(query.pagination).toEqual({ limit: 25, cursor });
+      }
+    );
+
+    it.each([
+      ['asc', undefined],
+      ['asc', { date: 'desc' }],
+      ['desc', { date: 'asc' }]
+    ] as const)(
+      'refuses a cursor of direction %s with the sort %j',
+      async (direction, sort) => {
+        const refused = await refusedInQuery({
+          ...(sort && { sort }),
+          pagination: { cursor: encodeLogCursor(cursorOf(direction)) }
+        });
+
+        expect(refused).toEqual(['pagination.cursor']);
+      }
+    );
+
+    it('accepts one or several values for each declared filter', async () => {
+      const [bedId, crop, otherCrop] = [
+        randomBedId(),
+        randomPlantInstanceId(),
+        randomPlantInstanceId()
+      ];
+
+      const { filter } = await parsedQuery({
+        filter: {
+          type: { in: 'watering,fertilization' },
+          scope: { eq: 'bed' },
+          bedId: { eq: bedId },
+          plantInstanceId: { in: `${crop},${otherCrop}` }
+        }
+      });
+
+      expect(filter).toEqual({
+        type: { in: ['watering', 'fertilization'] },
+        scope: { eq: 'bed' },
+        bedId: { eq: bedId },
+        plantInstanceId: { in: [crop, otherCrop] }
+      });
+    });
+
+    it.each([
+      ['an unknown type', 'type', { eq: 'sowing' }, 'filter.type.eq'],
+      ['an unknown scope', 'scope', { eq: 'garden' }, 'filter.scope.eq'],
+      ['a bed that is not a UUID', 'bedId', { eq: 'nope' }, 'filter.bedId.eq'],
+      ['an undeclared field', 'date', { gte: '2026-12-01' }, 'filter.date'],
+      [
+        'an undeclared operator',
+        'type',
+        { contains: 'water' },
+        'filter.type.contains'
+      ]
+    ])('refuses a filter by %s', async (_label, field, operators, key) => {
+      expect(await refusedInQuery({ filter: { [field]: operators } })).toEqual([
+        key
+      ]);
+    });
+  });
+
+  describe.each([
+    ['reading one entry', getCultivationLogEntryByIdRequest],
+    ['deleting an entry', deleteCultivationLogEntryRequest]
+  ])('%s', (_label, schemas) => {
+    const params = { id: randomCultivationLogEntryId() };
+
+    it('takes the id and no query', async () => {
+      await expect(validate(schemas, { params })).resolves.toBeUndefined();
+      expect(
+        await refusedFields(schemas, { params, query: { include: 'bed' } })
+      ).toEqual(['include']);
+    });
+
+    it('refuses a body', async () => {
+      expect(
+        await refusedFields(schemas, { params, body: { notes: 'x' } })
+      ).toEqual(['notes']);
+    });
+
+    it('refuses an id that is not a UUID', async () => {
+      expect(await refusedFields(schemas, { params: { id: 'nope' } })).toEqual([
+        'id'
+      ]);
+    });
+  });
+});

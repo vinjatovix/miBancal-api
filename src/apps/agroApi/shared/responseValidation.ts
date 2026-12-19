@@ -17,6 +17,7 @@ export type CheckContext = {
     | 'GardenInput'
     | 'PlantRelation'
     | 'CropHistory'
+    | 'CultivationLogEntry'
     | 'Weather'
     | 'SeedLot'
     | 'SeedLotGerminationRatio'
@@ -59,20 +60,20 @@ export const checkResponse = <S extends z.ZodType>(
 };
 
 /**
- * Checks every item of a page. Any failing item fails the whole page: all
+ * Checks every item of a list. Any failing item fails the whole list: all
  * failing items are logged in one entry, named by `idOf`, and nothing is
  * returned.
  */
-export const checkPageBy = <S extends z.ZodType, T>(
+export const checkItems = <S extends z.ZodType, T>(
   itemSchema: S,
-  page: PaginatedResult<T>,
+  items: readonly T[],
   context: CheckContext,
   idOf: (item: T) => string
-): PaginatedResult<z.output<S>> => {
+): z.output<S>[] => {
   const data: z.output<S>[] = [];
   const failures: CheckFailure[] = [];
 
-  for (const item of page.data) {
+  for (const item of items) {
     const result = itemSchema.safeParse(item);
 
     if (result.success) {
@@ -84,8 +85,19 @@ export const checkPageBy = <S extends z.ZodType, T>(
 
   if (failures.length > 0) return fail(context, failures);
 
-  return { data, pagination: page.pagination };
+  return data;
 };
+
+/** `checkItems` for a page, whose pagination passes through. */
+export const checkPageBy = <S extends z.ZodType, T>(
+  itemSchema: S,
+  page: PaginatedResult<T>,
+  context: CheckContext,
+  idOf: (item: T) => string
+): PaginatedResult<z.output<S>> => ({
+  data: checkItems(itemSchema, page.data, context, idOf),
+  pagination: page.pagination
+});
 
 /** `checkPageBy` for items that carry their own `id`. */
 export const checkPage = <S extends z.ZodType>(

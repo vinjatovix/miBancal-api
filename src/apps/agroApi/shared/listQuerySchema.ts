@@ -253,14 +253,40 @@ const pageNumber = z
   .regex(/^[1-9]\d*$/, { message: 'Expected a whole number greater than 0' })
   .transform(Number);
 
+const limitSchema = (maxPageSize: number) =>
+  pageNumber
+    .pipe(z.int().max(maxPageSize))
+    .default(LIST_LIMITS.defaultPageSize);
+
 // Both values are always present in the output, so every listing pages.
 const paginationSchema = (maxPageSize: number) =>
   z
     .object({
       page: pageNumber.pipe(z.int()).default(LIST_LIMITS.defaultPage),
-      limit: pageNumber
-        .pipe(z.int().max(maxPageSize))
-        .default(LIST_LIMITS.defaultPageSize)
+      limit: limitSchema(maxPageSize)
+    })
+    .prefault({});
+
+type PagePagination = ReturnType<typeof paginationSchema>;
+
+type CursorPagination<C extends z.ZodType> = z.ZodPrefault<
+  z.ZodObject<{
+    limit: ReturnType<typeof limitSchema>;
+    cursor: z.ZodExactOptional<C>;
+  }>
+>;
+
+/**
+ * Pagination by cursor, for a listing whose order the client cannot page by
+ * number: `cursor` decodes the `nextCursor` of a previous page.
+ */
+export const cursorPaginationSchema = <C extends z.ZodType>(
+  cursor: C
+): CursorPagination<C> =>
+  z
+    .object({
+      limit: limitSchema(LIST_LIMITS.maxPageSize),
+      cursor: cursor.exactOptional()
     })
     .prefault({});
 
@@ -376,7 +402,8 @@ type ListQueryShape<
   F extends FilterShape,
   K extends Names,
   FS extends z.ZodType,
-  IS extends z.ZodType
+  IS extends z.ZodType,
+  P extends z.ZodType
 > = {
   filter: z.ZodExactOptional<ObjectSchema<F>>;
   sort: z.ZodExactOptional<
@@ -385,26 +412,28 @@ type ListQueryShape<
       typeof sortDirectionSchema
     >
   >;
-  pagination: ReturnType<typeof paginationSchema>;
+  pagination: P;
 } & SelectionShape<FS, IS>;
 
 type ListQueryOutput<
   F extends FilterShape,
   K extends Names,
   FS extends z.ZodType,
-  IS extends z.ZodType
-> = z.output<ObjectSchema<ListQueryShape<F, K, FS, IS>>>;
+  IS extends z.ZodType,
+  P extends z.ZodType
+> = z.output<ObjectSchema<ListQueryShape<F, K, FS, IS, P>>>;
 
 type ListQuerySchema<
   F extends FilterShape,
   K extends Names,
   FS extends z.ZodType,
-  IS extends z.ZodType
+  IS extends z.ZodType,
+  P extends z.ZodType
 > = z.ZodPipe<
-  ObjectSchema<ListQueryShape<F, K, FS, IS>>,
+  ObjectSchema<ListQueryShape<F, K, FS, IS, P>>,
   z.ZodTransform<
-    Awaited<ListQueryOutput<F, K, FS, IS>>,
-    ListQueryOutput<F, K, FS, IS>
+    Awaited<ListQueryOutput<F, K, FS, IS, P>>,
+    ListQueryOutput<F, K, FS, IS, P>
   >
 >;
 
@@ -421,11 +450,14 @@ type ListQueryCapabilities<
   F extends FilterShape,
   K extends readonly [string, ...string[]],
   FS extends z.ZodType,
-  IS extends z.ZodType
+  IS extends z.ZodType,
+  P extends z.ZodType
 > = SelectionCapabilities<FS, IS> & {
   filter: F;
   sortableKeys: K;
   maxPageSize?: number;
+  /** Replaces the pagination by page number. */
+  pagination?: P;
 };
 
 /**
@@ -439,20 +471,23 @@ export const listQuerySchema = <
   F extends FilterShape,
   const K extends readonly [string, ...string[]],
   FS extends z.ZodType = never,
-  IS extends z.ZodType = never
+  IS extends z.ZodType = never,
+  P extends z.ZodType = PagePagination
 >({
   filter,
   sortableKeys,
   maxPageSize = LIST_LIMITS.maxPageSize,
+  pagination,
   ...capabilities
-}: ListQueryCapabilities<F, K, FS, IS>): ListQuerySchema<F, K, FS, IS> =>
+}: ListQueryCapabilities<F, K, FS, IS, P>): ListQuerySchema<F, K, FS, IS, P> =>
   z
     .object({
       filter: z.object(filter).exactOptional(),
       sort: z
         .partialRecord(z.enum(sortableKeys), sortDirectionSchema)
         .exactOptional(),
-      pagination: paginationSchema(maxPageSize),
+      // `P` is the default exactly when no pagination is given.
+      pagination: (pagination ?? paginationSchema(maxPageSize)) as P,
       ...selectionShape(capabilities)
     })
     .transform(withoutEmptySort);

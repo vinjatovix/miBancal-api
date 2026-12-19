@@ -1,18 +1,36 @@
-import { Given, Then } from '@cucumber/cucumber';
+import { type DataTable, Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 import type { Document } from 'mongodb';
 
+import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import {
+  CULTIVATION_LOG_SCOPES,
+  CULTIVATION_LOG_TYPES,
+  type CultivationLogPosition
+} from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type { MongoCultivationLogEntryDocument } from '../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
+import { cultivationLogEntryPersistenceMapper } from '../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import {
   fromMongoId,
   toMongoId
 } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
-import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import { requireOneOf } from '../../../../../src/shared/domain/utils/requireOneOf.js';
 import {
+  CultivationLogEntryMother,
+  type EntryOverrides
+} from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import { random } from '../../../../Contexts/shared/fixtures/random.js';
+import {
+  buildRequest,
+  currentResponse,
+  interpolateRoute,
   rawCollection,
   storedBed,
   suite,
-  type AgroWorld
+  tokenFor,
+  type AgroWorld,
+  type SuiteRole
 } from './utils/index.js';
 
 const seededEntries = new WeakMap<AgroWorld, Document[]>();
@@ -26,6 +44,259 @@ const named = (world: AgroWorld, name: string): string => {
 
 const storedEntries = (): Promise<Document[]> =>
   rawCollection('cultivation_log_entries').find().sort({ _id: 1 }).toArray();
+
+const LOG_PATH = '/api/v1/cultivation-log-entries';
+
+const repository = (): CultivationLogEntryRepository =>
+  suite().container.resolve<CultivationLogEntryRepository>(
+    'cultivationLogEntryRepository'
+  );
+
+const store = async (
+  world: AgroWorld,
+  entries: readonly CultivationLogEntry[]
+): Promise<void> => {
+  for (const entry of entries) await repository().create(entry);
+
+  seededEntries.set(world, await storedEntries());
+};
+
+/** Id of what the scenario calls `name`, given to it on first use. */
+const idCalled = (
+  world: AgroWorld,
+  name: string,
+  id: string = random.uuid()
+): string => {
+  const known = world.placeholders()[name];
+  if (known !== undefined) return known;
+
+  world.namedIds.set(name, id);
+  return id;
+};
+
+const idIn = (world: AgroWorld, reference: string): string =>
+  interpolateRoute(reference, world.placeholders());
+
+const storedEntry = async (id: string): Promise<CultivationLogEntry> => {
+  const document = await rawCollection('cultivation_log_entries').findOne({
+    _id: toMongoId(id)
+  });
+  assert.exists(document, `Cultivation log entry ${id} is not stored`);
+
+  return cultivationLogEntryPersistenceMapper.fromMongoDocument(
+    document as unknown as MongoCultivationLogEntryDocument
+  );
+};
+
+/** One row of a log: `name`, `type` and `scope`, the rest when it matters. */
+const entryFromRow = (
+  world: AgroWorld,
+  owner: SuiteRole,
+  row: Record<string, string>
+): CultivationLogEntry => {
+  const { name, type, scope, id, date, recordedAt, bed, crop } = row;
+  assert.exists(name, 'An entry of the log needs a name');
+  const overrides: EntryOverrides = {
+    id: idCalled(world, name, id),
+    userId: suite().ids[owner],
+    ...(date && { date }),
+    ...(recordedAt && { recordedAt: new Date(recordedAt) }),
+    ...(bed && { bedId: idCalled(world, bed) }),
+    ...(crop && { plantInstanceId: idCalled(world, crop) })
+  };
+
+  return CultivationLogEntryMother.of(
+    {
+      type: requireOneOf(CULTIVATION_LOG_TYPES, type ?? 'watering', 'type'),
+      scope: requireOneOf(CULTIVATION_LOG_SCOPES, scope ?? 'bed', 'scope')
+    },
+    overrides
+  );
+};
+
+const storeRows = (
+  world: AgroWorld,
+  owner: SuiteRole,
+  table: DataTable
+): Promise<void> =>
+  store(
+    world,
+    table.hashes().map((row) => entryFromRow(world, owner, row))
+  );
+
+Given(
+  'the cultivation log of the user holds:',
+  async function (this: AgroWorld, table: DataTable) {
+    await storeRows(this, 'user', table);
+  }
+);
+
+Given(
+  'the cultivation log of another user holds:',
+  async function (this: AgroWorld, table: DataTable) {
+    await storeRows(this, 'anotherUser', table);
+  }
+);
+
+Given(
+  'the cultivation log of the user holds {int} entries over {int} days',
+  async function (this: AgroWorld, count: number, days: number) {
+    await store(
+      this,
+      Array.from({ length: count }, (_, index) =>
+        CultivationLogEntryMother.forBed({
+          userId: suite().ids.user,
+          date: `2026-11-${String((index % days) + 1).padStart(2, '0')}`
+        })
+      )
+    );
+  }
+);
+
+Given(
+  'a cultivation log entry {string} of the user was recorded and deleted',
+  async function (this: AgroWorld, name: string) {
+    const entry = CultivationLogEntryMother.forBed({
+      id: idCalled(this, name),
+      userId: suite().ids.user
+    });
+    await repository().create(entry);
+    await repository().deleteOwned(entry.id, entry.userId);
+  }
+);
+
+const handMadeCursor = (
+  { date, recordedAt, id }: CultivationLogPosition,
+  direction: string
+): string =>
+  Buffer.from(
+    JSON.stringify([date, recordedAt.toISOString(), id, direction])
+  ).toString('base64url');
+
+Given(
+  'a cursor of direction {string} is made by hand at the entry {string}',
+  async function (this: AgroWorld, direction: string, name: string) {
+    const { position } = await storedEntry(named(this, name));
+
+    this.namedIds.set('cursor', handMadeCursor(position, direction));
+  }
+);
+
+type LogPageBody = {
+  data: { id: string }[];
+  pagination: { limit: number; nextCursor?: string };
+};
+
+const SORT_BY_ORDER = { newest: '', oldest: '&sort[date]=asc' } as const;
+
+const ORDERS = ['newest', 'oldest'] as const;
+
+const byPosition = (left: Document, right: Document): number =>
+  String(left.date).localeCompare(String(right.date)) ||
+  Number(left.recordedAt) - Number(right.recordedAt);
+
+When(
+  'I list the cultivation log {word} day first in pages of {int} until there is no next page',
+  async function (this: AgroWorld, order: string, limit: number) {
+    const sort = SORT_BY_ORDER[requireOneOf(ORDERS, order, 'order')];
+    const responses: NonNullable<AgroWorld['responses']> = [];
+    let next: string | undefined;
+
+    do {
+      const cursor = next ? `&pagination[cursor]=${next}` : '';
+      const response = await buildRequest({
+        method: 'get',
+        route: `${LOG_PATH}?pagination[limit]=${limit}${sort}${cursor}`,
+        token: tokenFor(this, 'user')
+      }).expect(200);
+      responses.push(response);
+      next = (response.body as LogPageBody).pagination.nextCursor;
+    } while (next !== undefined);
+
+    this.route = LOG_PATH;
+    this.method = 'GET';
+    this.responses = responses;
+  }
+);
+
+Then(
+  'the {int} pages should list each seeded cultivation log entry exactly once, {word} day first',
+  function (this: AgroWorld, pageCount: number, order: string) {
+    const pages = this.responses ?? [];
+    const listed = pages.flatMap(({ body }) =>
+      (body as LogPageBody).data.map(({ id }) => id)
+    );
+    // Seeded entries come by id, and a stable sort keeps that as the tie-break.
+    const seeded = [...(seededEntries.get(this) ?? [])]
+      .sort(byPosition)
+      .map(({ _id }) => fromMongoId(_id));
+    if (requireOneOf(ORDERS, order, 'order') === 'newest') seeded.reverse();
+
+    assert.lengthOf(pages, pageCount);
+    assert.isNotEmpty(seeded, 'No cultivation log entry was seeded');
+    assert.deepEqual(listed, seeded);
+  }
+);
+
+Then(
+  'the listed cultivation log entries should be {string}',
+  async function (this: AgroWorld, names: string) {
+    const { data } = (await currentResponse(this)).body as LogPageBody;
+
+    assert.deepEqual(
+      data.map(({ id }) => id),
+      names.split(',').map((name) => named(this, name.trim()))
+    );
+  }
+);
+
+Then(
+  'the page of the log should hold exactly the pagination fields {string}',
+  async function (this: AgroWorld, fields: string) {
+    const { pagination } = (await currentResponse(this)).body as LogPageBody;
+
+    assert.sameMembers(Object.keys(pagination), fields.split(','));
+  }
+);
+
+Then(
+  'the stored cultivation log entry {string} should be the one in the response',
+  async function (this: AgroWorld, reference: string) {
+    const { userId, ...fields } = (
+      await storedEntry(idIn(this, reference))
+    ).toPrimitives();
+
+    assert.strictEqual(userId, suite().ids.user);
+    assert.deepEqual((await currentResponse(this)).body, {
+      ...fields,
+      recordedAt: fields.recordedAt.toISOString()
+    });
+  }
+);
+
+Then(
+  'no cultivation log entry should be stored with id {string}',
+  async function (this: AgroWorld, reference: string) {
+    const id = idIn(this, reference);
+    const document = await rawCollection('cultivation_log_entries').findOne({
+      _id: toMongoId(id)
+    });
+
+    assert.isNull(document, `Entry ${id} should not be stored`);
+  }
+);
+
+Then(
+  'only the entry {string} should be gone from the cultivation log',
+  async function (this: AgroWorld, name: string) {
+    const id = named(this, name);
+    const seeded = seededEntries.get(this) ?? [];
+    const kept = seeded.filter(({ _id }) => fromMongoId(_id) !== id);
+
+    assert.lengthOf(kept, seeded.length - 1);
+    assert.deepEqual(await storedEntries(), kept);
+  }
+);
 
 Given(
   'the cultivation log holds entries about the bed {string} and about the crop {string}',
@@ -44,12 +315,8 @@ Given(
         { userId, bedId, plantId }
       )
     ];
-    const repository = suite().container.resolve<CultivationLogEntryRepository>(
-      'cultivationLogEntryRepository'
-    );
-    for (const entry of entries) await repository.create(entry);
 
-    seededEntries.set(this, await storedEntries());
+    await store(this, entries);
   }
 );
 

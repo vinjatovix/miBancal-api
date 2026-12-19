@@ -206,25 +206,34 @@ PaginationParams {
 
 ---
 
-### 6.2 Cursor Pagination (Keyset) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+### 6.2 Cursor Pagination (Keyset)
 
-Used for immutable time-series data, high-volume logs, and infinite-scroll interfaces (e.g., `Events`, `Reminders`).
+#### The cultivation log `[CURRENT STATE ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+
+`GET /cultivation-log-entries` is the only listing paged by cursor. Page numbers would skip or repeat entries when the log changes between two pages.
 
 ```ts
-CursorPaginationParams {
-  cursor?: string; // Opaque base64 encoded string representing the last seen position (e.g., encoded _id or createdAt)
-  limit: number;
-}
+pagination: { limit: number; cursor?: string }      // request
+pagination: { limit: number; nextCursor?: string }  // response: no page, no totals
 ```
 
-#### Rules (Cursor) `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+- The listing declares it with `listQuerySchema({ pagination: cursorPaginationSchema(logCursorSchema) })`. Filters and sort keep the grammar of this contract. `limit` follows the rules of §6.1.
+- `nextCursor` is present only when more entries follow. The client sends it back as `pagination[cursor]`.
+- The cursor is opaque for the client. It is `base64url` of the JSON list `[date, recordedAt, id, direction]`: the position of the last entry of the page and the direction of the listing. The id alone is not enough, because the client provides it and an entry can be about a past day ([cultivation-logs.md](cultivation-logs.md) §6).
+- The next page starts right after that position, whether the entry still exists or not.
+- `sort[date]` is the only sort key, `desc` by default. Its direction applies to `date`, `recordedAt` and `id`.
+- `400` at `pagination.cursor` for a malformed cursor and for a cursor of the other direction. `pagination[page]` → `400`.
+- The cursor is not signed. One edited by hand that stays well formed is accepted, because every page is limited to the entries of the caller.
+- A cursor can be used with other filters: the page starts after its position under the new filters.
+
+#### Other listings `[TARGET STATE]`
+
+No other listing has a cursor. One that gets it follows these rules:
 
 - `cursor` is optional on the first request. Subsequent requests pass the `nextCursor` returned in the previous response payload.
-- **Deterministic Tie-Breaker Rule:** To prevent ghost records or infinite scroll loops when multiple entities share the exact same timestamp (e.g., two events generated in the same millisecond), the `cursor` MUST ALWAYS encode a mathematically unique, time-sortable identifier.
-- **UUIDv7 Synergy:** Because the system enforces **UUIDv7** (which embeds a 48-bit timestamp followed by random data) for all domain entities, the entity's `id` itself acts as the perfect, native cursor. There is no longer a need to encode complex `[createdAt, _id]` tuples; the raw UUIDv7 string guarantees absolute $O(1)$ chronological sorting with deterministic tie-breaking.
-- **Exception, the cultivation log:** its id alone is not a valid cursor, because the client provides the id and an entry can be about a past day. Its order is `date`, `recordedAt`, `_id` ([cultivation-logs.md](cultivation-logs.md) §6), so the cursor has to encode the three. Iteration 72 settles its form.
-- Guarantees $O(1)$ database seeking performance on massive collections.
-- Immutable to concurrent inserts (users scrolling a feed will never see duplicated or skipped events).
+- **Deterministic Tie-Breaker Rule:** to prevent repeated items or endless scroll loops when several entities share the same timestamp, the cursor MUST encode a unique, time-sortable identifier.
+- **UUIDv7 Synergy:** where the order of the listing is the order of creation and the server gives the id, the UUIDv7 `id` is the cursor. It embeds a 48-bit timestamp, so no `[createdAt, _id]` tuple is needed.
+- The query seeks the position through an index, so a deep page costs the same as the first one.
 
 ---
 

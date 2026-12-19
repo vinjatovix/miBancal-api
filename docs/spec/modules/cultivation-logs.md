@@ -30,13 +30,13 @@ An entry is not a domain event and publishes none. Recording one changes no bed,
 
 ---
 
-## 3. CURRENT STATE `[DELIVERED ([Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes), [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type))]`
+## 3. CURRENT STATE `[DELIVERED ([Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes), [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type), [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
 Delivered: the `CultivationLogEntry` aggregate, the use cases `RecordCultivationLogEntry` and `DeleteCultivationLogEntry`, the storage, and the place of the log in the personal data export and the account erasure. The code lives in `src/Contexts/Agro/CultivationLogs`.
 
 Iteration 71 added the species of a bed entry (`plantId`, §5.2): the rule for every type and scope, the check against the plant catalog, its storage and its place in the export.
 
-There is no HTTP endpoint yet: see §9.
+Iteration 72 added the endpoints of §9, the use cases `ListCultivationLogEntries` and `GetCultivationLogEntryById`, and the indexes of the listing filters (§7).
 
 ---
 
@@ -147,11 +147,22 @@ The entry keeps its `plantId` after the plant is retired. Reading a stored entry
 
 The log is read by `date`, then by `recordedAt`, then by `id`. The id alone does not give the order: the caller provides it, and a gardener can write down today what they did last week.
 
+The listing gives the newest entries first by default. The direction applies to the three fields together. `CultivationLogEntry.position` holds them, and a page starts right after a position, whether the entry that stood there still exists or not.
+
 ---
 
 ## 7. PERSISTENCE
 
-Collection `cultivation_log_entries`, one document per entry, with the index `cultivation_log_entries_userId_date`. The mapping and the index are described in [persistence.md](persistence.md) (§6.4 and the index table).
+Collection `cultivation_log_entries`, one document per entry. Four indexes serve it, and each one ends in the order of §6:
+
+| Index                                                 | Serves                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------- |
+| `cultivation_log_entries_userId_date`                 | the whole log, the filter by `scope`, the export, the erasure |
+| `cultivation_log_entries_userId_type_date`            | the filter by `type`                                          |
+| `cultivation_log_entries_userId_bedId_date`           | the filter by `bedId`                                         |
+| `cultivation_log_entries_userId_plantInstanceId_date` | the filter by `plantInstanceId`                               |
+
+The last three come from the migration `20261219120000-create-cultivation-log-entries-filter-indexes`. The mapping and the indexes are described in [persistence.md](persistence.md) (§6.4 and the index table).
 
 ---
 
@@ -165,9 +176,24 @@ The log belongs to the gardener:
 
 ---
 
-## 9. ENDPOINTS `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+## 9. ENDPOINTS `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-Iteration 72 exposes recording, listing and deleting entries. The path is still open. The contract will live in [openapi.md](openapi.md) (§6.6).
+Path `/api/v1/cultivation-log-entries`. Every operation needs a signed-in gardener and acts only on their entries. An entry of another gardener answers `404`, as an unknown id does.
+
+| Operation            | Answer                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| `POST /`             | `201` with the entry; `400` for a broken rule, `404` for the bed or the crop, `409` for an id in use |
+| `GET /`              | `200` with a page of the log, filtered by `type`, `scope`, `bedId` and `plantInstanceId`             |
+| `GET /{id}`          | `200` with the entry                                                                                 |
+| `DELETE /{id}`       | `204`; the entry is gone for good                                                                    |
+| `PATCH`, `PUT /{id}` | no route: `404`, and the entry does not change                                                       |
+
+- A response never holds `userId` nor `null`. An absent value has no field.
+- The listing is paged by cursor, without totals ([query-dsl-contract.md](query-dsl-contract.md) §6.2).
+- A filter by `bedId` matches the bed that the entry holds, so it finds bed entries and crop entries. A transplant matches its destination, not the bed the crop left.
+- The request schema checks only the shape. The rules of §4 and §5 stay in the domain.
+
+The contract is in [openapi.md](openapi.md) (§6.6).
 
 ---
 
