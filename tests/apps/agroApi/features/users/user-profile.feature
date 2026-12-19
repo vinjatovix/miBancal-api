@@ -23,6 +23,13 @@ Feature: User Profile (Identity and Roles Only)
             }
             """
 
+    Scenario: A profile already read is not sent again
+        Given I use If-None-Match '"0"'
+        When I send a GET user request to "/api/v1/users/profile"
+        Then the response status code should be 304
+        And the response body should be empty
+        And response matches OpenAPI contract
+
     Scenario: Update profile accepts only an empty body and confirms the version precondition
         Given I send a GET user request to "/api/v1/users/profile"
         Then the response status code should be 200

@@ -277,6 +277,14 @@ Feature: User Locations
             """
         Then the response status code should be 409
 
+    Scenario: A location already read is not sent again
+        Given a location named "Huerto" exists
+        And I use If-None-Match '"0"'
+        When I send a GET user request to "/api/v1/locations/<Huerto>"
+        Then the response status code should be 304
+        And the response body should be empty
+        And response matches OpenAPI contract
+
     Scenario: A soft-deleted location's name becomes available again
         Given a POST user request to "/api/v1/locations" with body
             """

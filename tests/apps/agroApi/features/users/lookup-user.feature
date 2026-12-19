@@ -32,6 +32,14 @@ Feature: Admin looks up an account by email or username
             """
         And response matches OpenAPI contract
 
+    Scenario: An account already looked up is not sent again
+        Given a user-only account exists
+        And I use If-None-Match '"0"'
+        When I look up the account by its email as an administrator
+        Then the response status code should be 304
+        And the response body should be empty
+        And response matches OpenAPI contract
+
     Scenario: Look up a value no account holds
         Given a user-only account exists
         When I look up a value no account holds as an administrator

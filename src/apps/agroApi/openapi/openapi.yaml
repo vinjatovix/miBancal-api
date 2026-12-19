@@ -517,6 +517,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/FamilyIdOrSlug'
         - $ref: '#/components/parameters/FamilyFields'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
@@ -687,6 +688,7 @@ paths:
         - $ref: '#/components/parameters/AnomalyIdOrSlug'
         - $ref: '#/components/parameters/AnomalyFields'
         - $ref: '#/components/parameters/AnomalyInclude'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
@@ -891,6 +893,7 @@ paths:
           schema:
             type: string
         - $ref: '#/components/parameters/GardenInputFields'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
@@ -1101,6 +1104,7 @@ paths:
           description: A UUID is looked up by id; anything else by slug. Trimmed.
         - $ref: '#/components/parameters/PlantFields'
         - $ref: '#/components/parameters/PlantInclude'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
@@ -1595,6 +1599,7 @@ paths:
             type: string
             enum:
               - beds
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Location
@@ -1605,6 +1610,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Location'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -2607,6 +2614,8 @@ paths:
         strong ETag for concurrency.
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: User profile successfully retrieved.
@@ -2617,6 +2626,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserProfileView'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '500':
@@ -2682,6 +2693,7 @@ paths:
           required: false
           schema:
             type: string
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: The single matching account.
@@ -2692,6 +2704,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserLookupView'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -3266,6 +3280,7 @@ paths:
             `sourceFamily`/`targetFamily` embed the family summary (`id`,
             `name`, `slug`) for family-scope sides. Genus-scope sides carry
             their label in `value`.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Plant relation found.
@@ -3276,6 +3291,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlantRelation'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -3488,6 +3505,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/ReminderId'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Reminder
@@ -3498,6 +3516,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Reminder'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -3837,6 +3857,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/SeedLotId'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Seed lot
@@ -3847,6 +3868,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SeedLot'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':

@@ -167,6 +167,14 @@ Feature: See my care agenda
       | undeclared filter        | filter[userId][eq]=<bedId>             |
       | undeclared sort key      | sort[createdAt]=asc                    |
 
+  Scenario: A reminder already read is not sent again
+    Given a pending watering reminder with id "5e000000-0000-4000-8000-000000000105" exists for the bed
+    And I use If-None-Match '"0"'
+    When I send a GET user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000105"
+    Then the response status code should be 304
+    And the response body should be empty
+    And response matches OpenAPI contract
+
   Scenario: A reminder of another gardener is not found
     Given a reminder with id "5e000000-0000-4000-8000-000000000104" exists for another user
     When I send a GET user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000104"
