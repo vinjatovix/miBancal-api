@@ -103,9 +103,9 @@ Future:
 
 ### 5.3 Version preconditions
 
-- `components.headers.ETag`: strong tag `"<version>"`, declared (required) on the success responses of single-resource `GET`, `POST` and `PATCH` for beds, plants and families.
-- `components.parameters.IfMatch`: required header on `PATCH /beds/{id}`, `PATCH /plants/{id}`, `PATCH /families/{idOrSlug}`, `DELETE /beds/{id}` and `DELETE /plants/{id}`. Its description and documentation pattern follow the RFC 9110 entity-tag list grammar (validation.md §3.1): lists accepted; weak or never-emitted tags → `412`; not a list → `400`; missing, empty or `*` → `428`.
-- `components.responses.PreconditionFailedError` (`412`) and `PreconditionRequiredError` (`428`) on those writes; `NotModified` (`304`) on single-resource `GET`s (accepted framework behavior).
+- `components.headers.ETag`: strong tag `"<version>"`, declared (required) on the success responses that always answer one full versioned resource. `components.headers.ReadETag` is its optional form, for tags that may carry a counter and for reads that leave the tag out when they use `fields` or `include`.
+- `components.parameters.IfMatch`: required header on every `PATCH` and `DELETE` of one versioned resource, except `DELETE /users/me`. Its description and documentation pattern follow the RFC 9110 entity-tag list grammar (validation.md §3.1): lists accepted; weak or never-emitted tags → `412`; not a list → `400`; missing, empty or `*` → `428`.
+- `components.responses.PreconditionFailedError` (`412`) and `PreconditionRequiredError` (`428`) on those writes; `NotModified` (`304`) and `components.parameters.IfNoneMatch` on every `GET` that sends an `ETag` (accepted framework behavior).
 - `ConflictError` (`409`) documents business-rule conflicts only.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /api/v1/beds/:id/layout` MUST declare `IfMatch`, `412`, `428` and the `ETag` response header.
 - The acceptance contract step validates response headers as well as bodies, so a missing or malformed `ETag` fails the scenario.
