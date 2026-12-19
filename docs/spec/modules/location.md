@@ -242,7 +242,7 @@ active location of the user, how many distinct anomalies of its anomaly outlook
 
 ### 3.3 Greenhouses (Iteration 58c)
 
-Greenhouses belong to a location (collection `greenhouses`, soft delete, own `version`) and are managed through `/api/v1/locations/{locationId}/greenhouses[/{id}]` (`POST`, `GET` list and single, `PATCH` and `DELETE` with `If-Match`). A greenhouse has `name`, `width`, `height`, `shape` (only `rectangle`), a nullable `position` and `rotation` (0–359); it never changes location.
+Greenhouses belong to a location (collection `greenhouses`, soft delete, own `version`) and are managed through `/api/v1/locations/{locationId}/greenhouses[/{id}]` (`POST`, `GET` list and single, `PATCH` and `DELETE` with `If-Match`). A greenhouse has `name`, `width`, `height`, `shape` (only `rectangle`), a nullable `position` and `rotation` (0–359); it never changes location. Every greenhouse in an answer, listed ones included, carries its `version`, so a client can build `If-Match` from the list without reading each greenhouse first.
 
 Canvas rules, applied by every write that places or reshapes a bed or a greenhouse:
 
