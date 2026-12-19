@@ -214,6 +214,8 @@ As of [Iteration 29](../../roadmap.md#iteration-29-user-locations-aggregate-and-
 
 `GetUserProfile`/`UpdateUserProfile` and their `/users/profile` routes are retained, but expose/accept identity and roles only (`id`, `username`, `email`, `roles`). `UpdateUserProfile` currently has no editable field (the body is always `{}`); the plumbing stays so a future non-geographic field has somewhere to land.
 
+`GET /users/profile` and `GET /users/lookup` send `Cache-Control: no-store` next to their `ETag`. The tag only holds the account's version, and the same URL can name another account: the profile depends on the token, and an email can be registered again after its activation expired. A stored copy revalidated with that tag could show one account's data as another's.
+
 `CreateBed` accepts an optional `locationId`: when present, it resolves an owned active `Location` and copies its provided geographic fields into the `Bed` document as a static, immutable snapshot (see **Module: Bed (bed.md)**). The `User` aggregate is never consulted for this — `Location` is the single source of truth.
 
 ---
