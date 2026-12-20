@@ -1,6 +1,10 @@
 import { dismissAllBySystem } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/dismissAllBySystem.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
-import { DomainConcurrentModificationException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import {
+  DomainConcurrentModificationException,
+  DomainNotFoundException,
+  DomainStaleVersionException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { ReminderRepositoryMock } from '../../__mocks__/ReminderRepositoryMock.js';
 import { ReminderMother } from '../../domain/mothers/ReminderMother.js';
 
@@ -83,14 +87,26 @@ describe('dismissAllBySystem', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('lets a concurrent change surface to the caller', async () => {
+  it('asks for a retry when a reminder changed after it was read', async () => {
     const reminders = stored(ReminderMother.pendingForBed());
     jest
       .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValue(new DomainConcurrentModificationException());
+      .mockRejectedValue(new DomainStaleVersionException());
 
     await expect(
       dismissAllBySystem(reminders, 'bedRemoved', AT, repository)
     ).rejects.toBeInstanceOf(DomainConcurrentModificationException);
+  });
+
+  it.each([
+    ['a concurrent change', new DomainConcurrentModificationException()],
+    ['any other failure', new DomainNotFoundException('Reminder not found')]
+  ])('lets %s through unchanged', async (_case, failure) => {
+    const reminders = stored(ReminderMother.pendingForBed());
+    jest.spyOn(repository, 'updateWithDiff').mockRejectedValue(failure);
+
+    await expect(
+      dismissAllBySystem(reminders, 'bedRemoved', AT, repository)
+    ).rejects.toBe(failure);
   });
 });

@@ -2,19 +2,25 @@ import { type DataTable, Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 import type { Document } from 'mongodb';
 
-import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import { createBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { createCultivationLogEntryId } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import {
   CULTIVATION_LOG_SCOPES,
   CULTIVATION_LOG_TYPES,
   type CultivationLogPosition
 } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import { ReportedWork } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/value-objects/ReportedWork.js';
 import type { MongoCultivationLogEntryDocument } from '../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
 import { cultivationLogEntryPersistenceMapper } from '../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
+import type { PlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
   fromMongoId,
   toMongoId
 } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import { MongoOutboxRepository } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoOutboxRepository.js';
 import { requireOneOf } from '../../../../../src/shared/domain/utils/requireOneOf.js';
 import {
   CultivationLogEntryMother,
@@ -25,6 +31,7 @@ import {
   buildRequest,
   currentResponse,
   interpolateRoute,
+  prepareRequest,
   rawCollection,
   storedBed,
   suite,
@@ -164,6 +171,123 @@ Given(
     await repository().deleteOwned(entry.id, entry.userId);
   }
 );
+
+type WorkBody = {
+  id: string;
+  type: string;
+  date: string;
+  details?: Record<string, unknown>;
+} & (
+  | { scope: 'bed'; bedId: string; plantId?: string }
+  | { scope: 'instance'; plantInstanceId: string }
+);
+
+const detailsFromRow = (
+  world: AgroWorld,
+  { type, anomaly, from, to }: Record<string, string>
+): Record<string, unknown> => ({
+  ...CultivationLogEntryMother.detailsOf(
+    requireOneOf(CULTIVATION_LOG_TYPES, type ?? '', 'type'),
+    'minimum'
+  ),
+  ...(type === 'treatment' && { target: 'pest' }),
+  ...(anomaly && { anomalySlug: anomaly }),
+  ...(from && { fromBedId: named(world, from) }),
+  ...(to && { toBedId: named(world, to) })
+});
+
+/**
+ * One row of work: `type`, `date`, and the `bed` or the `crop` it was done on.
+ * `plant` names a species, `anomaly` the one it fights, `from` and `to` the
+ * beds of a move.
+ */
+const workFromRow = (
+  world: AgroWorld,
+  row: Record<string, string>
+): WorkBody => {
+  const { name, type = '', date = '', bed = '', crop, plant } = row;
+  const details = detailsFromRow(world, row);
+  const place = crop
+    ? ({ scope: 'instance', plantInstanceId: named(world, crop) } as const)
+    : ({
+        scope: 'bed',
+        bedId: named(world, bed),
+        ...(plant && { plantId: named(world, plant) })
+      } as const);
+
+  return {
+    id: name ? idCalled(world, name) : random.uuid(),
+    type,
+    date,
+    ...(Object.keys(details).length > 0 && { details }),
+    ...place
+  };
+};
+
+const bedOfWork = async (
+  body: WorkBody,
+  reported: ReportedWork
+): Promise<string> => {
+  if (body.scope === 'bed') return body.bedId;
+
+  const crop = await suite()
+    .container.resolve<PlantInstanceRepository>('plantInstanceRepository')
+    .findOwnedById(body.plantInstanceId, suite().ids.user);
+  assert.exists(crop, `Crop ${body.plantInstanceId} is not stored`);
+
+  return reported.bedIn(crop);
+};
+
+const logWithEventStaged = async (body: WorkBody): Promise<void> => {
+  const recordedAt = suite().clock.now();
+  const reported = ReportedWork.create(body, recordedAt);
+  const entry = CultivationLogEntry.record({
+    id: createCultivationLogEntryId(body.id),
+    userId: createUserId(suite().ids.user),
+    bedId: createBedId(await bedOfWork(body, reported)),
+    reported,
+    recordedAt
+  });
+
+  await repository().create(entry);
+  await new MongoOutboxRepository({ db: suite().client.db() }).stage(
+    entry.pullDomainEvents()
+  );
+};
+
+Given(
+  'this work was logged with its event staged:',
+  async function (this: AgroWorld, table: DataTable) {
+    for (const row of table.hashes()) {
+      await logWithEventStaged(workFromRow(this, row)); // NOSONAR: the events are staged in the order of the table
+    }
+  }
+);
+
+Given(
+  'the cultivation log entry {string} was deleted',
+  async function (this: AgroWorld, name: string) {
+    const deleted = await repository().deleteOwned(
+      named(this, name),
+      suite().ids.user
+    );
+
+    assert.isTrue(deleted, `Entry ${name} was not stored`);
+  }
+);
+
+When('I log this work:', function (this: AgroWorld, table: DataTable) {
+  const [row, ...rest] = table.hashes();
+  assert.exists(row, 'The work to log is missing');
+  assert.isEmpty(rest, 'One request logs one piece of work');
+
+  prepareRequest(this, {
+    method: 'POST',
+    route: LOG_PATH,
+    role: 'user',
+    body: JSON.stringify(workFromRow(this, row))
+  });
+});
 
 const handMadeCursor = (
   { date, recordedAt, id }: CultivationLogPosition,

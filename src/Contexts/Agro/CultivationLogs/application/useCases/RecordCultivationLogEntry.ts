@@ -1,4 +1,6 @@
 import { createUserId, type UserId } from '../../../../Auth/domain/UserId.js';
+import type { EventBus } from '../../../../shared/application/eventBus/index.js';
+import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
 import type { AnomalyCategory } from '../../../Anomalies/domain/entities/types/AnomalyCategory.js';
@@ -22,6 +24,8 @@ export type RecordCultivationLogEntryDependencies = {
   plantRepository: PlantRepository;
   gardenInputRepository: GardenInputRepository;
   anomalyRepository: AnomalyRepository;
+  eventBus: EventBus;
+  unitOfWork: UnitOfWork;
   clock: () => Date;
 };
 
@@ -32,6 +36,8 @@ export class RecordCultivationLogEntry {
   private readonly plantRepository: PlantRepository;
   private readonly gardenInputRepository: GardenInputRepository;
   private readonly anomalyRepository: AnomalyRepository;
+  private readonly eventBus: EventBus;
+  private readonly unitOfWork: UnitOfWork;
   private readonly clock: () => Date;
 
   constructor({
@@ -41,6 +47,8 @@ export class RecordCultivationLogEntry {
     plantRepository,
     gardenInputRepository,
     anomalyRepository,
+    eventBus,
+    unitOfWork,
     clock
   }: RecordCultivationLogEntryDependencies) {
     this.cultivationLogEntryRepository = cultivationLogEntryRepository;
@@ -49,6 +57,8 @@ export class RecordCultivationLogEntry {
     this.plantRepository = plantRepository;
     this.gardenInputRepository = gardenInputRepository;
     this.anomalyRepository = anomalyRepository;
+    this.eventBus = eventBus;
+    this.unitOfWork = unitOfWork;
     this.clock = clock;
   }
 
@@ -73,9 +83,21 @@ export class RecordCultivationLogEntry {
       anomalyCategory,
       recordedAt
     });
-    await this.cultivationLogEntryRepository.create(entry);
+    await this.storeAndAnnounce(entry);
 
     return entry;
+  }
+
+  private async storeAndAnnounce(entry: CultivationLogEntry): Promise<void> {
+    // Pulled before `run` because the unit of work may retry its callback; a
+    // second attempt would drain an empty buffer and store the entry with no
+    // event.
+    const events = entry.pullDomainEvents();
+
+    await this.unitOfWork.run(async () => {
+      await this.cultivationLogEntryRepository.create(entry);
+      await this.eventBus.publish(events);
+    });
   }
 
   private async bedOf(reported: ReportedWork, userId: UserId): Promise<BedId> {

@@ -5,6 +5,7 @@ import type { MongoClient } from 'mongodb';
 import { createConsumerContainer } from '../../../src/apps/consumerWorker/container.js';
 import { ReconciliationSweeps } from '../../../src/apps/consumerWorker/ReconciliationSweeps.js';
 import { MongoBedRepository } from '../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import { MongoCultivationLogEntryRepository } from '../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import { MongoGreenhouseRepository } from '../../../src/Contexts/Agro/Greenhouses/infrastructure/persistence/MongoGreenhouseRepository.js';
 import { DeleteContentsOnLocationDeletedConsumer } from '../../../src/Contexts/Agro/Locations/application/consumers/DeleteContentsOnLocationDeletedConsumer.js';
 import { DeletedLocationSweeper } from '../../../src/Contexts/Agro/Locations/application/services/DeletedLocationSweeper.js';
@@ -20,6 +21,10 @@ import { MongoPlantRepository } from '../../../src/Contexts/Agro/Plants/infrastr
 import { DismissRemindersOnBedDeletedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import { DismissRemindersOnBedEmptiedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
+import { UpdateRemindersOnWorkLoggedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
+import { LoggedWorkLedger } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
+import { LoggedWorkReader } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { NextWateringPlanner } from '../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import { MongoReminderRepository } from '../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { MongoAuthRepository } from '../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../src/Contexts/PersonalData/application/index.js';
@@ -325,6 +330,31 @@ describe('createConsumerContainer', () => {
     ).toBeInstanceOf(DismissRemindersOnBedDeletedConsumer);
   });
 
+  it('registers the reminder update on logged work with the log and its services', () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    expect(container.resolve('cultivationLogEntryRepository')).toBeInstanceOf(
+      MongoCultivationLogEntryRepository
+    );
+    expect(container.resolve('loggedWorkReader')).toBeInstanceOf(
+      LoggedWorkReader
+    );
+    expect(container.resolve('loggedWorkLedger')).toBeInstanceOf(
+      LoggedWorkLedger
+    );
+    expect(container.resolve('nextWateringPlanner')).toBeInstanceOf(
+      NextWateringPlanner
+    );
+    expect(
+      container.resolve('updateRemindersOnWorkLoggedConsumer')
+    ).toBeInstanceOf(UpdateRemindersOnWorkLoggedConsumer);
+  });
+
   it('wires both bed deletion consumers into the resolved consumerDispatcher', async () => {
     const container = createConsumerContainer({
       db,
@@ -443,6 +473,7 @@ describe('createConsumerContainer', () => {
       'bed.deleted',
       'plant-instance.removed',
       'plant-instance.transplanted',
+      'cultivation-log-entry.recorded',
       'location.deleted'
     ];
     let inMemory: InMemoryMeter;

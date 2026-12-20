@@ -24,6 +24,8 @@ import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain
 import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import { PlantQueryMapper } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import type { OutboxRepository } from '../../../../../../src/Contexts/shared/application/outbox/index.js';
+import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
   createDbTestContext,
@@ -41,6 +43,8 @@ const NOW = CultivationLogEntryMother.RECORDED_AT;
 const TODAY = CultivationLogEntryMother.DEFAULT_DAY;
 
 const { GARDEN_INPUT_SLUG, ANOMALY_SLUG } = CultivationLogEntryMother;
+
+class ForcedFailure extends Error {}
 
 describe('RecordCultivationLogEntry with stored gardens', () => {
   let context: DbTestContext;
@@ -71,12 +75,18 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
     activePlant = await storedPlant(PlantFactory.create());
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   afterAll(async () => {
     await context.close();
   });
 
   const documents = () =>
     context.db.collection('cultivation_log_entries').find().toArray();
+
+  const stagedEvents = () => context.db.collection('outbox').find().toArray();
 
   const entriesOf = async (
     userId: string
@@ -267,6 +277,70 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
         .findOne({ _id: toMongoId(unnamed.id) });
       expect(rawUnnamed).not.toBeNull();
       expect(rawUnnamed).not.toHaveProperty('plantId');
+    });
+  });
+
+  describe('announcing the entry', () => {
+    it('stages one event per stored entry', async () => {
+      const bed = await storedBed();
+
+      const entries = [
+        await useCase.execute(onBed(bed, 'watering')),
+        await useCase.execute(onBed(bed, 'watering'))
+      ];
+
+      const staged = await stagedEvents();
+      expect(staged).toHaveLength(entries.length);
+      expect(staged).toEqual(
+        expect.arrayContaining(
+          entries.map(({ id }): unknown =>
+            expect.objectContaining({
+              eventName: 'cultivation-log-entry.recorded',
+              aggregateId: id,
+              occurredAt: NOW,
+              payload: {
+                cultivationLogEntryId: id,
+                ownerId: bed.userId,
+                bedId: bed.id,
+                type: 'watering',
+                date: TODAY
+              }
+            })
+          )
+        )
+      );
+    });
+
+    it('stages nothing for an id in use or a refused entry', async () => {
+      const bed = await storedBed();
+      const first = await useCase.execute(onBed(bed, 'watering'));
+
+      await expect(
+        useCase.execute(onBed(bed, 'watering', { id: first.id }))
+      ).rejects.toBeInstanceOf(DomainConflictException);
+      await rejectedArgumentErrorsOf(
+        useCase.execute(onBed(bed, 'pruning', { plantId: randomPlantId() }))
+      );
+
+      expect(await stagedEvents()).toHaveLength(1);
+      expect(await documents()).toHaveLength(1);
+    });
+
+    it('stores no entry when its event cannot be staged', async () => {
+      const bed = await storedBed();
+      jest
+        .spyOn(
+          context.container.resolve<OutboxRepository>('outboxRepository'),
+          'stage'
+        )
+        .mockRejectedValue(new ForcedFailure());
+
+      await expect(
+        useCase.execute(onBed(bed, 'watering'))
+      ).rejects.toBeInstanceOf(ForcedFailure);
+
+      expect(await documents()).toEqual([]);
+      expect(await stagedEvents()).toEqual([]);
     });
   });
 

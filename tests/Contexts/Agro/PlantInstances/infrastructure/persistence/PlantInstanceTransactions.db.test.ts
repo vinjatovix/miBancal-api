@@ -23,6 +23,7 @@ import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants
 import { MongoSeedLotRepository } from '../../../../../../src/Contexts/Agro/SeedLots/infrastructure/persistence/MongoSeedLotRepository.js';
 import { seedLotPersistenceMapper } from '../../../../../../src/Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
+import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import {
   createDbTestContext,
@@ -207,6 +208,28 @@ describe('Crop transactions (integration)', () => {
       expect(await storedBedVersion(bed)).toBe(bed.version + 1);
       const stored = await plantInstanceRepository.findById(crop.id);
       expect(stored?.instanceStatus).toBe(PlantInstanceLifecycleStatus.REMOVED);
+    });
+  });
+
+  describe('reads inside a transaction', () => {
+    it('finds among the crops of a bed one the transaction has just placed', async () => {
+      const { bed } = await seedBed();
+      const crop = PlantInstanceMother.create({
+        userId: bed.userId,
+        bedId: bed.id
+      });
+
+      const found = await context.container
+        .resolve<UnitOfWork>('unitOfWork')
+        .run(async () => {
+          await plantInstanceRepository.save(crop);
+          return plantInstanceRepository.findActiveByBedIds(
+            [bed.id],
+            bed.userId
+          );
+        });
+
+      expect(found.map(({ id }) => id)).toEqual([crop.id]);
     });
   });
 

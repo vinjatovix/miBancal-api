@@ -10,6 +10,7 @@ import {
   createCultivationLogEntryId,
   type CultivationLogEntryId
 } from '../CultivationLogEntryId.js';
+import { CultivationLogEntryRecorded } from '../events/index.js';
 import { ReportedWork } from '../value-objects/ReportedWork.js';
 import type {
   CultivationLogDetails,
@@ -48,7 +49,10 @@ export class CultivationLogEntry
       props.reported.work.assertFightsA(anomalyCategory);
     }
 
-    return new CultivationLogEntry(props);
+    const entry = new CultivationLogEntry(props);
+    entry.announce();
+
+    return entry;
   }
 
   static fromPrimitives(
@@ -95,6 +99,10 @@ export class CultivationLogEntry
     return this.props.reported.work.details;
   }
 
+  get anomalySlug(): string | undefined {
+    return this.props.reported.work.anomalySlug;
+  }
+
   get notes(): string | undefined {
     return this.props.reported.notes;
   }
@@ -127,5 +135,23 @@ export class CultivationLogEntry
       ...(notes !== undefined && { notes }),
       recordedAt: this.recordedAt
     };
+  }
+
+  private announce(): void {
+    const { plantInstanceId } = this;
+
+    this.record(
+      new CultivationLogEntryRecorded(
+        {
+          cultivationLogEntryId: this.id,
+          ownerId: this.userId,
+          bedId: this.bedId,
+          ...(plantInstanceId !== undefined && { plantInstanceId }),
+          type: this.type,
+          date: this.date.toString()
+        },
+        this.recordedAt
+      )
+    );
   }
 }

@@ -29,6 +29,15 @@ export const isPresenceEnd = (
 ): reason is PresenceEndReason =>
   (PRESENCE_END_REASONS as readonly (string | undefined)[]).includes(reason);
 
+const NEVER_GREW_REASONS: ReadonlySet<CropEndReason> = new Set([
+  CropEndReason.MISTAKE,
+  CropEndReason.NOT_GERMINATED
+]);
+
+export const endsCropThatNeverGrew = (
+  reason: CropEndReason | undefined
+): boolean => reason !== undefined && NEVER_GREW_REASONS.has(reason);
+
 const FINAL_GROWTH_STATUS: Readonly<Record<CycleEndReason, CropGrowthStatus>> =
   {
     [CropEndReason.HARVESTED]: CropGrowthStatus.HARVESTED,

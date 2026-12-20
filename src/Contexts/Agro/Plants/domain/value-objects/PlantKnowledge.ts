@@ -18,6 +18,7 @@ import type { PlantKnowledgePrimitives } from '../entities/types/PlantKnowledgeP
 import type { PlantLightPrimitives } from '../entities/types/PlantLightPrimitives.js';
 import type { PlantPropagationPrimitives } from '../entities/types/PlantPropagationPrimitives.js';
 import type { Seasons } from '../entities/types/Seasons.js';
+import { wateringIntervalInDaysOf } from '../entities/types/WateringFrequency.js';
 import type { PlantKnowledgeProps } from './interfaces/PlantKnowledgeProps.js';
 import { RootSystem } from './RootSystem.js';
 import { SoilProfile } from './SoilProfile.js';
@@ -137,6 +138,12 @@ export class PlantKnowledge {
 
   get watering(): PlantKnowledgeProps['watering'] {
     return this.props.watering;
+  }
+
+  get wateringIntervalInDays(): number | undefined {
+    const { watering } = this.props;
+
+    return watering && wateringIntervalInDaysOf(watering.frequency);
   }
 
   get light(): PlantKnowledgeProps['light'] {

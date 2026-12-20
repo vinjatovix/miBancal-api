@@ -171,6 +171,24 @@ Given(
 );
 
 Given(
+  'a {word} crop {string} of the plant {string} sown on {string} grows in bed {string}',
+  async function (
+    this: AgroWorld,
+    growthStatus: string,
+    cropName: string,
+    plantName: string,
+    sownAt: string,
+    bedName: string
+  ) {
+    await seedNamedCrop(this, cropName, bedName, {
+      plantId: toMongoId(named(this, plantName)),
+      growthStatus,
+      sownAt
+    });
+  }
+);
+
+Given(
   'a seeded crop {string} sown from the seed lot in hole {string} on {string} grows in bed {string} at {int}, {int}',
   async function (
     this: AgroWorld,

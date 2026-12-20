@@ -266,7 +266,10 @@ export class MongoPlantInstanceRepository
     if (bedIds.length === 0) return [];
 
     const documents = await this.collection()
-      .find<MongoPlantInstanceDocument>(this.activeInBedsFilter(bedIds, userId))
+      .find<MongoPlantInstanceDocument>(
+        this.activeInBedsFilter(bedIds, userId),
+        this.sessionOptions()
+      )
       .sort(BED_CROPS_SORT)
       .toArray();
 

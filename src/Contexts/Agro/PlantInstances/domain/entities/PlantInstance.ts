@@ -54,6 +54,7 @@ import {
   type CropSite,
   type CropTransplant,
   type EndedStay,
+  endsCropThatNeverGrew,
   finalGrowthStatusOf,
   isPresenceEnd,
   isPresenceEnding,
@@ -386,6 +387,14 @@ export class PlantInstance
     return this.residences().findLast(({ from }) => !day.isBefore(from))?.bedId;
   }
 
+  grewIn(bedId: BedId, day: CalendarDate): boolean {
+    return (
+      this.bedOn(day) === bedId &&
+      !this.standsFinished() &&
+      !endsCropThatNeverGrew(this.props.endReason)
+    );
+  }
+
   hasMoved({
     on,
     fromBedId,
@@ -626,6 +635,13 @@ export class PlantInstance
     }
 
     return records;
+  }
+
+  private standsFinished(): boolean {
+    return (
+      this.props.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE &&
+      isTerminalGrowthStatus(this.props.growthStatus)
+    );
   }
 
   private history(): readonly TransplantRecord[] {

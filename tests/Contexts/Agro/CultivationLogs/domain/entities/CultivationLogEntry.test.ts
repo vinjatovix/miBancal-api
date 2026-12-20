@@ -15,8 +15,12 @@ import {
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import { AggregateRoot } from '../../../../../../src/Contexts/shared/domain/entities/AggregateRoot.js';
 import { domainErrorFields } from '../../../../../shared/domain/errors/domainErrorFields.js';
-import { CultivationLogEntryMother } from '../mothers/CultivationLogEntryMother.js';
+import {
+  CultivationLogEntryMother,
+  type EntryKind
+} from '../mothers/CultivationLogEntryMother.js';
 import { LoggedCropMother } from '../mothers/LoggedCropMother.js';
 
 const NOW = new Date('2026-12-10T18:20:00.000Z');
@@ -227,18 +231,108 @@ describe('CultivationLogEntry', () => {
         recordedAt: NOW
       });
     });
+  });
 
-    it('publishes no domain event', () => {
-      const input = CultivationLogEntryMother.input(BED_WATERING);
-      const entry = CultivationLogEntry.record({
+  describe('announcing the recorded work', () => {
+    const recorded = (
+      kind: EntryKind,
+      anomalyCategory?: AnomalyCategory
+    ): CultivationLogEntry => {
+      const input = CultivationLogEntryMother.input(kind);
+
+      return CultivationLogEntry.record({
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
-        bedId: createBedId(input.bedId ?? ''),
+        bedId: randomBedId(),
         reported: ReportedWork.create(input, NOW),
-        recordedAt: NOW
+        recordedAt: NOW,
+        anomalyCategory
       });
+    };
 
-      expect(entry.pullDomainEvents()).toEqual([]);
+    it('announces work on a bed once, dated at the instant it was recorded, without a crop', () => {
+      const entry = recorded(BED_WATERING);
+
+      const [event, ...others] = entry.pullDomainEvents();
+
+      expect(others).toEqual([]);
+      expect(event?.toPrimitives()).toStrictEqual({
+        eventId: event?.eventId,
+        eventName: 'cultivation-log-entry.recorded',
+        aggregateId: entry.id,
+        occurredAt: NOW.toISOString(),
+        payload: {
+          cultivationLogEntryId: entry.id,
+          ownerId: entry.userId,
+          bedId: entry.bedId,
+          type: 'watering',
+          date: entry.date.toString()
+        }
+      });
+    });
+
+    it('names the crop when the work was done on one', () => {
+      const entry = recorded(CROP_WATERING);
+
+      expect(entry.pullDomainEvents()[0]?.payload).toStrictEqual({
+        cultivationLogEntryId: entry.id,
+        ownerId: entry.userId,
+        bedId: entry.bedId,
+        plantInstanceId: entry.plantInstanceId,
+        type: 'watering',
+        date: entry.date.toString()
+      });
+    });
+
+    it.each(CultivationLogEntryMother.KINDS)(
+      'leaves the notes, the details, the species and the anomaly of a $type with scope $scope out of the announcement',
+      (kind) => {
+        const [event] = recorded(kind).pullDomainEvents();
+
+        expect(
+          Object.keys(event?.payload ?? {}).filter(
+            (key) => key !== 'plantInstanceId'
+          )
+        ).toEqual([
+          'cultivationLogEntryId',
+          'ownerId',
+          'bedId',
+          'type',
+          'date'
+        ]);
+      }
+    );
+
+    it('announces nothing for a stored entry', () => {
+      expect(CultivationLogEntryMother.forBed().pullDomainEvents()).toEqual([]);
+    });
+
+    it('announces nothing for a treatment refused for the category of its anomaly', () => {
+      const announce = jest.spyOn(AggregateRoot.prototype, 'record');
+
+      expect(
+        domainErrorFields(() => recorded(BED_TREATMENT, 'disease'))
+      ).toEqual(['details.target']);
+      expect(announce).not.toHaveBeenCalled();
+
+      announce.mockRestore();
+    });
+  });
+
+  describe('the anomaly an entry names', () => {
+    it.each([
+      ['treatment', 'full', CultivationLogEntryMother.ANOMALY_SLUG],
+      ['treatment', 'minimum', undefined],
+      ['recovery', 'full', CultivationLogEntryMother.ANOMALY_SLUG],
+      ['watering', 'full', undefined]
+    ] as const)('of a %s with %s details is %s', (type, level, slug) => {
+      const entry = CultivationLogEntryMother.of(
+        { type, scope: 'bed' },
+        {},
+        level
+      );
+
+      expect(entry.anomalySlug).toBe(slug);
     });
   });
 

@@ -18,8 +18,10 @@ import { cultivationLogEntryPersistenceMapper } from '../../../../../../src/Cont
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import {
   createDbTestContext,
   type DbTestContext
@@ -279,6 +281,75 @@ describe('MongoCultivationLogEntryRepository', () => {
       expect(
         await repository.findOwnedById(LATEST_ID, randomUserId())
       ).toBeNull();
+    });
+  });
+
+  describe('findLaterThan', () => {
+    const DAY = CalendarDate.parse('2026-12-10', 'date');
+
+    it('gives only the entries of the owner and the type about a later day', async () => {
+      const userId = randomUserId();
+      const nextDay = CultivationLogEntryMother.forBed({
+        userId,
+        date: '2026-12-11'
+      });
+      const muchLater = CultivationLogEntryMother.of(
+        { type: 'watering', scope: 'instance' },
+        { userId, date: '2027-03-01' }
+      );
+      await createAll([
+        muchLater,
+        nextDay,
+        CultivationLogEntryMother.forBed({ userId, date: '2026-12-10' }),
+        CultivationLogEntryMother.forBed({ userId, date: '2026-12-09' }),
+        CultivationLogEntryMother.forCrop({ userId, date: '2026-12-11' }),
+        CultivationLogEntryMother.forBed({ date: '2026-12-11' })
+      ]);
+
+      const later = await repository.findLaterThan(userId, 'watering', DAY);
+
+      expect(new Set(later.map((entry) => entry.toPrimitives()))).toEqual(
+        new Set([nextDay.toPrimitives(), muchLater.toPrimitives()])
+      );
+    });
+
+    it('sees an entry stored by the transaction it runs in', async () => {
+      const entry = CultivationLogEntryMother.forBed({ date: '2026-12-11' });
+
+      const later = await context.container
+        .resolve<UnitOfWork>('unitOfWork')
+        .run(async () => {
+          await repository.create(entry);
+          return repository.findLaterThan(entry.userId, 'watering', DAY);
+        });
+
+      expect(later.map(({ id }) => id)).toEqual([entry.id]);
+    });
+
+    it('reads only the later entries through the index by type and day', async () => {
+      const userId = randomUserId();
+      await storeAll(
+        Array.from({ length: 300 }, (_, index) =>
+          CultivationLogEntryMother.forBed({
+            userId,
+            date: CalendarDate.parse('2026-02-16', 'date')
+              .addDays(index)
+              .toString()
+          })
+        )
+      );
+
+      const { stages, totalKeysExamined } = await executionOfTheOnlyFind(
+        'cultivation_log_entries',
+        () => repository.findLaterThan(userId, 'watering', DAY)
+      );
+
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'cultivation_log_entries_userId_type_date'
+      });
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(totalKeysExamined).toBeLessThanOrEqual(4);
     });
   });
 
