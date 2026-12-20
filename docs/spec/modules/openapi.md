@@ -373,6 +373,8 @@ OpenAPI MUST define:
 - status code mapping
 - field-level validation errors
 
+A path or method the API does not serve (the root `/` included, `OPTIONS` excluded) MUST answer `404` with the `ApiErrorResponse` body `{ "message": "Not found" }` and a JSON content type, never an HTML page or a text that names the framework. This rule is stated here and is not listed per path in `openapi.yaml`, because unknown paths cannot be listed there. A method that a real path does not accept (for example `PATCH` on a cultivation log entry) MUST answer the same `404`, not `405`.
+
 ---
 
 ### 7.1 Validation error behavior (Validation & Error Contract alignment)

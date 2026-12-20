@@ -7,6 +7,7 @@ export * from './interpolate.js';
 export * from './mailbox.js';
 export * from './parseJsonObject.js';
 export * from './plantOverrides.js';
+export * from './requestLog.js';
 export * from './requests.js';
 export * from './resources.js';
 export * from './seedCrop.js';

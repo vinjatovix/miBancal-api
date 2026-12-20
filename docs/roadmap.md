@@ -1296,11 +1296,11 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Log once per client and window when a rate limiter fires, alert in prod on failed sign-ins across all clients, and add a Security row to the logs dashboard with scanning, probing and rate-limit panels.
   ```
 
-## Iteration 45h (Proposal): Answer Unknown Paths With the API's JSON Error
+## Iteration 45h: Answer Unknown Paths With the API's JSON Error
 
 **Spec Module(s)**: [openapi.md](spec/modules/openapi.md), [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
-- **Status**: ⬜ Proposal (2026-12-20), unscheduled.
+- **Status**: ✅ Delivered (2026-12-20, branch `137-json-404-unknown-paths`). A middleware with no path, mounted after the router and before the error handler, answers every path and method the API does not serve (`/` included, `OPTIONS` excluded) with `404` and `{ "message": "Not found" }`; those requests keep the route label `unmatched` in the metric, the request log and the span. See [openapi.md §7](spec/modules/openapi.md#7-error-contract).
 - **Value delivered**: A request to a path the API does not serve gets the same JSON error as the rest of the API, so the answer no longer names the framework behind it.
 - **Why**: No handler answers unmatched paths, so Express answers its own HTML page (`<pre>Cannot GET /</pre>`), root included. That page tells any scanner the stack at a glance. While the Cloudflare proxy is off (match days), these requests reach the Railway origin directly.
 - **Definition of Done**:
@@ -1308,7 +1308,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - Unmatched requests keep going through the metrics, the global rate limiter and the request logger, with `http.route` `unmatched`, so the **Security** row of `Agro · Logs` ([Iteration 45g](#iteration-45g-watch-attacks-and-unusual-requests)) still counts scanning.
   - Acceptance scenarios check the JSON `404` on `/` and on an unknown path, and that the API's own routes keep their answers.
 - **Dependencies**: Iteration 45g.
-- **Risks**: The Railway health check of the API must not point at `/` (the API's is `/api/v1/health`); check it before deploying.
+- **Risks**: The Railway health check of the API must not point at `/`. Confirmed on 2026-12-20: it targets `/api/v1/health`.
 - **Not in scope (decided 2026-12-20)**: dropping known scanner paths (`/.env`, `/.git`, `/wp-admin`…) in a middleware placed before metrics and logging. It would empty the scanning panel of Iteration 45g, a path denylist is never complete, and those files are not served anyway. If the weekly log volume of [Iteration 45](#iteration-45-export-telemetry-from-production-and-retire-the-file-and-mongodb-log-transports) shows scanners eating the Grafana Cloud free tier, the alternative to study is to keep counting them in metrics and log unmatched requests sampled or aggregated.
 - **Prompt for /speckit.specify**:
   ```text

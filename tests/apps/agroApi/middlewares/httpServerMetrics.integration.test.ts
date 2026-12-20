@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import httpStatus from 'http-status';
 import request from 'supertest';
 
+import { answerUnknownPath } from '../../../../src/apps/agroApi/middlewares/answerUnknownPath.js';
 import { errorHandler } from '../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import { createHttpServerMetricsMiddleware } from '../../../../src/apps/agroApi/middlewares/httpServerMetrics.js';
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/index.js';
@@ -47,6 +48,7 @@ const buildApp = (metrics: InMemoryMeter, rateLimitMax: number): Express => {
     res.status(httpStatus.CREATED).json(req.body);
   });
   app.use('/api/v1', router);
+  app.use(answerUnknownPath);
   app.use(errorHandler({ logger: new MockAppLogger() }));
   return app;
 };
