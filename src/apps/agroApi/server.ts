@@ -14,6 +14,7 @@ import { getEnvs } from './config/plugins/envs.plugin.js';
 import type { AppContainer } from './container.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import {
+  answerUnknownPath,
   createHttpServerMetricsMiddleware,
   createRequestLoggerMiddleware,
   globalLimiter
@@ -96,6 +97,7 @@ export class Server {
     const router = Router();
     await registerRoutes(router, this.logger);
     this.express.use(router);
+    this.express.use(answerUnknownPath);
     this.express.use(
       errorHandler({
         logger: this.logger

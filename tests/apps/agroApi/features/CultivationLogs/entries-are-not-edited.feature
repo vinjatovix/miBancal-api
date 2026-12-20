@@ -13,6 +13,9 @@ Feature: The cultivation log stays a record of facts
       { "notes": "Rewritten" }
       """
     Then the response status code should be 404
+    And the response content type should be JSON
+    And the response body should hold exactly the fields "message"
+    And the response body should not echo "Cannot"
     And the cultivation log should be unchanged since it was seeded
 
     Examples:

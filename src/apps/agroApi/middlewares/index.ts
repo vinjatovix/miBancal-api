@@ -1,3 +1,7 @@
+export {
+  answerUnknownPath,
+  UNKNOWN_PATH_MESSAGE
+} from './answerUnknownPath.js';
 export { createHttpServerMetricsMiddleware } from './httpServerMetrics.js';
 export { createRequestLoggerMiddleware } from './requestLogger.js';
 export {
