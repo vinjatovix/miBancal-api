@@ -319,6 +319,96 @@ describe('ReminderTarget', () => {
     });
   });
 
+  describe('being about the same thing as another target', () => {
+    const bedId = randomBedId();
+    const [a, b, c] = threeCrops();
+
+    it('should hold for the same bed only', () => {
+      const target = ReminderTarget.bed(bedId);
+
+      expect(target.isSameAs(ReminderTarget.bed(bedId))).toBe(true);
+      expect(target.isSameAs(ReminderTarget.bed(randomBedId()))).toBe(false);
+    });
+
+    it('should hold for the same crops in any order, planned in any bed', () => {
+      const target = cropsTarget(bedId, [a, b, c]);
+
+      expect(target.isSameAs(cropsTarget(randomBedId(), [c, a, b]))).toBe(true);
+    });
+
+    it.each([
+      ['a smaller set', [a, b]],
+      ['a larger set', [a, b, c, randomPlantInstanceId()]],
+      ['a set with another crop', [a, b, randomPlantInstanceId()]]
+    ])('should not hold for %s', (_case, ids) => {
+      expect(
+        cropsTarget(bedId, [a, b, c]).isSameAs(cropsTarget(bedId, ids))
+      ).toBe(false);
+    });
+
+    it('should never hold between a bed and a set of its crops', () => {
+      const bed = ReminderTarget.bed(bedId);
+      const set = cropsTarget(bedId, [a]);
+
+      expect(bed.isSameAs(set)).toBe(false);
+      expect(set.isSameAs(bed)).toBe(false);
+    });
+  });
+
+  describe('keeping', () => {
+    const [north, south] = [randomBedId(), randomBedId()];
+    const [a, b, c] = threeCrops();
+    const set = cropsTarget(north, [a, b, c]);
+
+    const livingIn = (bedId: BedId, ...ids: PlantInstanceId[]) =>
+      ids.map((id) => ({ id, bedId }));
+
+    it.each([
+      [
+        'the whole set, in its order',
+        livingIn(north, c, a, b),
+        [{ bedId: north, ids: [a, b, c] }]
+      ],
+      [
+        'the crops that are left',
+        livingIn(north, c, a),
+        [{ bedId: north, ids: [a, c] }]
+      ],
+      [
+        'the set in the bed it moved to',
+        livingIn(south, a, b, c),
+        [{ bedId: south, ids: [a, b, c] }]
+      ],
+      [
+        'one target per bed of a set that was split',
+        [...livingIn(south, b), ...livingIn(north, a, c)],
+        [
+          { bedId: north, ids: [a, c] },
+          { bedId: south, ids: [b] }
+        ]
+      ],
+      [
+        'nothing when only other crops are left',
+        livingIn(north, randomPlantInstanceId()),
+        []
+      ]
+    ])('should give %s', (_case, living, expected) => {
+      expect(
+        set.keeping(living).map((target) => target.toPrimitives())
+      ).toEqual(
+        expected.map(({ bedId, ids }) => ({
+          scope: 'crops',
+          bedId,
+          plantInstanceIds: ids
+        }))
+      );
+    });
+
+    it('should give nothing for a bed', () => {
+      expect(ReminderTarget.bed(north).keeping(livingIn(north, a))).toEqual([]);
+    });
+  });
+
   describe('release', () => {
     it('should leave a bed target untouched', () => {
       const release = ReminderTarget.bed(randomBedId()).release(cropIds(1));

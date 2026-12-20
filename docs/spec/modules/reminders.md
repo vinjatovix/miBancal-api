@@ -1,6 +1,6 @@
 # MODULE: REMINDERS SYSTEM
 
-version: 1.7.0
+version: 1.8.0
 source-spec: v1.5.0
 status: evolving
 
@@ -10,7 +10,7 @@ status: evolving
 
 This module defines the explicit, stateful and persisted care tasks of MiBancal.
 
-A gardener plans care tasks (watering, fertilization, pruning, crop rotations…) for a bed or for one living crop, marks them as done or dismissed, and reads them back as an agenda. The aggregate and its CRUD are delivered ([Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud)). Its final shape, which lets the system say that it made, moved or closed a reminder and why, and links a treatment to the anomaly it fights (§3.7), is delivered as an amendment of the same iteration. Generating, rescheduling and cancelling reminders automatically from events, weather and risks is still target state (§5–§7).
+A gardener plans care tasks (watering, fertilization, pruning, crop rotations…) for a bed or for one living crop, marks them as done or dismissed, and reads them back as an agenda. The aggregate and its CRUD are delivered ([Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud)). Its final shape, which lets the system say that it made, moved or closed a reminder and why, and links a treatment to the anomaly it fights (§3.7), is delivered as an amendment of the same iteration. The agenda follows the cultivation log: logged work completes its reminders, a watering plans the next one and a recovery clears the treatments that are no longer needed (§5, [Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)). Moving and making reminders from the weather and the risks is still target state (§7).
 
 ---
 
@@ -100,13 +100,13 @@ Created by the DDL-only migration `20261202120000-create-reminders-collection.js
 - **`reminders_userId_status_scheduledDate`** `{ userId: 1, status: 1, scheduledDate: 1, _id: 1 }`: serves the agenda filtered by state ("pending this week"), with its sort.
 - **`reminders_userId_scheduledDate`** `{ userId: 1, scheduledDate: 1, _id: 1 }`: serves the agenda with no state filter, with its sort.
 - **`reminders_userId_anomalySlug_status_scheduledDate`** `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }`, partial on `{ anomalySlug: { $exists: true } }`: serves `filter[anomaly]`, with or without a state filter. Created by the DDL-only migration `20261202130000-create-reminders-anomaly-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it). The `scheduledDate, _id` suffix, added to the decided `{ userId, anomalySlug, status }`, lets the outlook's query (several anomalies, pending, by due day) take its sort from the index; only linked reminders enter it.
-- **`reminders_userId_plantInstanceIds_status_scheduledDate`** `{ userId: 1, plantInstanceIds: 1, status: 1, scheduledDate: 1, _id: 1 }`, multikey, partial on `{ plantInstanceIds: { $exists: true } }`: serves the crop reactions (the owner's pending reminders whose set holds any of some crops, §6 rules 1 and 2) and the agenda's `filter[plantInstanceIds][has|hasAny]` with or without a state filter. Created by the migration `20261209121000-replace-reminders-crop-index.js` (`up` reconciles it by name, comparing key and partial filter, and drops the single-crop index `reminders_userId_plantInstanceId_status_scheduledDate` of `20261208120000-create-reminders-crop-index.js`; `down` restores it). Only crop reminders enter it.
+- **`reminders_userId_plantInstanceIds_status_scheduledDate`** `{ userId: 1, plantInstanceIds: 1, status: 1, scheduledDate: 1, _id: 1 }`, multikey, partial on `{ plantInstanceIds: { $exists: true } }`: serves the crop reactions (the owner's pending reminders whose set holds any of some crops, §5 and §6 rules 1 and 2) and the agenda's `filter[plantInstanceIds][has|hasAny]` with or without a state filter. Created by the migration `20261209121000-replace-reminders-crop-index.js` (`up` reconciles it by name, comparing key and partial filter, and drops the single-crop index `reminders_userId_plantInstanceId_status_scheduledDate` of `20261208120000-create-reminders-crop-index.js`; `down` restores it). Only crop reminders enter it.
 - **Conversion**: the schema migration `20261209120000-reminders-crop-sets.js` turned every stored `scope: 'instance'` reminder into `scope: 'crops'` with `plantInstanceIds: [<its crop>]`, version + 1, `metadata.updatedBy: 'system'` (so cached representations revalidate). Its `down` refuses, changing nothing, while any set holds more than one crop.
-- **`reminders_userId_bedId_status_scheduledDate`** `{ userId: 1, bedId: 1, status: 1, scheduledDate: 1, _id: 1 }`, not partial (every reminder has a bed): serves the bed dismissals (the owner's pending reminders of one bed, §6 rule 2) and the agenda's `filter[bedId]`. With a state filter the agenda takes its sort from the index; without one `status` stays unbounded, so the bed's reminders are read from the index and sorted in memory, a sort over one bed's reminders only. `status` stays before `scheduledDate` on purpose, so the dismissals never read a bed's resolved history. Created by the DDL-only migration `20261208130000-create-reminders-bed-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it).
+- **`reminders_userId_bedId_status_scheduledDate`** `{ userId: 1, bedId: 1, status: 1, scheduledDate: 1, _id: 1 }`, not partial (every reminder has a bed): serves the reactions to the log and the bed dismissals (the owner's pending reminders of one bed, §5 and §6 rule 2) and the agenda's `filter[bedId]`. With a state filter the agenda takes its sort from the index; without one `status` stays unbounded, so the bed's reminders are read from the index and sorted in memory, a sort over one bed's reminders only. `status` stays before `scheduledDate` on purpose, so the dismissals never read a bed's resolved history. Created by the DDL-only migration `20261208130000-create-reminders-bed-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it).
 
 ### 3.7 Final shape: origin, anomaly, cause, deferral and system resolution
 
-Delivered as an amendment of [Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud), decided on 2026-12-02 so that the front end builds the reminder views once, before any automatic behaviour (§5–§7) exists. This is only shape and validation. The aggregate has the system operations (plan with a cause, defer, resolve with a code), stamped with the actor `system`, but only tests and seeders call them until Iterations 80–85.
+Delivered as an amendment of [Iteration 79](../../roadmap.md#iteration-79-implement-stateful-reminder-aggregate-and-crud), decided on 2026-12-02 so that the front end builds the reminder views once, before any automatic behaviour (§5–§7) exists. This is only shape and validation. The aggregate has the system operations (plan with a cause, defer, resolve with a code), stamped with the actor `system`, and the reactions of §5 and §6 call them. Only the deferral waits for Iteration 85.
 
 **Fields**
 
@@ -118,13 +118,13 @@ Delivered as an amendment of [Iteration 79](../../roadmap.md#iteration-79-implem
 | `deferral`       | only when the system moved `scheduledDate`               | system                    | `{ originalDate: 'YYYY-MM-DD', reason: 'rain' }`                                                                          |
 | `resolutionCode` | only when the system completed or dismissed the reminder | system                    | completed: `actionLogged`; dismissed: `anomalyRecovered`, `instanceRemoved`, `bedRemoved`, `bedEmptied`, `riskSubsided`   |
 
-Who writes each code: `actionLogged`, `anomalyRecovered` and `cause.followUp` (Iteration 80); `instanceRemoved` (81); `bedRemoved` and `bedEmptied` (82); `cause.anomalyRisk` and `riskSubsided` (84r); `deferral` with `rain` (85).
+Who writes each code: `actionLogged`, `anomalyRecovered` and `cause.followUp` (Iteration 80, delivered, §5); `instanceRemoved` (81); `bedRemoved` and `bedEmptied` (82); `cause.anomalyRisk` and `riskSubsided` (84r); `deferral` with `rain` (85).
 
 **Rules**
 
 - **Anomaly link**: `anomalySlug` names the anomaly a treatment addresses, whoever planned it. On `POST` it is accepted only with `type: 'treatment'` (otherwise `400`) and must name an **active** anomaly (otherwise `400`, as for a plant's anomaly list, [plant.md §7.5](plant.md#75-plant--anomalies-susceptibility)). It never changes afterwards, like the scope, bed and set. Retiring an anomaly is not refused because reminders name it: a reminder keeps the slug.
 - **Origin and cause**: `origin` is `'user'` for every reminder created through the API. A system reminder always carries a `cause`; a user reminder never does.
-- **No recurrence rule**: each repetition is its own reminder, completed or dismissed on its own. The system creates the next one with `cause: { kind: 'followUp', previousReminderId }`. A "recurring treatment" is the chain of `treatment` reminders of one `anomalySlug`. A user-defined repetition rule is not planned; it would be a new optional field.
+- **No recurrence rule**: each repetition is its own reminder, completed or dismissed on its own. Only a watering has a next one made by the system, with `cause: { kind: 'followUp', previousReminderId }` (§5.3). The gardener plans each repetition of any other work. A "recurring treatment" is the group of `treatment` reminders of one `anomalySlug`. A user-defined repetition rule is not planned; it would be a new optional field.
 - **Deferral**: `originalDate` is the due day the reminder had before the first system deferral and is kept across later ones. A user change of `scheduledDate` to another day removes `deferral`, since the user's day takes over. Resolving or reopening keeps it.
 - **System resolution**: the system never writes `dismissedReason`, which stays the user's free text. Any status change made by the user (complete, dismiss, reopen) removes `resolutionCode`; asking for the current status again changes nothing. A user may add a `dismissedReason` to a reminder the system dismissed; both are then shown.
 - **Editing**: on a system reminder the user can resolve, reopen, reschedule, edit the notes and delete, as on their own. `type` cannot change (`409`) on a reminder that is system-made or carries an `anomalySlug`, because its cause and anomaly depend on it.
@@ -155,13 +155,63 @@ System codes written by later iterations go to `resolutionCode`, never to `dismi
 
 ---
 
-## 5. PASSIVE EVENT-DRIVEN TRIGGERS `[TARGET STATE (Pending [Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events))]`
+## 5. REACTIONS TO THE CULTIVATION LOG `[CURRENT STATE (Done in [Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events))]`
 
-Reminders are never generated in isolation. They are passively managed through an event-driven architecture triggered by the chronological logging journal:
+A gardener logs the work done ([cultivation-logs.md](cultivation-logs.md)), and the agenda follows. Recording an entry stages `cultivation-log-entry.recorded` ([event-bus.md §3.2](event-bus.md)). The consumer `work-logged-reminder-update` (consumer worker) reads the entry from the log and reacts. The answer of the `POST` does not wait for it and does not change.
 
-- **Creation:** Logging a cultivation `Event` (e.g., watering or fertilizing) completes any matching pending `Reminder` (`resolutionCode: 'actionLogged'`) and automatically schedules the next chronological task based on the plant's advisory intervals, as a new reminder with `origin: 'system'` and `cause: { kind: 'followUp', previousReminderId }` (§3.7; there is no recurrence rule).
-- **Deletion:** An entry of the cultivation log never changes, but its owner can delete it ([cultivation-logs.md](cultivation-logs.md) §2). What that does to the reminders it completed or scheduled is settled in Iteration 80; today it does nothing to them.
-- **Anomaly Resolution (Recovery):** Logging a `recovery` (anomaly resolved) event explicitly signals the end of a disease or pest cycle. This triggers the Reminders Engine to automatically dismiss every pending `treatment` reminder with that `anomalySlug`, user-made or system-made, with `resolutionCode: 'anomalyRecovered'`, preventing indefinite task loops.
+The reaction to one entry is one transaction with its `processed_events` claim. It only touches reminders that are pending, belong to the same gardener and were planned before the entry was recorded. Each change is stamped by `system`, and the gardener can correct it afterwards (§3.7). The same entry never acts again.
+
+### 5.1 What an entry covers
+
+An entry covers a reminder when its work reached **everything** the reminder is about. A part is not enough, and entries are never added up.
+
+| Entry               | Covers a bed reminder when                            | Covers a crop reminder when                            |
+| ------------------- | ----------------------------------------------------- | ------------------------------------------------------ |
+| bed, no species     | it is the same bed                                    | every crop of the set was in that bed on the day       |
+| bed, with a species | the same, and no other species grew there on that day | the same, and every crop of the set is of that species |
+| crop                | never                                                 | the set holds that crop and no other, whatever its bed |
+
+The day is the day of the work, not the day it was written down. On the day of a move, a crop counts in the bed it moved to. A crop that stands in the bed `harvested` or `dead`, or that was removed as `mistake` or `not_germinated`, does not count as another species.
+
+The type must be the same. A treatment reminder that names an anomaly needs an entry that names the same one. A reminder that names none is completed by any treatment that covers it.
+
+### 5.2 Completing reminders
+
+Among the covered reminders of one bed, or of one set of crops, the entry completes (`resolutionCode: 'actionLogged'`):
+
+1. every one due on or before the day of the work;
+2. if there is none, the first one due 1 to 7 days later (`EARLY_COMPLETION_DAYS`).
+
+The second rule does not apply when other work already serves that future reminder. That other work has the same type, covers the reminder and names its anomaly if it has one. It is one of these:
+
+- work of a later day in the log;
+- work of the same day that the system already reacted to, also when its entry was deleted. So only the first work of a type on a day completes a future reminder, and correcting an entry never closes the next one.
+
+### 5.3 Planning the next watering
+
+Only a `watering` that completes a reminder plans the next one. Every other type completes its reminders and plans none. The next one is a new reminder with `origin: 'system'` and `cause: { kind: 'followUp', previousReminderId }`, without notes, for the same bed or crops. The previous reminder is the completed one with the latest due day.
+
+- **Due day**: the day of the work plus the shortest interval of the crops that still grow there. The interval comes from the plant catalog ([plant.md](plant.md): `watering.frequency`). Without an interval, nothing is planned. The day can be already past.
+- **Later work**: if the log already holds a later watering of the same bed or crops, the day is counted from the latest one when the system has not reacted to any of them, and nothing is planned when it has reacted to one. So the order of the reactions does not matter, and an entry written out of order never moves the agenda back.
+- **Nothing is planned** when a pending watering for the same bed or crops is due after the day of the work, whoever made it, or when the bed is deleted or no crop of the set grows.
+- **Sets**: the next reminder holds only the crops that still grow, with one reminder per bed when they now live in several.
+
+### 5.4 Recoveries
+
+A `recovery` dismisses the pending `treatment` reminders that name its anomaly and that the entry covers, whatever their due day and whoever made them (`resolutionCode: 'anomalyRecovered'`, no `dismissedReason`). It reaches **only the bed or the crop that the entry names**: an anomaly gone from several beds needs one entry per bed. It plans nothing. A treatment that the gardener reopens stays pending until a new recovery is logged.
+
+### 5.5 Deleted entries
+
+Deleting an entry undoes nothing: the reminders that it completed, dismissed or planned stay as they are. An entry deleted before the system reacts to it does nothing. An id recorded again after a deletion is another entry.
+
+### 5.6 Known limits
+
+- The log records a transplant one crop at a time, so a transplant reminder for several crops or for a bed is always completed by hand.
+- The harvest of a bed names one species, so the harvest reminder of a bed where several species grow is completed by hand.
+- An entry corrected with another day, or more than 14 days after the first one, counts as the first work of its day. It can complete a reminder due up to 7 days later. The gardener reopens it.
+- Two waterings of different days sent within milliseconds (accepted on 2026-12-20): the next one can be counted from the earlier day, so it can be due some days early. The next logged watering corrects it.
+- Two copies of the worker that handle at the same instant a watering of a bed and one of a single crop of it, both of one day, with a reminder for that crop planned between the two (accepted on 2026-12-20): neither plans the next watering of that crop until the gardener plans one.
+- Entries recorded before this reaction existed announced nothing, so they change no reminder.
 
 ---
 
@@ -217,12 +267,12 @@ The Reminders Engine turns the crop risks of the location's anomaly outlook ([lo
 - **Protected Environment Boundary**: crops in `indoor` beds never appear in `affectedCrops`, so they get no treatment reminder.
 - **Lifecycle & Dismissal**:
   - If the attention drops before the scheduled day, the pending reminder is dismissed with `resolutionCode: 'riskSubsided'`.
-  - Logging an anomaly `recovery` event dismisses pending treatment reminders in cascade with `resolutionCode: 'anomalyRecovered'` (Iteration 80).
+  - Logging a `recovery` from the anomaly dismisses the pending treatment reminders of the bed or crop that the entry names, with `resolutionCode: 'anomalyRecovered'` (§5.4). Other beds keep theirs.
 
 ---
 
 ## 8. SYSTEM BOUNDARIES
 
-- Reminders depend on: `Auth`, `Bed`, `PlantInstance`, `Events`.
+- Reminders depend on: `Auth`, `Bed`, `PlantInstance`, `Events`, the cultivation log (the entry that was announced and the later ones, §5) and the plant catalog (the watering interval, §5.3). The log and the catalog do not depend on the reminders.
 - The domain layer is pure; scheduling intervals and weather logic are computed via pure domain services.
 - Integration with Redis, Open-Meteo, and database transactions is isolated within the infrastructure layer.

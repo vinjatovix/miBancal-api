@@ -243,7 +243,7 @@ This structured object allows the system to support diverse, multi-method cultiv
   - `depthCm`: Range (advisory root depth)
   - `spreadCm`: Range (advisory root spread)
 - `watering`:
-  - `frequency`: string (e.g., `'weekly'`)
+  - `frequency`: string (e.g., `'weekly'`). Free text. Four values are read as days between two waterings (`PlantKnowledge.wateringIntervalInDays`): `daily` 1, `weekly` 7, `biweekly` 14 (every two weeks) and `monthly` 30. The text is compared as stored. Any other text (`regular`, `none`…) gives no interval, so the reminders plan no next watering from it ([reminders.md §5.3](reminders.md#53-planning-the-next-watering)).
   - `conditions`: string[]
 - `light`:
   - `hoursMin`: number (minimum sun hours needed), from 0 to 24: `PlantKnowledge` rejects any other value (`400`) and the contract publishes it (`minimum`, `maximum`) (decided 2026-10-02)

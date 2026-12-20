@@ -1,6 +1,7 @@
 import type { Db } from 'mongodb';
 
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
+import type { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
 import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoQueryTranslator } from '../../../../shared/infrastructure/persistence/mongo/MongoQueryTranslator.js';
 import { MongoRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoRepository.js';
@@ -9,7 +10,8 @@ import type { CultivationLogPage } from '../../domain/entities/CultivationLogPag
 import type {
   CultivationLogDirection,
   CultivationLogPageQuery,
-  CultivationLogPosition
+  CultivationLogPosition,
+  CultivationLogType
 } from '../../domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { CultivationLogEntryPersistenceMapper } from '../../mappers/interfaces/CultivationLogEntryPersistenceMapper.js';
@@ -129,6 +131,21 @@ export class MongoCultivationLogEntryRepository
         this.sessionOptions()
       )
       .sort({ date: 1, recordedAt: 1, _id: 1 })
+      .toArray();
+
+    return documents.map((document) => this.toEntry(document));
+  }
+
+  async findLaterThan(
+    userId: string,
+    type: CultivationLogType,
+    day: CalendarDate
+  ): Promise<CultivationLogEntry[]> {
+    const documents = await this.collection()
+      .find<MongoCultivationLogEntryDocument>(
+        { userId: toMongoId(userId), type, date: { $gt: day.toString() } },
+        this.sessionOptions()
+      )
       .toArray();
 
     return documents.map((document) => this.toEntry(document));

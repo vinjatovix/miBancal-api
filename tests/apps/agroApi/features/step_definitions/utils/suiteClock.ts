@@ -7,6 +7,10 @@ export class SuiteClock {
     this.#pinnedInstant = Date.parse(`${day}T12:00:00.000Z`);
   }
 
+  advanceMinutes(minutes: number): void {
+    this.#pinnedInstant = this.now().getTime() + minutes * 60_000;
+  }
+
   unpin(): void {
     this.#pinnedInstant = undefined;
   }

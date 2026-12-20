@@ -3,6 +3,7 @@ import type { Admin, Consumer, Kafka, Producer } from 'kafkajs';
 import type { Db, MongoClient } from 'mongodb';
 
 import type { BedRepository } from '../../../Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import type { CultivationLogEntryRepository } from '../../../Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { GreenhouseRepository } from '../../../Contexts/Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import type { DeleteContentsOnLocationDeletedConsumer } from '../../../Contexts/Agro/Locations/application/consumers/DeleteContentsOnLocationDeletedConsumer.js';
 import type { DeletedLocationReader } from '../../../Contexts/Agro/Locations/application/queries/index.js';
@@ -18,6 +19,10 @@ import type { PlantRepository } from '../../../Contexts/Agro/Plants/domain/repos
 import type { DismissRemindersOnBedDeletedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import type { DismissRemindersOnBedEmptiedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import type { DismissRemindersOnCropRemovedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
+import type { UpdateRemindersOnWorkLoggedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
+import type { LoggedWorkLedger } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
+import type { LoggedWorkReader } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import type { NextWateringPlanner } from '../../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { ReminderRepository } from '../../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import type { AuthRepository } from '../../../Contexts/Auth/domain/repositories/interfaces/AuthRepository.js';
 import type { EraseDueAccounts } from '../../../Contexts/PersonalData/application/index.js';
@@ -72,6 +77,7 @@ export type ConsumerContainerCradle = {
   bedRepository: BedRepository;
   greenhouseRepository: GreenhouseRepository;
   reminderRepository: ReminderRepository;
+  cultivationLogEntryRepository: CultivationLogEntryRepository;
   clock: () => Date;
   outboxRepository: OutboxRepository;
   unitOfWork: UnitOfWork;
@@ -80,6 +86,10 @@ export type ConsumerContainerCradle = {
   dismissRemindersOnCropRemovedConsumer: DismissRemindersOnCropRemovedConsumer;
   dismissRemindersOnBedDeletedConsumer: DismissRemindersOnBedDeletedConsumer;
   dismissRemindersOnBedEmptiedConsumer: DismissRemindersOnBedEmptiedConsumer;
+  loggedWorkReader: LoggedWorkReader;
+  loggedWorkLedger: LoggedWorkLedger;
+  nextWateringPlanner: NextWateringPlanner;
+  updateRemindersOnWorkLoggedConsumer: UpdateRemindersOnWorkLoggedConsumer;
   locationContentsCascade: LocationContentsCascade;
   deleteContentsOnLocationDeletedConsumer: DeleteContentsOnLocationDeletedConsumer;
   orphanedCropSweeper: OrphanedCropSweeper;

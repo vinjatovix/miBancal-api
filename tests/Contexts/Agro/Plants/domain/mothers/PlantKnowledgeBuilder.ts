@@ -113,6 +113,10 @@ export const PlantKnowledgeBuilder = {
     return new PlantKnowledge({ resources });
   },
 
+  wateredAs(frequency: WateringFrequency): PlantKnowledge {
+    return PlantKnowledgeBuilder.minimal().update({ watering: { frequency } });
+  },
+
   random(): PlantKnowledge {
     const maybe = <T>(builder: () => T): T | undefined =>
       random.boolean() ? builder() : undefined;

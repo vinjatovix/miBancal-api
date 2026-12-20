@@ -3,14 +3,18 @@ import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entiti
 import { RecordCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { RecordCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/RecordCultivationLogEntryInput.js';
 import type { CultivationLogType } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import { CultivationLogEntryRecorded } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/events/index.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import type { EventBus } from '../../../../../../src/Contexts/shared/application/eventBus/index.js';
 import {
   DomainConflictException,
   DomainNotFoundException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import type { DomainEvent } from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
 import { AnomalyRepositoryMock } from '../../../Anomalies/__mocks__/AnomalyRepositoryMock.js';
 import { AnomalyScenarios } from '../../../Anomalies/domain/mothers/AnomalyScenarios.js';
@@ -37,6 +41,9 @@ describe('RecordCultivationLogEntry', () => {
   let activePlant: Plant;
   let gardenInputRepository: GardenInputRepositoryMock;
   let anomalyRepository: AnomalyRepositoryMock;
+  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let eventBus: EventBus;
+  let unitOfWork: UnitOfWorkMock;
   let useCase: RecordCultivationLogEntry;
 
   beforeEach(() => {
@@ -48,6 +55,9 @@ describe('RecordCultivationLogEntry', () => {
     plantRepository.addToStorage(activePlant);
     gardenInputRepository = new GardenInputRepositoryMock();
     anomalyRepository = new AnomalyRepositoryMock();
+    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
+    eventBus = { publish, subscribe: jest.fn() };
+    unitOfWork = new UnitOfWorkMock();
     useCase = new RecordCultivationLogEntry({
       cultivationLogEntryRepository,
       bedRepository,
@@ -55,6 +65,8 @@ describe('RecordCultivationLogEntry', () => {
       plantRepository,
       gardenInputRepository,
       anomalyRepository,
+      eventBus,
+      unitOfWork,
       clock: () => NOW
     });
   });
@@ -118,6 +130,7 @@ describe('RecordCultivationLogEntry', () => {
 
   const expectNothingStored = (): void => {
     expect(cultivationLogEntryRepository.stored()).toEqual([]);
+    expect(publish).not.toHaveBeenCalled();
   };
 
   const expectNothingRead = (): void => {
@@ -126,6 +139,58 @@ describe('RecordCultivationLogEntry', () => {
     gardenInputRepository.assertFindActiveBySlugNotCalled();
     anomalyRepository.assertFindActiveBySlugNotCalled();
   };
+
+  describe('announcing the entry', () => {
+    it('stores the entry and publishes its one event inside the same unit', async () => {
+      const write = unitOfWork.trace(
+        'store',
+        cultivationLogEntryRepository.create.bind(cultivationLogEntryRepository)
+      );
+      jest
+        .spyOn(cultivationLogEntryRepository, 'create')
+        .mockImplementation(write);
+      publish.mockImplementation(
+        unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
+      );
+
+      const entry = await useCase.execute(onBed(ownedBed()));
+
+      expect(unitOfWork.runCount).toBe(1);
+      expect(unitOfWork.tracedCalls).toEqual([
+        { name: 'store', insideUnit: true, unit: 1 },
+        { name: 'publish', insideUnit: true, unit: 1 }
+      ]);
+      expect(publish.mock.calls).toEqual([
+        [
+          [
+            expect.objectContaining({
+              eventName: 'cultivation-log-entry.recorded',
+              aggregateId: entry.id,
+              occurredAt: NOW
+            })
+          ]
+        ]
+      ]);
+      expect(entry.pullDomainEvents()).toEqual([]);
+    });
+
+    it('publishes the event again when the unit of work runs its work twice', async () => {
+      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+        await work();
+        return work();
+      });
+      jest
+        .spyOn(cultivationLogEntryRepository, 'create')
+        .mockResolvedValue(undefined);
+
+      await useCase.execute(onBed(ownedBed()));
+
+      expect(publish.mock.calls.map(([events]) => events)).toEqual([
+        [expect.any(CultivationLogEntryRecorded)],
+        [expect.any(CultivationLogEntryRecorded)]
+      ]);
+    });
+  });
 
   describe('for a bed', () => {
     it('stores and returns a watering of 10 litres', async () => {
@@ -191,6 +256,7 @@ describe('RecordCultivationLogEntry', () => {
         useCase.execute(onBed(bed, 'pruning', { id: first.id }))
       ).rejects.toBeInstanceOf(DomainConflictException);
       expect(cultivationLogEntryRepository.stored()).toEqual([first]);
+      expect(publish).toHaveBeenCalledTimes(1);
     });
 
     it('stores two identical waterings of one day', async () => {

@@ -20,6 +20,7 @@ export const CONSUMER_REGISTRATIONS: readonly DomainEventConsumerComponentKey[] 
     'dismissRemindersOnCropRemovedConsumer',
     'dismissRemindersOnBedDeletedConsumer',
     'dismissRemindersOnBedEmptiedConsumer',
+    'updateRemindersOnWorkLoggedConsumer',
     'deleteContentsOnLocationDeletedConsumer'
   ];
 

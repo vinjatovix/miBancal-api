@@ -687,4 +687,32 @@ describe('PlantKnowledge', () => {
       });
     });
   });
+
+  describe('wateringIntervalInDays', () => {
+    it.each([
+      ['daily', 1],
+      ['weekly', 7],
+      ['biweekly', 14],
+      ['monthly', 30]
+    ])('should be the days between two %s waterings', (frequency, days) => {
+      expect(
+        PlantKnowledgeBuilder.wateredAs(frequency).wateringIntervalInDays
+      ).toBe(days);
+    });
+
+    it.each(['regular', 'none', 'Weekly', 'constructor'])(
+      'should be absent for the text "%s"',
+      (frequency) => {
+        expect(
+          PlantKnowledgeBuilder.wateredAs(frequency).wateringIntervalInDays
+        ).toBeUndefined();
+      }
+    );
+
+    it('should be absent without watering data', () => {
+      expect(
+        PlantKnowledgeBuilder.minimal().wateringIntervalInDays
+      ).toBeUndefined();
+    });
+  });
 });

@@ -1,6 +1,6 @@
 # MODULE: CULTIVATION LOGS
 
-version: 1.4.0
+version: 1.5.0
 source-spec: v1.4.0
 status: evolving
 
@@ -26,7 +26,9 @@ An entry states a fact. The log is append-only:
 - its owner can delete it, for good. A mistake is corrected by deleting the entry and recording it again;
 - nothing else changes or deletes it. Moving or removing a crop, deleting a bed or a location and retiring a catalog item leave every entry as it was. Only the erasure of the account deletes the whole log.
 
-An entry is not a domain event and publishes none. Recording one changes no bed, no crop and no reminder. The messages between modules are described in [event-bus.md](event-bus.md).
+Recording an entry is announced with the event `cultivation-log-entry.recorded`, stored in the same transaction as the entry. Deleting one announces nothing. The event names the entry, its owner, its place, its type and its day. It carries no details and no notes ([event-bus.md §3.2](event-bus.md)).
+
+Recording changes no bed, no crop and no reminder by itself. The reminders react to the event a moment later ([reminders.md §5](reminders.md)).
 
 ---
 
@@ -37,6 +39,8 @@ Delivered: the `CultivationLogEntry` aggregate, the use cases `RecordCultivation
 Iteration 71 added the species of a bed entry (`plantId`, §5.2): the rule for every type and scope, the check against the plant catalog, its storage and its place in the export.
 
 Iteration 72 added the endpoints of §9, the use cases `ListCultivationLogEntries` and `GetCultivationLogEntryById`, and the indexes of the listing filters (§7).
+
+[Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events) made `RecordCultivationLogEntry` announce each entry, and added the search for later work of one type (`findLaterThan`), which the reaction of the reminders uses.
 
 ---
 
@@ -102,7 +106,7 @@ The bed is stored with the entry and is not computed again.
 A detail that the type does not know is refused.
 
 - A harvest entry does not end the crop. Ending it is the removal of the crop, with its reason ([plant-instance.md](plant-instance.md)).
-- A `recovery` says that an anomaly is over. Cancelling the treatments still pending for it belongs to Iteration 80.
+- A `recovery` says that an anomaly is over. The reminders then dismiss the treatments still pending for it in the bed or crop of the entry ([reminders.md §5.4](reminders.md#54-recoveries)).
 
 ### 5.1 Catalog items
 
@@ -158,7 +162,7 @@ Collection `cultivation_log_entries`, one document per entry. Four indexes serve
 | Index                                                 | Serves                                                        |
 | ----------------------------------------------------- | ------------------------------------------------------------- |
 | `cultivation_log_entries_userId_date`                 | the whole log, the filter by `scope`, the export, the erasure |
-| `cultivation_log_entries_userId_type_date`            | the filter by `type`                                          |
+| `cultivation_log_entries_userId_type_date`            | the filter by `type`, the search for later work of one type   |
 | `cultivation_log_entries_userId_bedId_date`           | the filter by `bedId`                                         |
 | `cultivation_log_entries_userId_plantInstanceId_date` | the filter by `plantInstanceId`                               |
 
@@ -205,7 +209,7 @@ The contract is in [openapi.md](openapi.md) (§6.6).
 | [plant-instance.md](plant-instance.md) | a crop entry names its crop; the crop says in which bed it was                                                                                                                              |
 | [knowledge.md](knowledge.md)           | an entry can name a garden input and an anomaly by slug                                                                                                                                     |
 | [plant.md](plant.md)                   | a bed entry can name a catalog plant by id; the entry keeps the id after the plant is retired                                                                                               |
-| [reminders.md](reminders.md)           | recording an entry will complete pending reminders (Iteration 80)                                                                                                                           |
+| [reminders.md](reminders.md)           | the reminders react to a recorded entry: they are completed, dismissed or planned (reminders.md §5)                                                                                         |
 | Crop rotation and soil fatigue         | computed from the stays of the crops (`PlantInstance.endedStays()`), not from this log ([Iteration 77](../../roadmap.md#iteration-77-compute-36-month-family-occupancy-via-db-aggregation)) |
 
 ---

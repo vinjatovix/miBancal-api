@@ -518,7 +518,9 @@ Reminders → PlantInstance (references PlantInstance)
 PlantInstance → Weather (Agro shared SiteWeatherReader port; OutlookSiteWeatherReader adapter calls GetWeatherOutlook)
 Locations → Weather (the same port, for the anomaly outlook: emergence windows and weather risks)
 Locations → Anomalies (reads the emergence models and the risk seasons with their infection criteria; the outlook is assembled in Anomalies/domain/outlook from Anomalies/domain/emergence and Anomalies/domain/weatherRisk)
-Reminders → Events (re-calculates on logged Events)
+Reminders → Events (reacts to cultivation-log-entry.recorded)
+Reminders → CultivationLogs (reads the entry announced and the later ones)
+Reminders → Plants (reads the watering interval of the catalog)
 Spatial → PlantRelations (uses graph to compile reports)
 PlantRelations → Domain (references Plant, User)
 EventBus → Application (defines Port)
@@ -620,7 +622,7 @@ No mutation allowed
 
 - Reminders reference Beds and optional PlantInstances.
 - Deleting a Bed or soft-deleting a PlantInstance triggers automatic cascading invalidations (dismissal) of corresponding future Reminders.
-- Recording entries in the cultivation log will complete and schedule Reminders ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
+- Recording an entry in the cultivation log completes the Reminders that it covers, and a logged watering plans the next one. A `recovery` dismisses the pending treatments against its anomaly in that bed or crop. The reaction is asynchronous ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
 
 ---
 
