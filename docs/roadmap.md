@@ -1317,6 +1317,65 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Add a catch-all after the routes that answers every unmatched path, root included, with 404 and the ApiErrorResponse JSON body. Unmatched requests stay measured, rate limited and logged as http.route unmatched.
   ```
 
+## Iteration 45i (Proposal, unscheduled): Watch Heavy Readers and Crawlers
+
+**Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
+
+- **Value delivered**: A client that reads the public catalog page by page (a crawler, or someone copying the curated data) shows up on the dashboard and raises an alert, even though every one of its requests succeeds.
+- **Why**: The **Security** row of `Agro · Logs` ([Iteration 45g](#iteration-45g-watch-attacks-and-unusual-requests)) only looks at failures: unmatched paths, `401`/`403`, rate limits reached. A scraper gets `200` on every request and stays under the global limiter (300 requests in 15 minutes per address), so it appears on no panel. On 2026-12-21 `ExaSearchBot` read about 500 catalog pages in three hours, and it was found by reading a single log line. The catalog is published under CC BY-NC 4.0 since that day (front legal notice): copying it for commercial use is not allowed, and that cannot be enforced if nobody sees it happen.
+- **Definition of Done**:
+  - The **Security** row gains three panels: the clients with most successful requests, by `client.address` and by `user_agent.original`; requests from self-declared bots (user agent matching `bot`, `crawler` or `spider`) by user agent; and reads of catalog detail routes (`/plants/:id`, `/families/:id`, `/anomalies/:id`, `/garden-inputs/:id`) by client.
+  - A prod alert rule fires when one client reads more than a threshold of distinct catalog detail pages in one hour (first value set from the 2026-12-21 crawl and tuned with real traffic, like the failed sign-in alert). The query counts distinct `url.path` per `client.address`, so a gardener who opens the same sheet many times does not trip it.
+  - The runbook lists the LogQL queries and what to do with each finding: a known search crawler is left alone or handled in `robots.txt` (front), an unknown one is blocked at Cloudflare's edge when the proxy is on.
+- **Dependencies**: Iteration 45g.
+- **Risks**: The user agent is set by the client, so the bot panel only shows the crawlers that declare themselves; the per-address panels are the ones that catch the rest. A crawler spread over many addresses stays under a per-address alert. Counting distinct paths per address over one hour is a heavier LogQL query: check its cost in Grafana Cloud before choosing the evaluation interval.
+- **Prompt for /speckit.specify**:
+  ```text
+  WATCH HEAVY READERS AND CRAWLERS
+  WHY: The security panels only show failed requests, so a client that reads the whole public catalog with 200 answers is invisible and raises no alert.
+  WHAT: Add panels for the clients with most successful requests, self-declared bots and catalog detail reads per client, and a prod alert when one client reads more than a threshold of distinct catalog pages in one hour.
+  ```
+
+## Iteration 45j (Proposal, unscheduled): Log and Alert on Sensitive Account Changes
+
+**Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
+
+- **Value delivered**: Granting the administrator role, or a burst of new accounts or password-reset emails, raises an alert, and every change of roles leaves an entry that says who changed what.
+- **Why**: Sign-in, registration, password changes and account deletion already write an `info` entry, but `ChangeUserRoles` writes none: a new administrator leaves no trace in the logs. The registration and password-reset limiters count per address (5 in 15 minutes), so a burst spread over many addresses never trips them and nothing counts them overall, while each request may send an email.
+- **Definition of Done**:
+  - `ChangeUserRoles` writes one `info` entry `User roles changed` with the acting user, the target user and the roles added and removed as fields.
+  - A prod alert rule fires on any grant of the `admin` role: in this app it almost never happens, so every one is worth a look.
+  - A prod alert rule fires when registrations or password-reset requests, all clients together, pass a threshold in 15 minutes (first values set from real traffic, like the failed sign-in alert).
+  - The **Security** row of `Agro · Logs` shows role changes, registrations and password-reset requests over time.
+- **Dependencies**: Iteration 45g.
+- **Risks**: These entries come from use cases, which have no request, so they carry no client address. The request log line of the same request does, and both share the `trace_id` since Iteration 43c. Grafana Cloud's free tier keeps logs for a short time: check the retention before relying on these entries as an audit trail, and keep the audit metadata already stored on the user as the lasting record.
+- **Prompt for /speckit.specify**:
+  ```text
+  LOG AND ALERT ON SENSITIVE ACCOUNT CHANGES
+  WHY: A new administrator leaves no log entry, and bursts of registrations or password resets spread over many addresses raise no alert.
+  WHAT: Log every change of user roles with actor, target and the roles added and removed, alert in prod on any admin grant, and alert on registrations and password-reset requests across all clients above a threshold.
+  ```
+
+## Iteration 45k (Proposal, unscheduled): Receive Browser Security and Error Reports
+
+**Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md), [openapi.md](spec/modules/openapi.md)
+
+- **Value delivered**: A blocked script injection (a Content Security Policy violation) or an unexpected error in a user's browser reaches Grafana next to the API logs, instead of staying in that browser's console.
+- **Why**: The front enforces a Content Security Policy in production, but a violation is only visible in the browser that hit it. Its unexpected errors are reported with `console.error` and are lost too. Both are the only signal of an attack or a breakage that happens on the client side.
+- **Definition of Done**:
+  - `POST /api/v1/client-reports`, without authentication, accepts the browser's CSP violation reports (Reporting API) and the front's own error reports, in the OpenAPI contract, and answers `204`.
+  - Its own per-address rate limiter and a small body limit: anyone can call it, so a flood must not exhaust the Grafana Cloud log quota.
+  - Each report is validated, reduced to a fixed list of fields (kind, page path without query, blocked directive and source or error name and message) and written as one `warn` `Client report received`; nothing else from the body is logged.
+  - The **Security** row of `Agro · Logs` shows reports by kind and by blocked directive.
+- **Dependencies**: Iteration 45g. The front sends the reports in its own roadmap («Protección y vigilancia del sitio»).
+- **Risks**: Browser extensions cause many CSP violations that are not attacks: the panel groups by blocked source so they can be told apart. The page path and the client address are personal data in a log: review the privacy policy before publishing.
+- **Prompt for /speckit.specify**:
+  ```text
+  RECEIVE BROWSER SECURITY AND ERROR REPORTS
+  WHY: Content Security Policy violations and unexpected errors in users' browsers never reach the logs, so client-side attacks and breakages go unseen.
+  WHAT: Add an unauthenticated, rate-limited endpoint that accepts CSP violation reports and the front's error reports, logs a fixed set of sanitized fields, and shows them in the Security row of the logs dashboard.
+  ```
+
 ---
 
 # Phase 7: Distributed Event Bus
