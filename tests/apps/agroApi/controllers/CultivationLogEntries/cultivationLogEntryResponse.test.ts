@@ -1,6 +1,6 @@
 import { toCultivationLogEntryResponse } from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/cultivationLogEntryResponse.js';
 import { cultivationLogEntryResponseSchema } from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/responseSchemas.js';
-import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 
 const asJson = (entry: CultivationLogEntry): unknown =>
@@ -64,4 +64,30 @@ describe('toCultivationLogEntryResponse', () => {
       );
     }
   );
+
+  it('includes historical bedName, locationId and cropsSnapshot when present', () => {
+    const entry = CultivationLogEntry.fromPrimitives({
+      ...CultivationLogEntryMother.forCrop().toPrimitives(),
+      bedName: 'Bancal Tomates',
+      locationId: '01a29959-adaa-7176-8cf0-fad8ab288654',
+      cropsSnapshot: [
+        {
+          plantInstanceId: '01a29959-adaa-7176-8cf0-fc55780a2cc9',
+          plantId: '01a29959-adaa-7176-8cf0-fc55780a2cca'
+        }
+      ]
+    });
+
+    const body = asJson(entry) as Record<string, unknown>;
+
+    expect(body.bedName).toBe('Bancal Tomates');
+    expect(body.locationId).toBe('01a29959-adaa-7176-8cf0-fad8ab288654');
+    expect(body.cropsSnapshot).toEqual([
+      {
+        plantInstanceId: '01a29959-adaa-7176-8cf0-fc55780a2cc9',
+        plantId: '01a29959-adaa-7176-8cf0-fc55780a2cca'
+      }
+    ]);
+    expect(cultivationLogEntryResponseSchema.parse(body)).toStrictEqual(body);
+  });
 });

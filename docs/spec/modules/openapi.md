@@ -302,6 +302,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 #### Request and response schemas
 
 - `RecordCultivationLogEntryRequest` and `CultivationLogEntry`: `oneOf` with one schema per type and `type` as discriminator (`RecordCultivationLogWateringRequest`…, `CultivationLogWateringEntry`…). Each one fixes the value of `type` and the form of `details`, and only `harvest` and `pruning` know `plantId`
+- `CultivationLogEntry` response properties (`[DELIVERED (Iteration 72b)]`): entries expose immutable snapshot fields captured at recording time: `bedName` (string, the name of the bed when recorded), `locationId` (UUID string, location of the bed), and `cropsSnapshot` (array of `{ plantInstanceId: UUID, plantId: UUID }` mapping the crop and species involved). These survive bed and crop deletion so frontends can render historical context without reading deleted entities.
 - `CultivationLogPage`: `data` and `pagination` (`CultivationLogPageInfo`: `limit`, and `nextCursor` only when more entries follow)
 - a `transplant` is always about one crop: its request requires `plantInstanceId` and has no `bedId`, and its entry holds the destination as `bedId`
 - `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It never changes. A matching `If-None-Match` on the read by id answers `304`

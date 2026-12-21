@@ -9,6 +9,7 @@ export type HttpMethod =
 
 export type PlaceholderKey =
   | 'bedId'
+  | 'locationId'
   | 'plantId'
   | 'familyId'
   | 'familySlug'
@@ -30,6 +31,7 @@ export type PlaceholderKey =
 
 const PLACEHOLDER_KEYS: readonly PlaceholderKey[] = [
   'bedId',
+  'locationId',
   'plantId',
   'familyId',
   'familySlug',
@@ -53,6 +55,7 @@ const PLACEHOLDER_KEYS: readonly PlaceholderKey[] = [
 /** Scenario context: built fresh by Cucumber for every scenario. */
 export class AgroWorld extends World {
   bedId?: string;
+  locationId?: string;
   plantId?: string;
   familyId?: string;
   familySlug?: string;

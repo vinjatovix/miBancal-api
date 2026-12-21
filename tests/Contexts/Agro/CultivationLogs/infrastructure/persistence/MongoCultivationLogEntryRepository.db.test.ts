@@ -3,6 +3,7 @@ import { Binary, type Db } from 'mongodb';
 
 import { up as createCultivationLogEntries } from '../../../../../../migrations/scripts/20261218120000-create-cultivation-log-entries-collection.js';
 import { up as createFilterIndexes } from '../../../../../../migrations/scripts/20261219120000-create-cultivation-log-entries-filter-indexes.js';
+import { up as backfillSnapshots } from '../../../../../../migrations/scripts/20261221120000-backfill-cultivation-log-snapshots.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { createCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
@@ -788,5 +789,90 @@ describe('MongoCultivationLogEntryRepository', () => {
     });
     expect(executionStages).not.toContain('COLLSCAN');
     expect(executionStages).not.toContain('SORT');
+  });
+
+  describe('historical snapshots and backfill migration', () => {
+    it('persists and restores historical snapshot fields for beds and crops', async () => {
+      const entry = CultivationLogEntryMother.forCrop({
+        bedName: 'Bancal Tomateras',
+        locationId: '00000000-0000-7000-8000-000000000010',
+        cropsSnapshot: [
+          {
+            plantInstanceId: randomPlantInstanceId(),
+            plantId: randomPlantId()
+          }
+        ]
+      });
+
+      await repository.create(entry);
+      const loaded = await repository.findOwnedById(entry.id, entry.userId);
+
+      expect(loaded?.bedName).toBe('Bancal Tomateras');
+      expect(loaded?.locationId).toBe('00000000-0000-7000-8000-000000000010');
+      expect(loaded?.cropsSnapshot).toEqual(entry.cropsSnapshot);
+    });
+
+    it('tolerates legacy entries lacking snapshot fields', async () => {
+      const entry = CultivationLogEntryMother.withoutOptionalFields();
+      await repository.create(entry);
+      const loaded = await repository.findOwnedById(entry.id, entry.userId);
+
+      expect(loaded?.bedName).toBeNull();
+      expect(loaded?.locationId).toBeNull();
+      expect(loaded?.cropsSnapshot).toEqual([]);
+    });
+
+    it('backfills snapshots from existing beds and crops into legacy entries', async () => {
+      const bedId = randomBedId();
+      const plantInstanceId = randomPlantInstanceId();
+      const plantId = randomPlantId();
+      const locationId = '00000000-0000-7000-8000-000000000020';
+
+      await db
+        .collection<{
+          _id?: string | Binary;
+          name: { value: string };
+          locationId: string;
+        }>('beds')
+        .insertOne({
+          _id: toMongoId(bedId),
+          name: { value: 'Bancal Antiguo' },
+          locationId
+        });
+      await db
+        .collection<{ _id?: string | Binary; plantId: string }>(
+          'plant_instances'
+        )
+        .insertOne({
+          _id: toMongoId(plantInstanceId),
+          plantId
+        });
+
+      const entry = CultivationLogEntryMother.forCrop({
+        bedId,
+        plantInstanceId
+      });
+      await repository.create(entry);
+
+      await db
+        .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')
+        .updateOne(
+          { _id: toMongoId(entry.id) },
+          { $unset: { bedName: '', locationId: '', cropsSnapshot: '' } }
+        );
+
+      await backfillSnapshots(db);
+
+      const loaded = await repository.findOwnedById(entry.id, entry.userId);
+
+      expect(loaded?.bedName).toBe('Bancal Antiguo');
+      expect(loaded?.locationId).toBe(locationId);
+      expect(loaded?.cropsSnapshot).toEqual([
+        {
+          plantInstanceId,
+          plantId
+        }
+      ]);
+    });
   });
 });

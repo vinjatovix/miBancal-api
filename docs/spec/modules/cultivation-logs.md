@@ -40,6 +40,8 @@ Iteration 71 added the species of a bed entry (`plantId`, §5.2): the rule for e
 
 Iteration 72 added the endpoints of §9, the use cases `ListCultivationLogEntries` and `GetCultivationLogEntryById`, and the indexes of the listing filters (§7).
 
+[Iteration 72b](../../roadmap.md#iteration-72b-historical-bed-and-crop-identity-in-cultivation-log-entries) added the immutable snapshot fields `bedName`, `locationId` and `cropsSnapshot`, captured when recording the entry so historical log readings retain the bed's name and crops even after the bed or crops are deleted.
+
 [Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events) made `RecordCultivationLogEntry` announce each entry, and added the search for later work of one type (`findLaterThan`), which the reaction of the reminders uses.
 
 ---
@@ -52,6 +54,9 @@ Iteration 72 added the endpoints of §9, the use cases `ListCultivationLogEntrie
 | `userId`          | always                   | the owner                                                   |
 | `scope`           | always                   | `bed` or `instance`                                         |
 | `bedId`           | always                   | given with scope `bed`; taken from the crop with `instance` |
+| `bedName`         | when bed existed         | snapshot of bed name at recording time                      |
+| `locationId`      | optional                 | snapshot of bed location at recording time if set           |
+| `cropsSnapshot`   | always                   | list of `{ plantInstanceId, plantId }` at recording time    |
 | `plantInstanceId` | only with `instance`     | required there, refused with `bed`                          |
 | `plantId`         | only with `bed`, by type | UUID of a catalog plant (§5.2); stored as a binary UUID     |
 | `type`            | always                   | one of the seven types of §5                                |

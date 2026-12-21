@@ -8,6 +8,7 @@ import {
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type { CropSnapshot } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import {
   LOG_NOTES_MAX_LENGTH,
   ReportedWork
@@ -230,6 +231,114 @@ describe('CultivationLogEntry', () => {
         userId: entry.userId,
         recordedAt: NOW
       });
+    });
+  });
+
+  describe('recording work with historical entity snapshots', () => {
+    it('returns bedName, locationId and cropsSnapshot through getters when provided', () => {
+      const {
+        id: _id,
+        userId: _userId,
+        ...given
+      } = CultivationLogEntryMother.input(BED_WATERING);
+      const bedName = 'Bancal Tomates Norte';
+      const locationId = 'location-123';
+      const cropsSnapshot: CropSnapshot[] = [
+        {
+          plantInstanceId: randomPlantInstanceId(),
+          plantId: randomPlantId()
+        }
+      ];
+
+      const entry = CultivationLogEntry.record({
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        bedId: createBedId(given.bedId ?? ''),
+        reported: ReportedWork.create(given, NOW),
+        recordedAt: NOW,
+        bedName,
+        locationId,
+        cropsSnapshot
+      });
+
+      expect(entry.bedName).toBe(bedName);
+      expect(entry.locationId).toBe(locationId);
+      expect(entry.cropsSnapshot).toStrictEqual(cropsSnapshot);
+    });
+
+    it('preserves bedName, locationId and cropsSnapshot in primitives when provided', () => {
+      const {
+        id: _id,
+        userId: _userId,
+        ...given
+      } = CultivationLogEntryMother.input(BED_WATERING);
+      const bedName = 'Bancal Tomates Norte';
+      const locationId = 'location-123';
+      const cropsSnapshot: CropSnapshot[] = [
+        {
+          plantInstanceId: randomPlantInstanceId(),
+          plantId: randomPlantId()
+        }
+      ];
+
+      const entry = CultivationLogEntry.record({
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        bedId: createBedId(given.bedId ?? ''),
+        reported: ReportedWork.create(given, NOW),
+        recordedAt: NOW,
+        bedName,
+        locationId,
+        cropsSnapshot
+      });
+
+      expect(entry.toPrimitives()).toMatchObject({
+        bedName,
+        locationId,
+        cropsSnapshot
+      });
+    });
+
+    it('returns null for bedName and locationId and empty array for cropsSnapshot when omitted', () => {
+      const {
+        id: _id,
+        userId: _userId,
+        ...given
+      } = CultivationLogEntryMother.input(BED_WATERING);
+
+      const entry = CultivationLogEntry.record({
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        bedId: createBedId(given.bedId ?? ''),
+        reported: ReportedWork.create(given, NOW),
+        recordedAt: NOW
+      });
+
+      expect(entry.bedName).toBeNull();
+      expect(entry.locationId).toBeNull();
+      expect(entry.cropsSnapshot).toStrictEqual([]);
+    });
+
+    it('does not include bedName, locationId or cropsSnapshot in primitives when omitted', () => {
+      const {
+        id: _id,
+        userId: _userId,
+        ...given
+      } = CultivationLogEntryMother.input(BED_WATERING);
+
+      const entry = CultivationLogEntry.record({
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        bedId: createBedId(given.bedId ?? ''),
+        reported: ReportedWork.create(given, NOW),
+        recordedAt: NOW
+      });
+
+      const primitives = entry.toPrimitives();
+
+      expect(primitives).not.toHaveProperty('bedName');
+      expect(primitives).not.toHaveProperty('locationId');
+      expect(primitives).not.toHaveProperty('cropsSnapshot');
     });
   });
 

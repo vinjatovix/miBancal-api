@@ -13,6 +13,7 @@ import {
 import { CultivationLogEntryRecorded } from '../events/index.js';
 import { ReportedWork } from '../value-objects/ReportedWork.js';
 import type {
+  CropSnapshot,
   CultivationLogDetails,
   CultivationLogEntryPrimitives,
   CultivationLogPosition,
@@ -27,6 +28,9 @@ type CultivationLogEntryProps = {
   readonly bedId: BedId;
   readonly reported: ReportedWork;
   readonly recordedAt: Date;
+  readonly bedName?: string | null;
+  readonly locationId?: string | null;
+  readonly cropsSnapshot?: ReadonlyArray<CropSnapshot>;
 };
 
 export type RecordedWork = CultivationLogEntryProps & {
@@ -37,8 +41,15 @@ export class CultivationLogEntry
   extends AggregateRoot<CultivationLogEntryId>
   implements Serializable<CultivationLogEntryPrimitives>
 {
+  readonly #bedName: string | null | undefined;
+  readonly #locationId: string | null | undefined;
+  readonly #cropsSnapshot: ReadonlyArray<CropSnapshot> | undefined;
+
   private constructor(private readonly props: CultivationLogEntryProps) {
     super(props.id);
+    this.#bedName = props.bedName;
+    this.#locationId = props.locationId;
+    this.#cropsSnapshot = props.cropsSnapshot;
   }
 
   static record({
@@ -63,7 +74,12 @@ export class CultivationLogEntry
       userId: createUserId(stored.userId),
       bedId: createBedId(stored.bedId),
       reported: ReportedWork.fromStored(stored),
-      recordedAt: stored.recordedAt
+      recordedAt: stored.recordedAt,
+      ...(stored.bedName !== undefined && { bedName: stored.bedName }),
+      ...(stored.locationId !== undefined && { locationId: stored.locationId }),
+      ...(stored.cropsSnapshot !== undefined && {
+        cropsSnapshot: stored.cropsSnapshot
+      })
     });
   }
 
@@ -77,6 +93,18 @@ export class CultivationLogEntry
 
   get bedId(): BedId {
     return this.props.bedId;
+  }
+
+  get bedName(): string | null {
+    return this.#bedName ?? null;
+  }
+
+  get locationId(): string | null {
+    return this.#locationId ?? null;
+  }
+
+  get cropsSnapshot(): ReadonlyArray<CropSnapshot> {
+    return this.#cropsSnapshot ?? [];
   }
 
   get plantInstanceId(): PlantInstanceId | undefined {
@@ -133,7 +161,12 @@ export class CultivationLogEntry
       date: this.date.toString(),
       ...(details !== undefined && { details }),
       ...(notes !== undefined && { notes }),
-      recordedAt: this.recordedAt
+      recordedAt: this.recordedAt,
+      ...(this.#bedName !== undefined && { bedName: this.#bedName }),
+      ...(this.#locationId !== undefined && { locationId: this.#locationId }),
+      ...(this.#cropsSnapshot !== undefined && {
+        cropsSnapshot: [...this.#cropsSnapshot]
+      })
     };
   }
 

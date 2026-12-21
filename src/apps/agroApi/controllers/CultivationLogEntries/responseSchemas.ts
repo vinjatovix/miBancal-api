@@ -12,10 +12,18 @@ import {
   wateringDetailsSchema
 } from './detailSchemas.js';
 
+export const cropSnapshotResponseSchema = z.strictObject({
+  plantInstanceId: z.uuid(),
+  plantId: z.string().min(1)
+});
+
 const entryFields = {
   id: z.uuid(),
   scope: z.enum(CULTIVATION_LOG_SCOPES),
   bedId: z.uuid(),
+  bedName: z.string().min(1).exactOptional(),
+  locationId: z.string().min(1).exactOptional(),
+  cropsSnapshot: z.array(cropSnapshotResponseSchema).exactOptional(),
   plantInstanceId: z.uuid().exactOptional(),
   plantId: z.uuid().exactOptional(),
   date: z.iso.date(),

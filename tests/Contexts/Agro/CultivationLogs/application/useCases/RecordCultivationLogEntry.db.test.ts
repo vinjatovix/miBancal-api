@@ -191,7 +191,17 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
       await useCase.execute(input);
 
       expect(await entriesOf(bed.userId)).toEqual([
-        { ...input, bedId: bed.id, recordedAt: NOW }
+        {
+          ...input,
+          bedId: bed.id,
+          bedName: bed.name.value,
+          locationId: bed.locationId,
+          cropsSnapshot:
+            scope === 'instance'
+              ? [{ plantInstanceId: crop.id, plantId: crop.plantId }]
+              : [],
+          recordedAt: NOW
+        }
       ]);
       expect(
         Object.hasOwn((await documents())[0] ?? {}, 'plantInstanceId')
@@ -218,7 +228,14 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
       await useCase.execute(input);
 
       expect(await entriesOf(bed.userId)).toEqual([
-        { ...input, plantId: activePlant.id, recordedAt: NOW }
+        {
+          ...input,
+          bedName: bed.name.value,
+          locationId: bed.locationId,
+          cropsSnapshot: [],
+          plantId: activePlant.id,
+          recordedAt: NOW
+        }
       ]);
     });
 
@@ -269,8 +286,20 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
       await useCase.execute(unnamed);
 
       expect(await entriesOf(bed.userId)).toEqual([
-        { ...unnamed, recordedAt: NOW },
-        { ...named, recordedAt: NOW }
+        {
+          ...unnamed,
+          bedName: bed.name.value,
+          locationId: bed.locationId,
+          cropsSnapshot: [],
+          recordedAt: NOW
+        },
+        {
+          ...named,
+          bedName: bed.name.value,
+          locationId: bed.locationId,
+          cropsSnapshot: [],
+          recordedAt: NOW
+        }
       ]);
       const rawUnnamed = await context.db
         .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')

@@ -28,4 +28,7 @@ export type MongoCultivationLogEntryDocument = {
   details?: MongoCultivationLogDetails;
   notes?: string;
   recordedAt: Date;
+  bedName?: string | null;
+  locationId?: MongoUuid | null;
+  cropsSnapshot?: Array<{ plantInstanceId: MongoUuid; plantId: MongoUuid }>;
 };
