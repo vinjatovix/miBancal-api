@@ -38,6 +38,10 @@ Feature: The cultivation log outlives what it talks about
         When the domain event consumers process staged events until none remain
         Then the stored crop "c1" should have been removed with its bed
         And the cultivation log should be unchanged since it was seeded
+        When I send a GET user request to "/api/v1/cultivation-log-entries"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the entries of the cultivation log page should hold bedName "Raised" and cropsSnapshot for "c1"
 
     Scenario: Deleting a location leaves the entries about its beds and crops as they were
         Given I use If-Match '"0"'

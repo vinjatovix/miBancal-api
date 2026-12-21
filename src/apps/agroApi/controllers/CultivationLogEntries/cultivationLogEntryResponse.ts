@@ -4,12 +4,17 @@ import type { CultivationLogEntryPrimitives } from '../../../../Contexts/Agro/Cu
 export type CultivationLogEntryResponse = Omit<
   CultivationLogEntryPrimitives,
   'userId' | 'recordedAt'
-> & { recordedAt: string };
+> & {
+  recordedAt: string;
+};
 
 export const toCultivationLogEntryResponse = (
   entry: CultivationLogEntry
 ): CultivationLogEntryResponse => {
   const { userId: _owner, recordedAt, ...fields } = entry.toPrimitives();
 
-  return { ...fields, recordedAt: recordedAt.toISOString() };
+  return {
+    ...fields,
+    recordedAt: recordedAt.toISOString()
+  };
 };

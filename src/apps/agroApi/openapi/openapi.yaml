@@ -12572,6 +12572,21 @@ components:
           treatment: '#/components/schemas/CultivationLogTreatmentEntry'
           transplant: '#/components/schemas/CultivationLogTransplantEntry'
           recovery: '#/components/schemas/CultivationLogRecoveryEntry'
+    CultivationLogCropSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - plantInstanceId
+        - plantId
+      properties:
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: The crop identifier.
+        plantId:
+          type: string
+          format: uuid
+          description: The species identifier.
     CultivationLogWateringEntry:
       type: object
       additionalProperties: false
@@ -12592,6 +12607,18 @@ components:
           type: string
           format: uuid
           description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
@@ -12633,6 +12660,18 @@ components:
           type: string
           format: uuid
           description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
@@ -12673,6 +12712,18 @@ components:
           type: string
           format: uuid
           description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
@@ -12717,6 +12768,18 @@ components:
           type: string
           format: uuid
           description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
@@ -12762,6 +12825,18 @@ components:
           type: string
           format: uuid
           description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
@@ -12806,6 +12881,18 @@ components:
           type: string
           format: uuid
           description: Bed the crop was moved into, the same as `details.toBedId`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
@@ -12847,6 +12934,18 @@ components:
           type: string
           format: uuid
           description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid

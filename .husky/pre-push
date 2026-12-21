@@ -5,6 +5,8 @@ if [ -n "$migration_tests" ]; then
   exit 1
 fi
 
+npx --no -- commitlint --from origin/develop
+
 npm run check-circular
 
 npm run lint 

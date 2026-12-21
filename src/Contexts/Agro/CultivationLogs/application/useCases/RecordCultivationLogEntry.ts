@@ -70,7 +70,8 @@ export class RecordCultivationLogEntry {
     const userId = createUserId(input.userId);
     const reported = ReportedWork.create(input, recordedAt);
 
-    const bedId = await this.bedOf(reported, userId);
+    const { bedId, bedName, locationId, cropsSnapshot } =
+      await this.resolveTargetEntities(reported, userId);
     await this.assertPlantIsActive(reported.plantId);
     await this.assertGardenInputIsActive(reported.work.gardenInputSlug);
     const anomalyCategory = await this.categoryOf(reported.work.anomalySlug);
@@ -81,7 +82,10 @@ export class RecordCultivationLogEntry {
       bedId,
       reported,
       anomalyCategory,
-      recordedAt
+      recordedAt,
+      bedName,
+      locationId,
+      cropsSnapshot
     });
     await this.storeAndAnnounce(entry);
 
@@ -100,26 +104,55 @@ export class RecordCultivationLogEntry {
     });
   }
 
-  private async bedOf(reported: ReportedWork, userId: UserId): Promise<BedId> {
+  private async resolveTargetEntities(
+    reported: ReportedWork,
+    userId: UserId
+  ): Promise<{
+    bedId: BedId;
+    bedName: string | null;
+    locationId: string | null;
+    cropsSnapshot: Array<{ plantInstanceId: string; plantId: string }>;
+  }> {
     const { state } = reported.target;
 
     if (state.scope === 'bed') {
-      const bed = await this.bedRepository.findOwnedActiveById(
-        state.bedId,
-        userId
+      const bed = ensureFound(
+        await this.bedRepository.findOwnedActiveById(state.bedId, userId),
+        'Bed',
+        state.bedId
       );
 
-      return ensureFound(bed, 'Bed', state.bedId).id;
+      return {
+        bedId: bed.id,
+        bedName: bed.name.value,
+        locationId: bed.locationId ?? null,
+        cropsSnapshot: []
+      };
     }
 
-    const crop = await this.plantInstanceRepository.findOwnedById(
-      state.plantInstanceId,
-      userId
+    const crop = ensureFound(
+      await this.plantInstanceRepository.findOwnedById(
+        state.plantInstanceId,
+        userId
+      ),
+      'PlantInstance',
+      state.plantInstanceId
     );
 
-    return reported.bedIn(
-      ensureFound(crop, 'PlantInstance', state.plantInstanceId)
-    );
+    const bedId = reported.bedIn(crop);
+    const bed = await this.bedRepository.findOwnedActiveById(bedId, userId);
+
+    return {
+      bedId,
+      bedName: bed?.name.value ?? null,
+      locationId: bed?.locationId ?? null,
+      cropsSnapshot: [
+        {
+          plantInstanceId: crop.id,
+          plantId: crop.plantId
+        }
+      ]
+    };
   }
 
   private async assertPlantIsActive(

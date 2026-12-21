@@ -426,21 +426,71 @@ Given(
   'the cultivation log holds entries about the bed {string} and about the crop {string}',
   async function (this: AgroWorld, bedName: string, cropName: string) {
     const bedId = named(this, bedName);
-    const userId = fromMongoId((await storedBed(bedId)).userId);
+    const bed = await storedBed(bedId);
+    const userId = fromMongoId(bed.userId);
+    const locationId = bed.locationId ? fromMongoId(bed.locationId) : null;
     const plantInstanceId = named(this, cropName);
     const { plantId } = this;
     assert.exists(plantId, 'No plant was seeded');
     const entries = [
-      CultivationLogEntryMother.forBed({ userId, bedId }),
+      CultivationLogEntryMother.forBed({
+        userId,
+        bedId,
+        bedName,
+        locationId,
+        cropsSnapshot: []
+      }),
       CultivationLogEntryMother.withoutOptionalFields({ userId, bedId }),
-      CultivationLogEntryMother.forCrop({ userId, bedId, plantInstanceId }),
+      CultivationLogEntryMother.forCrop({
+        userId,
+        bedId,
+        bedName,
+        locationId,
+        plantInstanceId,
+        cropsSnapshot: [{ plantInstanceId, plantId }]
+      }),
       CultivationLogEntryMother.of(
         { type: 'harvest', scope: 'bed' },
-        { userId, bedId, plantId }
+        { userId, bedId, bedName, locationId, plantId, cropsSnapshot: [] }
       )
     ];
 
     await store(this, entries);
+  }
+);
+
+Then(
+  'the entries of the cultivation log page should hold bedName {string} and cropsSnapshot for {string}',
+  async function (this: AgroWorld, bedName: string, cropName: string) {
+    const { data } = (await currentResponse(this)).body as {
+      data: Array<{
+        bedName?: string;
+        cropsSnapshot?: Array<{ plantInstanceId: string; plantId: string }>;
+      }>;
+    };
+    const plantInstanceId = named(this, cropName);
+
+    const withBedName = data.filter((entry) => entry.bedName === bedName);
+    assert.isAbove(
+      withBedName.length,
+      0,
+      'No entry held the historical bedName'
+    );
+
+    const withCropSnapshot = data.filter((entry) =>
+      entry.cropsSnapshot?.some(
+        (crop) =>
+          crop.plantInstanceId === plantInstanceId &&
+          (this.plantId
+            ? crop.plantId === this.plantId
+            : typeof crop.plantId === 'string' && crop.plantId.length > 0)
+      )
+    );
+    assert.isAbove(
+      withCropSnapshot.length,
+      0,
+      'No entry held the crop snapshot with matching plantInstanceId and plantId'
+    );
   }
 );
 

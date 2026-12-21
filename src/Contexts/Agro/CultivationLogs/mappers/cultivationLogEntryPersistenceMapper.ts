@@ -42,6 +42,9 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         plantInstanceId,
         plantId,
         details,
+        bedName,
+        locationId,
+        cropsSnapshot,
         ...fields
       } = document;
 
@@ -50,6 +53,15 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         id: fromMongoId(_id),
         userId: fromMongoId(userId),
         bedId: fromMongoId(bedId),
+        ...(bedName !== undefined && bedName !== null && { bedName }),
+        ...(locationId !== undefined &&
+          locationId !== null && { locationId: fromMongoId(locationId) }),
+        ...(cropsSnapshot !== undefined && {
+          cropsSnapshot: cropsSnapshot.map((crop) => ({
+            plantInstanceId: fromMongoId(crop.plantInstanceId),
+            plantId: fromMongoId(crop.plantId)
+          }))
+        }),
         ...(plantInstanceId !== undefined && {
           plantInstanceId: fromMongoId(plantInstanceId)
         }),
@@ -68,6 +80,8 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         plantInstanceId,
         plantId,
         details,
+        locationId,
+        cropsSnapshot,
         ...fields
       } = entry.toPrimitives();
 
@@ -75,6 +89,14 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         _id: toMongoId(id),
         userId: toMongoId(userId),
         bedId: toMongoId(bedId),
+        ...(locationId !== undefined &&
+          locationId !== null && { locationId: toMongoId(locationId) }),
+        ...(cropsSnapshot !== undefined && {
+          cropsSnapshot: cropsSnapshot.map((crop) => ({
+            plantInstanceId: toMongoId(crop.plantInstanceId),
+            plantId: toMongoId(crop.plantId)
+          }))
+        }),
         ...(plantInstanceId !== undefined && {
           plantInstanceId: toMongoId(plantInstanceId)
         }),

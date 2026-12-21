@@ -194,11 +194,18 @@ describe('RecordCultivationLogEntry', () => {
 
   describe('for a bed', () => {
     it('stores and returns a watering of 10 litres', async () => {
-      const input = onBed(ownedBed());
+      const bed = ownedBed();
+      const input = onBed(bed);
 
       const entry = await useCase.execute(input);
 
-      expect(entry.toPrimitives()).toEqual({ ...input, recordedAt: NOW });
+      expect(entry.toPrimitives()).toEqual({
+        ...input,
+        bedName: bed.name.value,
+        locationId: bed.locationId,
+        cropsSnapshot: [],
+        recordedAt: NOW
+      });
       expect(cultivationLogEntryRepository.stored()).toEqual([entry]);
     });
 
@@ -280,6 +287,14 @@ describe('RecordCultivationLogEntry', () => {
       expect(entry.toPrimitives()).toEqual({
         ...input,
         bedId: crop.bedId,
+        bedName: null,
+        locationId: null,
+        cropsSnapshot: [
+          {
+            plantInstanceId: crop.id,
+            plantId: crop.plantId
+          }
+        ],
         recordedAt: NOW
       });
       expect(
@@ -288,6 +303,25 @@ describe('RecordCultivationLogEntry', () => {
       expect(plantInstanceRepository.saveCalls).toEqual([]);
       bedRepository.assertSaveNotCalled();
       bedRepository.assertUpdateNotCalled();
+    });
+
+    it('captures bed name, location and crop species in the snapshot when recording on a crop', async () => {
+      const bed = ownedBed();
+      const crop = ownedCrop(
+        PlantInstanceMother.create({ bedId: bed.id, userId: bed.userId })
+      );
+      const input = onCrop(crop, 'pruning');
+
+      const entry = await useCase.execute(input);
+
+      expect(entry.bedName).toBe(bed.name.value);
+      expect(entry.locationId).toBe(bed.locationId);
+      expect(entry.cropsSnapshot).toEqual([
+        {
+          plantInstanceId: crop.id,
+          plantId: crop.plantId
+        }
+      ]);
     });
 
     it('accepts a removed crop on the last day of its stay', async () => {

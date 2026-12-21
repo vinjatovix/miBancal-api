@@ -5,6 +5,11 @@ import type {
 import type { CultivationLogScope } from './CultivationLogScope.js';
 import type { CultivationLogType } from './CultivationLogType.js';
 
+export interface CropSnapshot {
+  plantInstanceId: string;
+  plantId: string;
+}
+
 export type CultivationLogEntryPrimitives = {
   id: string;
   userId: string;
@@ -17,6 +22,9 @@ export type CultivationLogEntryPrimitives = {
   details?: CultivationLogDetails;
   notes?: string;
   recordedAt: Date;
+  bedName?: string | null;
+  locationId?: string | null;
+  cropsSnapshot?: CropSnapshot[];
 };
 
 export type StoredCultivationLogEntry = Omit<
