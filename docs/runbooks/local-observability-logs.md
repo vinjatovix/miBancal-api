@@ -92,13 +92,13 @@ Run them in Grafana → Explore → Loki. The dashboard queries use `$__auto`, G
 
 Grafana → Dashboards → **Agro · Logs**, loaded from the repo on start. **Logs** picks the Loki datasource (default `loki`) and **Environment** one environment at a time (default `local`); every query filters `deployment_environment_name="$environment"`, so the same file serves the Grafana Cloud stack with `dev` or `prod`. Three more controls filter it: **Service** and **Level** (several values, or All) and **Search**, a text that a log line must contain, without regard to case. Service filters the Errors and Warnings counters, the Search row and the two Services charts; Level and Search filter only the Search row. The API panels always show `agro-api`.
 
-| Row      | Panels                                                                                                                                                                                                                                  |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (top)    | counters for the selected time range: requests, 5xx, 4xx, p95 latency, errors, warnings                                                                                                                                                 |
-| Search   | entries per level over time, and the entries themselves; expand one to see its fields                                                                                                                                                   |
-| API      | requests per status code, the 10 route templates with the highest p95, the 10 busiest routes, failed requests (status 400 or more) with their client, and requests over the 100 ms read latency budget                                  |
-| Security | scanning (unmatched paths answered `404`) over time, `401` and `403` on real routes by client and route (sign-in routes included), rate limits reached by limiter, and the 10 clients with most failed requests (scanners show up here) |
-| Services | entries per service, warnings and errors per service, events the consumer worker dead-lettered (`event="domain-event.dead-lettered"`), and the warnings and errors of the three workers                                                 |
+| Row      | Panels                                                                                                                                                                                                                                                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (top)    | counters for the selected time range: requests, 5xx, 4xx, p95 latency, errors, warnings                                                                                                                                                                                                                                         |
+| Search   | entries per level over time, and the entries themselves; expand one to see its fields                                                                                                                                                                                                                                           |
+| API      | requests per status code, the 10 route templates with the highest p95, the 10 busiest routes, failed requests (status 400 or more) with their client, and requests over the 100 ms read latency budget                                                                                                                          |
+| Security | scanning (unmatched paths answered `404`) over time, `401` and `403` on real routes by client and route (sign-in routes included), rate limits reached by limiter, the 10 clients with most failed requests, the 10 clients with most successful requests, requests from self-declared bots, and catalog detail reads by client |
+| Services | entries per service, warnings and errors per service, events the consumer worker dead-lettered (`event="domain-event.dead-lettered"`), and the warnings and errors of the three workers                                                                                                                                         |
 
 Request panels keep only request logs with `| http_response_status_code!=""` (authentication rejections and unexpected errors also carry `http_route`). The message of a request log is fixed, so the request lists and the dashboard search add method, path, status, duration, request id, client address, user agent and Cloudflare Worker zone (`cf-worker=`, only when the request came from a Worker) to the line with `line_format`. A Cloudflare address in **Clients with most failed requests** (Security row) next to a Worker zone is traffic sent from a Cloudflare Worker; report the zone to Cloudflare. The queries are in `docker/grafana/dashboards/agro-logs.json`, and each is a LogQL query you can paste into Explore.
 
@@ -147,6 +147,53 @@ topk(10, sum by (client_address, cloudflare_worker) (count_over_time({deployment
 ```
 
 It ranks every failed request, so it overlaps the three panels above on purpose. Block the top clients as above, or report their Worker zone.
+
+**Clients with most successful requests**
+
+```logql
+topk(10, sum by (client_address, user_agent_original) (count_over_time({deployment_environment_name="$environment", service_name="agro-api"} | http_response_status_code >= 200 and http_response_status_code < 300 [$__range])))
+```
+
+Clients that read heavily without errors (crawlers, scrapers, automated sync). Shows both IP address and User-Agent to distinguish legitimate high-volume users from search crawlers or scraping scripts.
+
+**Requests from self-declared bots**
+
+```logql
+sum by (user_agent_original) (count_over_time({deployment_environment_name="$environment", service_name="agro-api"} | user_agent_original =~ "(?i).*(bot|crawler|spider).*" [$__auto]))
+```
+
+Tracks volume over time of all requests declaring a bot/crawler user agent (e.g. Googlebot, Bingbot, ExaSearchBot). Search engine crawlers can be guided with `robots.txt` in the frontend; non-compliant crawlers or unauthorized commercial scrapers can be blocked at the Cloudflare edge.
+
+**Catalog detail reads by client**
+
+```logql
+topk(20, sum by (client_address) (count_over_time({deployment_environment_name="$environment", service_name="agro-api"} | http_response_status_code = 200 | http_route =~ "/api/v1/(plants|families|anomalies|garden-inputs)/:id" [$__range])))
+```
+
+The clients reading public catalog detail sheets (`/plants/:id`, `/families/:id`, `/anomalies/:id`, `/garden-inputs/:id`). Highlights concentrated scraping of curated catalog entities.
+
+#### Mass catalog scraping above 150 pages in 1 hour
+
+When alert rule `agro-mass-catalog-scraping` fires, a single client address has read more than 150 distinct catalog detail paths in one hour.
+
+**Query**:
+
+```logql
+count by (client_address) (
+  sum by (client_address, url_path) (
+    count_over_time({deployment_environment_name="local", service_name="agro-api"} | json | http_response_status_code = 200 | http_route =~ "/api/v1/(plants|families|anomalies|garden-inputs)/:id" [1h])
+  )
+) > 150
+```
+
+**Triage and Action**:
+
+1. Check the client's user agent in **Clients with most successful requests** or in Explore:
+   ```logql
+   {deployment_environment_name="$environment", service_name="agro-api"} | client_address="<client_address>" | http_route=~"/api/v1/(plants|families|anomalies|garden-inputs)/:id"
+   ```
+2. If it is a known, reputable search crawler (e.g. ExaSearchBot, Googlebot) indexing public content, leave it alone or update `robots.txt` in the frontend repository (`agro-front`) to adjust crawl rules or exclude paths.
+3. If it is an unknown crawler, an automated scraper, or commercial data harvesting violating CC BY-NC 4.0, block the IP address at Cloudflare's edge with an IP Access Rule or WAF custom rule when the proxy is active.
 
 ### Search in Logs Drilldown
 

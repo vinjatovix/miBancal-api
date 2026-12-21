@@ -420,3 +420,60 @@ groups:
             failed sign-ins. The rule resolves on its own once 15 minutes pass
             below the threshold.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#failed-sign-ins-above-50-in-15-minutes
+      - uid: agro-mass-catalog-scraping
+        title: Mass catalog scraping above 150 pages in 1 hour
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: >-
+                count by (client_address) (
+                  sum by (client_address, url_path) (
+                    count_over_time({deployment_environment_name="local", service_name="agro-api"} | json | http_response_status_code = 200 | http_route =~ "/api/v1/(plants|families|anomalies|garden-inputs)/:id" [1h])
+                  )
+                )
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [150]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: A client read more than 150 distinct catalog pages in 1 hour.
+          description: >-
+            Counts distinct url.path values per client.address over a 1-hour
+            window on catalog detail routes (/plants/:id, /families/:id,
+            /anomalies/:id, /garden-inputs/:id). Legitimate users repeatedly
+            revisiting sheets stay under the threshold because only distinct paths
+            count. The threshold of 150 is provisional (observed ~166/h during
+            the 2026-12-21 crawl). The rule resolves automatically once an hour
+            passes below 150 distinct pages.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-logs.md#mass-catalog-scraping-above-150-pages-in-1-hour
