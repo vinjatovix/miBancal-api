@@ -1317,10 +1317,12 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Add a catch-all after the routes that answers every unmatched path, root included, with 404 and the ApiErrorResponse JSON body. Unmatched requests stay measured, rate limited and logged as http.route unmatched.
   ```
 
-## Iteration 45i (Proposal, unscheduled): Watch Heavy Readers and Crawlers
+## Iteration 45i: Watch Heavy Readers and Crawlers
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
+- **Status**: ✅ Delivered (2026-12-21, branch `138-watch-heavy-readers`). The Security row of `Agro · Logs` gains three panels for successful requests, self-declared bots and catalog detail reads, and the production alert `Mass catalog scraping above 150 pages in 1 hour` fires when a client reads more than 150 distinct catalog pages in one hour.
+- **Follow-up (2026-12-21, not blocking closure)**: by 2027-02-15, review the threshold of 150 against real catalog reading traffic in Grafana Cloud and adjust it in the rule file, both runbooks and the module spec together.
 - **Value delivered**: A client that reads the public catalog page by page (a crawler, or someone copying the curated data) shows up on the dashboard and raises an alert, even though every one of its requests succeeds.
 - **Why**: The **Security** row of `Agro · Logs` ([Iteration 45g](#iteration-45g-watch-attacks-and-unusual-requests)) only looks at failures: unmatched paths, `401`/`403`, rate limits reached. A scraper gets `200` on every request and stays under the global limiter (300 requests in 15 minutes per address), so it appears on no panel. On 2026-12-21 `ExaSearchBot` read about 500 catalog pages in three hours, and it was found by reading a single log line. The catalog is published under CC BY-NC 4.0 since that day (front legal notice): copying it for commercial use is not allowed, and that cannot be enforced if nobody sees it happen.
 - **Definition of Done**:

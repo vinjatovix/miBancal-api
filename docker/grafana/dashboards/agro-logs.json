@@ -1279,6 +1279,315 @@
       ]
     },
     {
+      "id": 26,
+      "type": "table",
+      "title": "Clients with most successful requests",
+      "description": "The 10 client addresses and user agents behind most 2xx responses in the selected time range; heavy readers, search bots, and scrapers show up here.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 69
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": ["sum"],
+          "fields": "",
+          "countRows": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "client_address": 0,
+              "user_agent_original": 1,
+              "Value": 2,
+              "Value #A": 2
+            },
+            "renameByName": {
+              "client_address": "Client",
+              "user_agent_original": "User agent",
+              "Value": "Successful requests",
+              "Value #A": "Successful requests"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Successful requests",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "topk(10, sum by (client_address, user_agent_original) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code >= 200 and http_response_status_code < 300 [$__range])))",
+          "editorMode": "code",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "Requests from self-declared bots",
+      "description": "Requests where User-Agent contains bot, crawler, or spider, grouped by user agent over time.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 69
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (user_agent_original) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | user_agent_original =~ \"(?i).*(bot|crawler|spider).*\" [$__auto]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "{{user_agent_original}}"
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "type": "table",
+      "title": "Catalog detail reads by client",
+      "description": "Top 20 client addresses reading public catalog detail sheets (/plants/:id, /families/:id, /anomalies/:id, /garden-inputs/:id).",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 77
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byType",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": ["sum"],
+          "fields": "",
+          "countRows": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "client_address": 0,
+              "Value": 1,
+              "Value #A": 1
+            },
+            "renameByName": {
+              "client_address": "Client",
+              "Value": "Catalog detail reads",
+              "Value #A": "Catalog detail reads"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Catalog detail reads",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "topk(20, sum by (client_address) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_response_status_code = 200 | http_route =~ \"/api/v1/(plants|families|anomalies|garden-inputs)/:id\" [$__range])))",
+          "editorMode": "code",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
       "id": 16,
       "type": "row",
       "title": "Services",
@@ -1287,7 +1596,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 69
+        "y": 85
       },
       "panels": []
     },
@@ -1303,7 +1612,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 70
+        "y": 86
       },
       "fieldConfig": {
         "defaults": {
@@ -1357,7 +1666,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 70
+        "y": 86
       },
       "fieldConfig": {
         "defaults": {
@@ -1412,7 +1721,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 78
+        "y": 94
       },
       "fieldConfig": {
         "defaults": {
@@ -1474,7 +1783,7 @@
         "h": 8,
         "w": 20,
         "x": 4,
-        "y": 78
+        "y": 94
       },
       "options": {
         "showTime": true,
