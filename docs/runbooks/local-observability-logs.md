@@ -181,7 +181,7 @@ When alert rule `agro-mass-catalog-scraping` fires, a single client address has 
 ```logql
 count by (client_address) (
   sum by (client_address, url_path) (
-    count_over_time({deployment_environment_name="local", service_name="agro-api"} | json | http_response_status_code = 200 | http_route =~ "/api/v1/(plants|families|anomalies|garden-inputs)/:id" [1h])
+    count_over_time({deployment_environment_name="local", service_name="agro-api"} | http_response_status_code = 200 | http_route =~ "/api/v1/(plants|families|anomalies|garden-inputs)/:id" [1h])
   )
 ) > 150
 ```
