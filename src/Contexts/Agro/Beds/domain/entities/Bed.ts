@@ -12,6 +12,7 @@ import {
 } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { PositiveNumber } from '../../../../shared/domain/valueObject/PositiveNumber.js';
+import { canvasConflicts } from '../../../Locations/domain/services/canvasConflicts.js';
 import type {
   Figure,
   ShapeOutline
@@ -269,6 +270,15 @@ export class Bed extends AggregateRoot<BedId> {
     this.commit({ environment: 'greenhouse' }, actor, at);
   }
 
+  leaveGreenhouse(actor: string, at: Date): void {
+    if (this.isDeleted) {
+      throw new DomainConflictException('Cannot reclassify a deleted bed');
+    }
+    if (this.props.environment !== 'greenhouse') return;
+
+    this.commit({ environment: 'outdoor' }, actor, at);
+  }
+
   /**
    * Sets/replaces the geographic coordinates snapshot (`geo`) or clears it (`null`),
    * mirroring `rename`/`reshape`. No-op when the resolved snapshot does not change.
@@ -327,6 +337,23 @@ export class Bed extends AggregateRoot<BedId> {
     return nextProps;
   }
 
+  private assertCanRelocateTo(targetLocationId: string): void {
+    if (!this.props.locationId || this.props.locationId === targetLocationId) {
+      return;
+    }
+
+    const isMobile =
+      this.props.bedType === 'container' || this.props.bedType === 'seedbed';
+    if (!isMobile) {
+      throw canvasConflicts.immovableBedType({
+        bedId: this.id,
+        ...(this.props.bedType !== undefined
+          ? { bedType: this.props.bedType }
+          : {})
+      });
+    }
+  }
+
   /**
    * Relocates the bed to another location and updates the geographic coordinates snapshot atomically.
    */
@@ -338,6 +365,16 @@ export class Bed extends AggregateRoot<BedId> {
   ): void {
     if (this.isDeleted) {
       throw new DomainConflictException('Cannot relocate a deleted bed');
+    }
+
+    this.assertCanRelocateTo(locationId);
+
+    if (
+      this.props.locationId &&
+      this.props.locationId !== locationId &&
+      this.props.environment === 'greenhouse'
+    ) {
+      this.leaveGreenhouse(user, at);
     }
 
     const before = {

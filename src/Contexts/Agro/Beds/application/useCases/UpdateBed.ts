@@ -102,7 +102,7 @@ export class UpdateBed {
       actor: user.username,
       at
     });
-    await this.write(bed, before, location);
+    await this.write(bed, before, location, user.id);
 
     return attachCropsToBed(this.plantInstanceRepository, bed, user.id, {
       embedCrops: false
@@ -147,7 +147,8 @@ export class UpdateBed {
   private async write(
     bed: Bed,
     before: BedPrimitives,
-    location: Location | undefined
+    location: Location | undefined,
+    userId: string
   ): Promise<void> {
     const after = bedDomainMapper.toPrimitives(bed);
     // Always called: an empty diff is still confirmed against storage.
@@ -158,6 +159,19 @@ export class UpdateBed {
       location === undefined
         ? await update()
         : await this.unitOfWork.run(async () => {
+            if (before.locationId && before.locationId !== bed.locationId) {
+              const originLocation =
+                await this.locationRepository.findOwnedActiveById(
+                  before.locationId,
+                  userId
+                );
+              if (originLocation) {
+                await this.locationRepository.conditionalIncrementVersion(
+                  originLocation.id,
+                  originLocation.version
+                );
+              }
+            }
             await this.locationRepository.conditionalIncrementVersion(
               location.id,
               location.version

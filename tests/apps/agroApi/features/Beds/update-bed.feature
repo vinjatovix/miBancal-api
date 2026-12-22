@@ -1032,7 +1032,7 @@ Feature: Update a bed
         Given a location named "Garden" exists
         And a location named "Orchard" exists
         And a greenhouse named "Tunnel" of 600 by 300 is placed at 0, 0 in location "Garden"
-        And a bed "North" with no type is placed at 550, 50 in location "Orchard"
+        And a bed "North" of type "container" is placed at 550, 50 in location "Orchard"
         And I use If-Match '"0"'
         When I send a PATCH user request to "/api/v1/beds/<North>" with body
             """
@@ -1043,4 +1043,41 @@ Feature: Update a bed
         And the response body should contain
             """
             { "errors": { "conflictType": "structureBoundary", "bedId": "<North>", "greenhouseId": "<Tunnel>" } }
+            """
+
+    Scenario Outline: An immovable bed cannot be relocated to another location
+        Given a location named "Garden" exists
+        And a location named "Orchard" exists
+        And a bed "Fixed" of type "<bedType>" is placed at 0, 0 in location "Garden"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Fixed>" with body
+            """
+            { "locationId": "<Orchard>" }
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "errors": { "conflictType": "immovableBedType", "bedId": "<Fixed>", "bedType": "<bedType>" } }
+            """
+
+        Examples:
+            | bedType    |
+            | in_ground  |
+            | raised_bed |
+
+    Scenario: A bed with no type cannot be relocated to another location
+        Given a location named "Garden" exists
+        And a location named "Orchard" exists
+        And a bed "Unclassified" with no type is placed at 0, 0 in location "Garden"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Unclassified>" with body
+            """
+            { "locationId": "<Orchard>" }
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "errors": { "conflictType": "immovableBedType", "bedId": "<Unclassified>" } }
             """

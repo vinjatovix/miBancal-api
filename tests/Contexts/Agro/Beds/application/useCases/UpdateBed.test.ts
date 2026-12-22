@@ -34,7 +34,7 @@ describe('UpdateBed', () => {
     email: random.email(),
     roles: ['user']
   };
-  const bed = BedFactory.fromUser(USER);
+  const bed = BedFactory.fromUser(USER, { bedType: 'container' });
 
   beforeEach(() => {
     repository = new BedRepositoryMock();
@@ -590,6 +590,67 @@ describe('UpdateBed', () => {
       expect(updated.locationId).toBe(newLocation.id);
       expect(updated.latitude).toBe(41.3879);
       expect(updated.longitude).toBe(2.1699);
+    });
+
+    it('increments the layout version of both origin and destination locations', async () => {
+      const origin = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 40.4168,
+        longitude: -3.7038
+      });
+      const target = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 41.3879,
+        longitude: 2.1699
+      });
+      locationRepository.addToStorage(origin);
+      locationRepository.addToStorage(target);
+
+      await useCase.execute({ id: bed.id, locationId: origin.id }, USER, [
+        bed.version
+      ]);
+
+      const originBefore = locationRepository.getStored(origin.id);
+      const targetBefore = locationRepository.getStored(target.id);
+
+      await useCase.execute({ id: bed.id, locationId: target.id }, USER, [
+        bed.version + 1
+      ]);
+
+      const originAfter = locationRepository.getStored(origin.id);
+      const targetAfter = locationRepository.getStored(target.id);
+
+      expect(originAfter?.version).toBe((originBefore?.version ?? 0) + 1);
+      expect(targetAfter?.version).toBe((targetBefore?.version ?? 0) + 1);
+    });
+
+    it('resets greenhouse environment to outdoor when relocating to another location outside a greenhouse', async () => {
+      const origin = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 40.4168,
+        longitude: -3.7038
+      });
+      const target = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 41.3879,
+        longitude: 2.1699
+      });
+      locationRepository.addToStorage(origin);
+      locationRepository.addToStorage(target);
+
+      await useCase.execute(
+        { id: bed.id, locationId: origin.id, environment: 'greenhouse' },
+        USER,
+        [bed.version]
+      );
+
+      const { bed: updated } = await useCase.execute(
+        { id: bed.id, locationId: target.id },
+        USER,
+        [bed.version + 1]
+      );
+
+      expect(updated.environment).toBe('outdoor');
     });
 
     it('should leave the snapshot unchanged when locationId is omitted', async () => {

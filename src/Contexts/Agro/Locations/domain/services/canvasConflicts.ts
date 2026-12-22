@@ -34,7 +34,20 @@ export const canvasConflicts = {
     new DomainConflictException('A bed inside a greenhouse is a greenhouse', {
       conflictType: 'greenhouseEnvironment',
       greenhouseId
-    })
+    }),
+
+  immovableBedType: (errors: {
+    bedId: string;
+    bedType?: string;
+  }): DomainConflictException =>
+    new DomainConflictException(
+      'Only mobile beds (containers and seedbeds) can be relocated to another location',
+      {
+        conflictType: 'immovableBedType',
+        bedId: errors.bedId,
+        ...(errors.bedType !== undefined ? { bedType: errors.bedType } : {})
+      }
+    )
 };
 
 /** `undefined` leaves the environment alone; `null` would clear it. */

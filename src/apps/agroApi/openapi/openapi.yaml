@@ -1371,10 +1371,12 @@ paths:
             The change is refused for one of these causes, read from
             `errors.conflictType`: `bounds` (an active crop would fall outside
             the new shape or size), `bedOverlap` (the new footprint overlaps
-            another placed bed of the same location) or `concurrentModification`
-            (the bed or its location changed at the same time; reload and
-            retry). An outdated `If-Match` version is `412`, not `409`. A name
-            is never the cause of a `409`.
+            another placed bed of the same location), `structureBoundary` (the
+            bed would cross a greenhouse wall), `immovableBedType` (only mobile
+            beds like containers and seedbeds can change location) or
+            `concurrentModification` (the bed or its location changed at the same
+            time; reload and retry). A stale `If-Match` version is a `412`, not a
+            `409`.
           content:
             application/json:
               schema:
@@ -9759,6 +9761,7 @@ components:
                 - structureBoundary
                 - greenhouseEnvironment
                 - concurrentModification
+                - immovableBedType
               description: >-
                 `bounds`: an active crop would fall outside the bed.
                 `bedOverlap`: the bed would overlap another placed bed.
@@ -9767,6 +9770,9 @@ components:
                 its environment cannot be anything else.
                 `concurrentModification`: the bed or its location was changed by
                 another request at the same time.
+                `immovableBedType`: only mobile beds (`container` or `seedbed`)
+                can change location; fixed ground beds or unclassified beds
+                cannot be relocated.
             cropId:
               type: string
               format: uuid
