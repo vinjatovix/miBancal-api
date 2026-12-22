@@ -733,7 +733,7 @@ describe('Bed (unit)', () => {
 
       it('keeps both attributes through the other bed changes', () => {
         const target = classifiedBed({
-          environment: 'greenhouse',
+          environment: 'outdoor',
           bedType: 'container'
         });
 
@@ -749,7 +749,7 @@ describe('Bed (unit)', () => {
         target.unplace('editor', AT);
 
         expect(heldClassification(target)).toEqual({
-          environment: 'greenhouse',
+          environment: 'outdoor',
           bedType: 'container'
         });
       });

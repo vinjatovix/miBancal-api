@@ -245,6 +245,16 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 - **Any inactive or soft-deleted plant instances (`status = 'removed'`) are completely ignored during this check**, allowing the user to resize a bed with erratas once they relocate or soft-delete any active plants physically violating the new borders.
 - **Decoupled Validation Responsibility (Orchestration Pattern):** The `Bed` aggregate itself does not query or load its own plant instances, maintaining the strict rule _'Bed MUST NOT contain plant business logic'_. Instead, the Application Layer use case (`UpdateBed`) orchestrates this validation: it fetches the Bed aggregate, retrieves active `PlantInstances` for that `bedId` from the standalone `PlantInstanceRepository`, and executes the boundary checking logic prior to executing the state mutation.
 
+### Relocation Semantics Across Locations
+
+- Relocating a bed (`PATCH /api/v1/beds/{id}` with a new `locationId`) is strictly restricted to mobile beds (`bedType: container` or `bedType: seedbed`).
+- Attempting to relocate an immovable bed (`in_ground`, `raised_bed`, or unclassified/fixed) is rejected with HTTP 409 Conflict (`conflictType: immovableBedType`).
+- Canvas placement (`position`, `rotation`) is preserved in the destination canvas unless explicitly unplaced (`position: null`). A collision with an existing placed bed in the destination is rejected with HTTP 409 (`conflictType: bedOverlap`).
+- Crossing greenhouse walls in destination triggers HTTP 409 (`conflictType: structureBoundary`). A bed leaving a greenhouse canvas resets its environment to `outdoor`.
+- Contained crops (`PlantInstance`) remain unchanged inside the bed, keeping their relative coordinates.
+- The layout version / ETag of both the origin and destination locations advance atomically upon relocation.
+- Greenhouses are location-scoped structures and cannot be relocated between locations.
+
 ### 7.4 Pre-computed Ecological Report Persistence & Eventual Consistency
 
 - To avoid $O(N^2)$ Euclidean computations and heavy MongoDB history scans during standard `GET` requests (such as rendering the Bed in KonvaJS), **the Bed aggregate root (or Bed read-model) holds a persisted snapshot of its own calculated `ecologicalReport`**.

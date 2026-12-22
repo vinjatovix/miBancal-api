@@ -58,7 +58,7 @@ const assertPlaceable = (position: BedPosition | null | undefined): void => {
 };
 
 const movedCanvas = (before: BedPrimitives, bed: Bed): boolean =>
-  (before.locationId ?? null) !== bed.locationId && bed.position !== undefined;
+  (before.locationId ?? null) !== bed.locationId;
 
 const editOf = (
   bed: Bed,
@@ -115,7 +115,7 @@ const settleAmongGreenhouses = async (
   greenhouseRepository: GreenhouseRepository,
   bed: Bed,
   { position, rotation }: { position: BedPosition; rotation: number },
-  { changes, userId, actor, at }: BedCanvasRequest
+  { changes, userId, actor, at, before }: BedCanvasRequest
 ): Promise<void> => {
   const walls = placedWalls(
     await greenhouseRepository.findActiveByLocation(bed.locationId!, userId)
@@ -137,6 +137,12 @@ const settleAmongGreenhouses = async (
       placement.greenhouseId
     );
     bed.enterGreenhouse(actor, at);
+  } else if (
+    placement.kind === 'outside' &&
+    before.locationId !== null &&
+    before.locationId !== bed.locationId
+  ) {
+    bed.leaveGreenhouse(actor, at);
   }
 };
 
@@ -188,12 +194,18 @@ const applyPlacement = (
   bed: Bed,
   { position, rotation, requestsPlacement }: CanvasEdit,
   northAngle: number | undefined,
-  { actor, at }: BedCanvasRequest
+  { actor, at, before }: BedCanvasRequest
 ): void => {
   if (!requestsPlacement) return;
 
-  if (position === undefined) bed.unplace(actor, at);
-  else bed.place(position, rotation, northAngle, actor, at);
+  if (position === undefined) {
+    bed.unplace(actor, at);
+    if (before.locationId !== null && before.locationId !== bed.locationId) {
+      bed.leaveGreenhouse(actor, at);
+    }
+  } else {
+    bed.place(position, rotation, northAngle, actor, at);
+  }
 };
 
 export const settleBedCanvas = async (

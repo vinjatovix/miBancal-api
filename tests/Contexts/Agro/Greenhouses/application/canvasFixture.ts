@@ -48,6 +48,7 @@ export const canvasFixture = () => {
         locationId: location.id,
         width: PositiveNumber.create(100),
         height: PositiveNumber.create(100),
+        bedType: 'container',
         ...(position && { position, rotation: 0 })
       });
       bedRepository.addToStorage(bed);
