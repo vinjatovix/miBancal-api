@@ -3670,9 +3670,11 @@ paths:
         `instance`, `plantInstanceId` is required, `bedId` is refused and the
         bed is the one the crop was in on `date`. `plantId` is required for the
         harvest of a bed, optional for the pruning of a bed and refused
-        otherwise. A day that has not started, a day the crop was in no bed, or
-        a plant, garden input or anomaly that is not active → 400. A bed or a
-        crop that is missing or not the owner's → 404. An id in use → 409.
+        otherwise. A day that has not started, a day the crop was in no bed, a
+        plant, garden input or anomaly that is not active, or a treatment target
+        incompatible with the anomaly's category (e.g. `pest` target for a
+        `disease` anomaly) → 400. A bed or a crop that is missing or not the
+        owner's → 404. An id in use → 409.
       security:
         - bearerAuth: []
       requestBody:
@@ -13431,6 +13433,12 @@ components:
             - pest
             - fungus
             - disease
+          description: >
+            Biological target fought by the treatment. When `anomalySlug` is
+            provided, `target` must be compatible with the anomaly's category:
+            `pest` allows only `pest`; `disease` allows `fungus` or `disease`;
+            `disorder` allows any target (`pest`, `fungus`, `disease`). An
+            incompatible target is rejected with HTTP 400 (`details.target`).
         product:
           $ref: '#/components/schemas/LoggedProduct'
         amount:
