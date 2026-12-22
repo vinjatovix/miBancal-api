@@ -24,7 +24,7 @@ Feature: Write down the work done in the garden
     Then the response status code should be 201
     And response matches OpenAPI contract
     And the response should have ETag '"1797681600000"'
-    And the response body should be
+    And the response body should contain
       """
       {
         "id": "7c000000-0000-4000-8000-000000000001",

@@ -1081,3 +1081,21 @@ Feature: Update a bed
             """
             { "errors": { "conflictType": "immovableBedType", "bedId": "<Unclassified>" } }
             """
+
+    Scenario: Relocating a bed does not insert entries into the cultivation log
+        Given a location named "Garden" exists
+        And a location named "Orchard" exists
+        And a bed "Mobile" of type "container" is placed at 0, 0 in location "Garden"
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/beds/<Mobile>" with body
+            """
+            { "locationId": "<Orchard>" }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When I send a GET user request to "/api/v1/cultivation-log-entries"
+        Then the response status code should be 200
+        And the response body should contain
+            """
+            { "data": [] }
+            """

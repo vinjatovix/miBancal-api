@@ -362,6 +362,10 @@ const toCultivationLogEntryExport = (
   id: entry.id,
   scope: entry.scope,
   bedId: entry.bedId,
+  ...optional('bedName', entry.bedName),
+  ...optional('locationId', entry.locationId),
+  ...optional('locationName', entry.locationName),
+  ...optional('originBedName', entry.originBedName),
   ...optional('plantInstanceId', entry.plantInstanceId),
   ...optional(
     'plant',

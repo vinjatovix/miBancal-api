@@ -37,7 +37,8 @@ import type {
   DeleteCultivationLogEntry,
   GetCultivationLogEntryById,
   ListCultivationLogEntries,
-  RecordCultivationLogEntry
+  RecordCultivationLogEntry,
+  RecordTransplantOnPlantInstanceTransplanted
 } from '../../../Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { MongoCultivationLogEntryRepository } from '../../../Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import type { CultivationLogEntryPersistenceMapper } from '../../../Contexts/Agro/CultivationLogs/mappers/interfaces/CultivationLogEntryPersistenceMapper.js';
@@ -485,6 +486,7 @@ export type ContainerCradle = {
   deleteLocation: DeleteLocation;
   createReminder: CreateReminder;
   recordCultivationLogEntry: RecordCultivationLogEntry;
+  recordTransplantOnPlantInstanceTransplanted: RecordTransplantOnPlantInstanceTransplanted;
   deleteCultivationLogEntry: DeleteCultivationLogEntry;
   getCultivationLogEntryById: GetCultivationLogEntryById;
   listCultivationLogEntries: ListCultivationLogEntries;

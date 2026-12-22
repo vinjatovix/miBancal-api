@@ -116,7 +116,7 @@ Seedlings sown in a seedbed are moved to a garden bed, possibly in another locat
 - **Space**: each position is checked with the placement rule of the target bed (spatial.md), against its crops and the other items going there; crops of the request that leave a bed do not occupy it, so two crops can swap beds.
 - **Sowing-day bound**: once transplanted, a sowing-day correction (`PATCH`, single or batch) may not be later than the **first** transplant (same day allowed); neither may a bought seedling's `plantedAt`.
 - **Thinning/Discarding:** a seedling discarded when thinning or pricking out is removed with the reason `thinned`; it counts as germinated in its lot's ratio, as it sprouted in the seedbed.
-- **Out of scope**: the cultivation-log `transplant` entry (left to a consumer of the event) and hardening off.
+- **Cultivation log**: each committed move automatically records a `transplant` entry in the cultivation log for that crop with its date, destination bed, origin bed and location. Hardening off remains out of scope.
 
 ---
 

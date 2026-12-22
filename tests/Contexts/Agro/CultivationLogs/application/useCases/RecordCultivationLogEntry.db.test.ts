@@ -16,6 +16,7 @@ import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contex
 import type { MongoCultivationLogEntryDocument } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
 import type { GardenInputRepository } from '../../../../../../src/Contexts/Agro/GardenInputs/domain/repositories/interfaces/GardenInputRepository.js';
 import { MongoGardenInputRepository } from '../../../../../../src/Contexts/Agro/GardenInputs/infrastructure/persistence/MongoGardenInputRepository.js';
+import { MongoLocationRepository } from '../../../../../../src/Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
@@ -60,6 +61,7 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
         MongoCultivationLogEntryRepository
       ).singleton(),
       gardenInputRepository: asClass(MongoGardenInputRepository).singleton(),
+      locationRepository: asClass(MongoLocationRepository).singleton(),
       plantInstanceRepository: asClass(
         MongoPlantInstanceRepository
       ).singleton(),

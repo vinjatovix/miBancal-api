@@ -175,6 +175,10 @@ export type ExportedCultivationLogEntry = {
   readonly id: string;
   readonly scope: CultivationLogScope;
   readonly bedId: string;
+  readonly bedName?: string;
+  readonly locationId?: string;
+  readonly locationName?: string;
+  readonly originBedName?: string;
   readonly plantInstanceId?: string;
   readonly plant?: CatalogPlantReference;
   readonly type: CultivationLogType;
