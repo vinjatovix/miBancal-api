@@ -363,6 +363,30 @@ describe('ExportPersonalData', () => {
       }
     });
 
+    it('includes snapshots in exported cultivation log entries', async () => {
+      const { id: userId } = account();
+      const entry = CultivationLogEntryMother.of(
+        { type: 'transplant', scope: 'instance' },
+        {
+          userId,
+          bedName: 'Bancal Destino',
+          locationId: '01a29fc8-f176-7689-9023-517d214ebdf3',
+          locationName: 'Huerto Principal',
+          originBedName: 'Bancal Origen'
+        }
+      );
+      cultivationLogEntryRepository.addToStorage(entry);
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]?.bedName).toBe('Bancal Destino');
+      expect(cultivationLogEntries[0]?.locationId).toBe(
+        '01a29fc8-f176-7689-9023-517d214ebdf3'
+      );
+      expect(cultivationLogEntries[0]?.locationName).toBe('Huerto Principal');
+      expect(cultivationLogEntries[0]?.originBedName).toBe('Bancal Origen');
+    });
+
     it('flattens bookmarks and exports likes with the moment they were made', async () => {
       const { id: userId } = account();
       const bookmarkedPlant = randomPlantId();

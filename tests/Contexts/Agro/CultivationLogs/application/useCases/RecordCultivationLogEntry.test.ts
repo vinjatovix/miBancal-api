@@ -22,6 +22,8 @@ import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js'
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { GardenInputRepositoryMock } from '../../../GardenInputs/__mocks__/GardenInputRepositoryMock.js';
 import { GardenInputMother } from '../../../GardenInputs/domain/mothers/GardenInputMother.js';
+import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
+import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
@@ -36,6 +38,7 @@ const ANOMALY_FIELD = 'details.anomalySlug';
 describe('RecordCultivationLogEntry', () => {
   let cultivationLogEntryRepository: CultivationLogEntryRepositoryMock;
   let bedRepository: BedRepositoryMock;
+  let locationRepository: LocationRepositoryMock;
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let plantRepository: PlantRepositoryMock;
   let activePlant: Plant;
@@ -49,6 +52,7 @@ describe('RecordCultivationLogEntry', () => {
   beforeEach(() => {
     cultivationLogEntryRepository = new CultivationLogEntryRepositoryMock();
     bedRepository = new BedRepositoryMock();
+    locationRepository = new LocationRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     plantRepository = new PlantRepositoryMock();
     activePlant = PlantFactory.create();
@@ -61,6 +65,7 @@ describe('RecordCultivationLogEntry', () => {
     useCase = new RecordCultivationLogEntry({
       cultivationLogEntryRepository,
       bedRepository,
+      locationRepository,
       plantInstanceRepository,
       plantRepository,
       gardenInputRepository,
@@ -203,6 +208,8 @@ describe('RecordCultivationLogEntry', () => {
         ...input,
         bedName: bed.name.value,
         locationId: bed.locationId,
+        locationName: null,
+        originBedName: null,
         cropsSnapshot: [],
         recordedAt: NOW
       });
@@ -289,6 +296,8 @@ describe('RecordCultivationLogEntry', () => {
         bedId: crop.bedId,
         bedName: null,
         locationId: null,
+        locationName: null,
+        originBedName: null,
         cropsSnapshot: [
           {
             plantInstanceId: crop.id,
@@ -307,6 +316,15 @@ describe('RecordCultivationLogEntry', () => {
 
     it('captures bed name, location and crop species in the snapshot when recording on a crop', async () => {
       const bed = ownedBed();
+      const location = LocationFactory.domainBase({ userId: bed.userId });
+      locationRepository.addToStorage(location);
+      const bedWithLocation = BedFactory.create({
+        id: bed.id,
+        userId: bed.userId,
+        name: bed.name,
+        locationId: location.id
+      });
+      bedRepository.addToStorage(bedWithLocation);
       const crop = ownedCrop(
         PlantInstanceMother.create({ bedId: bed.id, userId: bed.userId })
       );
@@ -315,13 +333,50 @@ describe('RecordCultivationLogEntry', () => {
       const entry = await useCase.execute(input);
 
       expect(entry.bedName).toBe(bed.name.value);
-      expect(entry.locationId).toBe(bed.locationId);
+      expect(entry.locationId).toBe(location.id);
+      expect(entry.locationName).toBe(location.name);
       expect(entry.cropsSnapshot).toEqual([
         {
           plantInstanceId: crop.id,
           plantId: crop.plantId
         }
       ]);
+    });
+
+    it('resolves historical bedName even when the bed was soft-deleted', async () => {
+      const bed = BedFactory.create({ deleted: true, deletedAt: NOW });
+      bedRepository.addToStorage(bed);
+      const crop = ownedCrop(
+        PlantInstanceMother.create({ bedId: bed.id, userId: bed.userId })
+      );
+      const input = onCrop(crop, 'watering');
+
+      const entry = await useCase.execute(input);
+
+      expect(entry.bedName).toBe(bed.name.value);
+    });
+
+    it('resolves originBedName when recording a transplant on a crop', async () => {
+      const destinationBed = ownedBed();
+      const originBed = BedFactory.create({ userId: destinationBed.userId });
+      bedRepository.addToStorage(originBed);
+      const moveDate = '2026-11-01';
+      const crop = ownedCrop(
+        PlantInstanceMother.withTransplants(
+          [originBed.id, destinationBed.id],
+          [moveDate],
+          { userId: destinationBed.userId }
+        )
+      );
+      const input = onCrop(crop, 'transplant', {
+        date: moveDate,
+        details: { fromBedId: originBed.id, toBedId: destinationBed.id }
+      });
+
+      const entry = await useCase.execute(input);
+
+      expect(entry.originBedName).toBe(originBed.name.value);
+      expect(entry.bedName).toBe(destinationBed.name.value);
     });
 
     it('accepts a removed crop on the last day of its stay', async () => {

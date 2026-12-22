@@ -8,6 +8,8 @@ import type { AnomalyRepository } from '../../../Anomalies/domain/repositories/i
 import type { BedId } from '../../../Beds/domain/BedId.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { GardenInputRepository } from '../../../GardenInputs/domain/repositories/interfaces/GardenInputRepository.js';
+import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
+import type { PlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { PlantId } from '../../../Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
@@ -20,6 +22,7 @@ import type { RecordCultivationLogEntryInput } from './interfaces/RecordCultivat
 export type RecordCultivationLogEntryDependencies = {
   cultivationLogEntryRepository: CultivationLogEntryRepository;
   bedRepository: BedRepository;
+  locationRepository: LocationRepository;
   plantInstanceRepository: PlantInstanceRepository;
   plantRepository: PlantRepository;
   gardenInputRepository: GardenInputRepository;
@@ -32,6 +35,7 @@ export type RecordCultivationLogEntryDependencies = {
 export class RecordCultivationLogEntry {
   private readonly cultivationLogEntryRepository: CultivationLogEntryRepository;
   private readonly bedRepository: BedRepository;
+  private readonly locationRepository: LocationRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly plantRepository: PlantRepository;
   private readonly gardenInputRepository: GardenInputRepository;
@@ -43,6 +47,7 @@ export class RecordCultivationLogEntry {
   constructor({
     cultivationLogEntryRepository,
     bedRepository,
+    locationRepository,
     plantInstanceRepository,
     plantRepository,
     gardenInputRepository,
@@ -53,6 +58,7 @@ export class RecordCultivationLogEntry {
   }: RecordCultivationLogEntryDependencies) {
     this.cultivationLogEntryRepository = cultivationLogEntryRepository;
     this.bedRepository = bedRepository;
+    this.locationRepository = locationRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.plantRepository = plantRepository;
     this.gardenInputRepository = gardenInputRepository;
@@ -70,8 +76,14 @@ export class RecordCultivationLogEntry {
     const userId = createUserId(input.userId);
     const reported = ReportedWork.create(input, recordedAt);
 
-    const { bedId, bedName, locationId, cropsSnapshot } =
-      await this.resolveTargetEntities(reported, userId);
+    const {
+      bedId,
+      bedName,
+      locationId,
+      locationName,
+      originBedName,
+      cropsSnapshot
+    } = await this.resolveTargetEntities(reported, userId);
     await this.assertPlantIsActive(reported.plantId);
     await this.assertGardenInputIsActive(reported.work.gardenInputSlug);
     const anomalyCategory = await this.categoryOf(reported.work.anomalySlug);
@@ -85,6 +97,8 @@ export class RecordCultivationLogEntry {
       recordedAt,
       bedName,
       locationId,
+      locationName,
+      originBedName,
       cropsSnapshot
     });
     await this.storeAndAnnounce(entry);
@@ -104,48 +118,76 @@ export class RecordCultivationLogEntry {
     });
   }
 
-  private async resolveTargetEntities(
-    reported: ReportedWork,
+  private async resolveLocationName(
+    locationId: string | null | undefined,
     userId: UserId
-  ): Promise<{
-    bedId: BedId;
-    bedName: string | null;
-    locationId: string | null;
-    cropsSnapshot: Array<{ plantInstanceId: string; plantId: string }>;
-  }> {
-    const { state } = reported.target;
+  ): Promise<string | null> {
+    if (!locationId) return null;
+    const [location] = await this.locationRepository.findOwnedByIds(
+      [locationId],
+      userId
+    );
+    return location?.name ?? null;
+  }
 
-    if (state.scope === 'bed') {
-      const bed = ensureFound(
-        await this.bedRepository.findOwnedActiveById(state.bedId, userId),
-        'Bed',
-        state.bedId
-      );
+  private async resolveOriginBedName(
+    fromBedId: BedId | undefined,
+    userId: UserId
+  ): Promise<string | null> {
+    if (!fromBedId) return null;
+    const [originBed] = await this.bedRepository.findOwnedByIds(
+      [fromBedId],
+      userId
+    );
+    return originBed?.name.value ?? null;
+  }
 
-      return {
-        bedId: bed.id,
-        bedName: bed.name.value,
-        locationId: bed.locationId ?? null,
-        cropsSnapshot: []
-      };
-    }
+  private async resolveBedScopeTarget(bedId: BedId, userId: UserId) {
+    const bed = ensureFound(
+      await this.bedRepository.findOwnedActiveById(bedId, userId),
+      'Bed',
+      bedId
+    );
+    const locationName = await this.resolveLocationName(bed.locationId, userId);
 
+    return {
+      bedId: bed.id,
+      bedName: bed.name.value,
+      locationId: bed.locationId ?? null,
+      locationName,
+      originBedName: null,
+      cropsSnapshot: []
+    };
+  }
+
+  private async resolveCropScopeTarget(
+    reported: ReportedWork,
+    plantInstanceId: PlantInstanceId,
+    userId: UserId
+  ) {
     const crop = ensureFound(
-      await this.plantInstanceRepository.findOwnedById(
-        state.plantInstanceId,
-        userId
-      ),
+      await this.plantInstanceRepository.findOwnedById(plantInstanceId, userId),
       'PlantInstance',
-      state.plantInstanceId
+      plantInstanceId
     );
 
     const bedId = reported.bedIn(crop);
-    const bed = await this.bedRepository.findOwnedActiveById(bedId, userId);
+    const [bed] = await this.bedRepository.findOwnedByIds([bedId], userId);
+    const locationName = await this.resolveLocationName(
+      bed?.locationId,
+      userId
+    );
+    const originBedName = await this.resolveOriginBedName(
+      reported.work.bedChange?.fromBedId,
+      userId
+    );
 
     return {
       bedId,
       bedName: bed?.name.value ?? null,
       locationId: bed?.locationId ?? null,
+      locationName,
+      originBedName,
       cropsSnapshot: [
         {
           plantInstanceId: crop.id,
@@ -153,6 +195,24 @@ export class RecordCultivationLogEntry {
         }
       ]
     };
+  }
+
+  private async resolveTargetEntities(
+    reported: ReportedWork,
+    userId: UserId
+  ): Promise<{
+    bedId: BedId;
+    bedName: string | null;
+    locationId: string | null;
+    locationName: string | null;
+    originBedName: string | null;
+    cropsSnapshot: Array<{ plantInstanceId: string; plantId: string }>;
+  }> {
+    const { state } = reported.target;
+
+    return state.scope === 'bed'
+      ? this.resolveBedScopeTarget(state.bedId, userId)
+      : this.resolveCropScopeTarget(reported, state.plantInstanceId, userId);
   }
 
   private async assertPlantIsActive(

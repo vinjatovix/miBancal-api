@@ -235,7 +235,7 @@ describe('CultivationLogEntry', () => {
   });
 
   describe('recording work with historical entity snapshots', () => {
-    it('returns bedName, locationId and cropsSnapshot through getters when provided', () => {
+    it('returns snapshots through getters when provided', () => {
       const {
         id: _id,
         userId: _userId,
@@ -243,6 +243,8 @@ describe('CultivationLogEntry', () => {
       } = CultivationLogEntryMother.input(BED_WATERING);
       const bedName = 'Bancal Tomates Norte';
       const locationId = 'location-123';
+      const locationName = 'Huerto Principal';
+      const originBedName = 'Bancal Semillero';
       const cropsSnapshot: CropSnapshot[] = [
         {
           plantInstanceId: randomPlantInstanceId(),
@@ -258,15 +260,19 @@ describe('CultivationLogEntry', () => {
         recordedAt: NOW,
         bedName,
         locationId,
+        locationName,
+        originBedName,
         cropsSnapshot
       });
 
       expect(entry.bedName).toBe(bedName);
       expect(entry.locationId).toBe(locationId);
+      expect(entry.locationName).toBe(locationName);
+      expect(entry.originBedName).toBe(originBedName);
       expect(entry.cropsSnapshot).toStrictEqual(cropsSnapshot);
     });
 
-    it('preserves bedName, locationId and cropsSnapshot in primitives when provided', () => {
+    it('preserves snapshots in primitives when provided', () => {
       const {
         id: _id,
         userId: _userId,
@@ -274,6 +280,8 @@ describe('CultivationLogEntry', () => {
       } = CultivationLogEntryMother.input(BED_WATERING);
       const bedName = 'Bancal Tomates Norte';
       const locationId = 'location-123';
+      const locationName = 'Huerto Principal';
+      const originBedName = 'Bancal Semillero';
       const cropsSnapshot: CropSnapshot[] = [
         {
           plantInstanceId: randomPlantInstanceId(),
@@ -289,17 +297,21 @@ describe('CultivationLogEntry', () => {
         recordedAt: NOW,
         bedName,
         locationId,
+        locationName,
+        originBedName,
         cropsSnapshot
       });
 
       expect(entry.toPrimitives()).toMatchObject({
         bedName,
         locationId,
+        locationName,
+        originBedName,
         cropsSnapshot
       });
     });
 
-    it('returns null for bedName and locationId and empty array for cropsSnapshot when omitted', () => {
+    it('returns null for optional names and empty array for cropsSnapshot when omitted', () => {
       const {
         id: _id,
         userId: _userId,
@@ -316,10 +328,12 @@ describe('CultivationLogEntry', () => {
 
       expect(entry.bedName).toBeNull();
       expect(entry.locationId).toBeNull();
+      expect(entry.locationName).toBeNull();
+      expect(entry.originBedName).toBeNull();
       expect(entry.cropsSnapshot).toStrictEqual([]);
     });
 
-    it('does not include bedName, locationId or cropsSnapshot in primitives when omitted', () => {
+    it('does not include snapshots in primitives when omitted', () => {
       const {
         id: _id,
         userId: _userId,
@@ -338,8 +352,131 @@ describe('CultivationLogEntry', () => {
 
       expect(primitives).not.toHaveProperty('bedName');
       expect(primitives).not.toHaveProperty('locationId');
+      expect(primitives).not.toHaveProperty('locationName');
+      expect(primitives).not.toHaveProperty('originBedName');
       expect(primitives).not.toHaveProperty('cropsSnapshot');
     });
+  });
+
+  describe('restoring historical location and origin bed snapshots from primitives', () => {
+    it.each([
+      [
+        'locationName',
+        { locationName: 'Huerto Principal' },
+        'Huerto Principal',
+        (entry: CultivationLogEntry) => entry.locationName
+      ],
+      [
+        'originBedName',
+        { originBedName: 'Bancal Semillero' },
+        'Bancal Semillero',
+        (entry: CultivationLogEntry) => entry.originBedName
+      ]
+    ] as const)(
+      'exposes %s through its getter when provided in primitives',
+      (_field, overrides, value, getter) => {
+        const stored = CultivationLogEntryMother.primitives(
+          BED_WATERING,
+          overrides
+        );
+
+        const entry = CultivationLogEntry.fromPrimitives(stored);
+
+        expect(getter(entry)).toBe(value);
+      }
+    );
+
+    it.each([
+      [
+        'locationName',
+        { locationName: 'Huerto Principal' },
+        'Huerto Principal'
+      ],
+      [
+        'originBedName',
+        { originBedName: 'Bancal Semillero' },
+        'Bancal Semillero'
+      ]
+    ] as const)(
+      'preserves %s in primitives when provided',
+      (field, overrides, value) => {
+        const stored = CultivationLogEntryMother.primitives(
+          BED_WATERING,
+          overrides
+        );
+
+        const entry = CultivationLogEntry.fromPrimitives(stored);
+
+        expect(entry.toPrimitives()[field]).toBe(value);
+      }
+    );
+
+    it.each([
+      ['locationName', (entry: CultivationLogEntry) => entry.locationName],
+      ['originBedName', (entry: CultivationLogEntry) => entry.originBedName]
+    ] as const)(
+      'returns null for %s when omitted in primitives',
+      (_field, getter) => {
+        const stored = CultivationLogEntryMother.primitives(BED_WATERING);
+
+        const entry = CultivationLogEntry.fromPrimitives(stored);
+
+        expect(getter(entry)).toBeNull();
+      }
+    );
+
+    it.each([
+      [
+        'locationName',
+        { locationName: null },
+        (entry: CultivationLogEntry) => entry.locationName
+      ],
+      [
+        'originBedName',
+        { originBedName: null },
+        (entry: CultivationLogEntry) => entry.originBedName
+      ]
+    ] as const)(
+      'returns null for %s when explicitly null in primitives',
+      (_field, overrides, getter) => {
+        const stored = CultivationLogEntryMother.primitives(
+          BED_WATERING,
+          overrides
+        );
+
+        const entry = CultivationLogEntry.fromPrimitives(stored);
+
+        expect(getter(entry)).toBeNull();
+      }
+    );
+
+    it.each(['locationName', 'originBedName'] as const)(
+      'does not include %s in primitives when omitted',
+      (field) => {
+        const stored = CultivationLogEntryMother.primitives(BED_WATERING);
+
+        const entry = CultivationLogEntry.fromPrimitives(stored);
+
+        expect(entry.toPrimitives()).not.toHaveProperty(field);
+      }
+    );
+
+    it.each([
+      ['locationName', { locationName: null }],
+      ['originBedName', { originBedName: null }]
+    ] as const)(
+      'preserves null for %s in primitives when explicitly null',
+      (field, overrides) => {
+        const stored = CultivationLogEntryMother.primitives(
+          BED_WATERING,
+          overrides
+        );
+
+        const entry = CultivationLogEntry.fromPrimitives(stored);
+
+        expect(entry.toPrimitives()[field]).toBeNull();
+      }
+    );
   });
 
   describe('announcing the recorded work', () => {

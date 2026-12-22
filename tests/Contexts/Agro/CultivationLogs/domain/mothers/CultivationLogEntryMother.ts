@@ -29,6 +29,8 @@ export type EntryOverrides = Partial<
     | 'recordedAt'
     | 'bedName'
     | 'locationId'
+    | 'locationName'
+    | 'originBedName'
     | 'cropsSnapshot'
   >
 >;

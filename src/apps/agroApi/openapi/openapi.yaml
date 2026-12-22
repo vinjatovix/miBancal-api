@@ -1338,7 +1338,16 @@ paths:
       description: >
         Partial update. Check order — authentication, If-Match, then request
         validation. `locationId` can be replaced with another valid location
-        UUID, but setting `locationId: null` is rejected (400).
+        UUID to relocate the bed, but setting `locationId: null` is rejected (400).
+        Relocating between locations is strictly restricted to mobile beds (`container`
+        or `seedbed`); immovable beds are rejected with 409 (`immovableBedType`).
+        Canvas placement (`position`, `rotation`) and relative coordinates of active
+        crops are preserved in the destination canvas. Overlap with an existing placed
+        bed (`bedOverlap`) or crossing greenhouse walls (`structureBoundary`) in the
+        destination canvas triggers 409. Leaving a greenhouse resets `environment` to
+        `outdoor`. Layout versions of both origin and destination advance atomically.
+        Relocation is tracked via domain events and bed audit history; it does not
+        generate entries in the cultivation log.
       security:
         - bearerAuth: []
       parameters:
@@ -2352,7 +2361,9 @@ paths:
         of the request that leave a bed do not occupy it. All or nothing: any
         failed check refuses the whole request, and every bed that gains or
         loses a crop raises its version once. One `plant-instance.transplanted`
-        event is published per moved crop, only if the move is committed.
+        event is published per moved crop, only if the move is committed. Each
+        committed transplant automatically records a corresponding `transplant`
+        entry in the cultivation log.
       operationId: transplantPlantInstances
       security:
         - bearerAuth: []
@@ -7876,8 +7887,14 @@ components:
           type: string
           format: uuid
           description: >
-            Relocates bed to another owned active location. Null is rejected
-            (400). Omitted leaves location and snapshot unchanged.
+            Relocates bed to another owned active location. Null is rejected (400).
+            Omitted leaves location unchanged. Relocation is restricted to mobile beds
+            (`container`, `seedbed`); immovable beds return 409 (`immovableBedType`).
+            Preserves placement (`position`, `rotation`) and crops. Checked against
+            `bedOverlap` and `structureBoundary` in the destination canvas. Leaving a
+            greenhouse resets `environment` to `outdoor`. Atomically advances layout
+            versions of both locations. Relocation is recorded in bed audit history,
+            not in the cultivation log.
         position:
           nullable: true
           oneOf:
@@ -12540,6 +12557,19 @@ components:
           type: string
           format: uuid
           description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
         plantInstanceId:
           type: string
           format: uuid
@@ -12622,6 +12652,12 @@ components:
           type: string
           format: uuid
           description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
           description: Snapshot of crops involved in the entry at recording time.
@@ -12675,6 +12711,12 @@ components:
           type: string
           format: uuid
           description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
           description: Snapshot of crops involved in the entry at recording time.
@@ -12727,6 +12769,12 @@ components:
           type: string
           format: uuid
           description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
           description: Snapshot of crops involved in the entry at recording time.
@@ -12783,6 +12831,12 @@ components:
           type: string
           format: uuid
           description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
           description: Snapshot of crops involved in the entry at recording time.
@@ -12840,6 +12894,12 @@ components:
           type: string
           format: uuid
           description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
           description: Snapshot of crops involved in the entry at recording time.
@@ -12896,6 +12956,12 @@ components:
           type: string
           format: uuid
           description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
           description: Snapshot of crops involved in the entry at recording time.
@@ -12949,6 +13015,12 @@ components:
           type: string
           format: uuid
           description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
           description: Snapshot of crops involved in the entry at recording time.

@@ -24,6 +24,8 @@ export type CultivationLogEntryPrimitives = {
   recordedAt: Date;
   bedName?: string | null;
   locationId?: string | null;
+  locationName?: string | null;
+  originBedName?: string | null;
   cropsSnapshot?: CropSnapshot[];
 };
 

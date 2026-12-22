@@ -23,6 +23,8 @@ const entryFields = {
   bedId: z.uuid(),
   bedName: z.string().min(1).exactOptional(),
   locationId: z.string().min(1).exactOptional(),
+  locationName: z.string().min(1).exactOptional(),
+  originBedName: z.string().min(1).exactOptional(),
   cropsSnapshot: z.array(cropSnapshotResponseSchema).exactOptional(),
   plantInstanceId: z.uuid().exactOptional(),
   plantId: z.uuid().exactOptional(),

@@ -3,7 +3,10 @@ import {
   toMongoId
 } from '../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { CultivationLogEntry } from '../domain/entities/CultivationLogEntry.js';
-import type { CultivationLogDetails } from '../domain/entities/types/index.js';
+import type {
+  CultivationLogDetails,
+  CultivationLogEntryPrimitives
+} from '../domain/entities/types/index.js';
 import type {
   MongoCultivationLogDetails,
   MongoCultivationLogEntryDocument
@@ -30,6 +33,49 @@ const detailsFromMongo = (
       }
     : details;
 
+const notEmpty = <T>(value: T | null | undefined): value is T =>
+  value !== undefined && value !== null;
+
+const snapshotsFromMongo = (document: MongoCultivationLogEntryDocument) => ({
+  ...(notEmpty(document.bedName) && { bedName: document.bedName }),
+  ...(notEmpty(document.locationId) && {
+    locationId: fromMongoId(document.locationId)
+  }),
+  ...(notEmpty(document.locationName) && {
+    locationName: document.locationName
+  }),
+  ...(notEmpty(document.originBedName) && {
+    originBedName: document.originBedName
+  }),
+  ...(document.cropsSnapshot !== undefined && {
+    cropsSnapshot: document.cropsSnapshot.map((crop) => ({
+      plantInstanceId: fromMongoId(crop.plantInstanceId),
+      plantId: fromMongoId(crop.plantId)
+    }))
+  })
+});
+
+const snapshotsToMongo = (primitives: CultivationLogEntryPrimitives) => ({
+  ...(notEmpty(primitives.bedName) && {
+    bedName: primitives.bedName
+  }),
+  ...(notEmpty(primitives.locationId) && {
+    locationId: toMongoId(primitives.locationId)
+  }),
+  ...(notEmpty(primitives.locationName) && {
+    locationName: primitives.locationName
+  }),
+  ...(notEmpty(primitives.originBedName) && {
+    originBedName: primitives.originBedName
+  }),
+  ...(primitives.cropsSnapshot !== undefined && {
+    cropsSnapshot: primitives.cropsSnapshot.map((crop) => ({
+      plantInstanceId: toMongoId(crop.plantInstanceId),
+      plantId: toMongoId(crop.plantId)
+    }))
+  })
+});
+
 export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenceMapper =
   {
     fromMongoDocument(
@@ -42,9 +88,11 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         plantInstanceId,
         plantId,
         details,
-        bedName,
-        locationId,
-        cropsSnapshot,
+        bedName: _bedName,
+        locationId: _locationId,
+        locationName: _locationName,
+        originBedName: _originBedName,
+        cropsSnapshot: _cropsSnapshot,
         ...fields
       } = document;
 
@@ -53,15 +101,7 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         id: fromMongoId(_id),
         userId: fromMongoId(userId),
         bedId: fromMongoId(bedId),
-        ...(bedName !== undefined && bedName !== null && { bedName }),
-        ...(locationId !== undefined &&
-          locationId !== null && { locationId: fromMongoId(locationId) }),
-        ...(cropsSnapshot !== undefined && {
-          cropsSnapshot: cropsSnapshot.map((crop) => ({
-            plantInstanceId: fromMongoId(crop.plantInstanceId),
-            plantId: fromMongoId(crop.plantId)
-          }))
-        }),
+        ...snapshotsFromMongo(document),
         ...(plantInstanceId !== undefined && {
           plantInstanceId: fromMongoId(plantInstanceId)
         }),
@@ -73,6 +113,7 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
     toMongoDocument(
       entry: CultivationLogEntry
     ): MongoCultivationLogEntryDocument {
+      const primitives = entry.toPrimitives();
       const {
         id,
         userId,
@@ -80,23 +121,19 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         plantInstanceId,
         plantId,
         details,
-        locationId,
-        cropsSnapshot,
+        bedName: _bedName,
+        locationId: _locationId,
+        locationName: _locationName,
+        originBedName: _originBedName,
+        cropsSnapshot: _cropsSnapshot,
         ...fields
-      } = entry.toPrimitives();
+      } = primitives;
 
       return {
         _id: toMongoId(id),
         userId: toMongoId(userId),
         bedId: toMongoId(bedId),
-        ...(locationId !== undefined &&
-          locationId !== null && { locationId: toMongoId(locationId) }),
-        ...(cropsSnapshot !== undefined && {
-          cropsSnapshot: cropsSnapshot.map((crop) => ({
-            plantInstanceId: toMongoId(crop.plantInstanceId),
-            plantId: toMongoId(crop.plantId)
-          }))
-        }),
+        ...snapshotsToMongo(primitives),
         ...(plantInstanceId !== undefined && {
           plantInstanceId: toMongoId(plantInstanceId)
         }),

@@ -30,6 +30,8 @@ type CultivationLogEntryProps = {
   readonly recordedAt: Date;
   readonly bedName?: string | null;
   readonly locationId?: string | null;
+  readonly locationName?: string | null;
+  readonly originBedName?: string | null;
   readonly cropsSnapshot?: ReadonlyArray<CropSnapshot>;
 };
 
@@ -43,12 +45,16 @@ export class CultivationLogEntry
 {
   readonly #bedName: string | null | undefined;
   readonly #locationId: string | null | undefined;
+  readonly #locationName: string | null | undefined;
+  readonly #originBedName: string | null | undefined;
   readonly #cropsSnapshot: ReadonlyArray<CropSnapshot> | undefined;
 
   private constructor(private readonly props: CultivationLogEntryProps) {
     super(props.id);
     this.#bedName = props.bedName;
     this.#locationId = props.locationId;
+    this.#locationName = props.locationName;
+    this.#originBedName = props.originBedName;
     this.#cropsSnapshot = props.cropsSnapshot;
   }
 
@@ -77,6 +83,12 @@ export class CultivationLogEntry
       recordedAt: stored.recordedAt,
       ...(stored.bedName !== undefined && { bedName: stored.bedName }),
       ...(stored.locationId !== undefined && { locationId: stored.locationId }),
+      ...(stored.locationName !== undefined && {
+        locationName: stored.locationName
+      }),
+      ...(stored.originBedName !== undefined && {
+        originBedName: stored.originBedName
+      }),
       ...(stored.cropsSnapshot !== undefined && {
         cropsSnapshot: stored.cropsSnapshot
       })
@@ -101,6 +113,14 @@ export class CultivationLogEntry
 
   get locationId(): string | null {
     return this.#locationId ?? null;
+  }
+
+  get locationName(): string | null {
+    return this.#locationName ?? null;
+  }
+
+  get originBedName(): string | null {
+    return this.#originBedName ?? null;
   }
 
   get cropsSnapshot(): ReadonlyArray<CropSnapshot> {
@@ -164,6 +184,12 @@ export class CultivationLogEntry
       recordedAt: this.recordedAt,
       ...(this.#bedName !== undefined && { bedName: this.#bedName }),
       ...(this.#locationId !== undefined && { locationId: this.#locationId }),
+      ...(this.#locationName !== undefined && {
+        locationName: this.#locationName
+      }),
+      ...(this.#originBedName !== undefined && {
+        originBedName: this.#originBedName
+      }),
       ...(this.#cropsSnapshot !== undefined && {
         cropsSnapshot: [...this.#cropsSnapshot]
       })
