@@ -76,6 +76,80 @@ describe('User.changeRoles', () => {
     );
   });
 
+  describe('returned role change', () => {
+    it('lists the granted role as added', () => {
+      const change = userWith(['user']).changeRoles(
+        ['collaborator'],
+        [],
+        actor,
+        at
+      );
+
+      expect(change).toEqual({ added: ['collaborator'], removed: [] });
+    });
+
+    it('lists the revoked role as removed', () => {
+      const change = userWith(['user', 'admin']).changeRoles(
+        [],
+        ['admin'],
+        actor,
+        at
+      );
+
+      expect(change).toEqual({ added: [], removed: ['admin'] });
+    });
+
+    it('lists one role on each side when a call grants one and revokes another', () => {
+      const change = userWith(['user', 'collaborator']).changeRoles(
+        ['admin'],
+        ['collaborator'],
+        actor,
+        at
+      );
+
+      expect(change).toEqual({ added: ['admin'], removed: ['collaborator'] });
+    });
+
+    it('leaves out a granted role that the account already held', () => {
+      const change = userWith(['user', 'collaborator']).changeRoles(
+        ['admin', 'collaborator'],
+        [],
+        actor,
+        at
+      );
+
+      expect(change).toEqual({ added: ['admin'], removed: [] });
+    });
+
+    it('leaves out a revoked role that the account did not hold', () => {
+      const change = userWith(['user', 'admin']).changeRoles(
+        [],
+        ['admin', 'collaborator'],
+        actor,
+        at
+      );
+
+      expect(change).toEqual({ added: [], removed: ['admin'] });
+    });
+
+    it('is empty when granting a role that the account holds', () => {
+      const change = userWith(['user', 'admin']).changeRoles(
+        ['admin'],
+        [],
+        actor,
+        at
+      );
+
+      expect(change).toEqual({ added: [], removed: [] });
+    });
+
+    it('is empty when revoking a role that the account does not hold', () => {
+      const change = userWith(['user']).changeRoles([], ['admin'], actor, at);
+
+      expect(change).toEqual({ added: [], removed: [] });
+    });
+  });
+
   describe('base role permanence', () => {
     it('always retains the base role "user" after any revoke', () => {
       const user = userWith(['user', 'admin']);

@@ -1,5 +1,5 @@
 import type { UserPrimitives } from '../../../../src/Contexts/Auth/domain/entities/types/UserPrimitives.js';
-import type { User } from '../../../../src/Contexts/Auth/domain/entities/User.js';
+import { User } from '../../../../src/Contexts/Auth/domain/entities/User.js';
 import type {
   AuthRepository,
   CreateUserOutcome,
@@ -255,6 +255,11 @@ export class AuthRepositoryMock implements AuthRepository {
 
   setSearchByIdResult(user: Nullable<User>): void {
     this.searchByIdMock.mockReturnValue(user);
+  }
+
+  setStoredUser(user: User): void {
+    const stored = user.toPrimitives();
+    this.searchByIdMock.mockImplementation(() => User.fromPrimitives(stored));
   }
 
   setSearchByUsernameResult(user: Nullable<User>): void {

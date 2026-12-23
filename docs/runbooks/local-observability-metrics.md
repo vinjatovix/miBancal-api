@@ -128,6 +128,10 @@ Every rule filters `deployment_environment_name="local"` and reads its datasourc
 - **Limit**: `increase` misses the increment that creates a series. Where Prometheus does not ingest created timestamps (see [Limitations](#limitations)), the `401` answers of the first export interval after each process start stay invisible to the rule.
 - **When it fires**: run the probing query of the [Security row](local-observability-logs.md#security-row), narrowed to the sign-in routes, to see which addresses fail and where. The rule resolves on its own once 15 minutes pass at or below the threshold.
 
+### Sensitive account changes
+
+Three rules read Loki, not Prometheus. Their meaning, threshold and steps are in the production runbook: [Administrator role granted](production-observability.md#administrator-role-granted), [Registrations above 20 in 15 minutes](production-observability.md#registrations-above-20-in-15-minutes) and [Password reset requests above 20 in 15 minutes](production-observability.md#password-reset-requests-above-20-in-15-minutes).
+
 ## Everyday queries
 
 Run them in Grafana → Explore → Prometheus.

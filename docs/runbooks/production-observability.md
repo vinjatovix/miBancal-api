@@ -70,7 +70,7 @@ The dashboards have an **Environment** selector (one environment at a time) and 
 
 ## Alert rules
 
-All nine rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. They notify through the contact point described in [Alert notifications](#alert-notifications).
+All twelve rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. They notify through the contact point described in [Alert notifications](#alert-notifications).
 
 | Rule                                            | Fires when                                                                                    | Covers                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,8 +83,100 @@ All nine rules filter `deployment_environment_name="prod"` in Grafana Cloud, so 
 | Consumer group keeps rebalancing                | The consumer worker joined its consumer group more than 10 times in 15 minutes                | A consumer worker stuck rejoining its group, so barely consuming. The threshold is provisional: review it against real redeploys.                                                                                                                                                                         |
 | Failed sign-ins above 50 in 15 minutes          | More than 50 `401` answers of local, Google and GitHub sign-in over all clients in 15 minutes | Credential stuffing spread over many addresses, each under the per-address limiter. Severity `warning`. `429` refusals and `400` on activation or reset do not count. The threshold is provisional: review it against real failed sign-ins.                                                               |
 | Mass catalog scraping above 150 pages in 1 hour | One client reads more than 150 distinct catalog detail pages in one hour                      | Mass scraping or aggressive crawling of public catalog detail sheets (`/plants/:id`, `/families/:id`, `/anomalies/:id`, `/garden-inputs/:id`). Severity `warning`. Only distinct paths count, so page reloads stay below threshold. The threshold is provisional: review it against real catalog traffic. |
+| Administrator role granted                      | An account received the `admin` role in the last 15 minutes; one alert per grant              | Any new administrator, intended or not. Severity `critical`. Steps in [its section](#administrator-role-granted).                                                                                                                                                                                         |
+| Registrations above 20 in 15 minutes            | More than 20 registrations with email and password over all clients in 15 minutes             | Bursts of accounts spread over many addresses, which can spend the daily email quota. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#registrations-above-20-in-15-minutes).                                                                           |
+| Password reset requests above 20 in 15 minutes  | More than 20 password reset requests over all clients in 15 minutes                           | Bursts of reset emails spread over many addresses, with the same effect. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#password-reset-requests-above-20-in-15-minutes).                                                                              |
 
 The heartbeat rules read the gauge `agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"|"kafka"}`: seconds since the last successful heartbeat, or since start before the first one. A stopped or scaled-down service sends no data, and the rules treat that as OK.
+
+### Administrator role granted
+
+An account received the `admin` role through the API. Severity `critical`. Every grant fires its own alert, also a second one to the same account. The message names the account that received the role and the trace of the request.
+
+When it fires:
+
+1. Read the entry in Explore, with the trace id of the message. `actorUserId` is the account that made the change and `targetUserId` the one that received the role:
+
+   ```logql
+   {deployment_environment_name="prod", service_name="agro-api"} |= "User roles changed" | trace_id="<trace_id>"
+   ```
+
+2. Get the client address. The entry has none, but the request log of the same trace does, in `client_address`:
+
+   ```logql
+   {deployment_environment_name="prod", service_name="agro-api"} | trace_id="<trace_id>" | http_route="/api/v1/users/:userId/roles"
+   ```
+
+3. Ask the acting administrator whether they made the change.
+4. If the grant was not intended, remove the role from the account and secure the acting account: change its password and, if it is not in the owner's hands, remove its `admin` role too.
+5. Cut off the open sessions, because step 4 does not end them. A renewed token keeps the old roles, so an account that lost the role stays administrator while it keeps renewing, and it can grant itself the role again. After removing the role, rotate `JWT_SECRET` in Railway and redeploy the API. This signs everybody out.
+6. Once the redeploy ends, check that no unintended administrator is left. Until then the old tokens still work, so the role may have been granted again, or to other accounts. List the grants, over a range that covers the whole incident:
+
+   ```logql
+   {deployment_environment_name="prod", service_name="agro-api"} |= "User roles changed" | rolesAdded=~`.*"admin".*`
+   ```
+
+   Check the stored roles of each `targetUserId` and of the acting account, and remove `admin` where it is not intended. If you remove one, repeat step 5: that account may have signed in after the redeploy and hold a new token with the role.
+
+The alert resolves on its own 15 minutes after the grant. That does not mean that the role was removed.
+
+Limits:
+
+- The message of a second grant can take about 5 minutes, the default group interval of the notification policy.
+- With trace export off, the entries carry no trace id: a second grant to the same account within 15 minutes joins the first alert and may send no message.
+- A change made directly in the database leaves no entry and no alert.
+- A change whose commit MongoDB never confirms may be stored without an entry or an alert.
+- A log export outage, or a spent log quota, hides the grant.
+
+### Registrations above 20 in 15 minutes
+
+Too many registrations with email and password. The rule counts accepted requests (`202`), and those whose client cut the connection before the answer, because the email may still leave. First sign-ins with Google or GitHub do not count.
+
+- **Refusals do not count**: `400`, `409` and `429` answers stay out.
+- **Threshold**: more than 20 in 15 minutes, over all clients. Severity `warning`. The value is provisional: review it against real traffic by 2027-02-28.
+- **Why it matters**: each request can send an email, and Resend's free plan allows 100 a day. A burst can leave real users without activation or reset emails.
+
+When it fires:
+
+1. See the shape and the size of the burst in the panel **Registrations** of the [Security row](local-observability-logs.md#security-row), environment `prod`.
+2. List the client addresses in Explore:
+
+   ```logql
+   topk(20, sum by (client_address) (count_over_time({deployment_environment_name="prod", service_name="agro-api"} | http_request_method="POST" | http_route="/api/v1/auth/register" | http_response_status_code=202 or http_request_aborted="true" [15m])))
+   ```
+
+3. Check in Resend how many emails were sent today, and to whom.
+4. With the Cloudflare proxy on, block the addresses or their range at Cloudflare's edge. With the proxy off, no edge block applies and the per-address limiter stays the only protection.
+
+Limits:
+
+- A slow trickle that never passes 20 in 15 minutes can spend the daily email quota without an alert.
+- A log export outage, or a spent log quota, hides the requests from the rule.
+
+### Password reset requests above 20 in 15 minutes
+
+Too many password reset requests. The rule counts accepted requests (`202`), whether or not the email has an account, and those whose client cut the connection before the answer.
+
+- **Refusals do not count**: `400` and `429` answers stay out.
+- **Threshold**: more than 20 in 15 minutes, over all clients. Severity `warning`. The value is provisional: review it against real traffic by 2027-02-28.
+- **Why it matters**: each request can send an email, and Resend's free plan allows 100 a day. A burst can leave real users without activation or reset emails.
+
+When it fires:
+
+1. See the shape and the size of the burst in the panel **Password reset requests** of the [Security row](local-observability-logs.md#security-row), environment `prod`.
+2. List the client addresses in Explore:
+
+   ```logql
+   topk(20, sum by (client_address) (count_over_time({deployment_environment_name="prod", service_name="agro-api"} | http_request_method="POST" | http_route="/api/v1/auth/password/forgot" | http_response_status_code=202 or http_request_aborted="true" [15m])))
+   ```
+
+3. Check in Resend how many emails were sent today, and to whom.
+4. With the Cloudflare proxy on, block the addresses or their range at Cloudflare's edge. With the proxy off, no edge block applies and the per-address limiter stays the only protection.
+
+Limits:
+
+- A slow trickle that never passes 20 in 15 minutes can spend the daily email quota without an alert.
+- A log export outage, or a spent log quota, hides the requests from the rule.
 
 ## Alert notifications
 
@@ -108,6 +200,8 @@ If the token leaks, send `/revoke` to `@BotFather`, choose the bot, and paste th
 ## Retention
 
 Grafana Cloud's free tier keeps logs, metrics and traces 14 days. That is within the 90-day erasure promise, which is a maximum. Revisit the tier when a problem cannot be investigated because its data is older than 14 days. Long-lived needs, such as audit or usage statistics, belong in application data, not in logs.
+
+The `User roles changed` entries also last 14 days, so they are not an audit trail. The lasting record is the audit metadata on the user (`updatedAt`, `updatedBy`), which holds only the last change.
 
 ## Before dropping the `logs` collection
 

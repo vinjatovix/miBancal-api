@@ -1588,6 +1588,171 @@
       ]
     },
     {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Role changes",
+      "description": "Stored changes of account roles, by roles added and removed. Every grant of admin raises an alert.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 85
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (rolesAdded, rolesRemoved) (count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} |= \"User roles changed\" | rolesAdded!=\"\" [$__auto]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "+{{rolesAdded}} -{{rolesRemoved}}"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Registrations",
+      "description": "Accepted registrations with email and password, and those whose client cut the connection before the answer. The alert fires above 20 in 15 minutes.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 85
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_request_method=\"POST\" | http_route=\"/api/v1/auth/register\" | http_response_status_code=202 or http_request_aborted=\"true\" [$__auto]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "registrations"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Password reset requests",
+      "description": "Accepted requests, whether or not the email has an account, and those whose client cut the connection before the answer. The alert fires above 20 in 15 minutes.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 85
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} | http_request_method=\"POST\" | http_route=\"/api/v1/auth/password/forgot\" | http_response_status_code=202 or http_request_aborted=\"true\" [$__auto]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "password reset requests"
+        }
+      ]
+    },
+    {
       "id": 16,
       "type": "row",
       "title": "Services",
@@ -1596,7 +1761,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 85
+        "y": 93
       },
       "panels": []
     },
@@ -1612,7 +1777,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 86
+        "y": 94
       },
       "fieldConfig": {
         "defaults": {
@@ -1666,7 +1831,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 86
+        "y": 94
       },
       "fieldConfig": {
         "defaults": {
@@ -1721,7 +1886,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 94
+        "y": 102
       },
       "fieldConfig": {
         "defaults": {
@@ -1783,7 +1948,7 @@
         "h": 8,
         "w": 20,
         "x": 4,
-        "y": 94
+        "y": 102
       },
       "options": {
         "showTime": true,
