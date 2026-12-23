@@ -28,6 +28,7 @@ The system exposes the following domain resources:
 - PlantInstances
 - Beds
 - Greenhouses (structures on a location's canvas)
+- Editors and invitations of a location
 - Events
 - Users / Auth
 - Families
@@ -163,7 +164,7 @@ _Note on Deletion:_ Removing a plant instance MUST execute a soft delete by chan
 
 - **Endpoint:** `POST /api/v1/plant-instances/transplant` (authenticated). Body `{ transplantedAt, items: [{ id, version, bedId, position? }] }`: one required calendar day for the whole request, 1–1000 items with unique crop ids, strict objects at every depth (`transplants`, `growthStatus` or any other unknown field → `400`). No `ETag` and no `If-Match`: concurrency is per item through `version`, as in the other crop batches.
 - **Behavior:** moves each crop to its target bed, which may be in any of the user's locations, with the given position or none. Rules live in `PlantInstance.transplantTo` (plant-instance.md §5.3) and the `TransplantPlantInstances` use case; spatial checks use the placement rule of each target bed, with every crop of the request excluded from its old bed's occupancy.
-- **Error precedence** (all checks run before anything is written; the first failure refuses the whole request): shape `400` → day not a real calendar day `400` → a crop missing, removed or foreign `404` → an origin or target bed missing, deleted or foreign `404` (no existence leak) → stale crop version `412` → crop rules (target is the current bed `400`, harvested `409`, day before `sownAt` (before `boughtSeedling.plantedAt` for a bought seedling) or before the latest transplant `400`) → bounds, spacing or one-per-position `409` → a bed changed concurrently at commit `409`.
+- **Error precedence** (all checks run before anything is written; the first failure refuses the whole request): shape `400` → day not a real calendar day `400` → a crop missing, removed or foreign `404` → an origin or target bed missing, deleted or foreign `404` (no existence leak) → crops or beds of different owners `409` (`differentOwner`) → stale crop version `412` → crop rules (target is the current bed `400`, harvested `409`, day before `sownAt` (before `boughtSeedling.plantedAt` for a bought seedling) or before the latest transplant `400`) → bounds, spacing or one-per-position `409` → a bed changed concurrently at commit `409`.
 - **Atomicity:** one unit of work raises each touched bed's version once (origin and target), writes each crop's diff and stages one `plant-instance.transplanted` event per crop in the outbox. Nothing is written or published on any refusal.
 - **Response:** `200` with the moved crops in request order, each a `PlantInstanceResponse` carrying `transplantedAt` and `transplants`.
 
@@ -281,6 +282,15 @@ Every route validates with `validateRequest` (schemas in `controllers/Greenhouse
 
 ---
 
+### 5.9.3 Location Sharing (Delivered — [Iteration 94](../../roadmap.md#iteration-94-share-a-location-with-another-user))
+
+- Under a location, `/locations/{id}`: `POST` and `GET /invited-emails`, `DELETE /invited-emails/{invitedEmailId}`, `GET /editors`, `DELETE /editors/{editorId}` and `DELETE /editors/me`.
+- Under `/location-invitations`, for the invited person: `GET`, `POST /{id}/accept` and `POST /{id}/decline`.
+
+Order: `auth → validateRequest`. No route takes `If-Match` or answers an `ETag`. Domain rules are in [location-sharing.md](location-sharing.md).
+
+---
+
 ### 5.10 Plant Relations `[TARGET STATE (Pending [Iteration 37](../../roadmap.md#iteration-37-implement-plantrelation-aggregate-and-repository))]`
 
 Represents companion planting relationships.
@@ -304,17 +314,20 @@ Refer strictly to **Module: Validation (validation.md) Section 4 and 5** for the
 
 - 400 → validation error
 - 401 → unauthenticated
-- 403 → forbidden (role mismatch)
+- 403 → forbidden: role mismatch, or an action that only the owner of a shared location can do. The second is answered by the use case after `404`, never to someone who cannot open the record
 - 404 → resource not found
 - 409 → conflict: duplicate resource or domain invariant violation (e.g. deleting a bed that still has plants). Never used for stale versions.
 - 412 → precondition failed: the `If-Match` version is not the current one (see §7.1)
 - 428 → precondition required: `If-Match` missing or `*` on a protected write
+- 429 → too many requests: an account already asked for 10 invitations in the last 24 hours
 
 ### 7.1 Version preconditions (`If-Match` / `ETag`)
 
 - Every `GET`, `POST` and `PATCH` that answers one versioned resource sends the version tag: `ETag: "<version>"` (strong, quoted decimal integer, equal to the body's `version` when the body has one). A plant with likes and a location layout extend it to `"<version>-<counter>"`. A cultivation log entry has no version and sends its instant of recording instead (§5.4). Express's automatic `ETag` is disabled, so lists, `204` and error responses carry none.
 - Every `PATCH` and `DELETE` of one versioned resource, except the deletion of the requester's own account (`DELETE /users/me`), requires `If-Match` with one or more entity tags (RFC 9110 list grammar, validation.md §3.1). The `requireIfMatch` middleware runs after `auth`/`isAdmin` and before body/params validation: missing, empty or `*` → `428`; not an entity-tag list → `400` with an `if-match` error key; otherwise it keeps the versions named by the strong tags for `getExpectedVersions`. It performs no DB access. The write proceeds when one of them is the stored version; weak or never-emitted tags name none and answer `412` after the existence check.
 - Precedence: `401/403 → 428 → 400 (If-Match) → 400 (body/params) → 404 → 412 → 409 → success`.
+- Exceptions to that order for shared locations ([location-sharing.md](location-sharing.md)): a `403` for an action of the owner comes after `404` and before `412`. A `409` with `conflictType: differentOwner` also comes before `412`, because reading the record again cannot solve it. It applies to `PATCH /beds/{id}`, `PATCH` and `DELETE /plant-instances/batch` and `POST /plant-instances/transplant`.
+- Exceptions to the tag rule for shared locations, as constitution 1.15.0 states: a location keeps its tag although `permission` and `ownerUsername` depend on the reader, and its answers carry `Vary: Authorization`. The answer that invites an email carries no tag, because a version would change when the person declines. The other answers of location sharing carry none either.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /beds/{id}/layout` joins this list with the same rules.
 - The version-tag helpers live in `apps/agroApi/shared/versionTags.ts` (`setVersionETag`, `ifMatchSchema`, `getExpectedVersions`), so controllers do not import from a middleware.
 - Computed reads have no stored version of their own and carry no `ETag`: the weather forecast and history, and a location's anomaly outlook (`GET /locations/{id}/anomaly-outlook`, [location.md §3.1](location.md)), as constitution 1.9.2 states. A tag borrowed from a related resource's version would let a client keep stale content.

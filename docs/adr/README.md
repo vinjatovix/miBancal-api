@@ -13,3 +13,4 @@ Records 0001–0004 were written retroactively, from the roadmap and the module 
 | [0005](0005-async-bed-deletion-crop-cascade.md)          | Retire a deleted bed's crops asynchronously                                                 | Accepted (2026-11-17) |
 | [0006](0006-opentelemetry-and-grafana-observability.md)  | Send logs, metrics and traces through OpenTelemetry to the Grafana stack, not through Kafka | Accepted (2026-12-11) |
 | [0007](0007-consumers-record-domain-events.md)           | Consumers may record domain events                                                          | Accepted (2026-12-17) |
+| [0008](0008-location-access-rule.md)                     | One component decides who can open a garden record                                          | Accepted (2026-12-23) |

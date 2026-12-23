@@ -11,6 +11,7 @@ import {
 import type { DomainEvent } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../domain/mothers/BedFactory.js';
 
@@ -33,7 +34,12 @@ describe('DeleteBed', () => {
     publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
     eventBus = { publish, subscribe: jest.fn() };
     unitOfWork = new UnitOfWorkMock();
-    useCase = new DeleteBed({ bedRepository, eventBus, unitOfWork });
+    useCase = new DeleteBed({
+      gardenAccess: gardenAccessOver({ bedRepository }),
+      bedRepository,
+      eventBus,
+      unitOfWork
+    });
   });
 
   describe('announcing the deletion', () => {
@@ -87,6 +93,7 @@ describe('DeleteBed', () => {
         }
       };
       useCase = new DeleteBed({
+        gardenAccess: gardenAccessOver({ bedRepository }),
         bedRepository,
         eventBus,
         unitOfWork: retryingUnitOfWork
@@ -162,7 +169,7 @@ describe('DeleteBed', () => {
     expect(stored?.metadata.updatedAt.toISOString()).toBe(stored?.deletedAt);
     expect(stored?.metadata.createdBy).toBe(bed.metadata.createdBy);
     expect(stored?.version).toBe(bed.version + 1);
-    bedRepository.assertReadCalledTimes('findOwnedActiveById', 1);
+    bedRepository.assertReadCalledTimes('findActiveOfAnyOwnerById', 1);
     bedRepository.assertUpdateCalledTimes(1);
   });
 
@@ -244,7 +251,7 @@ describe('DeleteBed', () => {
 
       await useCase.execute(bed.id, USER, [bed.version]);
 
-      bedRepository.assertReadCalledTimes('findOwnedActiveById', 1);
+      bedRepository.assertReadCalledTimes('findActiveOfAnyOwnerById', 1);
       bedRepository.assertUpdateCalledTimes(1);
       bedRepository.assertExistenceCountCalledTimes(0);
     });

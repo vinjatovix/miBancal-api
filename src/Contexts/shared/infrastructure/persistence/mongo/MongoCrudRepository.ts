@@ -49,6 +49,24 @@ export abstract class MongoCrudRepository<
     });
   }
 
+  protected async findManyActiveByIds(
+    ids: readonly string[]
+  ): Promise<TDomain[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<TDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          ...this.activeFilter()
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   protected async findOneDomain(
     filter: Record<string, unknown>
   ): Promise<Nullable<TDomain>> {

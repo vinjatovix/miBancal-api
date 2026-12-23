@@ -13,6 +13,7 @@ export const API_PREFIXES = {
   bookmarks: '/api/v1/bookmarks',
   plantRelations: '/api/v1/plant-relations',
   locations: '/api/v1/locations',
+  locationInvitations: '/api/v1/location-invitations',
   seedLots: '/api/v1/seed-lots',
   reminders: '/api/v1/reminders',
   cultivationLogEntries: '/api/v1/cultivation-log-entries',

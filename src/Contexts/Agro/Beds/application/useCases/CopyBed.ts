@@ -16,6 +16,7 @@ import {
   placeAmongGreenhouses,
   placedWalls
 } from '../../../Locations/domain/services/canvasRules.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { SeedLotLookup } from '../../../PlantInstances/application/queries/index.js';
 import type { PlantInstance } from '../../../PlantInstances/domain/entities/PlantInstance.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
@@ -33,6 +34,7 @@ import type { CopyBedInput } from './interfaces/CopyBedInput.js';
 import { toBedGeographicSnapshot } from './toBedGeographicSnapshot.js';
 
 export type CopyBedDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   locationRepository: LocationRepository;
   greenhouseRepository: GreenhouseRepository;
@@ -56,6 +58,7 @@ type CropsToCopy = {
 };
 
 export class CopyBed {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly locationRepository: LocationRepository;
   private readonly greenhouseRepository: GreenhouseRepository;
@@ -65,6 +68,7 @@ export class CopyBed {
   private readonly clock: () => Date;
 
   constructor({
+    gardenAccess,
     bedRepository,
     locationRepository,
     greenhouseRepository,
@@ -73,6 +77,7 @@ export class CopyBed {
     unitOfWork,
     clock
   }: CopyBedDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.locationRepository = locationRepository;
     this.greenhouseRepository = greenhouseRepository;
@@ -86,7 +91,7 @@ export class CopyBed {
     input: CopyBedInput,
     user: UserSessionInfo
   ): Promise<CopyBedResult> {
-    const { originalBed, cropsToCopy, location, userBeds } =
+    const { originalBed, ownerId, cropsToCopy, location, ownerBeds } =
       await this.readPrerequisites(input.bedId, input.includeCrops, user.id);
 
     await this.assertCopyIdsAvailable(input.copies);
@@ -96,24 +101,24 @@ export class CopyBed {
       originalBed,
       cropsToCopy,
       location,
-      userBeds.map((bed) => bed.name.value),
+      ownerBeds.map((bed) => bed.name.value),
       user.username
     );
 
     this.assertNoSpatialOverlap(
       copiesWithCrops.map((item) => item.bed),
-      userBeds,
+      ownerBeds,
       location.id
     );
     await this.settleInGreenhouses(
       copiesWithCrops.map((item) => item.bed),
-      location.id,
-      user
+      location,
+      user.username
     );
 
     await this.persistCopiesAndCrops(originalBed, location, copiesWithCrops);
 
-    const layoutTag = await this.readLayoutTag(location.id, user.id);
+    const layoutTag = await this.readLayoutTag(location.id, ownerId);
 
     return {
       copies: copiesWithCrops.map(({ bed, crops }) => ({
@@ -132,14 +137,14 @@ export class CopyBed {
     userId: string
   ): Promise<{
     originalBed: Bed;
+    ownerId: string;
     cropsToCopy: CropsToCopy;
     location: Location;
-    userBeds: Bed[];
+    ownerBeds: Bed[];
   }> {
-    const originalBed = ensureFound(
-      await this.bedRepository.findOwnedActiveById(bedId, userId),
-      'Bed',
-      bedId
+    const { record: originalBed, ownerId } = await this.gardenAccess.openBed(
+      bedId,
+      userId
     );
 
     if (!originalBed.locationId) {
@@ -151,31 +156,32 @@ export class CopyBed {
     const location = ensureFound(
       await this.locationRepository.findOwnedActiveById(
         originalBed.locationId,
-        userId
+        ownerId
       ),
       'Location',
       originalBed.locationId
     );
 
-    const userBeds = await this.bedRepository.findByUserId(userId);
+    const ownerBeds = await this.bedRepository.findByUserId(ownerId);
 
     const activeCrops = includeCrops
-      ? await this.plantInstanceRepository.findActiveByBedId(bedId, userId)
+      ? await this.plantInstanceRepository.findActiveByBedId(bedId, ownerId)
       : [];
     const crops = activeCrops.filter((crop) => crop.isLiving());
-    const liveSeedLotIds = await this.findLiveSeedLotIds(crops, userId);
+    const liveSeedLotIds = await this.findLiveSeedLotIds(crops, ownerId);
 
     return {
       originalBed,
+      ownerId,
       cropsToCopy: { crops, liveSeedLotIds },
       location,
-      userBeds
+      ownerBeds
     };
   }
 
   private async findLiveSeedLotIds(
     crops: readonly PlantInstance[],
-    userId: string
+    ownerId: string
   ): Promise<ReadonlySet<SeedLotId>> {
     const sownFrom = [
       ...new Set(
@@ -188,7 +194,7 @@ export class CopyBed {
 
     const liveLots = await this.seedLotLookup.findLiveOwnedByIds(
       sownFrom,
-      userId
+      ownerId
     );
     return new Set(liveLots.map((lot) => lot.id));
   }
@@ -253,10 +259,10 @@ export class CopyBed {
 
   private assertNoSpatialOverlap(
     copies: Bed[],
-    userBeds: Bed[],
+    ownerBeds: Bed[],
     locationId: string
   ): void {
-    const placedBeds = userBeds.filter(
+    const placedBeds = ownerBeds.filter(
       (bed) =>
         bed.locationId === locationId &&
         bed.position !== undefined &&
@@ -289,16 +295,16 @@ export class CopyBed {
 
   private async settleInGreenhouses(
     copies: Bed[],
-    locationId: string,
-    user: UserSessionInfo
+    { id: locationId, userId: ownerId }: Location,
+    actor: string
   ): Promise<void> {
     const walls = placedWalls(
-      await this.greenhouseRepository.findActiveByLocation(locationId, user.id)
+      await this.greenhouseRepository.findActiveByLocation(locationId, ownerId)
     );
     const at = this.clock();
 
     for (const [index, copy] of copies.entries()) {
-      this.settleCopy(copy, index, walls, user.username, at);
+      this.settleCopy(copy, index, walls, actor, at);
     }
   }
 
@@ -351,7 +357,7 @@ export class CopyBed {
 
   private async readLayoutTag(
     locationId: string,
-    userId: string
+    ownerId: string
   ): Promise<{ version: number; digest: number }> {
     const { layout, digest } = await readLocationLayout(
       {
@@ -361,7 +367,7 @@ export class CopyBed {
         plantInstanceRepository: this.plantInstanceRepository
       },
       locationId,
-      userId
+      ownerId
     );
 
     return {

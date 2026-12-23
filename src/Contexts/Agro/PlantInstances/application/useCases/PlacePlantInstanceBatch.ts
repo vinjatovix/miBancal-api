@@ -5,11 +5,11 @@ import {
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import { createUserId } from '../../../../Auth/domain/UserId.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { DomainNotFoundException } from '../../../../shared/domain/errors/index.js';
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId } from '../../../Beds/domain/BedId.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import { createPlantId } from '../../../Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
 import { defaultGrowthStatusFor } from '../../domain/defaultGrowthStatusFor.js';
@@ -51,6 +51,7 @@ export type PlacePlantInstanceBatchInput = {
 };
 
 export type PlacePlantInstanceBatchDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
@@ -60,6 +61,7 @@ export type PlacePlantInstanceBatchDependencies = {
 };
 
 export class PlacePlantInstanceBatch {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
@@ -68,6 +70,7 @@ export class PlacePlantInstanceBatch {
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
+    gardenAccess,
     bedRepository,
     plantRepository,
     plantInstanceRepository,
@@ -75,6 +78,7 @@ export class PlacePlantInstanceBatch {
     seedLotLookup,
     unitOfWork
   }: PlacePlantInstanceBatchDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
@@ -96,10 +100,9 @@ export class PlacePlantInstanceBatch {
       ),
       seedSource: atBatchItem(index, () => parseSeedSource(item))
     }));
-    const bed = ensureFound(
-      await this.bedRepository.findOwnedActiveById(input.bedId, user.id),
-      'Bed',
-      input.bedId
+    const { record: bed, ownerId } = await this.gardenAccess.openBed(
+      input.bedId,
+      user.id
     );
 
     const uniquePlantIds = [
@@ -129,7 +132,7 @@ export class PlacePlantInstanceBatch {
               }
             ]
       ),
-      user.id
+      ownerId
     );
 
     const hasPlacedItems = input.items.some(
@@ -140,7 +143,7 @@ export class PlacePlantInstanceBatch {
       const existingCrops = await loadPlacedNeighbors(
         this.plantInstanceRepository,
         this.plantRepository,
-        { bedId: bed.id, userId: user.id }
+        { bedId: bed.id, userId: ownerId }
       );
 
       const spatialItems = input.items.map((item, index) => {
@@ -168,7 +171,7 @@ export class PlacePlantInstanceBatch {
         atBatchItem(index, () =>
           PlantInstance.create({
             id: createPlantInstanceId(item.id),
-            userId: createUserId(user.id),
+            userId: createUserId(ownerId),
             bedId: createBedId(bed.id),
             plantId: createPlantId(item.plantId),
             position: item.position

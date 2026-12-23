@@ -107,6 +107,7 @@ Future:
 - `components.parameters.IfMatch`: required header on every `PATCH` and `DELETE` of one versioned resource, except `DELETE /users/me`. Its description and documentation pattern follow the RFC 9110 entity-tag list grammar (validation.md §3.1): lists accepted; weak or never-emitted tags → `412`; not a list → `400`; missing, empty or `*` → `428`.
 - `components.responses.PreconditionFailedError` (`412`) and `PreconditionRequiredError` (`428`) on those writes; `NotModified` (`304`) and `components.parameters.IfNoneMatch` on every `GET` that sends an `ETag` (accepted framework behavior).
 - `ConflictError` (`409`) documents business-rule conflicts only.
+- `differentOwner` joins the `conflictType` values of `BedUpdateConflictError` and `SpatialConflictError`; it is answered before `412`.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /api/v1/beds/:id/layout` MUST declare `IfMatch`, `412`, `428` and the `ETag` response header.
 - The acceptance contract step validates response headers as well as bodies, so a missing or malformed `ETag` fails the scenario.
 
@@ -234,7 +235,7 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 
 #### Schemas
 
-- `Location` (response; includes `name`, geographic attributes, `northAngle`, `canvasDimensions`; `latitude`, `longitude` and `northAngle` are omitted when unset, never `null`; `version` always present and equal to the `ETag` of single-resource responses, so list items carry it too)
+- `Location` (response; includes `permission` and, for an editor, `ownerUsername`, `name`, geographic attributes, `northAngle`, `canvasDimensions`; `latitude`, `longitude` and `northAngle` are omitted when unset, never `null`; `version` always present and equal to the `ETag` of single-resource responses, so list items carry it too)
 - `CreateLocation`: `name` (`RequiredShortText`), optional `latitude` and `longitude` (both or neither), `northAngle` (0–359), `canvasDimensions` (`{ width, height }`); `additionalProperties: false`
 - `UpdateLocation`: JSON Merge Patch; fields `null` unsets, omitted leaves unchanged; accepts `northAngle` and `canvasDimensions`; `additionalProperties: false`
 - `LocationSummary`: lightweight projection for embedding in related resources (`id`, `name`, and `latitude` and `longitude` only when set, never `null`)
@@ -242,6 +243,28 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 - `AnomalyOutlook`: tagged union on `status` (`unavailable` | `available`) with one `EmergenceWindow` per pest model and one `WeatherRiskEntry` (days marked `WeatherRiskDay` with `inSeason` and, with criteria, `infection`; runs as `InfectionEvent`) per disease or pest with a risk season (Iteration 84aa, replacing the favourable-conditions entries of Iteration 84h); no `ETag`
 - `LayoutPlacementItem` (`id`, nullable `position`, optional `rotation`) and `UpdateLocationLayout` (`{ beds, greenhouses }`): body of `PATCH /api/v1/locations/:id/layout`; `LayoutConflictError` its `409`
 - `Greenhouse`, `GreenhouseShape`, `CreateGreenhouse`, `UpdateGreenhouse`, `GreenhouseListResponse`, `GreenhouseSummary` (in the layout)
+
+---
+
+### 6.3ter Location sharing (user) (Delivered — [Iteration 94](../../roadmap.md#iteration-94-share-a-location-with-another-user))
+
+#### Location sharing endpoints
+
+- POST /api/v1/locations/:id/invited-emails (`202`, the same for every email; `429` after 10 requests in 24 hours)
+- GET /api/v1/locations/:id/invited-emails
+- DELETE /api/v1/locations/:id/invited-emails/:invitedEmailId
+- GET /api/v1/locations/:id/editors
+- DELETE /api/v1/locations/:id/editors/:editorId
+- DELETE /api/v1/locations/:id/editors/me
+- GET /api/v1/location-invitations
+- POST /api/v1/location-invitations/:id/accept
+- POST /api/v1/location-invitations/:id/decline
+
+#### Location sharing schemas
+
+- `InviteToLocation`, `InvitationRequestAccepted`, `InvitedEmail`, `LocationEditor`, `LocationInvitation` (the last three also paginated), `GrantedLocationAccess`; `InvitationConflictError` and `AcceptInvitationConflictError` for the `409`
+- `ExportedSharedLocation`, `ExportedReceivedInvitation`, `ExportedLocationEditor`, `ExportedInvitedEmail` (personal data export)
+- `components.responses.TooManyRequestsError` (`429`)
 
 ---
 
@@ -352,7 +375,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 #### Seed Bank Endpoints
 
 - POST /api/v1/seed-lots
-- GET /api/v1/seed-lots (paginated, filter by plantId)
+- GET /api/v1/seed-lots (paginated, filter by plantId and by locationId)
 - GET /api/v1/seed-lots/:id
 - PATCH /api/v1/seed-lots/:id
 - DELETE /api/v1/seed-lots/:id

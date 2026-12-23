@@ -1,3 +1,4 @@
+import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
   PlantThermalBuilder,
   ThermalMilestoneMother
@@ -30,9 +31,7 @@ describe('ComputeThermalProgress', () => {
     const crop = world.cropIn(world.bed(site), world.plant(fromSowing));
     world.weatherAt(site, twentyWarmDays());
 
-    const progress = await world
-      .computeThermalProgress()
-      .execute([crop], world.user);
+    const progress = await world.computeThermalProgress().execute([crop]);
 
     expect(progress.get(crop.id)).toMatchObject({
       status: 'tracked',
@@ -57,7 +56,7 @@ describe('ComputeThermalProgress', () => {
     const stayed = world.cropIn(garden, plant);
     const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
 
-    await world.computeThermalProgress().execute([moved, stayed], world.user);
+    await world.computeThermalProgress().execute([moved, stayed]);
 
     expect(findPlants.mock.calls).toEqual([[[plant.id]]]);
     expect(world.bedRepository.findOwnedByIdsCalls()).toEqual([
@@ -79,7 +78,7 @@ describe('ComputeThermalProgress', () => {
       sownAt: PlantInstanceMother.sownOn('2026-06-15')
     });
 
-    await world.computeThermalProgress().execute([late, early], world.user);
+    await world.computeThermalProgress().execute([late, early]);
 
     expect(world.siteWeatherReader.readCount).toBe(1);
     expect(
@@ -101,7 +100,7 @@ describe('ComputeThermalProgress', () => {
       world.plant(fromSowing)
     );
 
-    await world.computeThermalProgress().execute([crop], world.user);
+    await world.computeThermalProgress().execute([crop]);
 
     expect(world.siteWeatherReader.readCount).toBe(1);
     expect(
@@ -127,9 +126,7 @@ describe('ComputeThermalProgress', () => {
     });
     const ordinary = world.cropIn(garden, plant);
 
-    await world
-      .computeThermalProgress()
-      .execute([ordinary, seedling], world.user);
+    await world.computeThermalProgress().execute([ordinary, seedling]);
 
     expect(world.siteWeatherReader.readCount).toBe(1);
     expect(
@@ -147,9 +144,7 @@ describe('ComputeThermalProgress', () => {
       world.plant(fromSowing)
     );
 
-    const progress = await world
-      .computeThermalProgress()
-      .execute([crop], world.user);
+    const progress = await world.computeThermalProgress().execute([crop]);
 
     expect(progress.get(crop.id)).toEqual({
       status: 'unavailable',
@@ -162,9 +157,7 @@ describe('ComputeThermalProgress', () => {
     const world = new ThermalProgressWorld();
     const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
 
-    const progress = await world
-      .computeThermalProgress()
-      .execute([], world.user);
+    const progress = await world.computeThermalProgress().execute([]);
 
     expect(progress.size).toBe(0);
     expect(findPlants).not.toHaveBeenCalled();
@@ -180,13 +173,43 @@ describe('ComputeThermalProgress', () => {
       world.plantWithoutProfile()
     );
 
-    const progress = await world
-      .computeThermalProgress()
-      .execute([crop], world.user);
+    const progress = await world.computeThermalProgress().execute([crop]);
 
     expect(progress.get(crop.id)).toEqual({
       status: 'unavailable',
       reason: 'noThermalProfile'
     });
+  });
+
+  it('reads the places of each owner with one query per collection', async () => {
+    const world = new ThermalProgressWorld();
+    const ownerId = randomUserId();
+    const ownSite = world.site();
+    const ownCrop = world.cropIn(world.bed(ownSite), world.plant(fromSowing));
+    const sharedSite = world.site(43.3, -8.4, ownerId);
+    const sharedBed = world.bed(sharedSite, { userId: ownerId });
+    const sharedCrops = [1, 2].map(() =>
+      world.cropIn(sharedBed, world.plant(fromSowing), { userId: ownerId })
+    );
+    world.weatherAt(ownSite, twentyWarmDays());
+    world.weatherAt(sharedSite, twentyWarmDays());
+
+    const progress = await world
+      .computeThermalProgress()
+      .execute([ownCrop, ...sharedCrops]);
+
+    expect([...progress.values()].map(({ status }) => status)).toEqual([
+      'tracked',
+      'tracked',
+      'tracked'
+    ]);
+    expect(world.bedRepository.findOwnedByIdsCalls()).toEqual([
+      [[ownCrop.bedId], world.user.id],
+      [[sharedBed.id], ownerId]
+    ]);
+    expect(world.locationRepository.findOwnedByIdsCalls()).toEqual([
+      [[ownSite.id], world.user.id],
+      [[sharedSite.id], ownerId]
+    ]);
   });
 });

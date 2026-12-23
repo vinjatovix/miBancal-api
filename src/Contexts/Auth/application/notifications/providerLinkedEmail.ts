@@ -1,6 +1,10 @@
+import {
+  escapeHtml,
+  toHtml,
+  toText
+} from '../../../shared/application/mailer/emailBody.js';
 import type { EmailMessagePrimitives } from '../../../shared/application/mailer/index.js';
 import type { AuthProvider } from '../../domain/value-objects/types/index.js';
-import { escapeHtml, toHtml, toText } from './emailBody.js';
 
 const PROVIDER_NAMES: Readonly<Record<AuthProvider, string>> = {
   local: 'tu contraseña',

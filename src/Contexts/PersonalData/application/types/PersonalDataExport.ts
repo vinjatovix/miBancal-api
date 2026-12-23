@@ -7,6 +7,8 @@ import type {
   CultivationLogType
 } from '../../../Agro/CultivationLogs/domain/entities/types/index.js';
 import type { GreenhouseShape } from '../../../Agro/Greenhouses/domain/valueObjects/GreenhouseShape.js';
+import type { LocationInvitation } from '../../../Agro/LocationSharing/domain/entities/InvitedEmail.js';
+import type { SharedPermission } from '../../../Agro/LocationSharing/domain/entities/LocationAccess.js';
 import type { TransplantRecordPrimitives } from '../../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
 import type {
   CropEndReason,
@@ -214,8 +216,50 @@ export type PersonalDataSections = {
   readonly [K in UserOwnedRecordKind]: readonly ExportedSectionEntry[K][];
 };
 
+/** A location of another person that the account can edit. */
+export type ExportedSharedLocation = {
+  readonly locationId: string;
+  readonly name: string;
+  readonly ownerUsername: string;
+  readonly permission: SharedPermission;
+  readonly since: string;
+};
+
+export type ExportedReceivedInvitation = {
+  readonly id: string;
+  readonly locationName: string;
+  readonly invitedBy: string;
+  readonly status: LocationInvitation['status'];
+  readonly sentAt: string;
+  readonly expiresAt: string;
+};
+
+/** Someone who can edit a location of the account. */
+export type ExportedLocationEditor = {
+  readonly locationId: string;
+  readonly username: string;
+  readonly permission: SharedPermission;
+  readonly since: string;
+};
+
+/** Holds no sign of whether the email has an account. */
+export type ExportedInvitedEmail = {
+  readonly locationId: string;
+  readonly email: string;
+  readonly sentAt: string;
+  readonly expiresAt: string;
+};
+
+export type SharingSections = {
+  readonly sharedLocations: readonly ExportedSharedLocation[];
+  readonly receivedInvitations: readonly ExportedReceivedInvitation[];
+  readonly locationEditors: readonly ExportedLocationEditor[];
+  readonly invitedEmails: readonly ExportedInvitedEmail[];
+};
+
 export type PersonalDataExport = {
   readonly exportedAt: string;
   readonly formatVersion: typeof PERSONAL_DATA_EXPORT_FORMAT_VERSION;
   readonly account: ExportedAccount;
-} & PersonalDataSections;
+} & PersonalDataSections &
+  SharingSections;

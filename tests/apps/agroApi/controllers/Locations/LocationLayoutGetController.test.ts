@@ -12,6 +12,7 @@ import { BedRepositoryMock } from '../../../../Contexts/Agro/Beds/__mocks__/BedR
 import { GreenhouseRepositoryMock } from '../../../../Contexts/Agro/Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../../Contexts/Agro/LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../../Contexts/Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import {
   buildNext,
@@ -40,7 +41,7 @@ describe('LocationLayoutGetController', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
 
     getLocationLayout = new GetLocationLayout({
-      locationRepository,
+      gardenAccess: gardenAccessOver({ locationRepository }),
       bedRepository,
       plantInstanceRepository,
       greenhouseRepository: new GreenhouseRepositoryMock()

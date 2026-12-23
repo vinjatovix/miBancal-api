@@ -10,10 +10,20 @@ export interface LocationRepository {
   /** Insert-only: the id is client-suppliable, like Bed. */
   create(location: Location): Promise<void>;
   findOwnedActiveById(id: string, userId: string): Promise<Nullable<Location>>;
+  /** Not scoped to an owner: only the access rule may call it, before anything is shown. */
+  findActiveOfAnyOwnerById(id: string): Promise<Nullable<Location>>;
+  /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; missing or deleted locations are left out. */
+  findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<Location[]>;
   conditionalIncrementVersion(
     id: string,
     expectedVersion: number
   ): Promise<void>;
+  /**
+   * Makes the units of work that change who edits a location wait for each
+   * other: the second one is retried. MUST run inside `UnitOfWork.run`. It does
+   * not change the version. Answers whether the owner has that active location.
+   */
+  reserveSharingGuard(id: string, ownerId: string): Promise<boolean>;
   /** Batch resolution for multiple location IDs owned by the user. */
   findActiveByIdsForOwner(ids: string[], userId: string): Promise<Location[]>;
   /** Locations of the owner among `ids`, deleted ones included; missing or foreign ones are left out. */
@@ -29,6 +39,12 @@ export interface LocationRepository {
   findAllOwnedBy(userId: string): Promise<Location[]>;
   findAll(
     options?: QueryOptions<LocationFilter>
+  ): Promise<PaginatedResult<Location>>;
+  /** Active locations of the owner together with the active ones among `sharedIds`. */
+  listOwnedOrShared(
+    userId: string,
+    sharedIds: readonly string[],
+    options?: Omit<QueryOptions<LocationFilter>, 'filter'>
   ): Promise<PaginatedResult<Location>>;
   /**
    * Receives two complete states of the same aggregate, both produced by the

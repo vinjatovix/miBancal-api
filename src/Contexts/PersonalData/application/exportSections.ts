@@ -20,6 +20,7 @@ import type { ReminderDeferralPrimitives } from '../../Agro/Reminders/domain/val
 import type { SeedLotPrimitives } from '../../Agro/SeedLots/domain/entities/types/index.js';
 import type { UserPrimitives } from '../../Auth/domain/entities/types/UserPrimitives.js';
 import type { TermsAcceptancePrimitives } from '../../Auth/domain/value-objects/types/TermsAcceptancePrimitives.js';
+import { instant, sortedBy, type SortKeys } from './exportOrder.js';
 import type { PlantNames } from './queries/index.js';
 import type {
   CatalogPlantReference,
@@ -52,8 +53,6 @@ export type OwnedRecords = {
   readonly plantLikes: readonly PlantLikePrimitives[];
 };
 
-type SortKeys = readonly string[];
-
 const optional = <K extends string, V>(
   key: K,
   value: V | null | undefined
@@ -73,25 +72,6 @@ const mapDefined = <V, R>(
 
 const nonEmpty = <T>(items: readonly T[]): T[] | undefined =>
   items.length === 0 ? undefined : [...items];
-
-const instant = (date: Date): string => date.toISOString();
-
-const compareText = (left: string, right: string): number => {
-  if (left === right) return 0;
-  return left < right ? -1 : 1;
-};
-
-const compareKeys = (left: SortKeys, right: SortKeys): number =>
-  left.reduce(
-    (order, key, index) => order || compareText(key, right[index] ?? ''),
-    0
-  );
-
-const sortedBy = <T>(
-  entries: readonly T[],
-  keysOf: (entry: T) => SortKeys
-): T[] =>
-  [...entries].sort((left, right) => compareKeys(keysOf(left), keysOf(right)));
 
 const creationThenId = (entry: { createdAt: string; id: string }): SortKeys => [
   entry.createdAt,

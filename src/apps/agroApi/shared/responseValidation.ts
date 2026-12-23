@@ -21,7 +21,10 @@ export type CheckContext = {
     | 'Weather'
     | 'SeedLot'
     | 'SeedLotGerminationRatio'
-    | 'Greenhouse';
+    | 'Greenhouse'
+    | 'InvitedEmail'
+    | 'LocationEditor'
+    | 'LocationInvitation';
   logger: AppLogger;
 };
 

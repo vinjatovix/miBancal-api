@@ -1,10 +1,10 @@
 import type {
+  ErasableRecordKind,
   ErasedBatch,
-  OwnedRecordsEraser,
-  UserOwnedRecordKind
+  OwnedRecordsEraser
 } from '../../../../src/Contexts/PersonalData/domain/index.js';
 
-type StoredRecord = { kind: UserOwnedRecordKind; plantId?: string };
+type StoredRecord = { kind: ErasableRecordKind; plantId?: string };
 
 /**
  * Holds records per account in memory and deletes them in batches like the
@@ -13,16 +13,19 @@ type StoredRecord = { kind: UserOwnedRecordKind; plantId?: string };
  */
 export class OwnedRecordsEraserMock implements OwnedRecordsEraser {
   readonly batches: Array<{
-    kind: UserOwnedRecordKind;
+    kind: ErasableRecordKind;
     userId: string;
     limit: number;
   }> = [];
   private readonly records = new Map<string, StoredRecord[]>();
   private readonly failures = new Map<string, Error>();
   private readonly lateRecords = new Set<string>();
+  private readonly invitations = new Map<string, number>();
+  /** Names of the steps, in the order they ran. */
+  readonly steps: string[] = [];
   private onBatch: () => void = () => undefined;
 
-  hold(userId: string, kind: UserOwnedRecordKind, count: number): void {
+  hold(userId: string, kind: ErasableRecordKind, count: number): void {
     const stored = this.records.get(userId) ?? [];
     for (let index = 0; index < count; index += 1) stored.push({ kind });
     this.records.set(userId, stored);
@@ -33,6 +36,10 @@ export class OwnedRecordsEraserMock implements OwnedRecordsEraser {
     for (const plantId of plantIds)
       stored.push({ kind: 'plantLikes', plantId });
     this.records.set(userId, stored);
+  }
+
+  receiveInvitations(userId: string, count: number): void {
+    this.invitations.set(userId, count);
   }
 
   failFor(userId: string, error: Error): void {
@@ -49,11 +56,12 @@ export class OwnedRecordsEraserMock implements OwnedRecordsEraser {
   }
 
   eraseBatch(
-    kind: UserOwnedRecordKind,
+    kind: ErasableRecordKind,
     userId: string,
     limit: number
   ): Promise<ErasedBatch> {
     this.batches.push({ kind, userId, limit });
+    this.steps.push(kind);
     this.onBatch();
     const failure = this.failures.get(userId);
     if (failure) return Promise.reject(failure);
@@ -75,14 +83,25 @@ export class OwnedRecordsEraserMock implements OwnedRecordsEraser {
     });
   }
 
+  detachInvitations(userId: string, limit: number): Promise<number> {
+    this.steps.push('invitations');
+    this.onBatch();
+    const stored = this.invitations.get(userId) ?? 0;
+    const detached = Math.min(stored, limit);
+    this.invitations.set(userId, stored - detached);
+
+    return Promise.resolve(detached);
+  }
+
   holdsAny(userId: string): Promise<boolean> {
     return Promise.resolve(
       this.lateRecords.has(userId) ||
+        (this.invitations.get(userId) ?? 0) > 0 ||
         (this.records.get(userId) ?? []).length > 0
     );
   }
 
-  batchesOf(userId: string, kind: UserOwnedRecordKind): number {
+  batchesOf(userId: string, kind: ErasableRecordKind): number {
     return this.batches.filter(
       (batch) => batch.userId === userId && batch.kind === kind
     ).length;

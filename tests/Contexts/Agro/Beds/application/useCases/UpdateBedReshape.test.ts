@@ -13,6 +13,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
@@ -72,6 +73,10 @@ describe('UpdateBed changing the shape or the size', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     locationRepository = new LocationRepositoryMock();
     useCase = new UpdateBed({
+      gardenAccess: gardenAccessOver({
+        bedRepository: repository,
+        locationRepository
+      }),
       bedRepository: repository,
       plantInstanceRepository,
       locationRepository,

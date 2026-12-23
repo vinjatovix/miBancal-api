@@ -1,12 +1,15 @@
 import type { PaginatedResult } from '../../../../../shared/domain/query/interfaces/PaginatedResult.js';
 import type { PaginationParams } from '../../../../../shared/domain/query/interfaces/PaginationParams.js';
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type {
   ListPlantInstancesParams,
-  PlantInstanceRepository
+  PlantInstanceRepository,
+  SharedBeds
 } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { ComputeThermalProgress } from './ComputeThermalProgress.js';
 import type { CropRead } from './interfaces/CropRead.js';
+import { openListedBeds } from './openListedBeds.js';
 
 export type PlantInstanceIdFilter = {
   eq?: string | undefined;
@@ -26,6 +29,7 @@ export type ListPlantInstancesInput = {
 };
 
 export type ListPlantInstancesDependencies = {
+  gardenAccess: GardenAccess;
   plantInstanceRepository: PlantInstanceRepository;
   computeThermalProgress: ComputeThermalProgress;
 };
@@ -45,13 +49,16 @@ const sortOf = (
     : { field: 'sownAt', order: sort.sownAt };
 
 export class ListPlantInstances {
+  private readonly gardenAccess: GardenAccess;
   private readonly repository: PlantInstanceRepository;
   private readonly computeThermalProgress: ComputeThermalProgress;
 
   constructor({
+    gardenAccess,
     plantInstanceRepository,
     computeThermalProgress
   }: ListPlantInstancesDependencies) {
+    this.gardenAccess = gardenAccess;
     this.repository = plantInstanceRepository;
     this.computeThermalProgress = computeThermalProgress;
   }
@@ -60,9 +67,11 @@ export class ListPlantInstances {
     input: ListPlantInstancesInput,
     user: UserSessionInfo
   ): Promise<PaginatedResult<CropRead>> {
+    const bedIds = idsOf(input.filter?.bedId);
     const page = await this.repository.listOwnedActive({
       userId: user.id,
-      bedIds: idsOf(input.filter?.bedId),
+      bedIds,
+      sharedBeds: await this.sharedAmong(bedIds, user.id),
       plantIds: idsOf(input.filter?.plantId),
       sort: sortOf(input.sort),
       pagination: input.pagination
@@ -72,7 +81,7 @@ export class ListPlantInstances {
       return { ...page, data: page.data.map((crop) => ({ crop })) };
     }
 
-    const progress = await this.computeThermalProgress.execute(page.data, user);
+    const progress = await this.computeThermalProgress.execute(page.data);
 
     return {
       ...page,
@@ -83,5 +92,14 @@ export class ListPlantInstances {
           : { crop, thermalProgress };
       })
     };
+  }
+
+  private async sharedAmong(
+    bedIds: readonly string[] | undefined,
+    userId: string
+  ): Promise<readonly SharedBeds[]> {
+    if (bedIds === undefined) return [];
+
+    return (await openListedBeds(this.gardenAccess, bedIds, userId)).sharedBeds;
   }
 }

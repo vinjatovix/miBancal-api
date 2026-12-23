@@ -1,5 +1,8 @@
+import {
+  toHtml,
+  toText
+} from '../../../shared/application/mailer/emailBody.js';
 import type { EmailMessagePrimitives } from '../../../shared/application/mailer/index.js';
-import { toHtml, toText } from './emailBody.js';
 
 export const REGISTRATION_ATTEMPT_SUBJECT =
   'Alguien ha intentado registrarse con tu email';

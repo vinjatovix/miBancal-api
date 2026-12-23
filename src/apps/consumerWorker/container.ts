@@ -44,7 +44,10 @@ import { MongoReminderRepository } from '../../Contexts/Agro/Reminders/infrastru
 import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { MongoAuthRepository } from '../../Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../Contexts/PersonalData/application/index.js';
-import { MongoOwnedRecordsEraser } from '../../Contexts/PersonalData/infrastructure/index.js';
+import {
+  MongoAuthorEraser,
+  MongoOwnedRecordsEraser
+} from '../../Contexts/PersonalData/infrastructure/index.js';
 import {
   DelayGate,
   FailureClassifier,
@@ -247,6 +250,7 @@ export function createConsumerContainer({
     reconciliationSweeps: asClass(ReconciliationSweeps).singleton(),
     authRepository: asClass(MongoAuthRepository).singleton(),
     ownedRecordsEraser: asClass(MongoOwnedRecordsEraser).singleton(),
+    authorEraser: asClass(MongoAuthorEraser).singleton(),
     sessionLifetimeMs: asFunction(
       ({ consumerConfig: config }: ConsumerContainerCradle) =>
         config.accountErasure.sessionLifetimeMs

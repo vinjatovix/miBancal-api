@@ -318,6 +318,7 @@ Agro-Back implements an Express HTTP server starting at `src/index.ts`. All endp
   - `DomainNotFoundException` ──► **404 Not Found**
   - `DomainConflictException` ──► **409 Conflict**
   - `DomainStaleVersionException` ──► **412 Precondition Failed**
+  - `DomainTooManyRequestsException` ──► **429 Too Many Requests**
 
 ### Detailed Active Routes
 
@@ -374,5 +375,10 @@ Agro-Back implements an Express HTTP server starting at `src/index.ts`. All endp
     - `POST /` ──► Bookmarks a plant variety for the authenticated user.
     - `GET /` ──► Lists bookmarked plant IDs for the authenticated user.
     - `DELETE /:plantId` ──► Removes a plant from bookmarks.
-9.  **Health (`/api/v1/health`):**
+9.  **Location sharing (`/api/v1/locations/:id` and `/api/v1/location-invitations`):**
+    - `POST | GET /locations/:id/invited-emails`, `DELETE …/:invitedEmailId` ──► The owner invites an email, lists the invited ones and withdraws one.
+    - `GET /locations/:id/editors`, `DELETE …/:editorId` ──► The owner lists the editors and revokes one.
+    - `DELETE /locations/:id/editors/me` ──► An editor leaves.
+    - `GET /location-invitations`, `POST …/:id/accept`, `POST …/:id/decline` ──► The invited person reads and answers.
+10. **Health (`/api/v1/health`):**
     - `GET /` ──► Returns database and system status.

@@ -1081,4 +1081,29 @@ describe('MongoBedRepository', () => {
       });
     });
   });
+
+  describe('beds of any owner', () => {
+    it('finds the one of another owner and not a deleted one', async () => {
+      const foreign = BedFactory.create();
+      const deleted = BedFactory.randomDeleted();
+      await repository.save(foreign);
+      await repository.save(deleted);
+
+      await expect(
+        repository.findActiveOfAnyOwnerById(foreign.id)
+      ).resolves.toMatchObject({ id: foreign.id, userId: foreign.userId });
+      await expect(
+        repository.findActiveOfAnyOwnerById(deleted.id)
+      ).resolves.toBeNull();
+      const found = await repository.findActiveOfAnyOwnerByIds([
+        foreign.id,
+        foreign.id,
+        deleted.id
+      ]);
+      expect(found.map(({ id }) => id)).toEqual([foreign.id]);
+      await expect(repository.findActiveOfAnyOwnerByIds([])).resolves.toEqual(
+        []
+      );
+    });
+  });
 });

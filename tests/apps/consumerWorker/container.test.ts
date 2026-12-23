@@ -28,7 +28,10 @@ import { NextWateringPlanner } from '../../../src/Contexts/Agro/Reminders/applic
 import { MongoReminderRepository } from '../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { MongoAuthRepository } from '../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../src/Contexts/PersonalData/application/index.js';
-import { MongoOwnedRecordsEraser } from '../../../src/Contexts/PersonalData/infrastructure/index.js';
+import {
+  MongoAuthorEraser,
+  MongoOwnedRecordsEraser
+} from '../../../src/Contexts/PersonalData/infrastructure/index.js';
 import {
   ConsumerDispatcher,
   ConsumerDispatchFailure,
@@ -187,7 +190,7 @@ describe('createConsumerContainer', () => {
     );
   });
 
-  it('registers the account erasure with the accounts, the owned records and the configured session lifetime', () => {
+  it('registers the account erasure with the accounts, the held records, the author names and the configured session lifetime', () => {
     const container = createConsumerContainer({
       db,
       client,
@@ -201,6 +204,7 @@ describe('createConsumerContainer', () => {
     expect(container.resolve('ownedRecordsEraser')).toBeInstanceOf(
       MongoOwnedRecordsEraser
     );
+    expect(container.resolve('authorEraser')).toBeInstanceOf(MongoAuthorEraser);
     expect(container.resolve('sessionLifetimeMs')).toBe(
       consumerConfig.accountErasure.sessionLifetimeMs
     );

@@ -17,6 +17,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
@@ -42,6 +43,10 @@ describe('UpdateBed', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     locationRepository = new LocationRepositoryMock();
     useCase = new UpdateBed({
+      gardenAccess: gardenAccessOver({
+        bedRepository: repository,
+        locationRepository
+      }),
       bedRepository: repository,
       plantInstanceRepository,
       locationRepository,
@@ -80,7 +85,7 @@ describe('UpdateBed', () => {
 
   it('should return the edited bed even if it is deleted right after the write', async () => {
     jest
-      .spyOn(repository, 'findOwnedActiveById')
+      .spyOn(repository, 'findActiveOfAnyOwnerById')
       .mockResolvedValueOnce(
         bedDomainMapper.fromPrimitives(bedDomainMapper.toPrimitives(bed))
       )
@@ -283,7 +288,7 @@ describe('UpdateBed', () => {
         })
       );
       jest
-        .spyOn(repository, 'findOwnedActiveById')
+        .spyOn(repository, 'findActiveOfAnyOwnerById')
         .mockResolvedValueOnce(readCopy);
 
       await expect(
@@ -297,7 +302,7 @@ describe('UpdateBed', () => {
       );
       repository.clear();
       jest
-        .spyOn(repository, 'findOwnedActiveById')
+        .spyOn(repository, 'findActiveOfAnyOwnerById')
         .mockResolvedValueOnce(readCopy);
 
       await expect(
@@ -310,7 +315,7 @@ describe('UpdateBed', () => {
     it('should read once, write once and never run the existence check on success', async () => {
       await useCase.execute(resize(), USER, [bed.version]);
 
-      repository.assertReadCalledTimes('findOwnedActiveById', 1);
+      repository.assertReadCalledTimes('findActiveOfAnyOwnerById', 1);
       repository.assertUpdateCalledTimes(1);
       repository.assertExistenceCountCalledTimes(0);
     });
@@ -377,7 +382,7 @@ describe('UpdateBed', () => {
     expect(bedDomainMapper.toPrimitives(updated)).toEqual(
       repository.getStoredPrimitives(stored.id)
     );
-    repository.assertReadCalledTimes('findOwnedActiveById', 1);
+    repository.assertReadCalledTimes('findActiveOfAnyOwnerById', 1);
     repository.assertUpdateCalledTimes(1);
   });
 
@@ -401,7 +406,9 @@ describe('UpdateBed', () => {
     const loaded = bedDomainMapper.fromPrimitives(
       bedDomainMapper.toPrimitives(bed)
     );
-    jest.spyOn(repository, 'findOwnedActiveById').mockResolvedValueOnce(loaded);
+    jest
+      .spyOn(repository, 'findActiveOfAnyOwnerById')
+      .mockResolvedValueOnce(loaded);
     const rename = jest.spyOn(loaded, 'rename');
     const reshape = jest.spyOn(loaded, 'reshape');
 
@@ -461,7 +468,7 @@ describe('UpdateBed', () => {
         bedDomainMapper.toPrimitives(bed)
       );
       jest
-        .spyOn(repository, 'findOwnedActiveById')
+        .spyOn(repository, 'findActiveOfAnyOwnerById')
         .mockResolvedValueOnce(loaded);
       const rename = jest.spyOn(loaded, 'rename');
       const reshape = jest.spyOn(loaded, 'reshape');
@@ -705,7 +712,7 @@ describe('UpdateBed', () => {
         bedDomainMapper.toPrimitives(bed)
       );
       jest
-        .spyOn(repository, 'findOwnedActiveById')
+        .spyOn(repository, 'findActiveOfAnyOwnerById')
         .mockResolvedValueOnce(loaded);
       return loaded;
     };

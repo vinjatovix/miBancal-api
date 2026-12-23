@@ -84,6 +84,20 @@ import type {
 } from '../../../Contexts/Agro/Locations/application/useCases/index.js';
 import type { MongoLocationRepository } from '../../../Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
 import type { LocationPersistenceMapper } from '../../../Contexts/Agro/Locations/mappers/interfaces/LocationPersistenceMapper.js';
+import type { LocationInvitationNotifier } from '../../../Contexts/Agro/LocationSharing/application/notifications/LocationInvitationNotifier.js';
+import type { GardenAccess } from '../../../Contexts/Agro/LocationSharing/application/services/GardenAccess.js';
+import type { AcceptLocationInvitation } from '../../../Contexts/Agro/LocationSharing/application/useCases/AcceptLocationInvitation.js';
+import type { DeclineLocationInvitation } from '../../../Contexts/Agro/LocationSharing/application/useCases/DeclineLocationInvitation.js';
+import type { InviteToLocation } from '../../../Contexts/Agro/LocationSharing/application/useCases/InviteToLocation.js';
+import type { LeaveLocation } from '../../../Contexts/Agro/LocationSharing/application/useCases/LeaveLocation.js';
+import type { ListInvitedEmails } from '../../../Contexts/Agro/LocationSharing/application/useCases/ListInvitedEmails.js';
+import type { ListLocationEditors } from '../../../Contexts/Agro/LocationSharing/application/useCases/ListLocationEditors.js';
+import type { ListReceivedInvitations } from '../../../Contexts/Agro/LocationSharing/application/useCases/ListReceivedInvitations.js';
+import type { RevokeLocationEditor } from '../../../Contexts/Agro/LocationSharing/application/useCases/RevokeLocationEditor.js';
+import type { WithdrawInvitedEmail } from '../../../Contexts/Agro/LocationSharing/application/useCases/WithdrawInvitedEmail.js';
+import type { MongoInvitationQuotaRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoInvitationQuotaRepository.js';
+import type { MongoInvitedEmailRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoInvitedEmailRepository.js';
+import type { MongoLocationAccessRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoLocationAccessRepository.js';
 import type {
   PlantAnomalyListReader,
   PlantRotationTraitsReader,
@@ -166,6 +180,7 @@ import type { MongoSeedLotRepository } from '../../../Contexts/Agro/SeedLots/inf
 import type { SeedLotPersistenceMapper } from '../../../Contexts/Agro/SeedLots/mappers/interfaces/SeedLotPersistenceMapper.js';
 import type { SiteWeatherReader } from '../../../Contexts/Agro/shared/application/weather/index.js';
 import type { AccountNotifier } from '../../../Contexts/Auth/application/notifications/index.js';
+import type { AccountNameReader } from '../../../Contexts/Auth/application/queries/AccountNameReader.js';
 import type {
   ProviderUserResolver,
   SessionTokenIssuer,
@@ -292,6 +307,17 @@ import type {
   LocationLayoutGetController,
   UpdateLocationController
 } from '../controllers/Locations/index.js';
+import type {
+  AcceptLocationInvitationController,
+  DeclineLocationInvitationController,
+  InviteToLocationController,
+  LeaveLocationController,
+  ListInvitedEmailsController,
+  ListLocationEditorsController,
+  ListReceivedInvitationsController,
+  RevokeLocationEditorController,
+  WithdrawInvitedEmailController
+} from '../controllers/LocationSharing/index.js';
 import type {
   GetPlantInstanceByIdController,
   ListCropHistoryController,
@@ -426,6 +452,12 @@ export type ContainerCradle = {
   gardenInputRepository: MongoGardenInputRepository;
   gardenInputReadRepository: GardenInputReadRepository;
   locationRepository: MongoLocationRepository;
+  locationAccessRepository: MongoLocationAccessRepository;
+  invitedEmailRepository: MongoInvitedEmailRepository;
+  invitationQuotaRepository: MongoInvitationQuotaRepository;
+  gardenAccess: GardenAccess;
+  locationInvitationNotifier: LocationInvitationNotifier;
+  accountNameReader: AccountNameReader;
   plantRepository: MongoPlantRepository;
   plantReadRepository: PlantReadRepository;
   bedRepository: MongoBedRepository;
@@ -495,6 +527,15 @@ export type ContainerCradle = {
   getGreenhouse: GetGreenhouse;
   updateGreenhouse: UpdateGreenhouse;
   deleteGreenhouse: DeleteGreenhouse;
+  acceptLocationInvitation: AcceptLocationInvitation;
+  declineLocationInvitation: DeclineLocationInvitation;
+  inviteToLocation: InviteToLocation;
+  listInvitedEmails: ListInvitedEmails;
+  leaveLocation: LeaveLocation;
+  listLocationEditors: ListLocationEditors;
+  revokeLocationEditor: RevokeLocationEditor;
+  withdrawInvitedEmail: WithdrawInvitedEmail;
+  listReceivedInvitations: ListReceivedInvitations;
   createSeedLot: CreateSeedLot;
   listSeedLots: ListSeedLots;
   getSeedLotById: GetSeedLotById;
@@ -592,6 +633,15 @@ export type ContainerCradle = {
   getGreenhouseController: GetGreenhouseController;
   updateGreenhouseController: UpdateGreenhouseController;
   deleteGreenhouseController: DeleteGreenhouseController;
+  acceptLocationInvitationController: AcceptLocationInvitationController;
+  declineLocationInvitationController: DeclineLocationInvitationController;
+  inviteToLocationController: InviteToLocationController;
+  listInvitedEmailsController: ListInvitedEmailsController;
+  leaveLocationController: LeaveLocationController;
+  listLocationEditorsController: ListLocationEditorsController;
+  revokeLocationEditorController: RevokeLocationEditorController;
+  withdrawInvitedEmailController: WithdrawInvitedEmailController;
+  listReceivedInvitationsController: ListReceivedInvitationsController;
   createSeedLotController: CreateSeedLotController;
   listSeedLotsController: ListSeedLotsController;
   getSeedLotByIdController: GetSeedLotByIdController;

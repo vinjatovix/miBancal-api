@@ -19,6 +19,7 @@ import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArg
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
@@ -51,6 +52,10 @@ describe('PlacePlantInstanceBatch', () => {
     seedLotLookup = new SeedLotLookupMock();
 
     useCase = new PlacePlantInstanceBatch({
+      gardenAccess: gardenAccessOver({
+        bedRepository,
+        plantInstanceRepository
+      }),
       bedRepository,
       plantRepository,
       plantInstanceRepository,

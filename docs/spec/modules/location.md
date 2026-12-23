@@ -37,16 +37,24 @@ frees the name for reuse (the uniqueness index is partial: `status: 'active'`).
 
 ## 3. API CONTRACT
 
-Every route is auth-guarded and owner-scoped; cross-owner access answers
-`404` without disclosure.
+Every route is auth-guarded. The owner and the editors of a location can open it
+([location-sharing.md](location-sharing.md)); anyone else gets `404` without
+disclosure. Only the owner can delete it: an editor gets `403`. The anomaly
+outlook and the alert summary are still visible only to the owner (Iteration 94b).
+
+Every answer with a location holds `permission` (`owner` or `editor`) and, for an
+editor, `ownerUsername`. Both depend on the reader while the `ETag` names only the
+stored version, so these answers carry `Vary: Authorization`. A client reads a
+missing `permission` as `owner`, since it can still hold a copy from before the
+field existed.
 
 | Method   | Path                                     | Notes                                                                                                                                                                                                                                                                                                        |
 | -------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST`   | `/api/v1/locations`                      | Creates location; accepts name, optional geographic fields, `northAngle`, and `canvasDimensions`. Duplicate active name → `409`.                                                                                                                                                                             |
-| `GET`    | `/api/v1/locations`                      | Paginated `{ data, pagination }`; sortable by `name`, `createdAt`.                                                                                                                                                                                                                                           |
+| `GET`    | `/api/v1/locations`                      | Own and shared locations, paginated `{ data, pagination }`; sortable by `name`, `createdAt`.                                                                                                                                                                                                                 |
 | `GET`    | `/api/v1/locations/{id}`                 | Strong ETag; a matching `If-None-Match` answers `304`. Returns location details including spatial attributes.                                                                                                                                                                                                |
 | `PATCH`  | `/api/v1/locations/{id}`                 | JSON Merge Patch; fields `null` unsets, omitted leaves unchanged. Accepts spatial properties (`northAngle`, `canvasDimensions`). Requires `If-Match`. Duplicate name → `409`.                                                                                                                                |
-| `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`. Stages `location.deleted` in the outbox in the same transaction; the location's greenhouses and beds are deleted asynchronously (ADR 0007).                                                                                                                        |
+| `DELETE` | `/api/v1/locations/{id}`                 | Soft delete (`204`). Requires `If-Match`. Stages `location.deleted` in the outbox in the same transaction; the location's greenhouses and beds are deleted asynchronously (ADR 0007). Its accesses and invited emails end in the same transaction.                                                           |
 | `GET`    | `/api/v1/locations/{id}/layout`          | Placed beds with their active crops (each with `enteredAt`, Iteration 84x, and `seedLotId`/`holeId` when recorded, Iteration 58f), unplaced beds without, and every active greenhouse (§3.3); no companion graph (Iteration 84v). ETag `"<version>-<digest>"` moves with any bed, greenhouse or listed crop. |
 | `POST`   | `/api/v1/beds/{id}/copies`               | Duplicating a bed in the location increments the location version once and returns `ETag: "<version>-<digest>"`.                                                                                                                                                                                             |
 | `GET`    | `/api/v1/locations/{id}/anomaly-outlook` | Pest emergence windows and weather risks (season and infection events) at the site, with the crops each one threatens, its remedies and its urgency (§3.1). No ETag.                                                                                                                                         |
@@ -283,4 +291,5 @@ A write that changes the canvas also raises the location version.
     it also carries `seedLotId` and `holeId`, each only when recorded; the lot is returned even
     after it is deleted. A transplant keeps both, so crops of one hole can sit in different beds
     and the editor decides how to group its marks. The tag digest covers both fields.
+- **Location → Editors**: the accesses live in `location_accesses`, not in the location ([location-sharing.md](location-sharing.md)). `createdBy` and `updatedBy` can name an editor.
 - **Location → User**: `userId` only; `User` carries no geography or spatial state of its own.

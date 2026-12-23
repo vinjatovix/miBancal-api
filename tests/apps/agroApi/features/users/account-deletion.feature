@@ -197,6 +197,90 @@ Feature: Account deletion
     Then the signed-in account should no longer be stored
     And the plant should still be stored as created and last edited by the erased gardener
 
+  Scenario Outline: The work of an erased editor who <access> the garden stays there without their name
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a greenhouse named "Tunel"
+    And the location "Huerta" has a bed named "Norte"
+    And the location "Huerta" has a bed named "Sur"
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the gardener "marta" created and last changed everything in the gardens of "lucia"
+    And the bed "Sur" was deleted
+    And the gardener "marta" <access> the location "Huerta"
+    And the gardener "marta" asked for 3 invitations 2 hours ago
+    And the gardener "marta" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+    And the signed-in gardener should hold no record in any personal data collection
+    And no stored garden record should name "marta"
+    And 5 stored garden records should name the mark of a deleted account
+    And the gardener "lucia" should still hold 1 record in "locations"
+    And the gardener "lucia" should still hold 1 record in "greenhouses"
+    And the gardener "lucia" should still hold 2 records in "beds"
+    And the gardener "lucia" should still hold 1 record in "crops"
+
+    Examples:
+      | access          |
+      | edits           |
+      | no longer edits |
+
+  Scenario Outline: The email of an erased person stays invited, without their <state> invitation
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the gardener "marta" has a <state> invitation "Invitacion" to the location "Huerta"
+    And the gardener "marta" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+    And the entry of "marta@seeded.com" in the location "Huerta" should keep its dates without an invitation
+
+    Examples:
+      | state    |
+      | pending  |
+      | declined |
+
+  Scenario: An owner whose editors just lost their access is kept until the next run
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the gardener "marta" edits the location "Huerta"
+    And the location "Huerta" invited "sin.cuenta@seeded.com", which has no account
+    And the gardener "lucia" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    When the account erasure runs
+    Then the signed-in account should still be stored
+    And the signed-in gardener should hold no record in any personal data collection
+
+  Scenario: The run after the one that ended the access of the editors erases the owner
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+
+  Scenario: The garden of an erased owner leaves the list of its former editor
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/locations"
+    Then the response status code should be 200
+    And the list should be empty
+    And response matches OpenAPI contract
+
   Scenario: Stored change events expire after 90 days, the erasure deadline
     When the indexes of the migrated "outbox" collection are read
     Then the index "outbox_createdAt_ttl" should expire documents after 90 days, the erasure deadline

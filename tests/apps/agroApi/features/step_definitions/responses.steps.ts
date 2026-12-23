@@ -311,6 +311,15 @@ Then(
 );
 
 Then(
+  'the response errors should be exactly:',
+  async function (this: AgroWorld, docString: string) {
+    const body = (await currentResponse(this)).body as { errors?: unknown };
+
+    assert.deepEqual(body.errors, expectedObject(this, docString));
+  }
+);
+
+Then(
   'the response errors should not include {string}',
   async function (this: AgroWorld, key: string) {
     const body = (await currentResponse(this)).body as { errors?: unknown };

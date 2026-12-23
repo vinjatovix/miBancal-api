@@ -15,7 +15,10 @@ import type { ReminderRepository } from '../../../../../src/Contexts/Agro/Remind
 import type { SeedLotRepository } from '../../../../../src/Contexts/Agro/SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
 import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import { USER_OWNED_RECORD_KINDS } from '../../../../../src/Contexts/PersonalData/domain/index.js';
-import { USER_OWNED_COLLECTIONS } from '../../../../../src/Contexts/PersonalData/infrastructure/index.js';
+import {
+  INVITED_ACCOUNT_LINK,
+  PERSONAL_DATA_INVENTORY
+} from '../../../../../src/Contexts/PersonalData/infrastructure/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/index.js';
 import { BedFactory } from '../../../../Contexts/Agro/Beds/domain/mothers/BedFactory.js';
@@ -33,6 +36,7 @@ import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import type { SeededUser, UserSeedOptions } from '../shared/seeders/index.js';
 import {
   currentResponse,
+  interpolateJson,
   rawCollection,
   suite,
   toHeaderRecord,
@@ -47,6 +51,20 @@ type DatabaseInventory = {
 };
 
 const OTHER_GARDENER = 'other ';
+
+const SHARING_SECTIONS = [
+  'sharedLocations',
+  'receivedInvitations',
+  'locationEditors',
+  'invitedEmails'
+] as const;
+
+const SHARING_DATES = new Set(['since', 'sentAt', 'expiresAt']);
+
+const HELD_RECORDS = [
+  ...Object.values(PERSONAL_DATA_INVENTORY),
+  INVITED_ACCOUNT_LINK
+];
 
 const inspectedDatabases = new WeakMap<AgroWorld, DatabaseInventory>();
 
@@ -588,6 +606,51 @@ Then(
   }
 );
 
+const withoutDates = (entry: ExportEntry): ExportEntry =>
+  Object.fromEntries(
+    Object.entries(entry).filter(([field, value]) => {
+      if (!SHARING_DATES.has(field)) return true;
+
+      assert.strictEqual(new Date(String(value)).toISOString(), value);
+      return false;
+    })
+  );
+
+Then(
+  'the export section {string} should hold in order, dates aside:',
+  async function (this: AgroWorld, section: string, docString: string) {
+    const entries = await exportSection(this, section);
+
+    assert.deepEqual(
+      entries.map(withoutDates),
+      JSON.parse(interpolateJson(docString, this.placeholders()))
+    );
+  }
+);
+
+Then(
+  'each entry of the export section {string} should hold exactly the fields {string}',
+  async function (this: AgroWorld, section: string, fields: string) {
+    const entries = await exportSection(this, section);
+
+    assert.isNotEmpty(entries, `The export section "${section}" is empty`);
+    for (const entry of entries) {
+      assert.sameMembers(Object.keys(entry), csv(fields));
+    }
+  }
+);
+
+Then(
+  'the export should not mention {string}',
+  async function (this: AgroWorld, names: string) {
+    const serialized = JSON.stringify(await exportBody(this));
+
+    for (const name of csv(names)) {
+      assert.notInclude(serialized, namedId(this, name));
+    }
+  }
+);
+
 Then(
   'the export section {string} names exactly the plant',
   async function (this: AgroWorld, section: string) {
@@ -682,7 +745,7 @@ Then(
   'every section of the export should be empty',
   async function (this: AgroWorld) {
     const body = await exportBody(this);
-    for (const kind of USER_OWNED_RECORD_KINDS) {
+    for (const kind of [...USER_OWNED_RECORD_KINDS, ...SHARING_SECTIONS]) {
       assert.isEmpty(
         sectionOf(body, kind),
         `Expected the section "${kind}" to be empty`
@@ -790,7 +853,11 @@ const inspected = (world: AgroWorld): DatabaseInventory => {
 Then(
   'every collection with an index led by {string} should belong to the personal data inventory',
   function (this: AgroWorld, field: string) {
-    const inventory = new Set(Object.values(USER_OWNED_COLLECTIONS));
+    const inventory = new Set(
+      HELD_RECORDS.filter(({ holderField }) => holderField === field).map(
+        ({ collection }) => collection
+      )
+    );
     const keyed = inspected(this).keyedBy(field);
 
     assert.isNotEmpty(keyed, `No collection has an index led by ${field}`);
@@ -808,7 +875,7 @@ Then(
   function (this: AgroWorld) {
     const { collections } = inspected(this);
 
-    for (const collection of Object.values(USER_OWNED_COLLECTIONS)) {
+    for (const { collection } of HELD_RECORDS) {
       assert.isTrue(
         collections.has(collection),
         `The inventory names "${collection}", which the database does not hold`

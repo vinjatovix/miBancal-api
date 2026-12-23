@@ -1,16 +1,19 @@
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
 import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
 import type { WriteOutcome } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import type { GreenhouseRepository } from '../../../Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import type { Location } from '../../../Locations/domain/entities/Location.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
+import { ensureSameOwner } from '../../../LocationSharing/application/services/accessGuards.js';
+import type {
+  GardenAccess,
+  Opened
+} from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { CropSpatialService } from '../../../PlantInstances/domain/services/CropSpatialService.js';
 import type { Bed } from '../../domain/entities/Bed.js';
-import type { BedGeographicSnapshot } from '../../domain/entities/types/BedGeographicSnapshot.js';
 import type { BedPrimitives } from '../../domain/entities/types/BedPrimitives.js';
 import type { BedRepository } from '../../domain/repositories/interfaces/BedRepository.js';
 import { bedDomainMapper } from '../../mappers/bedDomainMapper.js';
@@ -25,6 +28,7 @@ import {
 import { toBedGeographicSnapshot } from './toBedGeographicSnapshot.js';
 
 export type UpdateBedDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
   locationRepository: LocationRepository;
@@ -34,6 +38,7 @@ export type UpdateBedDependencies = {
 };
 
 export class UpdateBed {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly locationRepository: LocationRepository;
@@ -42,6 +47,7 @@ export class UpdateBed {
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
+    gardenAccess,
     bedRepository,
     plantInstanceRepository,
     locationRepository,
@@ -49,6 +55,7 @@ export class UpdateBed {
     greenhouseRepository,
     unitOfWork
   }: UpdateBedDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.locationRepository = locationRepository;
@@ -62,11 +69,12 @@ export class UpdateBed {
     user: UserSessionInfo,
     expectedVersions: readonly number[]
   ): Promise<BedWithCrops> {
-    const bed = ensureFound(
-      await this.bedRepository.findOwnedActiveById(input.id, user.id),
-      'Bed',
-      input.id
+    const { record: bed, ownerId } = await this.gardenAccess.openBed(
+      input.id,
+      user.id
     );
+    const destination = await this.openDestination(input.locationId, user.id);
+    if (destination !== undefined) ensureSameOwner([{ ownerId }, destination]);
     ensureVersion(bed.version, expectedVersions, 'Bed', input.id);
 
     const changes = bedInputMapper.toChanges(input);
@@ -85,26 +93,25 @@ export class UpdateBed {
     if (Object.keys(changes.classification).length > 0) {
       bed.reclassify(changes.classification, user.username, at);
     }
-    if (changes.locationId !== undefined) {
-      if (changes.locationId === null) {
-        throw new InvalidArgumentException(
-          'Bed cannot be unlinked from a location'
-        );
-      }
-      const geo = await this.resolveSnapshot(changes.locationId, user.id);
-      bed.relocate(changes.locationId, geo, user.username, at);
+    if (destination !== undefined) {
+      bed.relocate(
+        destination.record.id,
+        toBedGeographicSnapshot(destination.record),
+        user.username,
+        at
+      );
     }
 
     const location = await this.settleSpatialChanges(bed, {
       before,
       changes,
-      userId: user.id,
+      userId: ownerId,
       actor: user.username,
       at
     });
-    await this.write(bed, before, location, user.id);
+    await this.write(bed, before, location, ownerId);
 
-    return attachCropsToBed(this.plantInstanceRepository, bed, user.id, {
+    return attachCropsToBed(this.plantInstanceRepository, bed, ownerId, {
       embedCrops: false
     });
   }
@@ -182,16 +189,18 @@ export class UpdateBed {
     bed.syncVersion(outcome);
   }
 
-  private async resolveSnapshot(
-    locationId: string,
+  /** Opened on its own: the owner of the bed can have locations that are not shared. */
+  private async openDestination(
+    locationId: string | null | undefined,
     userId: string
-  ): Promise<BedGeographicSnapshot | null> {
-    const location = ensureFound(
-      await this.locationRepository.findOwnedActiveById(locationId, userId),
-      'Location',
-      locationId
-    );
+  ): Promise<Opened<Location> | undefined> {
+    if (locationId === undefined) return undefined;
+    if (locationId === null) {
+      throw new InvalidArgumentException(
+        'Bed cannot be unlinked from a location'
+      );
+    }
 
-    return toBedGeographicSnapshot(location);
+    return this.gardenAccess.openLocation(locationId, userId);
   }
 }

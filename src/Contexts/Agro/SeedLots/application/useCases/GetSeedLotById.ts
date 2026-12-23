@@ -1,23 +1,20 @@
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { SeedLot } from '../../domain/entities/SeedLot.js';
-import type { SeedLotRepository } from '../../domain/repositories/interfaces/SeedLotRepository.js';
 
 export type GetSeedLotByIdDependencies = {
-  seedLotRepository: SeedLotRepository;
+  gardenAccess: GardenAccess;
 };
 
 export class GetSeedLotById {
-  private readonly seedLotRepository: SeedLotRepository;
+  private readonly gardenAccess: GardenAccess;
 
-  constructor({ seedLotRepository }: GetSeedLotByIdDependencies) {
-    this.seedLotRepository = seedLotRepository;
+  constructor({ gardenAccess }: GetSeedLotByIdDependencies) {
+    this.gardenAccess = gardenAccess;
   }
 
   async execute(id: string, userId: string): Promise<SeedLot> {
-    return ensureFound(
-      await this.seedLotRepository.findOwnedActiveById(id, userId),
-      'SeedLot',
-      id
-    );
+    const { record: seedLot } = await this.gardenAccess.openSeedLot(id, userId);
+
+    return seedLot;
   }
 }

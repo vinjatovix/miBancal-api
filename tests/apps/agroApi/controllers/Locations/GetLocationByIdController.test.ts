@@ -11,6 +11,8 @@ import { DomainNotFoundException } from '../../../../../src/Contexts/shared/doma
 import { BedRepositoryMock } from '../../../../Contexts/Agro/Beds/__mocks__/BedRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../../Contexts/Agro/LocationSharing/fixtures/gardenAccess.js';
+import { AccountNameReaderFake } from '../../../../Contexts/Auth/__mocks__/AccountNameReaderFake.js';
 import {
   buildNext,
   buildRequest,
@@ -36,7 +38,8 @@ describe('GetLocationByIdController', () => {
     bedRepository = new BedRepositoryMock();
     controller = new GetLocationByIdController({
       getLocationById: new GetLocationById({
-        locationRepository: repository,
+        gardenAccess: gardenAccessOver({ locationRepository: repository }),
+        accountNameReader: new AccountNameReaderFake(),
         bedRepository
       })
     });
@@ -52,7 +55,7 @@ describe('GetLocationByIdController', () => {
     repository.addToStorage(location);
 
     const req = buildRequest({ params: { id: location.id } });
-    const { res, status, json, set } = buildResponse({
+    const { res, status, json, set, vary } = buildResponse({
       user: sessionUser
     });
     const next = buildNext();
@@ -71,8 +74,10 @@ describe('GetLocationByIdController', () => {
       createdBy: location.metadata.createdBy,
       updatedAt: location.metadata.updatedAt,
       updatedBy: location.metadata.updatedBy,
-      version: 2
+      version: 2,
+      permission: 'owner'
     });
+    expect(vary).toHaveBeenCalledWith('Authorization');
     expect(next).not.toHaveBeenCalled();
   });
 

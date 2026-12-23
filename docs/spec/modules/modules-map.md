@@ -1,6 +1,6 @@
 # MODULE: MODULES MAP
 
-version: 1.5.0
+version: 1.6.0
 source-spec: v1.5.0
 status: stable
 
@@ -393,6 +393,23 @@ Rules:
 
 ---
 
+### 3.18bis Location Sharing System (Delivered — [Iteration 94](../../roadmap.md#iteration-94-share-a-location-with-another-user))
+
+```sh
+/modules/location-sharing.md
+```
+
+- invitations by email, accesses of editors and their end
+- `GardenAccess`: who can open a location, bed, crop or seed lot, and as whom
+
+Rules:
+
+- depends only on the repository interfaces of Locations, Beds, PlantInstances, SeedLots and Auth
+- the use cases of those modules ask `GardenAccess`, and no other component decides who can open a record
+- stores account ids, never usernames
+
+---
+
 ### 3.19 Plant Relations System `[TARGET STATE (Pending [Iteration 37](../../roadmap.md#iteration-37-implement-plantrelation-aggregate-and-repository))]`
 
 ```sh
@@ -618,6 +635,13 @@ No mutation allowed
 
 ---
 
+### 5.9bis Location Sharing ↔ Locations, Greenhouses, Beds, PlantInstances & SeedLots
+
+- Each use case opens its records through `GardenAccess` and then queries by the id of their owner ([ADR 0008](../../adr/0008-location-access-rule.md)).
+- Reminders, the cultivation log and the anomaly outlook still work with the session's id ([location-sharing.md](location-sharing.md)).
+
+---
+
 ### 5.10 Reminders ↔ Core Systems
 
 - Reminders reference Beds and optional PlantInstances.
@@ -645,6 +669,7 @@ No mutation allowed
 | SeedBank           | Private seed lots          | YES            |
 | Auth               | Session & profile security | NO             |
 | Reminders          | Stateful care schedules    | YES            |
+| Location Sharing   | Editors & invitations      | YES            |
 | Plant Relations    | Directed companion graph   | YES            |
 
 ---

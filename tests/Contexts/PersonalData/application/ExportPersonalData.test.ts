@@ -1,6 +1,10 @@
 import { CropEndReason } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { randomPlantId } from '../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
-import { createUserId } from '../../../../src/Contexts/Auth/domain/UserId.js';
+import {
+  createUserId,
+  randomUserId,
+  type UserId
+} from '../../../../src/Contexts/Auth/domain/UserId.js';
 import { UserAuthMethod } from '../../../../src/Contexts/Auth/domain/value-objects/index.js';
 import {
   ExportPersonalData,
@@ -19,6 +23,10 @@ import { GreenhouseRepositoryMock } from '../../Agro/Greenhouses/__mocks__/Green
 import { GreenhouseFactory } from '../../Agro/Greenhouses/domain/mothers/GreenhouseFactory.js';
 import { LocationRepositoryMock } from '../../Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../Agro/Locations/domain/mothers/LocationFactory.js';
+import { InvitedEmailRepositoryMock } from '../../Agro/LocationSharing/__mocks__/InvitedEmailRepositoryMock.js';
+import { LocationAccessRepositoryMock } from '../../Agro/LocationSharing/__mocks__/LocationAccessRepositoryMock.js';
+import { InvitedEmailMother } from '../../Agro/LocationSharing/domain/mothers/InvitedEmailMother.js';
+import { LocationAccessMother } from '../../Agro/LocationSharing/domain/mothers/LocationAccessMother.js';
 import { PlantInstanceRepositoryMock } from '../../Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { PlantLikeRepositoryMock } from '../../Agro/PlantLikes/__mocks__/PlantLikeRepositoryMock.js';
@@ -27,6 +35,7 @@ import { ReminderRepositoryMock } from '../../Agro/Reminders/__mocks__/ReminderR
 import { ReminderMother } from '../../Agro/Reminders/domain/mothers/ReminderMother.js';
 import { SeedLotRepositoryMock } from '../../Agro/SeedLots/__mocks__/SeedLotRepositoryMock.js';
 import { SeedLotFactory } from '../../Agro/SeedLots/domain/mothers/SeedLotFactory.js';
+import { AccountNameReaderFake } from '../../Auth/__mocks__/AccountNameReaderFake.js';
 import { AuthRepositoryMock } from '../../Auth/__mocks__/AuthRepositoryMock.js';
 import { EmailTokenMother } from '../../Auth/domain/mothers/EmailTokenMother.js';
 import { UserMother } from '../../Auth/domain/mothers/UserMother.js';
@@ -77,6 +86,9 @@ describe('ExportPersonalData', () => {
   let userBookmarksRepository: UserBookmarksRepositoryMock;
   let plantLikeRepository: PlantLikeRepositoryMock;
   let plantNameReader: PlantNameReaderMock;
+  let locationAccessRepository: LocationAccessRepositoryMock;
+  let invitedEmailRepository: InvitedEmailRepositoryMock;
+  let accountNameReader: AccountNameReaderFake;
   let useCase: ExportPersonalData;
 
   const account = (user = UserMother.withTermsAcceptance()) => {
@@ -99,6 +111,9 @@ describe('ExportPersonalData', () => {
     userBookmarksRepository = new UserBookmarksRepositoryMock();
     plantLikeRepository = new PlantLikeRepositoryMock();
     plantNameReader = new PlantNameReaderMock();
+    locationAccessRepository = new LocationAccessRepositoryMock();
+    invitedEmailRepository = new InvitedEmailRepositoryMock();
+    accountNameReader = new AccountNameReaderFake();
     useCase = new ExportPersonalData({
       authRepository,
       locationRepository,
@@ -111,6 +126,9 @@ describe('ExportPersonalData', () => {
       userBookmarksRepository,
       plantLikeRepository,
       plantNameReader,
+      locationAccessRepository,
+      invitedEmailRepository,
+      accountNameReader,
       clock: () => NOW
     });
   });
@@ -424,8 +442,189 @@ describe('ExportPersonalData', () => {
         reminders: [],
         cultivationLogEntries: [],
         bookmarks: [],
-        plantLikes: []
+        plantLikes: [],
+        sharedLocations: [],
+        receivedInvitations: [],
+        locationEditors: [],
+        invitedEmails: []
       });
+    });
+  });
+
+  describe('shared locations', () => {
+    const FIRST = new Date('2026-12-05T10:00:00.000Z');
+    const SECOND = new Date('2026-12-06T10:00:00.000Z');
+    const LATER = new Date('2026-12-12T10:00:00.000Z');
+
+    const knownPerson = (username: string): UserId => {
+      const id = randomUserId();
+      accountNameReader.know({ id, username, email: `${username}@aa.com` });
+      return id;
+    };
+
+    const gardenOf = (ownerId: UserId, name: string) => {
+      const garden = LocationFactory.domainBase({ userId: ownerId, name });
+      locationRepository.addToStorage(garden);
+      return garden;
+    };
+
+    it('exports the locations of others that the user can edit, by date and then by location, without their content', async () => {
+      const editorId = createUserId(account().id);
+      const ownerId = knownPerson('lucia');
+      const gardens = ['Huerta', 'Terraza', 'Balcon']
+        .map((name) => gardenOf(ownerId, name))
+        .sort((a, b) => a.id.localeCompare(b.id));
+      gardens.forEach((garden, index) => {
+        bedRepository.addToStorage(
+          BedFactory.create({ userId: ownerId, locationId: garden.id })
+        );
+        locationAccessRepository.addToStorage(
+          LocationAccessMother.create({
+            locationId: garden.id,
+            ownerId,
+            editorId,
+            since: index === 0 ? SECOND : FIRST
+          })
+        );
+      });
+      locationAccessRepository.addToStorage(LocationAccessMother.create());
+
+      const document = await exportFor(editorId);
+
+      const expected = (index: number, since: Date) => ({
+        locationId: gardens[index]?.id,
+        name: gardens[index]?.name,
+        ownerUsername: 'lucia',
+        permission: 'editor',
+        since: since.toISOString()
+      });
+      expect(document.sharedLocations).toStrictEqual([
+        expected(1, FIRST),
+        expected(2, FIRST),
+        expected(0, SECOND)
+      ]);
+      expect(document).toMatchObject({
+        locations: [],
+        beds: [],
+        locationEditors: []
+      });
+      expect(locationRepository.findOwnedByIdsCalls()).toEqual([
+        [expect.arrayContaining(idsOf(gardens)), ownerId]
+      ]);
+    });
+
+    it('exports the unexpired invitations received, declined ones included, oldest first', async () => {
+      const accountId = createUserId(account().id);
+      const ownerId = knownPerson('lucia');
+      const garden = gardenOf(ownerId, 'Huerta');
+      const place = { locationId: garden.id, ownerId, expiresAt: LATER };
+      const pending = InvitedEmailMother.pending(accountId, {
+        ...place,
+        sentAt: SECOND
+      });
+      const declined = InvitedEmailMother.declined(accountId, {
+        ...place,
+        sentAt: FIRST
+      });
+      const expired = InvitedEmailMother.pending(accountId, {
+        ...place,
+        sentAt: FIRST,
+        expiresAt: NOW
+      });
+      for (const entry of [pending, declined, expired]) {
+        invitedEmailRepository.addToStorage(entry);
+      }
+
+      const { receivedInvitations } = await exportFor(accountId);
+
+      expect(receivedInvitations).toStrictEqual([
+        {
+          id: declined.invitation?.id,
+          locationName: 'Huerta',
+          invitedBy: 'lucia',
+          status: 'declined',
+          sentAt: FIRST.toISOString(),
+          expiresAt: LATER.toISOString()
+        },
+        {
+          id: pending.invitation?.id,
+          locationName: 'Huerta',
+          invitedBy: 'lucia',
+          status: 'pending',
+          sentAt: SECOND.toISOString(),
+          expiresAt: LATER.toISOString()
+        }
+      ]);
+    });
+
+    it('exports the editors of every location of the user, by date and then by name', async () => {
+      const ownerId = createUserId(account().id);
+      const garden = gardenOf(ownerId, 'Huerta');
+      const people: ReadonlyArray<[string, Date]> = [
+        ['zoe', FIRST],
+        ['ana', FIRST],
+        ['bea', SECOND]
+      ];
+      for (const [username, since] of people) {
+        locationAccessRepository.addToStorage(
+          LocationAccessMother.create({
+            locationId: garden.id,
+            ownerId,
+            editorId: knownPerson(username),
+            since
+          })
+        );
+      }
+
+      const { locationEditors, sharedLocations } = await exportFor(ownerId);
+
+      const editor = (username: string, since: Date) => ({
+        locationId: garden.id,
+        username,
+        permission: 'editor',
+        since: since.toISOString()
+      });
+      expect(locationEditors).toStrictEqual([
+        editor('ana', FIRST),
+        editor('zoe', FIRST),
+        editor('bea', SECOND)
+      ]);
+      expect(sharedLocations).toEqual([]);
+    });
+
+    it('exports the invited emails with the same fields whether or not they have an account', async () => {
+      const ownerId = createUserId(account().id);
+      const garden = gardenOf(ownerId, 'Huerta');
+      const entryOf = (email: string) => ({
+        locationId: garden.id,
+        ownerId,
+        email,
+        sentAt: FIRST,
+        expiresAt: LATER
+      });
+      for (const entry of [
+        InvitedEmailMother.withoutInvitation(entryOf('c@aa.com')),
+        InvitedEmailMother.declined(randomUserId(), entryOf('b@aa.com')),
+        InvitedEmailMother.pending(randomUserId(), entryOf('a@aa.com')),
+        InvitedEmailMother.pending(randomUserId(), {
+          ...entryOf('expired@aa.com'),
+          expiresAt: NOW
+        })
+      ]) {
+        invitedEmailRepository.addToStorage(entry);
+      }
+
+      const { invitedEmails, receivedInvitations } = await exportFor(ownerId);
+
+      expect(invitedEmails).toStrictEqual(
+        ['a@aa.com', 'b@aa.com', 'c@aa.com'].map((email) => ({
+          locationId: garden.id,
+          email,
+          sentAt: FIRST.toISOString(),
+          expiresAt: LATER.toISOString()
+        }))
+      );
+      expect(receivedInvitations).toEqual([]);
     });
   });
 

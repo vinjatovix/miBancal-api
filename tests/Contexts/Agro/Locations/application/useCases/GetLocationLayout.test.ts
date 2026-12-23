@@ -9,6 +9,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { TransplantRecordMother } from '../../../PlantInstances/domain/mothers/TransplantRecordMother.js';
@@ -32,7 +33,7 @@ describe('GetLocationLayout', () => {
     bedRepository = new BedRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     useCase = new GetLocationLayout({
-      locationRepository,
+      gardenAccess: gardenAccessOver({ locationRepository }),
       bedRepository,
       plantInstanceRepository,
       greenhouseRepository: new GreenhouseRepositoryMock()

@@ -1,9 +1,9 @@
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
+import { ensureOwner } from '../../../LocationSharing/application/services/accessGuards.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import {
   type GerminationRatio,
   germinationRatioOf
 } from '../../domain/germination/index.js';
-import type { SeedLotRepository } from '../../domain/repositories/interfaces/SeedLotRepository.js';
 import type { SownSeedReader } from '../queries/index.js';
 
 export type SeedLotGerminationRatio = GerminationRatio & {
@@ -16,19 +16,19 @@ export type GetSeedLotGerminationRatioInput = {
 };
 
 export type GetSeedLotGerminationRatioDependencies = {
-  seedLotRepository: SeedLotRepository;
+  gardenAccess: GardenAccess;
   sownSeedReader: SownSeedReader;
 };
 
 export class GetSeedLotGerminationRatio {
-  private readonly seedLotRepository: SeedLotRepository;
+  private readonly gardenAccess: GardenAccess;
   private readonly sownSeedReader: SownSeedReader;
 
   constructor({
-    seedLotRepository,
+    gardenAccess,
     sownSeedReader
   }: GetSeedLotGerminationRatioDependencies) {
-    this.seedLotRepository = seedLotRepository;
+    this.gardenAccess = gardenAccess;
     this.sownSeedReader = sownSeedReader;
   }
 
@@ -36,11 +36,9 @@ export class GetSeedLotGerminationRatio {
     { id, withHoles }: GetSeedLotGerminationRatioInput,
     userId: string
   ): Promise<SeedLotGerminationRatio> {
-    const seedLot = ensureFound(
-      await this.seedLotRepository.findOwnedActiveById(id, userId),
-      'SeedLot',
-      id
-    );
+    const opened = await this.gardenAccess.openSeedLot(id, userId);
+    ensureOwner(opened);
+    const { record: seedLot } = opened;
     const seeds = await this.sownSeedReader.findSownFromLot(seedLot.id, userId);
 
     return {

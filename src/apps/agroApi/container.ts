@@ -19,6 +19,8 @@ import { familyPersistenceMapper } from '../../Contexts/Agro/Families/mappers/fa
 import { gardenInputPersistenceMapper } from '../../Contexts/Agro/GardenInputs/mappers/gardenInputPersistenceMapperImpl.js';
 import { greenhousePersistenceMapper } from '../../Contexts/Agro/Greenhouses/mappers/greenhousePersistenceMapper.js';
 import { locationPersistenceMapper } from '../../Contexts/Agro/Locations/mappers/locationPersistenceMapper.js';
+import { MailerLocationInvitationNotifier } from '../../Contexts/Agro/LocationSharing/application/notifications/MailerLocationInvitationNotifier.js';
+import { GardenAccess } from '../../Contexts/Agro/LocationSharing/application/services/GardenAccess.js';
 import { CropSpatialService } from '../../Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import { MongoSownSeedReader } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoSownSeedReader.js';
 import { plantInstancePersistenceMapper } from '../../Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
@@ -35,6 +37,7 @@ import {
   SessionTokenIssuer,
   TermsOfUse
 } from '../../Contexts/Auth/application/services/index.js';
+import { MongoAccountNameReader } from '../../Contexts/Auth/infrastructure/persistence/MongoAccountNameReader.js';
 import type { CacheRepository } from '../../Contexts/shared/application/cache/index.js';
 import type { Mailer } from '../../Contexts/shared/application/mailer/index.js';
 import { InProcessBackgroundTasks } from '../../Contexts/shared/infrastructure/background/index.js';
@@ -118,6 +121,10 @@ export function buildExplicitRegistrations({
     plantNameReader: aliasTo('plantReadRepository'),
     plantSummaryReader: aliasTo('plantReadRepository'),
     remedySummaryReader: aliasTo('gardenInputReadRepository'),
+    gardenAccess: asClass(GardenAccess).singleton(),
+    locationInvitationNotifier: asClass(
+      MailerLocationInvitationNotifier
+    ).singleton(),
     seedLotLookup: aliasTo('seedLotRepository'),
     sownSeedReader: asClass(MongoSownSeedReader).singleton(),
     mailer: asValue<Mailer>(
@@ -150,6 +157,7 @@ export function buildExplicitRegistrations({
     inProcessEventBus: asClass(InMemoryEventBusAdapter).singleton(),
     outboxRepository: asClass(MongoOutboxRepository).singleton(),
     eventBus: asClass(OutboxEventBusAdapter).singleton(),
+    accountNameReader: asClass(MongoAccountNameReader).singleton(),
     accountNotifier: asClass(MailerAccountNotifier).singleton(),
     providerUserResolver: asClass(ProviderUserResolver).singleton(),
     sessionTokenIssuer: asClass(SessionTokenIssuer).singleton(),

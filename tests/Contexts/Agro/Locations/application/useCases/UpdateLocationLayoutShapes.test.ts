@@ -8,6 +8,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
@@ -76,6 +77,7 @@ describe('UpdateLocationLayout with round beds', () => {
     locationRepository = new LocationRepositoryMock();
     bedRepository = new BedRepositoryMock();
     useCase = new UpdateLocationLayout({
+      gardenAccess: gardenAccessOver({ locationRepository }),
       locationRepository,
       bedRepository,
       greenhouseRepository: new GreenhouseRepositoryMock(),

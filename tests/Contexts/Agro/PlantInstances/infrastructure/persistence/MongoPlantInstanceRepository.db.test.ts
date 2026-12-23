@@ -89,12 +89,12 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     await context.close();
   });
 
-  it('saves and finds an owned active plant instance by id', async () => {
+  it('saves and finds an owned plant instance by id', async () => {
     const crop = PlantInstanceMother.create();
 
     await repository.save(crop);
 
-    const found = await repository.findOwnedActiveById(crop.id, crop.userId);
+    const found = await repository.findOwnedById(crop.id, crop.userId);
 
     expect(found).not.toBeNull();
     expect(found?.id).toBe(crop.id);
@@ -116,24 +116,8 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     expect('position' in (rawDoc ?? {})).toBe(false);
     expect(rawDoc?.position).toBeUndefined();
 
-    const retrieved = await repository.findOwnedActiveById(
-      crop.id,
-      crop.userId
-    );
+    const retrieved = await repository.findOwnedById(crop.id, crop.userId);
     expect(retrieved?.position).toBeUndefined();
-  });
-
-  it('returns null when finding a crop belonging to another user', async () => {
-    const crop = PlantInstanceMother.create();
-
-    await repository.save(crop);
-
-    const found = await repository.findOwnedActiveById(
-      crop.id,
-      '00000000-0000-0000-0000-000000000000'
-    );
-
-    expect(found).toBeNull();
   });
 
   it('rejects saving a crop whose id is already taken and keeps the original', async () => {
@@ -145,10 +129,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       DomainConflictException
     );
 
-    const stored = await repository.findOwnedActiveById(
-      original.id,
-      original.userId
-    );
+    const stored = await repository.findOwnedById(original.id, original.userId);
     expect(stored?.bedId).toBe(original.bedId);
   });
 
@@ -520,7 +501,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       const raw = await db
         .collection<MongoPlantInstanceDocument>('plant_instances')
         .findOne({ _id: toMongoId(crop.id) });
-      const found = await repository.findOwnedActiveById(crop.id, crop.userId);
+      const found = await repository.findOwnedById(crop.id, crop.userId);
       expect(raw?.sownAt).toBe('2026-03-01');
       expect(raw).not.toHaveProperty('plantedAt');
       expect(raw).not.toHaveProperty('transplantedAt');
@@ -627,7 +608,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
 
       await repository.updateWithDiff(current, crop.toPrimitives());
 
-      const found = await repository.findOwnedActiveById(crop.id, crop.userId);
+      const found = await repository.findOwnedById(crop.id, crop.userId);
       expect(found?.transplantedAt?.toString()).toBe('2026-04-20');
       expect(found?.toPrimitives().transplants).toEqual(
         crop.toPrimitives().transplants
@@ -1316,6 +1297,122 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  describe('crops in beds shared by other owners', () => {
+    const userId = randomUserId();
+    const ownerId = randomUserId();
+    const ownBedId = randomBedId();
+    const sharedBedId = randomBedId();
+    const sharedBeds = [{ ownerId, bedIds: [sharedBedId] }];
+    const pagination = { page: 1, limit: 10 };
+
+    const sortedIds = (crops: readonly PlantInstance[]): string[] =>
+      crops.map(({ id }) => id).sort((a, b) => a.localeCompare(b));
+
+    it('lists own and shared crops in one page and nothing else of the owner', async () => {
+      const own = PlantInstanceMother.create({ userId, bedId: ownBedId });
+      const shared = PlantInstanceMother.create({
+        userId: ownerId,
+        bedId: sharedBedId
+      });
+      await repository.saveMany([
+        own,
+        shared,
+        PlantInstanceMother.create({ userId: ownerId }),
+        PlantInstanceMother.create({ bedId: sharedBedId }),
+        PlantInstanceMother.legacyRemoved({
+          userId: ownerId,
+          bedId: sharedBedId
+        })
+      ]);
+
+      const page = await repository.listOwnedActive({
+        userId,
+        bedIds: [ownBedId, sharedBedId],
+        sharedBeds,
+        pagination
+      });
+
+      expect(sortedIds(page.data)).toEqual(sortedIds([own, shared]));
+      expect(page.pagination.totalItems).toBe(2);
+    });
+
+    it('applies the plant filter to own and shared crops', async () => {
+      const own = PlantInstanceMother.create({ userId, bedId: ownBedId });
+      await repository.saveMany([
+        own,
+        PlantInstanceMother.create({ userId: ownerId, bedId: sharedBedId })
+      ]);
+
+      const page = await repository.listOwnedActive({
+        userId,
+        bedIds: [ownBedId, sharedBedId],
+        plantIds: [own.plantId],
+        sharedBeds,
+        pagination
+      });
+
+      expect(sortedIds(page.data)).toEqual([own.id]);
+    });
+
+    it('finds the ended stays of shared beds, also without own beds', async () => {
+      const own = PlantInstanceMother.legacyRemoved({
+        userId,
+        bedId: ownBedId
+      });
+      const shared = PlantInstanceMother.legacyRemoved({
+        userId: ownerId,
+        bedId: sharedBedId
+      });
+      await repository.saveMany([
+        own,
+        shared,
+        PlantInstanceMother.legacyRemoved({ userId: ownerId })
+      ]);
+      const sources = (bedIds: string[]): Promise<PlantInstance[]> =>
+        repository.findEndedStaySources({
+          userId,
+          bedIds,
+          sharedBeds,
+          includedPresenceEndReasons: []
+        });
+
+      expect(sortedIds(await sources([ownBedId]))).toEqual(
+        sortedIds([own, shared])
+      );
+      expect(sortedIds(await sources([]))).toEqual([shared.id]);
+    });
+
+    it('reads both lists through indexes, never COLLSCAN', async () => {
+      await repository.saveMany([
+        PlantInstanceMother.create({ userId, bedId: ownBedId }),
+        ...Array.from({ length: 20 }, () => PlantInstanceMother.create())
+      ]);
+
+      const listPlan = await planOfTheOnlyFind('plant_instances', () =>
+        repository.listOwnedActive({
+          userId,
+          bedIds: [ownBedId, sharedBedId],
+          sharedBeds,
+          pagination
+        })
+      );
+      const historyPlan = await planOfTheOnlyFind('plant_instances', () =>
+        repository.findEndedStaySources({
+          userId,
+          bedIds: [ownBedId],
+          sharedBeds,
+          includedPresenceEndReasons: []
+        })
+      );
+
+      for (const plan of [listPlan, historyPlan]) {
+        const stages = plan.map(({ stage }) => stage);
+        expect(stages).toContain('IXSCAN');
+        expect(stages).not.toContain('COLLSCAN');
+      }
+    });
+  });
+
   describe('findIdsRetiredWithBed', () => {
     const userId = randomUserId();
     const bedId = randomBedId();
@@ -1401,6 +1498,31 @@ describe('MongoPlantInstanceRepository (integration)', () => {
         indexName: 'plant_instances_user_bed_idx'
       });
       expect(plan.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+    });
+  });
+
+  describe('crops of any owner', () => {
+    it('finds the one of another owner and not a deleted one', async () => {
+      const foreign = PlantInstanceMother.create();
+      const deleted = PlantInstanceMother.removed();
+      await repository.save(foreign);
+      await repository.save(deleted);
+
+      await expect(
+        repository.findActiveOfAnyOwnerById(foreign.id)
+      ).resolves.toMatchObject({ id: foreign.id, userId: foreign.userId });
+      await expect(
+        repository.findActiveOfAnyOwnerById(deleted.id)
+      ).resolves.toBeNull();
+      const found = await repository.findActiveOfAnyOwnerByIds([
+        foreign.id,
+        foreign.id,
+        deleted.id
+      ]);
+      expect(found.map(({ id }) => id)).toEqual([foreign.id]);
+      await expect(repository.findActiveOfAnyOwnerByIds([])).resolves.toEqual(
+        []
+      );
     });
   });
 });

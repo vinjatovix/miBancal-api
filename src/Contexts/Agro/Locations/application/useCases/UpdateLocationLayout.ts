@@ -1,11 +1,11 @@
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { Greenhouse } from '../../../Greenhouses/domain/entities/Greenhouse.js';
 import type { GreenhouseRepository } from '../../../Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { Location } from '../../domain/entities/Location.js';
 import type { LocationRepository } from '../../domain/repositories/interfaces/LocationRepository.js';
@@ -21,6 +21,7 @@ import type { LocationLayoutResult } from './types/LocationLayoutDto.js';
 import type { UpdateLocationLayoutInput } from './types/UpdateLocationLayoutDto.js';
 
 export type UpdateLocationLayoutDependencies = {
+  gardenAccess: GardenAccess;
   locationRepository: LocationRepository;
   bedRepository: BedRepository;
   greenhouseRepository: GreenhouseRepository;
@@ -83,20 +84,14 @@ export class UpdateLocationLayout {
     expectedVersions: readonly number[]
   ): Promise<LocationLayoutResult> {
     const { locationId, userId } = input;
-    const location = ensureFound(
-      await this.dependencies.locationRepository.findOwnedActiveById(
-        locationId,
-        userId
-      ),
-      'Location',
-      locationId
-    );
+    const { record: location, ownerId } =
+      await this.dependencies.gardenAccess.openLocation(locationId, userId);
     ensureVersion(location.version, expectedVersions, 'Location', locationId);
 
     const changes = await this.settleCanvas(location, input, user.username);
     await this.write(location, changes);
 
-    return readLocationLayout(this.dependencies, locationId, userId);
+    return readLocationLayout(this.dependencies, locationId, ownerId);
   }
 
   private async settleCanvas(
@@ -104,14 +99,14 @@ export class UpdateLocationLayout {
     input: UpdateLocationLayoutInput,
     actor: string
   ): Promise<CanvasChanges> {
-    const { userId, locationId } = input;
-    const beds = await this.dependencies.bedRepository.findByUserId(userId, {
+    const { id: locationId, userId: ownerId } = location;
+    const beds = await this.dependencies.bedRepository.findByUserId(ownerId, {
       locationId
     });
     const greenhouses =
       await this.dependencies.greenhouseRepository.findActiveByLocation(
         locationId,
-        userId
+        ownerId
       );
     const bedPlacements = matchPlacements(beds, input.beds, 'Bed');
     const greenhousePlacements = matchPlacements(

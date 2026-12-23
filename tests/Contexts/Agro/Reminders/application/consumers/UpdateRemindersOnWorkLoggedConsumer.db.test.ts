@@ -30,7 +30,10 @@ import { MongoReminderRepository } from '../../../../../../src/Contexts/Agro/Rem
 import { reminderPersistenceMapper } from '../../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { MongoAuthRepository } from '../../../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../../../../src/Contexts/PersonalData/application/index.js';
-import { MongoOwnedRecordsEraser } from '../../../../../../src/Contexts/PersonalData/infrastructure/index.js';
+import {
+  MongoAuthorEraser,
+  MongoOwnedRecordsEraser
+} from '../../../../../../src/Contexts/PersonalData/infrastructure/index.js';
 import type {
   DomainEventConsumer,
   KafkaDomainEventEnvelope
@@ -560,6 +563,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       return new EraseDueAccounts({
         authRepository: new MongoAuthRepository({ db }),
         ownedRecordsEraser: new MongoOwnedRecordsEraser({ db }),
+        authorEraser: new MongoAuthorEraser({ db }),
         plantLikesCounterRepository: new MongoPlantLikesCounterRepository({
           db
         }),

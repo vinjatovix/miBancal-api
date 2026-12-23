@@ -1,29 +1,28 @@
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { BedWithRelations } from '../../domain/entities/types/BedWithRelations.js';
-import type { BedRepository } from '../../domain/repositories/interfaces/BedRepository.js';
 import { attachCropsToBed, type BedReadOptions } from './attachCrops.js';
 import { attachLocationToBed } from './attachLocations.js';
 
 export type GetBedByIdDependencies = {
-  bedRepository: BedRepository;
+  gardenAccess: GardenAccess;
   plantInstanceRepository: PlantInstanceRepository;
   locationRepository: LocationRepository;
 };
 
 export class GetBedById {
-  private readonly bedRepository: BedRepository;
+  private readonly gardenAccess: GardenAccess;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly locationRepository: LocationRepository;
 
   constructor({
-    bedRepository,
+    gardenAccess,
     plantInstanceRepository,
     locationRepository
   }: GetBedByIdDependencies) {
-    this.bedRepository = bedRepository;
+    this.gardenAccess = gardenAccess;
     this.plantInstanceRepository = plantInstanceRepository;
     this.locationRepository = locationRepository;
   }
@@ -33,16 +32,15 @@ export class GetBedById {
     user: UserSessionInfo,
     options?: BedReadOptions
   ): Promise<BedWithRelations> {
-    const bed = ensureFound(
-      await this.bedRepository.findOwnedActiveById(id, user.id),
-      'Bed',
-      id
+    const { record: bed, ownerId } = await this.gardenAccess.openBed(
+      id,
+      user.id
     );
 
     const bedWithCrops = await attachCropsToBed(
       this.plantInstanceRepository,
       bed,
-      user.id,
+      ownerId,
       {
         embedCrops: options?.embedCrops === true
       }
@@ -55,7 +53,7 @@ export class GetBedById {
     return attachLocationToBed(
       this.locationRepository,
       bedWithCrops,
-      user.id,
+      ownerId,
       options
     );
   }

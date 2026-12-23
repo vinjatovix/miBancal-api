@@ -7,8 +7,13 @@ import type { BedFilter } from '../../entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../entities/types/BedPrimitives.js';
 
 export interface BedRepository {
+  /** A bed of any owner, deleted ones included. */
   findById(id: string): Promise<Nullable<Bed>>;
   findOwnedActiveById(id: string, userId: string): Promise<Nullable<Bed>>;
+  /** Not scoped to an owner: only the access rule may call it, before anything is shown. */
+  findActiveOfAnyOwnerById(id: string): Promise<Nullable<Bed>>;
+  /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; missing or deleted beds are left out. */
+  findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<Bed[]>;
   /** Active beds of the location owned by `userId`; deleted beds, beds of other locations or foreign ones are left out. */
   findActiveByLocation(locationId: string, userId: string): Promise<Bed[]>;
   /** Active beds of the owner among `ids`; missing, deleted or foreign ones are left out. */
