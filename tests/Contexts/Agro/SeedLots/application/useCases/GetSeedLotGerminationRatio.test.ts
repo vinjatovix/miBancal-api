@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from '@jest/globals';
 import { GetSeedLotGerminationRatio } from '../../../../../../src/Contexts/Agro/SeedLots/application/useCases/GetSeedLotGerminationRatio.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { SeedLotRepositoryMock } from '../../__mocks__/SeedLotRepositoryMock.js';
 import { SownSeedReaderMock } from '../../__mocks__/SownSeedReaderMock.js';
 import { SeedLotFactory } from '../../domain/mothers/SeedLotFactory.js';
@@ -19,7 +20,7 @@ describe('GetSeedLotGerminationRatio', () => {
     seedLotRepository = new SeedLotRepositoryMock();
     sownSeedReader = new SownSeedReaderMock();
     useCase = new GetSeedLotGerminationRatio({
-      seedLotRepository,
+      gardenAccess: gardenAccessOver({ seedLotRepository }),
       sownSeedReader
     });
   });

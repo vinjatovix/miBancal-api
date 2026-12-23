@@ -1,6 +1,6 @@
 import type { PaginatedResult } from '../../../../../shared/domain/query/interfaces/PaginatedResult.js';
 import type { PaginationParams } from '../../../../../shared/domain/query/interfaces/PaginationParams.js';
-import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import {
   type EndedStay,
@@ -16,9 +16,10 @@ import type {
   CropHistoryEntry,
   CropHistoryQuery
 } from './interfaces/CropHistoryEntry.js';
+import { type ListedBeds, openListedBeds } from './openListedBeds.js';
 
 export type ListCropHistoryDependencies = {
-  bedRepository: BedRepository;
+  gardenAccess: GardenAccess;
   plantInstanceRepository: PlantInstanceRepository;
   plantRotationTraitsReader: PlantRotationTraitsReader;
 };
@@ -103,16 +104,16 @@ const toEntry = (
 });
 
 export class ListCropHistory {
-  private readonly bedRepository: BedRepository;
+  private readonly gardenAccess: GardenAccess;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly plantRotationTraitsReader: PlantRotationTraitsReader;
 
   constructor({
-    bedRepository,
+    gardenAccess,
     plantInstanceRepository,
     plantRotationTraitsReader
   }: ListCropHistoryDependencies) {
-    this.bedRepository = bedRepository;
+    this.gardenAccess = gardenAccess;
     this.plantInstanceRepository = plantInstanceRepository;
     this.plantRotationTraitsReader = plantRotationTraitsReader;
   }
@@ -121,10 +122,14 @@ export class ListCropHistory {
     query: CropHistoryQuery,
     userId: string
   ): Promise<PaginatedResult<CropHistoryEntry>> {
-    const bedIds = await this.ownedBeds(query.bedIds, userId);
+    const beds = await openListedBeds(this.gardenAccess, query.bedIds, userId);
+    const bedIds = new Set([
+      ...beds.ownBedIds,
+      ...beds.sharedBeds.flatMap((shared) => shared.bedIds)
+    ]);
     if (bedIds.size === 0) return emptyPage(query.pagination);
 
-    const stays = (await this.staysOf(query, bedIds, userId))
+    const stays = (await this.staysOf(query, beds, userId))
       .filter(({ stay }) => matchesQuery(stay, bedIds, query))
       .sort(byEndThenEntry(query.order));
     const { page, limit } = query.pagination;
@@ -141,26 +146,15 @@ export class ListCropHistory {
     };
   }
 
-  private async ownedBeds(
-    bedIds: readonly string[],
-    userId: string
-  ): Promise<ReadonlySet<string>> {
-    const beds = await this.bedRepository.findOwnedActiveByIds(
-      [...bedIds],
-      userId
-    );
-
-    return new Set(beds.map((bed) => bed.id));
-  }
-
   private async staysOf(
     { endReasons, occupiedOn }: CropHistoryQuery,
-    bedIds: ReadonlySet<string>,
+    { ownBedIds, sharedBeds }: ListedBeds,
     userId: string
   ): Promise<CropStay[]> {
     const crops = await this.plantInstanceRepository.findEndedStaySources({
       userId,
-      bedIds: [...bedIds],
+      bedIds: ownBedIds,
+      sharedBeds,
       includedPresenceEndReasons: requestedPresenceEnds(endReasons),
       enteredNotAfter: occupiedOn?.lte
     });

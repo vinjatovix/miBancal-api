@@ -5,10 +5,13 @@ import type { CultivationLogEntryRepository } from '../../../Agro/CultivationLog
 import type { GreenhouseRepository } from '../../../Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import type { LocationRepository } from '../../../Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
 import { locationDomainMapper } from '../../../Agro/Locations/mappers/locationDomainMapper.js';
+import type { InvitedEmailRepository } from '../../../Agro/LocationSharing/domain/repositories/interfaces/InvitedEmailRepository.js';
+import type { LocationAccessRepository } from '../../../Agro/LocationSharing/domain/repositories/interfaces/LocationAccessRepository.js';
 import type { PlantInstanceRepository } from '../../../Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { PlantLikeRepository } from '../../../Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
 import type { ReminderRepository } from '../../../Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import type { SeedLotRepository } from '../../../Agro/SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
+import type { AccountNameReader } from '../../../Auth/application/queries/AccountNameReader.js';
 import type { AuthRepository } from '../../../Auth/domain/repositories/interfaces/AuthRepository.js';
 import { createUserId } from '../../../Auth/domain/UserId.js';
 import { ensureFound } from '../../../shared/application/utils/ensureFound.js';
@@ -20,6 +23,10 @@ import {
   type PlantNamesById
 } from '../exportSections.js';
 import type { PlantNameReader } from '../queries/index.js';
+import {
+  readSharingSections,
+  type SharingSources
+} from '../sharingSections.js';
 import {
   PERSONAL_DATA_EXPORT_FORMAT_VERSION,
   type PersonalDataExport
@@ -41,6 +48,9 @@ export type ExportPersonalDataDependencies = {
   userBookmarksRepository: UserBookmarksRepository;
   plantLikeRepository: PlantLikeRepository;
   plantNameReader: PlantNameReader;
+  locationAccessRepository: LocationAccessRepository;
+  invitedEmailRepository: InvitedEmailRepository;
+  accountNameReader: AccountNameReader;
   clock: () => Date;
 };
 
@@ -56,6 +66,7 @@ export class ExportPersonalData {
   private readonly userBookmarksRepository: UserBookmarksRepository;
   private readonly plantLikeRepository: PlantLikeRepository;
   private readonly plantNameReader: PlantNameReader;
+  private readonly sharingSources: SharingSources;
   private readonly clock: () => Date;
 
   constructor({
@@ -70,6 +81,9 @@ export class ExportPersonalData {
     userBookmarksRepository,
     plantLikeRepository,
     plantNameReader,
+    locationAccessRepository,
+    invitedEmailRepository,
+    accountNameReader,
     clock
   }: ExportPersonalDataDependencies) {
     this.authRepository = authRepository;
@@ -83,25 +97,33 @@ export class ExportPersonalData {
     this.userBookmarksRepository = userBookmarksRepository;
     this.plantLikeRepository = plantLikeRepository;
     this.plantNameReader = plantNameReader;
+    this.sharingSources = {
+      locationAccessRepository,
+      invitedEmailRepository,
+      locationRepository,
+      accountNameReader
+    };
     this.clock = clock;
   }
 
   async execute({
     userId
   }: ExportPersonalDataRequest): Promise<PersonalDataExport> {
-    const exportedAt = this.clock().toISOString();
-    const [user, records] = await Promise.all([
+    const now = this.clock();
+    const [user, records, sharing] = await Promise.all([
       this.authRepository.searchById(userId),
-      this.ownedRecords(userId)
+      this.ownedRecords(userId),
+      readSharingSections(userId, now, this.sharingSources)
     ]);
     const account = ensureFound(user, 'User', userId).toPrimitives();
     const names = await this.namesOf(referencedPlantIds(records));
 
     return {
-      exportedAt,
+      exportedAt: now.toISOString(),
       formatVersion: PERSONAL_DATA_EXPORT_FORMAT_VERSION,
       account: toAccountExport(account),
-      ...toPersonalDataSections(records, names)
+      ...toPersonalDataSections(records, names),
+      ...sharing
     };
   }
 

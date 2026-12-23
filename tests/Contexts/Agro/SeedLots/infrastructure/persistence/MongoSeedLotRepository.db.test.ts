@@ -46,15 +46,12 @@ describe('MongoSeedLotRepository', () => {
     await context.close();
   });
 
-  it('creates a lot and finds it among the owner live lots', async () => {
+  it('creates a lot and finds it among the live lots', async () => {
     const seedLot = SeedLotFactory.full();
 
     await repository.create(seedLot);
 
-    const found = await repository.findOwnedActiveById(
-      seedLot.id,
-      seedLot.userId
-    );
+    const found = await repository.findActiveOfAnyOwnerById(seedLot.id);
     expect(found?.toPrimitives()).toEqual(seedLot.toPrimitives());
   });
 
@@ -65,20 +62,6 @@ describe('MongoSeedLotRepository', () => {
     await expect(repository.create(seedLot)).rejects.toBeInstanceOf(
       DomainConflictException
     );
-  });
-
-  it('hides deleted and foreign lots from owner reads', async () => {
-    const deleted = SeedLotFactory.deleted();
-    const foreign = SeedLotFactory.create();
-    await repository.create(deleted);
-    await repository.create(foreign);
-
-    expect(
-      await repository.findOwnedActiveById(deleted.id, deleted.userId)
-    ).toBeNull();
-    expect(
-      await repository.findOwnedActiveById(foreign.id, randomUserId())
-    ).toBeNull();
   });
 
   it('lists the owner live lots newest first, by plant and in pages', async () => {
@@ -245,6 +228,22 @@ describe('MongoSeedLotRepository', () => {
         indexName: 'seed_lots_user_plant_idx'
       });
       expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+    });
+  });
+
+  describe('lots of any owner', () => {
+    it('finds the one of another owner and not a deleted one', async () => {
+      const foreign = SeedLotFactory.create();
+      const deleted = SeedLotFactory.deleted();
+      await repository.create(foreign);
+      await repository.create(deleted);
+
+      await expect(
+        repository.findActiveOfAnyOwnerById(foreign.id)
+      ).resolves.toMatchObject({ id: foreign.id, userId: foreign.userId });
+      await expect(
+        repository.findActiveOfAnyOwnerById(deleted.id)
+      ).resolves.toBeNull();
     });
   });
 });

@@ -9,6 +9,8 @@ import type { UserSessionInfo } from '../../../../../src/Contexts/Auth/applicati
 import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
+import { LocationAccessRepositoryMock } from '../../../../Contexts/Agro/LocationSharing/__mocks__/LocationAccessRepositoryMock.js';
+import { AccountNameReaderFake } from '../../../../Contexts/Auth/__mocks__/AccountNameReaderFake.js';
 import {
   buildNext,
   buildRequest,
@@ -32,6 +34,8 @@ describe('GetUserLocationsController', () => {
     repository = new LocationRepositoryMock();
     controller = new GetUserLocationsController({
       listUserLocations: new ListUserLocations({
+        locationAccessRepository: new LocationAccessRepositoryMock(),
+        accountNameReader: new AccountNameReaderFake(),
         locationRepository: repository
       })
     });
@@ -46,7 +50,7 @@ describe('GetUserLocationsController', () => {
     repository.addToStorage(location);
 
     const req = buildRequest({ query: {} });
-    const { res, status, json } = buildResponse({
+    const { res, status, json, vary } = buildResponse({
       user: sessionUser
     });
     const next = buildNext();
@@ -66,7 +70,8 @@ describe('GetUserLocationsController', () => {
           createdBy: location.metadata.createdBy,
           updatedAt: location.metadata.updatedAt,
           updatedBy: location.metadata.updatedBy,
-          version: location.version
+          version: location.version,
+          permission: 'owner'
         }
       ],
       pagination: {
@@ -76,6 +81,7 @@ describe('GetUserLocationsController', () => {
         totalPages: 1
       }
     });
+    expect(vary).toHaveBeenCalledWith('Authorization');
     expect(next).not.toHaveBeenCalled();
   });
 

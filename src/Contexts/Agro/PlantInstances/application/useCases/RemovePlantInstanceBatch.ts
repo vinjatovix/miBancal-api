@@ -2,6 +2,7 @@ import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { EventBus } from '../../../../shared/application/eventBus/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type { PlantInstancePrimitives } from '../../domain/entities/types/index.js';
 import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
@@ -20,6 +21,7 @@ export type RemovePlantInstanceBatchInput = {
 };
 
 export type RemovePlantInstanceBatchDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
   unitOfWork: UnitOfWork;
@@ -27,17 +29,20 @@ export type RemovePlantInstanceBatchDependencies = {
 };
 
 export class RemovePlantInstanceBatch {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly unitOfWork: UnitOfWork;
   private readonly eventBus: EventBus;
 
   constructor({
+    gardenAccess,
     bedRepository,
     plantInstanceRepository,
     unitOfWork,
     eventBus
   }: RemovePlantInstanceBatchDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.unitOfWork = unitOfWork;
@@ -51,7 +56,7 @@ export class RemovePlantInstanceBatch {
     const { bed, cropsMap } = await validatePlantInstanceBatch({
       items: input.items,
       userId: user.id,
-      plantInstanceRepository: this.plantInstanceRepository,
+      gardenAccess: this.gardenAccess,
       bedRepository: this.bedRepository
     });
 

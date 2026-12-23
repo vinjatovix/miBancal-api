@@ -1,10 +1,18 @@
 import type { PlantLikesCounterRepository } from '../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
+import { Username } from '../../../../src/Contexts/Auth/domain/value-objects/Username.js';
 import { EraseDueAccounts } from '../../../../src/Contexts/PersonalData/application/services/EraseDueAccounts.js';
-import { USER_OWNED_RECORD_KINDS } from '../../../../src/Contexts/PersonalData/domain/index.js';
+import {
+  AUDITED_RECORD_KINDS,
+  ERASABLE_RECORD_KINDS,
+  USER_OWNED_RECORD_KINDS
+} from '../../../../src/Contexts/PersonalData/domain/index.js';
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { maskValue } from '../../../../src/Contexts/shared/plugins/masking/maskValue.js';
 import { AuthRepositoryMock } from '../../Auth/__mocks__/AuthRepositoryMock.js';
+import { UserMother } from '../../Auth/domain/mothers/UserMother.js';
 import { UnitOfWorkMock } from '../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../shared/fixtures/random.js';
+import { AuthorEraserMock } from '../__mocks__/AuthorEraserMock.js';
 import { OwnedRecordsEraserMock } from '../__mocks__/OwnedRecordsEraserMock.js';
 
 const NOW = new Date('2026-12-10T12:00:00.000Z');
@@ -13,6 +21,10 @@ const SAFETY_MARGIN_MS = 60 * 1000;
 const CUTOFF = new Date(NOW.getTime() - SESSION_LIFETIME_MS - SAFETY_MARGIN_MS);
 const BATCH_SIZE = 100;
 const ACCOUNTS_PER_RUN = 100;
+const USERNAME = 'marta';
+/** One batch per kind, one for the invitations and one per audited kind. */
+const UNITS_OF_AN_EMPTY_ACCOUNT =
+  ERASABLE_RECORD_KINDS.length + 1 + AUDITED_RECORD_KINDS.length;
 
 const buildLogger = (): jest.Mocked<AppLogger> => ({
   debug: jest.fn(),
@@ -24,6 +36,7 @@ const buildLogger = (): jest.Mocked<AppLogger> => ({
 describe('EraseDueAccounts', () => {
   let authRepository: AuthRepositoryMock;
   let eraser: OwnedRecordsEraserMock;
+  let authorEraser: AuthorEraserMock;
   let unitOfWork: UnitOfWorkMock;
   let decrementMany: jest.Mock<Promise<void>, [readonly string[]]>;
   let logger: jest.Mocked<AppLogger>;
@@ -31,7 +44,11 @@ describe('EraseDueAccounts', () => {
 
   beforeEach(() => {
     authRepository = new AuthRepositoryMock();
+    authRepository.setSearchByIdResult(
+      UserMother.active({ username: new Username(USERNAME) })
+    );
     eraser = new OwnedRecordsEraserMock();
+    authorEraser = new AuthorEraserMock();
     unitOfWork = new UnitOfWorkMock();
     decrementMany = jest.fn<Promise<void>, [readonly string[]]>();
     decrementMany.mockImplementation(
@@ -48,6 +65,7 @@ describe('EraseDueAccounts', () => {
     eraseDueAccounts = new EraseDueAccounts({
       authRepository,
       ownedRecordsEraser: eraser,
+      authorEraser,
       plantLikesCounterRepository,
       unitOfWork,
       clock: () => NOW,
@@ -112,15 +130,17 @@ describe('EraseDueAccounts', () => {
     const userId = random.uuid();
     authRepository.setIdsDueForErasure([userId]);
     const insideUnit: boolean[] = [];
-    eraser.runOnEveryBatch(() => {
+    const recordUnit = (): void => {
       insideUnit.push(unitOfWork.isInsideUnit());
-    });
+    };
+    eraser.runOnEveryBatch(recordUnit);
+    authorEraser.runOnEveryBatch(recordUnit);
 
     await eraseDueAccounts.execute();
 
-    expect(insideUnit).toHaveLength(USER_OWNED_RECORD_KINDS.length);
+    expect(insideUnit).toHaveLength(UNITS_OF_AN_EMPTY_ACCOUNT);
     expect(insideUnit.every(Boolean)).toBe(true);
-    expect(unitOfWork.runCount).toBe(USER_OWNED_RECORD_KINDS.length);
+    expect(unitOfWork.runCount).toBe(UNITS_OF_AN_EMPTY_ACCOUNT);
   });
 
   it('lowers the counter of every liked plant in the unit of work that deleted the likes', async () => {
@@ -216,7 +236,127 @@ describe('EraseDueAccounts', () => {
 
     expect(logger.info).toHaveBeenCalledWith('Account erased', {
       userId,
-      deletedByKind
+      deletedByKind,
+      detachedInvitations: 0,
+      markedRecords: 0
     });
+  });
+
+  it('logs the count of every kind without the masking hiding one', async () => {
+    const userId = random.uuid();
+    authRepository.setIdsDueForErasure([userId]);
+
+    await eraseDueAccounts.execute();
+
+    const logged = logger.info.mock.calls.find(
+      ([message]) => message === 'Account erased'
+    )?.[1];
+    expect(maskValue(logged)).toEqual(logged);
+  });
+
+  describe('an account that shares locations', () => {
+    const dueAccount = (): string => {
+      const userId = random.uuid();
+      authRepository.setIdsDueForErasure([userId]);
+      return userId;
+    };
+
+    it('ends the invited emails, then the accesses to its locations, and only then deletes its records', async () => {
+      dueAccount();
+
+      await eraseDueAccounts.execute();
+
+      expect(eraser.steps).toEqual([
+        'sentInvitations',
+        'grantedAccesses',
+        ...USER_OWNED_RECORD_KINDS,
+        'heldAccesses',
+        'invitationQuota',
+        'invitations'
+      ]);
+      expect(authorEraser.kinds).toEqual(AUDITED_RECORD_KINDS);
+    });
+
+    it('waits for the next run when it ended the access of an editor, without a warning', async () => {
+      const userId = dueAccount();
+      eraser.hold(userId, 'grantedAccesses', 1);
+
+      const first = await eraseDueAccounts.execute();
+
+      expect(first).toMatchObject({ erasedAccounts: 0, keptAccounts: 1 });
+      expect(authRepository.accountsDeletedIfDue()).toEqual([]);
+      expect(logger.info.mock.calls).toEqual([
+        ['Account kept: access of editors just ended', { userId }]
+      ]);
+      expect(logger.warn).not.toHaveBeenCalled();
+
+      eraser.hold(userId, 'beds', 1);
+      const second = await eraseDueAccounts.execute();
+
+      expect(second).toMatchObject({ erasedAccounts: 1, deletedRecords: 1 });
+      expect(authRepository.accountsDeletedIfDue()).toEqual([userId]);
+    });
+
+    it('does not wait when it only edited locations of others', async () => {
+      const userId = dueAccount();
+      eraser.hold(userId, 'heldAccesses', 2);
+
+      const outcome = await eraseDueAccounts.execute();
+
+      expect(outcome).toMatchObject({ erasedAccounts: 1, deletedRecords: 2 });
+    });
+
+    it('goes on in batches of 100 with the invitations and the names', async () => {
+      const userId = dueAccount();
+      eraser.receiveInvitations(userId, BATCH_SIZE + 1);
+      authorEraser.names(USERNAME, 'crops', 2 * BATCH_SIZE);
+
+      const outcome = await eraseDueAccounts.execute();
+
+      expect(outcome).toMatchObject({ erasedAccounts: 1, deletedRecords: 0 });
+      expect(logger.info).toHaveBeenCalledWith(
+        'Account erased',
+        expect.objectContaining({
+          detachedInvitations: BATCH_SIZE + 1,
+          markedRecords: 2 * BATCH_SIZE
+        })
+      );
+    });
+
+    it('keeps the account while a record still names it', async () => {
+      const userId = dueAccount();
+      authorEraser.receivesLateNameOf(USERNAME);
+
+      const outcome = await eraseDueAccounts.execute();
+
+      expect(outcome).toMatchObject({ erasedAccounts: 0, keptAccounts: 1 });
+      expect(authRepository.accountsDeletedIfDue()).toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(expect.any(String), undefined, {
+        userId
+      });
+    });
+
+    it('never logs its username', async () => {
+      const userId = dueAccount();
+      authorEraser.names(USERNAME, 'beds', 1);
+      eraser.hold(userId, 'grantedAccesses', 1);
+
+      await eraseDueAccounts.execute();
+      await eraseDueAccounts.execute();
+
+      expect(
+        JSON.stringify([logger.info.mock.calls, logger.warn.mock.calls])
+      ).not.toContain(USERNAME);
+    });
+  });
+
+  it('deletes nothing for an account that no longer exists', async () => {
+    authRepository.setIdsDueForErasure([random.uuid()]);
+    authRepository.setSearchByIdResult(null);
+
+    const outcome = await eraseDueAccounts.execute();
+
+    expect(outcome).toMatchObject({ keptAccounts: 1, failedAccounts: 0 });
+    expect(eraser.steps).toEqual([]);
   });
 });

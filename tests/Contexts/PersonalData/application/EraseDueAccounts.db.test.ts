@@ -4,8 +4,15 @@ import { MongoPlantLikesCounterRepository } from '../../../../src/Contexts/Agro/
 import type { User } from '../../../../src/Contexts/Auth/domain/entities/User.js';
 import { MongoAuthRepository } from '../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../../src/Contexts/PersonalData/application/index.js';
-import { USER_OWNED_RECORD_KINDS } from '../../../../src/Contexts/PersonalData/domain/index.js';
-import { MongoOwnedRecordsEraser } from '../../../../src/Contexts/PersonalData/infrastructure/index.js';
+import {
+  AUDITED_RECORD_KINDS,
+  ERASABLE_RECORD_KINDS,
+  ERASED_AUTHOR_MARK
+} from '../../../../src/Contexts/PersonalData/domain/index.js';
+import {
+  MongoAuthorEraser,
+  MongoOwnedRecordsEraser
+} from '../../../../src/Contexts/PersonalData/infrastructure/index.js';
 import type { UnitOfWork } from '../../../../src/Contexts/shared/application/interfaces/index.js';
 import { toMongoId } from '../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
@@ -39,6 +46,33 @@ describe('EraseDueAccounts on MongoDB', () => {
   let authRepository: MongoAuthRepository;
   let eraseDueAccounts: EraseDueAccounts;
 
+  const erasureWith = (unitOfWork: UnitOfWork): EraseDueAccounts =>
+    new EraseDueAccounts({
+      authRepository,
+      ownedRecordsEraser: new MongoOwnedRecordsEraser({ db }),
+      authorEraser: new MongoAuthorEraser({ db }),
+      plantLikesCounterRepository: new MongoPlantLikesCounterRepository({ db }),
+      unitOfWork,
+      clock: () => NOW,
+      logger: silentLogger,
+      sessionLifetimeMs: SESSION_LIFETIME_MS
+    });
+
+  /** Runs whole units until `completed` of them, then fails like a stopped worker. */
+  const stoppingAfter = (completed: number): UnitOfWork => {
+    const unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
+    let started = 0;
+
+    return {
+      run: (work) => {
+        started += 1;
+        return started > completed
+          ? Promise.reject(new TypeError('The worker stopped'))
+          : unitOfWork.run(work);
+      }
+    };
+  };
+
   const storeAccount = async (askedAt?: Date): Promise<User> => {
     const user =
       askedAt === undefined
@@ -49,31 +83,25 @@ describe('EraseDueAccounts on MongoDB', () => {
   };
 
   const storeOneOfEveryKind = async (userId: string): Promise<void> => {
-    for (const kind of USER_OWNED_RECORD_KINDS) {
+    for (const kind of ERASABLE_RECORD_KINDS) {
       await storeOwnedRecords(db, kind, userId, 1);
     }
   };
 
   const recordsLeft = async (userId: string): Promise<number[]> =>
     Promise.all(
-      USER_OWNED_RECORD_KINDS.map((kind) => countOwnedRecords(db, kind, userId))
+      ERASABLE_RECORD_KINDS.map((kind) => countOwnedRecords(db, kind, userId))
     );
 
-  const noRecords = USER_OWNED_RECORD_KINDS.map(() => 0);
+  const noRecords = ERASABLE_RECORD_KINDS.map(() => 0);
 
   beforeAll(async () => {
     context = await createDbTestContext();
     db = context.db;
     authRepository = new MongoAuthRepository({ db });
-    eraseDueAccounts = new EraseDueAccounts({
-      authRepository,
-      ownedRecordsEraser: new MongoOwnedRecordsEraser({ db }),
-      plantLikesCounterRepository: new MongoPlantLikesCounterRepository({ db }),
-      unitOfWork: context.container.resolve<UnitOfWork>('unitOfWork'),
-      clock: () => NOW,
-      logger: silentLogger,
-      sessionLifetimeMs: SESSION_LIFETIME_MS
-    });
+    eraseDueAccounts = erasureWith(
+      context.container.resolve<UnitOfWork>('unitOfWork')
+    );
   });
 
   beforeEach(async () => {
@@ -93,28 +121,33 @@ describe('EraseDueAccounts on MongoDB', () => {
     expect(outcome.erasedAccounts).toBe(0);
     expect(await authRepository.searchById(user.id)).not.toBeNull();
     expect(await recordsLeft(user.id)).toEqual(
-      USER_OWNED_RECORD_KINDS.map(() => 1)
+      ERASABLE_RECORD_KINDS.map(() => 1)
     );
   });
 
-  it('erases every record of a due account and then the account, leaving other accounts untouched', async () => {
+  it('erases every record of a due account and, once its editors have had time to finish, the account, leaving other accounts untouched', async () => {
     const due = await storeAccount(LONG_AGO);
     const other = await storeAccount();
     await storeOneOfEveryKind(due.id);
     await storeOneOfEveryKind(other.id);
 
-    const outcome = await eraseDueAccounts.execute();
+    const firstRun = await eraseDueAccounts.execute();
 
-    expect(outcome).toEqual({
-      erasedAccounts: 1,
-      deletedRecords: USER_OWNED_RECORD_KINDS.length,
-      keptAccounts: 0,
+    expect(firstRun).toEqual({
+      erasedAccounts: 0,
+      deletedRecords: ERASABLE_RECORD_KINDS.length,
+      keptAccounts: 1,
       failedAccounts: 0
     });
+    expect(await authRepository.searchById(due.id)).not.toBeNull();
+
+    const nextRun = await eraseDueAccounts.execute();
+
+    expect(nextRun).toMatchObject({ erasedAccounts: 1, deletedRecords: 0 });
     expect(await recordsLeft(due.id)).toEqual(noRecords);
     expect(await authRepository.searchById(due.id)).toBeNull();
     expect(await recordsLeft(other.id)).toEqual(
-      USER_OWNED_RECORD_KINDS.map(() => 1)
+      ERASABLE_RECORD_KINDS.map(() => 1)
     );
     expect(await authRepository.searchById(other.id)).not.toBeNull();
   });
@@ -153,5 +186,71 @@ describe('EraseDueAccounts on MongoDB', () => {
     expect(outcome.erasedAccounts).toBe(1);
     expect(await recordsLeft(due.id)).toEqual(noRecords);
     expect(await authRepository.searchById(due.id)).toBeNull();
+  });
+
+  it('deletes what an editor wrote in the garden between two runs', async () => {
+    const due = await storeAccount(LONG_AGO);
+    await storeOwnedRecords(db, 'grantedAccesses', due.id, 1);
+    await eraseDueAccounts.execute();
+    await storeOwnedRecords(db, 'crops', due.id, 1);
+
+    const outcome = await eraseDueAccounts.execute();
+
+    expect(outcome).toMatchObject({ erasedAccounts: 1, deletedRecords: 1 });
+    expect(await recordsLeft(due.id)).toEqual(noRecords);
+  });
+
+  describe('stopped after some of its units of work', () => {
+    const UNITS =
+      ERASABLE_RECORD_KINDS.length + 1 + AUDITED_RECORD_KINDS.length;
+
+    it.each(Array.from({ length: UNITS }, (_unit, completed) => completed))(
+      'is finished by the following runs after %i of them',
+      async (completed) => {
+        const due = await storeAccount(LONG_AGO);
+        const { username } = due.toPrimitives();
+        const owner = await storeAccount();
+        await storeOneOfEveryKind(due.id);
+        const entries = db.collection('location_invited_emails');
+        await storeOwnedRecords(db, 'sentInvitations', owner.id, 1);
+        await entries.updateOne(
+          { ownerId: toMongoId(owner.id) },
+          { $set: { invitation: { accountId: toMongoId(due.id) } } }
+        );
+        await storeOwnedRecords(db, 'beds', owner.id, 1);
+        await db.collection('beds').updateOne(
+          { userId: toMongoId(owner.id) },
+          {
+            $set: {
+              metadata: { createdBy: username, updatedBy: username },
+              version: 0
+            }
+          }
+        );
+
+        const stopped = await erasureWith(stoppingAfter(completed)).execute();
+
+        expect(stopped).toMatchObject({ failedAccounts: 1, erasedAccounts: 0 });
+        expect(await authRepository.searchById(due.id)).not.toBeNull();
+
+        await eraseDueAccounts.execute();
+        await eraseDueAccounts.execute();
+
+        expect(await authRepository.searchById(due.id)).toBeNull();
+        expect(await recordsLeft(due.id)).toEqual(noRecords);
+        expect(
+          await entries.findOne({ ownerId: toMongoId(owner.id) })
+        ).not.toHaveProperty('invitation');
+        expect(
+          await db.collection('beds').findOne({ userId: toMongoId(owner.id) })
+        ).toMatchObject({
+          metadata: {
+            createdBy: ERASED_AUTHOR_MARK,
+            updatedBy: ERASED_AUTHOR_MARK
+          },
+          version: 1
+        });
+      }
+    );
   });
 });

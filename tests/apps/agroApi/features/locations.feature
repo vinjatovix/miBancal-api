@@ -22,9 +22,11 @@ Feature: User Locations
                 "id": "11111111-1111-4111-8111-111111111101",
                 "name": "Huerto trasero",
                 "latitude": 40.4168,
-                "longitude": -3.7038
+                "longitude": -3.7038,
+                "permission": "owner"
             }
             """
+        And the response header "Vary" should include "Authorization"
         When I send a GET user request to "/api/v1/locations/11111111-1111-4111-8111-111111111101"
         Then the response status code should be 200
         And the response body should contain

@@ -4,7 +4,7 @@ import type { ListUserLocations } from '../../../../Contexts/Agro/Locations/appl
 import type { UserSessionInfo } from '../../../../Contexts/Auth/application/index.js';
 import { getValidatedRequest } from '../../middlewares/validateRequest.js';
 import { HttpController } from '../../shared/HttpController.js';
-import { toLocationResponse } from './locationResponse.js';
+import { toLocationResponse, varyByReader } from './locationResponse.js';
 import { listLocationsRequest } from './requestSchemas.js';
 
 export type GetUserLocationsControllerDependencies = {
@@ -33,8 +33,9 @@ export class GetUserLocationsController extends HttpController {
         pagination: query.pagination
       });
 
+      varyByReader(res);
       res.status(this.status()).json({
-        data: page.data.map((location) => toLocationResponse(location)),
+        data: page.data.map((read) => toLocationResponse(read)),
         pagination: page.pagination
       });
     } catch (error) {

@@ -3,6 +3,8 @@ import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.
 import { random } from '../../../../shared/fixtures/random.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
@@ -19,6 +21,7 @@ describe('ListUserBeds', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     locationRepository = new LocationRepositoryMock();
     useCase = new ListUserBeds({
+      gardenAccess: gardenAccessOver({ locationRepository }),
       bedRepository: repository,
       plantInstanceRepository,
       locationRepository
@@ -146,5 +149,72 @@ describe('ListUserBeds', () => {
     const result = await useCase.execute(randomUserId());
 
     expect(result).toEqual([]);
+  });
+
+  describe('of a shared location', () => {
+    let garden: SharedGarden;
+
+    beforeEach(() => {
+      garden = new SharedGarden();
+    });
+
+    const bedIdsFor = async (
+      user: { id: string },
+      locationId?: string
+    ): Promise<string[]> =>
+      (
+        await new ListUserBeds(garden).execute(
+          user.id,
+          locationId === undefined ? undefined : { locationId }
+        )
+      ).map(({ bed }) => bed.id);
+
+    it('gives an editor the beds, crops and location that the owner gets', async () => {
+      const bed = garden.addBed(garden.shared);
+      const crop = garden.addCrop(bed);
+      const read = (userId: string) =>
+        new ListUserBeds(garden).execute(
+          userId,
+          { locationId: { eq: garden.shared.id } },
+          { embedCrops: true, embedLocation: true }
+        );
+
+      const forEditor = await read(garden.editor.id);
+
+      expect(forEditor).toEqual(await read(garden.owner.id));
+      expect(forEditor).toHaveLength(1);
+      expect(forEditor[0]).toMatchObject({
+        cropIds: [crop.id],
+        location: { id: garden.shared.id }
+      });
+    });
+
+    it('leaves out the shared beds when no location is named', async () => {
+      garden.addBed(garden.shared);
+      const own = garden.addBed(garden.editorsOwn);
+
+      await expect(bedIdsFor(garden.editor)).resolves.toEqual([own.id]);
+    });
+
+    it('answers nothing for a location that the user cannot open', async () => {
+      garden.addBed(garden.shared);
+      garden.addBed(garden.unshared);
+
+      await expect(
+        bedIdsFor(garden.editor, garden.unshared.id)
+      ).resolves.toEqual([]);
+      await expect(
+        bedIdsFor(garden.stranger, garden.shared.id)
+      ).resolves.toEqual([]);
+    });
+
+    it('answers nothing once the access has ended', async () => {
+      garden.addBed(garden.shared);
+      await garden.endAccess();
+
+      await expect(bedIdsFor(garden.editor, garden.shared.id)).resolves.toEqual(
+        []
+      );
+    });
   });
 });

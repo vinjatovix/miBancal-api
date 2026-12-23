@@ -1,11 +1,16 @@
+import { ComputeThermalProgress } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/ComputeThermalProgress.js';
 import { GetPlantInstanceById } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/GetPlantInstanceById.js';
+import type { CropRead } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/interfaces/CropRead.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantLifecycleStatus.js';
+import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import {
   createUserId,
   randomUserId
 } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 import { ThermalProgressWorld } from './ThermalProgressWorld.js';
 
@@ -16,7 +21,9 @@ describe('GetPlantInstanceById', () => {
   beforeEach(() => {
     world = new ThermalProgressWorld();
     useCase = new GetPlantInstanceById({
-      plantInstanceRepository: world.plantInstanceRepository,
+      gardenAccess: gardenAccessOver({
+        plantInstanceRepository: world.plantInstanceRepository
+      }),
       computeThermalProgress: world.computeThermalProgress()
     });
   });
@@ -87,6 +94,31 @@ describe('GetPlantInstanceById', () => {
     world.plantInstanceRepository.addToStorage(crop);
 
     await expect(useCase.execute(crop.id, world.user)).rejects.toThrow(
+      DomainNotFoundException
+    );
+  });
+
+  it('gives an editor the thermal progress that the owner reads', async () => {
+    const world = new ThermalProgressWorld();
+    const garden = new SharedGarden();
+    const crop = garden.addCrop(garden.addBed(garden.shared), {
+      plantId: world.plant().id
+    });
+    const read = (user: UserSessionInfo): Promise<CropRead> =>
+      new GetPlantInstanceById({
+        gardenAccess: garden.gardenAccess,
+        computeThermalProgress: new ComputeThermalProgress({
+          ...garden,
+          plantRepository: world.plantRepository,
+          siteWeatherReader: world.siteWeatherReader
+        })
+      }).execute(crop.id, user, { includeThermalProgress: true });
+
+    const forEditor = await read(garden.editor);
+
+    expect(forEditor.thermalProgress).toBeDefined();
+    expect(forEditor).toEqual(await read(garden.owner));
+    await expect(read(garden.stranger)).rejects.toThrow(
       DomainNotFoundException
     );
   });

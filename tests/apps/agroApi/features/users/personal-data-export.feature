@@ -289,4 +289,75 @@ Feature: Personal data export
   Scenario: Every collection keyed by user belongs to the personal data inventory
     When the collections of the migrated database are inspected
     Then every collection with an index led by "userId" should belong to the personal data inventory
+    And every collection with an index led by "ownerId" should belong to the personal data inventory
+    And every collection with an index led by "editorId" should belong to the personal data inventory
+    And every collection with an index led by "invitation.accountId" should belong to the personal data inventory
     And every collection of the personal data inventory should exist
+
+  Scenario: An editor exports the shared locations and the invitations received, and nothing of the garden
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a greenhouse named "Tunel"
+    And the location "Huerta" has a bed named "Norte" at 100, 100
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the gardener "lucia" has a seed lot named "Semillas" of the plant
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" has a location named "Terraza"
+    And the gardener "marta" has a declined invitation "Rechazada" to the location "Terraza"
+    And the gardener "lucia" has a location named "Balcon"
+    And the gardener "marta" has an expired invitation "Caducada" to the location "Balcon"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "sharedLocations" should hold in order, dates aside:
+      """
+      [{ "locationId": "<Huerta>", "name": "Huerta", "ownerUsername": "lucia", "permission": "editor" }]
+      """
+    And each entry of the export section "sharedLocations" should hold exactly the fields "locationId, name, ownerUsername, permission, since"
+    And the export section "receivedInvitations" should hold in order, dates aside:
+      """
+      [{ "id": "<Rechazada>", "locationName": "Terraza", "invitedBy": "lucia", "status": "declined" }]
+      """
+    And each entry of the export section "receivedInvitations" should hold exactly the fields "id, locationName, invitedBy, status, sentAt, expiresAt"
+    And the export section "locations" lists exactly ""
+    And the export section "locationEditors" should hold in order, dates aside:
+      """
+      []
+      """
+    And the export should not mention "lucia, Tunel, Norte, Tomate, Semillas"
+    And response matches OpenAPI contract
+
+  Scenario: An owner exports the editors and the invited emails, and nothing tells which emails have an account
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "nora" has an activated account
+    And the gardener "olga" has an activated account
+    And the gardener "pilar" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "nora" has a pending invitation "Pendiente" to the location "Huerta"
+    And the gardener "olga" has a declined invitation "Rechazada" to the location "Huerta"
+    And the gardener "pilar" has an expired invitation "Caducada" to the location "Huerta"
+    And the location "Huerta" invited "sin.cuenta@seeded.com", which has no account
+    And the gardener "lucia" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "locationEditors" should hold in order, dates aside:
+      """
+      [{ "locationId": "<Huerta>", "username": "marta", "permission": "editor" }]
+      """
+    And each entry of the export section "locationEditors" should hold exactly the fields "locationId, username, permission, since"
+    And the export section "invitedEmails" should hold in order, dates aside:
+      """
+      [
+        { "locationId": "<Huerta>", "email": "nora@seeded.com" },
+        { "locationId": "<Huerta>", "email": "olga@seeded.com" },
+        { "locationId": "<Huerta>", "email": "sin.cuenta@seeded.com" }
+      ]
+      """
+    And each entry of the export section "invitedEmails" should hold exactly the fields "locationId, email, sentAt, expiresAt"
+    And the export should not mention "marta, nora, olga, Pendiente, Rechazada, Caducada"
+    And response matches OpenAPI contract

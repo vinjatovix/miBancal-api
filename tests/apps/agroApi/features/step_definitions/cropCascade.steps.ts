@@ -1,6 +1,8 @@
 import { Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
+import { MongoBedRepository } from '../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import { bedPersistenceMapper } from '../../../../../src/Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { OrphanedCropSweeper } from '../../../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import { MongoOrphanedCropReader } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
@@ -41,6 +43,7 @@ const buildCropCascadeConsumer = (): RemoveCropsOnBedDeletedConsumer => {
 
   return new RemoveCropsOnBedDeletedConsumer({
     processedEventsRepository: new MongoProcessedEventsRepository({ db }),
+    bedRepository: new MongoBedRepository({ db, bedPersistenceMapper }),
     plantInstanceRepository: plantInstanceRepository(),
     unitOfWork: new MongoUnitOfWork({ DBClient: suite().client, logger }),
     logger

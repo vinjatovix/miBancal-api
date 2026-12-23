@@ -171,15 +171,14 @@ export class MongoPlantInstanceRepository
     );
   }
 
-  async findOwnedActiveById(
-    id: string,
-    userId: string
-  ): Promise<Nullable<PlantInstance>> {
-    return this.findOneDomain({
-      _id: toMongoId(id),
-      userId: toMongoId(userId),
-      ...this.activeFilter()
-    });
+  async findActiveOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>> {
+    return this.findActiveById(id);
+  }
+
+  async findActiveOfAnyOwnerByIds(
+    ids: readonly string[]
+  ): Promise<PlantInstance[]> {
+    return this.findManyActiveByIds(ids);
   }
 
   async findOwnedById(
@@ -223,18 +222,7 @@ export class MongoPlantInstanceRepository
   async listOwnedActive(
     params: ListPlantInstancesParams
   ): Promise<PaginatedResult<PlantInstance>> {
-    const filter: UnknownRecord = {
-      userId: toMongoId(params.userId),
-      ...this.activeFilter()
-    };
-
-    if (params.bedIds) {
-      filter.bedId = { $in: params.bedIds.map((id) => toMongoId(id)) };
-    }
-
-    if (params.plantIds) {
-      filter.plantId = { $in: params.plantIds.map((id) => toMongoId(id)) };
-    }
+    const filter = this.listedCropsFilter(params);
 
     // `_id` breaks ties: crops sown on the same day are common, and without a
     // total order skip/limit could repeat or skip them across pages.
@@ -325,14 +313,14 @@ export class MongoPlantInstanceRepository
   async findEndedStaySources({
     userId,
     bedIds,
+    sharedBeds = [],
     includedPresenceEndReasons,
     enteredNotAfter
   }: EndedStaySourceParams): Promise<PlantInstance[]> {
     const excludedReasons = PRESENCE_END_REASONS.filter(
       (reason) => !includedPresenceEndReasons.includes(reason)
     );
-    const shared: UnknownRecord = {
-      userId: toMongoId(userId),
+    const common: UnknownRecord = {
       ...(excludedReasons.length > 0 && {
         endReason: { $nin: excludedReasons }
       }),
@@ -343,13 +331,19 @@ export class MongoPlantInstanceRepository
     // Each branch carries the whole filter and nothing stays outside `$or`,
     // so the planner picks an index per branch instead of one scan of all the
     // user's crops.
+    const places = [{ ownerId: userId, bedIds }, ...sharedBeds].filter(
+      (place) => place.bedIds.length > 0
+    );
     const documents = await this.collection()
       .find<MongoPlantInstanceDocument>(
         {
-          $or: this.endedStaySourceClauses(bedIds).map((clause) => ({
-            ...shared,
-            ...clause
-          }))
+          $or: places.flatMap((place) =>
+            this.endedStaySourceClauses(place.bedIds).map((clause) => ({
+              userId: toMongoId(place.ownerId),
+              ...common,
+              ...clause
+            }))
+          )
         },
         this.sessionOptions()
       )
@@ -405,6 +399,37 @@ export class MongoPlantInstanceRepository
     );
 
     return result.modifiedCount;
+  }
+
+  private listedCropsFilter({
+    userId,
+    bedIds,
+    plantIds,
+    sharedBeds = []
+  }: ListPlantInstancesParams): UnknownRecord {
+    const common: UnknownRecord = {
+      ...this.activeFilter(),
+      ...(plantIds && {
+        plantId: { $in: plantIds.map((id) => toMongoId(id)) }
+      })
+    };
+    const own: UnknownRecord = {
+      userId: toMongoId(userId),
+      ...(bedIds && { bedId: { $in: bedIds.map((id) => toMongoId(id)) } }),
+      ...common
+    };
+    if (sharedBeds.length === 0) return own;
+
+    return {
+      $or: [
+        own,
+        ...sharedBeds.map((shared) => ({
+          userId: toMongoId(shared.ownerId),
+          bedId: { $in: shared.bedIds.map((id) => toMongoId(id)) },
+          ...common
+        }))
+      ]
+    };
   }
 
   private endedStaySourceClauses(bedIds: readonly string[]): UnknownRecord[] {

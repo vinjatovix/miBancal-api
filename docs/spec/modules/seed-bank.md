@@ -77,10 +77,12 @@ Defined in [plant-instance.md](plant-instance.md):
 
 ## 5. API
 
+An editor of any location of the owner reads the owner's lots and links them to crops of the shared locations ([location-sharing.md](location-sharing.md)). `filter[locationId][eq]` lists the lots of the owner of that location; a location the user cannot open answers an empty page. The germination ratio counts sowings of every location of the owner, shared or not, so an editor gets `403` for it, as for `PATCH` and `DELETE`.
+
 | Method   | Path                                       | Notes                                                                                     |
 | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | `POST`   | `/api/v1/seed-lots`                        | `201` with `ETag`; the plant must exist (`400` otherwise)                                 |
-| `GET`    | `/api/v1/seed-lots`                        | Paginated, newest first, `filter[plantId]`; live lots only                                |
+| `GET`    | `/api/v1/seed-lots`                        | Paginated, newest first, `filter[plantId]`, `filter[locationId]`; live lots only          |
 | `GET`    | `/api/v1/seed-lots/{id}`                   | `ETag` (`304` on a matching `If-None-Match`); `404` for a deleted or foreign lot          |
 | `PATCH`  | `/api/v1/seed-lots/{id}`                   | `If-Match` required; `null` clears an optional field; `plantId` cannot be changed (`400`) |
 | `DELETE` | `/api/v1/seed-lots/{id}`                   | `If-Match` required; soft delete, `204`                                                   |

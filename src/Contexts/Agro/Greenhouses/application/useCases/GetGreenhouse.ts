@@ -1,36 +1,22 @@
-import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
 import type { Greenhouse } from '../../domain/entities/Greenhouse.js';
-import type { GreenhouseRepository } from '../../domain/repositories/interfaces/GreenhouseRepository.js';
 import {
-  findOwnedGreenhouse,
-  findOwnedLocation,
-  type GreenhouseAddress
+  type GreenhouseAddress,
+  type GreenhouseFinderDependencies,
+  openGreenhouse
 } from './findOwnedCanvas.js';
 
-export type GetGreenhouseDependencies = {
-  greenhouseRepository: GreenhouseRepository;
-  locationRepository: LocationRepository;
-};
+export type GetGreenhouseDependencies = GreenhouseFinderDependencies;
 
 export class GetGreenhouse {
-  private readonly greenhouseRepository: GreenhouseRepository;
-  private readonly locationRepository: LocationRepository;
+  private readonly dependencies: GetGreenhouseDependencies;
 
-  constructor({
-    greenhouseRepository,
-    locationRepository
-  }: GetGreenhouseDependencies) {
-    this.greenhouseRepository = greenhouseRepository;
-    this.locationRepository = locationRepository;
+  constructor(dependencies: GetGreenhouseDependencies) {
+    this.dependencies = dependencies;
   }
 
   async execute(address: GreenhouseAddress): Promise<Greenhouse> {
-    await findOwnedLocation(
-      this.locationRepository,
-      address.locationId,
-      address.userId
-    );
+    const { greenhouse } = await openGreenhouse(this.dependencies, address);
 
-    return findOwnedGreenhouse(this.greenhouseRepository, address);
+    return greenhouse;
   }
 }

@@ -9,7 +9,8 @@ import type { SeedLotPrimitives } from '../../entities/types/SeedLotPrimitives.j
 export interface SeedLotRepository {
   /** Insert-only: the id is made by the client; a used id answers 409. */
   create(seedLot: SeedLot): Promise<void>;
-  findOwnedActiveById(id: string, userId: string): Promise<Nullable<SeedLot>>;
+  /** Not scoped to an owner: only the access rule may call it, before anything is shown. */
+  findActiveOfAnyOwnerById(id: string): Promise<Nullable<SeedLot>>;
   /** Active lots of the owner, newest first unless `sort` says otherwise. */
   listOwned(
     options: QueryOptions<SeedLotFilter>

@@ -9,10 +9,12 @@ import type { ProcessedEventsRepository } from '../../../../shared/domain/events
 import type { AppLogger } from '../../../../shared/plugins/index.js';
 import { bedDeletedPayloadSchema } from '../../../Beds/application/events/index.js';
 import { BedDeleted } from '../../../Beds/domain/events/index.js';
+import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 
 export type RemoveCropsOnBedDeletedConsumerDependencies = {
   processedEventsRepository: ProcessedEventsRepository;
+  bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
   unitOfWork: UnitOfWork;
   logger: AppLogger;
@@ -31,15 +33,18 @@ export class RemoveCropsOnBedDeletedConsumer extends IdempotentDomainEventConsum
     BedDeleted.EVENT_NAME
   ]);
 
+  private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
 
   constructor({
     processedEventsRepository,
+    bedRepository,
     plantInstanceRepository,
     unitOfWork,
     logger
   }: RemoveCropsOnBedDeletedConsumerDependencies) {
     super({ processedEventsRepository, unitOfWork, logger });
+    this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
   }
 
@@ -63,9 +68,22 @@ export class RemoveCropsOnBedDeletedConsumer extends IdempotentDomainEventConsum
         cascade.bedId,
         cascade.ownerId,
         cascade.removedAt,
-        cascade.deletedBy
+        await this.currentAuthorOf(cascade)
       );
 
     return { removedCrops };
+  }
+
+  /**
+   * The bed rather than the event: an account erased after the deletion is
+   * already replaced in the bed, while a replayed event still names it.
+   */
+  private async currentAuthorOf({
+    bedId,
+    deletedBy
+  }: BedCropCascade): Promise<string> {
+    const bed = await this.bedRepository.findById(bedId);
+
+    return bed?.metadata.updatedBy ?? deletedBy;
   }
 }

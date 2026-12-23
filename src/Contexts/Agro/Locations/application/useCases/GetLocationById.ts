@@ -1,28 +1,32 @@
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
+import type { AccountNameReader } from '../../../../Auth/application/queries/AccountNameReader.js';
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
-import type { Location } from '../../domain/entities/Location.js';
-import type { LocationRepository } from '../../domain/repositories/interfaces/LocationRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
+import { describeForReader } from './describeForReader.js';
+import type { LocationForReader } from './types/LocationForReader.js';
 
 export type GetLocationByIdDependencies = {
-  locationRepository: LocationRepository;
+  gardenAccess: GardenAccess;
+  accountNameReader: AccountNameReader;
   bedRepository?: BedRepository | undefined;
 };
 
-export type GetLocationByIdResult = {
-  location: Location;
+export type GetLocationByIdResult = LocationForReader & {
   beds?: Bed[] | undefined;
 };
 
 export class GetLocationById {
-  private readonly locationRepository: LocationRepository;
+  private readonly gardenAccess: GardenAccess;
+  private readonly accountNameReader: AccountNameReader;
   private readonly bedRepository: BedRepository | undefined;
 
   constructor({
-    locationRepository,
+    gardenAccess,
+    accountNameReader,
     bedRepository
   }: GetLocationByIdDependencies) {
-    this.locationRepository = locationRepository;
+    this.gardenAccess = gardenAccess;
+    this.accountNameReader = accountNameReader;
     this.bedRepository = bedRepository;
   }
 
@@ -31,19 +35,18 @@ export class GetLocationById {
     userId: string,
     include?: string
   ): Promise<GetLocationByIdResult> {
-    const location = ensureFound(
-      await this.locationRepository.findOwnedActiveById(id, userId),
-      'Location',
-      id
-    );
+    const opened = await this.gardenAccess.openLocation(id, userId);
+    const read = await describeForReader(this.accountNameReader, opened);
 
     if (include === 'beds') {
       const beds = this.bedRepository
-        ? await this.bedRepository.findByUserId(userId, { locationId: id })
+        ? await this.bedRepository.findByUserId(opened.ownerId, {
+            locationId: id
+          })
         : [];
-      return { location, beds };
+      return { ...read, beds };
     }
 
-    return { location };
+    return read;
   }
 }

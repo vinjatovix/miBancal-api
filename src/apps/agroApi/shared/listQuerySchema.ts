@@ -177,6 +177,14 @@ export const identifierField = ({
     })
   );
 
+/** Exactly one identifier (UUID): `eq` only. */
+export const singleIdentifierField = (): EqualityField<string> =>
+  oneOperator(
+    z.object({
+      eq: single(uuidItem).exactOptional()
+    })
+  );
+
 /** An exact scalar of `item`: `eq`, `in`. */
 export const exactField = <T>(item: ItemSchema<T>): ScalarField<T> =>
   oneOperator(
@@ -400,7 +408,7 @@ type FilterShape = Record<string, z.ZodType>;
 
 type ListQueryShape<
   F extends FilterShape,
-  K extends Names,
+  K extends readonly string[],
   FS extends z.ZodType,
   IS extends z.ZodType,
   P extends z.ZodType
@@ -417,7 +425,7 @@ type ListQueryShape<
 
 type ListQueryOutput<
   F extends FilterShape,
-  K extends Names,
+  K extends readonly string[],
   FS extends z.ZodType,
   IS extends z.ZodType,
   P extends z.ZodType
@@ -425,7 +433,7 @@ type ListQueryOutput<
 
 type ListQuerySchema<
   F extends FilterShape,
-  K extends Names,
+  K extends readonly string[],
   FS extends z.ZodType,
   IS extends z.ZodType,
   P extends z.ZodType
@@ -448,7 +456,7 @@ const withoutEmptySort = <Q>(query: Q): Q => {
 
 type ListQueryCapabilities<
   F extends FilterShape,
-  K extends readonly [string, ...string[]],
+  K extends readonly string[],
   FS extends z.ZodType,
   IS extends z.ZodType,
   P extends z.ZodType
@@ -463,13 +471,14 @@ type ListQueryCapabilities<
 /**
  * Builds the `query` schema of a listing from the resource's filter fields
  * (built with the field helpers above), its sortable keys and, when declared,
- * its `fields` / `include` parameters. The output is
+ * its `fields` / `include` parameters. Without sortable keys, any key in `sort`
+ * is refused. The output is
  * `{ filter?, sort?, pagination, fields?, include? }`; an empty `sort` is left
  * out.
  */
 export const listQuerySchema = <
   F extends FilterShape,
-  const K extends readonly [string, ...string[]],
+  const K extends readonly string[],
   FS extends z.ZodType = never,
   IS extends z.ZodType = never,
   P extends z.ZodType = PagePagination

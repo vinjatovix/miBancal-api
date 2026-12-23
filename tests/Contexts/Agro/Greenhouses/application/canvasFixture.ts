@@ -9,6 +9,7 @@ import { BedRepositoryMock } from '../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../Beds/domain/mothers/BedFactory.js';
 import { LocationRepositoryMock } from '../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../LocationSharing/fixtures/gardenAccess.js';
 import { GreenhouseRepositoryMock } from '../__mocks__/GreenhouseRepositoryMock.js';
 import { GreenhouseFactory } from '../domain/mothers/GreenhouseFactory.js';
 
@@ -28,6 +29,7 @@ export const canvasFixture = () => {
     userId,
     location,
     dependencies: {
+      gardenAccess: gardenAccessOver({ locationRepository, bedRepository }),
       locationRepository,
       bedRepository,
       greenhouseRepository,

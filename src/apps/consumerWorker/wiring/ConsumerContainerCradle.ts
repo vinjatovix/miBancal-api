@@ -26,7 +26,10 @@ import type { NextWateringPlanner } from '../../../Contexts/Agro/Reminders/appli
 import type { ReminderRepository } from '../../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import type { AuthRepository } from '../../../Contexts/Auth/domain/repositories/interfaces/AuthRepository.js';
 import type { EraseDueAccounts } from '../../../Contexts/PersonalData/application/index.js';
-import type { OwnedRecordsEraser } from '../../../Contexts/PersonalData/domain/index.js';
+import type {
+  AuthorEraser,
+  OwnedRecordsEraser
+} from '../../../Contexts/PersonalData/domain/index.js';
 import type {
   ConsumerDispatcher,
   ConsumerFailureMetrics,
@@ -98,6 +101,7 @@ export type ConsumerContainerCradle = {
   reconciliationSweeps: ReconciliationSweeps;
   authRepository: AuthRepository;
   ownedRecordsEraser: OwnedRecordsEraser;
+  authorEraser: AuthorEraser;
   sessionLifetimeMs: number;
   eraseDueAccounts: EraseDueAccounts;
   consumerDispatcher: ConsumerDispatcher;

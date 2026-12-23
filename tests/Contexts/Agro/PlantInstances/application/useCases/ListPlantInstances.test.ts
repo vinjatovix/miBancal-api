@@ -2,10 +2,14 @@ import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/Bed
 import { ListPlantInstances } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/ListPlantInstances.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantLifecycleStatus.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import {
   createUserId,
   randomUserId
 } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import { LocationAccessMother } from '../../../LocationSharing/domain/mothers/LocationAccessMother.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 import { ThermalProgressWorld, WORLD_SOWN_AT } from './ThermalProgressWorld.js';
 
@@ -32,6 +36,7 @@ describe('ListPlantInstances', () => {
   beforeEach(() => {
     world = new ThermalProgressWorld();
     useCase = new ListPlantInstances({
+      gardenAccess: gardenAccessOver(world),
       plantInstanceRepository: world.plantInstanceRepository,
       computeThermalProgress: world.computeThermalProgress()
     });
@@ -240,6 +245,92 @@ describe('ListPlantInstances', () => {
       expect(result.data).toEqual([]);
       expect(findPlants).not.toHaveBeenCalled();
       expect(world.siteWeatherReader.readCount).toBe(0);
+    });
+  });
+
+  describe('in shared beds', () => {
+    let garden: SharedGarden;
+
+    beforeEach(() => {
+      garden = new SharedGarden();
+      useCase = new ListPlantInstances({
+        ...garden,
+        computeThermalProgress: world.computeThermalProgress()
+      });
+    });
+
+    const cropIdsIn = async (
+      user: UserSessionInfo,
+      bedIds?: string[]
+    ): Promise<string[]> => {
+      const { data } = await useCase.execute(
+        {
+          ...(bedIds && { filter: { bedId: { in: bedIds } } }),
+          pagination: PAGE
+        },
+        user
+      );
+
+      return sorted(data.map(({ crop }) => crop.id));
+    };
+
+    it('lists the crops of own and shared beds in one page', async () => {
+      const sharedBed = garden.addBed(garden.shared);
+      const ownBed = garden.addBed(garden.editorsOwn);
+      const privateBed = garden.addBed(garden.unshared);
+      const sharedCrop = garden.addCrop(sharedBed);
+      const ownCropOfEditor = garden.addCrop(ownBed);
+      garden.addCrop(privateBed);
+
+      const ids = await cropIdsIn(garden.editor, [
+        sharedBed.id,
+        ownBed.id,
+        privateBed.id
+      ]);
+
+      expect(ids).toEqual(sorted([sharedCrop.id, ownCropOfEditor.id]));
+      expect(garden.plantInstanceRepository.listedWith).toHaveLength(1);
+      expect(garden.plantInstanceRepository.listedWith[0]?.sharedBeds).toEqual([
+        { ownerId: garden.owner.id, bedIds: [sharedBed.id] }
+      ]);
+    });
+
+    it('groups the shared beds by their owner', async () => {
+      const { editor, owner, shared, stranger } = garden;
+      const ofStranger = garden.addLocation(stranger, 'Otra huerta compartida');
+      garden.locationAccessRepository.addToStorage(
+        LocationAccessMother.create({
+          locationId: ofStranger.id,
+          ownerId: ofStranger.userId,
+          editorId: createUserId(editor.id)
+        })
+      );
+      const first = garden.addBed(shared);
+      const foreign = garden.addBed(ofStranger);
+      const second = garden.addBed(shared);
+
+      await cropIdsIn(editor, [first.id, foreign.id, second.id]);
+
+      expect(garden.plantInstanceRepository.listedWith[0]?.sharedBeds).toEqual([
+        { ownerId: owner.id, bedIds: [first.id, second.id] },
+        { ownerId: stranger.id, bedIds: [foreign.id] }
+      ]);
+    });
+
+    it('lists only own crops when no bed is named', async () => {
+      garden.addCrop(garden.addBed(garden.shared));
+      const own = garden.addCrop(garden.addBed(garden.editorsOwn));
+
+      await expect(cropIdsIn(garden.editor)).resolves.toEqual([own.id]);
+    });
+
+    it('lists nothing for a stranger or once the access has ended', async () => {
+      const bed = garden.addBed(garden.shared);
+      garden.addCrop(bed);
+
+      await expect(cropIdsIn(garden.stranger, [bed.id])).resolves.toEqual([]);
+      await garden.endAccess();
+      await expect(cropIdsIn(garden.editor, [bed.id])).resolves.toEqual([]);
     });
   });
 });

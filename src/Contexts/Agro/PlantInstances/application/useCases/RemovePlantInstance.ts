@@ -4,10 +4,12 @@ import type { UnitOfWork } from '../../../../shared/application/interfaces/index
 import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { type CropEndingInput, parseCropEnding } from './parseCropEnding.js';
 
 export type RemovePlantInstanceDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
   unitOfWork: UnitOfWork;
@@ -15,17 +17,20 @@ export type RemovePlantInstanceDependencies = {
 };
 
 export class RemovePlantInstance {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly unitOfWork: UnitOfWork;
   private readonly eventBus: EventBus;
 
   constructor({
+    gardenAccess,
     bedRepository,
     plantInstanceRepository,
     unitOfWork,
     eventBus
   }: RemovePlantInstanceDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.unitOfWork = unitOfWork;
@@ -39,15 +44,14 @@ export class RemovePlantInstance {
     ending: CropEndingInput
   ): Promise<void> {
     const parsedEnding = parseCropEnding(ending);
-    const crop = ensureFound(
-      await this.plantInstanceRepository.findOwnedActiveById(id, user.id),
-      'PlantInstance',
-      id
+    const { record: crop, ownerId } = await this.gardenAccess.openCrop(
+      id,
+      user.id
     );
     ensureVersion(crop.version, expectedVersions, 'PlantInstance', id);
 
     const bed = ensureFound(
-      await this.bedRepository.findOwnedActiveById(crop.bedId, user.id),
+      await this.bedRepository.findOwnedActiveById(crop.bedId, ownerId),
       'Bed',
       crop.bedId
     );

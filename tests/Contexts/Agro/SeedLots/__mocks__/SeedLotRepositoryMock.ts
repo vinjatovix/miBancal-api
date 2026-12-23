@@ -8,14 +8,12 @@ import { seedLotDomainMapper } from '../../../../../src/Contexts/Agro/SeedLots/m
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { PaginatedResult } from '../../../../../src/shared/domain/query/interfaces/PaginatedResult.js';
 import type { QueryOptions } from '../../../../../src/shared/domain/query/interfaces/QueryOptions.js';
-import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 import { BaseMongoCrudRepositoryMock } from '../../__mocks__/BaseMongoCrudRepositoryMock.js';
 
 export class SeedLotRepositoryMock
   extends BaseMongoCrudRepositoryMock<SeedLot, SeedLotPrimitives>
   implements SeedLotRepository
 {
-  private readonly findOwnedActiveByIdMock = jest.fn();
   private readonly listOwnedMock = jest.fn();
 
   create(seedLot: SeedLot): Promise<void> {
@@ -26,19 +24,6 @@ export class SeedLotRepositoryMock
     }
 
     return this.save(seedLot);
-  }
-
-  findOwnedActiveById(id: string, userId: string): Promise<Nullable<SeedLot>> {
-    this.findOwnedActiveByIdMock(id, userId);
-    this.readCalls.findOwnedActiveById += 1;
-
-    const seedLot = this.storage.get(id);
-
-    return Promise.resolve(
-      seedLot && this.isActive(seedLot) && seedLot.userId === userId
-        ? this.toDomain(this.toPrimitives(seedLot))
-        : null
-    );
   }
 
   listOwned(
@@ -67,10 +52,6 @@ export class SeedLotRepositoryMock
 
   assertListOwnedCalledWith(options: QueryOptions<SeedLotFilter>): void {
     expect(this.listOwnedMock).toHaveBeenCalledWith(options);
-  }
-
-  assertFindOwnedActiveByIdCalledWith(id: string, userId: string): void {
-    expect(this.findOwnedActiveByIdMock).toHaveBeenCalledWith(id, userId);
   }
 
   protected toDomain(primitives: SeedLotPrimitives): SeedLot {

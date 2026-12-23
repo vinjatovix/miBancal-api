@@ -2,6 +2,10 @@ import { asClass, asValue } from 'awilix';
 import type { Db } from 'mongodb';
 
 import { up as createLocationsCollection } from '../../../../../../migrations/scripts/20261102000000-create-locations-collection.js';
+import {
+  createLocationId,
+  randomLocationId
+} from '../../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import type { LocationRepository } from '../../../../../../src/Contexts/Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
 import { MongoLocationRepository } from '../../../../../../src/Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
 import { locationDomainMapper } from '../../../../../../src/Contexts/Agro/Locations/mappers/locationDomainMapper.js';
@@ -464,6 +468,132 @@ describe('MongoLocationRepository', () => {
           locationId: location.id
         }
       });
+    });
+  });
+
+  describe('reserveSharingGuard', () => {
+    it('matches only an active location of that owner', async () => {
+      const location = LocationFactory.domainBase();
+      const deleted = LocationFactory.deleted();
+      await repository.create(location);
+      await repository.create(deleted);
+
+      await expect(
+        repository.reserveSharingGuard(location.id, location.userId)
+      ).resolves.toBe(true);
+      await expect(
+        repository.reserveSharingGuard(location.id, randomUserId())
+      ).resolves.toBe(false);
+      await expect(
+        repository.reserveSharingGuard(deleted.id, deleted.userId)
+      ).resolves.toBe(false);
+    });
+
+    it('changes nothing that a reader of the location sees', async () => {
+      const location = LocationFactory.domainBase();
+      await repository.create(location);
+
+      await repository.reserveSharingGuard(location.id, location.userId);
+
+      await expect(
+        repository.findOwnedActiveById(location.id, location.userId)
+      ).resolves.toEqual(location);
+    });
+
+    it('is undone with its unit of work', async () => {
+      const location = LocationFactory.domainBase();
+      await repository.create(location);
+
+      await expect(
+        context.container.resolve('unitOfWork').run(async () => {
+          await repository.reserveSharingGuard(location.id, location.userId);
+          throw new TypeError('no commit');
+        })
+      ).rejects.toThrow(TypeError);
+
+      const stored = await db
+        .collection('locations')
+        .findOne({ name: location.name });
+      expect(stored).not.toHaveProperty('sharingRevision');
+    });
+  });
+
+  describe('locations of any owner', () => {
+    it('finds the one of another owner and not a deleted one', async () => {
+      const foreign = LocationFactory.domainBase();
+      const deleted = LocationFactory.deleted();
+      await repository.create(foreign);
+      await repository.create(deleted);
+
+      await expect(
+        repository.findActiveOfAnyOwnerById(foreign.id)
+      ).resolves.toMatchObject({ id: foreign.id, userId: foreign.userId });
+      await expect(
+        repository.findActiveOfAnyOwnerById(deleted.id)
+      ).resolves.toBeNull();
+      const found = await repository.findActiveOfAnyOwnerByIds([
+        foreign.id,
+        foreign.id,
+        deleted.id
+      ]);
+      expect(found.map(({ id }) => id)).toEqual([foreign.id]);
+      await expect(repository.findActiveOfAnyOwnerByIds([])).resolves.toEqual(
+        []
+      );
+    });
+  });
+
+  describe('own and shared locations in one list', () => {
+    it('sorts both together ignoring case, the id breaking ties, in pages, and leaves out everything else', async () => {
+      const userId = randomUserId();
+      const own = LocationFactory.domainBase({
+        id: createLocationId('018f0000-0000-7000-8000-000000000002'),
+        userId,
+        name: 'Bancales'
+      });
+      const shared = LocationFactory.domainBase({ name: 'almendros' });
+      const lowerId = LocationFactory.domainBase({
+        id: createLocationId('018f0000-0000-7000-8000-000000000001'),
+        name: 'Bancales'
+      });
+      const higherId = LocationFactory.domainBase({
+        id: createLocationId('018f0000-0000-7000-8000-000000000003'),
+        name: 'Bancales'
+      });
+      const unshared = LocationFactory.domainBase({ userId: shared.userId });
+      const deleted = LocationFactory.deleted();
+      for (const location of [
+        own,
+        shared,
+        higherId,
+        lowerId,
+        unshared,
+        deleted
+      ]) {
+        await repository.create(location);
+      }
+      const sharedIds = [shared.id, lowerId.id, higherId.id, deleted.id];
+
+      const first = await repository.listOwnedOrShared(userId, sharedIds, {
+        sort: { name: 'asc' },
+        pagination: { page: 1, limit: 2 }
+      });
+      const second = await repository.listOwnedOrShared(userId, sharedIds, {
+        sort: { name: 'asc' },
+        pagination: { page: 2, limit: 2 }
+      });
+
+      expect(first.pagination).toMatchObject({ totalItems: 4, totalPages: 2 });
+      expect(first.data.map(({ id }) => id)).toEqual([shared.id, lowerId.id]);
+      expect(second.data.map(({ id }) => id)).toEqual([own.id, higherId.id]);
+    });
+
+    it('reads through indexes', async () => {
+      const plan = await planOfTheOnlyFind('locations', () =>
+        repository.listOwnedOrShared(randomUserId(), [randomLocationId()])
+      );
+
+      expect(plan.map(({ stage }) => stage)).not.toContain('COLLSCAN');
     });
   });
 });

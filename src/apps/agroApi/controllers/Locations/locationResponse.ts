@@ -1,8 +1,11 @@
+import type { Response } from 'express';
+
 import type { Bed } from '../../../../Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedShape } from '../../../../Contexts/Agro/Beds/domain/valueObjects/BedShape.js';
-import type { Location } from '../../../../Contexts/Agro/Locations/domain/entities/Location.js';
+import type { LocationForReader } from '../../../../Contexts/Agro/Locations/application/useCases/types/LocationForReader.js';
 import type { LocationPrimitives } from '../../../../Contexts/Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import { locationDomainMapper } from '../../../../Contexts/Agro/Locations/mappers/locationDomainMapper.js';
+import type { LocationPermission } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 
 export type LocationBedSummaryResponse = {
   id: string;
@@ -28,6 +31,8 @@ export type LocationResponse = {
   updatedBy: string;
   beds?: LocationBedSummaryResponse[];
   version: number;
+  permission: LocationPermission;
+  ownerUsername?: string;
 };
 
 const toBedSummary = (bed: Bed): LocationBedSummaryResponse => ({
@@ -47,7 +52,7 @@ const toBedSummary = (bed: Bed): LocationBedSummaryResponse => ({
 const fromPrimitives = (
   primitives: LocationPrimitives,
   beds?: readonly Bed[]
-): LocationResponse => ({
+): Omit<LocationResponse, 'permission' | 'ownerUsername'> => ({
   id: primitives.id,
   name: primitives.name,
   ...(primitives.latitude !== undefined && { latitude: primitives.latitude }),
@@ -67,7 +72,18 @@ const fromPrimitives = (
 
 /** Never leaks `status` or `deletedAt`. */
 export const toLocationResponse = (
-  location: Location,
+  { location, permission, ownerUsername }: LocationForReader,
   beds?: readonly Bed[]
-): LocationResponse =>
-  fromPrimitives(locationDomainMapper.toPrimitives(location), beds);
+): LocationResponse => ({
+  ...fromPrimitives(locationDomainMapper.toPrimitives(location), beds),
+  permission,
+  ...(ownerUsername !== undefined && { ownerUsername })
+});
+
+/**
+ * The body depends on who reads and the ETag names only the stored version, so
+ * two people who share a browser must never reuse each other's copy.
+ */
+export const varyByReader = (res: Response): void => {
+  res.vary('Authorization');
+};

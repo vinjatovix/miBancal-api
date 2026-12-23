@@ -10,6 +10,11 @@ import type { DomainEvent } from '../../../../shared/domain/events/index.js';
 import type { WriteOutcome } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import { ensureSameOwner } from '../../../LocationSharing/application/services/accessGuards.js';
+import type {
+  GardenAccess,
+  Opened
+} from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type {
@@ -27,8 +32,8 @@ import type {
   CropSpatialService
 } from '../../domain/services/CropSpatialService.js';
 import { assertBatchVersions } from './assertBatchVersions.js';
-import { loadOwnedBatchCrops } from './loadOwnedBatchCrops.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import { openBatchCrops } from './openBatchCrops.js';
 
 export type TransplantPlantInstanceItemInput = {
   id: string;
@@ -43,6 +48,7 @@ export type TransplantPlantInstancesInput = {
 };
 
 export type TransplantPlantInstancesDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
@@ -90,6 +96,7 @@ const groupByTarget = (moves: PlannedMove[]): TargetGroup[] => {
 };
 
 export class TransplantPlantInstances {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
@@ -98,6 +105,7 @@ export class TransplantPlantInstances {
   private readonly eventBus: EventBus;
 
   constructor({
+    gardenAccess,
     bedRepository,
     plantRepository,
     plantInstanceRepository,
@@ -105,6 +113,7 @@ export class TransplantPlantInstances {
     unitOfWork,
     eventBus
   }: TransplantPlantInstancesDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
@@ -118,17 +127,21 @@ export class TransplantPlantInstances {
     user: UserSessionInfo
   ): Promise<PlantInstance[]> {
     const on = CalendarDate.parse(input.transplantedAt, 'transplantedAt');
-    const { cropsMap } = await loadOwnedBatchCrops({
+    const { openedCrops, cropsMap } = await openBatchCrops({
       items: input.items,
       userId: user.id,
-      plantInstanceRepository: this.plantInstanceRepository
+      gardenAccess: this.gardenAccess
     });
     const requested = this.requestedMoves(input.items, cropsMap);
-    const beds = await this.loadBeds(requested, user.id);
+    const openedBeds = await this.openBeds(requested, user.id);
+    ensureSameOwner([...openedCrops, ...openedBeds]);
+    const beds = new Map<string, Bed>(
+      openedBeds.map(({ record }) => [record.id, record])
+    );
     assertBatchVersions(input.items, cropsMap);
 
     const planned = this.moveCrops(requested, beds, on, user.username);
-    await this.checkTargetBeds(planned, user.id);
+    await this.checkTargetBeds(planned);
 
     // Pulled before `run` because the unit of work may retry its callback.
     const events = planned.flatMap(({ crop }) => crop.pullDomainEvents());
@@ -156,21 +169,21 @@ export class TransplantPlantInstances {
     }));
   }
 
-  private async loadBeds(
+  private async openBeds(
     moves: RequestedMove[],
     userId: string
-  ): Promise<Map<string, Bed>> {
+  ): Promise<Opened<Bed>[]> {
     const bedIds = [
       ...new Set(moves.flatMap(({ crop, item }) => [crop.bedId, item.bedId]))
     ];
-    const found = await this.bedRepository.findOwnedActiveByIds(bedIds, userId);
-    const beds = new Map<string, Bed>(found.map((bed) => [bed.id, bed]));
+    const opened = await this.gardenAccess.openBeds(bedIds, userId);
+    const openedIds = new Set<string>(opened.map(({ record }) => record.id));
 
     for (const bedId of bedIds) {
-      ensureFound(beds.get(bedId) ?? null, 'Bed', bedId);
+      ensureFound(openedIds.has(bedId) ? bedId : null, 'Bed', bedId);
     }
 
-    return beds;
+    return opened;
   }
 
   private moveCrops(
@@ -201,10 +214,7 @@ export class TransplantPlantInstances {
     });
   }
 
-  private async checkTargetBeds(
-    moves: PlannedMove[],
-    userId: string
-  ): Promise<void> {
+  private async checkTargetBeds(moves: PlannedMove[]): Promise<void> {
     const positioned = groupByTarget(moves).filter((group) =>
       group.moves.some(({ item }) => item.position !== undefined)
     );
@@ -221,7 +231,7 @@ export class TransplantPlantInstances {
           this.plantRepository,
           {
             bedId: target.id,
-            userId
+            userId: target.userId
           }
         )
       )

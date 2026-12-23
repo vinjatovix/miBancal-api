@@ -181,6 +181,7 @@ const buildConsumers = (): DomainEventConsumer[] => {
     }),
     new RemoveCropsOnBedDeletedConsumer({
       processedEventsRepository,
+      bedRepository: new MongoBedRepository({ db, bedPersistenceMapper }),
       plantInstanceRepository,
       unitOfWork,
       logger

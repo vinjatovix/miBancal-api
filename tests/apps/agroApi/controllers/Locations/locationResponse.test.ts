@@ -10,7 +10,10 @@ describe('toLocationResponse', () => {
       longitude: -3.7038
     });
 
-    const response = toLocationResponse(location);
+    const response = toLocationResponse({
+      location,
+      permission: 'owner'
+    });
 
     expect(response).toEqual({
       id: location.id,
@@ -21,14 +24,18 @@ describe('toLocationResponse', () => {
       createdBy: location.metadata.createdBy,
       updatedAt: location.metadata.updatedAt,
       updatedBy: location.metadata.updatedBy,
-      version: location.version
+      version: location.version,
+      permission: 'owner'
     });
   });
 
   it('carries the location version so list items can be written with If-Match', () => {
     const location = LocationFactory.domainBase({ version: 3 });
 
-    const response = toLocationResponse(location);
+    const response = toLocationResponse({
+      location,
+      permission: 'owner'
+    });
 
     expect(response.version).toBe(3);
   });
@@ -39,7 +46,10 @@ describe('toLocationResponse', () => {
       longitude: -3.7038
     });
 
-    const response = toLocationResponse(location);
+    const response = toLocationResponse({
+      location,
+      permission: 'owner'
+    });
 
     expect('status' in response).toBe(false);
     expect('deletedAt' in response).toBe(false);
@@ -51,9 +61,29 @@ describe('toLocationResponse', () => {
       longitude: undefined
     });
 
-    const response = toLocationResponse(location);
+    const response = toLocationResponse({
+      location,
+      permission: 'owner'
+    });
 
     expect('latitude' in response).toBe(false);
     expect('longitude' in response).toBe(false);
+  });
+
+  it('names the owner only to someone who shares the location', () => {
+    const location = LocationFactory.domainBase();
+
+    const shared = toLocationResponse({
+      location,
+      permission: 'editor',
+      ownerUsername: 'garden-owner'
+    });
+    const own = toLocationResponse({ location, permission: 'owner' });
+
+    expect(shared).toMatchObject({
+      permission: 'editor',
+      ownerUsername: 'garden-owner'
+    });
+    expect('ownerUsername' in own).toBe(false);
   });
 });

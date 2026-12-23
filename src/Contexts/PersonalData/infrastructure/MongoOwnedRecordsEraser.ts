@@ -1,23 +1,27 @@
 import type { Binary, ClientSession, Collection, Db, UUID } from 'mongodb';
 
+import type { UnknownRecord } from '../../../shared/domain/types/UnknownRecord.js';
 import {
   fromMongoId,
   toMongoId
 } from '../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { currentSession } from '../../shared/infrastructure/persistence/mongo/MongoSessionContext.js';
 import {
+  ERASABLE_RECORD_KINDS,
+  type ErasableRecordKind,
   type ErasedBatch,
-  type OwnedRecordsEraser,
-  USER_OWNED_RECORD_KINDS,
-  type UserOwnedRecordKind
+  type OwnedRecordsEraser
 } from '../domain/index.js';
-import { USER_OWNED_COLLECTIONS } from './userOwnedCollections.js';
+import {
+  type HeldRecords,
+  INVITED_ACCOUNT_LINK,
+  PERSONAL_DATA_INVENTORY
+} from './personalDataInventory.js';
 
 type MongoId = string | Binary | UUID;
 
-type OwnedRecordDocument = {
+type HeldRecordDocument = {
   _id: MongoId;
-  userId: MongoId;
   plantId?: MongoId;
 };
 
@@ -25,10 +29,16 @@ export type MongoOwnedRecordsEraserDependencies = {
   db: Db;
 };
 
+const heldBy = (
+  { holderField }: HeldRecords,
+  accountId: string
+): UnknownRecord => ({ [holderField]: toMongoId(accountId) });
+
 /**
  * One query shape for every collection of the personal data inventory: a
  * kind added there is erased with no change here. Every collection has an
- * index led by `userId`, so each batch is an index scan.
+ * index led by the field that names the account, so each batch is an index
+ * scan.
  */
 export class MongoOwnedRecordsEraser implements OwnedRecordsEraser {
   private readonly db: Db;
@@ -38,26 +48,24 @@ export class MongoOwnedRecordsEraser implements OwnedRecordsEraser {
   }
 
   async eraseBatch(
-    kind: UserOwnedRecordKind,
+    kind: ErasableRecordKind,
     userId: string,
     limit: number
   ): Promise<ErasedBatch> {
-    const owner = toMongoId(userId);
-    const records = await this.collectionOf(kind)
-      .find(
-        { userId: owner },
-        {
-          projection: { _id: 1, ...(kind === 'plantLikes' && { plantId: 1 }) },
-          limit,
-          ...this.sessionOptions()
-        }
-      )
+    const source = PERSONAL_DATA_INVENTORY[kind];
+    const held = heldBy(source, userId);
+    const records = await this.collectionOf(source)
+      .find(held, {
+        projection: { _id: 1, ...(kind === 'plantLikes' && { plantId: 1 }) },
+        limit,
+        ...this.sessionOptions()
+      })
       .toArray();
 
     if (records.length === 0) return { deleted: 0, likedPlantIds: [] };
 
-    const { deletedCount } = await this.collectionOf(kind).deleteMany(
-      { _id: { $in: records.map((record) => record._id) }, userId: owner },
+    const { deletedCount } = await this.collectionOf(source).deleteMany(
+      { $and: [among(records), held] },
       this.sessionOptions()
     );
 
@@ -67,12 +75,33 @@ export class MongoOwnedRecordsEraser implements OwnedRecordsEraser {
     };
   }
 
-  async holdsAny(userId: string): Promise<boolean> {
-    const owner = toMongoId(userId);
+  async detachInvitations(userId: string, limit: number): Promise<number> {
+    const linked = heldBy(INVITED_ACCOUNT_LINK, userId);
+    const entries = await this.collectionOf(INVITED_ACCOUNT_LINK)
+      .find(linked, { projection: { _id: 1 }, limit, ...this.sessionOptions() })
+      .toArray();
+    if (entries.length === 0) return 0;
 
-    for (const kind of USER_OWNED_RECORD_KINDS) {
-      const record = await this.collectionOf(kind).findOne(
-        { userId: owner },
+    const { modifiedCount } = await this.collectionOf(
+      INVITED_ACCOUNT_LINK
+    ).updateMany(
+      { $and: [among(entries), linked] },
+      { $unset: { invitation: '' } },
+      this.sessionOptions()
+    );
+
+    return modifiedCount;
+  }
+
+  async holdsAny(userId: string): Promise<boolean> {
+    const sources = [
+      ...ERASABLE_RECORD_KINDS.map((kind) => PERSONAL_DATA_INVENTORY[kind]),
+      INVITED_ACCOUNT_LINK
+    ];
+
+    for (const source of sources) {
+      const record = await this.collectionOf(source).findOne(
+        heldBy(source, userId),
         { projection: { _id: 1 }, ...this.sessionOptions() }
       );
       if (record !== null) return true;
@@ -81,12 +110,10 @@ export class MongoOwnedRecordsEraser implements OwnedRecordsEraser {
     return false;
   }
 
-  private collectionOf(
-    kind: UserOwnedRecordKind
-  ): Collection<OwnedRecordDocument> {
-    return this.db.collection<OwnedRecordDocument>(
-      USER_OWNED_COLLECTIONS[kind]
-    );
+  private collectionOf({
+    collection
+  }: HeldRecords): Collection<HeldRecordDocument> {
+    return this.db.collection<HeldRecordDocument>(collection);
   }
 
   private sessionOptions(): { session?: ClientSession } {
@@ -96,7 +123,11 @@ export class MongoOwnedRecordsEraser implements OwnedRecordsEraser {
   }
 }
 
-const likedPlantIdsOf = (records: readonly OwnedRecordDocument[]): string[] =>
+const among = (records: readonly HeldRecordDocument[]): UnknownRecord => ({
+  _id: { $in: records.map(({ _id }) => _id) }
+});
+
+const likedPlantIdsOf = (records: readonly HeldRecordDocument[]): string[] =>
   records.flatMap(({ plantId }) =>
     plantId === undefined ? [] : [fromMongoId(plantId)]
   );

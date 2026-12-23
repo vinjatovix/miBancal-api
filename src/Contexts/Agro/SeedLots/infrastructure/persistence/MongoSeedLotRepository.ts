@@ -95,15 +95,8 @@ export class MongoSeedLotRepository
     );
   }
 
-  async findOwnedActiveById(
-    id: string,
-    userId: string
-  ): Promise<Nullable<SeedLot>> {
-    return this.findOneDomain({
-      _id: toMongoId(id),
-      userId: toMongoId(userId),
-      ...this.activeFilter()
-    });
+  async findActiveOfAnyOwnerById(id: string): Promise<Nullable<SeedLot>> {
+    return this.findActiveById(id);
   }
 
   async listOwned(

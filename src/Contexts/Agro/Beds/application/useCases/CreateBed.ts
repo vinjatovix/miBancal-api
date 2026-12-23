@@ -1,28 +1,26 @@
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import {
   DomainConflictException,
   InvalidArgumentException
 } from '../../../../shared/domain/errors/index.js';
-import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { Bed } from '../../domain/entities/Bed.js';
 import type { BedRepository } from '../../domain/repositories/interfaces/BedRepository.js';
 import { bedInputMapper } from '../../mappers/bedInputMapper.js';
-import type { BedGeographicSnapshot } from '../../mappers/interfaces/BedInputMapper.js';
 import type { CreateBedInput } from './interfaces/CreateBedInput.js';
 import { toBedGeographicSnapshot } from './toBedGeographicSnapshot.js';
 
 export type CreateBedDependencies = {
   bedRepository: BedRepository;
-  locationRepository: LocationRepository;
+  gardenAccess: GardenAccess;
 };
 
 export class CreateBed {
   private readonly bedRepository: BedRepository;
-  private readonly locationRepository: LocationRepository;
+  private readonly gardenAccess: GardenAccess;
 
-  constructor({ bedRepository, locationRepository }: CreateBedDependencies) {
+  constructor({ bedRepository, gardenAccess }: CreateBedDependencies) {
     this.bedRepository = bedRepository;
-    this.locationRepository = locationRepository;
+    this.gardenAccess = gardenAccess;
   }
 
   async execute(dtoWithUserId: CreateBedInput, user: string): Promise<Bed> {
@@ -38,31 +36,19 @@ export class CreateBed {
       );
     }
 
-    const geoSnapshot = await this.resolveGeoSnapshot(dtoWithUserId);
+    const { record: location, ownerId } = await this.gardenAccess.openLocation(
+      dtoWithUserId.locationId,
+      dtoWithUserId.userId
+    );
 
     const bed = bedInputMapper.fromCreateInputToDomain(
-      dtoWithUserId,
+      { ...dtoWithUserId, userId: ownerId },
       user,
-      geoSnapshot
+      toBedGeographicSnapshot(location) ?? undefined
     );
 
     await this.bedRepository.save(bed);
 
     return bed;
-  }
-
-  private async resolveGeoSnapshot(
-    dtoWithUserId: CreateBedInput
-  ): Promise<BedGeographicSnapshot | undefined> {
-    const location = ensureFound(
-      await this.locationRepository.findOwnedActiveById(
-        dtoWithUserId.locationId,
-        dtoWithUserId.userId
-      ),
-      'Location',
-      dtoWithUserId.locationId
-    );
-
-    return toBedGeographicSnapshot(location) ?? undefined;
   }
 }

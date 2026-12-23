@@ -1,23 +1,31 @@
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { EventBus } from '../../../../shared/application/eventBus/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { BedRepository } from '../../domain/repositories/interfaces/BedRepository.js';
 import { bedDomainMapper } from '../../mappers/bedDomainMapper.js';
 
 export type DeleteBedDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   eventBus: EventBus;
   unitOfWork: UnitOfWork;
 };
 
 export class DeleteBed {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly eventBus: EventBus;
   private readonly unitOfWork: UnitOfWork;
 
-  constructor({ bedRepository, eventBus, unitOfWork }: DeleteBedDependencies) {
+  constructor({
+    gardenAccess,
+    bedRepository,
+    eventBus,
+    unitOfWork
+  }: DeleteBedDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.eventBus = eventBus;
     this.unitOfWork = unitOfWork;
@@ -28,11 +36,7 @@ export class DeleteBed {
     user: UserSessionInfo,
     expectedVersions: readonly number[]
   ): Promise<void> {
-    const bed = ensureFound(
-      await this.bedRepository.findOwnedActiveById(id, user.id),
-      'Bed',
-      id
-    );
+    const { record: bed } = await this.gardenAccess.openBed(id, user.id);
     ensureVersion(bed.version, expectedVersions, 'Bed', id);
 
     const current = bedDomainMapper.toPrimitives(bed);

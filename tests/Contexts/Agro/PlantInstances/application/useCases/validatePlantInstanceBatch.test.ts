@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from '@jest/globals';
 
 import { createBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { assertBatchVersions } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/assertBatchVersions.js';
-import { loadOwnedBatchCrops } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/loadOwnedBatchCrops.js';
+import { openBatchCrops } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/openBatchCrops.js';
 import { validatePlantInstanceBatch } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/validatePlantInstanceBatch.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
@@ -13,6 +13,7 @@ import {
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
@@ -60,7 +61,7 @@ describe('validatePlantInstanceBatch', () => {
         { id: crop2.id, version: 1 }
       ],
       userId,
-      plantInstanceRepository,
+      gardenAccess: gardenAccessOver({ plantInstanceRepository }),
       bedRepository
     });
 
@@ -94,7 +95,7 @@ describe('validatePlantInstanceBatch', () => {
         { id: missingId, version: 0 }
       ],
       userId,
-      plantInstanceRepository,
+      gardenAccess: gardenAccessOver({ plantInstanceRepository }),
       bedRepository
     });
 
@@ -129,7 +130,7 @@ describe('validatePlantInstanceBatch', () => {
         { id: cropB.id, version: 0 }
       ],
       userId,
-      plantInstanceRepository,
+      gardenAccess: gardenAccessOver({ plantInstanceRepository }),
       bedRepository
     });
 
@@ -150,7 +151,7 @@ describe('validatePlantInstanceBatch', () => {
     const validateAction = validatePlantInstanceBatch({
       items: [{ id: crop.id, version: 0 }],
       userId,
-      plantInstanceRepository,
+      gardenAccess: gardenAccessOver({ plantInstanceRepository }),
       bedRepository
     });
 
@@ -173,7 +174,7 @@ describe('validatePlantInstanceBatch', () => {
     const validateAction = validatePlantInstanceBatch({
       items: [{ id: crop.id, version: 1 }],
       userId,
-      plantInstanceRepository,
+      gardenAccess: gardenAccessOver({ plantInstanceRepository }),
       bedRepository
     });
 
@@ -199,14 +200,14 @@ describe('validatePlantInstanceBatch', () => {
         { id: crop.id, version: 0 }
       ],
       userId,
-      plantInstanceRepository,
+      gardenAccess: gardenAccessOver({ plantInstanceRepository }),
       bedRepository
     });
 
     await expect(validateAction).rejects.toThrow(InvalidArgumentException);
   });
 
-  describe('loadOwnedBatchCrops', () => {
+  describe('openBatchCrops', () => {
     it('returns the owned crops and a map by id, whatever their beds', async () => {
       const first = PlantInstanceMother.create({
         userId: createUserId(userId)
@@ -217,16 +218,16 @@ describe('validatePlantInstanceBatch', () => {
       plantInstanceRepository.addToStorage(first);
       plantInstanceRepository.addToStorage(second);
 
-      const result = await loadOwnedBatchCrops({
+      const result = await openBatchCrops({
         items: [
           { id: first.id, version: 0 },
           { id: second.id, version: 0 }
         ],
         userId,
-        plantInstanceRepository
+        gardenAccess: gardenAccessOver({ plantInstanceRepository })
       });
 
-      expect(result.foundCrops).toHaveLength(2);
+      expect(result.openedCrops).toHaveLength(2);
       expect(result.cropsMap.get(first.id)?.bedId).toBe(first.bedId);
       expect(result.cropsMap.get(second.id)?.bedId).toBe(second.bedId);
     });
@@ -236,13 +237,13 @@ describe('validatePlantInstanceBatch', () => {
       plantInstanceRepository.addToStorage(crop);
 
       await expect(
-        loadOwnedBatchCrops({
+        openBatchCrops({
           items: [
             { id: crop.id, version: 0 },
             { id: crop.id, version: 0 }
           ],
           userId,
-          plantInstanceRepository
+          gardenAccess: gardenAccessOver({ plantInstanceRepository })
         })
       ).rejects.toThrow(InvalidArgumentException);
     });
@@ -252,10 +253,10 @@ describe('validatePlantInstanceBatch', () => {
       plantInstanceRepository.addToStorage(foreign);
 
       await expect(
-        loadOwnedBatchCrops({
+        openBatchCrops({
           items: [{ id: foreign.id, version: 0 }],
           userId,
-          plantInstanceRepository
+          gardenAccess: gardenAccessOver({ plantInstanceRepository })
         })
       ).rejects.toThrow(DomainNotFoundException);
     });

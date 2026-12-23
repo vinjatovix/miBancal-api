@@ -6,12 +6,16 @@ import { MongoPlantLikesCounterRepository } from '../../../../../src/Contexts/Ag
 import { MongoAuthRepository } from '../../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../../../src/Contexts/PersonalData/application/index.js';
 import {
-  USER_OWNED_RECORD_KINDS,
-  type UserOwnedRecordKind
+  AUDITED_RECORD_KINDS,
+  ERASABLE_RECORD_KINDS,
+  type ErasableRecordKind,
+  ERASED_AUTHOR_MARK,
+  USER_OWNED_RECORD_KINDS
 } from '../../../../../src/Contexts/PersonalData/domain/index.js';
 import {
+  MongoAuthorEraser,
   MongoOwnedRecordsEraser,
-  USER_OWNED_COLLECTIONS
+  PERSONAL_DATA_INVENTORY
 } from '../../../../../src/Contexts/PersonalData/infrastructure/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoUnitOfWork } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
@@ -93,26 +97,29 @@ const otherGardenerId = (world: AgroWorld): string => {
 };
 
 const recordsOf = (
-  kind: UserOwnedRecordKind,
+  kind: ErasableRecordKind,
   userId: string
-): Promise<number> =>
-  rawCollection(USER_OWNED_COLLECTIONS[kind]).countDocuments({
-    userId: toMongoId(userId)
+): Promise<number> => {
+  const { collection, holderField } = PERSONAL_DATA_INVENTORY[kind];
+
+  return rawCollection(collection).countDocuments({
+    [holderField]: toMongoId(userId)
   });
+};
 
 const recordsPerKind = async (
   userId: string
 ): Promise<Record<string, number>> =>
   Object.fromEntries(
     await Promise.all(
-      USER_OWNED_RECORD_KINDS.map(
+      ERASABLE_RECORD_KINDS.map(
         async (kind) => [kind, await recordsOf(kind, userId)] as const
       )
     )
   );
 
-const isRecordKind = (kind: string): kind is UserOwnedRecordKind =>
-  (USER_OWNED_RECORD_KINDS as readonly string[]).includes(kind);
+const isRecordKind = (kind: string): kind is ErasableRecordKind =>
+  (ERASABLE_RECORD_KINDS as readonly string[]).includes(kind);
 
 const runAccountErasure = async (): Promise<void> => {
   const db = suite().client.db();
@@ -121,6 +128,7 @@ const runAccountErasure = async (): Promise<void> => {
   await new EraseDueAccounts({
     authRepository: new MongoAuthRepository({ db }),
     ownedRecordsEraser: new MongoOwnedRecordsEraser({ db }),
+    authorEraser: new MongoAuthorEraser({ db }),
     plantLikesCounterRepository: new MongoPlantLikesCounterRepository({ db }),
     unitOfWork: new MongoUnitOfWork({ DBClient: suite().client, logger }),
     clock: () => new Date(),
@@ -168,7 +176,7 @@ Given(
 Given(
   'the beds of the signed-in gardener were already erased',
   async function (this: AgroWorld) {
-    await rawCollection(USER_OWNED_COLLECTIONS.beds).deleteMany({
+    await rawCollection(PERSONAL_DATA_INVENTORY.beds.collection).deleteMany({
       userId: toMongoId(signedInId(this))
     });
   }
@@ -186,6 +194,110 @@ Given(
         $set: { 'metadata.createdBy': username, 'metadata.updatedBy': username }
       }
     );
+  }
+);
+
+const seededAccount = (
+  world: AgroWorld,
+  name: string
+): { id: string; username: string } => {
+  const seeded = [...world.seededUsers.values()].find(
+    ({ username }) => username === name
+  );
+  assert.exists(seeded, `No gardener ${name} was seeded`);
+
+  return seeded;
+};
+
+const recordsNaming = async (username: string): Promise<number> => {
+  const counts = await Promise.all(
+    AUDITED_RECORD_KINDS.map((kind) =>
+      rawCollection(PERSONAL_DATA_INVENTORY[kind].collection).countDocuments({
+        $or: [
+          { 'metadata.createdBy': username },
+          { 'metadata.updatedBy': username }
+        ]
+      })
+    )
+  );
+
+  return counts.reduce((total, count) => total + count, 0);
+};
+
+Given(
+  'the gardener {string} created and last changed everything in the gardens of {string}',
+  async function (this: AgroWorld, author: string, owner: string) {
+    const { username } = seededAccount(this, author);
+    const { id } = seededAccount(this, owner);
+
+    for (const kind of AUDITED_RECORD_KINDS) {
+      const { collection } = PERSONAL_DATA_INVENTORY[kind];
+      const { matchedCount } = await rawCollection(collection).updateMany(
+        { userId: toMongoId(id) },
+        {
+          $set: {
+            'metadata.createdBy': username,
+            'metadata.updatedBy': username
+          }
+        }
+      );
+      assert.isAbove(matchedCount, 0, `${owner} has no ${kind}`);
+    }
+  }
+);
+
+Given(
+  'the bed {string} was deleted',
+  async function (this: AgroWorld, name: string) {
+    const id = this.namedIds.get(name);
+    assert.exists(id, `No bed ${name} was seeded`);
+    await rawCollection('beds').updateOne(
+      { _id: toMongoId(id) },
+      { $set: { deletedAt: new Date() } }
+    );
+  }
+);
+
+Then(
+  'no stored garden record should name {string}',
+  async function (this: AgroWorld, username: string) {
+    assert.strictEqual(await recordsNaming(username), 0);
+  }
+);
+
+Then(
+  '{int} stored garden records should name the mark of a deleted account',
+  async function (this: AgroWorld, count: number) {
+    assert.strictEqual(await recordsNaming(ERASED_AUTHOR_MARK), count);
+  }
+);
+
+Then(
+  'the gardener {string} should still hold {int} record(s) in {string}',
+  async function (this: AgroWorld, name: string, count: number, kind: string) {
+    if (!isRecordKind(kind)) assert.fail(`Unknown record kind ${kind}`);
+
+    assert.strictEqual(
+      await recordsOf(kind, seededAccount(this, name).id),
+      count
+    );
+  }
+);
+
+Then(
+  'the entry of {string} in the location {string} should keep its dates without an invitation',
+  async function (this: AgroWorld, email: string, location: string) {
+    const locationId = this.namedIds.get(location);
+    assert.exists(locationId, `No location ${location} was seeded`);
+    const entry = await rawCollection('location_invited_emails').findOne({
+      locationId: toMongoId(locationId),
+      email
+    });
+
+    assert.exists(entry, `${email} is no longer an invited email`);
+    assert.notProperty(entry, 'invitation');
+    assert.instanceOf(entry.sentAt, Date);
+    assert.instanceOf(entry.expiresAt, Date);
   }
 );
 
@@ -281,7 +393,7 @@ Then(
 
     assert.deepEqual(
       counts,
-      Object.fromEntries(USER_OWNED_RECORD_KINDS.map((kind) => [kind, 0]))
+      Object.fromEntries(ERASABLE_RECORD_KINDS.map((kind) => [kind, 0]))
     );
   }
 );

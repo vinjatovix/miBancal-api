@@ -1,4 +1,3 @@
-import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { Location } from '../../../Locations/domain/entities/Location.js';
@@ -68,14 +67,13 @@ export class ComputeThermalProgress {
   }
 
   async execute(
-    crops: readonly PlantInstance[],
-    user: UserSessionInfo
+    crops: readonly PlantInstance[]
   ): Promise<ReadonlyMap<string, CropThermalProgress>> {
     if (crops.length === 0) return new Map();
 
     const [thermalByPlant, places] = await Promise.all([
       this.thermalProfiles(crops),
-      this.places(crops, user.id)
+      this.places(crops)
     ]);
     const contexts: CropContext[] = crops.map((crop) => ({
       crop,
@@ -107,17 +105,34 @@ export class ComputeThermalProgress {
     );
   }
 
-  private async places(
+  /** Places are read with the owner of each crop, whoever asks for them. */
+  private async places(crops: readonly PlantInstance[]): Promise<CropPlaces> {
+    const places = await Promise.all(
+      distinct(crops.map(({ userId }) => userId)).map((ownerId) =>
+        this.placesOf(
+          crops.filter(({ userId }) => userId === ownerId),
+          ownerId
+        )
+      )
+    );
+
+    return {
+      bedsById: new Map(places.flatMap(({ bedsById }) => [...bedsById])),
+      sitesById: new Map(places.flatMap(({ sitesById }) => [...sitesById]))
+    };
+  }
+
+  private async placesOf(
     crops: readonly PlantInstance[],
-    userId: string
+    ownerId: string
   ): Promise<CropPlaces> {
     const beds = await this.bedRepository.findOwnedByIds(
       bedIdsOf(crops),
-      userId
+      ownerId
     );
     const locations = await this.locationRepository.findOwnedByIds(
       locationIdsOf(crops, beds),
-      userId
+      ownerId
     );
 
     return {

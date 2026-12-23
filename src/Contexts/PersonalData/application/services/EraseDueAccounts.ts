@@ -3,10 +3,11 @@ import type { AuthRepository } from '../../../Auth/domain/repositories/interface
 import type { UnitOfWork } from '../../../shared/application/interfaces/index.js';
 import type { AppLogger } from '../../../shared/plugins/index.js';
 import {
-  type ErasedBatch,
-  type OwnedRecordsEraser,
-  USER_OWNED_RECORD_KINDS,
-  type UserOwnedRecordKind
+  AUDITED_RECORD_KINDS,
+  type AuthorEraser,
+  ERASABLE_RECORD_KINDS,
+  type ErasableRecordKind,
+  type OwnedRecordsEraser
 } from '../../domain/index.js';
 
 const BATCH_SIZE = 100;
@@ -24,9 +25,12 @@ export type AccountErasureOutcome = {
 
 type AccountOutcome = { erased: boolean; deletedRecords: number };
 
+type DeletedByKind = Partial<Record<ErasableRecordKind, number>>;
+
 export type EraseDueAccountsDependencies = {
   authRepository: AuthRepository;
   ownedRecordsEraser: OwnedRecordsEraser;
+  authorEraser: AuthorEraser;
   plantLikesCounterRepository: PlantLikesCounterRepository;
   unitOfWork: UnitOfWork;
   clock: () => Date;
@@ -36,13 +40,17 @@ export type EraseDueAccountsDependencies = {
 
 /**
  * Erases the accounts whose every session has expired since their owner asked
- * for the deletion, with everything they own. Keeps no state: each run starts
- * from what the data still holds, so a stopped run is finished by the next.
+ * for the deletion, with everything they hold, and replaces their name in what
+ * they did in the gardens of others. Keeps no state: each run starts from what
+ * the data still holds, so a stopped run is finished by the next. An account
+ * whose editors just lost their access waits for the next run, because one of
+ * their requests could still be writing.
  * Publishes no event.
  */
 export class EraseDueAccounts {
   private readonly authRepository: AuthRepository;
   private readonly ownedRecordsEraser: OwnedRecordsEraser;
+  private readonly authorEraser: AuthorEraser;
   private readonly plantLikesCounterRepository: PlantLikesCounterRepository;
   private readonly unitOfWork: UnitOfWork;
   private readonly clock: () => Date;
@@ -52,6 +60,7 @@ export class EraseDueAccounts {
   constructor({
     authRepository,
     ownedRecordsEraser,
+    authorEraser,
     plantLikesCounterRepository,
     unitOfWork,
     clock,
@@ -60,6 +69,7 @@ export class EraseDueAccounts {
   }: EraseDueAccountsDependencies) {
     this.authRepository = authRepository;
     this.ownedRecordsEraser = ownedRecordsEraser;
+    this.authorEraser = authorEraser;
     this.plantLikesCounterRepository = plantLikesCounterRepository;
     this.unitOfWork = unitOfWork;
     this.clock = clock;
@@ -112,16 +122,29 @@ export class EraseDueAccounts {
     userId: string,
     cutoff: Date
   ): Promise<AccountOutcome> {
-    const deletedByKind: Partial<Record<UserOwnedRecordKind, number>> = {};
-    let deletedRecords = 0;
+    const user = await this.authRepository.searchById(userId);
+    if (user === null) return this.keepAsNoLongerDue(userId, 0);
 
-    for (const kind of USER_OWNED_RECORD_KINDS) {
-      const deleted = await this.eraseKind(kind, userId); // NOSONAR: kinds in turn, so an account never holds concurrent transactions
-      deletedByKind[kind] = deleted;
-      deletedRecords += deleted;
+    // Read before anything is deleted: only the account knows its username.
+    const { username } = user.toPrimitives();
+    const deletedByKind = await this.eraseRecords(userId);
+    const detachedInvitations = await this.inBatches(() =>
+      this.ownedRecordsEraser.detachInvitations(userId, BATCH_SIZE)
+    );
+    const markedRecords = await this.eraseAuthor(username);
+    const deletedRecords = Object.values(deletedByKind).reduce(
+      (total, deleted) => total + deleted,
+      0
+    );
+
+    if ((deletedByKind.grantedAccesses ?? 0) > 0) {
+      this.logger.info('Account kept: access of editors just ended', {
+        userId
+      });
+      return { erased: false, deletedRecords };
     }
 
-    if (await this.ownedRecordsEraser.holdsAny(userId)) {
+    if (await this.leavesAnyTrace(userId, username)) {
       this.logger.warn(
         'Account kept: records written during the erasure',
         undefined,
@@ -134,44 +157,85 @@ export class EraseDueAccounts {
       userId,
       cutoff
     );
-    if (!deleted) {
-      this.logger.info('Account kept: no longer due for erasure', { userId });
-      return { erased: false, deletedRecords };
-    }
+    if (!deleted) return this.keepAsNoLongerDue(userId, deletedRecords);
 
-    this.logger.info('Account erased', { userId, deletedByKind });
+    this.logger.info('Account erased', {
+      userId,
+      deletedByKind,
+      detachedInvitations,
+      markedRecords
+    });
     return { erased: true, deletedRecords };
   }
 
-  private async eraseKind(
-    kind: UserOwnedRecordKind,
-    userId: string
-  ): Promise<number> {
-    let deleted = 0;
-    let batch: ErasedBatch;
+  private keepAsNoLongerDue(
+    userId: string,
+    deletedRecords: number
+  ): AccountOutcome {
+    this.logger.info('Account kept: no longer due for erasure', { userId });
 
-    do {
-      batch = await this.unitOfWork.run(() => this.eraseBatch(kind, userId)); // NOSONAR: each batch depends on how many the previous one deleted
-      deleted += batch.deleted;
-    } while (batch.deleted >= BATCH_SIZE);
-
-    return deleted;
+    return { erased: false, deletedRecords };
   }
 
-  /** Only writes, so a retried unit of work repeats it safely. */
+  private async eraseRecords(userId: string): Promise<DeletedByKind> {
+    const deletedByKind: DeletedByKind = {};
+
+    for (const kind of ERASABLE_RECORD_KINDS) {
+      const runBatch = (): Promise<number> => this.eraseBatch(kind, userId);
+      deletedByKind[kind] = await this.inBatches(runBatch); // NOSONAR: kinds in turn, so an account never holds concurrent transactions
+    }
+
+    return deletedByKind;
+  }
+
+  private async eraseAuthor(username: string): Promise<number> {
+    let marked = 0;
+
+    for (const kind of AUDITED_RECORD_KINDS) {
+      const runBatch = (): Promise<number> =>
+        this.authorEraser.eraseBatch(kind, username, BATCH_SIZE);
+      marked += await this.inBatches(runBatch); // NOSONAR: kinds in turn, so an account never holds concurrent transactions
+    }
+
+    return marked;
+  }
+
+  private async leavesAnyTrace(
+    userId: string,
+    username: string
+  ): Promise<boolean> {
+    return (
+      (await this.ownedRecordsEraser.holdsAny(userId)) ||
+      (await this.authorEraser.namesAny(username))
+    );
+  }
+
+  /** Each batch only writes, so a retried unit of work repeats it safely. */
+  private async inBatches(runBatch: () => Promise<number>): Promise<number> {
+    let total = 0;
+    let changed: number;
+
+    do {
+      changed = await this.unitOfWork.run(runBatch); // NOSONAR: each batch depends on how many the previous one changed
+      total += changed;
+    } while (changed >= BATCH_SIZE);
+
+    return total;
+  }
+
   private async eraseBatch(
-    kind: UserOwnedRecordKind,
+    kind: ErasableRecordKind,
     userId: string
-  ): Promise<ErasedBatch> {
-    const batch = await this.ownedRecordsEraser.eraseBatch(
+  ): Promise<number> {
+    const { deleted, likedPlantIds } = await this.ownedRecordsEraser.eraseBatch(
       kind,
       userId,
       BATCH_SIZE
     );
-    if (batch.likedPlantIds.length > 0) {
-      await this.plantLikesCounterRepository.decrementMany(batch.likedPlantIds);
+    if (likedPlantIds.length > 0) {
+      await this.plantLikesCounterRepository.decrementMany(likedPlantIds);
     }
 
-    return batch;
+    return deleted;
   }
 }

@@ -158,6 +158,7 @@ Hierarchy:
   - `DomainStaleVersionException` (optimistic concurrency: the aggregate `version` differs from the one the caller read; mapped to HTTP `412`). It does not extend `DomainConflictException`, so stale versions and business conflicts never share a status code
   - `DomainUnauthorizedException` (access control rules / authentication failure)
   - `DomainForbiddenException` (authorization / ownership restriction rules)
+  - `DomainTooManyRequestsException` (a limit of requests of one account is reached; mapped to HTTP `429`)
 
 The domain throws these exceptions directly by instantiating them using the standard `new` operator.
 

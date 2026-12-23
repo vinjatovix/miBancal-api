@@ -7,6 +7,8 @@ When a bed is deleted, the consumer worker retires its crops asynchronously (see
 | `RemoveCropsOnBedDeletedConsumer` (consumer `bed-deleted-crop-cascade`) | Consumes `bed.deleted` and retires the bed's crops. The `processed_events` claim and the removal commit in one transaction.                         | `Domain event applied` (info, carries `removedCrops`); failures go through the retry and dead-letter flow                                                                                                                                                                                        |
 | `OrphanedCropSweeper`                                                   | Every `CONSUMER_RECONCILIATION_SWEEP_INTERVAL_MS` (default 5 minutes), retires crops still active under a bed soft-deleted more than 10 minutes ago | `Orphaned crops retired by reconciliation sweep` (warn, one per bed whose crops it retired), `Orphaned crops could not be retired by reconciliation sweep` (error, one per bed it could not clean, with `bedId`), `Reconciliation sweep completed` (info), `Reconciliation sweep failed` (error) |
 
+Both sign the removal with the author of the deletion stored in the bed (`metadata.updatedBy`). The consumer uses the `deletedBy` of the event only if the bed is gone. A replayed event therefore never writes the name of an account that was erased in the meantime: the bed holds the mark `deleted-account-holder` instead.
+
 Both call the same set-to-state `markAllInBedAsRemoved`. Running it again on crops that are already removed changes nothing and raises no error.
 
 ## Alerts

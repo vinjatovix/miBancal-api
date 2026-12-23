@@ -3,6 +3,7 @@ import { InvalidArgumentException } from '../../../../shared/domain/errors/index
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { Location } from '../../../Locations/domain/entities/Location.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { Greenhouse } from '../../domain/entities/Greenhouse.js';
 import type { GreenhousePrimitives } from '../../domain/entities/types/GreenhousePrimitives.js';
 import type { GreenhouseRepository } from '../../domain/repositories/interfaces/GreenhouseRepository.js';
@@ -12,6 +13,7 @@ import { findGreenhouseToChange } from './findOwnedCanvas.js';
 import type { UpdateGreenhouseInput } from './interfaces/UpdateGreenhouseInput.js';
 
 export type UpdateGreenhouseDependencies = {
+  gardenAccess: GardenAccess;
   greenhouseRepository: GreenhouseRepository;
   locationRepository: LocationRepository;
   bedRepository: BedRepository;
@@ -53,17 +55,20 @@ const applyChanges = (
 };
 
 export class UpdateGreenhouse {
+  private readonly gardenAccess: GardenAccess;
   private readonly greenhouseRepository: GreenhouseRepository;
   private readonly locationRepository: LocationRepository;
   private readonly bedRepository: BedRepository;
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
+    gardenAccess,
     greenhouseRepository,
     locationRepository,
     bedRepository,
     unitOfWork
   }: UpdateGreenhouseDependencies) {
+    this.gardenAccess = gardenAccess;
     this.greenhouseRepository = greenhouseRepository;
     this.locationRepository = locationRepository;
     this.bedRepository = bedRepository;
@@ -77,7 +82,7 @@ export class UpdateGreenhouse {
   ): Promise<Greenhouse> {
     const { location, greenhouse } = await findGreenhouseToChange(
       {
-        locationRepository: this.locationRepository,
+        gardenAccess: this.gardenAccess,
         greenhouseRepository: this.greenhouseRepository
       },
       input,

@@ -1,7 +1,9 @@
 import { describe, expect, it } from '@jest/globals';
 import { GetLocationById } from '../../../../../../src/Contexts/Agro/Locations/application/useCases/GetLocationById.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { AccountNameReaderFake } from '../../../../Auth/__mocks__/AccountNameReaderFake.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
 
@@ -11,7 +13,10 @@ describe('GetLocationById', () => {
 
   beforeEach(() => {
     repository = new LocationRepositoryMock();
-    useCase = new GetLocationById({ locationRepository: repository });
+    useCase = new GetLocationById({
+      gardenAccess: gardenAccessOver({ locationRepository: repository }),
+      accountNameReader: new AccountNameReaderFake()
+    });
   });
 
   it('returns the owned active location with coordinates', async () => {

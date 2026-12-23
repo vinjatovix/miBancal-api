@@ -8,7 +8,7 @@ import {
   getExpectedVersions,
   setVersionETag
 } from '../../shared/versionTags.js';
-import { toLocationResponse } from './locationResponse.js';
+import { toLocationResponse, varyByReader } from './locationResponse.js';
 import { updateLocationRequest } from './requestSchemas.js';
 
 export type UpdateLocationControllerDependencies = {
@@ -35,15 +35,16 @@ export class UpdateLocationController extends HttpController {
       );
       const user = res.locals.user as UserSessionInfo;
 
-      const location = await this.updateLocation.execute(
+      const read = await this.updateLocation.execute(
         { ...dto, id: params.id, userId: user.id },
         user.username,
         getExpectedVersions(res)
       );
 
-      const response = toLocationResponse(location);
+      const response = toLocationResponse(read);
 
-      setVersionETag(res, location.version);
+      varyByReader(res);
+      setVersionETag(res, read.location.version);
       res.status(this.status()).json(response);
     } catch (error) {
       next(error);

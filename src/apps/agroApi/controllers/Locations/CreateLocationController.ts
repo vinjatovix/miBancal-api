@@ -6,7 +6,7 @@ import type { UserSessionInfo } from '../../../../Contexts/Auth/application/inde
 import { getValidatedRequest } from '../../middlewares/validateRequest.js';
 import { HttpController } from '../../shared/HttpController.js';
 import { setVersionETag } from '../../shared/versionTags.js';
-import { toLocationResponse } from './locationResponse.js';
+import { toLocationResponse, varyByReader } from './locationResponse.js';
 import { createLocationRequest } from './requestSchemas.js';
 
 export type CreateLocationControllerDependencies = {
@@ -30,14 +30,15 @@ export class CreateLocationController extends HttpController {
       const { body: dto } = getValidatedRequest(res, createLocationRequest);
       const user = res.locals.user as UserSessionInfo;
 
-      const location = await this.createLocation.execute(
+      const read = await this.createLocation.execute(
         { ...dto, userId: user.id },
         user.username
       );
 
-      const response = toLocationResponse(location);
+      const response = toLocationResponse(read);
 
-      setVersionETag(res, location.version);
+      varyByReader(res);
+      setVersionETag(res, read.location.version);
       res.status(httpStatus.CREATED).json(response);
     } catch (error) {
       next(error);

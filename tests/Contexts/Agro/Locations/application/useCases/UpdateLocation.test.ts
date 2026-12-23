@@ -6,7 +6,9 @@ import {
   DomainStaleVersionException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { AccountNameReaderFake } from '../../../../Auth/__mocks__/AccountNameReaderFake.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
 
@@ -17,14 +19,18 @@ describe('UpdateLocation', () => {
 
   beforeEach(() => {
     repository = new LocationRepositoryMock();
-    useCase = new UpdateLocation({ locationRepository: repository });
+    useCase = new UpdateLocation({
+      gardenAccess: gardenAccessOver({ locationRepository: repository }),
+      accountNameReader: new AccountNameReaderFake(),
+      locationRepository: repository
+    });
   });
 
   it('updates north angle and increments location version', async () => {
     const location = LocationFactory.domainBase();
     repository.addToStorage(location);
 
-    const updated = await useCase.execute(
+    const { location: updated } = await useCase.execute(
       {
         id: location.id,
         userId: location.userId,
@@ -45,7 +51,7 @@ describe('UpdateLocation', () => {
     });
     repository.addToStorage(location);
 
-    const updated = await useCase.execute(
+    const { location: updated } = await useCase.execute(
       {
         id: location.id,
         userId: location.userId,
@@ -68,7 +74,7 @@ describe('UpdateLocation', () => {
     });
     repository.addToStorage(location);
 
-    const updated = await useCase.execute(
+    const { location: updated } = await useCase.execute(
       {
         id: location.id,
         userId: location.userId,
@@ -91,7 +97,7 @@ describe('UpdateLocation', () => {
     });
     repository.addToStorage(location);
 
-    const updated = await useCase.execute(
+    const { location: updated } = await useCase.execute(
       {
         id: location.id,
         userId: location.userId,
@@ -148,7 +154,7 @@ describe('UpdateLocation', () => {
     });
     repository.addToStorage(location);
 
-    const updated = await useCase.execute(
+    const { location: updated } = await useCase.execute(
       { id: location.id, userId: location.userId, name: 'Nuevo nombre' },
       USER,
       [location.version]
@@ -182,7 +188,7 @@ describe('UpdateLocation', () => {
     const location = LocationFactory.domainBase({ name: 'Mismo' });
     repository.addToStorage(location);
 
-    const updated = await useCase.execute(
+    const { location: updated } = await useCase.execute(
       { id: location.id, userId: location.userId, name: 'Mismo' },
       USER,
       [location.version]

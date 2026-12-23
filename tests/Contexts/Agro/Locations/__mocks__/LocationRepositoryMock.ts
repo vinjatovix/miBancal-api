@@ -1,7 +1,10 @@
 import type { Location } from '../../../../../src/Contexts/Agro/Locations/domain/entities/Location.js';
+import type { LocationFilter } from '../../../../../src/Contexts/Agro/Locations/domain/entities/types/LocationFilter.js';
 import type { LocationPrimitives } from '../../../../../src/Contexts/Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import type { LocationRepository } from '../../../../../src/Contexts/Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
 import { locationDomainMapper } from '../../../../../src/Contexts/Agro/Locations/mappers/locationDomainMapper.js';
+import type { PaginatedResult } from '../../../../../src/shared/domain/query/interfaces/PaginatedResult.js';
+import type { QueryOptions } from '../../../../../src/shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 import { BaseMongoCrudRepositoryMock } from '../../__mocks__/BaseMongoCrudRepositoryMock.js';
 
@@ -48,6 +51,20 @@ export class LocationRepositoryMock
     primitives.version += 1;
     this.storage.set(id, this.toDomain(primitives));
     return Promise.resolve();
+  }
+
+  /** Locations whose sharing guard was reserved, in order. */
+  readonly reservedSharingGuards: string[] = [];
+
+  reserveSharingGuard(id: string, ownerId: string): Promise<boolean> {
+    this.reservedSharingGuards.push(id);
+    const location = this.storage.get(id);
+
+    return Promise.resolve(
+      location !== undefined &&
+        location.userId === ownerId &&
+        this.isActive(location)
+    );
   }
 
   findActiveByNameForOwner(
@@ -103,6 +120,35 @@ export class LocationRepositoryMock
         (location) => location.userId === userId && this.isActive(location)
       )
     );
+  }
+
+  readonly listedOwnedOrShared: Array<{
+    userId: string;
+    sharedIds: readonly string[];
+    options: Omit<QueryOptions<LocationFilter>, 'filter'>;
+  }> = [];
+
+  listOwnedOrShared(
+    userId: string,
+    sharedIds: readonly string[],
+    options: Omit<QueryOptions<LocationFilter>, 'filter'> = {}
+  ): Promise<PaginatedResult<Location>> {
+    this.listedOwnedOrShared.push({ userId, sharedIds, options });
+    const data = Array.from(this.storage.values()).filter(
+      (location) =>
+        this.isActive(location) &&
+        (location.userId === userId || sharedIds.includes(location.id))
+    );
+
+    return Promise.resolve({
+      data,
+      pagination: {
+        page: 1,
+        limit: 25,
+        totalPages: 1,
+        totalItems: data.length
+      }
+    });
   }
 
   findAllOwnedBy(userId: string): Promise<Location[]> {

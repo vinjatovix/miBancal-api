@@ -6,7 +6,8 @@ import {
   identifierField,
   includeSchema,
   listQuerySchema,
-  readQuerySchema
+  readQuerySchema,
+  singleIdentifierField
 } from '../../shared/listQuerySchema.js';
 import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
 
@@ -73,7 +74,7 @@ export const deleteSeedLotRequest = {
 } satisfies RequestSchemas;
 
 const listSeedLotsQuery = listQuerySchema({
-  filter: { plantId: identifierField() },
+  filter: { plantId: identifierField(), locationId: singleIdentifierField() },
   sortableKeys: ['createdAt']
 });
 
