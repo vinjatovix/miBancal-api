@@ -11,6 +11,10 @@ import { AuthRepositoryMock } from '../../../../Contexts/Auth/__mocks__/index.js
 import { UserMother } from '../../../../Contexts/Auth/domain/mothers/UserMother.js';
 import { UnitOfWorkMock } from '../../../../Contexts/shared/__mocks__/UnitOfWorkMock.js';
 import {
+  buildRecordingLogger,
+  type RecordingLogger
+} from '../../middlewares/fixtures/requestLoggerFakes.js';
+import {
   buildNext,
   buildRequest,
   buildResponse,
@@ -27,6 +31,7 @@ describe('ChangeUserRolesController', () => {
   };
 
   let repository: AuthRepositoryMock;
+  let logger: RecordingLogger;
   let controller: ChangeUserRolesController;
 
   const seedTarget = () => {
@@ -41,9 +46,11 @@ describe('ChangeUserRolesController', () => {
 
   beforeEach(() => {
     repository = new AuthRepositoryMock();
+    logger = buildRecordingLogger();
     controller = new ChangeUserRolesController({
       changeUserRoles: new ChangeUserRoles({
         authRepository: repository,
+        logger,
         unitOfWork: new UnitOfWorkMock()
       })
     });
@@ -75,6 +82,30 @@ describe('ChangeUserRolesController', () => {
     // Target started at version 0; a written role change advances it to 1.
     expect(set).toHaveBeenCalledWith('ETag', '"1"');
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('identifies the signed-in administrator as the actor of the change', async () => {
+    const target = seedTarget();
+    const req = buildRequest({
+      params: { userId: target.id },
+      body: { add: ['admin'] }
+    });
+    const { res } = buildResponse({
+      user: admin,
+      expectedVersions: [target.version]
+    });
+
+    await runWithValidation(changeUserRolesRequest, req, res);
+    await controller.run(req, res, buildNext() as NextFunction);
+
+    expect(logger.info).toHaveBeenCalledTimes(1);
+    expect(logger.info).toHaveBeenCalledWith(
+      'User roles changed',
+      expect.objectContaining({
+        actorUserId: admin.id,
+        targetUserId: target.id
+      })
+    );
   });
 
   it('fails with an internal error when the route has no validation step', async () => {

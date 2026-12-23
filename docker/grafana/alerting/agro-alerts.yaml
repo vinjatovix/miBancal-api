@@ -477,3 +477,160 @@ groups:
             the 2026-12-21 crawl). The rule resolves automatically once an hour
             passes below 150 distinct pages.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-logs.md#mass-catalog-scraping-above-150-pages-in-1-hour
+      - uid: agro-admin-granted
+        title: Administrator role granted
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: >-
+                sum by (targetUserId, trace_id) (
+                  count_over_time({deployment_environment_name="local", service_name="agro-api"} |= "User roles changed" | rolesAdded=~`.*"admin".*` [15m])
+                )
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: Account {{ .Labels.targetUserId }} received the admin role (trace {{ .Labels.trace_id }}).
+          description: >-
+            Every grant of the admin role fires its own alert. Check that the
+            grant was intended: the entry User roles changed of that trace names
+            the account that made it. Removing the role does not end open
+            sessions: see the runbook. The alert resolves on its own 15 minutes
+            after the grant; that does not mean the role was removed.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#administrator-role-granted
+      - uid: agro-registration-burst
+        title: Registrations above 20 in 15 minutes
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: >-
+                sum(
+                  count_over_time({deployment_environment_name="local", service_name="agro-api"} | http_request_method="POST" | http_route="/api/v1/auth/register" | http_response_status_code=202 or http_request_aborted="true" [15m])
+                )
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [20]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 20 registrations in 15 minutes over all clients.
+          description: >-
+            Counts accepted registrations with email and password, and those
+            whose client cut the connection before the answer. Refusals (400,
+            409, 429) do not count. A burst can spend the daily email quota.
+            The threshold of 20 is provisional: review it by 2027-02-28.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#registrations-above-20-in-15-minutes
+      - uid: agro-password-reset-burst
+        title: Password reset requests above 20 in 15 minutes
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: >-
+                sum(
+                  count_over_time({deployment_environment_name="local", service_name="agro-api"} | http_request_method="POST" | http_route="/api/v1/auth/password/forgot" | http_response_status_code=202 or http_request_aborted="true" [15m])
+                )
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [20]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 20 password reset requests in 15 minutes over all clients.
+          description: >-
+            Counts accepted requests, whether or not the email has an account,
+            and those whose client cut the connection before the answer.
+            Refusals (400, 429) do not count. A burst can spend the daily email
+            quota. The threshold of 20 is provisional: review it by 2027-02-28.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#password-reset-requests-above-20-in-15-minutes

@@ -22,6 +22,7 @@ import {
   TermsAcceptance,
   UserAuthMethod,
   Username,
+  type UserRole,
   UserRoles
 } from '../value-objects/index.js';
 import type {
@@ -41,6 +42,11 @@ const INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials';
  */
 export type ProviderLinkOutcome =
   'alreadyLinked' | 'securedPendingAccount' | 'linkedToActiveAccount';
+
+export type RoleChange = {
+  readonly added: readonly UserRole[];
+  readonly removed: readonly UserRole[];
+};
 
 type UserState = {
   email: Email;
@@ -368,8 +374,9 @@ export class User
     remove: ManageableRole[],
     actor: string,
     at: Date
-  ): void {
-    const nextRoles = this.state.roles.remove(remove).add(add);
+  ): RoleChange {
+    const currentRoles = this.state.roles;
+    const nextRoles = currentRoles.remove(remove).add(add);
 
     // Base role is permanent: it is not a manageable role, so the delta can
     // never remove it and the result can never be empty. Guarded as an
@@ -380,8 +387,8 @@ export class User
       );
     }
 
-    if (nextRoles.equals(this.state.roles)) {
-      return;
+    if (nextRoles.equals(currentRoles)) {
+      return { added: [], removed: [] };
     }
 
     this.state = Object.freeze({
@@ -389,6 +396,11 @@ export class User
       roles: nextRoles,
       metadata: Metadata.update(this.state.metadata, actor, at)
     });
+
+    return {
+      added: nextRoles.remove(currentRoles.toPrimitives()).toPrimitives(),
+      removed: currentRoles.remove(nextRoles.toPrimitives()).toPrimitives()
+    };
   }
 
   toPrimitives(): UserPrimitives {

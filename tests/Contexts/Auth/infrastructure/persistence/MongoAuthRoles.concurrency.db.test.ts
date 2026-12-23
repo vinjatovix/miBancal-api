@@ -1,4 +1,4 @@
-import { asClass } from 'awilix';
+import { asClass, asValue } from 'awilix';
 import type { Db } from 'mongodb';
 import { up as createRolesIndexAndGuard } from '../../../../../migrations/scripts/20261018120000-users-roles-index-and-admin-guard.js';
 import { ChangeUserRoles } from '../../../../../src/Contexts/Auth/application/useCases/ChangeUserRoles.js';
@@ -7,6 +7,7 @@ import type { AuthRepository } from '../../../../../src/Contexts/Auth/domain/rep
 import { UserRoles } from '../../../../../src/Contexts/Auth/domain/value-objects/UserRoles.js';
 import { MongoAuthRepository } from '../../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
+import { buildRecordingLogger } from '../../../../apps/agroApi/middlewares/fixtures/requestLoggerFakes.js';
 import {
   createDbTestContext,
   type DbTestContext
@@ -18,7 +19,13 @@ let repository: AuthRepository;
 let changeUserRoles: ChangeUserRoles;
 let db: Db;
 
-const actor = 'acting-admin';
+const actor = { id: 'acting-admin-id', username: 'acting-admin' };
+const logger = buildRecordingLogger();
+
+const roleChangeEntries = (): Array<Record<string, unknown> | undefined> =>
+  logger.info.mock.calls
+    .filter(([message]) => message === 'User roles changed')
+    .map(([, meta]) => meta);
 
 const seedAdmin = async (): Promise<User> => {
   const admin = UserMother.create({
@@ -40,7 +47,8 @@ describe('MongoAuthRepository role concurrency', () => {
   beforeAll(async () => {
     context = await createDbTestContext({
       authRepository: asClass(MongoAuthRepository).singleton(),
-      changeUserRoles: asClass(ChangeUserRoles).scoped()
+      changeUserRoles: asClass(ChangeUserRoles).scoped(),
+      logger: asValue(logger)
     });
     db = context.db;
     repository = context.container.resolve<AuthRepository>('authRepository');
@@ -49,6 +57,7 @@ describe('MongoAuthRepository role concurrency', () => {
   });
 
   beforeEach(async () => {
+    logger.info.mockClear();
     await context.reset();
     // reset() empties every collection, including the guard; re-seed it so the
     // shared contention point exists for each scenario.
@@ -80,6 +89,16 @@ describe('MongoAuthRepository role concurrency', () => {
     expect(rejected?.reason).toBeInstanceOf(DomainConflictException);
 
     expect(await repository.countByRole('admin')).toBeGreaterThanOrEqual(1);
+
+    const revoked = firstOutcome.status === 'fulfilled' ? first : second;
+    expect(roleChangeEntries()).toEqual([
+      {
+        actorUserId: actor.id,
+        targetUserId: revoked.id,
+        rolesAdded: [],
+        rolesRemoved: ['admin']
+      }
+    ]);
   });
 
   it('still refuses a single revoke of the only administrator with a 409', async () => {
@@ -89,6 +108,7 @@ describe('MongoAuthRepository role concurrency', () => {
       DomainConflictException
     );
     expect(await repository.countByRole('admin')).toBe(1);
+    expect(roleChangeEntries()).toEqual([]);
   });
 
   it('revokes one administrator while three hold the role', async () => {
