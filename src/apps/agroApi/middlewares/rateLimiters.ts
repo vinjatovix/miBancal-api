@@ -11,6 +11,7 @@ import {
   type AppLogger
 } from '../../../Contexts/shared/plugins/index.js';
 import { getClientIp } from '../../../shared/infrastructure/http/real-ip.js';
+import type { ApiErrorResponse } from '../shared/interfaces/ApiErrorResponse.js';
 import {
   createReportedWindowGate,
   RATE_LIMIT_REACHED,
@@ -107,7 +108,7 @@ const createRefusalHandler = (
   return (req, res) => {
     res.status(429);
     if (!res.writableEnded) {
-      res.send(policy.message);
+      res.json({ message: policy.message } satisfies ApiErrorResponse);
     }
 
     if (opensUnreportedWindow(req, isUnreportedWindow)) {
@@ -218,15 +219,6 @@ export const createPasswordResetLimiter = (
   );
 
 export const passwordResetLimiter = createPasswordResetLimiter();
-
-export const strictLimiter = rateLimit({
-  windowMs: FIFTEEN_MINUTES_MS,
-  max: 30,
-  message: 'Too many requests, please try again later',
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: skipInTests
-});
 
 const USER_RATE_LIMIT_MAX = 300;
 

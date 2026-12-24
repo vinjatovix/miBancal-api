@@ -109,6 +109,8 @@ Rules:
 - failures block deployment
 - includes Beds endpoints validation
 - includes query parameter validation where defined in OpenAPI
+- `tests/apps/agroApi/openapi/sharedRefusals.test.ts` reads the contract and fails, naming the operation and the status, when an operation does not declare one of the four shared refusals (`400`, `413`, `415`, `429`) of [openapi.md §7](openapi.md#7-error-contract). A new operation is included without edits
+- the real answer of each cause and of each rate limiter is compared with the contract once, in `bodyReadRefusals.integration.test.ts` and `rateLimiters.test.ts`. `contract/shared-refusals.feature` sends three refused bodies to every operation of the contract on the real server
 
 ---
 
@@ -149,9 +151,10 @@ Layout (`tests/apps/agroApi/features/step_definitions/`, loaded by the `*.steps.
 | `conditionalRequests.steps.ts`                          | `If-Match` / `If-None-Match`, concurrent requests, `ETag` checks                                                                 |
 | `auditTrail.steps.ts`                                   | version / last-editor setup and audit assertions                                                                                 |
 | `contract.steps.ts`                                     | `response matches OpenAPI contract`                                                                                              |
+| `refusedBodies.steps.ts`                                | raw body to one operation, refused body to every operation of the contract, and their checks                                     |
 | `utils/`                                                | helpers behind the `utils/index.ts` barrel (World, `suite()`, tokens, `prepareRequest`, DB helpers…); never loaded as step files |
 
-Step files import helpers only from `utils/index.ts`, never from another step file. Request steps go through `prepareRequest(world, { method, route, role?, query?, body?, conditional? })`.
+Step files import helpers only from `utils/index.ts`, never from another step file. Request steps go through `prepareRequest(world, { method, route, role?, query?, body?, conditional? })`. `refusedBodies.steps.ts` is an exception: `prepareRequest` parses the body, and these steps send bodies that cannot be parsed or are compressed.
 
 Added coverage:
 
@@ -234,6 +237,7 @@ Password hashing uses `BCRYPT_SALT_ROUNDS=4` in `.env.test` and the CI test job;
 
 - NO dependency on exact error strings beyond those defined by the Zod validation contract.
 - Use semantic matching and verify dot-notation path keys.
+- **Exception, exact texts of the early refusals:** the tests of the refusals given while the body is read (`400`, `413`, `415`) and of the rate limiters (`429`) compare the whole answer with its fixed text. The fixed text is the requirement: any other text could repeat a received value or a message of a library. No other error message uses this exception.
 - Avoid brittle snapshots unless stable contract (OpenAPI).
 - Cucumber ATDD `.feature` tests assert against the Zod validation contract (error keys by path, `"Unknown field"`, project hints) and check that the submitted value is not echoed. The legacy `express-validator` error formats were retired in Iterations 10–14.
 - Listing scenarios seed at least one matching and one non-matching resource in `Given`, so a filter cannot pass on an empty list (`the following plants exist:` table step, `the listed "<path>" should be …` assertions).
@@ -331,6 +335,7 @@ class AgroWorld extends World {
   ifNoneMatch?: string; // sent by GET steps
   request?: request.Test;
   responses?: request.Response[]; // concurrent-request steps
+  operationAnswers?: OperationAnswer[]; // steps that call every operation
   storedDocument?: Nullable<Record<string, unknown>>; // raw DB snapshot
 
   placeholders(): Readonly<Partial<Record<PlaceholderKey, string>>>;

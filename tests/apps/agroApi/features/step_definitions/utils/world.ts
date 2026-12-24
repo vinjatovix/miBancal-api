@@ -52,6 +52,13 @@ const PLACEHOLDER_KEYS: readonly PlaceholderKey[] = [
   'targetPlantId'
 ];
 
+export type OperationAnswer = {
+  operation: string;
+  method: string;
+  route: string;
+  response: request.Response;
+};
+
 /** Scenario context: built fresh by Cucumber for every scenario. */
 export class AgroWorld extends World {
   bedId?: string;
@@ -94,6 +101,7 @@ export class AgroWorld extends World {
   request?: request.Test;
 
   responses?: request.Response[];
+  operationAnswers?: OperationAnswer[];
   storedDocument?: Nullable<Record<string, unknown>>;
 
   /**

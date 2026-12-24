@@ -1,8 +1,6 @@
 import * as http from 'node:http';
 import { scopePerRequest } from 'awilix-express';
-import cors from 'cors';
 import express, { Router } from 'express';
-import helmet from 'helmet';
 import qs from 'qs';
 
 import migrations from '../../../migrations/index.js';
@@ -16,26 +14,11 @@ import { errorHandler } from './middlewares/errorHandler.js';
 import {
   answerUnknownPath,
   createHttpServerMetricsMiddleware,
-  createRequestLoggerMiddleware,
-  globalLimiter
+  createRequestLoggerMiddleware
 } from './middlewares/index.js';
 import { setupSwagger } from './openapi/setupSwagger.js';
+import { mountRequestIntake } from './requestIntake.js';
 import { registerRoutes } from './routes/registerRoutes.js';
-
-const buildCorsOptions = (allowedOriginsConfig: string): cors.CorsOptions => {
-  const allowedOrigins = allowedOriginsConfig
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
-  return {
-    origin: allowedOrigins,
-    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
-    // `allowedHeaders` stays unset so requested headers (incl. If-Match) are reflected.
-    exposedHeaders: ['ETag', 'Content-Disposition'],
-    credentials: true
-  };
-};
 
 export class Server {
   private readonly express: express.Express;
@@ -64,12 +47,11 @@ export class Server {
     // First, so the rate limiter's and the body parser's rejections are
     // measured too.
     this.express.use(createHttpServerMetricsMiddleware(agroMeter()));
-    this.express.use(cors(buildCorsOptions(envs.ALLOWED_ORIGINS)));
-    this.express.use(globalLimiter);
-    this.express.use(express.json({ limit: envs.JSON_BODY_LIMIT }));
-    this.express.use(
-      express.urlencoded({ extended: true, limit: envs.URL_ENCODED_BODY_LIMIT })
-    );
+    mountRequestIntake(this.express, {
+      allowedOrigins: envs.ALLOWED_ORIGINS,
+      jsonBodyLimit: envs.JSON_BODY_LIMIT,
+      formBodyLimit: envs.URL_ENCODED_BODY_LIMIT
+    });
     this.express.set('query parser', (str: string) =>
       qs.parse(str, {
         allowPrototypes: false,
@@ -79,12 +61,6 @@ export class Server {
       })
     );
 
-    this.express.use(helmet.dnsPrefetchControl());
-    this.express.use(helmet.xssFilter());
-    this.express.use(helmet.noSniff());
-    this.express.use(helmet.hidePoweredBy());
-    this.express.use(helmet.frameguard({ action: 'deny' }));
-    this.express.use(helmet.hsts());
     this.express.use(createRequestLoggerMiddleware(this.logger));
 
     this.express.use(scopePerRequest(this.container));

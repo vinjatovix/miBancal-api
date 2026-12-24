@@ -288,3 +288,12 @@ Feature: Account deletion
   Scenario: The application log collection no longer exists once the migrations have run
     When the collections of the migrated database are listed
     Then the migrated database should have no "logs" collection
+
+  Scenario: A deletion request with an unknown query parameter is refused and the account stays
+    Given an active account exists with email "delete.unknown@aa.com"
+    And a session token for the account "delete.unknown@aa.com"
+    When I send a DELETE logged-in request to "/api/v1/users/me?unknown=1"
+    Then the response status code should be 400
+    And the response errors should include "unknown"
+    And response matches OpenAPI contract
+    And the stored account "delete.unknown@aa.com" should not be waiting to be deleted

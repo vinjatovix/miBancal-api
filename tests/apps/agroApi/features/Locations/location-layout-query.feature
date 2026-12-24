@@ -460,3 +460,9 @@ Feature: Location Visual Layout & Lightweight Embedding
         And response matches OpenAPI contract
         And the response ETag should differ from the held layout tag
         And the layout crop "A" should hold exactly the fields "id, plantId, position, growthStatus, version, enteredAt"
+
+    Scenario: The layout of a location with an id of a wrong format is refused
+        When I send a GET user request to "/api/v1/locations/not-an-id/layout"
+        Then the response status code should be 400
+        And the response errors should include "id"
+        And response matches OpenAPI contract

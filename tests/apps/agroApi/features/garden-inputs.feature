@@ -289,3 +289,13 @@ Feature: Garden inputs knowledge catalog and recipes
       }
       """
     And the response recipe should contain ingredient "Aceite vegetal"
+
+  Scenario: Deleting a garden input with an unknown query parameter is refused
+    Given a seeded garden input "jabon-potasico" exists
+    And I record the garden input "jabon-potasico"
+    And I use If-Match '"0"'
+    When I send a DELETE collaborator request to "/api/v1/garden-inputs/jabon-potasico?unknown=1"
+    Then the response status code should be 400
+    And the response errors should include "unknown"
+    And response matches OpenAPI contract
+    And the garden input "jabon-potasico" should be unchanged

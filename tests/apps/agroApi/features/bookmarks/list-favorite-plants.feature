@@ -39,3 +39,9 @@ Feature: List Favorite Plants in Personal Bookmarks
         Then the response status code should be 200
         And response matches OpenAPI contract
         And the bookmarks list should only contain active plants
+
+    Scenario: A bookmarks list that asks to include something unknown is refused
+        When I send a GET user request to "/api/v1/bookmarks?include=unknown"
+        Then the response status code should be 400
+        And the response errors should include "include"
+        And response matches OpenAPI contract

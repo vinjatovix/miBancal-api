@@ -228,7 +228,7 @@ describe('errorHandler middleware', () => {
 
     expect(mockRes.status).toHaveBeenCalledWith(httpStatus.BAD_REQUEST);
     expect(mockRes.json).toHaveBeenCalledWith({
-      message: 'Unexpected token }',
+      message: 'Validation error',
       errors: {
         body: 'Invalid JSON in request body'
       }

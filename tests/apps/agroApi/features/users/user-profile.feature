@@ -88,3 +88,9 @@ Feature: User Profile (Identity and Roles Only)
         And response matches OpenAPI contract
         And the response body should hold exactly the fields "id,username,email,roles,version"
         And the response body should hold no terms acceptance
+
+    Scenario: A profile request with an unknown query parameter is refused
+        When I send a GET user request to "/api/v1/users/profile?unknown=1"
+        Then the response status code should be 400
+        And the response errors should include "unknown"
+        And response matches OpenAPI contract

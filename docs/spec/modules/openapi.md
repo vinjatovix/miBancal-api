@@ -264,7 +264,7 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 
 - `InviteToLocation`, `InvitationRequestAccepted`, `InvitedEmail`, `LocationEditor`, `LocationInvitation` (the last three also paginated), `GrantedLocationAccess`; `InvitationConflictError` and `AcceptInvitationConflictError` for the `409`
 - `ExportedSharedLocation`, `ExportedReceivedInvitation`, `ExportedLocationEditor`, `ExportedInvitedEmail` (personal data export)
-- `components.responses.TooManyRequestsError` (`429`)
+- the `429` of the invitation limit uses the shared `TooManyRequestsError` (§7), as the `429` of every other operation
 
 ---
 
@@ -398,6 +398,19 @@ OpenAPI MUST define:
 - status code mapping
 - field-level validation errors
 
+**Shared refusals.** Every operation MUST declare these four statuses, each one only with a `$ref` to its shared response. There are no exceptions, because the API can give these refusals before it chooses the operation:
+
+| Status | Shared response             | Cause                                                                    |
+| ------ | --------------------------- | ------------------------------------------------------------------------ |
+| `400`  | `ValidationError`           | a malformed request, or a body that cannot be read (§7.1)                |
+| `413`  | `PayloadTooLargeError`      | a body over the size limit, or a form with more than 1000 fields         |
+| `415`  | `UnsupportedMediaTypeError` | a compression or a character set that the API cannot read                |
+| `429`  | `TooManyRequestsError`      | a limit of requests by address, by account or of invitations was reached |
+
+- `tests/apps/agroApi/openapi/sharedRefusals.test.ts` checks the rule. It names each gap as `METHOD path status`, for example `GET /api/v1/health 415`.
+- `TooManyRequestsError` describes `Retry-After` and the four `RateLimit-…` headers as optional. The invitation limit sends no `Retry-After`, and the `RateLimit-…` headers of its answer describe the general limit.
+- The descriptions of the shared responses MUST be valid for any operation. Advice for one operation, such as splitting a batch after a `413`, goes in the description of that operation.
+
 A path or method the API does not serve (the root `/` included, `OPTIONS` excluded) MUST answer `404` with the `ApiErrorResponse` body `{ "message": "Not found" }` and a JSON content type, never an HTML page or a text that names the framework. This rule is stated here and is not listed per path in `openapi.yaml`, because unknown paths cannot be listed there. A method that a real path does not accept (for example `PATCH` on a cultivation log entry) MUST answer the same `404`, not `405`.
 
 ---
@@ -424,7 +437,9 @@ Rules:
 - no runtime value leakage or internal framework details should be exposed in validation messages
 - OpenAPI MUST define this structure exactly
 - system MUST safely handle invalid URI encoding without exposing raw URIError stack traces
-- a request body over the JSON body size limit (`JSON_BODY_LIMIT`, 1 MB by default) MUST answer `413` (`PayloadTooLargeError`), never `500`; the crop batch endpoints document it
+- a request body over the size limit (`JSON_BODY_LIMIT` or `URL_ENCODED_BODY_LIMIT`, 1 MB by default) and a form with more than 1000 fields MUST answer `413` (`PayloadTooLargeError`), never `500`
+- a body with an unsupported compression or character set MUST answer `415` (`UnsupportedMediaTypeError`), never `500`
+- a refusal given while the body is read (`400`, `413`, `415`) MUST use a fixed message for each cause under `errors.body`. It MUST NOT repeat content of the body, the received name of the compression or of the character set, or a message or code of a library (causes in [api-layer.md §6](api-layer.md#6-error-contract))
 - on routes validated with `validateRequest` (validation.md §3.2), three messages are fixed by the API instead of Zod: `"Unknown field"` (one entry per unknown field), `"Invalid format"` (a failed `.regex()` check whose message would reveal the pattern) and the `_truncated` entry added when there are more than 20 field errors; keys have no request-part prefix, the root of a part uses the part name, and keys are cut to 64 characters ending with `…` (full rules in validation.md §5). The `ValidationError.errors` description in `openapi.yaml` documents these rules; its schema shape does not change
 
 ---
@@ -444,6 +459,7 @@ For endpoints returning **204 No Content**:
 
 - contract tests validate OpenAPI compliance
 - E2E tests MUST match spec
+- every operation MUST declare the four shared refusals (§7), and an acceptance scenario sends a broken, an oversized and an unsupported body to every operation
 - no endpoint exists without OpenAPI definition
 - validation error shape MUST be covered by contract tests when finalized
 - query parameter behavior MUST be validated via contract tests when defined

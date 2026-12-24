@@ -27,3 +27,12 @@ Feature: Api Health Check
         "message": "Forced error for testing"
       }
       """
+
+  Scenario: A health check with a body that is not valid JSON is refused
+    When I send a GET request to "/api/v1/health" with the raw body
+      """
+      {"status":
+      """
+    Then the response status code should be 400
+    And the response errors should include "body"
+    And response matches OpenAPI contract
