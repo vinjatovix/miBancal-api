@@ -61,3 +61,14 @@ Feature: Refresh token
       }
       """
     And response matches OpenAPI contract
+
+  Scenario: Refresh with a body that is not valid JSON
+    Given an active account exists with email "refresh.broken@aa.com"
+    And a session token for the account "refresh.broken@aa.com"
+    When I send a POST logged-in request to "/api/v1/auth/refresh" with the raw body
+      """
+      {"token":
+      """
+    Then the response status code should be 400
+    And the response errors should include "body"
+    And response matches OpenAPI contract

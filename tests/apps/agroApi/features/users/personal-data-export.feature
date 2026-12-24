@@ -361,3 +361,10 @@ Feature: Personal data export
     And each entry of the export section "invitedEmails" should hold exactly the fields "locationId, email, sentAt, expiresAt"
     And the export should not mention "marta, nora, olga, Pendiente, Rechazada, Caducada"
     And response matches OpenAPI contract
+
+  Scenario: An export request with an unknown query parameter is refused
+    Given I am signed in as a gardener
+    When I send a GET logged-in request to "/api/v1/users/me/export?unknown=1"
+    Then the response status code should be 400
+    And the response errors should include "unknown"
+    And response matches OpenAPI contract

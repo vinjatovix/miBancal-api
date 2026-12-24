@@ -650,15 +650,24 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Delivered scope**: `npm run lint` runs ESLint and then `npm run lint:conventions` (`scripts/validate-conventions.ts`), so the `pre-push` hook and CI get every rule with no new step. ESLint checks domain and Spatial imports, raw `Error` in `src/`, explicit return types on every exported function and public method of `src/`, `camelcase` in `src/` and `tests/`, the Jest test groups, ids in Jest titles and the suppression policy (new dev dependency `@eslint-community/eslint-plugin-eslint-comments`; unused directives fail). The script checks file names, Gherkin titles and `--forceExit`; the id pattern is shared through `scripts/conventionPatterns.json`. Findings fixed in the same change, more than first counted: 6 domain imports (event payload schemas and the Kafka envelope moved to the application layer, `EventMapper` to the context's `mappers/`), 13 raw `Error` (now `createError.internal`, same messages), 19 test titles with user-story or contract ids, 36 missing return types, 34 snake_case identifiers (external names now live only as string values in wire-name tables at the Open-Meteo and GitHub boundaries and in test fixture factories), 6 file names, 4 no-db tests importing driver values and 48 suppressions (mocks return `Promise.resolve`/`Promise.reject` instead of being `async` without `await`). The db-test rule refuses `createAppContainer` by name: a db test may still import the container's types, and the outbox worker's integration test builds the worker's own container on purpose.
 - **Proposal**: `Coordinates` (shared domain) throws a `TypeError`; it should raise `InvalidArgumentException` like the rest of the domain. Out of this change because the rule covers `Error` only.
 
-## Tooling: Declare the Missing `400` Answers in the Contract
+## Tooling: Declare Every `400`, `413`, `415` and `429` Answer in the Contract
 
-**Spec Module(s)**: [openapi.md](spec/modules/openapi.md)
+**Spec Module(s)**: [openapi.md](spec/modules/openapi.md), [api-layer.md](spec/modules/api-layer.md), [observability-pipeline.md](spec/modules/observability-pipeline.md), [testing.md](spec/modules/testing.md)
 
-- **Status**: Planned (found on 2026-12-20). Not a numbered iteration because the behaviour of the API does not change.
-- **Value delivered**: The contract tells clients about every refusal they can receive.
-- **Definition of Done**: The contract declares the `400` that seven operations already answer without saying so (location layout, profile, personal data export, account deletion, bookmark listing, and deletion of an anomaly and of a garden input), and an acceptance scenario checks each one against it.
+- **Status**: ✅ Delivered (2026-12-24, branch `146-declare-missing-400s`; [spec](../specs/146-declare-missing-400s/spec.md), [plan](../specs/146-declare-missing-400s/plan.md)). Found on 2026-12-20 as seven missing `400`; the owner widened the scope on 2026-12-24. Not a numbered iteration because it adds no product feature.
+- **Value delivered**: The contract tells clients about every refusal of these four kinds that they can receive, with its real format. The logs no longer record a fault of the client as an internal error.
+- **Scope**: The `400` in the nine operations that did not declare it (location layout, profile, personal data export, account deletion, bookmark listing, deletion of an anomaly and of a garden input, session renewal and health check), each with an acceptance scenario. The `413`, the `415` and the `429` in all 103 operations. An automated check fails when an operation lacks one of the four.
+- **Changes in the behaviour of the API** (closed list):
+  1. Every limit by address or by account answers its `429` with the shared JSON error instead of plain text. The text, the limits and the headers of the limit stay.
+  2. A body with an unsupported compression or character set gets a `415` instead of a `500`.
+  3. A connection cut while the client sends the body, or a body shorter than declared, is a fault of the client (`400`) instead of an internal error.
+  4. A compressed body that is cut, empty or damaged gets a `400` instead of a `500`. It covers only the damage that the decompressor detects. So does a Zstandard body with an external dictionary or a window over 128 MB.
+  5. A form with more than 32 levels of nested fields gets a `400` instead of a `500`.
+  6. A form with more than 1000 fields gets a `413` instead of a `500`.
+  7. The `400` for a body that is not valid JSON has a fixed message that repeats nothing of the body.
+  8. Every answer given before the route carries the security headers and no `X-Powered-By`. The answers to CORS preflights lose `X-Powered-By` too, and do not change in anything else.
 - **Dependencies**: None.
-- **Risks**: None.
+- **Risks**: A client that reads the text of the `429` now finds it in `message`. The web client uses only the status.
 
 ## Tooling: Semantic Error Assertions in Tests
 
@@ -668,7 +677,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Value delivered**: Tests stop breaking when an error message is reworded, and the rule of AGENTS.md against asserting exact error strings is checked by the lint instead of by review.
 - **Definition of Done**:
   - The lint refuses exact error strings in test assertions (string literals and regular expressions matched against an error message).
-  - The 94 existing assertions (dry run of 2026-12-10: 50 string literals, 44 regular expressions) assert the error by type, code or a pre-defined error path instead.
+  - The lint accepts one exception: the fixed texts of the refusals given while the body is read (`400`, `413`, `415`) and of the rate limiters (`429`), as [testing.md §4](spec/modules/testing.md#4-assertion-rules) states. There the exact text proves that the answer repeats no received value.
+  - The other existing assertions (94 in the dry run of 2026-12-10: 50 string literals, 44 regular expressions) assert the error by type, code or a pre-defined error path instead.
   - AGENTS.md and testing.md list the rule among those the lint checks.
 - **Dependencies**: Tooling: Lint the Project Conventions.
 - **Risks**: Some messages are themselves the contract (OpenAPI error bodies checked by the acceptance suite); those keep being checked through the contract, not through literal strings in unit tests.

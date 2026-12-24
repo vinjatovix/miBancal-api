@@ -91,3 +91,13 @@ Feature: An anomaly named by active plants cannot be retired
       """
       { "anomalies": ["pulgones"] }
       """
+
+  Scenario: Retiring an anomaly with an unknown query parameter is refused
+    Given a seeded anomaly "pulgones" exists
+    And I record the current anomaly
+    And I use If-Match '"0"'
+    When I send a DELETE admin request to "/api/v1/anomalies/<anomalySlug>?unknown=1"
+    Then the response status code should be 400
+    And the response errors should include "unknown"
+    And response matches OpenAPI contract
+    And the anomaly should be unchanged

@@ -4,8 +4,10 @@ import { Given, Then } from '@cucumber/cucumber';
 import { assert } from 'chai';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
+  assertDocumentUnchanged,
   currentResponse,
   rawCollection,
+  recordDocument,
   type AgroWorld
 } from './utils/index.js';
 
@@ -53,6 +55,31 @@ Given(
     );
     this.gardenInputId = doc?._id?.toString();
     this.gardenInputSlug = doc?.slug as string;
+  }
+);
+
+const storedGardenInputId = async (slug: string): Promise<string> => {
+  const doc = await rawCollection('gardenInputs').findOne({ slug });
+  assert.exists(doc, `Garden input with slug "${slug}" not found`);
+
+  return doc._id.toString();
+};
+
+Given(
+  'I record the garden input {string}',
+  async function (this: AgroWorld, slug: string) {
+    await recordDocument(this, 'gardenInputs', await storedGardenInputId(slug));
+  }
+);
+
+Then(
+  'the garden input {string} should be unchanged',
+  async function (this: AgroWorld, slug: string) {
+    await assertDocumentUnchanged(
+      this,
+      'gardenInputs',
+      await storedGardenInputId(slug)
+    );
   }
 );
 

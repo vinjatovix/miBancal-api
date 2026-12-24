@@ -1,4 +1,5 @@
-import type { Server } from 'node:http';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import express, {
   type NextFunction,
@@ -7,6 +8,8 @@ import express, {
   type Response
 } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { load } from 'js-yaml';
+import { assertResponseMatchesOpenApi } from 'pure-openapi-assert';
 import request from 'supertest';
 
 import {
@@ -18,6 +21,8 @@ import {
 } from '../../../../src/apps/agroApi/middlewares/rateLimiters.js';
 import type * as LoggerPlugin from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
 import { getClientIp } from '../../../../src/shared/infrastructure/http/real-ip.js';
+import { random } from '../../../Contexts/shared/fixtures/random.js';
+import { closeServer, listenOnLoopback } from './fixtures/loopbackServer.js';
 import type * as RequestLoggerFakes from './fixtures/requestLoggerFakes.js';
 import {
   buildRecordingLogger,
@@ -43,6 +48,10 @@ const CLIENT_ADDRESS = 'client.address';
 const USER_AGENT = 'user_agent.original';
 const CLOUDFLARE_WORKER = 'cloudflare.worker';
 
+const OPENAPI_SPEC_PATH = path.resolve(
+  process.cwd(),
+  'src/apps/agroApi/openapi/openapi.yaml'
+);
 const LIMIT = 5;
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 const LOOPBACK_ADDRESS = /^(::ffff:)?127\.0\.0\.1$/;
@@ -61,9 +70,34 @@ const PER_ADDRESS_VALIDATION = {
   xForwardedForHeader: false
 } as const;
 
+const LIMIT_HEADERS = [
+  'retry-after',
+  'ratelimit-policy',
+  'ratelimit-limit',
+  'ratelimit-remaining',
+  'ratelimit-reset'
+] as const;
+
+type ContractWithRefusalHeaders = {
+  components: {
+    responses: { TooManyRequestsError: { headers?: Record<string, unknown> } };
+  };
+};
+
+const declaredLimitHeaders = (): string[] => {
+  const { components } = load(
+    readFileSync(OPENAPI_SPEC_PATH, 'utf8')
+  ) as ContractWithRefusalHeaders;
+
+  return Object.keys(
+    components.responses.TooManyRequestsError.headers ?? {}
+  ).map((name) => name.toLowerCase());
+};
+
 type Answer = {
   status: number;
   text: string;
+  body: unknown;
   headers: Record<string, string>;
 };
 
@@ -153,14 +187,6 @@ const appWithUserLimiter = ({
   return app;
 };
 
-// One server bound to 127.0.0.1 for the whole series: `request(app)` opens a
-// server per request on the wildcard address, and a socket another test process
-// binds to 127.0.0.1 on that same port can take the request and answer 404.
-const listenOnLoopback = (app: express.Express): Promise<Server> =>
-  new Promise((resolve) => {
-    const server = app.listen(0, '127.0.0.1', () => resolve(server));
-  });
-
 const sendSeries = async (
   app: express.Express,
   count: number,
@@ -177,11 +203,12 @@ const sendSeries = async (
       answers.push({
         status: response.status,
         text: response.text,
+        body: response.body as unknown,
         headers: response.headers
       });
     }
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    await closeServer(server);
   }
 
   return answers;
@@ -513,7 +540,7 @@ describe('rate limit config', () => {
         statuses.push((await signIn()).status);
       } finally {
         lateSignIn.finished.resolve();
-        await new Promise((resolve) => server.close(resolve));
+        await closeServer(server);
       }
 
       expect(statuses).toEqual([401, 429, 200, 429]);
@@ -556,7 +583,10 @@ describe('rate limit config', () => {
       const answers = await sendSeries(app, 3);
 
       expect(lastAnswer(answers)).toEqual(
-        expect.objectContaining({ status: 429, text: MESSAGES.registration })
+        expect.objectContaining({
+          status: 429,
+          body: { message: MESSAGES.registration }
+        })
       );
       expect(logger.warn).toHaveBeenCalledTimes(1);
       expect(reachedErrorHandler).not.toHaveBeenCalled();
@@ -580,7 +610,8 @@ describe('rate limit config', () => {
             logger: buildRecordingLogger(),
             max: 2
           }),
-        twin: () => rateLimit({ ...twinOptions, message: MESSAGES.global })
+        twin: () =>
+          rateLimit({ ...twinOptions, message: { message: MESSAGES.global } })
       },
       {
         name: 'authentication',
@@ -593,7 +624,7 @@ describe('rate limit config', () => {
         twin: () =>
           rateLimit({
             ...twinOptions,
-            message: MESSAGES.authentication,
+            message: { message: MESSAGES.authentication },
             keyGenerator: getClientIp,
             validate: PER_ADDRESS_VALIDATION,
             skipSuccessfulRequests: true
@@ -610,7 +641,7 @@ describe('rate limit config', () => {
         twin: () =>
           rateLimit({
             ...twinOptions,
-            message: MESSAGES.registration,
+            message: { message: MESSAGES.registration },
             keyGenerator: getClientIp,
             validate: PER_ADDRESS_VALIDATION,
             skipSuccessfulRequests: false
@@ -627,7 +658,7 @@ describe('rate limit config', () => {
         twin: () =>
           rateLimit({
             ...twinOptions,
-            message: MESSAGES.forgotPassword,
+            message: { message: MESSAGES.forgotPassword },
             keyGenerator: getClientIp,
             validate: PER_ADDRESS_VALIDATION,
             skipSuccessfulRequests: false
@@ -645,7 +676,7 @@ describe('rate limit config', () => {
         twin: () =>
           rateLimit({
             ...twinOptions,
-            message: MESSAGES.user,
+            message: { message: MESSAGES.user },
             keyGenerator: getClientIp,
             validate: PER_ADDRESS_VALIDATION
           })
@@ -660,8 +691,12 @@ describe('rate limit config', () => {
 
         expect(refused.status).toBe(429);
         expect(expected.status).toBe(429);
-        expect(refused.text).toBe(MESSAGES[name]);
+        expect(refused.body).toEqual({ message: MESSAGES[name] });
+        expect(refused.headers['content-type']).toMatch(/^application\/json/);
         expect(refused.text).toBe(expected.text);
+        expect(Object.keys(refused.headers)).toEqual(
+          expect.arrayContaining([...LIMIT_HEADERS])
+        );
         expect(comparableHeaderNames(refused)).toEqual(
           comparableHeaderNames(expected)
         );
@@ -685,6 +720,64 @@ describe('rate limit config', () => {
             header.startsWith('x-ratelimit-')
           )
         ).toEqual([]);
+      }
+    );
+
+    it('should have every header of the limit declared in the contract', () => {
+      expect(new Set(declaredLimitHeaders())).toEqual(new Set(LIMIT_HEADERS));
+    });
+
+    it.each([
+      {
+        name: 'global',
+        create: createGlobalLimiter,
+        method: 'POST',
+        operation: '/api/v1/locations/{id}/invited-emails'
+      },
+      {
+        name: 'authentication',
+        create: createAuthLimiter,
+        method: 'POST',
+        operation: '/api/v1/auth/login'
+      },
+      {
+        name: 'registration',
+        create: createRegistrationLimiter,
+        method: 'POST',
+        operation: '/api/v1/auth/register'
+      },
+      {
+        name: 'forgotPassword',
+        create: createPasswordResetLimiter,
+        method: 'POST',
+        operation: '/api/v1/auth/password/forgot'
+      },
+      {
+        name: 'user',
+        create: createUserRateLimiter,
+        method: 'GET',
+        operation: '/api/v1/bookmarks'
+      }
+    ])(
+      'should refuse as the contract declares for the $name limiter',
+      async ({ create, method, operation }) => {
+        const limiter = create({
+          skip: neverSkip,
+          logger: buildRecordingLogger(),
+          max: 1
+        });
+
+        const refused = lastAnswer(await sendSeries(appWith(limiter, 401), 2));
+
+        expect(refused.status).toBe(429);
+        await assertResponseMatchesOpenApi({
+          specPath: OPENAPI_SPEC_PATH,
+          path: operation.replace('{id}', random.uuid()),
+          method,
+          status: refused.status,
+          body: refused.body,
+          headers: refused.headers
+        });
       }
     );
   });

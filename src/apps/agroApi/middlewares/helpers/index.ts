@@ -3,6 +3,7 @@ export {
   AUTHENTICATION_REJECTED,
   authRejectionFields
 } from './authLogEntry.js';
+export { bodyReadRefusal } from './bodyReadRefusal.js';
 export { domainExceptionMapper } from './domainExceptionMapper.js';
 export {
   createReportedWindowGate,

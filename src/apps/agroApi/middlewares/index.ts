@@ -10,7 +10,6 @@ export {
   globalLimiter,
   passwordResetLimiter,
   registrationLimiter,
-  strictLimiter,
   userRateLimiter
 } from './rateLimiters.js';
 export * from './auth.js';
