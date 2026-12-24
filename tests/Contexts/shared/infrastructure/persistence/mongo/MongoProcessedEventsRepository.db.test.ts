@@ -2,6 +2,7 @@ import type { Db } from 'mongodb';
 import { v7 as uuidv7 } from 'uuid';
 
 import { up as createProcessedEventsCollection } from '../../../../../../migrations/scripts/20261116120000-create-processed-events-collection.js';
+import { up as extendClaims } from '../../../../../../migrations/scripts/20261224120000-extend-processed-events-claims.js';
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { EventAlreadyClaimedException } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import { MongoProcessedEventsRepository } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
@@ -26,11 +27,13 @@ describe('MongoProcessedEventsRepository (integration)', () => {
     repository = new MongoProcessedEventsRepository({ db });
     unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
     await createProcessedEventsCollection(db);
+    await extendClaims(db);
   });
 
   beforeEach(async () => {
     await context.reset();
     await createProcessedEventsCollection(db);
+    await extendClaims(db);
   });
 
   afterAll(async () => {
@@ -170,7 +173,7 @@ describe('MongoProcessedEventsRepository (integration)', () => {
   });
 
   describe('TTL index', () => {
-    it('verifies that the TTL index exists with expireAfterSeconds 1209600', async () => {
+    it('verifies that the TTL index exists with expireAfterSeconds 3024000', async () => {
       const indexes = await db.collection('processed_events').indexes();
       const ttlIndex = indexes.find(
         (idx) => idx.name === 'processed_events_processedAt_ttl'
@@ -178,7 +181,7 @@ describe('MongoProcessedEventsRepository (integration)', () => {
 
       expect(ttlIndex).toBeDefined();
       expect(ttlIndex?.key).toEqual({ processedAt: 1 });
-      expect(ttlIndex?.expireAfterSeconds).toBe(1209600);
+      expect(ttlIndex?.expireAfterSeconds).toBe(3024000);
     });
   });
 
@@ -195,7 +198,7 @@ describe('MongoProcessedEventsRepository (integration)', () => {
     });
 
     it('reads how long claims last from the TTL index the migration creates', async () => {
-      await expect(repository.claimTtlSeconds()).resolves.toBe(1209600);
+      await expect(repository.claimTtlSeconds()).resolves.toBe(3024000);
     });
 
     it('reads whichever TTL index expires the claims, whatever its name', async () => {

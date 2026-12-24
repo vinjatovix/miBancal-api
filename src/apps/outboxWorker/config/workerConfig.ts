@@ -1,6 +1,22 @@
 import env from 'env-var';
 
+import { createError } from '../../../shared/errors/index.js';
 import { loadEnvFile } from '../../../shared/infrastructure/config/loadEnvFile.js';
+
+const DEFAULT_SWEEP_INTERVAL_MS = 30_000;
+const DEFAULT_SWEEP_MARGIN_MS = 10_000;
+
+const readMillisecondsAboveZero = (
+  name: string,
+  defaultValue: number
+): number => {
+  const value = env.get(name).default(String(defaultValue)).asIntPositive();
+  if (value === 0) {
+    throw createError.internal(`${name} must be greater than zero`);
+  }
+
+  return value;
+};
 
 function loadWorkerConfig() {
   loadEnvFile();
@@ -56,6 +72,14 @@ function loadWorkerConfig() {
       .get('OUTBOX_WORKER_RECONNECT_MAX_MS')
       .default('5000')
       .asIntPositive(),
+    OUTBOX_WORKER_SWEEP_INTERVAL_MS: readMillisecondsAboveZero(
+      'OUTBOX_WORKER_SWEEP_INTERVAL_MS',
+      DEFAULT_SWEEP_INTERVAL_MS
+    ),
+    OUTBOX_WORKER_SWEEP_MARGIN_MS: readMillisecondsAboveZero(
+      'OUTBOX_WORKER_SWEEP_MARGIN_MS',
+      DEFAULT_SWEEP_MARGIN_MS
+    ),
     OUTBOX_WORKER_WATCHDOG_INTERVAL_MS: watchdogIntervalMs,
     OUTBOX_WORKER_STALL_TIMEOUT_MS: stallTimeoutMs,
     watchdog: {

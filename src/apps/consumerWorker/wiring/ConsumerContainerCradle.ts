@@ -13,6 +13,7 @@ import type { RemoveCropsOnBedDeletedConsumer } from '../../../Contexts/Agro/Pla
 import type { OrphanedCropReader } from '../../../Contexts/Agro/PlantInstances/application/queries/index.js';
 import type { OrphanedCropSweeper } from '../../../Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import type { PlantInstanceRepository } from '../../../Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import type { PlantLikeRepository } from '../../../Contexts/Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
 import type { PlantLikesCounterConsumer } from '../../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import type { PlantLikesCounterRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import type { PlantRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
@@ -74,6 +75,7 @@ export type ConsumerContainerCradle = {
   dependencyHeartbeatGauge: DependencyHeartbeatGauge;
   processedEventsRepository: ProcessedEventsRepository;
   plantLikesCounterRepository: PlantLikesCounterRepository;
+  plantLikeRepository: PlantLikeRepository;
   plantRepository: PlantRepository;
   orphanedCropReader: OrphanedCropReader;
   plantInstanceRepository: PlantInstanceRepository;

@@ -82,7 +82,7 @@ Every rule filters `deployment_environment_name="local"` and reads its datasourc
 
 - **Query**: `max(agro_outbox_lag_seconds{job="outbox-worker"})`, fires above `300` for `30s` (two evaluations in a row). Severity `critical`.
 - **No data**: state `NoData`, not `Alerting`: the outbox worker is stopped, not exporting, or cannot reach MongoDB (it then logs one `Outbox lag measurement failed` warning).
-- **When it fires**: check that the outbox worker is running and its logs (`{service_name="outbox-worker"} | detected_level=~"warn|error"`); check that Kafka is up (`docker ps`, Kafka UI). Once events flow again, the lag drops to `0` and the rule resolves within about 45 s.
+- **When it fires**: check that the outbox worker is running and its logs (`{service_name="outbox-worker"} | detected_level=~"warn|error"`); check that Kafka is up (`docker ps`, Kafka UI). An event that the broker refuses also keeps the rule active and can hide others: look for `Outbox event refused by the broker`, written once per event and process, and see [event-delivery-recovery.md](event-delivery-recovery.md). Once events flow again, the lag drops to `0` and the rule resolves within about 45 s.
 
 ### Domain event sent to the DLQ
 
@@ -131,6 +131,13 @@ Every rule filters `deployment_environment_name="local"` and reads its datasourc
 - **Does not cover** the `429` refusals of the `authentication` limiter, or the `400` answers of `activate` and `password/reset` (invalid or expired token).
 - **Limit**: `increase` misses the increment that creates a series. Where Prometheus does not ingest created timestamps (see [Limitations](#limitations)), the `401` answers of the first export interval after each process start stay invisible to the rule.
 - **When it fires**: run the probing query of the [Security row](local-observability-logs.md#security-row), narrowed to the sign-in routes, to see which addresses fail and where. The rule resolves on its own once 15 minutes pass at or below the threshold.
+
+### Consumer worker stopped sending data
+
+- **Query**: `absent_over_time(agro_dependency_heartbeat_age_seconds{job="consumer-worker",agro_dependency="mongodb"}[15m])`, fires above `0`. Severity `critical`.
+- **No data**: `Normal`: the query returns nothing while the worker sends data.
+- **In the local stack it fires whenever the consumer worker is not running.** That is expected, and it notifies nobody.
+- **When it fires** in production: the steps are in the [production runbook](production-observability.md#consumer-worker-stopped-sending-data).
 
 ### Sensitive account changes
 

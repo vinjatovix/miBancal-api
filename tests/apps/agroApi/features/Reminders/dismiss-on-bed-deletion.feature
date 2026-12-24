@@ -155,6 +155,26 @@ Feature: Dismiss the reminders of a deleted bed
       | resolvedAt     | eq       | 2026-12-02T12:00:00.000Z |
       | version        | eq       | 1                        |
 
+  Scenario: A bed deletion handled after its crops were retired still dismisses their reminders
+    Given a pending watering reminder with id "5e000000-0000-4000-8000-000000002075" exists for the bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000002076" exists for the crop "c1"
+    And the bed "North" was deleted with its deletion staged
+    And the reconciliation sweep has run
+    And today is "2026-12-05"
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000002075" should match:
+      | field          | operator | value                    |
+      | status         | eq       | dismissed                |
+      | resolutionCode | eq       | bedRemoved               |
+      | resolvedAt     | eq       | 2026-12-05T12:00:00.000Z |
+      | version        | eq       | 1                        |
+    And the stored reminder "5e000000-0000-4000-8000-000000002076" should match:
+      | field          | operator | value                    |
+      | status         | eq       | dismissed                |
+      | resolutionCode | eq       | bedRemoved               |
+      | resolvedAt     | eq       | 2026-12-05T12:00:00.000Z |
+      | version        | eq       | 1                        |
+
   Scenario: Every pending reminder of a busy bed is dismissed
     Given a pending watering reminder with id "5e000000-0000-4000-8000-000000002081" exists for the bed "North"
     And a pending fertilization reminder with id "5e000000-0000-4000-8000-000000002082" exists for the bed "North"

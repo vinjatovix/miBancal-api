@@ -1,6 +1,9 @@
 import { Kafka, logLevel } from 'kafkajs';
 
-import type { OutboxRecord } from '../../../../../src/Contexts/shared/application/outbox/index.js';
+import {
+  EventRefusedError,
+  type OutboxRecord
+} from '../../../../../src/Contexts/shared/application/outbox/index.js';
 import { KafkaEventBusAdapter } from '../../../../../src/Contexts/shared/infrastructure/outbox/index.js';
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/logger.plugin.js';
 
@@ -146,5 +149,51 @@ describe('KafkaEventBusAdapter (real broker)', () => {
       occurredAt: '2026-11-15T10:00:00.000Z',
       payload: { plantInstanceId: 'plant-instance-other' }
     });
+  });
+
+  it('refuses a message above the limit of the topic and still sends the next one', async () => {
+    const oversized = record({
+      eventId: '0193a000-0000-7000-8000-000000000004',
+      payload: { bedId: 'bed-large', notes: 'x'.repeat(2 * 1024 * 1024) }
+    });
+    const next = record({
+      eventId: '0193a000-0000-7000-8000-000000000005',
+      payload: { bedId: 'bed-next' }
+    });
+
+    await expect(adapter.forward(oversized)).rejects.toBeInstanceOf(
+      EventRefusedError
+    );
+    await adapter.forward(next);
+
+    await waitFor(() => consumed.some((message) => message.key === 'bed-next'));
+    expect(consumed.some((message) => message.key === 'bed-large')).toBe(false);
+  });
+
+  it('does not take a broker that does not answer for a refusal', async () => {
+    const unreachable = new Kafka({
+      clientId: 'kafka-adapter-it-unreachable',
+      brokers: ['127.0.0.1:1'],
+      logLevel: logLevel.NOTHING,
+      retry: { retries: 1, initialRetryTime: 10 }
+    });
+    const offline = new KafkaEventBusAdapter({
+      kafkaProducer: unreachable.producer(),
+      kafkaAdmin: unreachable.admin(),
+      kafkaConfig: {
+        topic: TOPIC,
+        acks: 'all',
+        topicPartitions: PARTITIONS,
+        replicationFactor: 1
+      },
+      logger: noopLogger()
+    });
+
+    const failure = await offline
+      .forward(record({}))
+      .catch((caught: unknown) => caught);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(EventRefusedError);
   });
 });

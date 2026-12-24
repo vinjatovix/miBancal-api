@@ -128,6 +128,20 @@ Feature: Dismiss the crop work of a bed left without crops
       | harvested    |
       | dead         |
 
+  Scenario: A removal handled days later keeps the reminder created after the bed was emptied
+    Given a pending watering reminder with id "5e000000-0000-4000-8000-000000003055" exists for the bed "North"
+    And the crop "c1" was removed as harvested with its removal staged
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000003056" created on "2026-12-03T08:00:00.000Z" exists for the bed "North"
+    And today is "2026-12-05"
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000003055" should match:
+      | field          | operator | value                    |
+      | status         | eq       | dismissed                |
+      | resolutionCode | eq       | bedEmptied               |
+      | resolvedAt     | eq       | 2026-12-05T12:00:00.000Z |
+      | version        | eq       | 1                        |
+    And the stored reminder "5e000000-0000-4000-8000-000000003056" should be unchanged since it was seeded
+
   Scenario: The crop's own reminders follow the crop, not the emptied bed
     Given a pending watering reminder with id "5e000000-0000-4000-8000-000000003061" exists for the crop "c1"
     And a pending watering reminder with id "5e000000-0000-4000-8000-000000003062" exists for the bed "North"

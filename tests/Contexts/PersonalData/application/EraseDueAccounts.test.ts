@@ -55,8 +55,7 @@ describe('EraseDueAccounts', () => {
       unitOfWork.trace('decrementMany', () => Promise.resolve())
     );
     const plantLikesCounterRepository: PlantLikesCounterRepository = {
-      increment: jest.fn(),
-      decrement: jest.fn(),
+      setLikesCount: jest.fn(),
       decrementMany,
       getLikesCount: jest.fn(),
       getLikesCounts: jest.fn()

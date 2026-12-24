@@ -68,7 +68,7 @@ describe('consumerConfig', () => {
     expect(config.kafka.topic).toBe('agro.domain.events');
     expect(config.kafka.consumerGroupId).toBe('agro-domain-events-consumer');
     expect(config.kafka.clientId).toBe('agro-domain-events-consumer');
-    expect(config.topicRetentionSeconds).toBe(604800);
+    expect(config.topicRetentionSeconds).toBe(1209600);
   });
 
   it('honours explicit overrides', () => {
@@ -77,7 +77,7 @@ describe('consumerConfig', () => {
     process.env.KAFKA_TOPIC = 'custom.events';
     process.env.KAFKA_CONSUMER_GROUP_ID = 'custom-group';
     process.env.KAFKA_CONSUMER_CLIENT_ID = 'custom-client';
-    process.env.KAFKA_TOPIC_RETENTION_SECONDS = '1209600';
+    process.env.KAFKA_TOPIC_RETENTION_SECONDS = '2592000';
 
     const config = getConsumerConfig();
 
@@ -88,7 +88,7 @@ describe('consumerConfig', () => {
         consumerGroupId: 'custom-group',
         clientId: 'custom-client'
       },
-      topicRetentionSeconds: 1209600
+      topicRetentionSeconds: 2592000
     });
   });
 

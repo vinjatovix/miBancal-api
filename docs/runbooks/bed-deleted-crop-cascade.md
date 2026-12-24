@@ -56,8 +56,10 @@ Replaying is **safe to repeat**:
 
 - If the original attempt never committed, there is no claim `bed-deleted-crop-cascade#<eventId>` in `processed_events`, so the consumer applies the removal now.
 - If it did commit, the claim is found and the event is skipped.
-- Even after the claim expires (14 days, through the TTL index of `processed_events`), the removal is set-to-state and changes nothing on crops that are already removed.
+- Even after the claim expires (35 days, through the TTL index of `processed_events`), the removal is set-to-state and changes nothing on crops that are already removed.
 - The other consumers on the topic ignore `bed.deleted`.
+
+The effect of this event does not repeat even after its claim expires. For any other event, respect the [replay limit](event-delivery-recovery.md#replay-an-event-by-hand): 21 days after it was first handled.
 
 ### 4. Verify
 

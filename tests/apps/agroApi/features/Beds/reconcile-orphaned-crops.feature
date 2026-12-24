@@ -32,3 +32,16 @@ Feature: Reconcile crops left active under deleted beds
         When the reconciliation sweep runs
         Then the crop should still be active
         And the crop should be at version 0
+
+    Scenario: A bed deletion handled after the sweep changes nothing in the crops it retired
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And a location named "Garden" exists
+        And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+        And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And today is "2026-12-02"
+        And the bed "North" was deleted with its deletion staged
+        And the reconciliation sweep has run
+        When the crop cascade consumer processes staged events
+        Then the crop should be at version 1
+        And the bed crops should be retired by the bed deleter at the deletion instant

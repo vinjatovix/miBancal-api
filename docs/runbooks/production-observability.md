@@ -70,11 +70,11 @@ The dashboards have an **Environment** selector (one environment at a time) and 
 
 ## Alert rules
 
-All twelve rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. They notify through the contact point described in [Alert notifications](#alert-notifications).
+All thirteen rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. They notify through the contact point described in [Alert notifications](#alert-notifications).
 
 | Rule                                            | Fires when                                                                                    | Covers                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outbox events waiting over 5 minutes            | The oldest pending outbox event waited more than 300 s, for 30 s                              | The outbox worker: stopped, stuck, or Kafka refusing its producer. It is the only rule for the outbox worker's Kafka side.                                                                                                                                                                                |
+| Outbox events waiting over 5 minutes            | The oldest pending outbox event waited more than 300 s, for 30 s                              | The outbox worker: stopped, stuck, Kafka refusing its producer, or Kafka refusing one event. It is the only rule for the outbox worker's Kafka side. Steps in [its section](#outbox-events-waiting-over-5-minutes).                                                                                       |
 | Domain event sent to the DLQ                    | At least one event reached the dead letter topic in the last 24 hours                         | The consumer worker's failed events.                                                                                                                                                                                                                                                                      |
 | API 5xx responses above 5 %                     | More than 5 % of the requests in 5 minutes were 5xx, with at least 10 requests                | The API. The threshold is provisional: review it after the first week of prod traffic.                                                                                                                                                                                                                    |
 | MongoDB unreachable                             | A process saw no MongoDB heartbeat for more than 60 s, for 2 minutes                          | The API, the outbox worker and the consumer worker while they run.                                                                                                                                                                                                                                        |
@@ -86,8 +86,38 @@ All twelve rules filter `deployment_environment_name="prod"` in Grafana Cloud, s
 | Administrator role granted                      | An account received the `admin` role in the last 15 minutes; one alert per grant              | Any new administrator, intended or not. Severity `critical`. Steps in [its section](#administrator-role-granted).                                                                                                                                                                                         |
 | Registrations above 20 in 15 minutes            | More than 20 registrations with email and password over all clients in 15 minutes             | Bursts of accounts spread over many addresses, which can spend the daily email quota. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#registrations-above-20-in-15-minutes).                                                                           |
 | Password reset requests above 20 in 15 minutes  | More than 20 password reset requests over all clients in 15 minutes                           | Bursts of reset emails spread over many addresses, with the same effect. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#password-reset-requests-above-20-in-15-minutes).                                                                              |
+| Consumer worker stopped sending data            | The consumer worker sent no data for 15 minutes                                               | A consumer worker that is stopped or crashed, or whose telemetry fails. Severity `critical`. Steps in [its section](#consumer-worker-stopped-sending-data).                                                                                                                                               |
 
-The heartbeat rules read the gauge `agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"|"kafka"}`: seconds since the last successful heartbeat, or since start before the first one. A stopped or scaled-down service sends no data, and the rules treat that as OK.
+The heartbeat rules read the gauge `agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"|"kafka"}`: seconds since the last successful heartbeat, or since start before the first one. A stopped or scaled-down service sends no data, and those rules treat that as OK. The consumer worker is the exception: `Consumer worker stopped sending data` fires when it is silent.
+
+### Outbox events waiting over 5 minutes
+
+1. Look at the outbox worker service in Railway. If it does not run, read its last lines, fix the cause and start it: it sends the pending events by itself.
+2. Look for refused events in Loki:
+
+   ```logql
+   {deployment_environment_name="prod", service_name="outbox-worker"} |= "Outbox event refused by the broker"
+   ```
+
+   The entry gives `eventId`, `eventName` and the error of the broker. The worker writes it **once per event and process**, so search back to the last start of the worker. `Outbox events refused by the broker remain pending` gives how many there are.
+
+3. A refused event does not stop the others, but it **keeps this alert active and can hide a new problem**: the alert measures only the oldest pending event. While it is active, check that newer events are sent with the query of the [recovery runbook](event-delivery-recovery.md#find-the-pending-events).
+4. Correct the cause of the refusal (for example, the limit of the message size). The worker tries the event again every 30 s, and the alert resolves by itself.
+
+### Consumer worker stopped sending data
+
+The rule fires when the consumer worker sent no MongoDB heartbeat for 15 minutes. A deployment does not fire it. While the worker is stopped, no cascade, no reminder update and no like count happens; the events wait in Kafka.
+
+1. Look at the consumer worker service in Railway: running, crashed or stopped.
+2. If it runs, look for `telemetry` lines in its console. Only the export fails, and events are still handled. A revoked token or an outage of Grafana Cloud gives the same alert.
+3. If it does not run, read its last lines, fix the cause and start it.
+4. **Start it before 7 days pass.** From then on, Kafka can delete messages that nobody read, and they cannot be recovered from the broker.
+5. Check that the lag of the group `agro-domain-events-consumer` returns to 0.
+
+Limits:
+
+- A worker that crashes and starts again in a loop can still send data at each start. The rule does not fire until the platform stops restarting it.
+- `dev` never fires it, like the other rules.
 
 ### Administrator role granted
 

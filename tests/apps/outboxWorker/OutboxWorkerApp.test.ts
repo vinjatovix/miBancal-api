@@ -8,6 +8,7 @@ import type {
 } from '../../../src/apps/outboxWorker/container.js';
 import { OutboxWorkerApp } from '../../../src/apps/outboxWorker/OutboxWorkerApp.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { settle } from '../../Contexts/shared/application/outbox/__fixtures__/manualScheduler.js';
 import { buildFakeHeartbeatGauge } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/fakeHeartbeatGauge.js';
 
 const buildLogger = (): AppLogger => ({
@@ -21,6 +22,8 @@ const WORKER_CONFIG = {
   OUTBOX_WORKER_FALLBACK_BATCH_SIZE: 100,
   OUTBOX_WORKER_RECONNECT_INITIAL_MS: 500,
   OUTBOX_WORKER_RECONNECT_MAX_MS: 5000,
+  OUTBOX_WORKER_SWEEP_INTERVAL_MS: 30000,
+  OUTBOX_WORKER_SWEEP_MARGIN_MS: 10000,
   OUTBOX_WORKER_WATCHDOG_INTERVAL_MS: 5000,
   OUTBOX_WORKER_STALL_TIMEOUT_MS: 30000,
   watchdog: {
@@ -48,6 +51,11 @@ const buildHarness = () => {
   const watchdog = {
     start: jest.fn<void, []>(),
     stop: jest.fn<void, []>()
+  };
+
+  const sweeper = {
+    start: jest.fn<void, []>(),
+    stop: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
   };
 
   const lagGauge = {
@@ -81,6 +89,7 @@ const buildHarness = () => {
         resolve: jest.fn().mockImplementation((name: string) => {
           if (name === 'outboxTailer') return tailer;
           if (name === 'watchdog') return watchdog;
+          if (name === 'pendingEventSweeper') return sweeper;
           if (name === 'eventForwarder') return eventForwarder;
           if (name === 'outboxLagGauge') return lagGauge;
           if (name === 'dependencyHeartbeatGauge') return heartbeatGauge;
@@ -101,6 +110,7 @@ const buildHarness = () => {
     app,
     tailer,
     watchdog,
+    sweeper,
     lagGauge,
     heartbeatGauge,
     clientEvents,
@@ -151,25 +161,49 @@ describe('OutboxWorkerApp', () => {
     ).toEqual(['client', 'db', 'logger', 'workerConfig']);
   });
 
-  it('stops the watchdog, then the tailer, disconnects Kafka, and closes Mongo in order', async () => {
-    const { app, tailer, watchdog, eventForwarder, close } = buildHarness();
+  it('starts the search after connecting the Kafka forwarder', async () => {
+    const { app, sweeper, eventForwarder } = buildHarness();
+    const steps: string[] = [];
+    eventForwarder.connect.mockImplementation(async () => {
+      await settle();
+      steps.push('Kafka connected');
+    });
+    sweeper.start.mockImplementation(() => {
+      steps.push('search started');
+    });
+
+    await app.start();
+
+    expect(steps).toEqual(['Kafka connected', 'search started']);
+  });
+
+  it('stops the watchdog, the search and the live reader, disconnects Kafka, and closes Mongo, each once the previous one ended', async () => {
+    const { app, tailer, watchdog, sweeper, eventForwarder, close } =
+      buildHarness();
+    const stopped: string[] = [];
+    const record = (name: string) => async (): Promise<void> => {
+      stopped.push(`${name} stopping`);
+      await settle();
+      stopped.push(`${name} stopped`);
+    };
+    watchdog.stop.mockImplementation(() => {
+      stopped.push('watchdog');
+    });
+    sweeper.stop.mockImplementation(record('search'));
+    tailer.stop.mockImplementation(record('live reader'));
+    eventForwarder.disconnect.mockImplementation(record('Kafka'));
+    close.mockImplementation(record('MongoDB'));
 
     await app.start();
     await app.stop();
 
-    expect(watchdog.stop).toHaveBeenCalledTimes(1);
-    expect(tailer.stop).toHaveBeenCalledTimes(1);
-    expect(eventForwarder.disconnect).toHaveBeenCalledTimes(1);
-    expect(close).toHaveBeenCalledTimes(1);
-    const watchdogStopOrder =
-      watchdog.stop.mock.invocationCallOrder[0] ?? Infinity;
-    const tailerStopOrder = tailer.stop.mock.invocationCallOrder[0] ?? Infinity;
-    const disconnectOrder =
-      eventForwarder.disconnect.mock.invocationCallOrder[0] ?? Infinity;
-    const closeOrder = close.mock.invocationCallOrder[0] ?? Infinity;
-    expect(watchdogStopOrder).toBeLessThan(tailerStopOrder);
-    expect(tailerStopOrder).toBeLessThan(disconnectOrder);
-    expect(disconnectOrder).toBeLessThan(closeOrder);
+    expect(stopped).toEqual([
+      'watchdog',
+      ...['search stopping', 'search stopped'],
+      ...['live reader stopping', 'live reader stopped'],
+      ...['Kafka stopping', 'Kafka stopped'],
+      ...['MongoDB stopping', 'MongoDB stopped']
+    ]);
   });
 
   it('starts measuring the outbox lag once connected and the container is built', async () => {

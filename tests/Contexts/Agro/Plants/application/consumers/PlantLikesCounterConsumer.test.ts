@@ -7,14 +7,15 @@ import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/sh
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import type { ProcessedEventsRepository } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
+import { PlantLikeRepositoryMock } from '../../../PlantLikes/__mocks__/PlantLikeRepositoryMock.js';
+import { PlantLikeMother } from '../../../PlantLikes/domain/PlantLikeMother.js';
 
 describe('PlantLikesCounterConsumer', () => {
   const claim = jest.fn().mockResolvedValue(undefined);
   const has = jest.fn().mockResolvedValue(false);
   const count = jest.fn().mockResolvedValue(0);
 
-  const increment = jest.fn().mockResolvedValue(undefined);
-  const decrement = jest.fn().mockResolvedValue(undefined);
+  const storedCounts = new Map<string, number>();
   const getLikesCount = jest.fn().mockResolvedValue(0);
   const getLikesCounts = jest.fn().mockResolvedValue(new Map());
 
@@ -29,6 +30,7 @@ describe('PlantLikesCounterConsumer', () => {
   const warn = jest.fn();
   const error = jest.fn();
 
+  let plantLikeRepository: PlantLikeRepositoryMock;
   let consumer: PlantLikesCounterConsumer;
 
   beforeEach(() => {
@@ -38,8 +40,8 @@ describe('PlantLikesCounterConsumer', () => {
     has.mockResolvedValue(false);
     count.mockResolvedValue(0);
 
-    increment.mockResolvedValue(undefined);
-    decrement.mockResolvedValue(undefined);
+    storedCounts.clear();
+    plantLikeRepository = new PlantLikeRepositoryMock();
     getLikesCount.mockResolvedValue(0);
     getLikesCounts.mockResolvedValue(new Map());
 
@@ -55,8 +57,10 @@ describe('PlantLikesCounterConsumer', () => {
     };
 
     const plantLikesCounterRepository: PlantLikesCounterRepository = {
-      increment,
-      decrement,
+      setLikesCount: (plantId, count) => {
+        storedCounts.set(plantId, count);
+        return Promise.resolve();
+      },
       decrementMany: jest.fn(),
       getLikesCount,
       getLikesCounts
@@ -86,6 +90,7 @@ describe('PlantLikesCounterConsumer', () => {
     consumer = new PlantLikesCounterConsumer({
       processedEventsRepository,
       plantLikesCounterRepository,
+      plantLikeRepository,
       plantRepository,
       unitOfWork,
       logger
@@ -117,53 +122,54 @@ describe('PlantLikesCounterConsumer', () => {
     });
   });
 
+  const storeLikes = (plantId: string, total: number): void => {
+    plantLikeRepository.whenFindAllOwnedByReturn(
+      ...Array.from({ length: total }, () =>
+        PlantLikeMother.of(uuidv4(), plantId)
+      )
+    );
+  };
+
   describe('counter updates', () => {
-    it('applies increment and claims event id for a new plant.liked event', async () => {
+    it.each(['plant.liked', 'plant.unliked'])(
+      'stores the number of likes that exist and claims the event for a new %s event',
+      async (eventName) => {
+        const plantId = uuidv4();
+        storeLikes(plantId, 3);
+        storeLikes(uuidv4(), 2);
+        const envelope = buildEnvelope(eventName, plantId);
+
+        await consumer.handle(envelope);
+
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(claim).toHaveBeenCalledWith(
+          'plant-likes-counter',
+          envelope.eventId
+        );
+        expect(storedCounts.get(plantId)).toBe(3);
+        expect(info).toHaveBeenCalledWith(
+          'Domain event applied',
+          expect.objectContaining({
+            eventId: envelope.eventId,
+            eventName,
+            aggregateId: plantId
+          })
+        );
+      }
+    );
+
+    it('leaves zero when an unlike is handled before its like and no like is stored', async () => {
       const plantId = uuidv4();
-      const envelope = buildEnvelope('plant.liked', plantId);
 
-      await consumer.handle(envelope);
+      await consumer.handle(buildEnvelope('plant.unliked', plantId));
+      await consumer.handle(buildEnvelope('plant.liked', plantId));
 
-      expect(run).toHaveBeenCalledTimes(1);
-      expect(claim).toHaveBeenCalledWith(
-        'plant-likes-counter',
-        envelope.eventId
-      );
-      expect(increment).toHaveBeenCalledWith(plantId);
-      expect(info).toHaveBeenCalledWith(
-        'Domain event applied',
-        expect.objectContaining({
-          eventId: envelope.eventId,
-          eventName: 'plant.liked',
-          aggregateId: plantId
-        })
-      );
-    });
-
-    it('applies decrement and claims event id for a new plant.unliked event', async () => {
-      const plantId = uuidv4();
-      const envelope = buildEnvelope('plant.unliked', plantId);
-
-      await consumer.handle(envelope);
-
-      expect(run).toHaveBeenCalledTimes(1);
-      expect(claim).toHaveBeenCalledWith(
-        'plant-likes-counter',
-        envelope.eventId
-      );
-      expect(decrement).toHaveBeenCalledWith(plantId);
-      expect(info).toHaveBeenCalledWith(
-        'Domain event applied',
-        expect.objectContaining({
-          eventId: envelope.eventId,
-          eventName: 'plant.unliked',
-          aggregateId: plantId
-        })
-      );
+      expect(storedCounts.get(plantId)).toBe(0);
     });
 
     it('falls back to aggregateId when payload has no plantId', async () => {
       const aggregateId = uuidv4();
+      storeLikes(aggregateId, 1);
       const envelope: KafkaDomainEventEnvelope = {
         eventId: uuidv7(),
         eventName: 'plant.liked',
@@ -177,7 +183,7 @@ describe('PlantLikesCounterConsumer', () => {
 
       await consumer.handle(envelope);
 
-      expect(increment).toHaveBeenCalledWith(aggregateId);
+      expect(storedCounts.get(aggregateId)).toBe(1);
     });
 
     it('claims event without modifying counter when target plant does not exist', async () => {
@@ -191,7 +197,7 @@ describe('PlantLikesCounterConsumer', () => {
         'plant-likes-counter',
         envelope.eventId
       );
-      expect(increment).not.toHaveBeenCalled();
+      expect(storedCounts.has(plantId)).toBe(false);
       expect(info).toHaveBeenCalledWith(
         'Domain event target plant not found; acknowledged without counter update',
         expect.objectContaining({

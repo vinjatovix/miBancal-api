@@ -9,7 +9,9 @@ import { createError } from '../../../shared/errors/index.js';
 import { loadEnvFile } from '../../../shared/infrastructure/config/loadEnvFile.js';
 import { readSessionDuration } from '../../../shared/infrastructure/config/sessionDuration.js';
 
-const DEFAULT_TOPIC_RETENTION_SECONDS = 604800; // 7 days
+// Seven days of topic retention plus up to seven more of an open segment, which
+// Kafka does not delete.
+const DEFAULT_TOPIC_RETENTION_SECONDS = 1209600;
 
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_RETRY_DELAYS_MS = '5000,30000,300000';

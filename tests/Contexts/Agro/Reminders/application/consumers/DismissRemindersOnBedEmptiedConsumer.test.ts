@@ -27,7 +27,10 @@ import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { ReminderRepositoryMock } from '../../__mocks__/ReminderRepositoryMock.js';
-import { ReminderMother } from '../../domain/mothers/ReminderMother.js';
+import {
+  ReminderMother,
+  type ReminderOverrides
+} from '../../domain/mothers/ReminderMother.js';
 
 const CONSUMER_NAME = 'bed-emptied-reminder-dismissal';
 const LEFT_AT = new Date('2026-12-08T10:15:30.000Z');
@@ -127,12 +130,18 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
       payload
     );
 
-  const bedReminderOfType = (type: ReminderType): Reminder => {
-    const reminder = ReminderMother.forBed(bedId, { userId: ownerId, type });
+  const storedBedReminder = (overrides: ReminderOverrides): Reminder => {
+    const reminder = ReminderMother.forBed(bedId, {
+      userId: ownerId,
+      ...overrides
+    });
     reminderRepository.addToStorage(reminder);
 
     return reminder;
   };
+
+  const bedReminderOfType = (type: ReminderType): Reminder =>
+    storedBedReminder({ type });
 
   const statusOf = (reminder: Reminder): string | undefined =>
     reminderRepository.getStored(reminder.id)?.status;
@@ -227,6 +236,42 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
       'Domain event applied',
       expect.objectContaining({ dismissedReminders: 0 })
     );
+  });
+
+  it.each([
+    ['removal', cropRemovedEnvelope],
+    ['move', cropMovedOutEnvelope]
+  ])(
+    'keeps a reminder created after the bed was emptied when the %s arrives late',
+    async (_case, envelopeOf) => {
+      const earlier = storedBedReminder({
+        createdAt: new Date(LEFT_AT.getTime() - 1)
+      });
+      const later = storedBedReminder({
+        createdAt: new Date(LEFT_AT.getTime() + 1)
+      });
+
+      await consumer.handle(envelopeOf());
+
+      expect(statusOf(earlier)).toBe('dismissed');
+      expect(statusOf(later)).toBe('pending');
+    }
+  );
+
+  it('dismisses no reminder of a replanted bed when the event arrives late', async () => {
+    const earlier = storedBedReminder({
+      createdAt: new Date(LEFT_AT.getTime() - 1)
+    });
+    const later = storedBedReminder({
+      createdAt: new Date(LEFT_AT.getTime() + 1)
+    });
+    plantInstanceRepository.addToStorage(
+      PlantInstanceMother.create({ userId: ownerId, bedId })
+    );
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect([earlier, later].map(statusOf)).toEqual(['pending', 'pending']);
   });
 
   it('leaves the reminders of a bed that still holds a crop', async () => {

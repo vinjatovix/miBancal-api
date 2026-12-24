@@ -3,11 +3,7 @@ import type { PlantLikesCounterRepository } from '../../../../../src/Contexts/Ag
 export class PlantLikesCounterReaderFake implements PlantLikesCounterRepository {
   private readonly counts = new Map<string, number>();
 
-  public increment(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  public decrement(): Promise<void> {
+  public setLikesCount(): Promise<void> {
     return Promise.resolve();
   }
 
