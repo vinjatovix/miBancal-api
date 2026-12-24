@@ -2,6 +2,7 @@ import { asClass } from 'awilix';
 import { type Binary, Collection, type Db } from 'mongodb';
 import type { PlantLikesCounterRepository } from '../../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import { MongoPlantLikesCounterRepository } from '../../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
+import type { UnitOfWork } from '../../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { toMongoId } from '../../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
   createDbTestContext,
@@ -76,47 +77,43 @@ describe('MongoPlantLikesCounterRepository (integration)', () => {
     await context.close();
   });
 
-  describe('increment', () => {
-    it('increases likesCount by one on an existing plant', async () => {
-      await insertPlant(0);
+  describe('setLikesCount', () => {
+    it.each([
+      { scenario: 'replaces a stored count', seedCount: 7, count: 2 },
+      { scenario: 'stores zero', seedCount: 1, count: 0 },
+      {
+        scenario: 'stores the count on a plant without the field',
+        seedCount: undefined,
+        count: 3
+      }
+    ])('$scenario', async ({ seedCount, count }) => {
+      await insertPlant(seedCount);
 
-      await repository.increment(plantId);
+      await repository.setLikesCount(plantId, count);
 
-      expect(await storedLikesCount()).toBe(1);
+      expect(await storedLikesCount()).toBe(count);
     });
 
-    it('initializes likesCount to one on a plant without the field', async () => {
-      await insertPlant();
+    it('stores nothing when its unit of work fails', async () => {
+      const failure = new TypeError('claim lost');
+      const unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
+      await insertPlant(7);
 
-      await repository.increment(plantId);
+      await expect(
+        unitOfWork.run(async () => {
+          await repository.setLikesCount(plantId, 2);
+          throw failure;
+        })
+      ).rejects.toBe(failure);
 
-      expect(await storedLikesCount()).toBe(1);
-    });
-  });
-
-  describe('decrement', () => {
-    it('decreases likesCount by one on a plant with likes', async () => {
-      await insertPlant(2);
-
-      await repository.decrement(plantId);
-
-      expect(await storedLikesCount()).toBe(1);
+      expect(await storedLikesCount()).toBe(7);
     });
 
-    it('never drives likesCount below zero when counter is already zero', async () => {
-      await insertPlant(0);
-
-      await repository.decrement(plantId);
-
-      expect(await storedLikesCount()).toBe(0);
-    });
-
-    it('leaves document unchanged when likesCount field does not exist', async () => {
-      await insertPlant();
-
-      await repository.decrement(plantId);
+    it('creates nothing for a plant that does not exist', async () => {
+      await repository.setLikesCount(plantId, 1);
 
       expect(await storedLikesCount()).toBeUndefined();
+      await expect(db.collection('plants').countDocuments()).resolves.toBe(0);
     });
   });
 

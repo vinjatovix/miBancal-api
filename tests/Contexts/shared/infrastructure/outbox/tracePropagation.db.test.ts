@@ -22,11 +22,16 @@ import {
   RetryRouter
 } from '../../../../../src/Contexts/shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../../src/Contexts/shared/application/interfaces/index.js';
-import type { OutboxRepository } from '../../../../../src/Contexts/shared/application/outbox/index.js';
+import {
+  LiveReaderHealth,
+  OutboxEventDelivery,
+  type OutboxRepository
+} from '../../../../../src/Contexts/shared/application/outbox/index.js';
 import { KafkaMessagePublisher } from '../../../../../src/Contexts/shared/infrastructure/consumers/index.js';
 import {
   ChangeStreamOutboxTailer,
-  KafkaEventBusAdapter
+  KafkaEventBusAdapter,
+  MonotonicWatchdogClock
 } from '../../../../../src/Contexts/shared/infrastructure/outbox/index.js';
 import { MongoOutboxDispatchRepository } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoOutboxDispatchRepository.js';
 import { MongoOutboxProgressRepository } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoOutboxProgressRepository.js';
@@ -147,22 +152,7 @@ const buildApp = (): ConsumerWorkerApp => {
   });
   const retryContext = new RetryContext({ retry });
   const registrations: Record<string, unknown> = {
-    // Reads the topics from their start, so no message can slip past the join.
-    kafkaConsumer: {
-      connect: () => consumer.connect(),
-      disconnect: () => consumer.disconnect(),
-      subscribe: (subscription: { topics: string[] }) =>
-        consumer.subscribe({ ...subscription, fromBeginning: true }),
-      run: (config: Parameters<Consumer['run']>[0]) => consumer.run(config),
-      pause: (topics: Parameters<Consumer['pause']>[0]) =>
-        consumer.pause(topics),
-      seek: (position: Parameters<Consumer['seek']>[0]) =>
-        consumer.seek(position),
-      resume: (topics: Parameters<Consumer['resume']>[0]) =>
-        consumer.resume(topics),
-      events: consumer.events,
-      on: consumer.on.bind(consumer)
-    },
+    kafkaConsumer: consumer,
     dependencyHeartbeatGauge: buildFakeHeartbeatGauge(),
     consumerGroupMetrics: buildFakeConsumerGroupMetrics(),
     kafkaRetryProducer: retryProducer,
@@ -216,16 +206,25 @@ const buildApp = (): ConsumerWorkerApp => {
 const startTailer = async (): Promise<() => Promise<void>> => {
   const tailer = new ChangeStreamOutboxTailer({
     outboxCollection: dbContext.db.collection('outbox'),
-    eventForwarder: adapter,
+    outboxEventDelivery: new OutboxEventDelivery({
+      eventForwarder: adapter,
+      outboxDispatchRepository: new MongoOutboxDispatchRepository({
+        db: dbContext.db
+      }),
+      clock: new MonotonicWatchdogClock(),
+      logger: noopLogger()
+    }),
     outboxProgressRepository: new MongoOutboxProgressRepository({
       db: dbContext.db
     }),
-    outboxDispatchRepository: new MongoOutboxDispatchRepository({
-      db: dbContext.db
+    pendingEventSweeper: { trigger: () => undefined },
+    liveReaderHealth: new LiveReaderHealth({
+      clock: new MonotonicWatchdogClock(),
+      now: Date.now,
+      marginMs: 10_000
     }),
     logger: noopLogger(),
     workerConfig: {
-      OUTBOX_WORKER_FALLBACK_BATCH_SIZE: 100,
       OUTBOX_WORKER_RECONNECT_INITIAL_MS: 10,
       OUTBOX_WORKER_RECONNECT_MAX_MS: 20
     }

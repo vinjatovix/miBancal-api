@@ -1,4 +1,4 @@
-import type { Db } from 'mongodb';
+import type { Db, Document } from 'mongodb';
 
 import type { OutboxDispatchRepository } from '../../../application/outbox/index.js';
 import { MongoRepository } from './MongoRepository.js';
@@ -33,5 +33,16 @@ export class MongoOutboxDispatchRepository
         { $set: { processedAt: dispatchedAt } }
       )
     );
+  }
+
+  public async isDispatched(eventId: string): Promise<boolean> {
+    const dispatched = await this.handleMongoError(() =>
+      this.collection().findOne(
+        { _id: eventId, processedAt: { $ne: null } } as Document,
+        { projection: { _id: 1 } }
+      )
+    );
+
+    return dispatched !== null;
   }
 }

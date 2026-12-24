@@ -1,19 +1,29 @@
 import type { AppLogger } from '../../plugins/logger.plugin.js';
-import type { OutboxPendingWorkChecker } from './OutboxPendingWorkChecker.js';
+import type { LiveReaderHealth } from './LiveReaderHealth.js';
+import type { OutboxEventDelivery } from './OutboxEventDelivery.js';
 import type { OutboxTailer } from './OutboxTailer.js';
 import type { OutboxTailerStatus } from './OutboxTailerStatus.js';
+import type { PendingOutboxReader } from './PendingOutboxReader.js';
 import type { WatchdogClock } from './WatchdogClock.js';
 import type { WatchdogScheduler } from './WatchdogScheduler.js';
 
 export interface OutboxWatchdogConfig {
   intervalMs: number;
   stallTimeoutMs: number;
+  /** Age from which the search should already have sent an event. */
+  overdueAfterMs: number;
 }
 
 export interface OutboxWatchdogDependencies {
   tailer: OutboxTailer;
-  pendingChecker: OutboxPendingWorkChecker;
+  pendingOutboxReader: Pick<PendingOutboxReader, 'hasOverdue'>;
+  delivery: Pick<
+    OutboxEventDelivery,
+    'settledAttempts' | 'refusedIds' | 'lastDeliveredAt'
+  >;
+  liveReaderHealth: Pick<LiveReaderHealth, 'silentForMs'>;
   clock: WatchdogClock;
+  now: () => number;
   scheduler: WatchdogScheduler;
   logger: AppLogger;
   exit: (code: number) => void;
@@ -22,32 +32,39 @@ export interface OutboxWatchdogDependencies {
 
 export class OutboxWatchdog {
   private readonly tailer: OutboxTailer;
-  private readonly pendingChecker: OutboxPendingWorkChecker;
+  private readonly pendingOutboxReader: Pick<PendingOutboxReader, 'hasOverdue'>;
+  private readonly delivery: OutboxWatchdogDependencies['delivery'];
+  private readonly liveReaderHealth: Pick<LiveReaderHealth, 'silentForMs'>;
   private readonly clock: WatchdogClock;
+  private readonly now: () => number;
   private readonly scheduler: WatchdogScheduler;
   private readonly logger: AppLogger;
   private readonly exit: (code: number) => void;
   private readonly config: OutboxWatchdogConfig;
 
-  private startedAt = 0;
   private stopped = true;
   private isTicking = false;
-  private lastSeenForwardedId: string | undefined;
-  private lastProgressAt: number | undefined;
-  private pendingObservedAt: number | undefined;
+  private lastSeenSettledAttempts = 0;
+  private stalledSince: number | undefined;
 
   constructor({
     tailer,
-    pendingChecker,
+    pendingOutboxReader,
+    delivery,
+    liveReaderHealth,
     clock,
+    now,
     scheduler,
     logger,
     exit,
     config
   }: OutboxWatchdogDependencies) {
     this.tailer = tailer;
-    this.pendingChecker = pendingChecker;
+    this.pendingOutboxReader = pendingOutboxReader;
+    this.delivery = delivery;
+    this.liveReaderHealth = liveReaderHealth;
     this.clock = clock;
+    this.now = now;
     this.scheduler = scheduler;
     this.logger = logger;
     this.exit = exit;
@@ -55,10 +72,8 @@ export class OutboxWatchdog {
   }
 
   public start(): void {
-    this.startedAt = this.clock.now();
-    this.lastProgressAt = this.startedAt;
-    this.lastSeenForwardedId = undefined;
-    this.pendingObservedAt = undefined;
+    this.lastSeenSettledAttempts = this.delivery.settledAttempts;
+    this.stalledSince = undefined;
     this.stopped = false;
     this.scheduler.start(this.config.intervalMs, () => {
       void this.tick();
@@ -86,52 +101,42 @@ export class OutboxWatchdog {
   private async evaluateTick(): Promise<void> {
     const status = this.tailer.status();
     if (!status.running) {
-      this.handleStoppedTailer(status);
+      this.exitForStoppedTailer(status);
       return;
     }
 
-    this.trackProgress(status.lastForwardedId);
-
-    const pending = await this.checkPendingWork(status.lastForwardedId);
-    if (pending === undefined || this.stopped) {
+    const silentForMs = this.liveReaderHealth.silentForMs() ?? 0;
+    if (silentForMs > this.config.stallTimeoutMs) {
+      this.exitForSilentReader(status, silentForMs);
       return;
     }
 
-    if (!pending) {
-      this.pendingObservedAt = undefined;
+    if (this.hasSettledSinceLastCheck()) this.stalledSince = undefined;
+
+    const overdue = await this.hasOverdueEvents();
+    if (overdue === undefined || this.stopped) return;
+    if (!overdue) {
+      this.stalledSince = undefined;
       return;
     }
 
     this.checkStall(status);
   }
 
-  private handleStoppedTailer(status: OutboxTailerStatus): void {
-    this.logger.error('Outbox worker tailer stopped unexpectedly', undefined, {
-      running: false,
-      lastForwardedId: status.lastForwardedId,
-      lastProgressAt: (
-        status.lastForwardedAt ?? status.startedAt
-      )?.toISOString()
-    });
-    this.exit(1);
+  private hasSettledSinceLastCheck(): boolean {
+    const { settledAttempts } = this.delivery;
+    const settled = settledAttempts !== this.lastSeenSettledAttempts;
+    this.lastSeenSettledAttempts = settledAttempts;
+
+    return settled;
   }
 
-  private trackProgress(lastForwardedId?: string): void {
-    if (
-      this.lastSeenForwardedId !== undefined &&
-      lastForwardedId !== this.lastSeenForwardedId
-    ) {
-      this.lastProgressAt = this.clock.now();
-      this.pendingObservedAt = undefined;
-    }
-    this.lastSeenForwardedId = lastForwardedId;
-  }
-
-  private async checkPendingWork(
-    lastForwardedId?: string
-  ): Promise<boolean | undefined> {
+  private async hasOverdueEvents(): Promise<boolean | undefined> {
     try {
-      return await this.pendingChecker.hasPendingWork(lastForwardedId);
+      return await this.pendingOutboxReader.hasOverdue({
+        storedBefore: new Date(this.now() - this.config.overdueAfterMs),
+        exceptIds: [...this.delivery.refusedIds]
+      });
     } catch (error) {
       this.logger.warn('Outbox watchdog pending work check failed', error);
       return undefined;
@@ -140,27 +145,53 @@ export class OutboxWatchdog {
 
   private checkStall(status: OutboxTailerStatus): void {
     const now = this.clock.now();
-    this.pendingObservedAt ??= now;
-    const referenceAt = Math.max(
-      this.lastProgressAt ?? this.startedAt,
-      this.pendingObservedAt
-    );
-    const elapsed = now - referenceAt;
+    this.stalledSince ??= now;
+    const elapsedMs = now - this.stalledSince;
+    if (elapsedMs <= this.config.stallTimeoutMs) return;
 
-    if (elapsed > this.config.stallTimeoutMs) {
-      this.logger.error(
-        'Outbox worker forwarding stalled with pending work',
-        undefined,
-        {
-          elapsedMs: elapsed,
-          stallTimeoutMs: this.config.stallTimeoutMs,
-          lastForwardedId: status.lastForwardedId,
-          lastProgressAt: (
-            status.lastForwardedAt ?? status.startedAt
-          )?.toISOString()
-        }
-      );
-      this.exit(1);
-    }
+    this.logger.error(
+      'Outbox worker forwarding stalled with pending work',
+      undefined,
+      {
+        elapsedMs,
+        stallTimeoutMs: this.config.stallTimeoutMs,
+        ...this.lastDelivery(status)
+      }
+    );
+    this.exit(1);
+  }
+
+  private exitForStoppedTailer(status: OutboxTailerStatus): void {
+    this.logger.error('Outbox worker tailer stopped unexpectedly', undefined, {
+      running: false,
+      ...this.lastDelivery(status)
+    });
+    this.exit(1);
+  }
+
+  private exitForSilentReader(
+    { lastForwardedId }: OutboxTailerStatus,
+    silentForMs: number
+  ): void {
+    this.logger.error(
+      'Outbox live reader stopped receiving events',
+      undefined,
+      {
+        silentForMs,
+        stallTimeoutMs: this.config.stallTimeoutMs,
+        lastForwardedId
+      }
+    );
+    this.exit(1);
+  }
+
+  private lastDelivery({ lastForwardedId }: OutboxTailerStatus): {
+    lastForwardedId: string | undefined;
+    lastDeliveredAt: string | undefined;
+  } {
+    return {
+      lastForwardedId,
+      lastDeliveredAt: this.delivery.lastDeliveredAt?.toISOString()
+    };
   }
 }

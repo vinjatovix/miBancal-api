@@ -6,12 +6,14 @@ import {
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import type { ProcessedEventsRepository } from '../../../../shared/domain/events/index.js';
 import type { AppLogger } from '../../../../shared/plugins/index.js';
+import type { PlantLikeRepository } from '../../../PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
 import type { PlantLikesCounterRepository } from '../../domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import type { PlantRepository } from '../../domain/repositories/interfaces/PlantRepository.js';
 
 export type PlantLikesCounterConsumerDependencies = {
   processedEventsRepository: ProcessedEventsRepository;
   plantLikesCounterRepository: PlantLikesCounterRepository;
+  plantLikeRepository: PlantLikeRepository;
   plantRepository: PlantRepository;
   unitOfWork: UnitOfWork;
   logger: AppLogger;
@@ -29,17 +31,20 @@ export class PlantLikesCounterConsumer extends IdempotentDomainEventConsumer<Pla
   ]);
 
   private readonly plantLikesCounterRepository: PlantLikesCounterRepository;
+  private readonly plantLikeRepository: PlantLikeRepository;
   private readonly plantRepository: PlantRepository;
 
   constructor({
     processedEventsRepository,
     plantLikesCounterRepository,
+    plantLikeRepository,
     plantRepository,
     unitOfWork,
     logger
   }: PlantLikesCounterConsumerDependencies) {
     super({ processedEventsRepository, unitOfWork, logger });
     this.plantLikesCounterRepository = plantLikesCounterRepository;
+    this.plantLikeRepository = plantLikeRepository;
     this.plantRepository = plantRepository;
   }
 
@@ -67,11 +72,10 @@ export class PlantLikesCounterConsumer extends IdempotentDomainEventConsumer<Pla
       return {};
     }
 
-    if (eventName === 'plant.liked') {
-      await this.plantLikesCounterRepository.increment(plantId);
-    } else if (eventName === 'plant.unliked') {
-      await this.plantLikesCounterRepository.decrement(plantId);
-    }
+    await this.plantLikesCounterRepository.setLikesCount(
+      plantId,
+      await this.plantLikeRepository.countForPlant(plantId)
+    );
 
     return {};
   }

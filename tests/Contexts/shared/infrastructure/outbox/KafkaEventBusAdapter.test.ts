@@ -1,12 +1,15 @@
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
+import { KafkaJSConnectionError, KafkaJSError } from 'kafkajs';
 
-import type { OutboxRecord } from '../../../../../src/Contexts/shared/application/outbox/index.js';
+import {
+  EventRefusedError,
+  type OutboxRecord
+} from '../../../../../src/Contexts/shared/application/outbox/index.js';
 import {
   KafkaEventBusAdapter,
   type KafkaForwarderConfig
 } from '../../../../../src/Contexts/shared/infrastructure/outbox/index.js';
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/logger.plugin.js';
-import { createError } from '../../../../../src/shared/errors/index.js';
 import {
   startTestTracing,
   type TestTracing
@@ -36,7 +39,10 @@ const buildAdmin = () => ({
   connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
   disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
   listTopics: jest.fn<Promise<string[]>, []>().mockResolvedValue([]),
-  createTopics: jest.fn<Promise<boolean>, [unknown]>().mockResolvedValue(true)
+  createTopics: jest.fn<Promise<boolean>, [unknown]>().mockResolvedValue(true),
+  fetchTopicMetadata: jest
+    .fn<Promise<unknown>, [unknown]>()
+    .mockResolvedValue({ topics: [] })
 });
 
 const buildAdapter = (
@@ -145,7 +151,9 @@ describe('KafkaEventBusAdapter', () => {
 
     it('rejects when the producer fails to publish', async () => {
       const producer = buildProducer();
-      producer.send.mockRejectedValue(new Error('broker unavailable'));
+      producer.send.mockRejectedValue(
+        new KafkaJSConnectionError('broker unavailable')
+      );
       const adapter = buildAdapter(producer, buildAdmin());
 
       await expect(adapter.forward(record())).rejects.toThrow(
@@ -241,7 +249,7 @@ describe('KafkaEventBusAdapter', () => {
       it('marks the span as failed and still rejects when the send fails', async () => {
         const producer = buildProducer();
         producer.send.mockRejectedValue(
-          createError.internal('broker unavailable')
+          new KafkaJSConnectionError('broker unavailable')
         );
 
         await expect(
@@ -322,6 +330,123 @@ describe('KafkaEventBusAdapter', () => {
       await adapter.disconnect();
 
       expect(producer.disconnect).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('failure of a send', () => {
+    const protocolError = (type: string): Error =>
+      Object.assign(new KafkaJSError(type), { type });
+
+    const wrapped = (cause: Error): Error =>
+      new TypeError('retries exceeded', { cause });
+
+    const failSendWith = (error: Error) => {
+      const producer = buildProducer();
+      producer.send.mockRejectedValue(error);
+      const admin = buildAdmin();
+
+      return { adapter: buildAdapter(producer, admin), admin };
+    };
+
+    it.each([
+      'MESSAGE_TOO_LARGE',
+      'RECORD_LIST_TOO_LARGE',
+      'INVALID_RECORD',
+      'INVALID_TIMESTAMP'
+    ])('counts %s as a refusal of the event', async (type) => {
+      for (const error of [protocolError(type), wrapped(protocolError(type))]) {
+        const { adapter, admin } = failSendWith(error);
+
+        const failure = await adapter
+          .forward(record())
+          .catch((caught: unknown) => caught);
+
+        expect(failure).toBeInstanceOf(EventRefusedError);
+        expect(failure).toMatchObject({
+          eventId: record().eventId,
+          cause: error
+        });
+        expect(admin.connect).not.toHaveBeenCalled();
+      }
+    });
+
+    it('counts a payload that cannot be serialized as a refusal, without sending', async () => {
+      const producer = buildProducer();
+      const adapter = buildAdapter(producer, buildAdmin());
+      const payload: Record<string, unknown> = {};
+      payload.self = payload;
+
+      await expect(adapter.forward(record({ payload }))).rejects.toBeInstanceOf(
+        EventRefusedError
+      );
+
+      expect(producer.send).not.toHaveBeenCalled();
+    });
+
+    it('keeps a connection error as an unavailable broker without asking it', async () => {
+      const connectionError = new KafkaJSConnectionError('socket closed');
+      for (const error of [connectionError, wrapped(connectionError)]) {
+        const { adapter, admin } = failSendWith(error);
+
+        await expect(adapter.forward(record())).rejects.toBe(error);
+
+        expect(admin.connect).not.toHaveBeenCalled();
+      }
+    });
+
+    it('counts any other error as a refusal when the broker answers', async () => {
+      const { adapter, admin } = failSendWith(
+        protocolError('TOPIC_AUTHORIZATION_FAILED')
+      );
+
+      await expect(adapter.forward(record())).rejects.toBeInstanceOf(
+        EventRefusedError
+      );
+
+      expect(admin.fetchTopicMetadata).toHaveBeenCalledWith({
+        topics: ['agro.domain.events']
+      });
+      expect(admin.disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['connect', 'fetchTopicMetadata'] as const)(
+      'keeps any other error as an unavailable broker when its %s fails',
+      async (step) => {
+        const error = protocolError('REQUEST_TIMED_OUT');
+        const { adapter, admin } = failSendWith(error);
+        admin[step].mockRejectedValue(new TypeError('no answer'));
+
+        await expect(adapter.forward(record())).rejects.toBe(error);
+
+        expect(admin.disconnect).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it('shares one question to the broker between two failures at once', async () => {
+      const { adapter, admin } = failSendWith(protocolError('UNKNOWN'));
+
+      const failures = await Promise.allSettled([
+        adapter.forward(record({ eventId: 'event-1' })),
+        adapter.forward(record({ eventId: 'event-2' }))
+      ]);
+
+      expect(failures).toEqual([
+        {
+          status: 'rejected',
+          reason: expect.objectContaining({ eventId: 'event-1' }) as unknown
+        },
+        {
+          status: 'rejected',
+          reason: expect.objectContaining({ eventId: 'event-2' }) as unknown
+        }
+      ]);
+      expect(admin.connect).toHaveBeenCalledTimes(1);
+      expect(admin.disconnect).toHaveBeenCalledTimes(1);
+
+      await expect(adapter.forward(record())).rejects.toBeInstanceOf(
+        EventRefusedError
+      );
+      expect(admin.connect).toHaveBeenCalledTimes(2);
     });
   });
 });

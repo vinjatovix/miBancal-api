@@ -51,8 +51,10 @@ Replaying is **safe and idempotent**:
 
 - If the cascade previously did not commit, no claim `location-deleted-contents-cascade#<eventId>` exists in `processed_events`, so the consumer applies the cascade now.
 - If it already committed, the claim is present and the consumer skips execution.
-- Even if the claim TTL expired (14 days), the cascade is idempotent and avoids rewriting already-deleted beds or greenhouses.
+- Even if the claim TTL expired (35 days), the cascade is idempotent and avoids rewriting already-deleted beds or greenhouses.
 - Downstream `bed.deleted` events staged by the replay will follow their own independent idempotency checks (see [bed-deleted-crop-cascade.md](./bed-deleted-crop-cascade.md)).
+
+The effect of this event does not repeat even after its claim expires. For any other event, respect the [replay limit](event-delivery-recovery.md#replay-an-event-by-hand): 21 days after it was first handled.
 
 ### 4. Verify
 

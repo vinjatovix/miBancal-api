@@ -154,7 +154,10 @@ export class ConsumerWorkerApp {
     this.logger.info('Kafka consumer connected');
 
     const topics = this.subscriptionTopics();
-    await this.consumer.subscribe({ topics, fromBeginning: false });
+    // Only for a partition whose saved position is missing or already deleted:
+    // starting at its end would skip, with no error, what was published while
+    // the worker was stopped.
+    await this.consumer.subscribe({ topics, fromBeginning: true });
     this.logger.info('Kafka consumer subscribed', { topics });
 
     this.consumer.on(this.consumer.events.HEARTBEAT, () => {

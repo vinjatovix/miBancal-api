@@ -1,6 +1,9 @@
+import kafkajs from 'kafkajs';
+
 import {
   type ConnectableEventForwarder,
   derivePartitionKey,
+  EventRefusedError,
   type OutboxRecord
 } from '../../application/outbox/index.js';
 import type { AppLogger } from '../../plugins/logger.plugin.js';
@@ -10,6 +13,9 @@ import {
   extractTraceContext,
   toTraceHeaders
 } from '../telemetry/traceContext.js';
+
+// Node cannot see the error classes of this CommonJS package as named exports.
+const { KafkaJSConnectionError } = kafkajs;
 
 export type KafkaMessage = {
   key: string;
@@ -40,6 +46,7 @@ export type KafkaAdminLike = {
       replicationFactor: number;
     }[];
   }): Promise<boolean>;
+  fetchTopicMetadata(options: { topics: string[] }): Promise<unknown>;
 };
 
 export type KafkaForwarderConfig = {
@@ -65,6 +72,32 @@ type MessageValue = {
   causationId?: string;
 };
 
+// The broker answered these about the message itself, so no other event is
+// affected.
+const REFUSED_MESSAGE_TYPES: ReadonlySet<unknown> = new Set([
+  'MESSAGE_TOO_LARGE',
+  'RECORD_LIST_TOO_LARGE',
+  'INVALID_RECORD',
+  'INVALID_TIMESTAMP'
+]);
+
+const withCauses = (error: unknown): Error[] => {
+  const chain: Error[] = [];
+  let current = error;
+  while (current instanceof Error && !chain.includes(current)) {
+    chain.push(current);
+    current = current.cause;
+  }
+
+  return chain;
+};
+
+const describesTheMessage = (error: Error): boolean =>
+  'type' in error && REFUSED_MESSAGE_TYPES.has(error.type);
+
+const isConnectionFailure = (error: Error): boolean =>
+  error instanceof KafkaJSConnectionError;
+
 const resolveAcks = (acks: string): number => {
   if (acks === '0') {
     return 0;
@@ -83,6 +116,7 @@ export class KafkaEventBusAdapter implements ConnectableEventForwarder {
   private readonly topicPartitions: number;
   private readonly replicationFactor: number;
   private readonly acks: number;
+  private brokerCheck: Promise<boolean> | undefined;
 
   constructor({
     kafkaProducer,
@@ -117,19 +151,60 @@ export class KafkaEventBusAdapter implements ConnectableEventForwarder {
     await runInSpan(
       { ...span, parent: extractTraceContext(record.traceContext) },
       async () => {
-        await this.producer.send({
-          topic: this.topic,
-          acks: this.acks,
-          messages: [
-            {
-              key: derivePartitionKey(record),
-              value: JSON.stringify(this.toMessageValue(record)),
-              headers: toTraceHeaders()
-            }
-          ]
-        });
+        const message = this.buildMessage(record);
+        try {
+          await this.producer.send({
+            topic: this.topic,
+            acks: this.acks,
+            messages: [message]
+          });
+        } catch (error) {
+          throw (await this.refuses(error))
+            ? new EventRefusedError(record.eventId, error)
+            : error;
+        }
       }
     );
+  }
+
+  private buildMessage(record: OutboxRecord): KafkaMessage {
+    try {
+      return {
+        key: derivePartitionKey(record),
+        value: JSON.stringify(this.toMessageValue(record)),
+        headers: toTraceHeaders()
+      };
+    } catch (error) {
+      throw new EventRefusedError(record.eventId, error);
+    }
+  }
+
+  private async refuses(error: unknown): Promise<boolean> {
+    const chain = withCauses(error);
+    if (chain.some(describesTheMessage)) return true;
+    if (chain.some(isConnectionFailure)) return false;
+
+    return this.brokerAnswers();
+  }
+
+  private brokerAnswers(): Promise<boolean> {
+    this.brokerCheck ??= this.requestTopicMetadata().finally(() => {
+      this.brokerCheck = undefined;
+    });
+
+    return this.brokerCheck;
+  }
+
+  private async requestTopicMetadata(): Promise<boolean> {
+    try {
+      await this.admin.connect();
+      await this.admin.fetchTopicMetadata({ topics: [this.topic] });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      await this.admin.disconnect().catch(() => undefined);
+    }
   }
 
   private toMessageValue(record: OutboxRecord): MessageValue {

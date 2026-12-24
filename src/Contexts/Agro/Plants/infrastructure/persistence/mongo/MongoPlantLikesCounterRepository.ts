@@ -32,21 +32,11 @@ export class MongoPlantLikesCounterRepository
     return 'plants';
   }
 
-  async increment(plantId: string): Promise<void> {
+  async setLikesCount(plantId: string, count: number): Promise<void> {
     await this.handleMongoError(() =>
       this.collection().updateOne(
         { _id: toMongoId(plantId) },
-        { $inc: { likesCount: 1 } },
-        this.sessionOptions()
-      )
-    );
-  }
-
-  async decrement(plantId: string): Promise<void> {
-    await this.handleMongoError(() =>
-      this.collection().updateOne(
-        { _id: toMongoId(plantId), likesCount: { $gt: 0 } },
-        { $inc: { likesCount: -1 } },
+        { $set: { likesCount: count } },
         this.sessionOptions()
       )
     );

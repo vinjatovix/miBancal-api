@@ -27,6 +27,12 @@ export class PlantLikeRepositoryMock implements PlantLikeRepository {
     return Promise.resolve(this.likes.filter((like) => like.userId === userId));
   }
 
+  countForPlant(plantId: string): Promise<number> {
+    return Promise.resolve(
+      this.likes.filter((like) => like.plantId === plantId).length
+    );
+  }
+
   whenFindAllOwnedByReturn(...likes: PlantLike[]): void {
     this.likes.push(...likes);
   }

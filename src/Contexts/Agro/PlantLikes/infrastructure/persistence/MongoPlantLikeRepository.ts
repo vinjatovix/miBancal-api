@@ -13,10 +13,9 @@ export type MongoPlantLikeRepositoryDependencies = {
 };
 
 /**
- * Writes only the `plant_likes` collection. The matching `likesCount` `$inc`
- * on `plants` is owned by `MongoPlantLikesCounterRepository` and orchestrated
- * by the use cases inside the same `MongoUnitOfWork` transaction, which this
- * repository joins through the ambient session (`sessionOptions()`).
+ * Writes only the `plant_likes` collection. The `likesCount` projection on
+ * `plants` is owned by `MongoPlantLikesCounterRepository` and written by the
+ * consumer of the like events, from the count this repository gives.
  */
 export class MongoPlantLikeRepository
   extends MongoRepository
@@ -56,7 +55,7 @@ export class MongoPlantLikeRepository
     );
 
     // A new like was created only when the upsert inserted; a match means the
-    // like already existed, so the caller skips the counter increment.
+    // like already existed, so the caller records no event.
     return result.upsertedCount === 1;
   }
 
@@ -89,6 +88,15 @@ export class MongoPlantLikeRepository
 
     return documents.map((document) =>
       this.persistenceMapper.fromMongoDocument(document)
+    );
+  }
+
+  countForPlant(plantId: string): Promise<number> {
+    return this.handleMongoError(() =>
+      this.collection().countDocuments(
+        { plantId: toMongoId(plantId) },
+        this.sessionOptions()
+      )
     );
   }
 }

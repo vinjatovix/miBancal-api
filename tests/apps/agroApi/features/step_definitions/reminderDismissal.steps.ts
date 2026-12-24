@@ -359,6 +359,23 @@ Given(
 );
 
 Given(
+  'a pending {word} reminder with id {string} created on {string} exists for the bed {string}',
+  async function (
+    this: AgroWorld,
+    type: string,
+    id: string,
+    createdAt: string,
+    bedName: string
+  ) {
+    await seedForNamedBed(this, bedName, {
+      id,
+      type: asReminderType(type),
+      createdAt: new Date(createdAt)
+    });
+  }
+);
+
+Given(
   'a pending {word} reminder with id {string} due on {string} exists for the bed {string}',
   async function (
     this: AgroWorld,

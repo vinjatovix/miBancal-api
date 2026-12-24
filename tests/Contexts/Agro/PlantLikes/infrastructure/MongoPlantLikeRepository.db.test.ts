@@ -3,6 +3,7 @@ import type { Db } from 'mongodb';
 import { up } from '../../../../../migrations/scripts/20261023130000-create-plant-likes-collection.js';
 import type { PlantLikeRepository } from '../../../../../src/Contexts/Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
 import { MongoPlantLikeRepository } from '../../../../../src/Contexts/Agro/PlantLikes/infrastructure/persistence/MongoPlantLikeRepository.js';
+import type { UnitOfWork } from '../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
   createDbTestContext,
@@ -134,6 +135,49 @@ describe('MongoPlantLikeRepository (integration)', () => {
       await likeRepository.add(PlantLikeMother.of(otherUserId, plantId));
 
       await expect(likeRepository.findAllOwnedBy(userId)).resolves.toEqual([]);
+    });
+  });
+
+  describe('countForPlant', () => {
+    const otherPlantId = '6ba7b810-9dad-11d1-80b4-00c04fd430c3';
+
+    it('counts the likes of the plant and none of another plant', async () => {
+      for (const like of [
+        PlantLikeMother.of(userId, plantId),
+        PlantLikeMother.of(otherUserId, plantId),
+        PlantLikeMother.of(userId, otherPlantId)
+      ]) {
+        await likeRepository.add(like);
+      }
+
+      await expect(likeRepository.countForPlant(plantId)).resolves.toBe(2);
+    });
+
+    it('gives zero for a plant without likes', async () => {
+      await likeRepository.add(PlantLikeMother.of(userId, otherPlantId));
+
+      await expect(likeRepository.countForPlant(plantId)).resolves.toBe(0);
+    });
+
+    it('sees the likes that its own transaction stored', async () => {
+      const unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
+
+      const counted = await unitOfWork.run(async () => {
+        await likeRepository.add(PlantLikeMother.of(userId, plantId));
+
+        return likeRepository.countForPlant(plantId);
+      });
+
+      expect(counted).toBe(1);
+    });
+
+    it('counts through the plant index', async () => {
+      const plan = await db
+        .collection('plant_likes')
+        .find({ plantId: toMongoId(plantId) })
+        .explain('queryPlanner');
+
+      expect(JSON.stringify(plan)).toContain('plant_likes_plant_idx');
     });
   });
 

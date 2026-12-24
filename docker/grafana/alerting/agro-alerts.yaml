@@ -58,9 +58,12 @@ groups:
         annotations:
           summary: The oldest pending outbox event has waited more than 5 minutes.
           description: >-
-            Domain events are piling up in the outbox: the outbox worker is
-            stopped or stuck, or Kafka is not accepting them. "No data" means
-            the outbox worker is not exporting or cannot reach MongoDB.
+            Domain events are waiting in the outbox: the outbox worker is
+            stopped or stuck, Kafka is not accepting them, or Kafka refuses one
+            event. A refused event keeps this rule active and can hide others:
+            look for "Outbox event refused by the broker" in the worker logs.
+            "No data" means the outbox worker is not exporting or cannot reach
+            MongoDB.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#outbox-events-waiting-over-5-minutes
 
       - uid: agro-dlq-message
@@ -634,3 +637,53 @@ groups:
             Refusals (400, 429) do not count. A burst can spend the daily email
             quota. The threshold of 20 is provisional: review it by 2027-02-28.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#password-reset-requests-above-20-in-15-minutes
+      - uid: agro-consumer-worker-silent
+        title: Consumer worker stopped sending data
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
+            model:
+              refId: A
+              expr: absent_over_time(agro_dependency_heartbeat_age_seconds{deployment_environment_name="local",job="consumer-worker",agro_dependency="mongodb"}[15m])
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: The consumer worker has sent no data for 15 minutes.
+          description: >-
+            Check first whether the service is running: if it is, only its
+            telemetry fails and events are still handled. If it is not, start it
+            before 7 days pass: from then on Kafka can delete events that nobody
+            handled.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#consumer-worker-stopped-sending-data

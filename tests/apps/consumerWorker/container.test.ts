@@ -15,6 +15,7 @@ import { RemoveCropsOnBedDeletedConsumer } from '../../../src/Contexts/Agro/Plan
 import { OrphanedCropSweeper } from '../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import { MongoOrphanedCropReader } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
 import { MongoPlantInstanceRepository } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
+import { MongoPlantLikeRepository } from '../../../src/Contexts/Agro/PlantLikes/infrastructure/persistence/MongoPlantLikeRepository.js';
 import { PlantLikesCounterConsumer } from '../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import { MongoPlantLikesCounterRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
@@ -78,7 +79,7 @@ describe('createConsumerContainer', () => {
       consumerGroupId: 'test-group',
       clientId: 'test-client'
     },
-    topicRetentionSeconds: 604800,
+    topicRetentionSeconds: 1209600,
     retry: {
       maxRetries: 3,
       levels: [
@@ -134,6 +135,9 @@ describe('createConsumerContainer', () => {
     );
     expect(container.resolve('plantLikesCounterRepository')).toBeInstanceOf(
       MongoPlantLikesCounterRepository
+    );
+    expect(container.resolve('plantLikeRepository')).toBeInstanceOf(
+      MongoPlantLikeRepository
     );
     expect(container.resolve('plantRepository')).toBeInstanceOf(
       MongoPlantRepository

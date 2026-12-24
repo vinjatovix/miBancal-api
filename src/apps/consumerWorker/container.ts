@@ -26,6 +26,9 @@ import type { PlantInstanceRepository } from '../../Contexts/Agro/PlantInstances
 import { MongoOrphanedCropReader } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
 import { MongoPlantInstanceRepository } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
+import type { PlantLikeRepository } from '../../Contexts/Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
+import { MongoPlantLikeRepository } from '../../Contexts/Agro/PlantLikes/infrastructure/persistence/MongoPlantLikeRepository.js';
+import { plantLikePersistenceMapper } from '../../Contexts/Agro/PlantLikes/mappers/plantLikePersistenceMapper.js';
 import { PlantLikesCounterConsumer } from '../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import type { PlantRepository } from '../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import { PlantQueryMapper } from '../../Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
@@ -174,6 +177,13 @@ export function createConsumerContainer({
     ).singleton(),
     plantLikesCounterRepository: asClass(
       MongoPlantLikesCounterRepository
+    ).singleton(),
+    plantLikeRepository: asFunction(
+      ({ db: database }: ConsumerContainerCradle): PlantLikeRepository =>
+        new MongoPlantLikeRepository({
+          db: database,
+          plantLikePersistenceMapper
+        })
     ).singleton(),
     plantRepository: asFunction(
       ({ db: database }: ConsumerContainerCradle): PlantRepository =>

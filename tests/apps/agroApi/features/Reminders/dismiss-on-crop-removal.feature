@@ -153,6 +153,24 @@ Feature: Release a removed crop from its reminders
       | metadata.updatedAt | eq       | 2026-12-02T12:00:00.000Z |
       | version            | eq       | 1                        |
 
+  Scenario: A removal handled after the deletion of its bed dismisses the reminder of the crop as on time
+    Given a pending watering reminder with id "5e000000-0000-4000-8000-000000001055" exists for the crop "c1"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000001056" exists for the bed "North"
+    And the crop "c1" was removed as harvested with its removal staged
+    And 10 minutes pass
+    And the bed "North" was deleted with its deletion staged
+    When the reminders consumer processes staged events in reverse order
+    Then the stored reminder "5e000000-0000-4000-8000-000000001055" should match:
+      | field          | operator | value           |
+      | status         | eq       | dismissed       |
+      | resolutionCode | eq       | instanceRemoved |
+      | version        | eq       | 1               |
+    And the stored reminder "5e000000-0000-4000-8000-000000001056" should match:
+      | field          | operator | value      |
+      | status         | eq       | dismissed  |
+      | resolutionCode | eq       | bedRemoved |
+      | version        | eq       | 1          |
+
   Scenario: Removing a crop without reminders answers the same and leaves the agenda alone
     Given a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 20
     And a pending watering reminder with id "5e000000-0000-4000-8000-000000001061" exists for the bed "North"

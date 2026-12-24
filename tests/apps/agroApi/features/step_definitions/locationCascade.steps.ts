@@ -9,6 +9,9 @@ import { DeleteContentsOnLocationDeletedConsumer } from '../../../../../src/Cont
 import { DeletedLocationSweeper } from '../../../../../src/Contexts/Agro/Locations/application/services/DeletedLocationSweeper.js';
 import { LocationContentsCascade } from '../../../../../src/Contexts/Agro/Locations/application/services/LocationContentsCascade.js';
 import { MongoDeletedLocationReader } from '../../../../../src/Contexts/Agro/Locations/infrastructure/persistence/MongoDeletedLocationReader.js';
+import { MongoLocationRepository } from '../../../../../src/Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
+import { locationDomainMapper } from '../../../../../src/Contexts/Agro/Locations/mappers/locationDomainMapper.js';
+import { locationPersistenceMapper } from '../../../../../src/Contexts/Agro/Locations/mappers/locationPersistenceMapper.js';
 import { RemoveCropsOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { MongoPlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
@@ -438,6 +441,29 @@ Given(
 );
 
 Given(
+  'the location {string} was deleted by {string} with its deletion staged',
+  async function (this: AgroWorld, locationName: string, deletedBy: string) {
+    const db = suite().client.db();
+    const locationId = this.namedIds.get(locationName);
+    assert.exists(locationId, `Location ${locationName} not found`);
+    const repository = new MongoLocationRepository({
+      db,
+      locationPersistenceMapper
+    });
+    const location = await repository.findById(locationId);
+    assert.exists(location, `Location ${locationName} is not stored`);
+
+    const before = locationDomainMapper.toPrimitives(location);
+    location.markAsDeleted(deletedBy, suite().clock.now());
+    await repository.updateWithDiff(
+      before,
+      locationDomainMapper.toPrimitives(location)
+    );
+    await new MongoOutboxRepository({ db }).stage(location.pullDomainEvents());
+  }
+);
+
+Given(
   'the greenhouse {string} was deleted on {string} by {string} at version {int}',
   async function (
     this: AgroWorld,
@@ -578,6 +604,8 @@ const runLocationSweep = async (): Promise<void> => {
 
   await sweeper.sweep();
 };
+
+Given('the location reconciliation sweep has run', runLocationSweep);
 
 When('the location reconciliation sweep runs', runLocationSweep);
 

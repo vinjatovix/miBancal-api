@@ -18,23 +18,30 @@ const KAFKA_KEYS = [
   'KAFKA_PRODUCER_RETRY_BACKOFF_MS'
 ] as const;
 
+const SWEEP_KEYS = [
+  'OUTBOX_WORKER_SWEEP_INTERVAL_MS',
+  'OUTBOX_WORKER_SWEEP_MARGIN_MS'
+] as const;
+
+const WORKER_KEYS = [...KAFKA_KEYS, ...SWEEP_KEYS];
+
 const snapshot = new Map<string, string | undefined>();
 
-const clearKafkaEnv = (): void => {
-  for (const key of KAFKA_KEYS) {
+const clearWorkerEnv = (): void => {
+  for (const key of WORKER_KEYS) {
     delete process.env[key];
   }
 };
 
 beforeEach(() => {
-  for (const key of KAFKA_KEYS) {
+  for (const key of WORKER_KEYS) {
     snapshot.set(key, process.env[key]);
   }
   resetWorkerConfigCache();
 });
 
 afterEach(() => {
-  for (const key of KAFKA_KEYS) {
+  for (const key of WORKER_KEYS) {
     const value = snapshot.get(key);
     if (value === undefined) {
       delete process.env[key];
@@ -47,7 +54,7 @@ afterEach(() => {
 
 describe('workerConfig Kafka slice', () => {
   it('parses comma-separated brokers and applies documented defaults', () => {
-    clearKafkaEnv();
+    clearWorkerEnv();
     process.env.KAFKA_BROKERS = 'broker-a:9092, broker-b:9092';
 
     const { kafka } = getWorkerConfig();
@@ -63,7 +70,7 @@ describe('workerConfig Kafka slice', () => {
   });
 
   it('honours explicit overrides for every Kafka key', () => {
-    clearKafkaEnv();
+    clearWorkerEnv();
     process.env.KAFKA_BROKERS = 'prod-broker:9092';
     process.env.KAFKA_TOPIC = 'custom.topic';
     process.env.KAFKA_CLIENT_ID = 'custom-client';
@@ -88,8 +95,38 @@ describe('workerConfig Kafka slice', () => {
   });
 
   it('fails fast with a message naming KAFKA_BROKERS when it is missing', () => {
-    clearKafkaEnv();
+    clearWorkerEnv();
 
     expect(() => getWorkerConfig()).toThrow(/KAFKA_BROKERS/);
+  });
+});
+
+describe('workerConfig search for pending events', () => {
+  beforeEach(() => {
+    clearWorkerEnv();
+    process.env.KAFKA_BROKERS = 'broker-a:9092';
+  });
+
+  it('searches every 30 s for events stored at least 10 s ago by default', () => {
+    expect(getWorkerConfig()).toMatchObject({
+      OUTBOX_WORKER_SWEEP_INTERVAL_MS: 30_000,
+      OUTBOX_WORKER_SWEEP_MARGIN_MS: 10_000
+    });
+  });
+
+  it('honours explicit overrides', () => {
+    process.env.OUTBOX_WORKER_SWEEP_INTERVAL_MS = '1500';
+    process.env.OUTBOX_WORKER_SWEEP_MARGIN_MS = '250';
+
+    expect(getWorkerConfig()).toMatchObject({
+      OUTBOX_WORKER_SWEEP_INTERVAL_MS: 1500,
+      OUTBOX_WORKER_SWEEP_MARGIN_MS: 250
+    });
+  });
+
+  it.each(SWEEP_KEYS)('refuses a %s of zero', (key) => {
+    process.env[key] = '0';
+
+    expect(() => getWorkerConfig()).toThrow(key);
   });
 });

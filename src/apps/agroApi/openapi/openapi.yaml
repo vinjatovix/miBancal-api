@@ -3345,9 +3345,10 @@ paths:
         - Plant Likes
       summary: Like a catalog plant
       description: >
-        Registers the authenticated user's like on an active catalog plant and
-        increments the plant's projected `likesCount`. Idempotent: liking an
-        already-liked plant succeeds without a second increment.
+        Registers the authenticated user's like on an active catalog plant.
+        Idempotent: liking an already-liked plant succeeds and changes nothing.
+        The plant's `likesCount` is the number of likes that exist; it is
+        updated asynchronously, usually within seconds.
       security:
         - bearerAuth: []
       parameters:
@@ -3361,14 +3362,13 @@ paths:
       responses:
         '200':
           description: >-
-            Plant was already liked; returned the existing like idempotently (no
-            increment).
+            Plant was already liked; returned the existing like idempotently.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlantLikeItem'
         '201':
-          description: Like registered; the counter increased by one.
+          description: Like registered; `likesCount` is updated asynchronously.
           content:
             application/json:
               schema:
@@ -3386,9 +3386,10 @@ paths:
         - Plant Likes
       summary: Remove a like from a catalog plant
       description: >
-        Removes the authenticated user's like and decrements the plant's
-        projected `likesCount` (never below zero). Idempotent: removing a like
-        that is not present returns 204 without changing the counter.
+        Removes the authenticated user's like. Idempotent: removing a like that
+        is not present returns 204 and changes nothing. The plant's `likesCount`
+        is the number of likes that exist; it is updated asynchronously, usually
+        within seconds.
       security:
         - bearerAuth: []
       parameters:

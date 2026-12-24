@@ -56,7 +56,7 @@ const CONSUMER_CONFIG = {
     consumerGroupId: 'agro-plant-likes-counter-consumer-test',
     clientId: 'agro-plant-likes-counter-consumer-test'
   },
-  topicRetentionSeconds: 604800,
+  topicRetentionSeconds: 1209600,
   retry: {
     maxRetries: 3,
     levels: RETRY_LEVELS,
@@ -179,7 +179,7 @@ const buildHarness = () => {
   const processedEventsRepository = {
     claimTtlSeconds: jest
       .fn<Promise<number | undefined>, []>()
-      .mockResolvedValue(1209600)
+      .mockResolvedValue(3024000)
   };
 
   const heartbeatGauge = buildFakeHeartbeatGauge();
@@ -379,7 +379,7 @@ describe('ConsumerWorkerApp', () => {
           'agro.domain.events.retry.30s',
           'agro.domain.events.retry.5m'
         ],
-        fromBeginning: false
+        fromBeginning: true
       });
       expect(kafkaConsumer.run).toHaveBeenCalledWith(
         expect.objectContaining({ eachBatchAutoResolve: false })
@@ -976,7 +976,7 @@ describe('ConsumerWorkerApp', () => {
       );
 
       await expect(app.start()).rejects.toThrow(
-        'Processed-event claims expire after 604799 s, before the 604800 s topic retention declared in KAFKA_TOPIC_RETENTION_SECONDS: a redelivered event could be applied twice'
+        'Processed-event claims expire after 1209599 s, before the 1209600 s topic retention declared in KAFKA_TOPIC_RETENTION_SECONDS: a redelivered event could be applied twice'
       );
       expect(kafkaRetryProducer.connect).not.toHaveBeenCalled();
       expect(kafkaConsumer.connect).not.toHaveBeenCalled();
