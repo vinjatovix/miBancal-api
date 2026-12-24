@@ -106,6 +106,8 @@ Request panels keep only request logs with `| http_response_status_code!=""` (au
 
 #### Security row
 
+In the tables, a click on a client address opens the Search row with the `agro-api` entries that contain that address.
+
 Each panel below gives its query and what to do with a finding. Where the action is to block a client, it depends on the Cloudflare proxy:
 
 - **Proxy on**: block the client at Cloudflare's edge with a WAF custom rule or an IP access rule on its address.
