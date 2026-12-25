@@ -11,7 +11,6 @@ export const REMINDER_TYPES = [
 export type ReminderType = (typeof REMINDER_TYPES)[number];
 
 export const CROP_DEPENDENT_REMINDER_TYPES = [
-  'watering',
   'pruning',
   'treatment',
   'harvest'

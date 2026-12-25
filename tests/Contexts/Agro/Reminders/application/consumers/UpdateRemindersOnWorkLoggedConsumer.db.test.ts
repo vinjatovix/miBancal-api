@@ -300,7 +300,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
 
   const removeCrop = async ({ crop }: Garden): Promise<void> => {
     const current = crop.toPrimitives();
-    crop.markAsRemoved({ reason: CropEndReason.DEAD }, 'gardener', NOW);
+    crop.markAsRemoved({ reason: CropEndReason.DEAD }, 'gardener', now);
     await plantInstanceRepository.updateWithDiff(current, crop.toPrimitives());
     for (const event of crop.pullDomainEvents()) {
       for (const consumer of cropRemoved) {
@@ -529,16 +529,13 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
     expect(await processedEventsRepository.count()).toBe(0);
   });
 
-  describe.each([
-    ['a bed deleted', deleteBed],
-    ['the only crop removed', removeCrop]
-  ])('%s while the system reacts', (_case, change) => {
+  describe('a bed deleted while the system reacts', () => {
     it('leaves no pending watering when it ends first', async () => {
       const garden = await storedGarden();
       await storedReminder(garden);
       const entry = await recorded(garden, { date: SATURDAY });
 
-      await reactWhile(entry, () => change(garden));
+      await reactWhile(entry, () => deleteBed(garden));
 
       expect(await pendingDays(garden)).toEqual([]);
     });
@@ -549,9 +546,89 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
         await storedReminder(garden);
         const entry = await recorded(garden, { date: SATURDAY });
 
-        await Promise.all([reactTo(entry), change(garden)]);
+        await Promise.all([reactTo(entry), deleteBed(garden)]);
 
         expect(await pendingDays(garden)).toEqual([]);
+      }
+    });
+  });
+
+  describe('the only crop removed while the system reacts', () => {
+    const NEXT_WATERING = `pending ${WEEK_AFTER_SATURDAY}`;
+
+    const wateredGarden = async (): Promise<{
+      garden: Garden;
+      due: Reminder;
+      entry: CultivationLogEntry;
+    }> => {
+      const garden = await storedGarden();
+      const due = await storedReminder(garden);
+
+      return {
+        garden,
+        due,
+        entry: await recorded(garden, { date: SATURDAY })
+      };
+    };
+
+    const expectCompletedByWork = async (due: Reminder): Promise<void> => {
+      const stored = await reminderRepository.findOwnedById(due.id, due.userId);
+      expect(stored?.toPrimitives()).toMatchObject({
+        status: 'completed',
+        resolutionCode: 'actionLogged'
+      });
+    };
+
+    const otherRemindersThan = async (due: Reminder): Promise<string[]> =>
+      (await reminderRepository.findAllOwnedBy(due.userId))
+        .filter(
+          ({ id, target }) => id !== due.id && target.bedId === due.target.bedId
+        )
+        .map(
+          ({ status, scheduledDate }) => `${status} ${scheduledDate.toString()}`
+        );
+
+    it('keeps the next watering when the reaction ends before the removal', async () => {
+      const { garden, due, entry } = await wateredGarden();
+      await reactTo(entry);
+      now = A_MINUTE_LATER;
+
+      await removeCrop(garden);
+
+      await expectCompletedByWork(due);
+      expect(await otherRemindersThan(due)).toEqual([NEXT_WATERING]);
+    });
+
+    it('keeps the next watering when the reaction read the crop before the removal', async () => {
+      const { garden, due, entry } = await wateredGarden();
+
+      await reactWhile(entry, () => removeCrop(garden));
+
+      await expectCompletedByWork(due);
+      expect(await otherRemindersThan(due)).toEqual([NEXT_WATERING]);
+    });
+
+    it('plans no other watering when the removal ends before the reaction', async () => {
+      const { garden, due, entry } = await wateredGarden();
+      await removeCrop(garden);
+      expect(await statusOf(due)).toBe('pending');
+
+      await reactTo(entry);
+
+      await expectCompletedByWork(due);
+      expect(await otherRemindersThan(due)).toEqual([]);
+    });
+
+    it('completes the watering and leaves at most the next one, whatever ends first', async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const { garden, due, entry } = await wateredGarden();
+
+        await Promise.all([reactTo(entry), removeCrop(garden)]);
+
+        await expectCompletedByWork(due);
+        expect([[], [NEXT_WATERING]]).toContainEqual(
+          await otherRemindersThan(due)
+        );
       }
     });
   });
