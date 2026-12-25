@@ -14,7 +14,8 @@ const LAST_ID = '01932f30-0000-7000-8000-000000000001';
 const CONFIG = {
   intervalMs: 5_000,
   stallTimeoutMs: 30_000,
-  overdueAfterMs: 40_000
+  overdueAfterMs: 40_000,
+  discardTimeoutMs: 20
 };
 
 const createHarness = () => {
@@ -28,10 +29,14 @@ const createHarness = () => {
   const status: { current: OutboxTailerStatus } = {
     current: { running: true, lastForwardedId: LAST_ID }
   };
+  const discardUnprovenPosition = jest
+    .fn<Promise<void>, []>()
+    .mockResolvedValue(undefined);
   const tailer: OutboxTailer = {
     start: () => Promise.resolve(),
     stop: () => Promise.resolve(),
-    status: () => status.current
+    status: () => status.current,
+    discardUnprovenPosition
   };
   const delivery = {
     settledAttempts: 7,
@@ -76,6 +81,7 @@ const createHarness = () => {
     status,
     delivery,
     reader,
+    discardUnprovenPosition,
     check,
     checkFor
   };
@@ -212,6 +218,62 @@ describe('OutboxWatchdog', () => {
         }
       );
     });
+
+    const silentHarness = () => {
+      const harness = createHarness();
+      harness.reader.silentForMs = CONFIG.stallTimeoutMs + 1;
+      harness.watchdog.start();
+      return harness;
+    };
+
+    it('discards a position that never gave an event before it exits', async () => {
+      const { check, exit, discardUnprovenPosition } = silentHarness();
+      const discarded = deferred();
+      discardUnprovenPosition.mockReturnValue(discarded.promise);
+
+      await check();
+      expect(discardUnprovenPosition).toHaveBeenCalledTimes(1);
+      expect(exit).not.toHaveBeenCalled();
+      discarded.resolve();
+      await settle();
+
+      expect(exit.mock.calls).toEqual([[1]]);
+    });
+
+    it('exits after a limit when the discard never ends', async () => {
+      const { check, exit, discardUnprovenPosition } = silentHarness();
+      discardUnprovenPosition.mockReturnValue(new Promise(() => undefined));
+
+      await check();
+      expect(exit).not.toHaveBeenCalled();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 3 * CONFIG.discardTimeoutMs);
+      });
+
+      expect(exit.mock.calls).toEqual([[1]]);
+    });
+
+    it('exits when the discard fails', async () => {
+      const { check, exit, discardUnprovenPosition } = silentHarness();
+      discardUnprovenPosition.mockRejectedValue(new TypeError('no primary'));
+
+      await check();
+
+      expect(exit.mock.calls).toEqual([[1]]);
+    });
+  });
+
+  it('keeps the position in the exits that are not for silence', async () => {
+    const { watchdog, check, checkFor, exit, status, discardUnprovenPosition } =
+      createHarness();
+    watchdog.start();
+    await check();
+    await checkFor(CONFIG.stallTimeoutMs + CONFIG.intervalMs);
+    status.current = { running: false };
+    await check();
+
+    expect(exit).toHaveBeenCalledTimes(2);
+    expect(discardUnprovenPosition).not.toHaveBeenCalled();
   });
 
   describe('stopped live reader and shutdown', () => {

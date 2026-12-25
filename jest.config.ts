@@ -8,6 +8,16 @@ import type { Config } from 'jest';
  */
 const LEAK_GRACE_PERIOD_MS = 10_000;
 
+const ESM_ONLY_PACKAGES = [
+  'uuid',
+  // Used by pure-openapi-assert.
+  '@apidevtools/json-schema-ref-parser',
+  'age-encryption',
+  // Used by age-encryption.
+  '@noble/[^/]+',
+  '@scure/base'
+].join('|');
+
 const baseProjectConfig: Config = {
   preset: 'ts-jest',
   // Fails a file that ends with timers, sockets or servers still open.
@@ -39,9 +49,8 @@ const baseProjectConfig: Config = {
         }
       }
     ],
-    // uuid >= 12 and @apidevtools/json-schema-ref-parser (used by
-    // pure-openapi-assert) ship ESM only; transpile them to CommonJS for Jest.
-    '^.+/node_modules/(uuid|@apidevtools/json-schema-ref-parser)/.+\\.js$': [
+    // These packages ship ESM only; transpile them to CommonJS for Jest.
+    [String.raw`^.+/node_modules/(${ESM_ONLY_PACKAGES})/.+\.js$`]: [
       'ts-jest',
       {
         tsconfig: {
@@ -53,9 +62,7 @@ const baseProjectConfig: Config = {
     ]
   },
 
-  transformIgnorePatterns: [
-    '/node_modules/(?!(uuid|@apidevtools/json-schema-ref-parser)/)'
-  ],
+  transformIgnorePatterns: [`/node_modules/(?!(${ESM_ONLY_PACKAGES})/)`],
 
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',
@@ -93,7 +100,9 @@ const config: Config = {
     '!src/index.ts',
     '!src/apps/*/instrumentation.ts',
     '!src/apps/consumerWorker/index.ts',
+    '!src/apps/databaseBackup/runOnce.ts',
     '!src/apps/outboxWorker/index.ts',
+    '!src/apps/recovery/run.ts',
     '!src/apps/weatherWorker/index.ts',
     '!src/apps/weatherWorker/runOnce.ts',
     '!scripts/uploadGrafanaCloud.ts',

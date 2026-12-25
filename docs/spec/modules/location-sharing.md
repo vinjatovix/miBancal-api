@@ -61,7 +61,7 @@ It does not hold gardens, beds or crops, and it does not transfer anything betwe
 
 ## 5. INVITATIONS
 
-- An invited email lasts 7 days. Inviting it again renews its dates and keeps one entry.
+- An invited email lasts 7 days. Inviting it again renews its dates and keeps one entry. It can stay up to about 30 more days in the encrypted backups (§7).
 - Only an active account gets an invitation and an email. For an account that is not activated, one that asked to be deleted, or no account, the owner gets the same answer, and the same database operations run.
 - The owner can invite again at any time, also after a refusal. The list does not tell that the person declined.
 - An account can make 10 requests in 24 hours (`429` afterwards). The limit is counted outside the transaction, so a later refusal does not give the request back.
@@ -84,6 +84,10 @@ Deleting a location ends its accesses and its invited emails in the same transac
 The export holds both sides of every shared location ([auth.md §3.7](auth.md)). The erasure of an account ends its accesses, invitations and invited emails, and replaces its name with a neutral mark in the gardens of others ([auth.md §7.1](auth.md)).
 
 Log entries: `Location access granted`, `Location access revoked` and `Location access left`, with `locationId`, `ownerId` and `editorId`. No entry holds an email, a username or the name of a location.
+
+**Backups.** The encrypted daily copies of the database include the invited emails, also those of people without an account. For the privacy policy: _"If someone invites you to a garden, we store your email address for 7 days after the last invitation, or until the invitation is withdrawn, even if you have no account. It can remain in our encrypted backup copies for up to about 30 more days."_
+
+**After a recovery** from a copy, the accesses that ended later are back. The owner of the application removes them by hand before opening, with the log entries above: the last entry of each pair of location and editor decides ([runbook](../../runbooks/database-backup-and-recovery.md#6-repeat-the-changes-that-the-copy-does-not-have)). An invitation withdrawn after the copy leaves no log, so it returns until it expires.
 
 ---
 

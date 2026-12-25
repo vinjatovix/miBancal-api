@@ -504,6 +504,7 @@ Migration scripts have no committed tests: once applied, a migration never chang
 - migrations are executed at bootstrap phase
 - persistence layer assumes schema is already up-to-date
 - repositories MUST NOT trigger migrations or declare indexes
+- the only exception is the load of a backup copy into an empty database (Sec. 5.10)
 
 **Duplicates and conflicting definitions**: when stored data breaks a unique rule a migration declares, or an index with the same name exists with another definition, MongoDB rejects the index (codes `11000`, `85`, `86`). The migration stops with an error naming the collection and index, start-up fails, and no data is changed: the data is fixed by hand or by a dedicated data-fix migration, never guessed. The plant scientific name migration looks for repeated names before dropping any index and lists up to five of them.
 
@@ -755,6 +756,19 @@ To optimize external service integrations (such as Open-Meteo Weather or Geocodi
 - **Weather Cache Policy `[TARGET STATE]` (Multi-Tenant Optimization):** Weather forecasts MUST NEVER be cached using user-specific (`userId`) or bed-specific (`bedId`) keys, as this would trigger redundant API calls for thousands of neighboring users. Instead, weather records are cached using a **shared, normalized geospatial key** (e.g., a `GeoHash` of precision 4 or 5 covering a ~20km radius, or a concatenated `country:postalCode` string) with a **2-hour Time-To-Live (TTL)**. The first user in a region requesting the weather hydrates the cache, serving $O(1)$ responses to all other users in that region for the next two hours, drastically minimizing external API consumption.
 - **User Location Cache Policy:** Resolved user-profile location configurations (`postalCode`, `country`, `timezone`, and `hemisphere`) are cached in Redis with a configurable, short Time-To-Live (TTL) to allow $O(1)$ in-memory resolution on subsequent crop placement or rendering requests, preventing database query bottlenecks on concurrent operations.
 - **Resilient Fallback & Local Consistency Policy:** The caching service catches connection/unreachable errors on Redis and automatically falls back to an in-memory local JavaScript cache, ensuring the application remains functional even during Redis downtime. To minimize the risk of geographical data inconsistency across distributed instances during Redis downtime (e.g., if a user updates their hemisphere/location), the local in-memory fallback cache enforces a **very short TTL (e.g., 30 seconds)**, combined with **immediate programmatic cache invalidation** on the profile write/update path inside the same process instance.
+
+---
+
+### 5.10 Backups and Recovery
+
+Delivered in [Iteration 51g](../../roadmap.md#iteration-51g-back-up-the-production-database-and-recover-it). Reasons in [ADR 0009](../../adr/0009-encrypted-backups-outside-the-database-provider.md), steps in the [runbook](../../runbooks/database-backup-and-recovery.md).
+
+- **Reading.** `MongoSnapshotReader` reads every collection in one transaction with `readConcern: snapshot`. It reads the catalog of collections and indexes before and after, and starts again if they differ, at most 3 times. A view or a time series stops the run. The internal `system.*` collections stay out.
+- **Content.** Every collection with its options and indexes, empty ones included. `outbox` holds only the pending events (`processedAt` absent). `outbox_progress` and `changelog` are included, so a restored database knows its applied migrations.
+- **Checks before storing.** A database without accounts or without catalog plants is refused. Each object carries four totals as metadata (accounts, locations, beds and plant instances), and the next run compares with them.
+- **Loading.** `MongoCopyLoader` writes only into an empty database, after the whole copy is verified. It inserts the documents with their exact BSON types, compares the counts, and only then creates the indexes, so that no TTL index deletes documents during the check.
+- **Exception to Sec. 5.7.** The loader creates the collections and indexes that the copy holds. It is the only code outside a migration that MAY do it (Backup Restore Exception of the constitution). The migrations that the copy does not hold run at the next start of the API.
+- **`outbox_progress.collectionUuid`.** The UUID of the `outbox` collection that gave the saved position. A load creates another collection, so the worker knows that the position is not valid ([event-bus.md](event-bus.md)). The field is optional and needs no migration.
 
 ---
 

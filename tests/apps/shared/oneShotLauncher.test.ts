@@ -2,12 +2,14 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import {
   launchOneShotRun,
+  type OneShotOutcome,
   type OneShotRunnable,
   type TerminationSignal
-} from '../../../src/apps/weatherWorker/oneShotLauncher.js';
-import type { WeatherRunOutcome } from '../../../src/apps/weatherWorker/WeatherWorkerApp.js';
+} from '../../../src/apps/shared/index.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
 import { createError } from '../../../src/shared/errors/index.js';
+
+const INVALID_START = 'The run could not start: invalid configuration';
 
 const buildLogger = (): AppLogger => ({
   debug: jest.fn(),
@@ -16,11 +18,9 @@ const buildLogger = (): AppLogger => ({
   error: jest.fn()
 });
 
-const buildLauncherHarness = (outcome: WeatherRunOutcome = 'succeeded') => {
+const buildLauncherHarness = (outcome: OneShotOutcome = 'succeeded') => {
   const app = {
-    runOnce: jest.fn((): Promise<WeatherRunOutcome> =>
-      Promise.resolve(outcome)
-    ),
+    runOnce: jest.fn((): Promise<OneShotOutcome> => Promise.resolve(outcome)),
     interrupt: jest.fn((_reason: string): void => undefined)
   };
   const signalHandlers = new Map<TerminationSignal, () => void>();
@@ -38,7 +38,13 @@ const buildLauncherHarness = (outcome: WeatherRunOutcome = 'succeeded') => {
     logger,
     createApp,
     launch: (): Promise<void> =>
-      launchOneShotRun({ createApp, logger, onSignal, exit })
+      launchOneShotRun({
+        createApp,
+        logger,
+        invalidStartMessage: INVALID_START,
+        onSignal,
+        exit
+      })
   };
 };
 
@@ -65,7 +71,7 @@ describe('oneShotLauncher', () => {
       const { launch, app, signalHandlers } = buildLauncherHarness();
       app.runOnce.mockImplementationOnce(() => {
         signalHandlers.get(signal)?.();
-        return Promise.resolve<WeatherRunOutcome>('succeeded');
+        return Promise.resolve<OneShotOutcome>('succeeded');
       });
 
       await launch();
@@ -76,7 +82,7 @@ describe('oneShotLauncher', () => {
 
   it('logs the error and exits with status 1 when the configuration is invalid', async () => {
     const configurationFailure = createError.internal(
-      'Invalid weather worker configuration: WEATHER_RUN_MAX_DURATION_MS'
+      'Invalid configuration: RUN_MAX_DURATION_MS'
     );
     const { launch, createApp, exit, logger } = buildLauncherHarness();
     createApp.mockImplementationOnce(() => {
@@ -86,7 +92,7 @@ describe('oneShotLauncher', () => {
     await launch();
 
     expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('invalid configuration'),
+      INVALID_START,
       configurationFailure
     );
     expect(exit.mock.calls).toEqual([[1]]);

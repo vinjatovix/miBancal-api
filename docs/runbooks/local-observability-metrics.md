@@ -74,9 +74,11 @@ The last two panels list up to 20 traces of the selected time range; a trace id 
 
 ## Alert rules
 
-Grafana → **Alerting** → **Alert rules**, folder **Agro**, group `agro`, evaluated every 30 s. They are loaded from `docker/grafana/alerting/agro-alerts.yaml`. No contact point is configured: state changes stay in the local Grafana, and nothing leaves the machine.
+Grafana → **Alerting** → **Alert rules**, folder **Agro**, groups `agro`, evaluated every 30 s, and `agro-backups`, every 5 minutes. They are loaded from `docker/grafana/alerting/agro-alerts.yaml`. No contact point is configured: state changes stay in the local Grafana, and nothing leaves the machine.
 
-Every rule filters `deployment_environment_name="local"` and reads its datasource from `${AGRO_PROMETHEUS_UID}` or `${AGRO_LOKI_UID}`, which `docker/docker-compose.yml` sets to `prometheus` and `loki`. The environment is written literally because Grafana fills in `${…}` in a rule's `datasourceUid` but not inside its query. `npm run grafana:upload` rewrites the matcher to `prod` and the UIDs to `grafanacloud-prom` and `grafanacloud-logs` for Grafana Cloud ([production runbook](production-observability.md)). Processes tagged `dev` or `prod` never fire the local rules. The Prometheus queries below leave the environment filter out.
+`No database copy in 26 hours` always fires in the local stack, because no copy is scheduled there. That is correct, and it notifies nobody.
+
+Every rule except the reminder `Restore check of every 3 months` filters `deployment_environment_name="local"`. Every rule reads its datasource from `${AGRO_PROMETHEUS_UID}` or `${AGRO_LOKI_UID}`, which `docker/docker-compose.yml` sets to `prometheus` and `loki`. The environment is written literally because Grafana fills in `${…}` in a rule's `datasourceUid` but not inside its query. `npm run grafana:upload` rewrites the matcher to `prod` and the UIDs to `grafanacloud-prom` and `grafanacloud-logs` for Grafana Cloud ([production runbook](production-observability.md)). Processes tagged `dev` or `prod` never fire the local rules. The Prometheus queries below leave the environment filter out.
 
 ### Outbox events waiting over 5 minutes
 
@@ -141,7 +143,7 @@ Every rule filters `deployment_environment_name="local"` and reads its datasourc
 
 ### Sensitive account changes
 
-Three rules read Loki, not Prometheus. Their meaning, threshold and steps are in the production runbook: [Administrator role granted](production-observability.md#administrator-role-granted), [Registrations above 20 in 15 minutes](production-observability.md#registrations-above-20-in-15-minutes) and [Password reset requests above 20 in 15 minutes](production-observability.md#password-reset-requests-above-20-in-15-minutes).
+Three rules of the group `agro` read Loki, not Prometheus. Their meaning, threshold and steps are in the production runbook: [Administrator role granted](production-observability.md#administrator-role-granted), [Registrations above 20 in 15 minutes](production-observability.md#registrations-above-20-in-15-minutes) and [Password reset requests above 20 in 15 minutes](production-observability.md#password-reset-requests-above-20-in-15-minutes).
 
 ## Everyday queries
 

@@ -687,3 +687,215 @@ groups:
             before 7 days pass: from then on Kafka can delete events that nobody
             handled.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#consumer-worker-stopped-sending-data
+
+  - orgId: 1
+    name: agro-backups
+    folder: Agro
+    interval: 5m
+    rules:
+      - uid: agro-backup-missing
+        title: No database copy in 26 hours
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 93600
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: >-
+                sum(count_over_time({deployment_environment_name="local", service_name="database-backup"} |= "Database backup stored" [26h]))
+                or vector(0)
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: Alerting
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: No correct copy of the database was stored in the last 26 hours.
+          description: >-
+            The run failed, never started, or its telemetry did not arrive. List
+            the bucket first: a recent copy there means that only the telemetry
+            fails. The rule resolves by itself after the next correct copy.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/database-backup-and-recovery.md#no-database-copy-in-26-hours
+
+      - uid: agro-backup-lost-records
+        title: Database copy with far fewer records
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: >-
+                sum by (recordKind, previousCount, currentCount) (
+                  count_over_time({deployment_environment_name="local", service_name="database-backup"} |= "Database backup lost records" [1h])
+                )
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: The last database copy has {{ .Labels.currentCount }} {{ .Labels.recordKind }}; the previous one had {{ .Labels.previousCount }}.
+          description: >-
+            The copy is stored, but it holds at least 20 % fewer records of this
+            kind than the previous one. If nobody deleted them on purpose, find
+            the cause now: the earlier copies are deleted after 30 days. The
+            alert resolves on its own after 1 hour; that does not mean that the
+            data returned.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/database-backup-and-recovery.md#database-copy-with-far-fewer-records
+
+      - uid: agro-backup-not-compared
+        title: Database copy could not be compared
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: >-
+                sum(count_over_time({deployment_environment_name="local", service_name="database-backup"} |= "Database backup could not be compared" [1h]))
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: The last database copy is stored, but it was not compared with the previous one.
+          description: >-
+            The storage did not give the counts of the previous copy, so a
+            sudden loss of records would not be seen. Compare both copies by
+            hand: the next run compares only with this one. The alert resolves
+            on its own after 1 hour; that does not mean that the comparison was
+            made.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/database-backup-and-recovery.md#database-copy-could-not-be-compared
+
+      - uid: agro-backup-check-due
+        title: Restore check of every 3 months
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
+            model:
+              refId: A
+              expr: vector(1) and on() (month() % 3 == 0) and on() (day_of_month() == 15) and on() (hour() == 9)
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: info
+        annotations:
+          summary: Restore a real database copy on your computer today, with the key from the password manager.
+          description: >-
+            Reminder of 15 March, June, September and December. A copy can be
+            stored every day and still be useless, for example if the key is
+            lost. This reminder does not repeat until the next date.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/database-backup-and-recovery.md#check-every-3-months

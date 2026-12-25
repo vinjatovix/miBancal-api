@@ -33,6 +33,9 @@ export type ChangeStreamOutboxTailerDependencies = {
   workerConfig: OutboxTailerConfig;
 };
 
+type DiscardReason =
+  'otherCollection' | 'refusedByDatabase' | 'silentSinceOpened';
+
 /**
  * It can miss events, for example when its position is lost. The search sends
  * those, so a reopened stream may start from now.
@@ -53,6 +56,7 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private resolveReconnect: (() => void) | undefined;
   private receiving: Promise<void> | undefined;
+  private hasUnprovenPosition = false;
 
   constructor({
     outboxCollection,
@@ -86,9 +90,7 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
     this.startedAt = new Date();
     this.running = true;
     try {
-      const progress = await this.outboxProgressRepository.load();
-      this.lastForwardedId = progress.lastForwardedId;
-      await this.runUntilStopped(progress.resumeToken);
+      await this.runUntilStopped(await this.loadPosition());
     } finally {
       this.running = false;
     }
@@ -111,6 +113,12 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
     await Promise.allSettled([this.receiving]);
   }
 
+  public async discardUnprovenPosition(): Promise<void> {
+    if (this.hasUnprovenPosition) {
+      await this.discardPosition('silentSinceOpened');
+    }
+  }
+
   private async runUntilStopped(initialToken?: ResumeToken): Promise<void> {
     let resumeToken = initialToken;
     let reconnecting = false;
@@ -125,7 +133,11 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
           return;
         }
         reconnecting = true;
-        if (isUnresumableChangeStreamError(error)) {
+        if (
+          resumeToken !== undefined &&
+          isUnresumableChangeStreamError(error)
+        ) {
+          await this.discardPosition('refusedByDatabase');
           resumeToken = undefined;
           backoff = this.config.OUTBOX_WORKER_RECONNECT_INITIAL_MS;
           continue;
@@ -163,6 +175,7 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
   ): Promise<void> {
     const stream = this.openInsertStream(resumeToken);
     this.currentStream = stream;
+    this.hasUnprovenPosition = resumeToken !== undefined;
     // Counted from here too, so that an opening that never ends is noticed.
     this.health.streamOpened();
     this.health.waitingForEvents();
@@ -195,6 +208,7 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
 
   private async deliverInsert(change: Document): Promise<void> {
     this.health.eventReceived();
+    this.hasUnprovenPosition = false;
     if (!this.running) return;
 
     const { _id: position, fullDocument } =
@@ -211,17 +225,35 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
     });
   }
 
-  private async reloadResumeToken(): Promise<ResumeToken> {
+  private async loadPosition(): Promise<ResumeToken> {
     const progress = await this.outboxProgressRepository.load();
     this.lastForwardedId = progress.lastForwardedId;
+    if (progress.isPositionOfOtherCollection) {
+      await this.discardPosition('otherCollection');
+    }
     return progress.resumeToken;
+  }
+
+  private async discardPosition(reason: DiscardReason): Promise<void> {
+    this.hasUnprovenPosition = false;
+    this.logger.warn('Outbox saved position discarded', undefined, { reason });
+    try {
+      await this.outboxProgressRepository.discard();
+    } catch (error) {
+      // The reader continues without the position. If it is still stored at the
+      // next load, it is discarded again.
+      this.logger.warn(
+        'Outbox tailer could not delete its saved position',
+        error
+      );
+    }
   }
 
   private async reloadResumeTokenOrKeep(
     current: ResumeToken
   ): Promise<ResumeToken> {
     try {
-      return await this.reloadResumeToken();
+      return await this.loadPosition();
     } catch (error) {
       // Mongo can be transiently unreachable mid-reconnect (primary election,
       // paused dev cluster). Surviving it keeps the worker from dying and

@@ -12,6 +12,8 @@ export interface OutboxWatchdogConfig {
   stallTimeoutMs: number;
   /** Age from which the search should already have sent an event. */
   overdueAfterMs: number;
+  /** Longest wait for the discard of a position before the exit. */
+  discardTimeoutMs: number;
 }
 
 export interface OutboxWatchdogDependencies {
@@ -107,7 +109,7 @@ export class OutboxWatchdog {
 
     const silentForMs = this.liveReaderHealth.silentForMs() ?? 0;
     if (silentForMs > this.config.stallTimeoutMs) {
-      this.exitForSilentReader(status, silentForMs);
+      await this.exitForSilentReader(status, silentForMs);
       return;
     }
 
@@ -169,10 +171,10 @@ export class OutboxWatchdog {
     this.exit(1);
   }
 
-  private exitForSilentReader(
+  private async exitForSilentReader(
     { lastForwardedId }: OutboxTailerStatus,
     silentForMs: number
-  ): void {
+  ): Promise<void> {
     this.logger.error(
       'Outbox live reader stopped receiving events',
       undefined,
@@ -182,7 +184,28 @@ export class OutboxWatchdog {
         lastForwardedId
       }
     );
-    this.exit(1);
+    try {
+      await this.discardWithinLimit();
+    } finally {
+      this.exit(1);
+    }
+  }
+
+  private async discardWithinLimit(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.config.discardTimeoutMs);
+    });
+    try {
+      await Promise.race([this.tailer.discardUnprovenPosition(), limit]);
+    } catch (error) {
+      this.logger.warn(
+        'Outbox watchdog could not discard the saved position',
+        error
+      );
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private lastDelivery({ lastForwardedId }: OutboxTailerStatus): {

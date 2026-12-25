@@ -61,7 +61,7 @@
         "name": "service",
         "label": "Service",
         "type": "custom",
-        "query": "agro-api,outbox-worker,consumer-worker,weather-worker",
+        "query": "agro-api,outbox-worker,consumer-worker,weather-worker,database-backup",
         "multi": true,
         "includeAll": true,
         "allValue": ".+",
@@ -2226,7 +2226,7 @@
             "type": "loki",
             "uid": "${datasource}"
           },
-          "expr": "{deployment_environment_name=\"$environment\", service_name=~\"outbox-worker|consumer-worker|weather-worker\"} | detected_level=~\"warn|error\"",
+          "expr": "{deployment_environment_name=\"$environment\", service_name=~\"outbox-worker|consumer-worker|weather-worker|database-backup\"} | detected_level=~\"warn|error\"",
           "editorMode": "code",
           "queryType": "range"
         }

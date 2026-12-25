@@ -19,7 +19,7 @@ Set them as shared variables of each Railway environment. Never put a token in t
 | `OTEL_TRACES_SAMPLER_ARG`     | set only with a ratio sampler     | set only with a ratio sampler      |
 
 - Each environment has its own OTLP token. Revoking one leaves the other exporting.
-- Leave `OTEL_SERVICE_NAME` unset: each process names itself (`agro-api`, `outbox-worker`, `consumer-worker`, `weather-worker`), and the dashboards and rules filter by those names.
+- Leave `OTEL_SERVICE_NAME` unset: each process names itself (`agro-api`, `outbox-worker`, `consumer-worker`, `weather-worker`, `database-backup`), and the dashboards and rules filter by those names.
 - Change the sampler only once the weekly volume passes half of a free-tier limit (50 GB of logs, 50 GB of traces, 10k active series).
 - Railway sets `RAILWAY_REPLICA_ID` itself. The metrics carry it as `service.instance.id`, so two replicas write distinct series. Logs and traces do not carry it.
 
@@ -27,12 +27,13 @@ Set them as shared variables of each Railway environment. Never put a token in t
 
 Each service runs plain `node`, never `npm`, so `SIGTERM` reaches the process and the last telemetry is flushed. The `--import` loads the instrumentation before the application.
 
-| Service               | Start command                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------- |
-| API                   | `node --import ./dist/src/apps/agroApi/instrumentation.js ./dist/src/index.js`                            |
-| Outbox worker         | `node --import ./dist/src/apps/outboxWorker/instrumentation.js ./dist/src/apps/outboxWorker/index.js`     |
-| Consumer worker       | `node --import ./dist/src/apps/consumerWorker/instrumentation.js ./dist/src/apps/consumerWorker/index.js` |
-| Weather worker (cron) | `node --import ./dist/src/apps/weatherWorker/instrumentation.js ./dist/src/apps/weatherWorker/runOnce.js` |
+| Service                | Start command                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| API                    | `node --import ./dist/src/apps/agroApi/instrumentation.js ./dist/src/index.js`                              |
+| Outbox worker          | `node --import ./dist/src/apps/outboxWorker/instrumentation.js ./dist/src/apps/outboxWorker/index.js`       |
+| Consumer worker        | `node --import ./dist/src/apps/consumerWorker/instrumentation.js ./dist/src/apps/consumerWorker/index.js`   |
+| Weather worker (cron)  | `node --import ./dist/src/apps/weatherWorker/instrumentation.js ./dist/src/apps/weatherWorker/runOnce.js`   |
+| Database backup (cron) | `node --import ./dist/src/apps/databaseBackup/instrumentation.js ./dist/src/apps/databaseBackup/runOnce.js` |
 
 The commands live in each service's settings in Railway. Compare them with this table after creating or changing a service.
 
@@ -58,6 +59,8 @@ The files under `docker/grafana/` are the only source. The local stack loads the
 npm run grafana:upload
 ```
 
+> **Do not run it before the first copy of the database is stored in production** ([first setup](database-backup-and-recovery.md#first-setup)). Without a copy, the alert of 26 hours fires at once.
+
 - The script reads `GRAFANA_CLOUD_URL` (`https://<stack>.grafana.net`) and `GRAFANA_CLOUD_TOKEN` from your local `.env`, which git ignores (see `.env_example`). A value exported in the shell wins over the file, so `GRAFANA_CLOUD_TOKEN=glsa_… npm run grafana:upload` still works for a one-off token.
 - The token is a service-account token with dashboard and alerting write scopes. Keep it in `.env` or in your shell, never in a file git tracks.
 - The script renders the rules for `prod` with the Cloud datasources (`grafanacloud-prom`, `grafanacloud-logs`), finds or creates the folder `Agro`, uploads both dashboards and every rule group, and prints one line per item.
@@ -70,7 +73,7 @@ The dashboards have an **Environment** selector (one environment at a time) and 
 
 ## Alert rules
 
-All thirteen rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. They notify through the contact point described in [Alert notifications](#alert-notifications).
+There are seventeen rules, in the groups `agro` (13) and `agro-backups` (4). All of them filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. The only exception is `Restore check of every 3 months`, which reads only the date. They notify through the contact point described in [Alert notifications](#alert-notifications).
 
 | Rule                                            | Fires when                                                                                    | Covers                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -87,6 +90,10 @@ All thirteen rules filter `deployment_environment_name="prod"` in Grafana Cloud,
 | Registrations above 20 in 15 minutes            | More than 20 registrations with email and password over all clients in 15 minutes             | Bursts of accounts spread over many addresses, which can spend the daily email quota. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#registrations-above-20-in-15-minutes).                                                                           |
 | Password reset requests above 20 in 15 minutes  | More than 20 password reset requests over all clients in 15 minutes                           | Bursts of reset emails spread over many addresses, with the same effect. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#password-reset-requests-above-20-in-15-minutes).                                                                              |
 | Consumer worker stopped sending data            | The consumer worker sent no data for 15 minutes                                               | A consumer worker that is stopped or crashed, or whose telemetry fails. Severity `critical`. Steps in [its section](#consumer-worker-stopped-sending-data).                                                                                                                                               |
+| No database copy in 26 hours                    | No correct copy of the database was logged in 26 hours                                        | The daily copy: failed, not started, or without telemetry. Severity `critical`. Steps in [its section](#no-database-copy-in-26-hours).                                                                                                                                                                    |
+| Database copy with far fewer records            | The last copy has at least 20 % fewer accounts, locations, beds or crops                      | A mass deletion by mistake. Severity `critical`. Steps in [its section](#database-copy-with-far-fewer-records).                                                                                                                                                                                           |
+| Database copy could not be compared             | The counts of the previous copy could not be read                                             | A loss that nobody would see. Severity `warning`. Steps in [its section](#database-copy-could-not-be-compared).                                                                                                                                                                                           |
+| Restore check of every 3 months                 | 15 March, June, September and December, 09:00 UTC                                             | A key or a copy that no longer works. Severity `info`. Steps in [its section](#restore-check-of-every-3-months).                                                                                                                                                                                          |
 
 The heartbeat rules read the gauge `agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"|"kafka"}`: seconds since the last successful heartbeat, or since start before the first one. A stopped or scaled-down service sends no data, and those rules treat that as OK. The consumer worker is the exception: `Consumer worker stopped sending data` fires when it is silent.
 
@@ -118,6 +125,22 @@ Limits:
 
 - A worker that crashes and starts again in a loop can still send data at each start. The rule does not fire until the platform stops restarting it.
 - `dev` never fires it, like the other rules.
+
+### No database copy in 26 hours
+
+No `Database backup stored` arrived in 26 hours. Severity `critical`. The run failed or never started, or only its telemetry failed. **List the bucket first** to tell them apart: [steps](database-backup-and-recovery.md#no-database-copy-in-26-hours). It resolves after the next correct copy. An outage of Grafana Cloud sends no alert.
+
+### Database copy with far fewer records
+
+The last copy has at least 20 % fewer accounts, locations, beds or crops than the previous one. Severity `critical`, one alert per kind. The copy is stored, but the good ones are deleted at about 30 days: [steps](database-backup-and-recovery.md#database-copy-with-far-fewer-records). It resolves by itself after 1 hour, and that does not mean that the data returned.
+
+### Database copy could not be compared
+
+The copy is stored, but the counts of the previous one could not be read. Severity `warning`. Compare both by hand, because the next run compares only with the last one: [steps](database-backup-and-recovery.md#database-copy-could-not-be-compared). It resolves by itself after 1 hour.
+
+### Restore check of every 3 months
+
+A reminder, not a failure. Severity `info`. It arrives on 15 March, June, September and December, between 09:00 and 10:00 UTC, and resolves one hour later: [steps](database-backup-and-recovery.md#check-every-3-months).
 
 ### Administrator role granted
 

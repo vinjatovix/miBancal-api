@@ -142,6 +142,17 @@ Domain events travel through Kafka since [Iteration 48](../../roadmap.md#iterati
 
 ---
 
+## 7.3 BACKUP AND RECOVERY BOUNDARY
+
+The context `Backups` serves two applications that never run inside the API or the workers:
+
+- `src/apps/databaseBackup`: the scheduled process. It holds the public key and a database user that can only read. It MUST NOT load the code that decrypts or loads a copy, so those classes stay out of the barrels of `Backups`.
+- `src/apps/recovery`: the commands that the owner runs on their computer. They MUST NOT be deployed. They ask for the server and the name of the database before they write to a remote one, and they start no telemetry.
+
+`Backups` treats the collections as documents without meaning. It knows only the names that it counts, and no other context depends on it. The account commands use the services of `Auth`, not `Backups`.
+
+---
+
 ## 8. GOAL
 
 Prevent architectural erosion by enforcing strict separation between:
