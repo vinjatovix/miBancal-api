@@ -272,7 +272,7 @@ Every Bed route validates with `validateRequest` (schemas in `controllers/Beds/r
 
 ---
 
-### 5.9.2 Greenhouses (Delivered — [Iteration 58c](../../roadmap.md#iteration-58c-proposal-greenhouses-on-the-location-layout))
+### 5.9.2 Greenhouses (Delivered — [Iteration 58c](../../roadmap.md#iteration-58c-greenhouses-on-the-location-layout))
 
 Rectangular structures drawn on a location's canvas, owned by the user and nested under their location (`/locations/{locationId}/greenhouses[/{id}]`). The rules that tie them to beds and to the layout batch are in [location.md](location.md) and [spatial.md](spatial.md).
 
