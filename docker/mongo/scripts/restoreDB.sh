@@ -30,7 +30,11 @@ elif [[ $ENV_DUMP == "PREINT" && $PASSWORD ]]; then
 elif [[ $ENV_DUMP == "PRE" && $PASSWORD ]]; then
   HOST=
 elif [[ $ENV_DUMP == "DES" && $PASSWORD ]]; then
-  HOST=cluster0.cmeym.mongodb.net
+  HOST=${DES_MONGO_HOST:-$(sed -n 's/^DES_MONGO_HOST=//p' .env 2>/dev/null | tr -d "\"'" || true)}
+  if [[ -z $HOST ]]; then
+    printf "\nDES_MONGO_HOST is required, in the shell or in .env: the server of the DES cluster\n"
+    exit 1
+  fi
 else
   printf "\nEnvironment and password are required"
   printf "\n\nUsage: npm run restoreDB [ENVIRONMENT] [DUMP_DB] [DUMP_USER] [PASSWORD]"
@@ -38,7 +42,7 @@ else
   printf "\n  DUMP_DB: database to restore."
   printf "\n  DUMP_USER: user of the chosen environment."
   printf "\n  PASSWORD: password of the chosen environment."
-  printf '\n\nExample: npm run restoreDB DES apiHuerta labrego "SDGFAOSD324"'
+  printf '\n\nExample: npm run restoreDB DES <database> <user> "<password>"'
   exit 1
 fi
 

@@ -132,6 +132,8 @@ npm run docker:infra:down
 npm run restoreDB <ENV> <database> <user> <password>   # ENV: DES, PRE, PREINT or PRO
 ```
 
+`DES` takes the server of the cluster from `DES_MONGO_HOST`, in the shell or in `.env`.
+
 > Use the development environment (`DES`). Any other environment holds real users' personal data, which should not leave it: copy it only when a problem cannot be reproduced otherwise, and delete the local copy afterwards.
 
 - Restore a dump taken earlier by `restoreDB`, without connecting to the cloud again:
