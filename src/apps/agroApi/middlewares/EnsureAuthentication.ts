@@ -1,17 +1,16 @@
 import type { Request, Response, NextFunction } from 'express';
-import type { EncrypterTool } from '../../../Contexts/shared/plugins/EncrypterTool.js';
 import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
-import { createError, HttpError } from '../../../shared/errors/index.js';
+import { createError } from '../../../shared/errors/index.js';
 import {
-  AUTHENTICATION_FAILED,
-  AUTHENTICATION_REJECTED,
+  authenticateBearer,
+  type AuthenticationDependencies,
   authRejectionFields,
-  requestLogFields
+  BEARER_PREFIX,
+  rejectAuthentication
 } from './helpers/index.js';
 
 type AuthDeps = {
   logger: AppLogger;
-  encrypter: EncrypterTool;
 };
 
 const ACCESS_DENIED = 'Access denied';
@@ -45,46 +44,21 @@ const getCatalogMaintainerDenyReason = (user: unknown): string | null => {
 
 export class EnsureAuthentication {
   static async run(
-    { logger, encrypter }: AuthDeps,
+    deps: AuthenticationDependencies,
     req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> {
-    try {
-      const token: string = req.headers.authorization ?? '';
-      if (!token?.startsWith('Bearer ')) {
-        logger.warn(
-          AUTHENTICATION_REJECTED,
-          undefined,
-          authRejectionFields(req, 'missing_bearer')
-        );
-        return next(createError.auth('Invalid token'));
-      }
-
-      const trimmedToken = token.replace('Bearer ', '');
-
-      const userData = await encrypter.verifyToken(trimmedToken);
-      if (!userData) {
-        logger.warn(
-          AUTHENTICATION_REJECTED,
-          undefined,
-          authRejectionFields(req, 'invalid_token')
-        );
-        return next(createError.auth('Invalid token'));
-      }
-
-      res.locals.user = { ...userData, token: trimmedToken };
-      next();
-    } catch (error) {
-      if (!(error instanceof HttpError)) {
-        logger.error(AUTHENTICATION_FAILED, error, requestLogFields(req));
-      }
-      next(error);
+    if (!req.headers.authorization?.startsWith(BEARER_PREFIX)) {
+      next(rejectAuthentication(deps.logger, req, 'missing_bearer'));
+      return;
     }
+
+    await authenticateBearer(deps, req, res, next);
   }
 
   static isAdministrator(
-    { logger }: Pick<AuthDeps, 'logger'>,
+    { logger }: AuthDeps,
     req: Request,
     res: Response,
     next: NextFunction
@@ -105,7 +79,7 @@ export class EnsureAuthentication {
   }
 
   static isCatalogMaintainer(
-    { logger }: Pick<AuthDeps, 'logger'>,
+    { logger }: AuthDeps,
     req: Request,
     res: Response,
     next: NextFunction

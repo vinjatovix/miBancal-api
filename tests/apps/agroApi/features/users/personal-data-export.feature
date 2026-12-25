@@ -169,12 +169,17 @@ Feature: Personal data export
     And the exported account should hold no terms acceptance
     And response matches OpenAPI contract
 
-  Scenario: An account waiting to be deleted still exports, showing when it asked
+  Scenario: An account waiting to be deleted can no longer export its data
     Given I am signed in as a gardener
     And the signed-in account asked to be deleted at "2026-12-10T08:00:00.000Z"
     When I send a GET logged-in request to "/api/v1/users/me/export"
-    Then the response status code should be 200
-    And the exported account should show the deletion asked at "2026-12-10T08:00:00.000Z"
+    Then the response status code should be 401
+    And the response body should be
+      """
+      {
+        "message": "Invalid token"
+      }
+      """
     And response matches OpenAPI contract
 
   Scenario: A new gardener gets the account and every section empty

@@ -177,13 +177,12 @@ Feature: Inviting someone to a location
             | expired  |
             | declined |
 
-    Scenario: An account that asked to be deleted has no invitations
+    Scenario: An account that asked to be deleted cannot read its invitations
         Given the gardener "carla" has an account and asked to be deleted
         And the gardener "carla" has a pending invitation "Oferta" to the location "Huerta"
         And the gardener "carla" is signed in
         When I send a GET logged-in request to "/api/v1/location-invitations"
-        Then the response status code should be 200
-        And the list should be empty
+        Then the response status code should be 401
         And response matches OpenAPI contract
 
     Scenario: An account that asked to be deleted cannot accept an invitation
@@ -194,7 +193,7 @@ Feature: Inviting someone to a location
             """
             {}
             """
-        Then the response status code should be 404
+        Then the response status code should be 401
         And the location "Huerta" should have 0 stored editors
         And response matches OpenAPI contract
 

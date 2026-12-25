@@ -123,3 +123,13 @@ Feature: Password Reset by Email
     Then the response status code should be 400
     And response matches OpenAPI contract
     And the stored user "preserve.token@example.com" should be unchanged
+
+  Scenario: Resetting the password closes every session of the account
+    Given an active account exists with email "stolen@example.com", password "OldPassword1!" and a password reset token
+    And the account "stolen@example.com" has a session "phone" that is open
+    And the account "stolen@example.com" has a session "stolen" that is open
+    When I reset the password using the seeded reset token for "stolen@example.com" with password "NewPassword1!" and repeat password "NewPassword1!"
+    Then the response status code should be 204
+    And response matches OpenAPI contract
+    And the session "phone" should be refused like an invalid token
+    And the session "stolen" should be refused like an invalid token

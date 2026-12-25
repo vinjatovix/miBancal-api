@@ -13,6 +13,7 @@ import { up as createRolesIndexAndGuard } from '../../../../../migrations/script
 import { up as createDeletionRequestedIndex } from '../../../../../migrations/scripts/20261210120000-create-users-deletion-requested-index.js';
 import { User } from '../../../../../src/Contexts/Auth/domain/entities/User.js';
 import type { AuthRepository } from '../../../../../src/Contexts/Auth/domain/repositories/interfaces/AuthRepository.js';
+import { randomUserSessionId } from '../../../../../src/Contexts/Auth/domain/UserSessionId.js';
 import { UserRoles } from '../../../../../src/Contexts/Auth/domain/value-objects/UserRoles.js';
 import { MongoAuthRepository } from '../../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import type { UnitOfWork } from '../../../../../src/Contexts/shared/application/interfaces/index.js';
@@ -30,6 +31,7 @@ import { planOfTheOnlyFind } from '../../../../shared/infrastructure/persistence
 import { EmailTokenMother } from '../../domain/mothers/EmailTokenMother.js';
 import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import { UserSessionMother } from '../../domain/mothers/UserSessionMother.js';
 
 let context: DbTestContext;
 let repository: AuthRepository;
@@ -301,7 +303,11 @@ describe('MongoAuthRepository', () => {
         { $set: { 'metadata.legacyField': 'kept' } }
       );
       const before = user.toPrimitives();
-      user.changePassword(UserMother.otherPasswordHash(), new Date());
+      user.changePassword(
+        UserMother.otherPasswordHash(),
+        UserSessionMother.of(user),
+        new Date()
+      );
 
       await repository.update(before, user.toPrimitives());
 
@@ -718,6 +724,68 @@ describe('MongoAuthRepository', () => {
     });
   });
 
+  describe('session generation', () => {
+    const closingOf = (user: User, number: number) => {
+      const before = user.toPrimitives();
+      return repository.update(before, {
+        ...before,
+        sessionGeneration: { number }
+      });
+    };
+
+    it('should not store the field of an account that never closed its sessions at once', async () => {
+      const user = UserMother.active();
+      await repository.create(user);
+
+      expect(await rawUser(user)).not.toHaveProperty('sessionGeneration');
+    });
+
+    it('should be read as it was stored and keep the version', async () => {
+      const sessionGeneration = {
+        number: 2,
+        exemptSessionId: randomUserSessionId()
+      };
+      const user = UserMother.active();
+      await repository.create(user);
+
+      await repository.update(user.toPrimitives(), {
+        ...user.toPrimitives(),
+        sessionGeneration
+      });
+
+      const stored = await repository.searchById(user.id);
+      expect(stored?.toPrimitives().sessionGeneration).toEqual(
+        sessionGeneration
+      );
+      expect(stored?.version).toBe(user.version);
+    });
+
+    it.each([
+      ['an account without the field', () => UserMother.active(), 1],
+      [
+        'an account with an exempt session',
+        () =>
+          UserMother.withSessionGeneration({
+            number: 1,
+            exemptSessionId: randomUserSessionId()
+          }),
+        2
+      ]
+    ])(
+      'should store only the first of two concurrent closings of %s',
+      async (_case, accountOf, next) => {
+        const user = accountOf();
+        await repository.create(user);
+
+        await expect(closingOf(user, next)).resolves.toBe('written');
+        await expect(closingOf(user, next + 5)).resolves.toBe('stale');
+
+        const stored = await repository.searchById(user.id);
+        expect(stored?.sessionGeneration.number).toBe(next);
+      }
+    );
+  });
+
   describe('deletion request', () => {
     const FIRST_REQUEST = new Date('2026-12-10T08:00:00.000Z');
     const SECOND_REQUEST = new Date('2026-12-10T08:00:05.000Z');
@@ -881,7 +949,11 @@ describe('MongoAuthRepository', () => {
       const user = UserMother.withoutTermsAcceptance();
       await repository.create(user);
       const before = user.toPrimitives();
-      user.changePassword(UserMother.otherPasswordHash(), new Date());
+      user.changePassword(
+        UserMother.otherPasswordHash(),
+        UserSessionMother.of(user),
+        new Date()
+      );
 
       await repository.update(before, user.toPrimitives());
 

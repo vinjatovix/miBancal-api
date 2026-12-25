@@ -11,7 +11,8 @@ import {
 export type SharingRecordKind =
   'sentInvitations' | 'grantedAccesses' | 'heldAccesses' | 'invitationQuota';
 
-export type ErasableRecordKind = UserOwnedRecordKind | SharingRecordKind;
+export type ErasableRecordKind =
+  UserOwnedRecordKind | SharingRecordKind | 'sessions';
 
 /**
  * In the order of the erasure. The entries go before the accesses, so nobody
@@ -22,5 +23,6 @@ export const ERASABLE_RECORD_KINDS: readonly ErasableRecordKind[] = [
   'grantedAccesses',
   ...USER_OWNED_RECORD_KINDS,
   'heldAccesses',
-  'invitationQuota'
+  'invitationQuota',
+  'sessions'
 ];

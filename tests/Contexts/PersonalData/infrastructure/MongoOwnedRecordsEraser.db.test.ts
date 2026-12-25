@@ -117,6 +117,13 @@ describe('MongoOwnedRecordsEraser', () => {
     expect(await eraser.holdsAny(owner)).toBe(false);
   });
 
+  it('sees an account that holds only a session', async () => {
+    const owner = random.uuid();
+    await storeOwnedRecords(db, 'sessions', owner, 1);
+
+    expect(await eraser.holdsAny(owner)).toBe(true);
+  });
+
   describe('the invitations of the account in the emails that others invited', () => {
     const storeEntry = async (
       entry: InvitedEmail = InvitedEmailMother.pending()

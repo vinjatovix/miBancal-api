@@ -298,6 +298,8 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 - POST /api/v1/auth/register
 - POST /api/v1/auth/login
 - POST /api/v1/auth/refresh
+- POST /api/v1/auth/logout
+- POST /api/v1/auth/logout/all
 - POST /api/v1/auth/google
 - POST /api/v1/auth/activate
 - POST /api/v1/auth/update

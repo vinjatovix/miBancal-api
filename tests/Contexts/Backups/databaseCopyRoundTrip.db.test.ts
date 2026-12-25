@@ -1,5 +1,6 @@
 import type { Collection } from 'mongodb';
 
+import { up as createUserSessions } from '../../../migrations/scripts/20261225120000-create-user-sessions-collection.js';
 import { LoadDatabaseCopy } from '../../../src/Contexts/Backups/application/services/LoadDatabaseCopy.js';
 import { MakeDatabaseCopy } from '../../../src/Contexts/Backups/application/services/MakeDatabaseCopy.js';
 import { OpenDatabaseCopy } from '../../../src/Contexts/Backups/application/services/OpenDatabaseCopy.js';
@@ -16,6 +17,7 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { AccountSessions } from '../Auth/application/__fixtures__/accountSessions.js';
 import { fakeLogger } from '../shared/infrastructure/mailer/fakeLogger.js';
 import { ageKeyPair, type AgeKeyPair } from './__fixtures__/ageKeyPair.js';
 import { dropEverything } from './__fixtures__/dropEverything.js';
@@ -178,6 +180,30 @@ describe('a copy of the database, from its creation to its load', () => {
 
     const events = await texts('outbox').find().toArray();
     expect(events.map(({ _id }) => _id)).toEqual(['pending']);
+  });
+
+  it('restores no session, so that nobody put out after the copy comes back', async () => {
+    await createUserSessions(context.db);
+    const accounts = new AccountSessions(context.db);
+    const user = await accounts.storeAccount();
+    const [closedLater, open] = [
+      await accounts.signIn(user),
+      await accounts.signIn(user)
+    ];
+
+    await makeCopy();
+    await accounts.signOut(closedLater);
+    await dropEverything(context.db);
+    await loadCopy();
+
+    const { documents, indexes } = await storedCollection('user_sessions');
+    expect(documents).toEqual([]);
+    expect(indexes).toHaveLength(3);
+    await expect(accounts.isServed(closedLater)).resolves.toBe(false);
+    await expect(accounts.isServed(open)).resolves.toBe(false);
+    await expect(accounts.isServed(await accounts.signIn(user))).resolves.toBe(
+      true
+    );
   });
 
   it('stores nothing that can be read without the key', async () => {

@@ -33,6 +33,7 @@ import type {
   EmailTokenPrimitives,
   EmailTokenPurpose
 } from '../../domain/value-objects/types/EmailTokenPrimitives.js';
+import type { SessionGenerationPrimitives } from '../../domain/value-objects/types/SessionGenerationPrimitives.js';
 import type { TermsAcceptancePrimitives } from '../../domain/value-objects/types/TermsAcceptancePrimitives.js';
 import type { UserAuthMethodPrimitives } from '../../domain/value-objects/types/UserAuthMethodPrimitives.js';
 import { Username } from '../../domain/value-objects/Username.js';
@@ -55,6 +56,7 @@ export interface AuthDocument {
   metadata: MetadataPrimitives;
   termsAcceptance?: TermsAcceptancePrimitives;
   deletionRequestedAt?: Date;
+  sessionGeneration?: SessionGenerationPrimitives;
   version?: number;
 }
 
@@ -492,6 +494,9 @@ export class MongoAuthRepository
           }),
           ...(document.deletionRequestedAt !== undefined && {
             deletionRequestedAt: document.deletionRequestedAt
+          }),
+          ...(document.sessionGeneration !== undefined && {
+            sessionGeneration: document.sessionGeneration
           }),
           ...(document.version !== undefined && { version: document.version })
         })

@@ -3,11 +3,13 @@ import { DomainUnauthorizedException } from '../../../../../src/Contexts/shared/
 import { Email } from '../../../../../src/Contexts/shared/domain/valueObject/index.js';
 import {
   AuthRepositoryMock,
-  EncrypterAdapterMock
+  EncrypterAdapterMock,
+  UserSessionRepositoryMock
 } from '../../__mocks__/index.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
 import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
 import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
+import { sessionOpenerWith } from '../__fixtures__/sessionOpening.js';
 import { LoginUserRequestMother } from '../mothers/index.js';
 
 jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
@@ -25,14 +27,23 @@ const errorOf = (promise: Promise<unknown>): Promise<unknown> =>
 describe('LoginUserLocal', () => {
   let encrypter: EncrypterAdapterMock;
   let repository: AuthRepositoryMock;
+  let sessions: UserSessionRepositoryMock;
   let loginUser: LoginUserLocal;
 
   const build = (): LoginUserLocal =>
-    new LoginUserLocal({ authRepository: repository, encrypter });
+    new LoginUserLocal({
+      authRepository: repository,
+      encrypter,
+      sessionOpener: sessionOpenerWith({
+        encrypter,
+        userSessionRepository: sessions
+      })
+    });
 
   beforeEach(() => {
     encrypter = new EncrypterAdapterMock({ login: true });
     repository = new AuthRepositoryMock({ find: true });
+    sessions = new UserSessionRepositoryMock();
     loginUser = build();
   });
 
@@ -105,6 +116,49 @@ describe('LoginUserLocal', () => {
     expect(compareSpy).toHaveBeenCalledTimes(1);
     encrypter = new EncrypterAdapterMock({ login: false });
     expect(refused).toEqual(await errorOf(build().run(request)));
+  });
+
+  it('should open one session of the account and answer its token', async () => {
+    const request = LoginUserRequestMother.random();
+    const user = UserMother.active({ email: new Email(request.email) });
+    repository.setSearchResult(user);
+    encrypter.setSignedToken('the-token');
+
+    await expect(loginUser.run(request)).resolves.toBe('the-token');
+
+    const [session, ...others] = sessions.sessions();
+    expect(others).toEqual([]);
+    expect(session?.userId).toBe(user.id);
+    expect(encrypter.onlySigned().claims.sid).toBe(session?.id);
+  });
+
+  it('should not say that the user signed in when the session was not stored', async () => {
+    sessions.failWith(new TypeError('The database does not answer'));
+    recordedLogger.info.mockClear();
+
+    await expect(
+      loginUser.run(LoginUserRequestMother.random())
+    ).rejects.toThrow(TypeError);
+
+    expect(recordedLogger.info).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'the password is wrong',
+      (): void => {
+        encrypter = new EncrypterAdapterMock({ login: false });
+      }
+    ],
+    ['the account does not exist', (): void => repository.setSearchResult(null)]
+  ])('should open no session when %s', async (_case, arrange) => {
+    arrange();
+
+    await expect(build().run(LoginUserRequestMother.random())).rejects.toThrow(
+      DomainUnauthorizedException
+    );
+
+    expect(sessions.sessions()).toEqual([]);
   });
 
   it('should name the user by id alone in the sign-in log', async () => {

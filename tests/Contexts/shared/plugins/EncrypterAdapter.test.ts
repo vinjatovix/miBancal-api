@@ -94,63 +94,38 @@ describe('EncrypterAdapter', () => {
     });
   });
 
-  describe('generateToken', () => {
-    it('should resolve a token when jwt sign succeeds', async () => {
+  describe('signToken', () => {
+    const answerSign = (error: Error | null, token?: string): void => {
       mockedJwt.sign.mockImplementation(
         (
           _payload: UnknownRecord,
           _secret: string,
-          _options: object,
           callback: (err: Error | null, token?: string) => void
-        ) => callback(null, 'signed-token')
+        ) => callback(error, token)
+      );
+    };
+
+    it('should sign the claims with the given expiry in whole seconds', async () => {
+      answerSign(null, 'signed-token');
+      const expiresAt = new Date('2026-12-25T12:00:00.999Z');
+
+      await expect(adapter.signToken({ sid: 'a' }, expiresAt)).resolves.toBe(
+        'signed-token'
       );
 
-      const payload = { sub: 'user-id' };
-      const result = await adapter.generateToken(payload, '1h');
-
-      expect(result).toBe('signed-token');
       expect(mockedJwt.sign).toHaveBeenCalledWith(
-        payload,
-        expect.any(String),
-        { expiresIn: '1h' },
+        { sid: 'a', exp: Date.parse('2026-12-25T12:00:00.000Z') / 1000 },
+        getEnvs().JWT_SECRET,
         expect.any(Function)
       );
     });
 
-    it('should resolve null when jwt sign fails', async () => {
-      mockedJwt.sign.mockImplementation(
-        (
-          _payload: UnknownRecord,
-          _secret: string,
-          _options: object,
-          callback: (err: Error | null, token?: string) => void
-        ) => callback(new Error('sign failed'))
-      );
+    it('should resolve null when the signature fails', async () => {
+      answerSign(new Error('sign failed'));
 
-      const result = await adapter.generateToken({ sub: 'user-id' });
-
-      expect(result).toBeNull();
-    });
-
-    it('should use configured default duration when not provided', async () => {
-      mockedJwt.sign.mockImplementation(
-        (
-          _payload: UnknownRecord,
-          _secret: string,
-          _options: object,
-          callback: (err: Error | null, token?: string) => void
-        ) => callback(null, 'signed-token')
-      );
-
-      const payload = { sub: 'user-id' };
-      await adapter.generateToken(payload);
-
-      expect(mockedJwt.sign).toHaveBeenCalledWith(
-        payload,
-        expect.any(String),
-        { expiresIn: '2h' },
-        expect.any(Function)
-      );
+      await expect(
+        adapter.signToken({ sid: 'a' }, new Date())
+      ).resolves.toBeNull();
     });
   });
 
@@ -202,69 +177,6 @@ describe('EncrypterAdapter', () => {
       const result = await adapter.verifyToken('valid-token');
 
       expect(result).toBeNull();
-    });
-  });
-
-  describe('refreshToken', () => {
-    it('should return null when token cannot be verified', async () => {
-      jest.spyOn(adapter, 'verifyToken').mockResolvedValue(null);
-
-      const result = await adapter.refreshToken('invalid-token');
-
-      expect(result).toBeNull();
-    });
-
-    it('should return null when token is expired', async () => {
-      const now = Math.floor(Date.now() / 1000);
-
-      jest.spyOn(adapter, 'verifyToken').mockResolvedValue({
-        sub: 'user-id',
-        role: 'admin',
-        exp: now - 1,
-        iat: now - 100
-      });
-
-      const generateTokenSpy = jest.spyOn(adapter, 'generateToken');
-      const result = await adapter.refreshToken('expired-token');
-
-      expect(result).toBeNull();
-      expect(generateTokenSpy).not.toHaveBeenCalled();
-    });
-
-    it('should generate a new token when token is still valid', async () => {
-      const now = Math.floor(Date.now() / 1000);
-
-      jest.spyOn(adapter, 'verifyToken').mockResolvedValue({
-        sub: 'user-id',
-        role: 'admin',
-        exp: now + 3600,
-        iat: now - 100
-      });
-
-      const generateTokenSpy = jest
-        .spyOn(adapter, 'generateToken')
-        .mockResolvedValue('refreshed-token');
-
-      const result = await adapter.refreshToken('valid-token');
-
-      expect(result).toBe('refreshed-token');
-      expect(generateTokenSpy).toHaveBeenCalledWith({
-        sub: 'user-id',
-        role: 'admin'
-      });
-    });
-
-    it('should return null when decoded token has no numeric exp', async () => {
-      jest.spyOn(adapter, 'verifyToken').mockResolvedValue({
-        sub: 'user-id',
-        role: 'admin'
-      });
-
-      const generateTokenSpy = jest.spyOn(adapter, 'generateToken');
-      const result = await adapter.refreshToken('token-without-exp');
-
-      expect(result).toBeNull();
-      expect(generateTokenSpy).not.toHaveBeenCalled();
     });
   });
 });

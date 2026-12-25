@@ -1,4 +1,5 @@
 export * from './ActivateAccount.js';
+export * from './AuthenticateSession.js';
 export * from './ChangeUserRoles.js';
 export * from './ForgotPassword.js';
 export * from './LookupUser.js';
@@ -12,3 +13,5 @@ export * from './RefreshToken.js';
 export * from './UpdatePasswordLocal.js';
 export * from './UpdateUserProfile.js';
 export * from './RequestAccountDeletion.js';
+export * from './SignOut.js';
+export * from './SignOutAll.js';

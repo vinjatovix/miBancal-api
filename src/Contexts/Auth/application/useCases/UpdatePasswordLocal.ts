@@ -1,4 +1,3 @@
-import { ensureFound } from '../../../shared/application/utils/ensureFound.js';
 import {
   DomainConflictException,
   DomainUnauthorizedException,
@@ -9,19 +8,24 @@ import {
   type EncrypterTool
 } from '../../../shared/plugins/index.js';
 import type { User } from '../../domain/entities/User.js';
+import type { UserSession } from '../../domain/entities/UserSession.js';
+import { InvalidSessionException } from '../../domain/errors/index.js';
 import type { AuthRepository } from '../../domain/repositories/interfaces/AuthRepository.js';
+import type { UserSessionRepository } from '../../domain/repositories/interfaces/UserSessionRepository.js';
+import { createUserSessionId } from '../../domain/UserSessionId.js';
 import {
   PasswordHash,
   PlainPassword
 } from '../../domain/value-objects/index.js';
 import type {
-  UpdatePasswordRequest,
-  UserSessionInfo
+  CurrentSession,
+  UpdatePasswordRequest
 } from '../interfaces/index.js';
 import {
   CONCURRENT_CHANGE_MESSAGE,
   PASSWORDS_DO_NOT_MATCH_MESSAGE
 } from '../messages.js';
+import { logSessionsClosed } from '../services/logSessionsClosed.js';
 
 const logger = buildLogger('updatePassword');
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials';
@@ -30,34 +34,43 @@ const PASSWORD_MUST_DIFFER_FROM_OLD_MESSAGE =
 
 export type UpdatePasswordLocalDependencies = {
   authRepository: AuthRepository;
+  userSessionRepository: UserSessionRepository;
   encrypter: EncrypterTool;
 };
 
 export class UpdatePasswordLocal {
   private readonly authRepository: AuthRepository;
+  private readonly userSessionRepository: UserSessionRepository;
   private readonly encrypter: EncrypterTool;
 
-  constructor({ authRepository, encrypter }: UpdatePasswordLocalDependencies) {
+  constructor({
+    authRepository,
+    userSessionRepository,
+    encrypter
+  }: UpdatePasswordLocalDependencies) {
     this.authRepository = authRepository;
+    this.userSessionRepository = userSessionRepository;
     this.encrypter = encrypter;
   }
 
   async run(
     { password, repeatPassword, oldPassword }: UpdatePasswordRequest,
-    user: UserSessionInfo
+    currentSession: CurrentSession
   ): Promise<void> {
     // Password rule before any lookup: a weak password is always a 400.
     const newPassword = new PlainPassword(password);
-    const storedUser = await this.validatePatchAndGetStoredUser(
-      { password, repeatPassword, oldPassword },
-      user
-    );
+    const { storedUser, session } = await this.searchAccountOf(currentSession);
+    await this.ensureMayChange(storedUser, {
+      password,
+      repeatPassword,
+      oldPassword
+    });
 
     const encryptedPassword = new PasswordHash(
       await this.encrypter.hash(newPassword.value)
     );
     const before = storedUser.toPrimitives();
-    storedUser.changePassword(encryptedPassword, new Date());
+    storedUser.changePassword(encryptedPassword, session, new Date());
 
     const outcome = await this.authRepository.update(
       before,
@@ -70,19 +83,28 @@ export class UpdatePasswordLocal {
     logger.info('Password updated', {
       userId: storedUser.id
     });
+    logSessionsClosed(logger, storedUser.id, 'passwordChange');
   }
 
-  private async validatePatchAndGetStoredUser(
-    request: UpdatePasswordRequest,
-    user: UserSessionInfo
-  ): Promise<User> {
-    const storedUser = ensureFound(
-      await this.authRepository.search(user.email),
-      'User',
-      user.email,
-      'email'
+  private async searchAccountOf({
+    userId,
+    sessionId
+  }: CurrentSession): Promise<{ storedUser: User; session: UserSession }> {
+    const storedUser = await this.authRepository.searchById(userId);
+    const session = await this.userSessionRepository.searchById(
+      createUserSessionId(sessionId)
     );
+    if (!storedUser || !session || !storedUser.admitsSession(session)) {
+      throw new InvalidSessionException();
+    }
 
+    return { storedUser, session };
+  }
+
+  private async ensureMayChange(
+    storedUser: User,
+    request: UpdatePasswordRequest
+  ): Promise<void> {
     if (!storedUser.password) {
       throw new DomainUnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
     }
@@ -96,8 +118,6 @@ export class UpdatePasswordLocal {
       request.repeatPassword
     );
     this.ensurePasswordDiffersFromOld(request.password, request.oldPassword);
-
-    return storedUser;
   }
 
   private async ensureOldPasswordMatches(

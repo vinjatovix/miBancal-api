@@ -2,7 +2,7 @@ import { DomainUnauthorizedException } from '../../../shared/domain/errors/index
 import type { GithubIdentityProviderTool } from '../../../shared/plugins/index.js';
 import type { AuthenticateWithGithubRequest } from '../interfaces/index.js';
 import type { ProviderUserResolver } from '../services/ProviderUserResolver.js';
-import type { SessionTokenIssuer } from '../services/SessionTokenIssuer.js';
+import type { SessionOpener } from '../services/SessionOpener.js';
 import type { TermsOfUse } from '../services/TermsOfUse.js';
 
 const INVALID_GITHUB_AUTHORIZATION_MESSAGE = 'Invalid GitHub authorization';
@@ -10,25 +10,25 @@ const INVALID_GITHUB_AUTHORIZATION_MESSAGE = 'Invalid GitHub authorization';
 export type AuthenticateWithGithubDependencies = {
   githubIdentityProvider: GithubIdentityProviderTool;
   providerUserResolver: ProviderUserResolver;
-  sessionTokenIssuer: SessionTokenIssuer;
+  sessionOpener: SessionOpener;
   termsOfUse: TermsOfUse;
 };
 
 export class AuthenticateWithGithub {
   private readonly githubIdentityProvider: GithubIdentityProviderTool;
   private readonly providerUserResolver: ProviderUserResolver;
-  private readonly sessionTokenIssuer: SessionTokenIssuer;
+  private readonly sessionOpener: SessionOpener;
   private readonly termsOfUse: TermsOfUse;
 
   constructor({
     githubIdentityProvider,
     providerUserResolver,
-    sessionTokenIssuer,
+    sessionOpener,
     termsOfUse
   }: AuthenticateWithGithubDependencies) {
     this.githubIdentityProvider = githubIdentityProvider;
     this.providerUserResolver = providerUserResolver;
-    this.sessionTokenIssuer = sessionTokenIssuer;
+    this.sessionOpener = sessionOpener;
     this.termsOfUse = termsOfUse;
   }
 
@@ -58,6 +58,6 @@ export class AuthenticateWithGithub {
       termsVersion: acceptedTermsVersion
     });
 
-    return this.sessionTokenIssuer.issue(user);
+    return this.sessionOpener.open(user);
   }
 }

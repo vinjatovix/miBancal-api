@@ -271,6 +271,7 @@ describe('EraseDueAccounts', () => {
         ...USER_OWNED_RECORD_KINDS,
         'heldAccesses',
         'invitationQuota',
+        'sessions',
         'invitations'
       ]);
       expect(authorEraser.kinds).toEqual(AUDITED_RECORD_KINDS);

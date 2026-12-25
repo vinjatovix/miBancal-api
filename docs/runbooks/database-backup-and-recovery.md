@@ -77,21 +77,23 @@ Stop the backup job first, so that a half-loaded database never becomes the most
 
 **Do not open the application before this step.** An older copy brings back erased accounts, old passwords and accesses that had ended. The load prints the log queries that find those changes, and the logs last 14 days.
 
-| Change after the copy         | How to repeat it                                                                              |
-| ----------------------------- | --------------------------------------------------------------------------------------------- |
-| Deletion requests             | `npm run recovery:mark-deletions -- <userId>…`                                                |
-| Password changes              | `npm run recovery:cancel-passwords -- <userId>…`. Each person sets a new one through an email |
-| Administrator roles           | By hand in the database, from the oldest entry to the newest                                  |
-| Accesses to shared gardens    | By hand: the last entry of each pair of garden and editor decides                             |
-| Invitations withdrawn         | Not possible, they leave no log. They expire 7 days after they were sent                      |
-| Accounts created after a copy | Not possible, they must register again                                                        |
+| Change after the copy         | How to repeat it                                                                                                                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deletion requests             | `npm run recovery:mark-deletions -- <userId>…`                                                                                               |
+| Password changes              | `npm run recovery:cancel-passwords -- <userId>…`. It also closes the sessions of those accounts. Each person sets a new one through an email |
+| Administrator roles           | By hand in the database, from the oldest entry to the newest                                                                                 |
+| Accesses to shared gardens    | By hand: the last entry of each pair of garden and editor decides                                                                            |
+| Invitations withdrawn         | Not possible, they leave no log. They expire 7 days after they were sent                                                                     |
+| Accounts created after a copy | Not possible, they must register again                                                                                                       |
 
 If the copy is older than the logs, compare its accounts and accesses with a later undamaged copy.
+
+A copy made by a backup job older than the API can hold sessions. They expire 2 hours after their last renewal, at most.
 
 ### 4. Start
 
 1. With both workers stopped, look at the lag of the consumer group. Move it to the end of its topics if there are unread messages, because they describe changes that the loaded database may not have.
-2. Point every service to the new database. After a theft or an old copy, change `JWT_SECRET` too: it closes every session.
+2. Point every service to the new database. The copy holds no session, so everybody signs in again, without a manual step. Change `JWT_SECRET` only if it leaked.
 3. Start the services **one by one**: the API, which applies the missing migrations, then the outbox worker, the consumer worker and the weather worker. One entry `Outbox saved position discarded` is [normal](event-delivery-recovery.md#read-the-log-entries-of-the-outbox-worker).
 4. Check a garden, change something small and see that its event arrives.
 5. Start the backup job **with the new database** and wait for `Database backup stored`.

@@ -2,7 +2,7 @@ import { DomainUnauthorizedException } from '../../../shared/domain/errors/index
 import type { GoogleIdTokenVerifierTool } from '../../../shared/plugins/index.js';
 import type { AuthenticateWithGoogleRequest } from '../interfaces/index.js';
 import type { ProviderUserResolver } from '../services/ProviderUserResolver.js';
-import type { SessionTokenIssuer } from '../services/SessionTokenIssuer.js';
+import type { SessionOpener } from '../services/SessionOpener.js';
 import type { TermsOfUse } from '../services/TermsOfUse.js';
 
 const INVALID_GOOGLE_TOKEN_MESSAGE = 'Invalid Google token';
@@ -10,25 +10,25 @@ const INVALID_GOOGLE_TOKEN_MESSAGE = 'Invalid Google token';
 export type AuthenticateWithGoogleDependencies = {
   googleIdTokenVerifier: GoogleIdTokenVerifierTool;
   providerUserResolver: ProviderUserResolver;
-  sessionTokenIssuer: SessionTokenIssuer;
+  sessionOpener: SessionOpener;
   termsOfUse: TermsOfUse;
 };
 
 export class AuthenticateWithGoogle {
   private readonly googleIdTokenVerifier: GoogleIdTokenVerifierTool;
   private readonly providerUserResolver: ProviderUserResolver;
-  private readonly sessionTokenIssuer: SessionTokenIssuer;
+  private readonly sessionOpener: SessionOpener;
   private readonly termsOfUse: TermsOfUse;
 
   constructor({
     googleIdTokenVerifier,
     providerUserResolver,
-    sessionTokenIssuer,
+    sessionOpener,
     termsOfUse
   }: AuthenticateWithGoogleDependencies) {
     this.googleIdTokenVerifier = googleIdTokenVerifier;
     this.providerUserResolver = providerUserResolver;
-    this.sessionTokenIssuer = sessionTokenIssuer;
+    this.sessionOpener = sessionOpener;
     this.termsOfUse = termsOfUse;
   }
 
@@ -57,6 +57,6 @@ export class AuthenticateWithGoogle {
       termsVersion: acceptedTermsVersion
     });
 
-    return this.sessionTokenIssuer.issue(user);
+    return this.sessionOpener.open(user);
   }
 }

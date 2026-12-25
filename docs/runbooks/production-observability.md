@@ -161,15 +161,15 @@ When it fires:
    ```
 
 3. Ask the acting administrator whether they made the change.
-4. If the grant was not intended, remove the role from the account and secure the acting account: change its password and, if it is not in the owner's hands, remove its `admin` role too.
-5. Cut off the open sessions, because step 4 does not end them. A renewed token keeps the old roles, so an account that lost the role stays administrator while it keeps renewing, and it can grant itself the role again. After removing the role, rotate `JWT_SECRET` in Railway and redeploy the API. This signs everybody out.
-6. Once the redeploy ends, check that no unintended administrator is left. Until then the old tokens still work, so the role may have been granted again, or to other accounts. List the grants, over a range that covers the whole incident:
+4. If the grant was not intended, remove the role from the account. It applies at the next request of its open sessions, and nobody signs in again.
+5. Secure the acting account. If its password or a session was stolen, its owner resets the password by email, which closes all its sessions. A password change is not enough: it keeps open the session that makes it, also for whoever copied its token. If the account is not in the owner's hands, remove its `admin` role too.
+6. Check that no unintended administrator is left, because the role may have been granted again, or to other accounts. List the grants, over a range that covers the whole incident:
 
    ```logql
    {deployment_environment_name="prod", service_name="agro-api"} |= "User roles changed" | rolesAdded=~`.*"admin".*`
    ```
 
-   Check the stored roles of each `targetUserId` and of the acting account, and remove `admin` where it is not intended. If you remove one, repeat step 5: that account may have signed in after the redeploy and hold a new token with the role.
+   Check the stored roles of each `targetUserId` and of the acting account, and remove `admin` where it is not intended.
 
 The alert resolves on its own 15 minutes after the grant. That does not mean that the role was removed.
 
@@ -180,6 +180,15 @@ Limits:
 - A change made directly in the database leaves no entry and no alert.
 - A change whose commit MongoDB never confirms may be stored without an entry or an alert.
 - A log export outage, or a spent log quota, hides the grant.
+
+### After a return to a version without stored sessions
+
+The versions before [Iteration 30c](../roadmap.md#iteration-30c-keep-the-sessions-in-the-database) do not look at the stored sessions. The owner accepted this risk on 2026-12-25, because the application has very few accounts. Review it when there are more users.
+
+- The previous version accepts again the token of a closed session, and whoever renews it in time stays in until the signing key changes or the new version returns.
+- It does not close sessions either. If a password changes while it runs, the sessions that were open can be accepted when the new version returns, until they expire 2 hours after the last time that the new version renewed them.
+
+If you suspect a stolen access after that return, change `JWT_SECRET` and redeploy the API. It signs everybody out, in both versions.
 
 ### Registrations above 20 in 15 minutes
 

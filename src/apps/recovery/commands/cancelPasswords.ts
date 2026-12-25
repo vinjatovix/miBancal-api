@@ -15,5 +15,5 @@ export const cancelPasswords = (
   changeAccounts(dependencies, dependencies.cancelAccountPasswords, {
     userIds,
     effect:
-      'They lose their password, and each grower sets a new one by email. Other ways to sign in stay'
+      'They lose their password and every open session, and each grower sets a new one by email. Other ways to sign in stay'
   });

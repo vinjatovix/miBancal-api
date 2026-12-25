@@ -1,7 +1,11 @@
 import { ResetPassword } from '../../../../../src/Contexts/Auth/application/useCases/ResetPassword.js';
 import type { UserPrimitives } from '../../../../../src/Contexts/Auth/domain/entities/types/UserPrimitives.js';
+import { User } from '../../../../../src/Contexts/Auth/domain/entities/User.js';
 import { InvalidEmailTokenException } from '../../../../../src/Contexts/Auth/domain/errors/index.js';
-import { InvalidArgumentException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
+import {
+  DomainConflictException,
+  InvalidArgumentException
+} from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import { OneTimeTokenToolMock } from '../../../shared/__mocks__/OneTimeTokenToolMock.js';
 import {
   AccountNotifierMock,
@@ -161,7 +165,10 @@ describe('ResetPassword', () => {
     const user = UserMother.activeWithResetToken(
       EmailTokenMother.passwordReset({ tokenHash })
     );
-    repository.setSearchByEmailTokenResult(user);
+    jest
+      .spyOn(repository, 'searchByEmailToken')
+      .mockResolvedValueOnce(user)
+      .mockResolvedValueOnce(null);
     repository.setUpdateOutcomes('stale');
 
     await expect(runWithNewPassword()).rejects.toThrow(
@@ -170,6 +177,55 @@ describe('ResetPassword', () => {
 
     expect(repository.updateCount()).toBe(1);
     notifier.assertNothingSent();
+  });
+
+  const storeWithResetToken = (): User => {
+    const user = UserMother.activeWithResetToken(
+      EmailTokenMother.passwordReset({ tokenHash })
+    );
+    jest
+      .spyOn(repository, 'searchByEmailToken')
+      .mockImplementation(() =>
+        Promise.resolve(User.fromPrimitives(user.toPrimitives()))
+      );
+
+    return user;
+  };
+
+  it('should reset after another change got ahead, hashing and notifying once', async () => {
+    const user = storeWithResetToken();
+    repository.setUpdateOutcomes('stale', 'written');
+    const hashSpy = jest.spyOn(encrypter, 'hash');
+    recordedLogger.info.mockClear();
+
+    await runWithNewPassword();
+
+    expect(repository.updateCount()).toBe(2);
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+    notifier.assertPasswordChangedSentTo(user.email);
+    expect(recordedLogger.info).toHaveBeenCalledTimes(2);
+  });
+
+  it('should answer a conflict when other changes keep getting ahead', async () => {
+    storeWithResetToken();
+    repository.setUpdateOutcomes('stale', 'stale', 'stale');
+
+    await expect(runWithNewPassword()).rejects.toThrow(DomainConflictException);
+
+    notifier.assertNothingSent();
+  });
+
+  it('should close every session', async () => {
+    const user = storeWithResetToken();
+    recordedLogger.info.mockClear();
+
+    await runWithNewPassword();
+
+    expect(repository.lastUpdate()[1].sessionGeneration).toEqual({ number: 1 });
+    expect(loggedMeta('Sessions closed')).toEqual({
+      userId: user.id,
+      cause: 'passwordReset'
+    });
   });
 
   it('validates password with PlainPassword and passes validated value to encrypter', async () => {

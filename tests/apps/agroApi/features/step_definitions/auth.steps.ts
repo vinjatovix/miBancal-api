@@ -5,7 +5,6 @@ import { getEnvs } from '../../../../../src/apps/agroApi/config/plugins/envs.plu
 import { API_PREFIXES } from '../../../../../src/apps/agroApi/routes/shared/apiPrefixes.js';
 import type { EmailMessage } from '../../../../../src/Contexts/shared/application/mailer/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
-import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/index.js';
 
 import type {
   SeededUser,
@@ -15,12 +14,15 @@ import type {
 import {
   buildRequest,
   currentResponse,
+  decodeClaims,
+  openSession,
   parseJsonObject,
   prepareRequest,
   rawCollection,
   sendConcurrently,
   settledMailbox,
   suite,
+  tokenInResponse,
   type AgroWorld
 } from './utils/index.js';
 
@@ -309,13 +311,10 @@ Given(
 Given(
   'a session token for the account {string}',
   async function (this: AgroWorld, email: string) {
-    const { id, username } = seededUser(this, email);
-    const token = await suite()
-      .container.resolve<EncrypterTool>('encrypter')
-      .generateToken({ id, email, username, roles: ['user'] });
-
-    assert.exists(token, `Could not sign a session token for ${email}`);
-    this.loggedInToken = token;
+    this.loggedInToken = await openSession(
+      suite().container,
+      seededUser(this, email)
+    );
     this.loggedInEmail = email;
   }
 );
@@ -756,27 +755,6 @@ Then(
   }
 );
 
-type TokenClaims = Record<string, unknown> & { iat: number; exp: number };
-
-/** Claims of a session token, read without checking its signature. */
-const decodeClaims = (token: string): TokenClaims => {
-  const [, payload] = token.split('.');
-  assert.exists(payload, 'The auth token is not a JWT');
-
-  return JSON.parse(
-    Buffer.from(payload, 'base64url').toString('utf-8')
-  ) as TokenClaims;
-};
-
-const tokenInResponse = async (world: AgroWorld): Promise<string> => {
-  const { token } = (await currentResponse(world)).body as { token?: unknown };
-  if (typeof token !== 'string') {
-    assert.fail('No auth token in the response');
-  }
-
-  return token;
-};
-
 When(
   'I send {int} concurrent anonymous POST requests to {string} with body',
   async function (this: AgroWorld, count: number, route: string, body: string) {
@@ -911,6 +889,7 @@ Then(
     const local = decodeClaims(loginToken);
 
     assert.sameMembers(Object.keys(google), Object.keys(local));
-    assert.strictEqual(google.exp - google.iat, local.exp - local.iat);
+    // The signature can fall in the second after the opening of the session.
+    assert.closeTo(google.exp - google.iat, local.exp - local.iat, 1);
   }
 );

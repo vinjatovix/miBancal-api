@@ -12,7 +12,10 @@ import {
   Username,
   type UserRoles
 } from '../../../../../src/Contexts/Auth/domain/value-objects/index.js';
-import type { AuthProvider } from '../../../../../src/Contexts/Auth/domain/value-objects/types/index.js';
+import type {
+  AuthProvider,
+  SessionGenerationPrimitives
+} from '../../../../../src/Contexts/Auth/domain/value-objects/types/index.js';
 import {
   Email,
   Metadata
@@ -233,6 +236,14 @@ export class UserMother {
         primitives.metadata.createdAt
       ).toPrimitives()
     });
+  }
+
+  /** `user` as stored after it closed its sessions at once `number` times. */
+  static withSessionGeneration(
+    sessionGeneration: SessionGenerationPrimitives,
+    user: User = UserMother.active()
+  ): User {
+    return User.fromPrimitives({ ...user.toPrimitives(), sessionGeneration });
   }
 
   /** `user` after its owner asked, at `at`, for the account to be deleted. */
