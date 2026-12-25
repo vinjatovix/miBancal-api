@@ -3,6 +3,7 @@ import type { Collection, Document } from 'mongodb';
 import {
   type EventForwarder,
   EventRefusedError,
+  type LoadedOutboxProgress,
   OutboxEventDelivery,
   type OutboxProgress,
   type OutboxProgressRepository,
@@ -91,9 +92,12 @@ class FakeOutboxCollection {
   }
 }
 
-const buildProgressRepository = (progress: OutboxProgress) => ({
-  load: jest.fn<Promise<OutboxProgress>, []>().mockResolvedValue(progress),
-  save: jest.fn<Promise<void>, [OutboxProgress]>().mockResolvedValue(undefined)
+const buildProgressRepository = (progress: LoadedOutboxProgress) => ({
+  load: jest
+    .fn<Promise<LoadedOutboxProgress>, []>()
+    .mockResolvedValue(progress),
+  save: jest.fn<Promise<void>, [OutboxProgress]>().mockResolvedValue(undefined),
+  discard: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
 });
 
 const buildStatefulProgressRepository = (initial: OutboxProgress = {}) => {
@@ -107,7 +111,12 @@ const buildStatefulProgressRepository = (initial: OutboxProgress = {}) => {
       .mockImplementation((progress: OutboxProgress) => {
         state = { ...progress };
         return Promise.resolve();
-      })
+      }),
+    discard: jest.fn<Promise<void>, []>().mockImplementation(() => {
+      const { resumeToken: _position, ...rest } = state;
+      state = rest;
+      return Promise.resolve();
+    })
   };
 };
 
@@ -136,7 +145,7 @@ const insert = (id: string, token: Document): InsertChange => ({
 
 const buildTailer = (
   collection: FakeOutboxCollection,
-  progress: OutboxProgress = {},
+  progress: LoadedOutboxProgress = {},
   forwarder: EventForwarder = resolvingForwarder(),
   progressRepository: OutboxProgressRepository = buildProgressRepository(
     progress
@@ -146,6 +155,7 @@ const buildTailer = (
   const logger = fakeLogger();
   const search = { trigger: jest.fn<void, []>() };
   const save = jest.spyOn(progressRepository, 'save');
+  const discard = jest.spyOn(progressRepository, 'discard');
   const reported: string[] = [];
   const report = (state: string) => () => {
     reported.push(state);
@@ -169,7 +179,7 @@ const buildTailer = (
     logger,
     workerConfig: CONFIG
   });
-  return { tailer, save, dispatches, search, reported };
+  return { tailer, save, discard, dispatches, search, reported, logger };
 };
 
 const forwardedIds = (forward: {
@@ -470,6 +480,188 @@ describe('ChangeStreamOutboxTailer', () => {
     });
   });
 
+  describe('a position that is not usable', () => {
+    const POSITION = { _data: 'saved' };
+    const DISCARDED = 'Outbox saved position discarded';
+
+    const discardReasons = ({
+      warn
+    }: ReturnType<typeof buildTailer>['logger']): unknown[] =>
+      warn.mock.calls
+        .filter(([message]) => message === DISCARDED)
+        .map(([, , meta]) => meta);
+
+    const waitsDuring = async (run: () => Promise<void>) => {
+      const wait = jest.spyOn(globalThis, 'setTimeout');
+      await run();
+      const waits = wait.mock.calls.map(([, ms]) => ms);
+      wait.mockRestore();
+      return waits;
+    };
+
+    it('is discarded at load when it belongs to another collection', async () => {
+      const collection = new FakeOutboxCollection([{ inserts: [] }]);
+      const { tailer, discard, logger } = buildTailer(collection, {
+        isPositionOfOtherCollection: true,
+        lastForwardedId: 'id-1'
+      });
+
+      await tailer.start();
+
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(discardReasons(logger)).toEqual([{ reason: 'otherCollection' }]);
+      expect(collection.watchCalls[0]?.options.resumeAfter).toBeUndefined();
+      expect(tailer.status().lastForwardedId).toBe('id-1');
+    });
+
+    it.each([280, 286, 9])(
+      'is discarded when the database refuses it with code %i, and new events arrive at once',
+      async (code) => {
+        const forwarder = resolvingForwarder();
+        const collection = new FakeOutboxCollection([
+          { throwError: mongoError(code) },
+          { inserts: [insert('id-2', { _data: 't2' })] }
+        ]);
+        const { tailer, discard, logger } = buildTailer(
+          collection,
+          { resumeToken: POSITION },
+          forwarder
+        );
+
+        const waits = await waitsDuring(() => tailer.start());
+
+        expect(waits).toEqual([]);
+        expect(discard).toHaveBeenCalledTimes(1);
+        expect(discardReasons(logger)).toEqual([
+          { reason: 'refusedByDatabase' }
+        ]);
+        expect(collection.watchCalls[1]?.options.resumeAfter).toBeUndefined();
+        expect(forwardedIds(forwarder.forward)).toEqual(['id-2']);
+      }
+    );
+
+    it('waits as for any other failure when the same error arrives without a position in use', async () => {
+      const { tailer, discard, logger } = buildTailer(
+        new FakeOutboxCollection([
+          { throwError: mongoError(280) },
+          { throwError: mongoError(280) },
+          { throwError: mongoError(280) },
+          { inserts: [] }
+        ])
+      );
+
+      const waits = await waitsDuring(() => tailer.start());
+
+      expect(waits).toEqual([1, 2, 2]);
+      expect(discard).not.toHaveBeenCalled();
+      expect(discardReasons(logger)).toEqual([]);
+    });
+
+    it.each<[string, LoadedOutboxProgress, StreamScript[]]>([
+      [
+        'of another collection',
+        { isPositionOfOtherCollection: true },
+        [{ inserts: [] }]
+      ],
+      [
+        'refused by the database',
+        { resumeToken: POSITION },
+        [{ throwError: mongoError(280) }, { inserts: [] }]
+      ]
+    ])(
+      'does not stop the reader when a position %s cannot be deleted',
+      async (_case, progress, streams) => {
+        const collection = new FakeOutboxCollection(streams);
+        const { tailer, discard, logger } = buildTailer(collection, progress);
+        const failure = new TypeError('no primary');
+        discard.mockRejectedValue(failure);
+
+        await expect(tailer.start()).resolves.toBeUndefined();
+
+        expect(collection.watchCalls).toHaveLength(streams.length);
+        expect(
+          collection.watchCalls.at(-1)?.options.resumeAfter
+        ).toBeUndefined();
+        expect(logger.warn).toHaveBeenCalledWith(
+          'Outbox tailer could not delete its saved position',
+          failure
+        );
+      }
+    );
+
+    it.each([
+      [6, 'HostUnreachable'],
+      [189, 'PrimarySteppedDown'],
+      [13, 'Unauthorized']
+    ])('is kept after error %i, %s', async (code, codeName) => {
+      const collection = new FakeOutboxCollection([
+        { throwError: mongoError(code, codeName) },
+        { inserts: [] }
+      ]);
+      const { tailer, discard } = buildTailer(collection, {
+        resumeToken: POSITION
+      });
+
+      await tailer.start();
+
+      expect(discard).not.toHaveBeenCalled();
+      expect(collection.watchCalls[1]?.options.resumeAfter).toEqual(POSITION);
+    });
+
+    describe('when its stream is silent', () => {
+      const startWith = async (
+        progress: LoadedOutboxProgress,
+        script: StreamScript
+      ) => {
+        const harness = buildTailer(
+          new FakeOutboxCollection([{ block: true, ...script }]),
+          progress
+        );
+        const started = harness.tailer.start();
+        await tick();
+
+        return {
+          ...harness,
+          stop: async () => {
+            await harness.tailer.stop();
+            await started;
+          }
+        };
+      };
+
+      it('is discarded if nothing arrived since the stream opened from it', async () => {
+        const { tailer, discard, logger, stop } = await startWith(
+          { resumeToken: POSITION },
+          {}
+        );
+
+        await tailer.discardUnprovenPosition();
+        await stop();
+
+        expect(discard).toHaveBeenCalledTimes(1);
+        expect(discardReasons(logger)).toEqual([
+          { reason: 'silentSinceOpened' }
+        ]);
+      });
+
+      it.each<[string, LoadedOutboxProgress, StreamScript]>([
+        [
+          'an event had arrived',
+          { resumeToken: POSITION },
+          { inserts: [insert('id-1', { _data: 't1' })] }
+        ],
+        ['the stream did not open from one', {}, {}]
+      ])('is kept if %s', async (_case, progress, script) => {
+        const { tailer, discard, stop } = await startWith(progress, script);
+
+        await tailer.discardUnprovenPosition();
+        await stop();
+
+        expect(discard).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe('what it reports about its stream', () => {
     const OPENING = ['opened', 'waiting', 'opened'];
 
@@ -614,7 +806,8 @@ describe('ChangeStreamOutboxTailer', () => {
           .mockResolvedValue({ resumeToken: token, lastForwardedId: 'id-1' }),
         save: jest
           .fn<Promise<void>, [OutboxProgress]>()
-          .mockResolvedValue(undefined)
+          .mockResolvedValue(undefined),
+        discard: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
       };
       const { tailer } = buildTailer(
         collection,

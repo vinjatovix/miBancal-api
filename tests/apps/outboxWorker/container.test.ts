@@ -128,7 +128,8 @@ describe('createWorkerContainer', () => {
       const outboxTailer: OutboxTailer = {
         start: () => Promise.resolve(),
         stop: () => Promise.resolve(),
-        status: () => ({ running })
+        status: () => ({ running }),
+        discardUnprovenPosition: () => Promise.resolve()
       };
       const container = createWorkerContainer({
         db: buildDbWithPendingOutboxEvent(NOW),
@@ -202,6 +203,54 @@ describe('createWorkerContainer', () => {
 
       schedulers.watchdog.tick();
       await settle();
+
+      expect(exit.mock.calls).toEqual([[1]]);
+    });
+  });
+
+  describe('silent live reader', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    it('waits at most 2 s for the discard of its position before the exit', async () => {
+      const exit = jest.fn<void, [number]>();
+      const watchdogScheduler = new ManualScheduler();
+      const discardUnprovenPosition = jest
+        .fn<Promise<void>, []>()
+        .mockReturnValue(new Promise(() => undefined));
+      const container = createWorkerContainer({
+        db: buildDbWithPendingOutboxEvent(NOW),
+        client: {} as MongoClient,
+        logger: buildLogger(),
+        workerConfig: buildWorkerConfig()
+      });
+      container.register({
+        outboxTailer: asValue<OutboxTailer>({
+          start: () => Promise.resolve(),
+          stop: () => Promise.resolve(),
+          status: () => ({ running: true }),
+          discardUnprovenPosition
+        }),
+        scheduler: asValue(watchdogScheduler),
+        exit: asValue(exit)
+      });
+      jest
+        .spyOn(container.resolve('liveReaderHealth'), 'silentForMs')
+        .mockReturnValue(30_001);
+      container.resolve('watchdog').start();
+
+      watchdogScheduler.tick();
+      await settle();
+      await jest.advanceTimersByTimeAsync(1_999);
+      expect(discardUnprovenPosition).toHaveBeenCalledTimes(1);
+      expect(exit).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
 
       expect(exit.mock.calls).toEqual([[1]]);
     });

@@ -581,6 +581,25 @@ export class User
     this.commit({ deletionRequestedAt: at }, at);
   }
 
+  /**
+   * Leaves the account without a password. A reset by email gives it a new one;
+   * the other ways to sign in stay.
+   */
+  cancelPassword(at: Date): void {
+    if (this.state.password === undefined) return;
+
+    const { password: _password, ...rest } = this.state;
+
+    this.state = Object.freeze({
+      ...rest,
+      authMethods: rest.authMethods.filter((stored) => !stored.isLocal()),
+      emailTokens: rest.emailTokens.filter(
+        (token) => token.purpose !== 'passwordReset'
+      ),
+      metadata: Metadata.update(rest.metadata, rest.username.value, at)
+    });
+  }
+
   isPendingDeletion(): boolean {
     return this.state.deletionRequestedAt !== undefined;
   }

@@ -508,6 +508,23 @@ Rules:
 
 ---
 
+### 3.24 Backups System (Delivered — [Iteration 51g](../../roadmap.md#iteration-51g-back-up-the-production-database-and-recover-it))
+
+```sh
+/modules/persistence.md (Sec. 5.10)
+```
+
+- one encrypted copy of the whole database per day, stored outside its provider (`src/apps/databaseBackup`)
+- restore, load and account commands for the owner (`src/apps/recovery`)
+
+Rules:
+
+- no HTTP endpoint and no domain event
+- the scheduled process can encrypt a copy and never open one
+- a copy is loaded only into an empty database
+
+---
+
 ## 4. DEPENDENCY RULES
 
 ```sh
@@ -540,6 +557,8 @@ Reminders → CultivationLogs (reads the entry announced and the later ones)
 Reminders → Plants (reads the watering interval of the catalog)
 Spatial → PlantRelations (uses graph to compile reports)
 PlantRelations → Domain (references Plant, User)
+Backups → MongoDB (reads and loads whole collections) and R2 (stores the copies)
+Recovery commands → Backups and Auth (services that mark accounts and cancel passwords)
 EventBus → Application (defines Port)
 EventBus Adapters (InMemory / Kafka) → EventBus (implements Port)
 Outbox Publisher → MongoDB (tails outbox via Change Stream)
@@ -671,6 +690,7 @@ No mutation allowed
 | Reminders          | Stateful care schedules    | YES            |
 | Location Sharing   | Editors & invitations      | YES            |
 | Plant Relations    | Directed companion graph   | YES            |
+| Backups            | Copies & recovery          | NO             |
 
 ---
 

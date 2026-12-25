@@ -45,6 +45,8 @@ import {
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
 import type { WorkerConfig } from './config/workerConfig.js';
 
+const POSITION_DISCARD_TIMEOUT_MS = 2_000;
+
 export type WorkerContainerCradle = {
   db: Db;
   DBClient: MongoClient;
@@ -201,7 +203,8 @@ export function createWorkerContainer({
             ...config.watchdog,
             overdueAfterMs:
               config.OUTBOX_WORKER_SWEEP_INTERVAL_MS +
-              config.OUTBOX_WORKER_SWEEP_MARGIN_MS
+              config.OUTBOX_WORKER_SWEEP_MARGIN_MS,
+            discardTimeoutMs: POSITION_DISCARD_TIMEOUT_MS
           }
         })
     ).singleton(),

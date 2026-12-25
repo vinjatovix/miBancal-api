@@ -69,14 +69,29 @@ An event waits a few seconds, or up to about 40 s if the change stream missed it
 
 ### Read the log entries of the outbox worker
 
-| Entry                                                         | Meaning                                                                                                         |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `Outbox search delivered the events that waited at start`     | Normal after a stop                                                                                             |
-| `Outbox search delivered events the live reader had not sent` | The change stream missed them. One from time to time does no harm; many mean that the stream does not work well |
-| `Outbox event refused by the broker`                          | The broker answers but does not accept this event. Written once per event and process                           |
-| `Outbox search interrupted`                                   | Kafka or MongoDB was not available. The next pass tries again                                                   |
-| `Outbox worker forwarding stalled with pending work`          | The worker sent nothing for 30 s with overdue events, and exits so that the platform restarts it                |
-| `Outbox live reader stopped receiving events`                 | The change stream stopped with no error. The worker exits so that the platform restarts it                      |
+| Entry                                                         | Meaning                                                                                                                |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `Outbox search delivered the events that waited at start`     | Normal after a stop                                                                                                    |
+| `Outbox search delivered events the live reader had not sent` | The change stream missed them. One from time to time does no harm; many mean that the stream does not work well        |
+| `Outbox event refused by the broker`                          | The broker answers but does not accept this event. Written once per event and process                                  |
+| `Outbox search interrupted`                                   | Kafka or MongoDB was not available. The next pass tries again                                                          |
+| `Outbox worker forwarding stalled with pending work`          | The worker sent nothing for 30 s with overdue events, and exits so that the platform restarts it                       |
+| `Outbox live reader stopped receiving events`                 | The change stream stopped with no error. The worker exits so that the platform restarts it                             |
+| `Outbox saved position discarded`                             | The worker forgot its place in the change stream and continues from now. See [below](#the-saved-position-is-discarded) |
+| `Outbox tailer could not delete its saved position`           | The place was discarded in memory but stays in MongoDB. The worker continues, and discards it again at the next load   |
+| `Outbox watchdog could not discard the saved position`        | The same, before an exit. The next start tries again                                                                   |
+
+### The saved position is discarded
+
+The worker saves in `outbox_progress` its place in the change stream. A place that is no longer valid is discarded, **and no event is lost**: the search sends those that the change stream skips, up to about 40 s late. The field `reason` says why:
+
+| `reason`            | Meaning                                                                                                             | What to do                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `otherCollection`   | The place belongs to another `outbox` collection. Normal once after [a recovery](database-backup-and-recovery.md)   | Nothing                     |
+| `refusedByDatabase` | MongoDB does not accept the place: another cluster, or the worker was stopped longer than MongoDB keeps its history | Nothing, if it happens once |
+| `silentSinceOpened` | The stream was opened from the place and received nothing, although there were events. The worker restarts once     | Nothing, if it happens once |
+
+A normal deployment does not discard the place. If the entry repeats, look for the cause: something creates the collection again, or MongoDB rejects each new place.
 
 ### The live reader is blocked
 

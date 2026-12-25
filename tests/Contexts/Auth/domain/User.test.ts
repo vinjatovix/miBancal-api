@@ -576,6 +576,52 @@ describe('User', () => {
     });
   });
 
+  describe('cancelPassword', () => {
+    it('should remove the password, its method and the reset token, and refresh the audit metadata', () => {
+      const user = UserMother.activeWithResetToken();
+
+      user.cancelPassword(LATER);
+
+      const stored = user.toPrimitives();
+      expect(stored).not.toHaveProperty('password');
+      expect(stored).not.toHaveProperty('emailTokens');
+      expect(stored.authMethods).toEqual([]);
+      expect(stored.metadata).toMatchObject({
+        updatedAt: LATER,
+        updatedBy: user.username.value
+      });
+      expect(containsNull(stored)).toBe(false);
+    });
+
+    it('should keep the linked provider, the roles, the validation and the activation token', () => {
+      const linked = UserMother.activeLinkedTo('google', 'google-id');
+      const rolesBefore = linked.roles.toPrimitives();
+      const pending = UserMother.pendingWithResetToken();
+
+      linked.cancelPassword(LATER);
+      pending.cancelPassword(LATER);
+
+      expect(linked.authMethods.map(({ provider }) => provider)).toEqual([
+        'google'
+      ]);
+      expect(linked.roles.toPrimitives()).toEqual(rolesBefore);
+      expect(linked.emailValidated).toBe(true);
+      expect(pending.emailValidated).toBe(false);
+      expect(pending.emailTokens.map(({ purpose }) => purpose)).toEqual([
+        'activation'
+      ]);
+    });
+
+    it('should change nothing in an account without a password', () => {
+      const user = UserMother.googleOnlyWithResetToken();
+      const before = user.toPrimitives();
+
+      user.cancelPassword(LATER);
+
+      expect(user.toPrimitives()).toEqual(before);
+    });
+  });
+
   describe('isPendingDeletion', () => {
     it('should be false until the owner asks for the deletion', () => {
       expect(UserMother.active().isPendingDeletion()).toBe(false);

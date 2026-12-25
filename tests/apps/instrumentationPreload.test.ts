@@ -112,7 +112,8 @@ describe('instrumentation preloads', () => {
     ['agroApi', { web: true, database: true, tracing: true }],
     ['outboxWorker', { web: false, database: true, tracing: true }],
     ['consumerWorker', { web: false, database: true, tracing: true }],
-    ['weatherWorker', { web: false, database: false, tracing: false }]
+    ['weatherWorker', { web: false, database: false, tracing: false }],
+    ['databaseBackup', { web: false, database: false, tracing: false }]
   ])(
     'should instrument what %s traces',
     async (app, expected) => {
@@ -158,6 +159,43 @@ describe('instrumentation preloads', () => {
       expect(reportIn(output)).toEqual({
         failedSpanStatus: SpanStatusCode.ERROR
       });
+    },
+    CHILD_TIMEOUT_MS
+  );
+
+  it(
+    'should send the last log entry of the backup process before it exits',
+    async () => {
+      requests.length = 0;
+      const child = spawn(
+        process.execPath,
+        [
+          '--import',
+          fileUrl(require.resolve('tsx')),
+          '--import',
+          fileUrl(resolve('src/apps/databaseBackup/instrumentation.ts')),
+          resolve('src/apps/databaseBackup/runOnce.ts')
+        ],
+        {
+          cwd: workingDirectory,
+          env: childEnv(endpoint, { BACKUP_MONGO_URI: '' }),
+          stdio: 'ignore',
+          timeout: CHILD_TIMEOUT_MS
+        }
+      );
+
+      const [code] = (await once(child, 'close')) as [number | null];
+
+      const logs = Buffer.concat(
+        requests
+          .filter(({ path }) => path === '/v1/logs')
+          .map(({ body }) => body)
+      ).toString('latin1');
+      expect(code).toBe(1);
+      expect(logs).toContain('database-backup');
+      expect(logs).toContain(
+        'Database backup could not start: invalid configuration'
+      );
     },
     CHILD_TIMEOUT_MS
   );

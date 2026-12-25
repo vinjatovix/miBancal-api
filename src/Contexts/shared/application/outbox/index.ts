@@ -19,6 +19,7 @@ export {
   type OutboxEventDeliveryDependencies
 } from './OutboxEventDelivery.js';
 export type {
+  LoadedOutboxProgress,
   OutboxProgress,
   OutboxProgressRepository
 } from './OutboxProgressRepository.js';

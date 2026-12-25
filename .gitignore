@@ -74,6 +74,11 @@ web_modules/
 !.env.example
 !.env.test
 
+# Encrypted copies of the database and the keys that open them
+*.age
+agro-backup-key*
+agro-test-key*
+
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache

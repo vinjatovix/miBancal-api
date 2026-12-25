@@ -46,10 +46,10 @@ No process writes a `logs/` directory or the MongoDB `logs` collection any more:
 
 Only two **labels**:
 
-| Label                         | Values                                                           |
-| ----------------------------- | ---------------------------------------------------------------- |
-| `service_name`                | `agro-api`, `outbox-worker`, `consumer-worker`, `weather-worker` |
-| `deployment_environment_name` | only when `OTEL_RESOURCE_ATTRIBUTES` sets it (`local`)           |
+| Label                         | Values                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| `service_name`                | `agro-api`, `outbox-worker`, `consumer-worker`, `weather-worker`, `database-backup` |
+| `deployment_environment_name` | only when `OTEL_RESOURCE_ATTRIBUTES` sets it (`local`)                              |
 
 Everything else is **structured metadata**: filter it after the selector (`{…} | field="value"`), never inside the braces. Dots in OTLP names become underscores.
 
