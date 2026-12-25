@@ -4,10 +4,12 @@ import type request from 'supertest';
 import type { Nullable } from '../../../../../../src/shared/domain/types/Nullable.js';
 import type { SeededUser } from '../../shared/seeders/index.js';
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'OPTIONS';
+export type HttpMethod =
+  'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS';
 
 export type PlaceholderKey =
   | 'bedId'
+  | 'locationId'
   | 'plantId'
   | 'familyId'
   | 'familySlug'
@@ -29,6 +31,7 @@ export type PlaceholderKey =
 
 const PLACEHOLDER_KEYS: readonly PlaceholderKey[] = [
   'bedId',
+  'locationId',
   'plantId',
   'familyId',
   'familySlug',
@@ -49,9 +52,17 @@ const PLACEHOLDER_KEYS: readonly PlaceholderKey[] = [
   'targetPlantId'
 ];
 
+export type OperationAnswer = {
+  operation: string;
+  method: string;
+  route: string;
+  response: request.Response;
+};
+
 /** Scenario context: built fresh by Cucumber for every scenario. */
 export class AgroWorld extends World {
   bedId?: string;
+  locationId?: string;
   plantId?: string;
   familyId?: string;
   familySlug?: string;
@@ -90,6 +101,7 @@ export class AgroWorld extends World {
   request?: request.Test;
 
   responses?: request.Response[];
+  operationAnswers?: OperationAnswer[];
   storedDocument?: Nullable<Record<string, unknown>>;
 
   /**

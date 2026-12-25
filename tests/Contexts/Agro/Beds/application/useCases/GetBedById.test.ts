@@ -4,6 +4,7 @@ import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/d
 import { random } from '../../../../shared/fixtures/random.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
@@ -20,7 +21,10 @@ describe('GetBedById', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     locationRepository = new LocationRepositoryMock();
     useCase = new GetBedById({
-      bedRepository: repository,
+      gardenAccess: gardenAccessOver({
+        bedRepository: repository,
+        locationRepository
+      }),
       plantInstanceRepository,
       locationRepository
     });
@@ -47,7 +51,7 @@ describe('GetBedById', () => {
     expect(result.bed.id).toBe(bed.id);
     expect(result.cropIds).toEqual([crop.id]);
     expect(result.crops).toBeUndefined();
-    repository.assertFindOwnedActiveByIdHasBeenCalledWith(bed.id, bed.userId);
+    repository.assertReadCalledTimes('findActiveOfAnyOwnerById', 1);
   });
 
   it('should list only the crop ids when embedding is explicitly off', async () => {

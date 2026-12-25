@@ -13,5 +13,6 @@ export const toGreenhouseResponse = (
   position: greenhouse.position ?? null,
   rotation: greenhouse.rotation,
   createdAt: greenhouse.metadata.createdAt,
-  updatedAt: greenhouse.metadata.updatedAt
+  updatedAt: greenhouse.metadata.updatedAt,
+  version: greenhouse.version
 });

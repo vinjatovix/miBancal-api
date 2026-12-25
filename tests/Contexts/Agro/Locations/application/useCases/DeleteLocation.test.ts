@@ -9,6 +9,11 @@ import {
 import type { DomainEvent } from '../../../../../../src/Contexts/shared/domain/events/index.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { InvitedEmailRepositoryMock } from '../../../LocationSharing/__mocks__/InvitedEmailRepositoryMock.js';
+import { LocationAccessRepositoryMock } from '../../../LocationSharing/__mocks__/LocationAccessRepositoryMock.js';
+import { InvitedEmailMother } from '../../../LocationSharing/domain/mothers/InvitedEmailMother.js';
+import { LocationAccessMother } from '../../../LocationSharing/domain/mothers/LocationAccessMother.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
 
@@ -17,6 +22,8 @@ describe('DeleteLocation', () => {
   let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
   let eventBus: EventBus;
   let unitOfWork: UnitOfWorkMock;
+  let locationAccessRepository: LocationAccessRepositoryMock;
+  let invitedEmailRepository: InvitedEmailRepositoryMock;
   let useCase: DeleteLocation;
   const USER = 'grower';
 
@@ -25,8 +32,13 @@ describe('DeleteLocation', () => {
     publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
     eventBus = { publish, subscribe: jest.fn() };
     unitOfWork = new UnitOfWorkMock();
+    locationAccessRepository = new LocationAccessRepositoryMock();
+    invitedEmailRepository = new InvitedEmailRepositoryMock();
     useCase = new DeleteLocation({
+      gardenAccess: gardenAccessOver({ locationRepository: repository }),
       locationRepository: repository,
+      locationAccessRepository,
+      invitedEmailRepository,
       eventBus,
       unitOfWork
     });
@@ -95,7 +107,10 @@ describe('DeleteLocation', () => {
       }
     };
     useCase = new DeleteLocation({
+      gardenAccess: gardenAccessOver({ locationRepository: repository }),
       locationRepository: repository,
+      locationAccessRepository,
+      invitedEmailRepository,
       eventBus,
       unitOfWork: retryingUnitOfWork
     });
@@ -132,5 +147,40 @@ describe('DeleteLocation', () => {
 
     expect(unitOfWork.runCount).toBe(0);
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('ends the accesses and invited emails of that location only, inside the unit', async () => {
+    const location = LocationFactory.domainBase({});
+    const { id: locationId, userId: ownerId } = location;
+    repository.addToStorage(location);
+    const otherAccess = LocationAccessMother.create({ ownerId });
+    const otherEmail = InvitedEmailMother.withoutInvitation({ ownerId });
+    locationAccessRepository.addToStorage(
+      LocationAccessMother.create({ locationId, ownerId })
+    );
+    locationAccessRepository.addToStorage(otherAccess);
+    invitedEmailRepository.addToStorage(
+      InvitedEmailMother.withoutInvitation({ locationId, ownerId })
+    );
+    invitedEmailRepository.addToStorage(otherEmail);
+    for (const [name, sharing] of [
+      ['accesses', locationAccessRepository],
+      ['invited emails', invitedEmailRepository]
+    ] as const) {
+      const traced = unitOfWork.trace(
+        name,
+        sharing.deleteAllByLocation.bind(sharing)
+      );
+      jest.spyOn(sharing, 'deleteAllByLocation').mockImplementation(traced);
+    }
+
+    await useCase.execute(locationId, ownerId, USER, [location.version]);
+
+    expect(locationAccessRepository.stored()).toEqual([otherAccess]);
+    expect(invitedEmailRepository.stored()).toEqual([otherEmail]);
+    expect(unitOfWork.tracedCalls).toEqual([
+      { name: 'accesses', insideUnit: true, unit: 1 },
+      { name: 'invited emails', insideUnit: true, unit: 1 }
+    ]);
   });
 });

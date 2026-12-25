@@ -25,7 +25,7 @@ describe('CreateLocation', () => {
       longitude: -3.7038
     };
 
-    const location = await useCase.execute(input, USER);
+    const { location: location } = await useCase.execute(input, USER);
 
     expect(location.name).toBe('Huerto');
     expect(location.latitude).toBe(40.4168);
@@ -41,7 +41,7 @@ describe('CreateLocation', () => {
       name: 'Huerto sin coordenadas'
     };
 
-    const location = await useCase.execute(input, USER);
+    const { location: location } = await useCase.execute(input, USER);
 
     expect(location.name).toBe('Huerto sin coordenadas');
     expect(location.latitude).toBeUndefined();
@@ -74,7 +74,7 @@ describe('CreateLocation', () => {
     const existing = LocationFactory.domainBase({ name: 'Huerto' });
     repository.addToStorage(existing);
 
-    const location = await useCase.execute(
+    const { location: location } = await useCase.execute(
       {
         id: random.uuid(),
         userId: USER_ID,

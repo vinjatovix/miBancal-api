@@ -10,7 +10,8 @@ export type SeedLotClaim = {
   readonly field: string;
 };
 
-const SEED_LOT_MISMATCH = 'must be one of your seed lots of the same plant';
+const SEED_LOT_MISMATCH =
+  'must be a live seed lot of the same plant and the same owner as the bed';
 
 export const assertSeedLotsMatch = (
   claims: readonly SeedLotClaim[],
@@ -37,13 +38,13 @@ export const assertSeedLotsMatch = (
 export const checkSeedLots = async (
   seedLotLookup: SeedLotLookup,
   claims: readonly SeedLotClaim[],
-  userId: string
+  ownerId: string
 ): Promise<void> => {
   if (claims.length === 0) return;
 
   const ids = [...new Set(claims.map(({ seedLotId }) => seedLotId))];
   assertSeedLotsMatch(
     claims,
-    await seedLotLookup.findLiveOwnedByIds(ids, userId)
+    await seedLotLookup.findLiveOwnedByIds(ids, ownerId)
   );
 };

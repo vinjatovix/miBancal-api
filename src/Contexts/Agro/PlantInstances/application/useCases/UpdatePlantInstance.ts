@@ -9,6 +9,7 @@ import { ensureVersion } from '../../../../shared/application/utils/ensureVersio
 import type { WriteOutcome } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type {
@@ -43,6 +44,7 @@ export type UpdatePlantInstanceInput = SeedingChangesInput & {
 };
 
 export type UpdatePlantInstanceDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
@@ -68,6 +70,7 @@ function extractDetailChanges(
 }
 
 export class UpdatePlantInstance {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
@@ -76,6 +79,7 @@ export class UpdatePlantInstance {
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
+    gardenAccess,
     bedRepository,
     plantRepository,
     plantInstanceRepository,
@@ -83,6 +87,7 @@ export class UpdatePlantInstance {
     seedLotLookup,
     unitOfWork
   }: UpdatePlantInstanceDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
@@ -97,16 +102,15 @@ export class UpdatePlantInstance {
     expectedVersions: readonly number[]
   ): Promise<PlantInstance> {
     const detailChanges = extractDetailChanges(input);
-    const crop = ensureFound(
-      await this.plantInstanceRepository.findOwnedActiveById(input.id, user.id),
-      'PlantInstance',
-      input.id
+    const { record: crop, ownerId } = await this.gardenAccess.openCrop(
+      input.id,
+      user.id
     );
     ensureVersion(crop.version, expectedVersions, 'PlantInstance', input.id);
     await checkSeedLots(
       this.seedLotLookup,
       newSeedLotClaim(crop, detailChanges.seedLotId, 'seedLotId'),
-      user.id
+      ownerId
     );
 
     const currentPrimitives = crop.toPrimitives();
@@ -114,7 +118,7 @@ export class UpdatePlantInstance {
 
     const movedInBed =
       input.position !== undefined
-        ? await this.moveIfChanged(crop, input.position, user, at)
+        ? await this.moveIfChanged(crop, input.position, user.username, at)
         : undefined;
 
     crop.updateDetails(detailChanges, user.username, at);
@@ -165,7 +169,7 @@ export class UpdatePlantInstance {
   private async moveIfChanged(
     crop: PlantInstance,
     position: { x: number; y: number },
-    user: UserSessionInfo,
+    actor: string,
     at: Date
   ): Promise<Bed | undefined> {
     const isPositionChanged =
@@ -176,7 +180,7 @@ export class UpdatePlantInstance {
     }
 
     const bed = ensureFound(
-      await this.bedRepository.findOwnedActiveById(crop.bedId, user.id),
+      await this.bedRepository.findOwnedActiveById(crop.bedId, crop.userId),
       'Bed',
       crop.bedId
     );
@@ -192,7 +196,7 @@ export class UpdatePlantInstance {
     const existingCrops = await loadPlacedNeighbors(
       this.plantInstanceRepository,
       this.plantRepository,
-      { bedId: bed.id, userId: user.id, excludeCropId: crop.id }
+      { bedId: bed.id, userId: crop.userId, excludeCropId: crop.id }
     );
 
     this.cropSpatialService.validatePlacement({
@@ -206,7 +210,7 @@ export class UpdatePlantInstance {
       rule: placementRuleFor(bed.bedType)
     });
 
-    crop.moveTo(new Coordinates(position.x, position.y), user.username, at);
+    crop.moveTo(new Coordinates(position.x, position.y), actor, at);
 
     return bed;
   }

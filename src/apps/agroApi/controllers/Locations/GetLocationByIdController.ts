@@ -5,7 +5,7 @@ import type { UserSessionInfo } from '../../../../Contexts/Auth/application/inde
 import { getValidatedRequest } from '../../middlewares/validateRequest.js';
 import { HttpController } from '../../shared/HttpController.js';
 import { setVersionETag } from '../../shared/versionTags.js';
-import { toLocationResponse } from './locationResponse.js';
+import { toLocationResponse, varyByReader } from './locationResponse.js';
 import { getLocationByIdRequest } from './requestSchemas.js';
 
 export type GetLocationByIdControllerDependencies = {
@@ -32,16 +32,17 @@ export class GetLocationByIdController extends HttpController {
       );
       const user = res.locals.user as UserSessionInfo;
 
-      const { location, beds } = await this.getLocationById.execute(
+      const { beds, ...read } = await this.getLocationById.execute(
         params.id,
         user.id,
         query?.include
       );
 
-      const response = toLocationResponse(location, beds);
+      const response = toLocationResponse(read, beds);
 
+      varyByReader(res);
       if (beds === undefined) {
-        setVersionETag(res, location.version);
+        setVersionETag(res, read.location.version);
       }
       res.status(this.status()).json(response);
     } catch (error) {

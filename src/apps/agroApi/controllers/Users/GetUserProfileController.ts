@@ -27,6 +27,7 @@ export class GetUserProfileController extends HttpController {
       const user = res.locals.user as UserSessionInfo;
       const result = await this.getUserProfile.execute(user.id);
 
+      res.set('Cache-Control', 'no-store');
       setVersionETag(res, result.version ?? 0);
       res.status(this.status()).json(toUserProfileView(result));
     } catch (error) {

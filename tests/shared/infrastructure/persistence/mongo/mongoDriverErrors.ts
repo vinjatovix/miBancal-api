@@ -13,7 +13,7 @@ export function mongoServerError(
   return new MongoServerError({ message, code });
 }
 
-function labelledMongoServerError(
+export function labelledMongoServerError(
   label: string,
   code: number = SHUTDOWN_IN_PROGRESS
 ): MongoServerError {

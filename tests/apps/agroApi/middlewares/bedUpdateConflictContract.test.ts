@@ -62,6 +62,10 @@ const conflictCauses: ReadonlyArray<{
       conflictType: 'concurrentModification',
       locationId: random.uuid()
     }
+  },
+  {
+    cause: 'a destination of another owner',
+    errors: { conflictType: 'differentOwner' }
   }
 ];
 

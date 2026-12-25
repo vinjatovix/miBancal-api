@@ -100,6 +100,14 @@ export class MongoBedRepository
     });
   }
 
+  async findActiveOfAnyOwnerById(id: string): Promise<Nullable<Bed>> {
+    return this.findActiveById(id);
+  }
+
+  async findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<Bed[]> {
+    return this.findManyActiveByIds(ids);
+  }
+
   async findActiveByLocation(
     locationId: string,
     userId: string

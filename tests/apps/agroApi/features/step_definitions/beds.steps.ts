@@ -28,6 +28,9 @@ Given('a bed exists', async function (this: AgroWorld) {
   const bed = await bedSeeder.createOne({});
 
   this.bedId = bed.id;
+  if (bed.locationId) {
+    this.locationId = bed.locationId;
+  }
 });
 
 Given(

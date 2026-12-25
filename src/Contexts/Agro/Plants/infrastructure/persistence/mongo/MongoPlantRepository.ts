@@ -76,9 +76,10 @@ export class MongoPlantRepository
     if (ids.length === 0) return [];
 
     const documents = await this.collection()
-      .find<MongoPlantDocument>({
-        _id: { $in: ids.map((id) => toMongoId(id)) }
-      })
+      .find<MongoPlantDocument>(
+        { _id: { $in: ids.map((id) => toMongoId(id)) } },
+        this.sessionOptions()
+      )
       .toArray();
 
     return documents.map((doc) => this.toDomain(doc));

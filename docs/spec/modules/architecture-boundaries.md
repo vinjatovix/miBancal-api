@@ -47,7 +47,7 @@ Query objects are treated as:
 - no business logic inside API layer
 - no business logic inside persistence layer
 - domain-level business rule and validation violations MUST only throw pure `DomainException`s, decoupled from transport status codes.
-- **Privacy Eradication Boundary `[TARGET STATE]`**: The system MUST NEVER retain orphaned user data for machine learning or analytics when an account is deleted. Account deletion MUST trigger a fire-and-forget hard-delete cascade across all bounded contexts (Beds, Events, Reminders, etc.) erasing all trace of the user's agricultural activity to comply with GDPR's Right to be Forgotten. To protect MongoDB transaction size limits and prevent transaction log overflow under high data volumes (such as users with thousands of nested logs), the cascade process MUST execute asynchronously in bounded, rate-limited batches rather than a single monolithic transaction.
+- **Privacy Eradication Boundary `[TARGET STATE]`**: The system MUST NEVER retain orphaned user data for machine learning or analytics when an account is deleted. Account deletion MUST trigger a fire-and-forget hard-delete cascade across all bounded contexts (Beds, Events, Reminders, etc.) erasing all trace of the user's agricultural activity to comply with GDPR's Right to be Forgotten. To protect MongoDB transaction size limits and prevent transaction log overflow under high data volumes (such as users with thousands of nested logs), the cascade process MUST execute asynchronously in bounded, rate-limited batches rather than a single monolithic transaction. **Exception:** what an editor created or changed in the garden of another person belongs to its owner and stays there, with the editor's name replaced by the neutral mark `deleted-account-holder` ([auth.md §7.1](auth.md)).
 
 ---
 
@@ -139,6 +139,17 @@ Domain events travel through Kafka since [Iteration 48](../../roadmap.md#iterati
 3.  **Asymmetric Fault Handling (Fail-Safe vs Fail-Silent):**
     - **Domain Events (Fail-Safe):** Prioritizes data consistency and integrity over immediate throughput. If the Kafka cluster is down, transactional writes are protected in the local MongoDB `outbox` collection until Kafka recovers. No messages are discarded.
     - **Telemetry (Fail-Silent):** Prioritizes HTTP server stability and low API latency over observability. If the OTLP endpoint is unreachable, the exporters' bounded queues drop data and the console transport keeps writing, so the process never runs out of memory or waits on telemetry.
+
+---
+
+## 7.3 BACKUP AND RECOVERY BOUNDARY
+
+The context `Backups` serves two applications that never run inside the API or the workers:
+
+- `src/apps/databaseBackup`: the scheduled process. It holds the public key and a database user that can only read. It MUST NOT load the code that decrypts or loads a copy, so those classes stay out of the barrels of `Backups`.
+- `src/apps/recovery`: the commands that the owner runs on their computer. They MUST NOT be deployed. They ask for the server and the name of the database before they write to a remote one, and they start no telemetry.
+
+`Backups` treats the collections as documents without meaning. It knows only the names that it counts, and no other context depends on it. The account commands use the services of `Auth`, not `Backups`.
 
 ---
 

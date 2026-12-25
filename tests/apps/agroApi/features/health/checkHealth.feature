@@ -16,12 +16,8 @@ Feature: Api Health Check
     And response matches OpenAPI contract
 
 
-  # Unknown routes and the test-only error route are not part of the OpenAPI
-  # contract, so these scenarios have no contract assertion.
-  Scenario: Performing a health check with wrong route
-    Given a GET request to "/api/v1/whatever"
-    Then the response status code should be 404
-
+  # The test-only error route is not part of the OpenAPI contract, so this
+  # scenario has no contract assertion.
   Scenario: Performing a error check
     Given a GET request to "/api/v1/error"
     Then the response status code should be 418
@@ -31,3 +27,12 @@ Feature: Api Health Check
         "message": "Forced error for testing"
       }
       """
+
+  Scenario: A health check with a body that is not valid JSON is refused
+    When I send a GET request to "/api/v1/health" with the raw body
+      """
+      {"status":
+      """
+    Then the response status code should be 400
+    And the response errors should include "body"
+    And response matches OpenAPI contract

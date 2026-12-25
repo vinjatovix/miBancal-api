@@ -7,6 +7,7 @@ import type { PlantRepository } from '../../../../../../../src/Contexts/Agro/Pla
 import { PlantQueryMapper } from '../../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantRepository } from '../../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import { plantDomainMapper } from '../../../../../../../src/Contexts/Agro/Plants/mappers/plantDomainMapper.js';
+import type { UnitOfWork } from '../../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { ensureFound } from '../../../../../../../src/Contexts/shared/application/utils/ensureFound.js';
 import {
   DomainConflictException,
@@ -143,6 +144,18 @@ describe('MongoPlantRepository', () => {
       expect(
         found.map((plant) => plant.id).sort((a, b) => a.localeCompare(b))
       ).toEqual([active.id, deleted.id].sort((a, b) => a.localeCompare(b)));
+    });
+
+    it('should see a plant written by the transaction it runs in', async () => {
+      const plant = PlantFactory.random();
+      const unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
+
+      const found = await unitOfWork.run(async () => {
+        await repository.save(plant);
+        return repository.findByIds([plant.id]);
+      });
+
+      expect(found.map(({ id }) => id)).toEqual([plant.id]);
     });
 
     it('should return an empty list for no ids', async () => {

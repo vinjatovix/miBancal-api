@@ -23,6 +23,19 @@ Feature: User Profile (Identity and Roles Only)
             }
             """
 
+    Scenario: No browser or intermediary keeps a copy of a profile
+        When I send a GET user request to "/api/v1/users/profile"
+        Then the response status code should be 200
+        And the response header "Cache-Control" should include "no-store"
+        And response matches OpenAPI contract
+
+    Scenario: A profile already read is not sent again
+        Given I use If-None-Match '"0"'
+        When I send a GET user request to "/api/v1/users/profile"
+        Then the response status code should be 304
+        And the response body should be empty
+        And response matches OpenAPI contract
+
     Scenario: Update profile accepts only an empty body and confirms the version precondition
         Given I send a GET user request to "/api/v1/users/profile"
         Then the response status code should be 200
@@ -75,3 +88,9 @@ Feature: User Profile (Identity and Roles Only)
         And response matches OpenAPI contract
         And the response body should hold exactly the fields "id,username,email,roles,version"
         And the response body should hold no terms acceptance
+
+    Scenario: A profile request with an unknown query parameter is refused
+        When I send a GET user request to "/api/v1/users/profile?unknown=1"
+        Then the response status code should be 400
+        And the response errors should include "unknown"
+        And response matches OpenAPI contract

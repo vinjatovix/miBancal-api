@@ -23,6 +23,7 @@ import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
@@ -62,6 +63,10 @@ describe('RemovePlantInstance', () => {
     const eventBus: EventBus = { publish, subscribe: jest.fn() };
 
     useCase = new RemovePlantInstance({
+      gardenAccess: gardenAccessOver({
+        bedRepository,
+        plantInstanceRepository
+      }),
       bedRepository,
       plantInstanceRepository,
       unitOfWork,

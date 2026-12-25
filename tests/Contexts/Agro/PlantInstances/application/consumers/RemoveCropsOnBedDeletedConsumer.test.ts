@@ -2,12 +2,16 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { RemoveCropsOnBedDeletedConsumer } from '../../../../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import { ERASED_AUTHOR_MARK } from '../../../../../../src/Contexts/PersonalData/domain/erasedAuthorMark.js';
 import type { KafkaDomainEventEnvelope } from '../../../../../../src/Contexts/shared/application/consumers/index.js';
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { InvalidArgumentException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { ProcessedEventsRepository } from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
 import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
+import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 
 const CONSUMER_NAME = 'bed-deleted-crop-cascade';
 const OCCURRED_AT = '2026-11-17T10:00:00.000Z';
@@ -27,6 +31,7 @@ describe('RemoveCropsOnBedDeletedConsumer', () => {
     error: jest.fn()
   };
 
+  let bedRepository: BedRepositoryMock;
   let consumer: RemoveCropsOnBedDeletedConsumer;
 
   beforeEach(() => {
@@ -46,9 +51,11 @@ describe('RemoveCropsOnBedDeletedConsumer', () => {
       markAllInBedAsRemoved
     } as unknown as PlantInstanceRepository;
     const unitOfWork: UnitOfWork = { run };
+    bedRepository = new BedRepositoryMock();
 
     consumer = new RemoveCropsOnBedDeletedConsumer({
       processedEventsRepository,
+      bedRepository,
       plantInstanceRepository,
       unitOfWork,
       logger
@@ -90,6 +97,28 @@ describe('RemoveCropsOnBedDeletedConsumer', () => {
       envelope.payload.ownerId,
       new Date(OCCURRED_AT),
       'gardener'
+    );
+  });
+
+  it('names the last author that the stored bed holds now when an event is replayed', async () => {
+    const bed = BedFactory.create({
+      metadata: Metadata.update(
+        Metadata.create('bed-creator'),
+        ERASED_AUTHOR_MARK
+      ),
+      deleted: true,
+      deletedAt: new Date(OCCURRED_AT)
+    });
+    bedRepository.addToStorage(bed);
+    const envelope = { ...bedDeletedEnvelope(), aggregateId: bed.id };
+
+    await consumer.handle(envelope);
+
+    expect(markAllInBedAsRemoved).toHaveBeenCalledWith(
+      bed.id,
+      envelope.payload.ownerId,
+      new Date(OCCURRED_AT),
+      ERASED_AUTHOR_MARK
     );
   });
 

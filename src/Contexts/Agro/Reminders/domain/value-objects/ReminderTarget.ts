@@ -34,6 +34,8 @@ export type CropRelease =
   | { kind: 'shrunk'; target: ReminderTarget }
   | { kind: 'emptied' };
 
+export type CropHome = Pick<CropView, 'id' | 'bedId'>;
+
 type TargetState =
   | { scope: 'bed'; bedId: BedId }
   | {
@@ -100,6 +102,15 @@ const assertNoRepeat = (ids: readonly PlantInstanceId[]): void => {
 const assertValidSet = (ids: readonly PlantInstanceId[]): void => {
   assertSetSize(ids);
   assertNoRepeat(ids);
+};
+
+const haveSameCrops = (
+  left: readonly PlantInstanceId[],
+  right: readonly PlantInstanceId[]
+): boolean => {
+  const held = new Set(left);
+
+  return left.length === right.length && right.every((id) => held.has(id));
 };
 
 const rejectMissing = (
@@ -224,6 +235,34 @@ export class ReminderTarget {
     return this.state.scope === 'crops'
       ? this.state.plantInstanceIds
       : undefined;
+  }
+
+  /** Crops move: the bed a set was planned in does not tell two sets apart. */
+  isSameAs(other: ReminderTarget): boolean {
+    if (this.state.scope === 'bed') {
+      return other.scope === 'bed' && other.bedId === this.state.bedId;
+    }
+
+    return (
+      other.plantInstanceIds !== undefined &&
+      haveSameCrops(this.state.plantInstanceIds, other.plantInstanceIds)
+    );
+  }
+
+  /** The crops of the set among `crops`, as one target per bed they live in. */
+  keeping(crops: readonly CropHome[]): ReminderTarget[] {
+    const homes = new Map(crops.map(({ id, bedId }) => [id, bedId]));
+    const cropsByBed = new Map<BedId, PlantInstanceId[]>();
+
+    for (const id of this.plantInstanceIds ?? []) {
+      const bedId = homes.get(id);
+      if (bedId === undefined) continue;
+      cropsByBed.set(bedId, [...(cropsByBed.get(bedId) ?? []), id]);
+    }
+
+    return [...cropsByBed].map(([bedId, ids]) =>
+      ReminderTarget.ofCrops(bedId, ids)
+    );
   }
 
   release(cropIds: readonly string[]): CropRelease {

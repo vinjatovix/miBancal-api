@@ -35,6 +35,7 @@ export interface PrepareRequestOptions {
 const VERBS: Readonly<Record<RequestMethod, Lowercase<RequestMethod>>> = {
   GET: 'get',
   POST: 'post',
+  PUT: 'put',
   PATCH: 'patch',
   DELETE: 'delete'
 };

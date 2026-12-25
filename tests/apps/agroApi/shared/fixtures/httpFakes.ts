@@ -18,6 +18,7 @@ export type FakeResponse = {
   json: jest.Mock;
   send: jest.Mock;
   set: jest.Mock;
+  vary: jest.Mock;
   end: jest.Mock;
 };
 
@@ -35,15 +36,25 @@ export const buildResponse = (
   const json = jest.fn();
   const send = jest.fn();
   const set = jest.fn();
+  const vary = jest.fn();
   const end = jest.fn();
-  const res = { locals, status, json, send, set, end } as unknown as Response;
+  const res = {
+    locals,
+    status,
+    json,
+    send,
+    set,
+    vary,
+    end
+  } as unknown as Response;
   status.mockReturnValue(res);
   json.mockReturnValue(res);
   send.mockReturnValue(res);
   set.mockReturnValue(res);
+  vary.mockReturnValue(res);
   end.mockReturnValue(res);
 
-  return { res, status, json, send, set, end };
+  return { res, status, json, send, set, vary, end };
 };
 
 export const buildNext = (): jest.Mock => jest.fn();

@@ -5,20 +5,20 @@ import type { PlantLike } from '../../entities/PlantLike.js';
  * Store of plant likes. It writes **only** the `plant_likes` collection and
  * never touches `likesCount` (that projection is owned by the Plants context's
  * `PlantLikesCounterRepository`). Every method joins the active
- * `MongoUnitOfWork` transaction through the ambient session context, so the
- * like write and the counter `$inc` commit atomically.
+ * `MongoUnitOfWork` transaction through the ambient session context, except
+ * `findAllOwnedBy`.
  */
 export interface PlantLikeRepository {
   /**
    * Inserts the like. A duplicate `(userId, plantId)` is an idempotent no-op.
    * Returns `true` when a new like was created, `false` when one already
-   * existed (so the caller skips the counter increment).
+   * existed (so the caller records no event).
    */
   add(like: PlantLike): Promise<boolean>;
   /**
    * Deletes the like. A missing like is an idempotent no-op. Returns `true`
-   * when a like was actually removed (so the caller applies the counter
-   * decrement), `false` otherwise.
+   * when a like was actually removed (so the caller records an event),
+   * `false` otherwise.
    */
   remove(userId: string, plantId: string): Promise<boolean>;
   /**
@@ -28,4 +28,5 @@ export interface PlantLikeRepository {
   find(userId: string, plantId: string): Promise<Nullable<PlantLike>>;
   /** Every like of the owner, in no particular order, outside any transaction. */
   findAllOwnedBy(userId: string): Promise<PlantLike[]>;
+  countForPlant(plantId: string): Promise<number>;
 }

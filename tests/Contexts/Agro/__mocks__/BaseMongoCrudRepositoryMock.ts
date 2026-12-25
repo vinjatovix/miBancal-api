@@ -10,7 +10,10 @@ import type { QueryOptions } from '../../../../src/shared/domain/query/interface
 import type { Nullable } from '../../../../src/shared/domain/types/Nullable.js';
 
 export type RepositoryReadMethod =
-  'findById' | 'findActiveById' | 'findOwnedActiveById';
+  | 'findById'
+  | 'findActiveById'
+  | 'findActiveOfAnyOwnerById'
+  | 'findOwnedActiveById';
 
 export abstract class BaseMongoCrudRepositoryMock<
   TEntity extends { id: string; version: number },
@@ -26,6 +29,7 @@ export abstract class BaseMongoCrudRepositoryMock<
   protected readonly readCalls: Record<RepositoryReadMethod, number> = {
     findById: 0,
     findActiveById: 0,
+    findActiveOfAnyOwnerById: 0,
     findOwnedActiveById: 0
   };
 
@@ -77,6 +81,35 @@ export abstract class BaseMongoCrudRepositoryMock<
         ? this.toDomain(this.toPrimitives(entity))
         : null
     );
+  }
+
+  protected readonly anyOwnerQueries: string[][] = [];
+
+  findActiveOfAnyOwnerById(id: string): Promise<Nullable<TEntity>> {
+    this.anyOwnerQueries.push([id]);
+    this.readCalls.findActiveOfAnyOwnerById += 1;
+    const entity = this.storage.get(id);
+
+    return Promise.resolve(
+      entity && this.isActive(entity)
+        ? this.toDomain(this.toPrimitives(entity))
+        : null
+    );
+  }
+
+  findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<TEntity[]> {
+    this.anyOwnerQueries.push([...ids]);
+
+    return Promise.resolve(
+      [...new Set(ids)]
+        .flatMap((id) => this.storage.get(id) ?? [])
+        .filter((entity) => this.isActive(entity))
+        .map((entity) => this.toDomain(this.toPrimitives(entity)))
+    );
+  }
+
+  assertAnyOwnerQueriesCount(times: number): void {
+    expect(this.anyOwnerQueries).toHaveLength(times);
   }
 
   findAll(options?: QueryOptions<unknown>): Promise<PaginatedResult<TEntity>> {

@@ -62,6 +62,7 @@ Feature: Correct a Bed's Location Snapshot After Creation
                 "width": 100,
                 "height": 200,
                 "depth": 25,
+                "bedType": "container",
                 "locationId": "d1c2d3e4-2b6a-4f3c-9a8b-2e0d4f6a8c02"
             }
             """
@@ -112,6 +113,7 @@ Feature: Correct a Bed's Location Snapshot After Creation
                 "width": 100,
                 "height": 200,
                 "depth": 25,
+                "bedType": "container",
                 "locationId": "d1c2d3e4-2b6a-4f3c-9a8b-2e0d4f6a8c03"
             }
             """

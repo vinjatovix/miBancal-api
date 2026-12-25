@@ -115,28 +115,40 @@ const toCanvasSummary = (location: Location): LocationCanvasSummary => ({
   version: location.version
 });
 
-export type ReadLocationLayoutDependencies = {
-  locationRepository: LocationRepository;
+export type ReadLayoutContentDependencies = {
   bedRepository: BedRepository;
   plantInstanceRepository: PlantInstanceRepository;
   greenhouseRepository: GreenhouseRepository;
 };
 
+export type ReadLocationLayoutDependencies = ReadLayoutContentDependencies & {
+  locationRepository: LocationRepository;
+};
+
+/** After a write: reads the location again, with its new version. */
 export async function readLocationLayout(
   dependencies: ReadLocationLayoutDependencies,
   locationId: string,
-  userId: string
+  ownerId: string
 ): Promise<LocationLayoutResult> {
   const location = ensureFound(
     await dependencies.locationRepository.findOwnedActiveById(
       locationId,
-      userId
+      ownerId
     ),
     'Location',
     locationId
   );
 
-  const allBeds = await dependencies.bedRepository.findByUserId(userId, {
+  return readLayoutOf(dependencies, location);
+}
+
+export async function readLayoutOf(
+  dependencies: ReadLayoutContentDependencies,
+  location: Location
+): Promise<LocationLayoutResult> {
+  const { id: locationId, userId: ownerId } = location;
+  const allBeds = await dependencies.bedRepository.findByUserId(ownerId, {
     locationId
   });
   const placedBeds = allBeds.filter(isPlaced);
@@ -145,13 +157,13 @@ export async function readLocationLayout(
       ? []
       : await dependencies.plantInstanceRepository.findActiveOutlinesByBedIds(
           placedBeds.map((bed) => bed.id),
-          userId
+          ownerId
         );
   const cropsByBed = groupOutlinesByBed(outlines);
   const greenhouses =
     await dependencies.greenhouseRepository.findActiveByLocation(
       locationId,
-      userId
+      ownerId
     );
 
   return {

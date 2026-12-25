@@ -10,6 +10,7 @@ import {
 import { random } from '../../../../shared/fixtures/random.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
 
 describe('CreateBed', () => {
@@ -41,8 +42,11 @@ describe('CreateBed', () => {
     });
     locationRepository.addToStorage(defaultLocation);
     useCase = new CreateBed({
-      bedRepository: repository,
-      locationRepository
+      gardenAccess: gardenAccessOver({
+        bedRepository: repository,
+        locationRepository
+      }),
+      bedRepository: repository
     });
   });
 

@@ -1,10 +1,13 @@
 import type { CollationOptions, Db } from 'mongodb';
 
+import type { PaginatedResult } from '../../../../../shared/domain/query/interfaces/PaginatedResult.js';
+import type { QueryOptions } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../../shared/domain/types/UnknownRecord.js';
 import { DomainConflictException } from '../../../../shared/domain/errors/index.js';
 import { MongoCrudRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoCrudRepository.js';
 import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
+import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mongo/MongoPageQuery.js';
 import { Location } from '../../domain/entities/Location.js';
 import type { LocationFilter } from '../../domain/entities/types/LocationFilter.js';
 import type { LocationPrimitives } from '../../domain/entities/types/LocationPrimitives.js';
@@ -97,6 +100,14 @@ export class MongoLocationRepository
     });
   }
 
+  async findActiveOfAnyOwnerById(id: string): Promise<Nullable<Location>> {
+    return this.findActiveById(id);
+  }
+
+  async findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<Location[]> {
+    return this.findManyActiveByIds(ids);
+  }
+
   async conditionalIncrementVersion(
     id: string,
     expectedVersion: number
@@ -121,6 +132,20 @@ export class MongoLocationRepository
         }
       );
     }
+  }
+
+  async reserveSharingGuard(id: string, ownerId: string): Promise<boolean> {
+    const { matchedCount } = await this.collection().updateOne(
+      {
+        _id: toMongoId(id),
+        userId: toMongoId(ownerId),
+        ...this.activeFilter()
+      },
+      { $inc: { sharingRevision: 1 } },
+      this.sessionOptions()
+    );
+
+    return matchedCount === 1;
   }
 
   async findActiveByIdsForOwner(
@@ -179,6 +204,36 @@ export class MongoLocationRepository
       .toArray();
 
     return documents.map((document) => this.toDomain(document));
+  }
+
+  async listOwnedOrShared(
+    userId: string,
+    sharedIds: readonly string[],
+    { sort, pagination }: Omit<QueryOptions<LocationFilter>, 'filter'> = {}
+  ): Promise<PaginatedResult<Location>> {
+    const page = await MongoPageQuery.find<MongoLocationDocument>(
+      // Untyped on purpose: `PagedCollection` expects the default `_id` type.
+      this.db.collection(this.collectionName()),
+      {
+        filter: {
+          $or: [
+            { userId: toMongoId(userId) },
+            { _id: { $in: sharedIds.map((id) => toMongoId(id)) } }
+          ],
+          ...this.activeFilter()
+        },
+        toSortField: (key) => this.toMongoSortField(key),
+        // Two owners can use one name, so a tie needs a stable order across pages.
+        sort: { ...sort, _id: 'asc' },
+        ...(pagination && { pagination }),
+        collation: NAME_COLLATION
+      }
+    );
+
+    return {
+      data: page.documents.map((document) => this.toDomain(document)),
+      pagination: page.pagination
+    };
   }
 
   async findAllOwnedBy(userId: string): Promise<Location[]> {

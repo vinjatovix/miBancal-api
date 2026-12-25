@@ -22,6 +22,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { SeedLotLookupMock } from '../../../PlantInstances/__mocks__/SeedLotLookupMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
@@ -53,6 +54,7 @@ describe('CopyBed', () => {
     seedLotLookup = new SeedLotLookupMock();
     unitOfWork = new UnitOfWorkMock();
     useCase = new CopyBed({
+      gardenAccess: gardenAccessOver({ bedRepository, locationRepository }),
       bedRepository,
       locationRepository,
       plantInstanceRepository,

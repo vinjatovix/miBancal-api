@@ -329,3 +329,17 @@ Feature: Transplant crops between beds and locations
         And response matches OpenAPI contract
         And the response body matches "bounds" for field "errors.conflictType"
         And the bed "Tray" should hold 1 active crops
+
+    Scenario: Transplanting a crop automatically records a transplant entry in the cultivation log
+        Given a seeded crop "seedling" sown on "2026-03-01" grows in bed "Tray" at 5, 5
+        When I transplant the crops "seedling" on "2026-04-15" to bed "Raised" in a row from 50, 50 every 10 cm
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When I send a GET user request to "/api/v1/cultivation-log-entries"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body matches "transplant" for field "data.0.type"
+        And the response body matches "<Raised>" for field "data.0.bedId"
+        And the response body matches "Raised" for field "data.0.bedName"
+        And the response body matches "Tray" for field "data.0.originBedName"
+        And the response body matches "Garden" for field "data.0.locationName"

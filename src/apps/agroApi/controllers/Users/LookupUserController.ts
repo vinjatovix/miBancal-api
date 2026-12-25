@@ -32,6 +32,7 @@ export class LookupUserController extends HttpController {
         ...(query.username !== undefined && { username: query.username })
       });
 
+      res.set('Cache-Control', 'no-store');
       setVersionETag(res, result.version ?? 0);
       res.status(this.status()).json(toUserLookupView(result));
     } catch (error) {

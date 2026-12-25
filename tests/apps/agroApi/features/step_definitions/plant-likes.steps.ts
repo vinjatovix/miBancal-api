@@ -4,7 +4,9 @@ import type { Binary } from 'mongodb';
 import { v7 as uuidv7 } from 'uuid';
 
 import { up as createProcessedEventsCollection } from '../../../../../migrations/scripts/20261116120000-create-processed-events-collection.js';
+import { MongoPlantLikeRepository } from '../../../../../src/Contexts/Agro/PlantLikes/infrastructure/persistence/MongoPlantLikeRepository.js';
 import type { MongoPlantLikeDocument } from '../../../../../src/Contexts/Agro/PlantLikes/infrastructure/persistence/types/MongoPlantLikeDocument.js';
+import { plantLikePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantLikes/mappers/plantLikePersistenceMapper.js';
 import { PlantLikesCounterConsumer } from '../../../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import { PlantQueryMapper } from '../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantLikesCounterRepository } from '../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
@@ -93,6 +95,13 @@ Given(
     }
 
     await setLikesCount(plantId, count);
+  }
+);
+
+Given(
+  'the stored plant likesCount is wrongly {int}',
+  async function (this: AgroWorld, count: number) {
+    await setLikesCount(requirePlantId(this), count);
   }
 );
 
@@ -204,6 +213,10 @@ const buildConsumer = (): PlantLikesCounterConsumer => {
   return new PlantLikesCounterConsumer({
     processedEventsRepository,
     plantLikesCounterRepository,
+    plantLikeRepository: new MongoPlantLikeRepository({
+      db,
+      plantLikePersistenceMapper
+    }),
     plantRepository,
     unitOfWork,
     logger
@@ -214,7 +227,7 @@ const processStagedEvents = async (): Promise<void> => {
   const consumer = buildConsumer();
 
   for (const envelope of await readStagedEnvelopes()) {
-    await consumer.handle(envelope); // NOSONAR: events replayed in occurrence order; the counter depends on the sequence
+    await consumer.handle(envelope); // NOSONAR: events replayed one at a time, as the worker receives them
   }
 };
 

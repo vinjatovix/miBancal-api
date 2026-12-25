@@ -1,16 +1,26 @@
-import type { Db, Document, ResumeToken } from 'mongodb';
+import type {
+  Binary,
+  CollectionInfo,
+  Db,
+  Document,
+  ResumeToken
+} from 'mongodb';
 
 import type {
+  LoadedOutboxProgress,
   OutboxProgress,
   OutboxProgressRepository
 } from '../../../application/outbox/index.js';
 import { MongoRepository } from './MongoRepository.js';
 
 const SINGLETON_ID = 'singleton';
+const OUTBOX_COLLECTION = 'outbox';
 
 type OutboxProgressDocument = Document & {
   _id: string;
   resumeToken?: ResumeToken;
+  /** Of the outbox that gave the position. A restore creates another one. */
+  collectionUuid?: Binary;
   lastForwardedId?: string;
   updatedAt: Date;
 };
@@ -23,6 +33,12 @@ export class MongoOutboxProgressRepository
   extends MongoRepository
   implements OutboxProgressRepository
 {
+  /**
+   * Read once per load: a read in each save would cost one operation per event,
+   * and could give an old position the identity of a new collection.
+   */
+  private outboxUuid: Binary | undefined;
+
   constructor({ db }: MongoOutboxProgressRepositoryDependencies) {
     super(db);
   }
@@ -35,7 +51,8 @@ export class MongoOutboxProgressRepository
     return 'outbox_progress';
   }
 
-  public async load(): Promise<OutboxProgress> {
+  public async load(): Promise<LoadedOutboxProgress> {
+    this.outboxUuid = await this.readOutboxUuid();
     const document = await this.handleMongoError(() =>
       this.collection().findOne({ _id: SINGLETON_ID })
     );
@@ -62,10 +79,46 @@ export class MongoOutboxProgressRepository
     );
   }
 
-  private toProgress(document: OutboxProgressDocument): OutboxProgress {
-    const progress: OutboxProgress = {};
+  public async discard(): Promise<void> {
+    await this.handleMongoError(() =>
+      this.collection().updateOne(
+        { _id: SINGLETON_ID },
+        {
+          $set: { updatedAt: new Date() },
+          $unset: { resumeToken: '', collectionUuid: '' }
+        }
+      )
+    );
+  }
 
-    if (document.resumeToken !== undefined) {
+  private async readOutboxUuid(): Promise<Binary | undefined> {
+    const outbox = await this.handleMongoError(() =>
+      this.db
+        .listCollections<CollectionInfo>({ name: OUTBOX_COLLECTION })
+        .next()
+    );
+
+    return outbox?.info?.uuid;
+  }
+
+  private isOfOtherCollection({
+    resumeToken,
+    collectionUuid
+  }: OutboxProgressDocument): boolean {
+    return (
+      resumeToken !== undefined &&
+      collectionUuid !== undefined &&
+      this.outboxUuid !== undefined &&
+      collectionUuid.toString('hex') !== this.outboxUuid.toString('hex')
+    );
+  }
+
+  private toProgress(document: OutboxProgressDocument): LoadedOutboxProgress {
+    const progress: LoadedOutboxProgress = {};
+
+    if (this.isOfOtherCollection(document)) {
+      progress.isPositionOfOtherCollection = true;
+    } else if (document.resumeToken !== undefined) {
       progress.resumeToken = document.resumeToken;
     }
     if (document.lastForwardedId !== undefined) {
@@ -83,6 +136,12 @@ export class MongoOutboxProgressRepository
     const unset: Record<string, ''> = {};
 
     this.applyField(set, unset, 'resumeToken', progress.resumeToken);
+    this.applyField(
+      set,
+      unset,
+      'collectionUuid',
+      progress.resumeToken === undefined ? undefined : this.outboxUuid
+    );
     this.applyField(set, unset, 'lastForwardedId', progress.lastForwardedId);
 
     return { set, unset };

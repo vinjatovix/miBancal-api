@@ -4,6 +4,7 @@ import { GetSeedLotById } from '../../../../../../src/Contexts/Agro/SeedLots/app
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { SeedLotRepositoryMock } from '../../__mocks__/SeedLotRepositoryMock.js';
 import { SeedLotFactory } from '../../domain/mothers/SeedLotFactory.js';
 
@@ -13,7 +14,9 @@ describe('GetSeedLotById', () => {
 
   beforeEach(() => {
     seedLotRepository = new SeedLotRepositoryMock();
-    useCase = new GetSeedLotById({ seedLotRepository });
+    useCase = new GetSeedLotById({
+      gardenAccess: gardenAccessOver({ seedLotRepository })
+    });
   });
 
   it('returns a live lot of its owner', async () => {

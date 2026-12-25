@@ -1,4 +1,4 @@
-# miBancal-api [![Version](https://img.shields.io/badge/Version-v2.1.0)](https://semver.org) <!-- x-release-please-version -->
+# miBancal-api [![Version](https://img.shields.io/static/v1?label=Version&message=v2.2.0&color=blue)](https://semver.org) <!-- x-release-please-version -->
 
 REST API behind [miBancal](https://www.mibancal.app), an app to plan and run a vegetable garden: beds and their crops, a plant catalog with companion relations, a seed bank, reminders, and pest and disease risk alerts driven by each site's weather.
 
@@ -21,6 +21,7 @@ REST API behind [miBancal](https://www.mibancal.app), an app to plan and run a v
 - MongoDB persistence layer (native driver, `migrate-mongo` migrations)
 - Transactional outbox + Kafka event bus, with an outbox worker and a consumer worker
 - Weather worker (ERA5 history backfill and climatology)
+- Daily encrypted backup of the database, with recovery commands
 - OpenTelemetry logs, metrics and traces exported to Grafana
 - Resilient cache (Redis with in-memory fallback; optional, degrades gracefully)
 - Jest + Cucumber testing pyramid (unit / feature / contract)
@@ -87,6 +88,8 @@ npm run weather:once  # One weather run (backfill, then climatology) that ends a
 ```
 
 The deployed weather worker is a Railway cron service that runs `npm run start:weather:once` (the built one-shot run) every 6 h. See [the runbook](docs/runbooks/weather-worker-one-shot.md).
+
+The production database is copied every day, encrypted, to another provider. How to set it up, check a copy and recover from a loss: [backup and recovery runbook](docs/runbooks/database-backup-and-recovery.md).
 
 #### Run the build
 
@@ -261,6 +264,7 @@ The API and the three workers run as separate services on [Railway](https://rail
 | Outbox worker   | `npm run start:worker`       | Always, exactly one replica |
 | Consumer worker | `npm run start:consumer`     | Always                      |
 | Weather worker  | `npm run start:weather:once` | Cron, every 6 h             |
+| Database backup | `npm run start:backup:once`  | Cron, daily                 |
 
 - Railway must run the `node --import …` command behind each script, not `npm`, so `SIGTERM` reaches the process and the last telemetry is flushed. The exact commands are in the [production observability runbook](docs/runbooks/production-observability.md#start-commands).
 - The API applies pending MongoDB migrations when it starts; there is no separate migration step.

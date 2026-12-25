@@ -1,6 +1,13 @@
 import type { Nullable } from '../../../shared/domain/types/Nullable.js';
 import type { BedPrimitives } from '../../Agro/Beds/domain/entities/types/BedPrimitives.js';
 import type { UserBookmarksPrimitives } from '../../Agro/Bookmarks/domain/entities/types/UserBookmarksPrimitives.js';
+import type {
+  CultivationLogDetailsByType,
+  CultivationLogEntryPrimitives,
+  CultivationLogType,
+  LoggedProductPrimitives,
+  MeasuredQuantity
+} from '../../Agro/CultivationLogs/domain/entities/types/index.js';
 import type { GreenhousePrimitives } from '../../Agro/Greenhouses/domain/entities/types/GreenhousePrimitives.js';
 import type { LocationPrimitives } from '../../Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import type { TransplantRecordPrimitives } from '../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
@@ -13,6 +20,7 @@ import type { ReminderDeferralPrimitives } from '../../Agro/Reminders/domain/val
 import type { SeedLotPrimitives } from '../../Agro/SeedLots/domain/entities/types/index.js';
 import type { UserPrimitives } from '../../Auth/domain/entities/types/UserPrimitives.js';
 import type { TermsAcceptancePrimitives } from '../../Auth/domain/value-objects/types/TermsAcceptancePrimitives.js';
+import { instant, sortedBy, type SortKeys } from './exportOrder.js';
 import type { PlantNames } from './queries/index.js';
 import type {
   CatalogPlantReference,
@@ -21,6 +29,7 @@ import type {
   ExportedBedPosition,
   ExportedBookmark,
   ExportedCrop,
+  ExportedCultivationLogEntry,
   ExportedGreenhouse,
   ExportedLocation,
   ExportedPlantLike,
@@ -39,11 +48,10 @@ export type OwnedRecords = {
   readonly seedLots: readonly SeedLotPrimitives[];
   readonly greenhouses: readonly GreenhousePrimitives[];
   readonly reminders: readonly ReminderPrimitives[];
+  readonly cultivationLogEntries: readonly CultivationLogEntryPrimitives[];
   readonly bookmarks: Nullable<UserBookmarksPrimitives>;
   readonly plantLikes: readonly PlantLikePrimitives[];
 };
-
-type SortKeys = readonly [string, string];
 
 const optional = <K extends string, V>(
   key: K,
@@ -64,26 +72,6 @@ const mapDefined = <V, R>(
 
 const nonEmpty = <T>(items: readonly T[]): T[] | undefined =>
   items.length === 0 ? undefined : [...items];
-
-const instant = (date: Date): string => date.toISOString();
-
-const compareText = (left: string, right: string): number => {
-  if (left === right) return 0;
-  return left < right ? -1 : 1;
-};
-
-const sortedBy = <T>(
-  entries: readonly T[],
-  keysOf: (entry: T) => SortKeys
-): T[] =>
-  [...entries].sort((left, right) => {
-    const [leftFirst, leftSecond] = keysOf(left);
-    const [rightFirst, rightSecond] = keysOf(right);
-
-    return (
-      compareText(leftFirst, rightFirst) || compareText(leftSecond, rightSecond)
-    );
-  });
 
 const creationThenId = (entry: { createdAt: string; id: string }): SortKeys => [
   entry.createdAt,
@@ -302,6 +290,79 @@ const toReminderExport = (reminder: ReminderPrimitives): ExportedReminder => ({
   updatedAt: instant(reminder.metadata.updatedAt)
 });
 
+const toQuantityExport = <TUnit extends string>({
+  value,
+  unit
+}: MeasuredQuantity<TUnit>): MeasuredQuantity<TUnit> => ({ value, unit });
+
+const toLoggedProductExport = (
+  product: LoggedProductPrimitives
+): LoggedProductPrimitives =>
+  'name' in product
+    ? { name: product.name }
+    : { gardenInputSlug: product.gardenInputSlug };
+
+const LOG_DETAILS_EXPORTS: {
+  readonly [T in CultivationLogType]: (
+    details: CultivationLogDetailsByType[T]
+  ) => CultivationLogDetailsByType[T];
+} = {
+  watering: ({ amountLiters }) => optional('amountLiters', amountLiters),
+  fertilization: ({ product, method, amount, concentration }) => ({
+    product: toLoggedProductExport(product),
+    method,
+    ...optional('amount', mapDefined(amount, toQuantityExport)),
+    ...optional('concentration', mapDefined(concentration, toQuantityExport))
+  }),
+  pruning: ({ kind, intensity }) => ({
+    ...optional('kind', kind),
+    ...optional('intensity', intensity)
+  }),
+  harvest: ({ yieldGrams }) => optional('yieldGrams', yieldGrams),
+  treatment: ({ target, product, amount, concentration, anomalySlug }) => ({
+    target,
+    product: toLoggedProductExport(product),
+    ...optional('amount', mapDefined(amount, toQuantityExport)),
+    ...optional('concentration', mapDefined(concentration, toQuantityExport)),
+    ...optional('anomalySlug', anomalySlug)
+  }),
+  transplant: ({ fromBedId, toBedId }) => ({ fromBedId, toBedId }),
+  recovery: ({ anomalySlug }) => ({ anomalySlug })
+};
+
+const toLogDetailsExport = <T extends CultivationLogType>(
+  type: T,
+  details: CultivationLogDetailsByType[T]
+): CultivationLogDetailsByType[T] => LOG_DETAILS_EXPORTS[type](details);
+
+const toCultivationLogEntryExport = (
+  entry: CultivationLogEntryPrimitives,
+  names: PlantNamesById
+): ExportedCultivationLogEntry => ({
+  id: entry.id,
+  scope: entry.scope,
+  bedId: entry.bedId,
+  ...optional('bedName', entry.bedName),
+  ...optional('locationId', entry.locationId),
+  ...optional('locationName', entry.locationName),
+  ...optional('originBedName', entry.originBedName),
+  ...optional('plantInstanceId', entry.plantInstanceId),
+  ...optional(
+    'plant',
+    mapDefined(entry.plantId, (plantId) => plantReference(plantId, names))
+  ),
+  type: entry.type,
+  date: entry.date,
+  ...optional(
+    'details',
+    mapDefined(entry.details, (details) =>
+      toLogDetailsExport(entry.type, details)
+    )
+  ),
+  ...optional('notes', entry.notes),
+  recordedAt: instant(entry.recordedAt)
+});
+
 const toBookmarkExports = (
   bookmarks: Nullable<UserBookmarksPrimitives>,
   names: PlantNamesById
@@ -324,7 +385,10 @@ export const referencedPlantIds = (records: OwnedRecords): string[] => [
     ...records.crops.map(({ plantId }) => plantId),
     ...records.seedLots.map(({ plantId }) => plantId),
     ...(records.bookmarks?.plants ?? []).map(({ plantId }) => plantId),
-    ...records.plantLikes.map(({ plantId }) => plantId)
+    ...records.plantLikes.map(({ plantId }) => plantId),
+    ...records.cultivationLogEntries.flatMap(({ plantId }) =>
+      plantId === undefined ? [] : [plantId]
+    )
   ])
 ];
 
@@ -347,6 +411,12 @@ export const toPersonalDataSections = (
     creationThenId
   ),
   reminders: sortedBy(records.reminders.map(toReminderExport), creationThenId),
+  cultivationLogEntries: sortedBy(
+    records.cultivationLogEntries.map((entry) =>
+      toCultivationLogEntryExport(entry, names)
+    ),
+    ({ date, recordedAt, id }) => [date, recordedAt, id]
+  ),
   bookmarks: sortedBy(
     toBookmarkExports(records.bookmarks, names),
     ({ bookmarkedAt, plant }) => [bookmarkedAt, plant.id]

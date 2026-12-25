@@ -8,3 +8,4 @@ export * from './DomainForbiddenException.js';
 export * from './DomainStaleVersionException.js';
 export * from './DomainServiceUnavailableException.js';
 export * from './DomainUnprocessableEntityException.js';
+export * from './DomainTooManyRequestsException.js';

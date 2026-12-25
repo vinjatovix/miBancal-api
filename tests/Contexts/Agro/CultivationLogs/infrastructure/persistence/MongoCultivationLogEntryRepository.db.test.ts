@@ -1,0 +1,878 @@
+import { asClass } from 'awilix';
+import { Binary, type Db } from 'mongodb';
+
+import { up as createCultivationLogEntries } from '../../../../../../migrations/scripts/20261218120000-create-cultivation-log-entries-collection.js';
+import { up as createFilterIndexes } from '../../../../../../migrations/scripts/20261219120000-create-cultivation-log-entries-filter-indexes.js';
+import { up as backfillSnapshots } from '../../../../../../migrations/scripts/20261221120000-backfill-cultivation-log-snapshots.js';
+import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { createCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type {
+  CultivationLogFilter,
+  CultivationLogPageQuery,
+  CultivationLogPosition
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import type { CultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
+import type { MongoCultivationLogEntryDocument } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
+import { cultivationLogEntryPersistenceMapper } from '../../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
+import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
+import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
+import {
+  createDbTestContext,
+  type DbTestContext
+} from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import {
+  executionOfTheOnlyFind,
+  planOfTheOnlyFind
+} from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
+import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
+import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
+
+const EARLIEST_ID = createCultivationLogEntryId(
+  '00000000-0000-7000-8000-000000000001'
+);
+const MIDDLE_ID = createCultivationLogEntryId(
+  '00000000-0000-7000-8000-000000000002'
+);
+const LATEST_ID = createCultivationLogEntryId(
+  '00000000-0000-7000-8000-000000000003'
+);
+
+const holdsNoEmptyValue = (value: unknown): boolean => {
+  if (value === null || value === '') return false;
+  if (typeof value !== 'object' || value instanceof Date) return true;
+
+  const nested = Object.values(value);
+  return nested.length > 0 && nested.every(holdsNoEmptyValue);
+};
+
+describe('MongoCultivationLogEntryRepository', () => {
+  let context: DbTestContext;
+  let db: Db;
+  let repository: CultivationLogEntryRepository;
+
+  const storedDocument = (id: string) =>
+    db
+      .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')
+      .findOne({ _id: toMongoId(id) });
+
+  const createAll = async (
+    entries: readonly CultivationLogEntry[]
+  ): Promise<void> => {
+    for (const entry of entries) {
+      await repository.create(entry);
+    }
+  };
+
+  beforeAll(async () => {
+    context = await createDbTestContext({
+      cultivationLogEntryRepository: asClass(
+        MongoCultivationLogEntryRepository
+      ).singleton()
+    });
+    db = context.db;
+    await createCultivationLogEntries(db);
+    await createFilterIndexes(db);
+    repository = context.container.resolve('cultivationLogEntryRepository');
+  });
+
+  beforeEach(async () => {
+    await context.reset();
+  });
+
+  afterAll(async () => {
+    await context.close();
+  });
+
+  const storeAll = async (
+    entries: readonly CultivationLogEntry[]
+  ): Promise<void> => {
+    await db
+      .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')
+      .insertMany(
+        entries.map((entry) =>
+          cultivationLogEntryPersistenceMapper.toMongoDocument(entry)
+        )
+      );
+  };
+
+  const pageOf = (
+    userId: string,
+    query: Partial<CultivationLogPageQuery> = {}
+  ) =>
+    repository.findPageOwnedBy(userId, {
+      direction: 'desc',
+      limit: 100,
+      ...query
+    });
+
+  const listedIds = async (
+    userId: string,
+    query: Partial<CultivationLogPageQuery> = {}
+  ): Promise<string[]> =>
+    (await pageOf(userId, query)).entries.map(({ id }) => id);
+
+  describe('create', () => {
+    it.each(CultivationLogEntryMother.KINDS)(
+      'stores a $type with scope $scope and reads back every field',
+      async (kind) => {
+        const userId = randomUserId();
+        const full = CultivationLogEntryMother.of(kind, { userId });
+        const minimum = CultivationLogEntryMother.of(
+          kind,
+          { userId, date: '2026-12-11' },
+          'minimum'
+        );
+
+        await createAll([full, minimum]);
+
+        const stored = await repository.findAllOwnedBy(userId);
+        expect(stored.map((entry) => entry.toPrimitives())).toEqual([
+          full.toPrimitives(),
+          minimum.toPrimitives()
+        ]);
+        expect(holdsNoEmptyValue(await storedDocument(full.id))).toBe(true);
+        expect(holdsNoEmptyValue(await storedDocument(minimum.id))).toBe(true);
+      }
+    );
+
+    it.each([
+      ['the same user', (entry: CultivationLogEntry) => entry.userId],
+      ['another user', () => randomUserId()]
+    ])(
+      'refuses an id already used by %s and keeps the first entry',
+      async (_label, ownerAfter) => {
+        const first = CultivationLogEntryMother.forBed();
+        await repository.create(first);
+        const before = await storedDocument(first.id);
+
+        const again = repository.create(
+          CultivationLogEntryMother.forBed({
+            id: first.id,
+            userId: ownerAfter(first),
+            details: { amountLiters: 99 }
+          })
+        );
+
+        await expect(again).rejects.toBeInstanceOf(DomainConflictException);
+        expect(await storedDocument(first.id)).toEqual(before);
+      }
+    );
+  });
+
+  describe('the species of a bed entry', () => {
+    it('stores the plant of a bed harvest as a UUID binary', async () => {
+      const plantId = randomPlantId();
+      const harvest = CultivationLogEntryMother.of(
+        { type: 'harvest', scope: 'bed' },
+        { plantId }
+      );
+
+      await repository.create(harvest);
+
+      const stored = (await storedDocument(harvest.id))?.plantId;
+      expect(stored).toBeInstanceOf(Binary);
+      expect(stored).toEqual(toMongoId(plantId));
+    });
+
+    it('leaves no plant field for a bed pruning that names no plant', async () => {
+      const pruning = CultivationLogEntryMother.of(
+        { type: 'pruning', scope: 'bed' },
+        {},
+        'minimum'
+      );
+
+      await repository.create(pruning);
+
+      const document = await storedDocument(pruning.id);
+      expect(document).not.toBeNull();
+      expect(document).not.toHaveProperty('plantId');
+    });
+
+    it('refuses to read a stored bed harvest that names no plant', async () => {
+      const harvest = CultivationLogEntryMother.of({
+        type: 'harvest',
+        scope: 'bed'
+      });
+      const { plantId: _plant, ...withoutSpecies } =
+        cultivationLogEntryPersistenceMapper.toMongoDocument(harvest);
+      await db
+        .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')
+        .insertOne(withoutSpecies);
+
+      const errors = await rejectedArgumentErrorsOf(
+        repository.findAllOwnedBy(harvest.userId)
+      );
+
+      expect(Object.keys(errors)).toEqual(['plantId']);
+    });
+  });
+
+  describe('findAllOwnedBy', () => {
+    it('gives the entries by day and then in the order they were recorded', async () => {
+      const userId = randomUserId();
+      const nextDay = CultivationLogEntryMother.forBed({
+        id: EARLIEST_ID,
+        userId,
+        date: '2026-12-11',
+        recordedAt: new Date('2026-12-11T07:00:00.000Z')
+      });
+      const recordedFirst = CultivationLogEntryMother.forBed({
+        id: LATEST_ID,
+        userId,
+        date: '2026-12-10',
+        recordedAt: new Date('2026-12-11T08:00:00.000Z')
+      });
+      const recordedSecond = CultivationLogEntryMother.forBed({
+        id: MIDDLE_ID,
+        userId,
+        date: '2026-12-10',
+        recordedAt: new Date('2026-12-11T09:00:00.000Z')
+      });
+      await createAll([nextDay, recordedSecond, recordedFirst]);
+
+      const entries = await repository.findAllOwnedBy(userId);
+
+      expect(entries.map(({ id }) => id)).toEqual([
+        recordedFirst.id,
+        recordedSecond.id,
+        nextDay.id
+      ]);
+    });
+
+    it('leaves out the entries of another user', async () => {
+      const own = CultivationLogEntryMother.forBed();
+      await createAll([own, CultivationLogEntryMother.forBed()]);
+
+      const entries = await repository.findAllOwnedBy(own.userId);
+
+      expect(entries.map(({ id }) => id)).toEqual([own.id]);
+    });
+  });
+
+  describe('findOwnedById', () => {
+    it('gives the entry of its owner with every field', async () => {
+      const entry = CultivationLogEntryMother.forCrop();
+      await createAll([
+        entry,
+        CultivationLogEntryMother.forCrop({ userId: entry.userId })
+      ]);
+
+      const found = await repository.findOwnedById(entry.id, entry.userId);
+
+      expect(found?.toPrimitives()).toEqual(entry.toPrimitives());
+    });
+
+    it('finds nothing for the entry of another user', async () => {
+      const entry = CultivationLogEntryMother.forBed();
+      await repository.create(entry);
+
+      expect(
+        await repository.findOwnedById(entry.id, randomUserId())
+      ).toBeNull();
+    });
+
+    it('finds nothing for an unknown id', async () => {
+      expect(
+        await repository.findOwnedById(LATEST_ID, randomUserId())
+      ).toBeNull();
+    });
+  });
+
+  describe('findLaterThan', () => {
+    const DAY = CalendarDate.parse('2026-12-10', 'date');
+
+    it('gives only the entries of the owner and the type about a later day', async () => {
+      const userId = randomUserId();
+      const nextDay = CultivationLogEntryMother.forBed({
+        userId,
+        date: '2026-12-11'
+      });
+      const muchLater = CultivationLogEntryMother.of(
+        { type: 'watering', scope: 'instance' },
+        { userId, date: '2027-03-01' }
+      );
+      await createAll([
+        muchLater,
+        nextDay,
+        CultivationLogEntryMother.forBed({ userId, date: '2026-12-10' }),
+        CultivationLogEntryMother.forBed({ userId, date: '2026-12-09' }),
+        CultivationLogEntryMother.forCrop({ userId, date: '2026-12-11' }),
+        CultivationLogEntryMother.forBed({ date: '2026-12-11' })
+      ]);
+
+      const later = await repository.findLaterThan(userId, 'watering', DAY);
+
+      expect(new Set(later.map((entry) => entry.toPrimitives()))).toEqual(
+        new Set([nextDay.toPrimitives(), muchLater.toPrimitives()])
+      );
+    });
+
+    it('sees an entry stored by the transaction it runs in', async () => {
+      const entry = CultivationLogEntryMother.forBed({ date: '2026-12-11' });
+
+      const later = await context.container
+        .resolve<UnitOfWork>('unitOfWork')
+        .run(async () => {
+          await repository.create(entry);
+          return repository.findLaterThan(entry.userId, 'watering', DAY);
+        });
+
+      expect(later.map(({ id }) => id)).toEqual([entry.id]);
+    });
+
+    it('reads only the later entries through the index by type and day', async () => {
+      const userId = randomUserId();
+      await storeAll(
+        Array.from({ length: 300 }, (_, index) =>
+          CultivationLogEntryMother.forBed({
+            userId,
+            date: CalendarDate.parse('2026-02-16', 'date')
+              .addDays(index)
+              .toString()
+          })
+        )
+      );
+
+      const { stages, totalKeysExamined } = await executionOfTheOnlyFind(
+        'cultivation_log_entries',
+        () => repository.findLaterThan(userId, 'watering', DAY)
+      );
+
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'cultivation_log_entries_userId_type_date'
+      });
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(totalKeysExamined).toBeLessThanOrEqual(4);
+    });
+  });
+
+  describe('findPageOwnedBy', () => {
+    const INDEX_BY_FILTER = {
+      none: 'cultivation_log_entries_userId_date',
+      scope: 'cultivation_log_entries_userId_date',
+      type: 'cultivation_log_entries_userId_type_date',
+      bedId: 'cultivation_log_entries_userId_bedId_date',
+      plantInstanceId: 'cultivation_log_entries_userId_plantInstanceId_date'
+    } as const;
+
+    const dayAfter = (start: string, days: number): string =>
+      new Date(Date.parse(start) + days * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+
+    const oneEntryPerDay = (
+      userId: string,
+      count: number
+    ): CultivationLogEntry[] =>
+      Array.from({ length: count }, (_, index) =>
+        CultivationLogEntryMother.forBed({
+          userId,
+          date: dayAfter('2020-01-01', index)
+        })
+      );
+
+    const walkedIds = async (
+      userId: string,
+      query: Partial<CultivationLogPageQuery>
+    ): Promise<string[]> => {
+      const ids: string[] = [];
+      let after: CultivationLogPosition | undefined;
+      do {
+        const page = await pageOf(userId, {
+          ...query,
+          ...(after && { after })
+        });
+        ids.push(...page.entries.map(({ id }) => id));
+        after = page.next;
+      } while (after);
+
+      return ids;
+    };
+
+    it.each([
+      ['desc', 100],
+      ['asc', 100],
+      ['desc', 1],
+      ['asc', 1]
+    ] as const)(
+      'orders by day, then by the order of recording, then by id (%s, pages of %i)',
+      async (direction, limit) => {
+        const userId = randomUserId();
+        const early = new Date('2026-12-11T08:00:00.000Z');
+        const late = new Date('2026-12-11T08:00:00.001Z');
+        const oldestFirst = [
+          CultivationLogEntryMother.forBed({
+            userId,
+            date: '2026-12-09',
+            recordedAt: new Date('2026-12-12T08:00:00.000Z')
+          }),
+          CultivationLogEntryMother.forBed({
+            id: EARLIEST_ID,
+            userId,
+            recordedAt: early
+          }),
+          CultivationLogEntryMother.forBed({
+            id: LATEST_ID,
+            userId,
+            recordedAt: early
+          }),
+          CultivationLogEntryMother.forBed({
+            id: MIDDLE_ID,
+            userId,
+            recordedAt: late
+          })
+        ];
+        await createAll([...oldestFirst].reverse());
+        const expected = oldestFirst.map(({ id }) => id as string);
+        if (direction === 'desc') expected.reverse();
+
+        expect(await walkedIds(userId, { direction, limit })).toEqual(expected);
+      }
+    );
+
+    it('leaves out the entries of another user, also after a position', async () => {
+      const own = CultivationLogEntryMother.forBed({ date: '2026-12-01' });
+      const foreign = CultivationLogEntryMother.forBed({ date: '2026-12-02' });
+      await createAll([
+        own,
+        foreign,
+        CultivationLogEntryMother.forBed({
+          userId: foreign.userId,
+          date: '2026-12-01'
+        })
+      ]);
+
+      expect(await listedIds(own.userId)).toEqual([own.id]);
+      expect(await listedIds(own.userId, { after: foreign.position })).toEqual([
+        own.id
+      ]);
+    });
+
+    it('gives no entry and no next position for an empty log', async () => {
+      expect(await pageOf(randomUserId())).toEqual({ entries: [] });
+    });
+
+    it('names the last entry as next only when more entries follow', async () => {
+      const userId = randomUserId();
+      const entries = oneEntryPerDay(userId, 3);
+      await storeAll(entries);
+
+      const partial = await pageOf(userId, { limit: 2 });
+      const exact = await pageOf(userId, { limit: 3 });
+
+      expect(partial.entries).toHaveLength(2);
+      expect(partial.next).toEqual(entries[1]?.position);
+      expect(exact.entries).toHaveLength(3);
+      expect(exact).not.toHaveProperty('next');
+    });
+
+    it('goes on right after a position whose entry was deleted', async () => {
+      const userId = randomUserId();
+      const entries = oneEntryPerDay(userId, 4);
+      await storeAll(entries);
+      const { next } = await pageOf(userId, { limit: 2 });
+      await repository.deleteOwned(next?.id ?? '', userId);
+
+      expect(
+        await listedIds(userId, { limit: 2, ...(next && { after: next }) })
+      ).toEqual([entries[1]?.id, entries[0]?.id]);
+    });
+
+    it('gives each entry once while others are recorded and deleted between pages', async () => {
+      const userId = randomUserId();
+      const entries = Array.from({ length: 1000 }, (_, index) =>
+        CultivationLogEntryMother.forBed({
+          userId,
+          date: dayAfter('2026-01-01', index % 90),
+          recordedAt: new Date(Date.UTC(2026, 5, 1) + (index % 7))
+        })
+      );
+      await storeAll(entries);
+      const deleted = new Set<string>();
+      const seen: string[] = [];
+
+      let after: CultivationLogPosition | undefined;
+      do {
+        const page = await pageOf(userId, { ...(after && { after }) });
+        seen.push(...page.entries.map(({ id }) => id));
+        after = page.next;
+
+        const toDelete = [
+          seen.at(-1),
+          entries.find(({ id }) => !seen.includes(id) && !deleted.has(id))?.id
+        ].filter((id) => id !== undefined);
+        for (const id of toDelete) {
+          await repository.deleteOwned(id, userId);
+          deleted.add(id);
+        }
+        await createAll(
+          ['2026-01-01', '2026-03-31'].map((date) =>
+            CultivationLogEntryMother.forBed({ userId, date })
+          )
+        );
+      } while (after);
+
+      const keptForTheWholeWalk = entries
+        .map(({ id }) => id as string)
+        .filter((id) => !deleted.has(id));
+      const seenOnce = new Set(seen);
+      expect(seenOnce.size).toBe(seen.length);
+      expect(keptForTheWholeWalk.filter((id) => !seenOnce.has(id))).toEqual([]);
+    });
+
+    describe('with filters', () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const crop = randomPlantInstanceId();
+      const watering = CultivationLogEntryMother.forBed({
+        userId,
+        bedId,
+        date: '2026-12-01'
+      });
+      const cropPruning = CultivationLogEntryMother.forCrop({
+        userId,
+        bedId,
+        plantInstanceId: crop,
+        date: '2026-12-02'
+      });
+      const treatment = CultivationLogEntryMother.of(
+        { type: 'treatment', scope: 'bed' },
+        { userId, date: '2026-12-03' }
+      );
+      const arrival = CultivationLogEntryMother.of(
+        { type: 'transplant', scope: 'instance' },
+        {
+          userId,
+          bedId,
+          details: { fromBedId: treatment.bedId, toBedId: bedId },
+          date: '2026-12-04'
+        }
+      );
+
+      beforeEach(async () => {
+        await createAll([
+          watering,
+          cropPruning,
+          treatment,
+          arrival,
+          CultivationLogEntryMother.forCrop({ bedId, plantInstanceId: crop })
+        ]);
+      });
+
+      it.each<[string, CultivationLogFilter, CultivationLogEntry[]]>([
+        ['one type', { type: { eq: 'treatment' } }, [treatment]],
+        [
+          'several types',
+          { type: { in: ['watering', 'treatment'] } },
+          [treatment, watering]
+        ],
+        ['a scope', { scope: { eq: 'bed' } }, [treatment, watering]],
+        [
+          'a bed, with its crops and the crops moved into it',
+          { bedId: { eq: bedId } },
+          [arrival, cropPruning, watering]
+        ],
+        [
+          'the bed a crop left, without its move',
+          { bedId: { eq: treatment.bedId } },
+          [treatment]
+        ],
+        [
+          'several beds',
+          { bedId: { in: [bedId, treatment.bedId] } },
+          [arrival, treatment, cropPruning, watering]
+        ],
+        ['a crop', { plantInstanceId: { eq: crop } }, [cropPruning]],
+        [
+          'a bed and a scope together',
+          { bedId: { eq: bedId }, scope: { eq: 'instance' } },
+          [arrival, cropPruning]
+        ]
+      ])('gives only the entries of %s', async (_label, filter, expected) => {
+        expect(await listedIds(userId, { filter })).toEqual(
+          expected.map(({ id }) => id)
+        );
+      });
+
+      it('starts after the position under the filter', async () => {
+        expect(
+          await listedIds(userId, {
+            filter: { bedId: { eq: bedId } },
+            after: treatment.position
+          })
+        ).toEqual([cropPruning.id, watering.id]);
+      });
+    });
+
+    describe('query plans', () => {
+      const userId = randomUserId();
+      const limit = 25;
+      const log = oneEntryPerDay(userId, 1000);
+      const deepPosition = log[500]?.position;
+      const rare = { bedId: randomBedId(), crop: randomPlantInstanceId() };
+      const treatments = ['2021-01-01', '2021-06-01', '2022-01-01'].map(
+        (date) =>
+          CultivationLogEntryMother.of(
+            { type: 'treatment', scope: 'instance' },
+            {
+              userId,
+              date,
+              bedId: rare.bedId,
+              plantInstanceId: rare.crop
+            }
+          )
+      );
+
+      const executionOf = (query: Partial<CultivationLogPageQuery>) =>
+        executionOfTheOnlyFind('cultivation_log_entries', () =>
+          pageOf(userId, { limit, ...query })
+        );
+
+      beforeEach(async () => {
+        await storeAll([...log, ...treatments]);
+      });
+
+      it.each(['desc', 'asc'] as const)(
+        'reads a deep page without filters (%s) from where it starts',
+        async (direction) => {
+          const { stages, totalKeysExamined, totalDocsExamined } =
+            await executionOf({
+              direction,
+              ...(deepPosition && { after: deepPosition })
+            });
+          const names = stages.map(({ stage }) => stage);
+
+          expect(stages).toContainEqual({
+            stage: 'IXSCAN',
+            indexName: INDEX_BY_FILTER.none
+          });
+          expect(names).not.toContain('SORT');
+          expect(names).not.toContain('COLLSCAN');
+          // The entry at the position itself is read and left out.
+          expect(totalKeysExamined).toBeLessThanOrEqual(limit + 2);
+          expect(totalDocsExamined).toBeLessThanOrEqual(limit + 2);
+        }
+      );
+
+      it.each<[keyof typeof INDEX_BY_FILTER, string, CultivationLogFilter]>([
+        ['type', 'eq', { type: { eq: 'treatment' } }],
+        ['type', 'in', { type: { in: ['treatment', 'recovery'] } }],
+        ['bedId', 'eq', { bedId: { eq: rare.bedId } }],
+        ['bedId', 'in', { bedId: { in: [rare.bedId, randomBedId()] } }],
+        ['plantInstanceId', 'eq', { plantInstanceId: { eq: rare.crop } }],
+        [
+          'plantInstanceId',
+          'in',
+          { plantInstanceId: { in: [rare.crop, randomPlantInstanceId()] } }
+        ]
+      ])(
+        'finds the few entries by %s %s through its own index',
+        async (field, _operator, filter) => {
+          const { stages, totalKeysExamined, totalDocsExamined } =
+            await executionOf({ filter });
+          const names = stages.map(({ stage }) => stage);
+
+          expect(stages).toContainEqual({
+            stage: 'IXSCAN',
+            indexName: INDEX_BY_FILTER[field]
+          });
+          expect(names).not.toContain('SORT');
+          expect(names).not.toContain('COLLSCAN');
+          expect(totalKeysExamined).toBeLessThanOrEqual(limit + 1);
+          expect(totalDocsExamined).toBeLessThanOrEqual(limit + 1);
+        }
+      );
+
+      it('reads a page by scope in order from the main index', async () => {
+        const { stages } = await executionOf({
+          filter: { scope: { eq: 'bed' } }
+        });
+        const names = stages.map(({ stage }) => stage);
+
+        expect(stages).toContainEqual({
+          stage: 'IXSCAN',
+          indexName: INDEX_BY_FILTER.scope
+        });
+        expect(names).not.toContain('SORT');
+        expect(names).not.toContain('COLLSCAN');
+      });
+
+      it.each<[string, CultivationLogFilter]>([
+        ['one bed', { bedId: { eq: rare.bedId } }],
+        ['several beds', { bedId: { in: [rare.bedId, randomBedId()] } }]
+      ])(
+        'keeps the index and the order for a filter by %s after a position',
+        async (_label, filter) => {
+          const { stages } = await executionOf({
+            filter,
+            ...(deepPosition && { after: deepPosition })
+          });
+          const names = stages.map(({ stage }) => stage);
+
+          expect(stages).toContainEqual({
+            stage: 'IXSCAN',
+            indexName: INDEX_BY_FILTER.bedId
+          });
+          expect(names).not.toContain('SORT');
+          expect(names).not.toContain('COLLSCAN');
+        }
+      );
+    });
+  });
+
+  describe('deleteOwned', () => {
+    it('deletes the entry of its owner and no other', async () => {
+      const entry = CultivationLogEntryMother.forBed();
+      const kept = CultivationLogEntryMother.forBed({ userId: entry.userId });
+      await createAll([entry, kept]);
+
+      expect(await repository.deleteOwned(entry.id, entry.userId)).toBe(true);
+
+      expect(await storedDocument(entry.id)).toBeNull();
+      expect(await storedDocument(kept.id)).not.toBeNull();
+    });
+
+    it('keeps the entry of another user', async () => {
+      const entry = CultivationLogEntryMother.forBed();
+      await repository.create(entry);
+
+      expect(await repository.deleteOwned(entry.id, randomUserId())).toBe(
+        false
+      );
+      expect(await storedDocument(entry.id)).not.toBeNull();
+    });
+
+    it('finds nothing to delete for a missing entry', async () => {
+      expect(await repository.deleteOwned(LATEST_ID, randomUserId())).toBe(
+        false
+      );
+    });
+  });
+
+  it('never changes an entry when others of the same bed, type and day come and go', async () => {
+    const sameWork = { userId: randomUserId(), bedId: randomBedId() };
+    const entry = CultivationLogEntryMother.forBed(sameWork);
+    await repository.create(entry);
+    const before = await storedDocument(entry.id);
+
+    const twin = CultivationLogEntryMother.forBed(sameWork);
+    await createAll([twin, CultivationLogEntryMother.forBed(sameWork)]);
+    await repository.deleteOwned(twin.id, twin.userId);
+
+    expect(await storedDocument(entry.id)).toEqual(before);
+  });
+
+  it('reads the log of a gardener in order from the index alone', async () => {
+    const userId = randomUserId();
+    await createAll([
+      CultivationLogEntryMother.forBed({ userId, date: '2026-11-02' }),
+      CultivationLogEntryMother.forCrop({ userId, date: '2026-11-01' }),
+      CultivationLogEntryMother.forBed()
+    ]);
+
+    const plan = await planOfTheOnlyFind('cultivation_log_entries', () =>
+      repository.findAllOwnedBy(userId)
+    );
+    const executionStages = plan.map(({ stage }) => stage);
+
+    expect(plan).toContainEqual({
+      stage: 'IXSCAN',
+      indexName: 'cultivation_log_entries_userId_date'
+    });
+    expect(executionStages).not.toContain('COLLSCAN');
+    expect(executionStages).not.toContain('SORT');
+  });
+
+  describe('historical snapshots and backfill migration', () => {
+    it('persists and restores historical snapshot fields for beds and crops', async () => {
+      const entry = CultivationLogEntryMother.forCrop({
+        bedName: 'Bancal Tomateras',
+        locationId: '00000000-0000-7000-8000-000000000010',
+        cropsSnapshot: [
+          {
+            plantInstanceId: randomPlantInstanceId(),
+            plantId: randomPlantId()
+          }
+        ]
+      });
+
+      await repository.create(entry);
+      const loaded = await repository.findOwnedById(entry.id, entry.userId);
+
+      expect(loaded?.bedName).toBe('Bancal Tomateras');
+      expect(loaded?.locationId).toBe('00000000-0000-7000-8000-000000000010');
+      expect(loaded?.cropsSnapshot).toEqual(entry.cropsSnapshot);
+    });
+
+    it('tolerates legacy entries lacking snapshot fields', async () => {
+      const entry = CultivationLogEntryMother.withoutOptionalFields();
+      await repository.create(entry);
+      const loaded = await repository.findOwnedById(entry.id, entry.userId);
+
+      expect(loaded?.bedName).toBeNull();
+      expect(loaded?.locationId).toBeNull();
+      expect(loaded?.cropsSnapshot).toEqual([]);
+    });
+
+    it('backfills snapshots from existing beds and crops into legacy entries', async () => {
+      const bedId = randomBedId();
+      const plantInstanceId = randomPlantInstanceId();
+      const plantId = randomPlantId();
+      const locationId = '00000000-0000-7000-8000-000000000020';
+
+      await db
+        .collection<{
+          _id?: string | Binary;
+          name: { value: string };
+          locationId: string;
+        }>('beds')
+        .insertOne({
+          _id: toMongoId(bedId),
+          name: { value: 'Bancal Antiguo' },
+          locationId
+        });
+      await db
+        .collection<{ _id?: string | Binary; plantId: string }>(
+          'plant_instances'
+        )
+        .insertOne({
+          _id: toMongoId(plantInstanceId),
+          plantId
+        });
+
+      const entry = CultivationLogEntryMother.forCrop({
+        bedId,
+        plantInstanceId
+      });
+      await repository.create(entry);
+
+      await db
+        .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')
+        .updateOne(
+          { _id: toMongoId(entry.id) },
+          { $unset: { bedName: '', locationId: '', cropsSnapshot: '' } }
+        );
+
+      await backfillSnapshots(db);
+
+      const loaded = await repository.findOwnedById(entry.id, entry.userId);
+
+      expect(loaded?.bedName).toBe('Bancal Antiguo');
+      expect(loaded?.locationId).toBe(locationId);
+      expect(loaded?.cropsSnapshot).toEqual([
+        {
+          plantInstanceId,
+          plantId
+        }
+      ]);
+    });
+  });
+});

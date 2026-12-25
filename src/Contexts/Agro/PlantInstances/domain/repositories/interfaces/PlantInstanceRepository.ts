@@ -8,8 +8,19 @@ import type { PresenceEndReason } from '../../entities/types/CropEndReason.js';
 import type { CropGrowthStatus } from '../../entities/types/CropGrowthStatus.js';
 import type { PlantInstancePrimitives } from '../../entities/types/PlantInstancePrimitives.js';
 
+/**
+ * Beds of one owner that the access rule opened to someone else. An owner never
+ * goes without their beds: the rest of their garden is not shared.
+ */
+export type SharedBeds = {
+  ownerId: string;
+  bedIds: readonly string[];
+};
+
 export type ListPlantInstancesParams = {
   userId: string;
+  /** Adds the crops of these beds to the user's own ones, in the same page. */
+  sharedBeds?: readonly SharedBeds[] | undefined;
   bedIds?: readonly string[] | undefined;
   plantIds?: readonly string[] | undefined;
   sort?:
@@ -48,8 +59,10 @@ export type PlantInstanceOutline = {
 /** Where to look for crops whose stays in some beds have ended. */
 export type EndedStaySourceParams = {
   userId: string;
-  /** Already reduced to the caller's active beds; never empty. */
+  /** Already reduced to active beds of `userId`; empty only with `sharedBeds`. */
   bedIds: readonly string[];
+  /** Adds the crops of these beds to the ones of `bedIds`. */
+  sharedBeds?: readonly SharedBeds[] | undefined;
   /** Presence-only ends to keep; every other presence-only end is left out. */
   includedPresenceEndReasons: readonly PresenceEndReason[];
   /** Only crops sown on or before this day (`YYYY-MM-DD`). */
@@ -65,10 +78,12 @@ export interface PlantInstanceRepository {
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives
   ): Promise<WriteOutcome>;
-  findOwnedActiveById(
-    id: string,
-    userId: string
-  ): Promise<Nullable<PlantInstance>>;
+  /** Not scoped to an owner: only the access rule may call it, before anything is shown. */
+  findActiveOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>>;
+  /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; missing or deleted crops are left out. */
+  findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]>;
+  /** A crop of the owner in any status, removed ones included. */
+  findOwnedById(id: string, userId: string): Promise<Nullable<PlantInstance>>;
   findOwnedActiveByIds(ids: string[], userId: string): Promise<PlantInstance[]>;
   /** Every crop of the owner, removed ones included, in no particular order. */
   findAllOwnedBy(userId: string): Promise<PlantInstance[]>;

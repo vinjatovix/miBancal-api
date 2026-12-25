@@ -19,6 +19,14 @@ import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.j
 const detached = (instance: PlantInstance): PlantInstance =>
   plantInstanceDomainMapper.fromPrimitives(instance.toPrimitives());
 
+const isInSharedBeds = (
+  { userId, bedId }: PlantInstance,
+  sharedBeds: ListPlantInstancesParams['sharedBeds'] = []
+): boolean =>
+  sharedBeds.some(
+    ({ ownerId, bedIds }) => ownerId === userId && bedIds.includes(bedId)
+  );
+
 const removedByCascade = (
   instance: PlantInstance,
   removedAt: Date,
@@ -101,19 +109,42 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     return Promise.resolve('written');
   }
 
-  findOwnedActiveById(
-    id: string,
-    userId: string
-  ): Promise<Nullable<PlantInstance>> {
+  readonly anyOwnerQueries: string[][] = [];
+
+  findActiveOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>> {
+    this.anyOwnerQueries.push([id]);
     const instance = this.storage.get(id);
-    if (
-      !instance ||
-      instance.userId !== userId ||
-      instance.instanceStatus !== PlantInstanceLifecycleStatus.ACTIVE
-    ) {
-      return Promise.resolve(null);
-    }
-    return Promise.resolve(detached(instance));
+
+    return Promise.resolve(
+      instance?.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+        ? detached(instance)
+        : null
+    );
+  }
+
+  findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]> {
+    this.anyOwnerQueries.push([...ids]);
+
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (crop) =>
+            ids.includes(crop.id) &&
+            crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+        )
+        .map(detached)
+    );
+  }
+
+  readonly ownedByIdQueries: Array<{ id: string; userId: string }> = [];
+
+  findOwnedById(id: string, userId: string): Promise<Nullable<PlantInstance>> {
+    this.ownedByIdQueries.push({ id, userId });
+    const instance = this.storage.get(id);
+
+    return Promise.resolve(
+      instance && instance.userId === userId ? detached(instance) : null
+    );
   }
 
   readonly activeByIdsQueries: Array<{ ids: string[]; userId: string }> = [];
@@ -144,13 +175,12 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     this.listedWith.push(params);
     let list = Array.from(this.storage.values()).filter(
       (c) =>
-        c.userId === params.userId &&
-        c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+        c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE &&
+        ((c.userId === params.userId &&
+          (params.bedIds?.includes(c.bedId) ?? true)) ||
+          isInSharedBeds(c, params.sharedBeds))
     );
-    const { bedIds, plantIds } = params;
-    if (bedIds) {
-      list = list.filter((c) => bedIds.includes(c.bedId));
-    }
+    const { plantIds } = params;
     if (plantIds) {
       list = list.filter((c) => plantIds.includes(c.plantId));
     }
@@ -221,22 +251,30 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     params: EndedStaySourceParams
   ): Promise<PlantInstance[]> {
     this.endedStaySourcesQueries.push(params);
-    const { userId, bedIds, includedPresenceEndReasons, enteredNotAfter } =
-      params;
+    const {
+      userId,
+      bedIds,
+      sharedBeds = [],
+      includedPresenceEndReasons,
+      enteredNotAfter
+    } = params;
+    const bedIdsOf = (crop: PlantInstance): readonly string[] =>
+      [{ ownerId: userId, bedIds }, ...sharedBeds]
+        .filter(({ ownerId }) => ownerId === crop.userId)
+        .flatMap((place) => place.bedIds);
     const keepsEnd = (crop: PlantInstance): boolean =>
       !isPresenceEnd(crop.endReason) ||
       includedPresenceEndReasons.includes(crop.endReason);
     const removedFromBeds = (crop: PlantInstance): boolean =>
       crop.instanceStatus === PlantInstanceLifecycleStatus.REMOVED &&
-      bedIds.includes(crop.bedId);
+      bedIdsOf(crop).includes(crop.bedId);
     const transplantedOutOfBeds = (crop: PlantInstance): boolean =>
-      crop.transplants.some((move) => bedIds.includes(move.fromBedId));
+      crop.transplants.some((move) => bedIdsOf(crop).includes(move.fromBedId));
 
     return Promise.resolve(
       Array.from(this.storage.values())
         .filter(
           (crop) =>
-            crop.userId === userId &&
             keepsEnd(crop) &&
             (enteredNotAfter === undefined ||
               crop.sownAt.toString() <= enteredNotAfter) &&

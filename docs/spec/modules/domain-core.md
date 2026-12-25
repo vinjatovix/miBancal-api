@@ -86,7 +86,7 @@ Responsible for:
 ## 3. VALUE OBJECTS & BRANDED TYPES
 
 - **Functional Branded Types (Completed):**
-  - To prevent "Primitive Obsession" and structural type blindness, all identity fields (such as `PlantId`, `BedId`, `UserId`, `FamilyId`, `PlantInstanceId`, `EventId`, `FertilizerId`, `ProductId`) are modeled as **Functional Branded Types** (TypeScript intersection types) rather than instances of a generic class or raw strings:
+  - To prevent "Primitive Obsession" and structural type blindness, all identity fields (such as `PlantId`, `BedId`, `UserId`, `FamilyId`, `PlantInstanceId`, `SeedLotId`, `ReminderId`, `CultivationLogEntryId`) are modeled as **Functional Branded Types** (TypeScript intersection types) rather than instances of a generic class or raw strings:
     ```typescript
     export type Brand<K, T> = K & { readonly __brand: T };
     export type PlantId = Brand<string, 'PlantId'>;
@@ -158,6 +158,7 @@ Hierarchy:
   - `DomainStaleVersionException` (optimistic concurrency: the aggregate `version` differs from the one the caller read; mapped to HTTP `412`). It does not extend `DomainConflictException`, so stale versions and business conflicts never share a status code
   - `DomainUnauthorizedException` (access control rules / authentication failure)
   - `DomainForbiddenException` (authorization / ownership restriction rules)
+  - `DomainTooManyRequestsException` (a limit of requests of one account is reached; mapped to HTTP `429`)
 
 The domain throws these exceptions directly by instantiating them using the standard `new` operator.
 

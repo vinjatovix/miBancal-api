@@ -1,10 +1,15 @@
 import { CropEndReason } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { randomPlantId } from '../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
-import { createUserId } from '../../../../src/Contexts/Auth/domain/UserId.js';
+import {
+  createUserId,
+  randomUserId,
+  type UserId
+} from '../../../../src/Contexts/Auth/domain/UserId.js';
 import { UserAuthMethod } from '../../../../src/Contexts/Auth/domain/value-objects/index.js';
 import {
   ExportPersonalData,
-  type PersonalDataExport
+  type PersonalDataExport,
+  type PlantNames
 } from '../../../../src/Contexts/PersonalData/application/index.js';
 import { DomainNotFoundException } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
@@ -12,10 +17,16 @@ import { BedRepositoryMock } from '../../Agro/Beds/__mocks__/BedRepositoryMock.j
 import { BedFactory } from '../../Agro/Beds/domain/mothers/BedFactory.js';
 import { UserBookmarksRepositoryMock } from '../../Agro/Bookmarks/__mocks__/UserBookmarksRepositoryMock.js';
 import { UserBookmarksMother } from '../../Agro/Bookmarks/domain/entities/UserBookmarksMother.js';
+import { CultivationLogEntryRepositoryMock } from '../../Agro/CultivationLogs/__mocks__/CultivationLogEntryRepositoryMock.js';
+import { CultivationLogEntryMother } from '../../Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { GreenhouseRepositoryMock } from '../../Agro/Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { GreenhouseFactory } from '../../Agro/Greenhouses/domain/mothers/GreenhouseFactory.js';
 import { LocationRepositoryMock } from '../../Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../Agro/Locations/domain/mothers/LocationFactory.js';
+import { InvitedEmailRepositoryMock } from '../../Agro/LocationSharing/__mocks__/InvitedEmailRepositoryMock.js';
+import { LocationAccessRepositoryMock } from '../../Agro/LocationSharing/__mocks__/LocationAccessRepositoryMock.js';
+import { InvitedEmailMother } from '../../Agro/LocationSharing/domain/mothers/InvitedEmailMother.js';
+import { LocationAccessMother } from '../../Agro/LocationSharing/domain/mothers/LocationAccessMother.js';
 import { PlantInstanceRepositoryMock } from '../../Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { PlantLikeRepositoryMock } from '../../Agro/PlantLikes/__mocks__/PlantLikeRepositoryMock.js';
@@ -24,6 +35,7 @@ import { ReminderRepositoryMock } from '../../Agro/Reminders/__mocks__/ReminderR
 import { ReminderMother } from '../../Agro/Reminders/domain/mothers/ReminderMother.js';
 import { SeedLotRepositoryMock } from '../../Agro/SeedLots/__mocks__/SeedLotRepositoryMock.js';
 import { SeedLotFactory } from '../../Agro/SeedLots/domain/mothers/SeedLotFactory.js';
+import { AccountNameReaderFake } from '../../Auth/__mocks__/AccountNameReaderFake.js';
 import { AuthRepositoryMock } from '../../Auth/__mocks__/AuthRepositoryMock.js';
 import { EmailTokenMother } from '../../Auth/domain/mothers/EmailTokenMother.js';
 import { UserMother } from '../../Auth/domain/mothers/UserMother.js';
@@ -31,6 +43,13 @@ import { PlantNameReaderMock } from '../__mocks__/PlantNameReaderMock.js';
 import { pathsNamedOutsideTermsVersion } from '../fixtures/exportKeyPaths.js';
 
 const NOW = new Date('2026-12-10T09:30:00.000Z');
+const BED_HARVEST = { type: 'harvest', scope: 'bed' } as const;
+
+const namesOf = (id: string): PlantNames => ({
+  id,
+  name: 'Judía',
+  scientificName: 'phaseolus vulgaris'
+});
 
 const SENSITIVE_KEYS = [
   'password',
@@ -63,9 +82,13 @@ describe('ExportPersonalData', () => {
   let seedLotRepository: SeedLotRepositoryMock;
   let greenhouseRepository: GreenhouseRepositoryMock;
   let reminderRepository: ReminderRepositoryMock;
+  let cultivationLogEntryRepository: CultivationLogEntryRepositoryMock;
   let userBookmarksRepository: UserBookmarksRepositoryMock;
   let plantLikeRepository: PlantLikeRepositoryMock;
   let plantNameReader: PlantNameReaderMock;
+  let locationAccessRepository: LocationAccessRepositoryMock;
+  let invitedEmailRepository: InvitedEmailRepositoryMock;
+  let accountNameReader: AccountNameReaderFake;
   let useCase: ExportPersonalData;
 
   const account = (user = UserMother.withTermsAcceptance()) => {
@@ -84,9 +107,13 @@ describe('ExportPersonalData', () => {
     seedLotRepository = new SeedLotRepositoryMock();
     greenhouseRepository = new GreenhouseRepositoryMock();
     reminderRepository = new ReminderRepositoryMock();
+    cultivationLogEntryRepository = new CultivationLogEntryRepositoryMock();
     userBookmarksRepository = new UserBookmarksRepositoryMock();
     plantLikeRepository = new PlantLikeRepositoryMock();
     plantNameReader = new PlantNameReaderMock();
+    locationAccessRepository = new LocationAccessRepositoryMock();
+    invitedEmailRepository = new InvitedEmailRepositoryMock();
+    accountNameReader = new AccountNameReaderFake();
     useCase = new ExportPersonalData({
       authRepository,
       locationRepository,
@@ -95,9 +122,13 @@ describe('ExportPersonalData', () => {
       greenhouseRepository,
       seedLotRepository,
       reminderRepository,
+      cultivationLogEntryRepository,
       userBookmarksRepository,
       plantLikeRepository,
       plantNameReader,
+      locationAccessRepository,
+      invitedEmailRepository,
+      accountNameReader,
       clock: () => NOW
     });
   });
@@ -295,6 +326,85 @@ describe('ExportPersonalData', () => {
       });
     });
 
+    it.each(CultivationLogEntryMother.KINDS)(
+      'exports every field of a $type logged with scope $scope but its owner',
+      async (kind) => {
+        const { id: userId } = account();
+        const entry = CultivationLogEntryMother.of(kind, { userId });
+        cultivationLogEntryRepository.addToStorage(entry);
+        cultivationLogEntryRepository.addToStorage(
+          CultivationLogEntryMother.of(kind)
+        );
+        const { userId: _userId, plantId, ...fields } = entry.toPrimitives();
+        const plant = plantId === undefined ? undefined : namesOf(plantId);
+        if (plant !== undefined) plantNameReader.whenFindNamesByIdsKnows(plant);
+
+        const { cultivationLogEntries } = await exportFor(userId);
+
+        expect(cultivationLogEntries).toStrictEqual([
+          {
+            ...fields,
+            ...(plant !== undefined && { plant }),
+            recordedAt: fields.recordedAt.toISOString()
+          }
+        ]);
+      }
+    );
+
+    it('exports a logged product that is not in the catalog by its name', async () => {
+      const { id: userId } = account();
+      const details = CultivationLogEntryMother.detailsOf(
+        'fertilization',
+        'minimum'
+      );
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(
+          { type: 'fertilization', scope: 'bed' },
+          { userId, details }
+        )
+      );
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]?.details).toStrictEqual(details);
+    });
+
+    it('leaves no key for what a cultivation log entry does not hold', async () => {
+      const { id: userId } = account();
+      const entry = CultivationLogEntryMother.withoutOptionalFields({ userId });
+      cultivationLogEntryRepository.addToStorage(entry);
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      for (const field of ['plantInstanceId', 'plant', 'details', 'notes']) {
+        expect(cultivationLogEntries[0]).not.toHaveProperty(field);
+      }
+    });
+
+    it('includes snapshots in exported cultivation log entries', async () => {
+      const { id: userId } = account();
+      const entry = CultivationLogEntryMother.of(
+        { type: 'transplant', scope: 'instance' },
+        {
+          userId,
+          bedName: 'Bancal Destino',
+          locationId: '01a29fc8-f176-7689-9023-517d214ebdf3',
+          locationName: 'Huerto Principal',
+          originBedName: 'Bancal Origen'
+        }
+      );
+      cultivationLogEntryRepository.addToStorage(entry);
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]?.bedName).toBe('Bancal Destino');
+      expect(cultivationLogEntries[0]?.locationId).toBe(
+        '01a29fc8-f176-7689-9023-517d214ebdf3'
+      );
+      expect(cultivationLogEntries[0]?.locationName).toBe('Huerto Principal');
+      expect(cultivationLogEntries[0]?.originBedName).toBe('Bancal Origen');
+    });
+
     it('flattens bookmarks and exports likes with the moment they were made', async () => {
       const { id: userId } = account();
       const bookmarkedPlant = randomPlantId();
@@ -330,9 +440,191 @@ describe('ExportPersonalData', () => {
         crops: [],
         seedLots: [],
         reminders: [],
+        cultivationLogEntries: [],
         bookmarks: [],
-        plantLikes: []
+        plantLikes: [],
+        sharedLocations: [],
+        receivedInvitations: [],
+        locationEditors: [],
+        invitedEmails: []
       });
+    });
+  });
+
+  describe('shared locations', () => {
+    const FIRST = new Date('2026-12-05T10:00:00.000Z');
+    const SECOND = new Date('2026-12-06T10:00:00.000Z');
+    const LATER = new Date('2026-12-12T10:00:00.000Z');
+
+    const knownPerson = (username: string): UserId => {
+      const id = randomUserId();
+      accountNameReader.know({ id, username, email: `${username}@aa.com` });
+      return id;
+    };
+
+    const gardenOf = (ownerId: UserId, name: string) => {
+      const garden = LocationFactory.domainBase({ userId: ownerId, name });
+      locationRepository.addToStorage(garden);
+      return garden;
+    };
+
+    it('exports the locations of others that the user can edit, by date and then by location, without their content', async () => {
+      const editorId = createUserId(account().id);
+      const ownerId = knownPerson('lucia');
+      const gardens = ['Huerta', 'Terraza', 'Balcon']
+        .map((name) => gardenOf(ownerId, name))
+        .sort((a, b) => a.id.localeCompare(b.id));
+      gardens.forEach((garden, index) => {
+        bedRepository.addToStorage(
+          BedFactory.create({ userId: ownerId, locationId: garden.id })
+        );
+        locationAccessRepository.addToStorage(
+          LocationAccessMother.create({
+            locationId: garden.id,
+            ownerId,
+            editorId,
+            since: index === 0 ? SECOND : FIRST
+          })
+        );
+      });
+      locationAccessRepository.addToStorage(LocationAccessMother.create());
+
+      const document = await exportFor(editorId);
+
+      const expected = (index: number, since: Date) => ({
+        locationId: gardens[index]?.id,
+        name: gardens[index]?.name,
+        ownerUsername: 'lucia',
+        permission: 'editor',
+        since: since.toISOString()
+      });
+      expect(document.sharedLocations).toStrictEqual([
+        expected(1, FIRST),
+        expected(2, FIRST),
+        expected(0, SECOND)
+      ]);
+      expect(document).toMatchObject({
+        locations: [],
+        beds: [],
+        locationEditors: []
+      });
+      expect(locationRepository.findOwnedByIdsCalls()).toEqual([
+        [expect.arrayContaining(idsOf(gardens)), ownerId]
+      ]);
+    });
+
+    it('exports the unexpired invitations received, declined ones included, oldest first', async () => {
+      const accountId = createUserId(account().id);
+      const ownerId = knownPerson('lucia');
+      const garden = gardenOf(ownerId, 'Huerta');
+      const place = { locationId: garden.id, ownerId, expiresAt: LATER };
+      const pending = InvitedEmailMother.pending(accountId, {
+        ...place,
+        sentAt: SECOND
+      });
+      const declined = InvitedEmailMother.declined(accountId, {
+        ...place,
+        sentAt: FIRST
+      });
+      const expired = InvitedEmailMother.pending(accountId, {
+        ...place,
+        sentAt: FIRST,
+        expiresAt: NOW
+      });
+      for (const entry of [pending, declined, expired]) {
+        invitedEmailRepository.addToStorage(entry);
+      }
+
+      const { receivedInvitations } = await exportFor(accountId);
+
+      expect(receivedInvitations).toStrictEqual([
+        {
+          id: declined.invitation?.id,
+          locationName: 'Huerta',
+          invitedBy: 'lucia',
+          status: 'declined',
+          sentAt: FIRST.toISOString(),
+          expiresAt: LATER.toISOString()
+        },
+        {
+          id: pending.invitation?.id,
+          locationName: 'Huerta',
+          invitedBy: 'lucia',
+          status: 'pending',
+          sentAt: SECOND.toISOString(),
+          expiresAt: LATER.toISOString()
+        }
+      ]);
+    });
+
+    it('exports the editors of every location of the user, by date and then by name', async () => {
+      const ownerId = createUserId(account().id);
+      const garden = gardenOf(ownerId, 'Huerta');
+      const people: ReadonlyArray<[string, Date]> = [
+        ['zoe', FIRST],
+        ['ana', FIRST],
+        ['bea', SECOND]
+      ];
+      for (const [username, since] of people) {
+        locationAccessRepository.addToStorage(
+          LocationAccessMother.create({
+            locationId: garden.id,
+            ownerId,
+            editorId: knownPerson(username),
+            since
+          })
+        );
+      }
+
+      const { locationEditors, sharedLocations } = await exportFor(ownerId);
+
+      const editor = (username: string, since: Date) => ({
+        locationId: garden.id,
+        username,
+        permission: 'editor',
+        since: since.toISOString()
+      });
+      expect(locationEditors).toStrictEqual([
+        editor('ana', FIRST),
+        editor('zoe', FIRST),
+        editor('bea', SECOND)
+      ]);
+      expect(sharedLocations).toEqual([]);
+    });
+
+    it('exports the invited emails with the same fields whether or not they have an account', async () => {
+      const ownerId = createUserId(account().id);
+      const garden = gardenOf(ownerId, 'Huerta');
+      const entryOf = (email: string) => ({
+        locationId: garden.id,
+        ownerId,
+        email,
+        sentAt: FIRST,
+        expiresAt: LATER
+      });
+      for (const entry of [
+        InvitedEmailMother.withoutInvitation(entryOf('c@aa.com')),
+        InvitedEmailMother.declined(randomUserId(), entryOf('b@aa.com')),
+        InvitedEmailMother.pending(randomUserId(), entryOf('a@aa.com')),
+        InvitedEmailMother.pending(randomUserId(), {
+          ...entryOf('expired@aa.com'),
+          expiresAt: NOW
+        })
+      ]) {
+        invitedEmailRepository.addToStorage(entry);
+      }
+
+      const { invitedEmails, receivedInvitations } = await exportFor(ownerId);
+
+      expect(invitedEmails).toStrictEqual(
+        ['a@aa.com', 'b@aa.com', 'c@aa.com'].map((email) => ({
+          locationId: garden.id,
+          email,
+          sentAt: FIRST.toISOString(),
+          expiresAt: LATER.toISOString()
+        }))
+      );
+      expect(receivedInvitations).toEqual([]);
     });
   });
 
@@ -469,6 +761,46 @@ describe('ExportPersonalData', () => {
       ]);
     });
 
+    it('orders the cultivation log by day, then by when it was recorded, then by id', async () => {
+      const { id: userId } = account();
+      const logged = (date: string, recordedAt: string, id: string) =>
+        CultivationLogEntryMother.forBed({
+          userId,
+          date,
+          recordedAt: new Date(recordedAt),
+          id
+        });
+      const inOrder = [
+        logged(
+          '2026-11-01',
+          '2026-12-09T08:00:00.000Z',
+          '0193d1a0-0000-7000-8000-000000000004'
+        ),
+        logged(
+          '2026-11-02',
+          '2026-11-02T08:00:00.000Z',
+          '0193d1a0-0000-7000-8000-000000000003'
+        ),
+        logged(
+          '2026-11-02',
+          '2026-11-03T08:00:00.000Z',
+          '0193d1a0-0000-7000-8000-000000000001'
+        ),
+        logged(
+          '2026-11-02',
+          '2026-11-03T08:00:00.000Z',
+          '0193d1a0-0000-7000-8000-000000000002'
+        )
+      ];
+      jest
+        .spyOn(cultivationLogEntryRepository, 'findAllOwnedBy')
+        .mockResolvedValue([...inOrder].reverse());
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(idsOf(cultivationLogEntries)).toEqual(idsOf(inOrder));
+    });
+
     it('orders gardens by creation time whatever order storage gives them', async () => {
       const { id: userId } = account();
       const older = LocationFactory.domainBase({
@@ -517,6 +849,9 @@ describe('ExportPersonalData', () => {
         PlantInstanceMother.create({ userId, plantId })
       );
       reminderRepository.addToStorage(ReminderMother.completed({ userId }));
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.forCrop({ userId })
+      );
       userBookmarksRepository.addToStorage(
         UserBookmarksMother.ofPlants(userId, [plantId])
       );
@@ -599,6 +934,78 @@ describe('ExportPersonalData', () => {
       await exportFor(userId);
 
       plantNameReader.assertFindNamesByIdsCalledOnceWith([shared, likedOnly]);
+    });
+
+    it('names the plant of a bed harvest with both catalog names', async () => {
+      const { id: userId } = account();
+      const bean = namesOf(randomPlantId());
+      plantNameReader.whenFindNamesByIdsKnows(bean);
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(BED_HARVEST, { userId, plantId: bean.id })
+      );
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]?.plant).toEqual(bean);
+      expect(cultivationLogEntries[0]).not.toHaveProperty('plantId');
+    });
+
+    it('keeps only the id of the plant of a bed harvest the catalog no longer holds', async () => {
+      const { id: userId } = account();
+      const unknownPlant = randomPlantId();
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(BED_HARVEST, {
+          userId,
+          plantId: unknownPlant
+        })
+      );
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]?.plant).toEqual({ id: unknownPlant });
+    });
+
+    it('asks the catalog once for the plants of crops, likes and log entries, each named once', async () => {
+      const { id: userId } = account();
+      const shared = randomPlantId();
+      const harvestedOnly = randomPlantId();
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.create({
+          userId: createUserId(userId),
+          plantId: shared
+        })
+      );
+      plantLikeRepository.whenFindAllOwnedByReturn(
+        PlantLikeMother.of(userId, shared)
+      );
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(BED_HARVEST, { userId, plantId: shared })
+      );
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.of(BED_HARVEST, {
+          userId,
+          plantId: harvestedOnly
+        })
+      );
+
+      await exportFor(userId);
+
+      plantNameReader.assertFindNamesByIdsCalledOnceWith([
+        shared,
+        harvestedOnly
+      ]);
+    });
+
+    it('names no plant for a log entry without a species', async () => {
+      const { id: userId } = account();
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.forBed({ userId })
+      );
+
+      const { cultivationLogEntries } = await exportFor(userId);
+
+      expect(cultivationLogEntries[0]).not.toHaveProperty('plant');
+      plantNameReader.assertFindNamesByIdsNotCalled();
     });
 
     it('does not ask the catalog when no record names a plant', async () => {

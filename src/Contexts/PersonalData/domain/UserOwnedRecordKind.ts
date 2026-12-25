@@ -5,6 +5,7 @@ export const USER_OWNED_RECORD_KINDS = [
   'seedLots',
   'greenhouses',
   'reminders',
+  'cultivationLogEntries',
   'bookmarks',
   'plantLikes'
 ] as const;

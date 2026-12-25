@@ -3,8 +3,11 @@ import {
   stopTelemetry
 } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import { buildLogger } from '../../Contexts/shared/plugins/index.js';
-import { createFatalErrorExit, installCrashGuards } from '../shared/index.js';
-import { launchOneShotRun } from './oneShotLauncher.js';
+import {
+  createFatalErrorExit,
+  installCrashGuards,
+  launchOneShotRun
+} from '../shared/index.js';
 import { WeatherWorkerApp } from './WeatherWorkerApp.js';
 
 reportMissingInstrumentation(process.env);
@@ -16,6 +19,8 @@ installCrashGuards(createFatalErrorExit({ logger }));
 void launchOneShotRun({
   createApp: () => new WeatherWorkerApp({ logger }),
   logger,
+  invalidStartMessage:
+    'Weather one-shot run could not start: invalid configuration',
   onSignal: (signal, handler) => {
     process.on(signal, handler);
   },

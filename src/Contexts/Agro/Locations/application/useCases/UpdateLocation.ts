@@ -1,24 +1,37 @@
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
+import type { AccountNameReader } from '../../../../Auth/application/queries/AccountNameReader.js';
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
 import {
   DomainConflictException,
   InvalidArgumentException
 } from '../../../../shared/domain/errors/index.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { Location } from '../../domain/entities/Location.js';
 import type { LocationChanges } from '../../domain/entities/types/LocationChanges.js';
 import type { LocationRepository } from '../../domain/repositories/interfaces/LocationRepository.js';
 import { locationDomainMapper } from '../../mappers/locationDomainMapper.js';
 import { locationInputMapper } from '../../mappers/locationInputMapper.js';
+import { describeForReader } from './describeForReader.js';
 import type { UpdateLocationInput } from './interfaces/UpdateLocationInput.js';
+import type { LocationForReader } from './types/LocationForReader.js';
 
 export type UpdateLocationDependencies = {
+  gardenAccess: GardenAccess;
+  accountNameReader: AccountNameReader;
   locationRepository: LocationRepository;
 };
 
 export class UpdateLocation {
+  private readonly gardenAccess: GardenAccess;
+  private readonly accountNameReader: AccountNameReader;
   private readonly locationRepository: LocationRepository;
 
-  constructor({ locationRepository }: UpdateLocationDependencies) {
+  constructor({
+    gardenAccess,
+    accountNameReader,
+    locationRepository
+  }: UpdateLocationDependencies) {
+    this.gardenAccess = gardenAccess;
+    this.accountNameReader = accountNameReader;
     this.locationRepository = locationRepository;
   }
 
@@ -26,17 +39,14 @@ export class UpdateLocation {
     input: UpdateLocationInput,
     user: string,
     expectedVersions: readonly number[]
-  ): Promise<Location> {
-    const location = ensureFound(
-      await this.locationRepository.findOwnedActiveById(input.id, input.userId),
-      'Location',
-      input.id
-    );
+  ): Promise<LocationForReader> {
+    const opened = await this.gardenAccess.openLocation(input.id, input.userId);
+    const { record: location, ownerId } = opened;
 
     ensureVersion(location.version, expectedVersions, 'Location', input.id);
 
     if (input.name !== undefined && input.name.trim() !== location.name) {
-      await this.ensureNameIsFree(input.userId, input.name, location.id);
+      await this.ensureNameIsFree(ownerId, input.name, location.id);
     }
 
     const changes = locationInputMapper.toChanges(input);
@@ -62,7 +72,7 @@ export class UpdateLocation {
       await this.locationRepository.updateWithDiff(before, after)
     );
 
-    return location;
+    return describeForReader(this.accountNameReader, opened);
   }
 
   private applySpatialChanges(
@@ -99,12 +109,12 @@ export class UpdateLocation {
   }
 
   private async ensureNameIsFree(
-    userId: string,
+    ownerId: string,
     name: string,
     ownId: string
   ): Promise<void> {
     const duplicate = await this.locationRepository.findActiveByNameForOwner(
-      userId,
+      ownerId,
       name
     );
 

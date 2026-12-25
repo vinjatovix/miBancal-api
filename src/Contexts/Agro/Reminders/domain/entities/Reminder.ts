@@ -12,10 +12,11 @@ import {
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId } from '../../../Beds/domain/BedId.js';
 import { createPlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
+import type { LoggedAction } from '../LoggedAction.js';
 import { createReminderId, type ReminderId } from '../ReminderId.js';
 import { SYSTEM_ACTOR } from '../systemActor.js';
 import { DismissalReason } from '../value-objects/DismissalReason.js';
-import type { ReminderCause } from '../value-objects/ReminderCause.js';
+import { ReminderCause } from '../value-objects/ReminderCause.js';
 import {
   type DeferralReason,
   ReminderDeferral
@@ -45,6 +46,11 @@ export type CropReleaseCode = Extract<
 >;
 
 export type CropReleaseOutcome = 'dismissed' | 'shrunk' | 'untouched';
+
+type FollowUpDetails = Pick<
+  SystemPlannedReminder,
+  'id' | 'target' | 'scheduledDate'
+>;
 
 const sameText = (
   current: { value: string } | undefined,
@@ -216,6 +222,36 @@ export class Reminder extends AggregateRoot<ReminderId> {
 
   dependsOnCrops(): boolean {
     return isCropDependent(this.props.type);
+  }
+
+  wasPlannedBefore(instant: Date): boolean {
+    return this.props.metadata.createdAt < instant;
+  }
+
+  isFulfilledBy(action: LoggedAction): boolean {
+    return (
+      action.type === this.props.type &&
+      (this.anomalySlug === undefined ||
+        this.anomalySlug === action.anomalySlug)
+    );
+  }
+
+  isTreatmentAgainst(anomalySlug: string): boolean {
+    return this.props.type === 'treatment' && this.anomalySlug === anomalySlug;
+  }
+
+  followUp({ id, target, scheduledDate }: FollowUpDetails, at: Date): Reminder {
+    return Reminder.planBySystem(
+      {
+        id,
+        userId: this.props.userId,
+        target,
+        type: this.props.type,
+        scheduledDate,
+        cause: ReminderCause.followUp(this.props.id)
+      },
+      at
+    );
   }
 
   complete(actor: string, at: Date): void {

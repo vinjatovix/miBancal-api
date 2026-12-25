@@ -172,4 +172,25 @@ describe('seed lot request schemas', () => {
       expect(Object.keys(errors).join()).toContain('origin');
     });
   });
+
+  describe('the location of a listing', () => {
+    it('accepts one location', async () => {
+      await expect(
+        validate(listSeedLotsRequest, {
+          query: { filter: { locationId: { eq: SEED_LOT_ID } } }
+        })
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['a list of locations', { in: SEED_LOT_ID }],
+      ['an id that is not a UUID', { eq: 'garden' }]
+    ])('refuses %s', async (_label, locationId) => {
+      const errors = await errorsOf(listSeedLotsRequest, {
+        query: { filter: { locationId } }
+      });
+
+      expect(Object.keys(errors).join()).toContain('locationId');
+    });
+  });
 });

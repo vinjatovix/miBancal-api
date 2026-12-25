@@ -34,8 +34,10 @@ export class ListSeedLotsController extends HttpController {
       const { query } = getValidatedRequest(res, listSeedLotsRequest);
       const user = res.locals.user as UserSessionInfo;
 
+      const { locationId, ...filter } = query.filter ?? {};
       const page = await this.listSeedLots.execute(user.id, {
-        ...(query.filter && { filter: query.filter }),
+        filter,
+        ...(locationId?.eq !== undefined && { locationId: locationId.eq }),
         ...(query.sort && { sort: query.sort }),
         pagination: query.pagination
       });

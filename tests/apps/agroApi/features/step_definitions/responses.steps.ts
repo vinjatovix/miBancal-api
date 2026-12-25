@@ -263,12 +263,59 @@ Then(
 );
 
 Then(
+  'the response content type should be JSON',
+  async function (this: AgroWorld) {
+    const value = toHeaderRecord((await currentResponse(this)).headers)[
+      'content-type'
+    ];
+
+    assert.exists(value, 'Missing response header Content-Type');
+
+    const [first = ''] = [value].flat();
+    const mediaType = first.split(';', 1)[0]?.trim().toLowerCase();
+
+    assert.strictEqual(mediaType, 'application/json');
+  }
+);
+
+Then(
+  'the response should not have the header {string}',
+  async function (this: AgroWorld, header: string) {
+    assert.notProperty(
+      toHeaderRecord((await currentResponse(this)).headers),
+      header.toLowerCase()
+    );
+  }
+);
+
+Then(
+  'the request log should label the request with the route {string}',
+  async function (this: AgroWorld, route: string) {
+    assert.exists(this.method, 'No request was sent in this scenario');
+    assert.exists(this.route, 'No request was sent in this scenario');
+
+    const entry = await suite().requestLog.entryFor(this.method, this.route);
+
+    assert.strictEqual(entry['http.route'], route);
+  }
+);
+
+Then(
   'the response errors should include {string}',
   async function (this: AgroWorld, key: string) {
     const body = (await currentResponse(this)).body as { errors?: unknown };
 
     assert.isObject(body.errors, 'Response body has no errors object');
     assert.property(body.errors, key);
+  }
+);
+
+Then(
+  'the response errors should be exactly:',
+  async function (this: AgroWorld, docString: string) {
+    const body = (await currentResponse(this)).body as { errors?: unknown };
+
+    assert.deepEqual(body.errors, expectedObject(this, docString));
   }
 );
 

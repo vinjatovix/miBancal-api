@@ -1,4 +1,5 @@
 import type { BedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import {
   type CropHistoryEntry,
   type CropHistoryQuery,
@@ -12,11 +13,16 @@ import {
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { createHoleId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/HoleId.js';
 import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
-import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import {
+  createUserId,
+  randomUserId
+} from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/index.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantRotationTraitsReaderMock } from '../../__mocks__/PlantRotationTraitsReaderMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
@@ -33,7 +39,7 @@ describe('ListCropHistory', () => {
     crops = new PlantInstanceRepositoryMock();
     plants = new PlantRotationTraitsReaderMock();
     useCase = new ListCropHistory({
-      bedRepository: beds,
+      gardenAccess: gardenAccessOver({ bedRepository: beds }),
       plantInstanceRepository: crops,
       plantRotationTraitsReader: plants
     });
@@ -146,6 +152,7 @@ describe('ListCropHistory', () => {
           {
             userId,
             bedIds: [bedId],
+            sharedBeds: [],
             includedPresenceEndReasons,
             enteredNotAfter: '2026-12-31'
           }
@@ -429,6 +436,75 @@ describe('ListCropHistory', () => {
       expect(entry?.growthStatus).toBe(CropGrowthStatus.GROWING);
       expect(entry).not.toHaveProperty('removedAt');
       expect(entry).not.toHaveProperty('position');
+    });
+  });
+
+  describe('in shared beds', () => {
+    let garden: SharedGarden;
+
+    beforeEach(() => {
+      garden = new SharedGarden();
+      useCase = new ListCropHistory({
+        ...garden,
+        plantRotationTraitsReader: plants
+      });
+    });
+
+    const pastCropIn = (bed: Bed): PlantInstance => {
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED,
+        '2026-06-01',
+        {
+          userId: createUserId(bed.userId),
+          bedId: bed.id,
+          sownAt: PlantInstanceMother.sownOn('2026-03-01')
+        }
+      );
+      garden.plantInstanceRepository.addToStorage(crop);
+
+      return crop;
+    };
+
+    const stayIdsFor = async (
+      user: { id: string },
+      beds: Bed[]
+    ): Promise<string[]> =>
+      (await useCase.execute(query(beds.map(({ id }) => id)), user.id)).data
+        .map(({ plantInstanceId }) => plantInstanceId)
+        .sort((a, b) => a.localeCompare(b));
+
+    it('lists the stays of own and shared beds with one read of crops', async () => {
+      const sharedBed = garden.addBed(garden.shared);
+      const ownBed = garden.addBed(garden.editorsOwn);
+      const privateBed = garden.addBed(garden.unshared);
+      const expected = [pastCropIn(sharedBed), pastCropIn(ownBed)]
+        .map(({ id }) => id)
+        .sort((a, b) => a.localeCompare(b));
+      pastCropIn(privateBed);
+
+      const ids = await stayIdsFor(garden.editor, [
+        sharedBed,
+        ownBed,
+        privateBed
+      ]);
+
+      expect(ids).toEqual(expected);
+      expect(garden.plantInstanceRepository.endedStaySourcesQueries).toEqual([
+        expect.objectContaining({
+          userId: garden.editor.id,
+          bedIds: [ownBed.id],
+          sharedBeds: [{ ownerId: garden.owner.id, bedIds: [sharedBed.id] }]
+        })
+      ]);
+    });
+
+    it('lists nothing for a stranger or once the access has ended', async () => {
+      const bed = garden.addBed(garden.shared);
+      pastCropIn(bed);
+
+      await expect(stayIdsFor(garden.stranger, [bed])).resolves.toEqual([]);
+      await garden.endAccess();
+      await expect(stayIdsFor(garden.editor, [bed])).resolves.toEqual([]);
     });
   });
 });

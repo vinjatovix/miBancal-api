@@ -9,6 +9,7 @@ import { ensureFound } from '../../../../shared/application/utils/ensureFound.js
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId } from '../../../Beds/domain/BedId.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import { createPlantId } from '../../../Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
 import { defaultGrowthStatusFor } from '../../domain/defaultGrowthStatusFor.js';
@@ -45,6 +46,7 @@ export type PlacePlantInstanceInput = {
 };
 
 export type PlacePlantInstanceDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
@@ -54,6 +56,7 @@ export type PlacePlantInstanceDependencies = {
 };
 
 export class PlacePlantInstance {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
@@ -62,6 +65,7 @@ export class PlacePlantInstance {
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
+    gardenAccess,
     bedRepository,
     plantRepository,
     plantInstanceRepository,
@@ -69,6 +73,7 @@ export class PlacePlantInstance {
     seedLotLookup,
     unitOfWork
   }: PlacePlantInstanceDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
@@ -87,10 +92,9 @@ export class PlacePlantInstance {
       ''
     );
     const seedSource = parseSeedSource(input);
-    const bed = ensureFound(
-      await this.bedRepository.findOwnedActiveById(input.bedId, user.id),
-      'Bed',
-      input.bedId
+    const { record: bed, ownerId } = await this.gardenAccess.openBed(
+      input.bedId,
+      user.id
     );
 
     const plant = ensureFound(
@@ -110,14 +114,14 @@ export class PlacePlantInstance {
               field: 'seedLotId'
             }
           ],
-      user.id
+      ownerId
     );
 
     if (input.position !== undefined) {
       const existingCrops = await loadPlacedNeighbors(
         this.plantInstanceRepository,
         this.plantRepository,
-        { bedId: bed.id, userId: user.id }
+        { bedId: bed.id, userId: ownerId }
       );
 
       this.cropSpatialService.validatePlacement({
@@ -135,7 +139,7 @@ export class PlacePlantInstance {
 
     const instance = PlantInstance.create({
       id: createPlantInstanceId(input.id),
-      userId: createUserId(user.id),
+      userId: createUserId(ownerId),
       bedId: createBedId(bed.id),
       plantId: createPlantId(plant.id),
       position: input.position

@@ -27,7 +27,10 @@ import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { ReminderRepositoryMock } from '../../__mocks__/ReminderRepositoryMock.js';
-import { ReminderMother } from '../../domain/mothers/ReminderMother.js';
+import {
+  ReminderMother,
+  type ReminderOverrides
+} from '../../domain/mothers/ReminderMother.js';
 
 const CONSUMER_NAME = 'bed-emptied-reminder-dismissal';
 const LEFT_AT = new Date('2026-12-08T10:15:30.000Z');
@@ -127,12 +130,18 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
       payload
     );
 
-  const bedReminderOfType = (type: ReminderType): Reminder => {
-    const reminder = ReminderMother.forBed(bedId, { userId: ownerId, type });
+  const storedBedReminder = (overrides: ReminderOverrides): Reminder => {
+    const reminder = ReminderMother.forBed(bedId, {
+      userId: ownerId,
+      ...overrides
+    });
     reminderRepository.addToStorage(reminder);
 
     return reminder;
   };
+
+  const bedReminderOfType = (type: ReminderType): Reminder =>
+    storedBedReminder({ type });
 
   const statusOf = (reminder: Reminder): string | undefined =>
     reminderRepository.getStored(reminder.id)?.status;
@@ -151,30 +160,28 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   ])(
     'dismisses the crop-dependent reminders of the bed when %s',
     async (_case, envelopeOf) => {
-      const watering = bedReminderOfType('watering');
-      const seeded = watering.toPrimitives();
+      const pruning = bedReminderOfType('pruning');
+      const seeded = pruning.toPrimitives();
 
       await consumer.handle(envelopeOf());
 
-      expect(reminderRepository.getStored(watering.id)?.toPrimitives()).toEqual(
-        {
-          ...seeded,
-          status: 'dismissed',
-          resolutionCode: 'bedEmptied',
-          resolvedAt: NOW,
-          version: seeded.version + 1,
-          metadata: { ...seeded.metadata, updatedBy: 'system', updatedAt: NOW }
-        }
-      );
+      expect(reminderRepository.getStored(pruning.id)?.toPrimitives()).toEqual({
+        ...seeded,
+        status: 'dismissed',
+        resolutionCode: 'bedEmptied',
+        resolvedAt: NOW,
+        version: seeded.version + 1,
+        metadata: { ...seeded.metadata, updatedBy: 'system', updatedAt: NOW }
+      });
     }
   );
 
-  it('dismisses only the reminders that need a crop and keeps the preparation work', async () => {
-    const needCrops = (
-      ['watering', 'pruning', 'treatment', 'harvest'] as const
-    ).map(bedReminderOfType);
-    const preparation = (
-      ['fertilization', 'rotation', 'transplant'] as const
+  it('dismisses only the reminders that need a crop and keeps the care of the soil', async () => {
+    const needCrops = (['pruning', 'treatment', 'harvest'] as const).map(
+      bedReminderOfType
+    );
+    const soilCare = (
+      ['watering', 'fertilization', 'rotation', 'transplant'] as const
     ).map(bedReminderOfType);
 
     await consumer.handle(cropRemovedEnvelope());
@@ -182,10 +189,10 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
     expect(needCrops.map(statusOf)).toEqual([
       'dismissed',
       'dismissed',
-      'dismissed',
       'dismissed'
     ]);
-    expect(preparation.map(statusOf)).toEqual([
+    expect(soilCare.map(statusOf)).toEqual([
+      'pending',
       'pending',
       'pending',
       'pending'
@@ -200,7 +207,7 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   });
 
   it('writes inside the claim unit and reports how many it dismissed', async () => {
-    bedReminderOfType('watering');
+    bedReminderOfType('pruning');
     bedReminderOfType('fertilization');
     const envelope = cropRemovedEnvelope();
 
@@ -216,7 +223,8 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
     });
   });
 
-  it('writes nothing for a bed with only preparation reminders', async () => {
+  it('writes nothing for a bed with only watering and preparation reminders', async () => {
+    bedReminderOfType('watering');
     bedReminderOfType('fertilization');
     const write = jest.spyOn(reminderRepository, 'updateWithDiff');
 
@@ -229,15 +237,55 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
     );
   });
 
-  it('leaves the reminders of a bed that still holds a crop', async () => {
-    const watering = bedReminderOfType('watering');
+  it.each([
+    ['removal', cropRemovedEnvelope],
+    ['move', cropMovedOutEnvelope]
+  ])(
+    'keeps a reminder created after the bed was emptied when the %s arrives late',
+    async (_case, envelopeOf) => {
+      const earlier = storedBedReminder({
+        type: 'pruning',
+        createdAt: new Date(LEFT_AT.getTime() - 1)
+      });
+      const later = storedBedReminder({
+        type: 'pruning',
+        createdAt: new Date(LEFT_AT.getTime() + 1)
+      });
+
+      await consumer.handle(envelopeOf());
+
+      expect(statusOf(earlier)).toBe('dismissed');
+      expect(statusOf(later)).toBe('pending');
+    }
+  );
+
+  it('dismisses no reminder of a replanted bed when the event arrives late', async () => {
+    const earlier = storedBedReminder({
+      type: 'pruning',
+      createdAt: new Date(LEFT_AT.getTime() - 1)
+    });
+    const later = storedBedReminder({
+      type: 'pruning',
+      createdAt: new Date(LEFT_AT.getTime() + 1)
+    });
     plantInstanceRepository.addToStorage(
       PlantInstanceMother.create({ userId: ownerId, bedId })
     );
 
     await consumer.handle(cropRemovedEnvelope());
 
-    expect(statusOf(watering)).toBe('pending');
+    expect([earlier, later].map(statusOf)).toEqual(['pending', 'pending']);
+  });
+
+  it('leaves the reminders of a bed that still holds a crop', async () => {
+    const pruning = bedReminderOfType('pruning');
+    plantInstanceRepository.addToStorage(
+      PlantInstanceMother.create({ userId: ownerId, bedId })
+    );
+
+    await consumer.handle(cropRemovedEnvelope());
+
+    expect(statusOf(pruning)).toBe('pending');
     expect(logger.info).toHaveBeenCalledWith(
       'Domain event applied',
       expect.objectContaining({ skipped: 'bedHoldsCrops' })
@@ -247,7 +295,7 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
     'counts a crop only marked %s as still holding the bed',
     async (growthStatus) => {
-      const watering = bedReminderOfType('watering');
+      const pruning = bedReminderOfType('pruning');
       plantInstanceRepository.addToStorage(
         PlantInstanceMother.withGrowthStatus(growthStatus, {
           userId: ownerId,
@@ -257,12 +305,12 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
 
       await consumer.handle(cropRemovedEnvelope());
 
-      expect(statusOf(watering)).toBe('pending');
+      expect(statusOf(pruning)).toBe('pending');
     }
   );
 
   it('leaves the reminders of a bed that was deleted to the bed deletion', async () => {
-    const watering = bedReminderOfType('watering');
+    const pruning = bedReminderOfType('pruning');
     bedRepository.addToStorage(
       BedFactory.create({
         id: bedId,
@@ -274,7 +322,7 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
 
     await consumer.handle(cropRemovedEnvelope());
 
-    expect(statusOf(watering)).toBe('pending');
+    expect(statusOf(pruning)).toBe('pending');
     reminderRepository.assertFindPendingForBedNotCalled();
     expect(logger.info).toHaveBeenCalledWith(
       'Domain event applied',
@@ -283,18 +331,18 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   });
 
   it("leaves another gardener's bed alone", async () => {
-    const watering = bedReminderOfType('watering');
+    const pruning = bedReminderOfType('pruning');
 
     await consumer.handle(cropRemovedEnvelope({ ownerId: randomUserId() }));
 
-    expect(statusOf(watering)).toBe('pending');
+    expect(statusOf(pruning)).toBe('pending');
   });
 
   it('never touches the reminders of crop sets', async () => {
     const cropReminder = ReminderMother.forCrops(
       bedId,
       [randomPlantInstanceId(), randomPlantInstanceId()],
-      { userId: ownerId }
+      { userId: ownerId, type: 'pruning' }
     );
     reminderRepository.addToStorage(cropReminder);
 
@@ -304,17 +352,17 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   });
 
   it('does not apply an event it already processed', async () => {
-    const watering = bedReminderOfType('watering');
+    const pruning = bedReminderOfType('pruning');
     has.mockResolvedValue(true);
 
     await consumer.handle(cropRemovedEnvelope());
 
     expect(unitOfWork.runCount).toBe(0);
-    expect(statusOf(watering)).toBe('pending');
+    expect(statusOf(pruning)).toBe('pending');
   });
 
   it('leaves a concurrent change to be retried', async () => {
-    bedReminderOfType('watering');
+    bedReminderOfType('pruning');
     jest
       .spyOn(reminderRepository, 'updateWithDiff')
       .mockRejectedValue(new DomainConcurrentModificationException());
@@ -344,14 +392,14 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   ])(
     'rejects %s with an invalid argument exception',
     async (_case, envelopeOf) => {
-      const watering = bedReminderOfType('watering');
+      const pruning = bedReminderOfType('pruning');
 
       await expect(consumer.handle(envelopeOf())).rejects.toBeInstanceOf(
         InvalidArgumentException
       );
 
       expect(unitOfWork.runCount).toBe(0);
-      expect(statusOf(watering)).toBe('pending');
+      expect(statusOf(pruning)).toBe('pending');
     }
   );
 });

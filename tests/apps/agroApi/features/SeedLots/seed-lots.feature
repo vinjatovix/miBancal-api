@@ -98,6 +98,14 @@ Feature: Keep a record of my seed packets
       { "id": "<seedLotId>", "supplier": "Vivero del barrio", "season": "2026" }
       """
 
+  Scenario: A packet already read is not sent again
+    Given a complete seed lot exists for the current user
+    And I use If-None-Match '"0"'
+    When I send a GET user request to "/api/v1/seed-lots/<seedLotId>"
+    Then the response status code should be 304
+    And the response body should be empty
+    And response matches OpenAPI contract
+
   Scenario: Correct a packet with its current version
     Given a complete seed lot exists for the current user
     When I use If-Match '"0"'

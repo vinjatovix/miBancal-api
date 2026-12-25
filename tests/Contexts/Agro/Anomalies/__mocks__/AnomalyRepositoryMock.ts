@@ -58,4 +58,7 @@ export class AnomalyRepositoryMock
   assertFindBySlugHasBeenCalledWith(slug: string): void {
     expect(this.findBySlugMock).toHaveBeenCalledWith(slug);
   }
+  assertFindActiveBySlugNotCalled(): void {
+    expect(this.findActiveBySlugMock).not.toHaveBeenCalled();
+  }
 }

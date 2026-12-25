@@ -28,6 +28,7 @@ const planStagesOf = (node: unknown): PlanStage[] => {
 export type FindExecution = {
   stages: PlanStage[];
   totalDocsExamined: number;
+  totalKeysExamined: number;
 };
 
 // Explains the cursor the repository really builds (filter, sort, skip and
@@ -60,7 +61,8 @@ export const executionOfTheOnlyFind = async (
 
   return {
     stages: planStagesOf(executionStats?.executionStages),
-    totalDocsExamined: Number(executionStats?.totalDocsExamined ?? 0)
+    totalDocsExamined: Number(executionStats?.totalDocsExamined ?? 0),
+    totalKeysExamined: Number(executionStats?.totalKeysExamined ?? 0)
   };
 };
 

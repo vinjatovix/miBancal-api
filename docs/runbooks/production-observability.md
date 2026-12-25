@@ -19,7 +19,7 @@ Set them as shared variables of each Railway environment. Never put a token in t
 | `OTEL_TRACES_SAMPLER_ARG`     | set only with a ratio sampler     | set only with a ratio sampler      |
 
 - Each environment has its own OTLP token. Revoking one leaves the other exporting.
-- Leave `OTEL_SERVICE_NAME` unset: each process names itself (`agro-api`, `outbox-worker`, `consumer-worker`, `weather-worker`), and the dashboards and rules filter by those names.
+- Leave `OTEL_SERVICE_NAME` unset: each process names itself (`agro-api`, `outbox-worker`, `consumer-worker`, `weather-worker`, `database-backup`), and the dashboards and rules filter by those names.
 - Change the sampler only once the weekly volume passes half of a free-tier limit (50 GB of logs, 50 GB of traces, 10k active series).
 - Railway sets `RAILWAY_REPLICA_ID` itself. The metrics carry it as `service.instance.id`, so two replicas write distinct series. Logs and traces do not carry it.
 
@@ -27,12 +27,13 @@ Set them as shared variables of each Railway environment. Never put a token in t
 
 Each service runs plain `node`, never `npm`, so `SIGTERM` reaches the process and the last telemetry is flushed. The `--import` loads the instrumentation before the application.
 
-| Service               | Start command                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------- |
-| API                   | `node --import ./dist/src/apps/agroApi/instrumentation.js ./dist/src/index.js`                            |
-| Outbox worker         | `node --import ./dist/src/apps/outboxWorker/instrumentation.js ./dist/src/apps/outboxWorker/index.js`     |
-| Consumer worker       | `node --import ./dist/src/apps/consumerWorker/instrumentation.js ./dist/src/apps/consumerWorker/index.js` |
-| Weather worker (cron) | `node --import ./dist/src/apps/weatherWorker/instrumentation.js ./dist/src/apps/weatherWorker/runOnce.js` |
+| Service                | Start command                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| API                    | `node --import ./dist/src/apps/agroApi/instrumentation.js ./dist/src/index.js`                              |
+| Outbox worker          | `node --import ./dist/src/apps/outboxWorker/instrumentation.js ./dist/src/apps/outboxWorker/index.js`       |
+| Consumer worker        | `node --import ./dist/src/apps/consumerWorker/instrumentation.js ./dist/src/apps/consumerWorker/index.js`   |
+| Weather worker (cron)  | `node --import ./dist/src/apps/weatherWorker/instrumentation.js ./dist/src/apps/weatherWorker/runOnce.js`   |
+| Database backup (cron) | `node --import ./dist/src/apps/databaseBackup/instrumentation.js ./dist/src/apps/databaseBackup/runOnce.js` |
 
 The commands live in each service's settings in Railway. Compare them with this table after creating or changing a service.
 
@@ -58,6 +59,8 @@ The files under `docker/grafana/` are the only source. The local stack loads the
 npm run grafana:upload
 ```
 
+> **Do not run it before the first copy of the database is stored in production** ([first setup](database-backup-and-recovery.md#first-setup)). Without a copy, the alert of 26 hours fires at once.
+
 - The script reads `GRAFANA_CLOUD_URL` (`https://<stack>.grafana.net`) and `GRAFANA_CLOUD_TOKEN` from your local `.env`, which git ignores (see `.env_example`). A value exported in the shell wins over the file, so `GRAFANA_CLOUD_TOKEN=glsa_… npm run grafana:upload` still works for a one-off token.
 - The token is a service-account token with dashboard and alerting write scopes. Keep it in `.env` or in your shell, never in a file git tracks.
 - The script renders the rules for `prod` with the Cloud datasources (`grafanacloud-prom`, `grafanacloud-logs`), finds or creates the folder `Agro`, uploads both dashboards and every rule group, and prints one line per item.
@@ -70,20 +73,163 @@ The dashboards have an **Environment** selector (one environment at a time) and 
 
 ## Alert rules
 
-All eight rules filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. They notify through the contact point described in [Alert notifications](#alert-notifications).
+There are seventeen rules, in the groups `agro` (13) and `agro-backups` (4). All of them filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. The only exception is `Restore check of every 3 months`, which reads only the date. They notify through the contact point described in [Alert notifications](#alert-notifications).
 
-| Rule                                   | Fires when                                                                                    | Covers                                                                                                                                                                                                                                      |
-| -------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outbox events waiting over 5 minutes   | The oldest pending outbox event waited more than 300 s, for 30 s                              | The outbox worker: stopped, stuck, or Kafka refusing its producer. It is the only rule for the outbox worker's Kafka side.                                                                                                                  |
-| Domain event sent to the DLQ           | At least one event reached the dead letter topic in the last 24 hours                         | The consumer worker's failed events.                                                                                                                                                                                                        |
-| API 5xx responses above 5 %            | More than 5 % of the requests in 5 minutes were 5xx, with at least 10 requests                | The API. The threshold is provisional: review it after the first week of prod traffic.                                                                                                                                                      |
-| MongoDB unreachable                    | A process saw no MongoDB heartbeat for more than 60 s, for 2 minutes                          | The API, the outbox worker and the consumer worker while they run.                                                                                                                                                                          |
-| Kafka unreachable                      | The consumer worker saw no Kafka group heartbeat for more than 60 s, for 2 minutes            | The consumer worker only. The outbox worker's producer has no idle heartbeat; the outbox lag rule covers it.                                                                                                                                |
-| MongoDB connection failed at start     | A process logged `MongoDB connection failed after all attempts` in the last 5 minutes         | A process that exits at start because it cannot connect: its heartbeat age never reaches 60 s.                                                                                                                                              |
-| Consumer group keeps rebalancing       | The consumer worker joined its consumer group more than 10 times in 15 minutes                | A consumer worker stuck rejoining its group, so barely consuming. The threshold is provisional: review it against real redeploys.                                                                                                           |
-| Failed sign-ins above 50 in 15 minutes | More than 50 `401` answers of local, Google and GitHub sign-in over all clients in 15 minutes | Credential stuffing spread over many addresses, each under the per-address limiter. Severity `warning`. `429` refusals and `400` on activation or reset do not count. The threshold is provisional: review it against real failed sign-ins. |
+| Rule                                            | Fires when                                                                                    | Covers                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Outbox events waiting over 5 minutes            | The oldest pending outbox event waited more than 300 s, for 30 s                              | The outbox worker: stopped, stuck, Kafka refusing its producer, or Kafka refusing one event. It is the only rule for the outbox worker's Kafka side. Steps in [its section](#outbox-events-waiting-over-5-minutes).                                                                                       |
+| Domain event sent to the DLQ                    | At least one event reached the dead letter topic in the last 24 hours                         | The consumer worker's failed events.                                                                                                                                                                                                                                                                      |
+| API 5xx responses above 5 %                     | More than 5 % of the requests in 5 minutes were 5xx, with at least 10 requests                | The API. The threshold is provisional: review it after the first week of prod traffic.                                                                                                                                                                                                                    |
+| MongoDB unreachable                             | A process saw no MongoDB heartbeat for more than 60 s, for 2 minutes                          | The API, the outbox worker and the consumer worker while they run.                                                                                                                                                                                                                                        |
+| Kafka unreachable                               | The consumer worker saw no Kafka group heartbeat for more than 60 s, for 2 minutes            | The consumer worker only. The outbox worker's producer has no idle heartbeat; the outbox lag rule covers it.                                                                                                                                                                                              |
+| MongoDB connection failed at start              | A process logged `MongoDB connection failed after all attempts` in the last 5 minutes         | A process that exits at start because it cannot connect: its heartbeat age never reaches 60 s.                                                                                                                                                                                                            |
+| Consumer group keeps rebalancing                | The consumer worker joined its consumer group more than 10 times in 15 minutes                | A consumer worker stuck rejoining its group, so barely consuming. The threshold is provisional: review it against real redeploys.                                                                                                                                                                         |
+| Failed sign-ins above 50 in 15 minutes          | More than 50 `401` answers of local, Google and GitHub sign-in over all clients in 15 minutes | Credential stuffing spread over many addresses, each under the per-address limiter. Severity `warning`. `429` refusals and `400` on activation or reset do not count. The threshold is provisional: review it against real failed sign-ins.                                                               |
+| Mass catalog scraping above 150 pages in 1 hour | One client reads more than 150 distinct catalog detail pages in one hour                      | Mass scraping or aggressive crawling of public catalog detail sheets (`/plants/:id`, `/families/:id`, `/anomalies/:id`, `/garden-inputs/:id`). Severity `warning`. Only distinct paths count, so page reloads stay below threshold. The threshold is provisional: review it against real catalog traffic. |
+| Administrator role granted                      | An account received the `admin` role in the last 15 minutes; one alert per grant              | Any new administrator, intended or not. Severity `critical`. Steps in [its section](#administrator-role-granted).                                                                                                                                                                                         |
+| Registrations above 20 in 15 minutes            | More than 20 registrations with email and password over all clients in 15 minutes             | Bursts of accounts spread over many addresses, which can spend the daily email quota. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#registrations-above-20-in-15-minutes).                                                                           |
+| Password reset requests above 20 in 15 minutes  | More than 20 password reset requests over all clients in 15 minutes                           | Bursts of reset emails spread over many addresses, with the same effect. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#password-reset-requests-above-20-in-15-minutes).                                                                              |
+| Consumer worker stopped sending data            | The consumer worker sent no data for 15 minutes                                               | A consumer worker that is stopped or crashed, or whose telemetry fails. Severity `critical`. Steps in [its section](#consumer-worker-stopped-sending-data).                                                                                                                                               |
+| No database copy in 26 hours                    | No correct copy of the database was logged in 26 hours                                        | The daily copy: failed, not started, or without telemetry. Severity `critical`. Steps in [its section](#no-database-copy-in-26-hours).                                                                                                                                                                    |
+| Database copy with far fewer records            | The last copy has at least 20 % fewer accounts, locations, beds or crops                      | A mass deletion by mistake. Severity `critical`. Steps in [its section](#database-copy-with-far-fewer-records).                                                                                                                                                                                           |
+| Database copy could not be compared             | The counts of the previous copy could not be read                                             | A loss that nobody would see. Severity `warning`. Steps in [its section](#database-copy-could-not-be-compared).                                                                                                                                                                                           |
+| Restore check of every 3 months                 | 15 March, June, September and December, 09:00 UTC                                             | A key or a copy that no longer works. Severity `info`. Steps in [its section](#restore-check-of-every-3-months).                                                                                                                                                                                          |
 
-The heartbeat rules read the gauge `agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"|"kafka"}`: seconds since the last successful heartbeat, or since start before the first one. A stopped or scaled-down service sends no data, and the rules treat that as OK.
+The heartbeat rules read the gauge `agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"|"kafka"}`: seconds since the last successful heartbeat, or since start before the first one. A stopped or scaled-down service sends no data, and those rules treat that as OK. The consumer worker is the exception: `Consumer worker stopped sending data` fires when it is silent.
+
+### Outbox events waiting over 5 minutes
+
+1. Look at the outbox worker service in Railway. If it does not run, read its last lines, fix the cause and start it: it sends the pending events by itself.
+2. Look for refused events in Loki:
+
+   ```logql
+   {deployment_environment_name="prod", service_name="outbox-worker"} |= "Outbox event refused by the broker"
+   ```
+
+   The entry gives `eventId`, `eventName` and the error of the broker. The worker writes it **once per event and process**, so search back to the last start of the worker. `Outbox events refused by the broker remain pending` gives how many there are.
+
+3. A refused event does not stop the others, but it **keeps this alert active and can hide a new problem**: the alert measures only the oldest pending event. While it is active, check that newer events are sent with the query of the [recovery runbook](event-delivery-recovery.md#find-the-pending-events).
+4. Correct the cause of the refusal (for example, the limit of the message size). The worker tries the event again every 30 s, and the alert resolves by itself.
+
+### Consumer worker stopped sending data
+
+The rule fires when the consumer worker sent no MongoDB heartbeat for 15 minutes. A deployment does not fire it. While the worker is stopped, no cascade, no reminder update and no like count happens; the events wait in Kafka.
+
+1. Look at the consumer worker service in Railway: running, crashed or stopped.
+2. If it runs, look for `telemetry` lines in its console. Only the export fails, and events are still handled. A revoked token or an outage of Grafana Cloud gives the same alert.
+3. If it does not run, read its last lines, fix the cause and start it.
+4. **Start it before 7 days pass.** From then on, Kafka can delete messages that nobody read, and they cannot be recovered from the broker.
+5. Check that the lag of the group `agro-domain-events-consumer` returns to 0.
+
+Limits:
+
+- A worker that crashes and starts again in a loop can still send data at each start. The rule does not fire until the platform stops restarting it.
+- `dev` never fires it, like the other rules.
+
+### No database copy in 26 hours
+
+No `Database backup stored` arrived in 26 hours. Severity `critical`. The run failed or never started, or only its telemetry failed. **List the bucket first** to tell them apart: [steps](database-backup-and-recovery.md#no-database-copy-in-26-hours). It resolves after the next correct copy. An outage of Grafana Cloud sends no alert.
+
+### Database copy with far fewer records
+
+The last copy has at least 20 % fewer accounts, locations, beds or crops than the previous one. Severity `critical`, one alert per kind. The copy is stored, but the good ones are deleted at about 30 days: [steps](database-backup-and-recovery.md#database-copy-with-far-fewer-records). It resolves by itself after 1 hour, and that does not mean that the data returned.
+
+### Database copy could not be compared
+
+The copy is stored, but the counts of the previous one could not be read. Severity `warning`. Compare both by hand, because the next run compares only with the last one: [steps](database-backup-and-recovery.md#database-copy-could-not-be-compared). It resolves by itself after 1 hour.
+
+### Restore check of every 3 months
+
+A reminder, not a failure. Severity `info`. It arrives on 15 March, June, September and December, between 09:00 and 10:00 UTC, and resolves one hour later: [steps](database-backup-and-recovery.md#check-every-3-months).
+
+### Administrator role granted
+
+An account received the `admin` role through the API. Severity `critical`. Every grant fires its own alert, also a second one to the same account. The message names the account that received the role and the trace of the request.
+
+When it fires:
+
+1. Read the entry in Explore, with the trace id of the message. `actorUserId` is the account that made the change and `targetUserId` the one that received the role:
+
+   ```logql
+   {deployment_environment_name="prod", service_name="agro-api"} |= "User roles changed" | trace_id="<trace_id>"
+   ```
+
+2. Get the client address. The entry has none, but the request log of the same trace does, in `client_address`:
+
+   ```logql
+   {deployment_environment_name="prod", service_name="agro-api"} | trace_id="<trace_id>" | http_route="/api/v1/users/:userId/roles"
+   ```
+
+3. Ask the acting administrator whether they made the change.
+4. If the grant was not intended, remove the role from the account and secure the acting account: change its password and, if it is not in the owner's hands, remove its `admin` role too.
+5. Cut off the open sessions, because step 4 does not end them. A renewed token keeps the old roles, so an account that lost the role stays administrator while it keeps renewing, and it can grant itself the role again. After removing the role, rotate `JWT_SECRET` in Railway and redeploy the API. This signs everybody out.
+6. Once the redeploy ends, check that no unintended administrator is left. Until then the old tokens still work, so the role may have been granted again, or to other accounts. List the grants, over a range that covers the whole incident:
+
+   ```logql
+   {deployment_environment_name="prod", service_name="agro-api"} |= "User roles changed" | rolesAdded=~`.*"admin".*`
+   ```
+
+   Check the stored roles of each `targetUserId` and of the acting account, and remove `admin` where it is not intended. If you remove one, repeat step 5: that account may have signed in after the redeploy and hold a new token with the role.
+
+The alert resolves on its own 15 minutes after the grant. That does not mean that the role was removed.
+
+Limits:
+
+- The message of a second grant can take about 5 minutes, the default group interval of the notification policy.
+- With trace export off, the entries carry no trace id: a second grant to the same account within 15 minutes joins the first alert and may send no message.
+- A change made directly in the database leaves no entry and no alert.
+- A change whose commit MongoDB never confirms may be stored without an entry or an alert.
+- A log export outage, or a spent log quota, hides the grant.
+
+### Registrations above 20 in 15 minutes
+
+Too many registrations with email and password. The rule counts accepted requests (`202`), and those whose client cut the connection before the answer, because the email may still leave. First sign-ins with Google or GitHub do not count.
+
+- **Refusals do not count**: `400`, `409` and `429` answers stay out.
+- **Threshold**: more than 20 in 15 minutes, over all clients. Severity `warning`. The value is provisional: review it against real traffic by 2027-02-28.
+- **Why it matters**: each request can send an email, and Resend's free plan allows 100 a day. A burst can leave real users without activation or reset emails.
+
+When it fires:
+
+1. See the shape and the size of the burst in the panel **Registrations** of the [Security row](local-observability-logs.md#security-row), environment `prod`.
+2. List the client addresses in Explore:
+
+   ```logql
+   topk(20, sum by (client_address) (count_over_time({deployment_environment_name="prod", service_name="agro-api"} | http_request_method="POST" | http_route="/api/v1/auth/register" | http_response_status_code=202 or http_request_aborted="true" [15m])))
+   ```
+
+3. Check in Resend how many emails were sent today, and to whom.
+4. With the Cloudflare proxy on, block the addresses or their range at Cloudflare's edge. With the proxy off, no edge block applies and the per-address limiter stays the only protection.
+
+Limits:
+
+- A slow trickle that never passes 20 in 15 minutes can spend the daily email quota without an alert.
+- A log export outage, or a spent log quota, hides the requests from the rule.
+
+### Password reset requests above 20 in 15 minutes
+
+Too many password reset requests. The rule counts accepted requests (`202`), whether or not the email has an account, and those whose client cut the connection before the answer.
+
+- **Refusals do not count**: `400` and `429` answers stay out.
+- **Threshold**: more than 20 in 15 minutes, over all clients. Severity `warning`. The value is provisional: review it against real traffic by 2027-02-28.
+- **Why it matters**: each request can send an email, and Resend's free plan allows 100 a day. A burst can leave real users without activation or reset emails.
+
+When it fires:
+
+1. See the shape and the size of the burst in the panel **Password reset requests** of the [Security row](local-observability-logs.md#security-row), environment `prod`.
+2. List the client addresses in Explore:
+
+   ```logql
+   topk(20, sum by (client_address) (count_over_time({deployment_environment_name="prod", service_name="agro-api"} | http_request_method="POST" | http_route="/api/v1/auth/password/forgot" | http_response_status_code=202 or http_request_aborted="true" [15m])))
+   ```
+
+3. Check in Resend how many emails were sent today, and to whom.
+4. With the Cloudflare proxy on, block the addresses or their range at Cloudflare's edge. With the proxy off, no edge block applies and the per-address limiter stays the only protection.
+
+Limits:
+
+- A slow trickle that never passes 20 in 15 minutes can spend the daily email quota without an alert.
+- A log export outage, or a spent log quota, hides the requests from the rule.
 
 ## Alert notifications
 
@@ -107,6 +253,8 @@ If the token leaks, send `/revoke` to `@BotFather`, choose the bot, and paste th
 ## Retention
 
 Grafana Cloud's free tier keeps logs, metrics and traces 14 days. That is within the 90-day erasure promise, which is a maximum. Revisit the tier when a problem cannot be investigated because its data is older than 14 days. Long-lived needs, such as audit or usage statistics, belong in application data, not in logs.
+
+The `User roles changed` entries also last 14 days, so they are not an audit trail. The lasting record is the audit metadata on the user (`updatedAt`, `updatedBy`), which holds only the last change.
 
 ## Before dropping the `logs` collection
 

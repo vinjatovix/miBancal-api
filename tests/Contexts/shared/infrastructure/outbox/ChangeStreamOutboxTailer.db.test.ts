@@ -1,13 +1,19 @@
-import type { ChangeStream, Collection, Document } from 'mongodb';
+import type { Collection, Document } from 'mongodb';
 
 import { up as createOutbox } from '../../../../../migrations/scripts/20261114120000-create-outbox-collection.js';
 import { up as createOutboxProgress } from '../../../../../migrations/scripts/20261114130000-create-outbox-progress-collection.js';
-import type {
-  EventForwarder,
-  OutboxRecord
+import {
+  type EventForwarder,
+  LiveReaderHealth,
+  OutboxEventDelivery,
+  type OutboxRecord,
+  PendingEventSweeper
 } from '../../../../../src/Contexts/shared/application/outbox/index.js';
 import {
   ChangeStreamOutboxTailer,
+  IntervalWatchdogScheduler,
+  MongoPendingOutboxReader,
+  MonotonicWatchdogClock,
   type OutboxTailerConfig
 } from '../../../../../src/Contexts/shared/infrastructure/outbox/index.js';
 import { MongoOutboxDispatchRepository } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoOutboxDispatchRepository.js';
@@ -17,11 +23,11 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { POSITION_OF_OTHER_CLUSTER } from './__fixtures__/positionOfOtherCluster.js';
 
 type OutboxDoc = Document & { _id: string };
 
 const CONFIG: OutboxTailerConfig = {
-  OUTBOX_WORKER_FALLBACK_BATCH_SIZE: 100,
   OUTBOX_WORKER_RECONNECT_INITIAL_MS: 10,
   OUTBOX_WORKER_RECONNECT_MAX_MS: 20
 };
@@ -45,41 +51,6 @@ class RecordingForwarder implements EventForwarder {
     return this.forwarded.map((record) => record.eventId);
   }
 }
-
-const failingStream = (error: Error): ChangeStream<Document> => {
-  const stream = {
-    [Symbol.asyncIterator](): AsyncIterator<Document> {
-      return {
-        next: (): Promise<IteratorResult<Document>> => Promise.reject(error)
-      };
-    },
-    close(): Promise<void> {
-      return Promise.resolve();
-    }
-  };
-  return stream as unknown as ChangeStream<Document>;
-};
-
-class ScriptedOutboxCollection {
-  public readonly watchErrors: Error[] = [];
-
-  constructor(private readonly real: Collection<Document>) {}
-
-  watch(pipeline: Document[], options: Document): ChangeStream<Document> {
-    const error = this.watchErrors.shift();
-    if (error !== undefined) {
-      return failingStream(error);
-    }
-    return this.real.watch<Document>(pipeline, options);
-  }
-
-  find(filter: Document): unknown {
-    return this.real.find(filter);
-  }
-}
-
-const mongoError = (code: number): Error =>
-  Object.assign(new Error(`mongo error ${code}`), { code });
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -123,22 +94,51 @@ const insertOutbox = async (
   return id;
 };
 
-const buildTailer = (
-  forwarder: EventForwarder,
-  collection: Collection<Document> = outbox as unknown as Collection<Document>
-): ChangeStreamOutboxTailer =>
-  new ChangeStreamOutboxTailer({
-    outboxCollection: collection,
+const buildReaders = (forwarder: EventForwarder) => {
+  const logger = noopLogger();
+  const outboxCollection = context.db.collection<Document>('outbox');
+  const liveReaderHealth = new LiveReaderHealth({
+    clock: new MonotonicWatchdogClock(),
+    now: Date.now,
+    marginMs: 10_000
+  });
+  const outboxEventDelivery = new OutboxEventDelivery({
     eventForwarder: forwarder,
-    outboxProgressRepository: new MongoOutboxProgressRepository({
-      db: context.db
-    }),
     outboxDispatchRepository: new MongoOutboxDispatchRepository({
       db: context.db
     }),
-    logger: noopLogger(),
+    clock: new MonotonicWatchdogClock(),
+    logger
+  });
+  const sweeper = new PendingEventSweeper({
+    pendingOutboxReader: new MongoPendingOutboxReader({
+      outboxCollection,
+      workerConfig: { OUTBOX_WORKER_FALLBACK_BATCH_SIZE: 100 }
+    }),
+    outboxEventDelivery,
+    liveReaderHealth,
+    scheduler: new IntervalWatchdogScheduler(),
+    logger,
+    now: Date.now,
+    config: { intervalMs: 60_000, marginMs: 0 }
+  });
+  const tailer = new ChangeStreamOutboxTailer({
+    outboxCollection,
+    outboxEventDelivery,
+    outboxProgressRepository: new MongoOutboxProgressRepository({
+      db: context.db
+    }),
+    pendingEventSweeper: { trigger: () => undefined },
+    liveReaderHealth,
+    logger,
     workerConfig: CONFIG
   });
+
+  return { tailer, sweeper, logger, liveReaderHealth };
+};
+
+const buildTailer = (forwarder: EventForwarder): ChangeStreamOutboxTailer =>
+  buildReaders(forwarder).tailer;
 
 beforeAll(async () => {
   context = await createDbTestContext();
@@ -152,7 +152,13 @@ beforeEach(async () => {
   seq = 0;
 });
 
+const createOutboxAgain = async (): Promise<void> => {
+  await context.db.dropCollection('outbox');
+  await createOutbox(context.db);
+};
+
 afterAll(async () => {
+  await createOutboxAgain();
   await context.close();
 });
 
@@ -257,93 +263,146 @@ describe('ChangeStreamOutboxTailer (real change stream)', () => {
     });
   });
 
-  describe('rotated-oplog fallback and resilience', () => {
-    it('serves the fallback catch-up query with an index scan and no in-memory sort', async () => {
-      await insertOutbox();
-      await insertOutbox();
+  describe('a saved position that is not usable', () => {
+    const DISCARDED = 'Outbox saved position discarded';
 
-      const plan = await outbox
-        .find({ processedAt: null, _id: { $gt: '0' } })
-        .sort({ _id: 1 })
-        .hint('outbox_processedAt_id')
-        .explain('executionStats');
+    type StartedReader = {
+      forwarder: RecordingForwarder;
+      tailer: ChangeStreamOutboxTailer;
+      logger: jest.Mocked<AppLogger>;
+      waitUntilOpen: () => Promise<void>;
+      stop: () => Promise<void>;
+    };
 
-      const serialized = JSON.stringify(plan);
-      expect(serialized).toContain('"indexName":"outbox_processedAt_id"');
-      expect(serialized).toContain('IXSCAN');
-      expect(serialized).not.toContain('"stage":"SORT"');
-    });
-
-    it('recovers from a connection drop and an oplog rotation in one run without losing events', async () => {
-      const backlog1 = await insertOutbox();
-      const backlog2 = await insertOutbox();
-
-      const scripted = new ScriptedOutboxCollection(
-        outbox as unknown as Collection<Document>
-      );
-      scripted.watchErrors.push(mongoError(6), mongoError(286));
-
+    const startWithoutWaiting = (): StartedReader => {
       const forwarder = new RecordingForwarder();
-      const tailer = buildTailer(
-        forwarder,
-        scripted as unknown as Collection<Document>
-      );
+      const { tailer, logger, liveReaderHealth } = buildReaders(forwarder);
+      const opened = jest.spyOn(liveReaderHealth, 'streamOpened');
+      const closed = jest.spyOn(liveReaderHealth, 'streamClosed');
       const started = tailer.start();
 
-      await waitFor(
-        () =>
-          forwarder.ids().includes(backlog1) &&
-          forwarder.ids().includes(backlog2)
-      );
+      return {
+        forwarder,
+        tailer,
+        logger: logger as jest.Mocked<AppLogger>,
+        // Noted when it starts to open and again when it is open; a refused
+        // opening notes only the first.
+        waitUntilOpen: () =>
+          waitFor(
+            () => opened.mock.calls.length === closed.mock.calls.length + 2
+          ),
+        stop: async () => {
+          await tailer.stop();
+          await started;
+        }
+      };
+    };
 
+    const start = async (): Promise<StartedReader> => {
+      const reader = startWithoutWaiting();
+      await reader.waitUntilOpen();
+
+      return reader;
+    };
+
+    const savePositionOfOneEvent = async (): Promise<void> => {
+      const { forwarder, stop } = await start();
+      const id = await insertOutbox();
+      await waitFor(() => forwarder.ids().includes(id));
+      await stop();
+    };
+
+    const savedProgress = (): Promise<Document | null> =>
+      context.db.collection<OutboxDoc>('outbox_progress').findOne({});
+
+    const expectNewEventToArrive = async ({
+      forwarder
+    }: StartedReader): Promise<void> => {
+      const id = await insertOutbox();
+      await waitFor(() => forwarder.ids().includes(id));
+    };
+
+    const discardReasons = ({ logger }: StartedReader): unknown[] =>
+      logger.warn.mock.calls
+        .filter(([message]) => message === DISCARDED)
+        .map(([, , meta]) => meta);
+
+    it('is discarded when the collection was created again, and new events arrive', async () => {
+      await savePositionOfOneEvent();
+      await createOutboxAgain();
+
+      const reader = await start();
+
+      expect(discardReasons(reader)).toEqual([{ reason: 'otherCollection' }]);
+      expect(await savedProgress()).not.toHaveProperty('resumeToken');
+      await expectNewEventToArrive(reader);
+      await reader.stop();
+    });
+
+    it('is discarded when it is of another cluster, and new events arrive', async () => {
+      await context.db.collection<OutboxDoc>('outbox_progress').insertOne({
+        _id: 'singleton',
+        resumeToken: POSITION_OF_OTHER_CLUSTER
+      });
+
+      const reader = await start();
+
+      expect(discardReasons(reader)).toEqual([{ reason: 'refusedByDatabase' }]);
+      await expectNewEventToArrive(reader);
+      await reader.stop();
+    });
+
+    it('is discarded when the database accepts it and nothing arrives, and new events arrive after one restart', async () => {
+      await savePositionOfOneEvent();
+      await context.db
+        .collection('outbox_progress')
+        .updateOne({}, { $unset: { collectionUuid: '' } });
+      await createOutboxAgain();
+
+      const silent = startWithoutWaiting();
       await sleep(200);
-      const liveId = await insertOutbox();
-      await waitFor(() => forwarder.ids().includes(liveId));
+      await insertOutbox();
+      await sleep(500);
+      expect(silent.forwarder.forwarded).toEqual([]);
+      expect(discardReasons(silent)).toEqual([]);
 
+      await silent.tailer.discardUnprovenPosition();
+      await silent.stop();
+      expect(discardReasons(silent)).toEqual([{ reason: 'silentSinceOpened' }]);
+
+      const restarted = await start();
+      expect(discardReasons(restarted)).toEqual([]);
+      await expectNewEventToArrive(restarted);
+      await restarted.stop();
+    });
+
+    it('does not lose the events that were pending', async () => {
+      await savePositionOfOneEvent();
+      await createOutboxAgain();
+      const pending = [await insertOutbox(), await insertOutbox()];
+      const forwarder = new RecordingForwarder();
+      const { tailer, sweeper } = buildReaders(forwarder);
+
+      const started = tailer.start();
+      sweeper.start();
+      await waitFor(() => forwarder.forwarded.length === pending.length);
+      await sweeper.stop();
       await tailer.stop();
       await started;
 
-      const ids = forwarder.ids();
-      expect(new Set(ids).size).toBe(ids.length);
-      expect(ids).toContain(backlog1);
-      expect(ids).toContain(backlog2);
-      expect(ids).toContain(liveId);
-      expect(ids.indexOf(backlog1)).toBeLessThan(ids.indexOf(backlog2));
+      expect(forwarder.ids()).toEqual(pending);
     });
 
-    it('loses no event and marks each dispatched across an oplog rotation, tolerating duplicates', async () => {
-      const backlog = await insertOutbox();
+    it('is not discarded after an ordinary restart', async () => {
+      await savePositionOfOneEvent();
+      const missed = await insertOutbox();
 
-      const scripted = new ScriptedOutboxCollection(
-        outbox as unknown as Collection<Document>
-      );
-      scripted.watchErrors.push(mongoError(286));
+      const reader = await start();
+      await waitFor(() => reader.forwarder.ids().includes(missed));
+      await reader.stop();
 
-      const forwarder = new RecordingForwarder();
-      const tailer = buildTailer(
-        forwarder,
-        scripted as unknown as Collection<Document>
-      );
-      const started = tailer.start();
-
-      await waitFor(() => forwarder.ids().includes(backlog));
-
-      await sleep(200);
-      const live = await insertOutbox();
-      await waitFor(() => forwarder.ids().includes(live));
-
-      await tailer.stop();
-      await started;
-
-      const ids = forwarder.ids();
-      expect(ids).toContain(backlog);
-      expect(ids).toContain(live);
-
-      const backlogDoc = await outbox.findOne({ _id: backlog });
-      const liveDoc = await outbox.findOne({ _id: live });
-      expect(backlogDoc?.processedAt).toBeInstanceOf(Date);
-      expect(liveDoc?.processedAt).toBeInstanceOf(Date);
-      expect(backlogDoc?.processedAt).not.toBeNull();
+      expect(reader.forwarder.ids()).toEqual([missed]);
+      expect(discardReasons(reader)).toEqual([]);
     });
   });
 });

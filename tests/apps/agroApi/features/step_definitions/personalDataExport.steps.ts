@@ -3,6 +3,8 @@ import { assert } from 'chai';
 
 import type { BedRepository } from '../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import type { UserBookmarksRepository } from '../../../../../src/Contexts/Agro/Bookmarks/domain/repositories/interfaces/UserBookmarksRepository.js';
+import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type { CultivationLogEntryRepository } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { GreenhouseRepository } from '../../../../../src/Contexts/Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import type { LocationRepository } from '../../../../../src/Contexts/Agro/Locations/domain/repositories/interfaces/LocationRepository.js';
 import { CropEndReason } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
@@ -13,11 +15,15 @@ import type { ReminderRepository } from '../../../../../src/Contexts/Agro/Remind
 import type { SeedLotRepository } from '../../../../../src/Contexts/Agro/SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
 import { createUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import { USER_OWNED_RECORD_KINDS } from '../../../../../src/Contexts/PersonalData/domain/index.js';
-import { USER_OWNED_COLLECTIONS } from '../../../../../src/Contexts/PersonalData/infrastructure/index.js';
+import {
+  INVITED_ACCOUNT_LINK,
+  PERSONAL_DATA_INVENTORY
+} from '../../../../../src/Contexts/PersonalData/infrastructure/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/index.js';
 import { BedFactory } from '../../../../Contexts/Agro/Beds/domain/mothers/BedFactory.js';
 import { UserBookmarksMother } from '../../../../Contexts/Agro/Bookmarks/domain/entities/UserBookmarksMother.js';
+import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { GreenhouseFactory } from '../../../../Contexts/Agro/Greenhouses/domain/mothers/GreenhouseFactory.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
 import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
@@ -30,6 +36,7 @@ import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import type { SeededUser, UserSeedOptions } from '../shared/seeders/index.js';
 import {
   currentResponse,
+  interpolateJson,
   rawCollection,
   suite,
   toHeaderRecord,
@@ -45,7 +52,23 @@ type DatabaseInventory = {
 
 const OTHER_GARDENER = 'other ';
 
+const SHARING_SECTIONS = [
+  'sharedLocations',
+  'receivedInvitations',
+  'locationEditors',
+  'invitedEmails'
+] as const;
+
+const SHARING_DATES = new Set(['since', 'sentAt', 'expiresAt']);
+
+const HELD_RECORDS = [
+  ...Object.values(PERSONAL_DATA_INVENTORY),
+  INVITED_ACCOUNT_LINK
+];
+
 const inspectedDatabases = new WeakMap<AgroWorld, DatabaseInventory>();
+
+const loggedWork = new WeakMap<AgroWorld, readonly CultivationLogEntry[]>();
 
 const component = <T>(name: string): T => suite().container.resolve<T>(name);
 
@@ -175,6 +198,30 @@ const seedReminders = async (
   );
   for (const [name, reminder] of Object.entries(reminders)) {
     remember(world, `${prefix}${name}`, reminder.id);
+  }
+};
+
+const storeLogEntries = async (
+  entries: readonly CultivationLogEntry[]
+): Promise<void> => {
+  const repository = component<CultivationLogEntryRepository>(
+    'cultivationLogEntryRepository'
+  );
+  await Promise.all(entries.map((entry) => repository.create(entry)));
+};
+
+const seedCultivationLog = async (
+  world: AgroWorld,
+  userId: string,
+  prefix = ''
+): Promise<void> => {
+  const entries = {
+    'bed entry': CultivationLogEntryMother.forBed({ userId }),
+    'crop entry': CultivationLogEntryMother.forCrop({ userId })
+  };
+  await storeLogEntries(Object.values(entries));
+  for (const [name, entry] of Object.entries(entries)) {
+    remember(world, `${prefix}${name}`, entry.id);
   }
 };
 
@@ -399,10 +446,64 @@ Given(
 );
 
 Given(
+  'the gardener owns a cultivation log entry for a bed and another for a crop',
+  async function (this: AgroWorld) {
+    await seedCultivationLog(this, signedInGardener(this).id);
+  }
+);
+
+Given(
+  'the gardener logged every type of work in each scope it allows, with and without its optional details, and with every choice of detail',
+  async function (this: AgroWorld) {
+    const { id: userId } = signedInGardener(this);
+    const entries = [
+      ...CultivationLogEntryMother.KINDS.flatMap((kind) => [
+        CultivationLogEntryMother.of(kind, { userId }, 'full'),
+        CultivationLogEntryMother.of(kind, { userId }, 'minimum')
+      ]),
+      ...CultivationLogEntryMother.withEveryDetailChoice({ userId })
+    ];
+    await storeLogEntries(entries);
+    loggedWork.set(this, entries);
+  }
+);
+
+Given(
   'the gardener grows, bookmarked and liked the plant',
   async function (this: AgroWorld) {
     assert.exists(this.plantId, 'No plant was seeded in this scenario');
     await seedPlantRecords(this, signedInGardener(this).id, this.plantId);
+  }
+);
+
+const seedBedHarvestOf = async (
+  world: AgroWorld,
+  plantId: string
+): Promise<void> => {
+  const harvest = CultivationLogEntryMother.of(
+    { type: 'harvest', scope: 'bed' },
+    { userId: signedInGardener(world).id, plantId }
+  );
+  await storeLogEntries([harvest]);
+
+  remember(world, 'bed harvest', harvest.id);
+};
+
+Given(
+  'the gardener harvested the plant from a bed',
+  async function (this: AgroWorld) {
+    assert.exists(this.plantId, 'No plant was seeded in this scenario');
+    await seedBedHarvestOf(this, this.plantId);
+  }
+);
+
+Given(
+  'the gardener harvested from a bed a plant the catalog does not hold',
+  async function (this: AgroWorld) {
+    const plantId = random.uuid();
+    await seedBedHarvestOf(this, plantId);
+
+    remember(this, 'unknown plant', plantId);
   }
 );
 
@@ -419,7 +520,7 @@ Given(
 );
 
 Given(
-  'another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a bookmark and a like',
+  'another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a cultivation log entry, a bookmark and a like',
   async function (this: AgroWorld) {
     const { id } = await suite().seeders.user.create();
     const deletedAt = new Date('2026-11-01T10:00:00.000Z');
@@ -436,6 +537,7 @@ Given(
     await seedSeedLots(this, id, deletedAt, OTHER_GARDENER);
     await seedGreenhouses(this, id, deletedAt, OTHER_GARDENER);
     await seedReminders(this, id, OTHER_GARDENER);
+    await seedCultivationLog(this, id, OTHER_GARDENER);
     await seedPlantRecords(this, id, random.uuid(), OTHER_GARDENER);
   }
 );
@@ -475,6 +577,77 @@ Then(
       entries.map(({ id }) => id),
       csv(names).map((name) => namedId(this, name))
     );
+  }
+);
+
+Then(
+  'the export section "cultivationLogEntries" holds all that work with its details',
+  async function (this: AgroWorld) {
+    const logged = loggedWork.get(this);
+    assert.isNotEmpty(logged, 'The gardener logged no work');
+
+    assert.sameDeepMembers(
+      await exportSection(this, 'cultivationLogEntries'),
+      (logged ?? []).map((entry) => {
+        const {
+          userId: _userId,
+          plantId,
+          recordedAt,
+          ...fields
+        } = entry.toPrimitives();
+
+        return {
+          ...fields,
+          ...(plantId !== undefined && { plant: { id: plantId } }),
+          recordedAt: recordedAt.toISOString()
+        };
+      })
+    );
+  }
+);
+
+const withoutDates = (entry: ExportEntry): ExportEntry =>
+  Object.fromEntries(
+    Object.entries(entry).filter(([field, value]) => {
+      if (!SHARING_DATES.has(field)) return true;
+
+      assert.strictEqual(new Date(String(value)).toISOString(), value);
+      return false;
+    })
+  );
+
+Then(
+  'the export section {string} should hold in order, dates aside:',
+  async function (this: AgroWorld, section: string, docString: string) {
+    const entries = await exportSection(this, section);
+
+    assert.deepEqual(
+      entries.map(withoutDates),
+      JSON.parse(interpolateJson(docString, this.placeholders()))
+    );
+  }
+);
+
+Then(
+  'each entry of the export section {string} should hold exactly the fields {string}',
+  async function (this: AgroWorld, section: string, fields: string) {
+    const entries = await exportSection(this, section);
+
+    assert.isNotEmpty(entries, `The export section "${section}" is empty`);
+    for (const entry of entries) {
+      assert.sameMembers(Object.keys(entry), csv(fields));
+    }
+  }
+);
+
+Then(
+  'the export should not mention {string}',
+  async function (this: AgroWorld, names: string) {
+    const serialized = JSON.stringify(await exportBody(this));
+
+    for (const name of csv(names)) {
+      assert.notInclude(serialized, namedId(this, name));
+    }
   }
 );
 
@@ -572,7 +745,7 @@ Then(
   'every section of the export should be empty',
   async function (this: AgroWorld) {
     const body = await exportBody(this);
-    for (const kind of USER_OWNED_RECORD_KINDS) {
+    for (const kind of [...USER_OWNED_RECORD_KINDS, ...SHARING_SECTIONS]) {
       assert.isEmpty(
         sectionOf(body, kind),
         `Expected the section "${kind}" to be empty`
@@ -640,6 +813,25 @@ Then(
 );
 
 Then(
+  'the export entry {string} of section "cultivationLogEntries" should name the plant with its catalog names only',
+  async function (this: AgroWorld, name: string) {
+    assert.exists(this.plantId, 'No plant was seeded in this scenario');
+    const entry = await exportEntry(this, name, 'cultivationLogEntries');
+
+    assert.deepEqual(entry.plant, await catalogNamesOf(this.plantId));
+  }
+);
+
+Then(
+  'the export entry {string} of section "cultivationLogEntries" should name the unknown plant by its id only',
+  async function (this: AgroWorld, name: string) {
+    const entry = await exportEntry(this, name, 'cultivationLogEntries');
+
+    assert.deepEqual(entry.plant, { id: namedId(this, 'unknown plant') });
+  }
+);
+
+Then(
   'the like of the unknown plant should name it by its id only',
   async function (this: AgroWorld) {
     const plantLikes = await exportSection(this, 'plantLikes');
@@ -661,7 +853,11 @@ const inspected = (world: AgroWorld): DatabaseInventory => {
 Then(
   'every collection with an index led by {string} should belong to the personal data inventory',
   function (this: AgroWorld, field: string) {
-    const inventory = new Set(Object.values(USER_OWNED_COLLECTIONS));
+    const inventory = new Set(
+      HELD_RECORDS.filter(({ holderField }) => holderField === field).map(
+        ({ collection }) => collection
+      )
+    );
     const keyed = inspected(this).keyedBy(field);
 
     assert.isNotEmpty(keyed, `No collection has an index led by ${field}`);
@@ -679,7 +875,7 @@ Then(
   function (this: AgroWorld) {
     const { collections } = inspected(this);
 
-    for (const collection of Object.values(USER_OWNED_COLLECTIONS)) {
+    for (const { collection } of HELD_RECORDS) {
       assert.isTrue(
         collections.has(collection),
         `The inventory names "${collection}", which the database does not hold`

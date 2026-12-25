@@ -17,6 +17,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
@@ -34,7 +35,7 @@ describe('UpdateBed', () => {
     email: random.email(),
     roles: ['user']
   };
-  const bed = BedFactory.fromUser(USER);
+  const bed = BedFactory.fromUser(USER, { bedType: 'container' });
 
   beforeEach(() => {
     repository = new BedRepositoryMock();
@@ -42,6 +43,10 @@ describe('UpdateBed', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     locationRepository = new LocationRepositoryMock();
     useCase = new UpdateBed({
+      gardenAccess: gardenAccessOver({
+        bedRepository: repository,
+        locationRepository
+      }),
       bedRepository: repository,
       plantInstanceRepository,
       locationRepository,
@@ -80,7 +85,7 @@ describe('UpdateBed', () => {
 
   it('should return the edited bed even if it is deleted right after the write', async () => {
     jest
-      .spyOn(repository, 'findOwnedActiveById')
+      .spyOn(repository, 'findActiveOfAnyOwnerById')
       .mockResolvedValueOnce(
         bedDomainMapper.fromPrimitives(bedDomainMapper.toPrimitives(bed))
       )
@@ -283,7 +288,7 @@ describe('UpdateBed', () => {
         })
       );
       jest
-        .spyOn(repository, 'findOwnedActiveById')
+        .spyOn(repository, 'findActiveOfAnyOwnerById')
         .mockResolvedValueOnce(readCopy);
 
       await expect(
@@ -297,7 +302,7 @@ describe('UpdateBed', () => {
       );
       repository.clear();
       jest
-        .spyOn(repository, 'findOwnedActiveById')
+        .spyOn(repository, 'findActiveOfAnyOwnerById')
         .mockResolvedValueOnce(readCopy);
 
       await expect(
@@ -310,7 +315,7 @@ describe('UpdateBed', () => {
     it('should read once, write once and never run the existence check on success', async () => {
       await useCase.execute(resize(), USER, [bed.version]);
 
-      repository.assertReadCalledTimes('findOwnedActiveById', 1);
+      repository.assertReadCalledTimes('findActiveOfAnyOwnerById', 1);
       repository.assertUpdateCalledTimes(1);
       repository.assertExistenceCountCalledTimes(0);
     });
@@ -377,7 +382,7 @@ describe('UpdateBed', () => {
     expect(bedDomainMapper.toPrimitives(updated)).toEqual(
       repository.getStoredPrimitives(stored.id)
     );
-    repository.assertReadCalledTimes('findOwnedActiveById', 1);
+    repository.assertReadCalledTimes('findActiveOfAnyOwnerById', 1);
     repository.assertUpdateCalledTimes(1);
   });
 
@@ -401,7 +406,9 @@ describe('UpdateBed', () => {
     const loaded = bedDomainMapper.fromPrimitives(
       bedDomainMapper.toPrimitives(bed)
     );
-    jest.spyOn(repository, 'findOwnedActiveById').mockResolvedValueOnce(loaded);
+    jest
+      .spyOn(repository, 'findActiveOfAnyOwnerById')
+      .mockResolvedValueOnce(loaded);
     const rename = jest.spyOn(loaded, 'rename');
     const reshape = jest.spyOn(loaded, 'reshape');
 
@@ -461,7 +468,7 @@ describe('UpdateBed', () => {
         bedDomainMapper.toPrimitives(bed)
       );
       jest
-        .spyOn(repository, 'findOwnedActiveById')
+        .spyOn(repository, 'findActiveOfAnyOwnerById')
         .mockResolvedValueOnce(loaded);
       const rename = jest.spyOn(loaded, 'rename');
       const reshape = jest.spyOn(loaded, 'reshape');
@@ -592,6 +599,67 @@ describe('UpdateBed', () => {
       expect(updated.longitude).toBe(2.1699);
     });
 
+    it('increments the layout version of both origin and destination locations', async () => {
+      const origin = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 40.4168,
+        longitude: -3.7038
+      });
+      const target = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 41.3879,
+        longitude: 2.1699
+      });
+      locationRepository.addToStorage(origin);
+      locationRepository.addToStorage(target);
+
+      await useCase.execute({ id: bed.id, locationId: origin.id }, USER, [
+        bed.version
+      ]);
+
+      const originBefore = locationRepository.getStored(origin.id);
+      const targetBefore = locationRepository.getStored(target.id);
+
+      await useCase.execute({ id: bed.id, locationId: target.id }, USER, [
+        bed.version + 1
+      ]);
+
+      const originAfter = locationRepository.getStored(origin.id);
+      const targetAfter = locationRepository.getStored(target.id);
+
+      expect(originAfter?.version).toBe((originBefore?.version ?? 0) + 1);
+      expect(targetAfter?.version).toBe((targetBefore?.version ?? 0) + 1);
+    });
+
+    it('resets greenhouse environment to outdoor when relocating to another location outside a greenhouse', async () => {
+      const origin = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 40.4168,
+        longitude: -3.7038
+      });
+      const target = LocationFactory.domainBase({
+        userId: createUserId(USER.id),
+        latitude: 41.3879,
+        longitude: 2.1699
+      });
+      locationRepository.addToStorage(origin);
+      locationRepository.addToStorage(target);
+
+      await useCase.execute(
+        { id: bed.id, locationId: origin.id, environment: 'greenhouse' },
+        USER,
+        [bed.version]
+      );
+
+      const { bed: updated } = await useCase.execute(
+        { id: bed.id, locationId: target.id },
+        USER,
+        [bed.version + 1]
+      );
+
+      expect(updated.environment).toBe('outdoor');
+    });
+
     it('should leave the snapshot unchanged when locationId is omitted', async () => {
       const location = LocationFactory.domainBase({
         userId: createUserId(USER.id),
@@ -644,7 +712,7 @@ describe('UpdateBed', () => {
         bedDomainMapper.toPrimitives(bed)
       );
       jest
-        .spyOn(repository, 'findOwnedActiveById')
+        .spyOn(repository, 'findActiveOfAnyOwnerById')
         .mockResolvedValueOnce(loaded);
       return loaded;
     };

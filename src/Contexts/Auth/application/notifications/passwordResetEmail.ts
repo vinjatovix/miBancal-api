@@ -1,5 +1,9 @@
+import {
+  escapeHtml,
+  toHtml,
+  toText
+} from '../../../shared/application/mailer/emailBody.js';
 import type { EmailMessagePrimitives } from '../../../shared/application/mailer/index.js';
-import { escapeHtml, toHtml, toText } from './emailBody.js';
 
 export const PASSWORD_RESET_SUBJECT = 'Restablece tu contraseña de MiBancal';
 

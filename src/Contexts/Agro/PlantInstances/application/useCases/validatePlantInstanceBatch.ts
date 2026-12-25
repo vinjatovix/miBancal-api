@@ -2,21 +2,23 @@ import { ensureFound } from '../../../../shared/application/utils/ensureFound.js
 import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import { ensureSameOwner } from '../../../LocationSharing/application/services/accessGuards.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type { PlantInstanceId } from '../../domain/PlantInstanceId.js';
-import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { assertBatchVersions } from './assertBatchVersions.js';
-import { loadOwnedBatchCrops } from './loadOwnedBatchCrops.js';
+import { openBatchCrops } from './openBatchCrops.js';
 
 export type ValidateBatchParams = {
   items: ReadonlyArray<{ id: string; version: number }>;
   userId: string;
-  plantInstanceRepository: PlantInstanceRepository;
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
 };
 
 export type ValidatedBatchResult = {
   bed: Bed;
+  ownerId: string;
   foundCrops: PlantInstance[];
   cropsMap: Map<PlantInstanceId, PlantInstance>;
 };
@@ -24,14 +26,17 @@ export type ValidatedBatchResult = {
 export async function validatePlantInstanceBatch({
   items,
   userId,
-  plantInstanceRepository,
+  gardenAccess,
   bedRepository
 }: ValidateBatchParams): Promise<ValidatedBatchResult> {
-  const { foundCrops, cropsMap } = await loadOwnedBatchCrops({
+  const { openedCrops, cropsMap } = await openBatchCrops({
     items,
     userId,
-    plantInstanceRepository
+    gardenAccess
   });
+  ensureSameOwner(openedCrops);
+
+  const foundCrops = openedCrops.map(({ record }) => record);
 
   const bedIds = new Set(foundCrops.map((c) => c.bedId));
   if (bedIds.size !== 1) {
@@ -40,9 +45,9 @@ export async function validatePlantInstanceBatch({
     );
   }
 
-  const bedId = foundCrops[0]!.bedId;
+  const { bedId, userId: ownerId } = foundCrops[0]!;
   const bed = ensureFound(
-    await bedRepository.findOwnedActiveById(bedId, userId),
+    await bedRepository.findOwnedActiveById(bedId, ownerId),
     'Bed',
     bedId
   );
@@ -51,6 +56,7 @@ export async function validatePlantInstanceBatch({
 
   return {
     bed,
+    ownerId,
     foundCrops,
     cropsMap
   };

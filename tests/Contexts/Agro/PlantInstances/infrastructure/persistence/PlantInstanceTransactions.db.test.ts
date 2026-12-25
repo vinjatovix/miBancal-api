@@ -1,10 +1,9 @@
-import { asClass, asValue } from 'awilix';
+import { asClass } from 'awilix';
 import type { Db } from 'mongodb';
 
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
-import { MongoBedRepository } from '../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import {
   PlacePlantInstance,
   RemovePlantInstance,
@@ -21,8 +20,8 @@ import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants
 import { PlantQueryMapper } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import { MongoSeedLotRepository } from '../../../../../../src/Contexts/Agro/SeedLots/infrastructure/persistence/MongoSeedLotRepository.js';
-import { seedLotPersistenceMapper } from '../../../../../../src/Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
+import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { Coordinates } from '../../../../../../src/shared/domain/value-objects/Coordinates.js';
 import {
   createDbTestContext,
@@ -31,6 +30,7 @@ import {
 import { measureMs, median } from '../../../../../shared/utils/latency.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
@@ -105,13 +105,9 @@ async function storedBedVersion(bed: Bed): Promise<number | undefined> {
 describe('Crop transactions (integration)', () => {
   beforeAll(async () => {
     context = await createDbTestContext({
-      bedRepository: asClass(MongoBedRepository).singleton(),
+      ...gardenAccessComponents(),
       plantQueryMapper: asClass(PlantQueryMapper).singleton(),
       plantRepository: asClass(MongoPlantRepository).singleton(),
-      plantInstanceRepository: asClass(
-        MongoPlantInstanceRepository
-      ).singleton(),
-      seedLotPersistenceMapper: asValue(seedLotPersistenceMapper),
       seedLotLookup: asClass(MongoSeedLotRepository).singleton(),
       placePlantInstance: asClass(PlacePlantInstance).scoped(),
       removePlantInstance: asClass(RemovePlantInstance).scoped(),
@@ -207,6 +203,28 @@ describe('Crop transactions (integration)', () => {
       expect(await storedBedVersion(bed)).toBe(bed.version + 1);
       const stored = await plantInstanceRepository.findById(crop.id);
       expect(stored?.instanceStatus).toBe(PlantInstanceLifecycleStatus.REMOVED);
+    });
+  });
+
+  describe('reads inside a transaction', () => {
+    it('finds among the crops of a bed one the transaction has just placed', async () => {
+      const { bed } = await seedBed();
+      const crop = PlantInstanceMother.create({
+        userId: bed.userId,
+        bedId: bed.id
+      });
+
+      const found = await context.container
+        .resolve<UnitOfWork>('unitOfWork')
+        .run(async () => {
+          await plantInstanceRepository.save(crop);
+          return plantInstanceRepository.findActiveByBedIds(
+            [bed.id],
+            bed.userId
+          );
+        });
+
+      expect(found.map(({ id }) => id)).toEqual([crop.id]);
     });
   });
 

@@ -13,13 +13,18 @@ import type {
   EventForwarder,
   OutboxBacklog,
   OutboxDispatchRepository,
-  OutboxPendingWorkChecker,
   OutboxProgressRepository,
   OutboxTailer,
+  PendingOutboxReader,
   WatchdogClock,
   WatchdogScheduler
 } from '../../Contexts/shared/application/outbox/index.js';
-import { OutboxWatchdog } from '../../Contexts/shared/application/outbox/index.js';
+import {
+  LiveReaderHealth,
+  OutboxEventDelivery,
+  OutboxWatchdog,
+  PendingEventSweeper
+} from '../../Contexts/shared/application/outbox/index.js';
 import { kafkaLogCreator } from '../../Contexts/shared/infrastructure/consumers/kafkaLogCreator.js';
 import {
   ChangeStreamOutboxTailer,
@@ -27,7 +32,7 @@ import {
   KafkaEventBusAdapter,
   type KafkaForwarderConfig,
   MongoOutboxBacklog,
-  MongoOutboxPendingWorkChecker,
+  MongoPendingOutboxReader,
   MonotonicWatchdogClock
 } from '../../Contexts/shared/infrastructure/outbox/index.js';
 import { MongoOutboxDispatchRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoOutboxDispatchRepository.js';
@@ -39,6 +44,8 @@ import {
 } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/index.js';
 import type { WorkerConfig } from './config/workerConfig.js';
+
+const POSITION_DISCARD_TIMEOUT_MS = 2_000;
 
 export type WorkerContainerCradle = {
   db: Db;
@@ -53,10 +60,15 @@ export type WorkerContainerCradle = {
   eventForwarder: EventForwarder;
   outboxProgressRepository: OutboxProgressRepository;
   outboxDispatchRepository: OutboxDispatchRepository;
+  outboxEventDelivery: OutboxEventDelivery;
+  pendingOutboxReader: PendingOutboxReader;
+  liveReaderHealth: LiveReaderHealth;
+  sweepScheduler: WatchdogScheduler;
+  pendingEventSweeper: PendingEventSweeper;
   outboxTailer: OutboxTailer;
   clock: WatchdogClock;
+  exit: (code: number) => void;
   scheduler: WatchdogScheduler;
-  pendingChecker: OutboxPendingWorkChecker;
   watchdog: OutboxWatchdog;
   outboxBacklog: OutboxBacklog;
   outboxLagGauge: OutboxLagGauge;
@@ -124,29 +136,76 @@ export function createWorkerContainer({
     outboxDispatchRepository: asClass(
       MongoOutboxDispatchRepository
     ).singleton(),
+    outboxEventDelivery: asClass(OutboxEventDelivery).singleton(),
+    pendingOutboxReader: asClass(MongoPendingOutboxReader).singleton(),
+    liveReaderHealth: asFunction(
+      ({ clock, workerConfig: config }: WorkerContainerCradle) =>
+        new LiveReaderHealth({
+          clock,
+          now: Date.now,
+          marginMs: config.OUTBOX_WORKER_SWEEP_MARGIN_MS
+        })
+    ).singleton(),
+    // Not `scheduler`: a scheduler holds one timer, and that one is the
+    // watchdog's.
+    sweepScheduler: asClass(IntervalWatchdogScheduler).singleton(),
+    pendingEventSweeper: asFunction(
+      ({
+        pendingOutboxReader,
+        outboxEventDelivery,
+        liveReaderHealth,
+        sweepScheduler,
+        logger: appLogger,
+        workerConfig: config
+      }: WorkerContainerCradle) =>
+        new PendingEventSweeper({
+          pendingOutboxReader,
+          outboxEventDelivery,
+          liveReaderHealth,
+          scheduler: sweepScheduler,
+          logger: appLogger,
+          now: Date.now,
+          config: {
+            intervalMs: config.OUTBOX_WORKER_SWEEP_INTERVAL_MS,
+            marginMs: config.OUTBOX_WORKER_SWEEP_MARGIN_MS
+          }
+        })
+    ).singleton(),
     outboxTailer: asClass(ChangeStreamOutboxTailer).singleton(),
+    exit: asValue((code: number) => {
+      process.exit(code);
+    }),
     clock: asClass(MonotonicWatchdogClock).singleton(),
     scheduler: asClass(IntervalWatchdogScheduler).singleton(),
-    pendingChecker: asClass(MongoOutboxPendingWorkChecker).singleton(),
     watchdog: asFunction(
       ({
         outboxTailer,
-        pendingChecker,
+        pendingOutboxReader,
+        outboxEventDelivery,
+        liveReaderHealth,
         clock,
         scheduler,
+        exit,
         logger: appLogger,
         workerConfig: config
       }: WorkerContainerCradle) =>
         new OutboxWatchdog({
           tailer: outboxTailer,
-          pendingChecker,
+          pendingOutboxReader,
+          delivery: outboxEventDelivery,
+          liveReaderHealth,
           clock,
+          now: Date.now,
           scheduler,
           logger: appLogger,
-          exit: (code: number) => {
-            process.exit(code);
-          },
-          config: config.watchdog
+          exit,
+          config: {
+            ...config.watchdog,
+            overdueAfterMs:
+              config.OUTBOX_WORKER_SWEEP_INTERVAL_MS +
+              config.OUTBOX_WORKER_SWEEP_MARGIN_MS,
+            discardTimeoutMs: POSITION_DISCARD_TIMEOUT_MS
+          }
         })
     ).singleton(),
     outboxBacklog: asClass(MongoOutboxBacklog).singleton(),

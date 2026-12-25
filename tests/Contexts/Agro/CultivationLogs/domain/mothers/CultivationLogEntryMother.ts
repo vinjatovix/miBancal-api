@@ -1,0 +1,220 @@
+import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import type { RecordCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/RecordCultivationLogEntryInput.js';
+import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import {
+  CULTIVATION_LOG_TYPES,
+  type CultivationLogDetailsByType,
+  type CultivationLogEntryPrimitives,
+  type CultivationLogScope,
+  type CultivationLogType
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
+import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+
+export type DetailLevel = 'minimum' | 'full';
+
+export type EntryOverrides = Partial<
+  Pick<
+    CultivationLogEntryPrimitives,
+    | 'id'
+    | 'userId'
+    | 'bedId'
+    | 'plantInstanceId'
+    | 'plantId'
+    | 'date'
+    | 'details'
+    | 'notes'
+    | 'recordedAt'
+    | 'bedName'
+    | 'locationId'
+    | 'locationName'
+    | 'originBedName'
+    | 'cropsSnapshot'
+  >
+>;
+
+export type EntryKind = {
+  type: CultivationLogType;
+  scope: CultivationLogScope;
+};
+
+type DetailsOfEveryType = {
+  [T in CultivationLogType]: CultivationLogDetailsByType[T];
+};
+
+const minimumDetails = (): DetailsOfEveryType => ({
+  watering: {},
+  fertilization: {
+    product: { name: 'Nettle slurry' },
+    method: 'soil'
+  },
+  pruning: {},
+  harvest: {},
+  treatment: { target: 'fungus', product: { name: 'Horsetail tea' } },
+  transplant: { fromBedId: randomBedId(), toBedId: randomBedId() },
+  recovery: { anomalySlug: CultivationLogEntryMother.ANOMALY_SLUG }
+});
+
+const fullDetails = (): DetailsOfEveryType => ({
+  ...minimumDetails(),
+  watering: { amountLiters: 10 },
+  fertilization: {
+    product: {
+      gardenInputSlug: CultivationLogEntryMother.GARDEN_INPUT_SLUG
+    },
+    method: 'fertigation',
+    amount: { value: 250, unit: 'g' },
+    concentration: { value: 2.5, unit: 'g/l' }
+  },
+  pruning: { kind: 'maintenance', intensity: 'low' },
+  harvest: { yieldGrams: 1250.5 },
+  treatment: {
+    target: 'pest',
+    product: {
+      gardenInputSlug: CultivationLogEntryMother.GARDEN_INPUT_SLUG
+    },
+    amount: { value: 2, unit: 'l' },
+    concentration: { value: 5, unit: 'ml/l' },
+    anomalySlug: CultivationLogEntryMother.ANOMALY_SLUG
+  }
+});
+
+const scopesOf = (type: CultivationLogType): CultivationLogScope[] =>
+  type === 'transplant' ? ['instance'] : ['bed', 'instance'];
+
+const namesASpecies = (
+  { type, scope }: EntryKind,
+  level: DetailLevel
+): boolean =>
+  scope === 'bed' &&
+  (type === 'harvest' || (type === 'pruning' && level === 'full'));
+
+export class CultivationLogEntryMother {
+  static readonly DEFAULT_DAY = '2026-12-10';
+  static readonly RECORDED_AT = new Date('2026-12-10T18:20:00.000Z');
+  static readonly GARDEN_INPUT_SLUG = 'neem-oil';
+  static readonly ANOMALY_SLUG = 'aphids';
+
+  static readonly KINDS: readonly EntryKind[] = CULTIVATION_LOG_TYPES.flatMap(
+    (type) => scopesOf(type).map((scope) => ({ type, scope }))
+  );
+
+  static readonly DETAIL_CHOICES = [
+    { type: 'fertilization', key: 'method', value: 'soil' },
+    { type: 'fertilization', key: 'method', value: 'foliar' },
+    { type: 'fertilization', key: 'method', value: 'fertigation' },
+    { type: 'pruning', key: 'kind', value: 'formation' },
+    { type: 'pruning', key: 'kind', value: 'maintenance' },
+    { type: 'pruning', key: 'kind', value: 'rejuvenation' },
+    { type: 'pruning', key: 'intensity', value: 'low' },
+    { type: 'pruning', key: 'intensity', value: 'moderate' },
+    { type: 'pruning', key: 'intensity', value: 'high' },
+    { type: 'treatment', key: 'target', value: 'pest' },
+    { type: 'treatment', key: 'target', value: 'fungus' },
+    { type: 'treatment', key: 'target', value: 'disease' }
+  ] as const;
+
+  static detailsOf<T extends CultivationLogType>(
+    type: T,
+    level: DetailLevel = 'full'
+  ): CultivationLogDetailsByType[T] {
+    return (level === 'full' ? fullDetails() : minimumDetails())[type];
+  }
+
+  static primitives(
+    kind: EntryKind,
+    overrides: EntryOverrides = {},
+    level: DetailLevel = 'full'
+  ): CultivationLogEntryPrimitives {
+    const { type, scope } = kind;
+    const details =
+      overrides.details ?? CultivationLogEntryMother.detailsOf(type, level);
+
+    return {
+      id: randomCultivationLogEntryId(),
+      userId: randomUserId(),
+      scope,
+      bedId: 'toBedId' in details ? details.toBedId : randomBedId(),
+      ...(scope === 'instance' && { plantInstanceId: randomPlantInstanceId() }),
+      ...(namesASpecies(kind, level) && { plantId: randomPlantId() }),
+      type,
+      date: CultivationLogEntryMother.DEFAULT_DAY,
+      ...(level === 'full' && { notes: 'Under the leaves' }),
+      recordedAt: CultivationLogEntryMother.RECORDED_AT,
+      ...overrides,
+      ...(Object.keys(details).length > 0 && { details })
+    };
+  }
+
+  static of(
+    kind: EntryKind,
+    overrides: EntryOverrides = {},
+    level: DetailLevel = 'full'
+  ): CultivationLogEntry {
+    return CultivationLogEntry.fromPrimitives(
+      CultivationLogEntryMother.primitives(kind, overrides, level)
+    );
+  }
+
+  static input(
+    kind: EntryKind,
+    overrides: Partial<RecordCultivationLogEntryInput> = {},
+    level: DetailLevel = 'full'
+  ): RecordCultivationLogEntryInput {
+    const {
+      recordedAt: _recordedAt,
+      bedId,
+      ...given
+    } = CultivationLogEntryMother.primitives(kind, {}, level);
+
+    return {
+      ...given,
+      ...(kind.scope === 'bed' && { bedId }),
+      ...overrides
+    };
+  }
+
+  static withEveryDetailChoice(
+    overrides: EntryOverrides = {}
+  ): CultivationLogEntry[] {
+    return CultivationLogEntryMother.DETAIL_CHOICES.map(
+      ({ type, key, value }) =>
+        CultivationLogEntryMother.of(
+          { type, scope: 'bed' },
+          {
+            ...overrides,
+            details: {
+              ...CultivationLogEntryMother.detailsOf(type),
+              [key]: value
+            }
+          }
+        )
+    );
+  }
+
+  static forBed(overrides: EntryOverrides = {}): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'watering', scope: 'bed' },
+      overrides
+    );
+  }
+
+  static forCrop(overrides: EntryOverrides = {}): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'pruning', scope: 'instance' },
+      overrides
+    );
+  }
+
+  static withoutOptionalFields(
+    overrides: EntryOverrides = {}
+  ): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'watering', scope: 'bed' },
+      overrides,
+      'minimum'
+    );
+  }
+}

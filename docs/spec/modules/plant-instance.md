@@ -113,10 +113,11 @@ Seedlings sown in a seedbed are moved to a garden bed, possibly in another locat
 - **Crop rules** (in this order): the crop is active (`409`); the origin is its current bed (programming guard); the target is another bed (`400`, detail on `bedId`); the crop is not in a terminal status, `harvested` or `dead` (`409`, the message naming the status); the day is not before the crop's first day in a bed (`boughtSeedling.plantedAt` for a bought seedling, else `sownAt`) nor before the latest transplant (`400`, detail on `transplantedAt`; the same day is allowed in both cases, so a wrong move is fixed with a same-day transplant); the position is non-negative.
 - **State transition**: the crop keeps its id, plant, `sownAt`, variety and notes; it takes the target `bedId` and the given position (or none), appends one `transplants` entry, refreshes its audit metadata and records `plant-instance.transplanted` (Sec. 7.3).
 - **Growth status**: a `seeded` crop becomes `planted` unless the target is a `seedbed`; `planted` and `growing` are kept.
+- **Owner**: every crop and bed of the request belongs to one owner. Otherwise the request is refused (`409`, `conflictType: differentOwner`) before the versions are checked; the batch update and removal follow the same rule.
 - **Space**: each position is checked with the placement rule of the target bed (spatial.md), against its crops and the other items going there; crops of the request that leave a bed do not occupy it, so two crops can swap beds.
 - **Sowing-day bound**: once transplanted, a sowing-day correction (`PATCH`, single or batch) may not be later than the **first** transplant (same day allowed); neither may a bought seedling's `plantedAt`.
 - **Thinning/Discarding:** a seedling discarded when thinning or pricking out is removed with the reason `thinned`; it counts as germinated in its lot's ratio, as it sprouted in the seedbed.
-- **Out of scope**: the cultivation-log `transplant` entry (left to a consumer of the event) and hardening off.
+- **Cultivation log**: each committed move automatically records a `transplant` entry in the cultivation log for that crop with its date, destination bed, origin bed and location. Hardening off remains out of scope.
 
 ---
 
@@ -131,7 +132,7 @@ Removing a crop is a soft delete that says why the crop leaves: `PlantInstance.m
 - **`mistake`, `not_germinated`, `thinned`**: no end day (`endedAt` with them is refused), growth status unchanged; they never count for rotation and the history leaves them out unless asked for with `filter[endReason]`. `not_germinated` needs a crop that never sprouted: no `germinatedAt` and no transplant.
 - A crop already removed is not found by the removal (`404`) and keeps its reason and day. The bed-deletion cascade stays a reasonless removal.
 - **Announced** ([Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion)): every accepted removal, single or batch, records `plant-instance.removed` (Sec. 7.3), staged in the outbox in the removal transaction, so the crop's pending reminders are dismissed ([reminders.md §6](./reminders.md#6-cascading-invalidation-rules)). A refused removal stages nothing; the answer (`204`, no body) is unchanged. The bed-deletion cascade and growth-status changes to `harvested` or `dead` announce nothing.
-- **Emptying a bed** ([Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion)): removing or moving out the last active crop of a bed empties it, and the bed's pending crop-dependent reminders (`watering`, `pruning`, `treatment`, `harvest`) are dismissed with `bedEmptied`; preparation reminders stay ([reminders.md §6](./reminders.md#6-cascading-invalidation-rules)). A crop only marked `harvested` or `dead` without being removed still holds the bed, and a deleted bed is never emptied. Answers unchanged.
+- **Emptying a bed** ([Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion)): removing or moving out the last active crop of a bed empties it, and the bed's pending crop-dependent reminders (`pruning`, `treatment`, `harvest`) are dismissed with `bedEmptied`; watering and preparation reminders stay ([reminders.md §6](./reminders.md#6-cascading-invalidation-rules)). A crop only marked `harvested` or `dead` without being removed still holds the bed, and a deleted bed is never emptied. Answers unchanged.
 - **No undo in this round**: a crop removed with the wrong reason or day is placed again as a new crop. The restore workflow below stays a target.
 - A crop marked `harvested` or `dead` by an update but not removed still takes its space (Sec. 5.1).
 
@@ -262,6 +263,7 @@ Spatial validation is delegated to SpatialService.
 - defines spatial container
 - defines coordinate system
 - defines collision domain
+- decides who can open the crop: the owner, or an editor of the location of the bed ([location-sharing.md](location-sharing.md)). A crop placed by an editor belongs to the owner of the bed
 
 ## 7.3 PlantInstance → Events
 

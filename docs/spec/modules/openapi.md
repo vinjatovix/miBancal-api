@@ -103,10 +103,11 @@ Future:
 
 ### 5.3 Version preconditions
 
-- `components.headers.ETag`: strong tag `"<version>"`, declared (required) on the success responses of single-resource `GET`, `POST` and `PATCH` for beds, plants and families.
-- `components.parameters.IfMatch`: required header on `PATCH /beds/{id}`, `PATCH /plants/{id}`, `PATCH /families/{idOrSlug}`, `DELETE /beds/{id}` and `DELETE /plants/{id}`. Its description and documentation pattern follow the RFC 9110 entity-tag list grammar (validation.md §3.1): lists accepted; weak or never-emitted tags → `412`; not a list → `400`; missing, empty or `*` → `428`.
-- `components.responses.PreconditionFailedError` (`412`) and `PreconditionRequiredError` (`428`) on those writes; `NotModified` (`304`) on single-resource `GET`s (accepted framework behavior).
+- `components.headers.ETag`: strong tag `"<version>"`, declared (required) on the success responses that always answer one full versioned resource. `components.headers.ReadETag` is its optional form, for tags that may carry a counter and for reads that leave the tag out when they use `fields` or `include`.
+- `components.parameters.IfMatch`: required header on every `PATCH` and `DELETE` of one versioned resource, except `DELETE /users/me`. Its description and documentation pattern follow the RFC 9110 entity-tag list grammar (validation.md §3.1): lists accepted; weak or never-emitted tags → `412`; not a list → `400`; missing, empty or `*` → `428`.
+- `components.responses.PreconditionFailedError` (`412`) and `PreconditionRequiredError` (`428`) on those writes; `NotModified` (`304`) and `components.parameters.IfNoneMatch` on every `GET` that sends an `ETag` (accepted framework behavior).
 - `ConflictError` (`409`) documents business-rule conflicts only.
+- `differentOwner` joins the `conflictType` values of `BedUpdateConflictError` and `SpatialConflictError`; it is answered before `412`.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /api/v1/beds/:id/layout` MUST declare `IfMatch`, `412`, `428` and the `ETag` response header.
 - The acceptance contract step validates response headers as well as bodies, so a missing or malformed `ETag` fails the scenario.
 
@@ -234,7 +235,7 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 
 #### Schemas
 
-- `Location` (response; includes `name`, geographic attributes, `northAngle`, `canvasDimensions`; `latitude`, `longitude` and `northAngle` are omitted when unset, never `null`; `version` always present and equal to the `ETag` of single-resource responses, so list items carry it too)
+- `Location` (response; includes `permission` and, for an editor, `ownerUsername`, `name`, geographic attributes, `northAngle`, `canvasDimensions`; `latitude`, `longitude` and `northAngle` are omitted when unset, never `null`; `version` always present and equal to the `ETag` of single-resource responses, so list items carry it too)
 - `CreateLocation`: `name` (`RequiredShortText`), optional `latitude` and `longitude` (both or neither), `northAngle` (0–359), `canvasDimensions` (`{ width, height }`); `additionalProperties: false`
 - `UpdateLocation`: JSON Merge Patch; fields `null` unsets, omitted leaves unchanged; accepts `northAngle` and `canvasDimensions`; `additionalProperties: false`
 - `LocationSummary`: lightweight projection for embedding in related resources (`id`, `name`, and `latitude` and `longitude` only when set, never `null`)
@@ -242,6 +243,28 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 - `AnomalyOutlook`: tagged union on `status` (`unavailable` | `available`) with one `EmergenceWindow` per pest model and one `WeatherRiskEntry` (days marked `WeatherRiskDay` with `inSeason` and, with criteria, `infection`; runs as `InfectionEvent`) per disease or pest with a risk season (Iteration 84aa, replacing the favourable-conditions entries of Iteration 84h); no `ETag`
 - `LayoutPlacementItem` (`id`, nullable `position`, optional `rotation`) and `UpdateLocationLayout` (`{ beds, greenhouses }`): body of `PATCH /api/v1/locations/:id/layout`; `LayoutConflictError` its `409`
 - `Greenhouse`, `GreenhouseShape`, `CreateGreenhouse`, `UpdateGreenhouse`, `GreenhouseListResponse`, `GreenhouseSummary` (in the layout)
+
+---
+
+### 6.3ter Location sharing (user) (Delivered — [Iteration 94](../../roadmap.md#iteration-94-share-a-location-with-another-user))
+
+#### Location sharing endpoints
+
+- POST /api/v1/locations/:id/invited-emails (`202`, the same for every email; `429` after 10 requests in 24 hours)
+- GET /api/v1/locations/:id/invited-emails
+- DELETE /api/v1/locations/:id/invited-emails/:invitedEmailId
+- GET /api/v1/locations/:id/editors
+- DELETE /api/v1/locations/:id/editors/:editorId
+- DELETE /api/v1/locations/:id/editors/me
+- GET /api/v1/location-invitations
+- POST /api/v1/location-invitations/:id/accept
+- POST /api/v1/location-invitations/:id/decline
+
+#### Location sharing schemas
+
+- `InviteToLocation`, `InvitationRequestAccepted`, `InvitedEmail`, `LocationEditor`, `LocationInvitation` (the last three also paginated), `GrantedLocationAccess`; `InvitationConflictError` and `AcceptInvitationConflictError` for the `409`
+- `ExportedSharedLocation`, `ExportedReceivedInvitation`, `ExportedLocationEditor`, `ExportedInvitedEmail` (personal data export)
+- the `429` of the invitation limit uses the shared `TooManyRequestsError` (§7), as the `429` of every other operation
 
 ---
 
@@ -281,24 +304,39 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 ---
 
-### 6.6 Events (user) `[TARGET STATE (Pending Iterations [70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes) & [72](../../roadmap.md#iteration-72-expose-cultivationlog-crud-endpoints))]`
+### 6.6 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-- event ingestion API
-- filtering by plantInstance / bed / type
+- record, read, list and delete the entries of [cultivation-logs.md](cultivation-logs.md)
+- an entry is never edited: there is no `PATCH` and no `PUT`, and both answer `404`
 
-#### Endpoints `[TARGET STATE (Pending [Iteration 72](../../roadmap.md#iteration-72-expose-cultivationlog-crud-endpoints))]`
+#### Endpoints
 
-- POST /api/v1/events
-- GET /api/v1/events
-- GET /api/v1/events/:id
-- PATCH /api/v1/events/:id
-- DELETE /api/v1/events/:id
+- POST /api/v1/cultivation-log-entries
+- GET /api/v1/cultivation-log-entries
+- GET /api/v1/cultivation-log-entries/:id
+- DELETE /api/v1/cultivation-log-entries/:id (no `If-Match`)
 
 #### Query parameters
 
-- filter (by type, entity references)
-- sort
-- pagination
+- `CultivationLogFilter`: `type`, `scope`, `bedId`, `plantInstanceId`, each with `eq` or `in`
+- `CultivationLogSort`: `date` only, `desc` by default
+- `CultivationLogCursorPagination`: `limit` (1 to 100, default 25) and `cursor`. It has no `page`, and `ListPagination` is not used
+
+#### Request and response schemas
+
+- `RecordCultivationLogEntryRequest` and `CultivationLogEntry`: `oneOf` with one schema per type and `type` as discriminator (`RecordCultivationLogWateringRequest`…, `CultivationLogWateringEntry`…). Each one fixes the value of `type` and the form of `details`, and only `harvest` and `pruning` know `plantId`
+- `CultivationLogEntry` response properties (`[DELIVERED (Iteration 72b)]`): entries expose immutable snapshot fields captured at recording time: `bedName` (string, the name of the bed when recorded), `locationId` (UUID string, location of the bed), and `cropsSnapshot` (array of `{ plantInstanceId: UUID, plantId: UUID }` mapping the crop and species involved). These survive bed and crop deletion so frontends can render historical context without reading deleted entities.
+- `CultivationLogPage`: `data` and `pagination` (`CultivationLogPageInfo`: `limit`, and `nextCursor` only when more entries follow)
+- a `transplant` is always about one crop: its request requires `plantInstanceId` and has no `bedId`, and its entry holds the destination as `bedId`
+- `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It never changes. A matching `If-None-Match` on the read by id answers `304`
+
+#### Schemas shared with the personal data export `[DELIVERED (Iteration 70)]`
+
+- ExportedCultivationLogEntry, CultivationLogScope, CultivationLogType, CultivationLogNotes
+- `ExportedCultivationLogEntry.plant` (Iteration 71): a `CatalogPlantReference`, present only on a bed entry that names a species; not required
+- CultivationLogDetails (`oneOf`, one schema per type): CultivationLogWateringDetails, CultivationLogFertilizationDetails, CultivationLogPruningDetails, CultivationLogHarvestDetails, CultivationLogTreatmentDetails, CultivationLogTransplantDetails, CultivationLogRecoveryDetails
+  - `CultivationLogTreatmentDetails.target` specifies the biological target fought (`pest`, `fungus`, `disease`). When `anomalySlug` is provided, `target` must be compatible with the anomaly's category: `pest` allows only `pest`; `disease` allows `fungus` or `disease`; `disorder` allows any target (`pest`, `fungus`, `disease`). Incompatible targets return HTTP 400 (`details.target`).
+- LoggedProduct (`oneOf` LoggedCatalogProduct, LoggedNamedProduct), LoggedAmount, LoggedConcentration
 
 ---
 
@@ -337,7 +375,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 #### Seed Bank Endpoints
 
 - POST /api/v1/seed-lots
-- GET /api/v1/seed-lots (paginated, filter by plantId)
+- GET /api/v1/seed-lots (paginated, filter by plantId and by locationId)
 - GET /api/v1/seed-lots/:id
 - PATCH /api/v1/seed-lots/:id
 - DELETE /api/v1/seed-lots/:id
@@ -359,6 +397,21 @@ OpenAPI MUST define:
 - ApiErrorResponse
 - status code mapping
 - field-level validation errors
+
+**Shared refusals.** Every operation MUST declare these four statuses, each one only with a `$ref` to its shared response. There are no exceptions, because the API can give these refusals before it chooses the operation:
+
+| Status | Shared response             | Cause                                                                    |
+| ------ | --------------------------- | ------------------------------------------------------------------------ |
+| `400`  | `ValidationError`           | a malformed request, or a body that cannot be read (§7.1)                |
+| `413`  | `PayloadTooLargeError`      | a body over the size limit, or a form with more than 1000 fields         |
+| `415`  | `UnsupportedMediaTypeError` | a compression or a character set that the API cannot read                |
+| `429`  | `TooManyRequestsError`      | a limit of requests by address, by account or of invitations was reached |
+
+- `tests/apps/agroApi/openapi/sharedRefusals.test.ts` checks the rule. It names each gap as `METHOD path status`, for example `GET /api/v1/health 415`.
+- `TooManyRequestsError` describes `Retry-After` and the four `RateLimit-…` headers as optional. The invitation limit sends no `Retry-After`, and the `RateLimit-…` headers of its answer describe the general limit.
+- The descriptions of the shared responses MUST be valid for any operation. Advice for one operation, such as splitting a batch after a `413`, goes in the description of that operation.
+
+A path or method the API does not serve (the root `/` included, `OPTIONS` excluded) MUST answer `404` with the `ApiErrorResponse` body `{ "message": "Not found" }` and a JSON content type, never an HTML page or a text that names the framework. This rule is stated here and is not listed per path in `openapi.yaml`, because unknown paths cannot be listed there. A method that a real path does not accept (for example `PATCH` on a cultivation log entry) MUST answer the same `404`, not `405`.
 
 ---
 
@@ -384,7 +437,9 @@ Rules:
 - no runtime value leakage or internal framework details should be exposed in validation messages
 - OpenAPI MUST define this structure exactly
 - system MUST safely handle invalid URI encoding without exposing raw URIError stack traces
-- a request body over the JSON body size limit (`JSON_BODY_LIMIT`, 1 MB by default) MUST answer `413` (`PayloadTooLargeError`), never `500`; the crop batch endpoints document it
+- a request body over the size limit (`JSON_BODY_LIMIT` or `URL_ENCODED_BODY_LIMIT`, 1 MB by default) and a form with more than 1000 fields MUST answer `413` (`PayloadTooLargeError`), never `500`
+- a body with an unsupported compression or character set MUST answer `415` (`UnsupportedMediaTypeError`), never `500`
+- a refusal given while the body is read (`400`, `413`, `415`) MUST use a fixed message for each cause under `errors.body`. It MUST NOT repeat content of the body, the received name of the compression or of the character set, or a message or code of a library (causes in [api-layer.md §6](api-layer.md#6-error-contract))
 - on routes validated with `validateRequest` (validation.md §3.2), three messages are fixed by the API instead of Zod: `"Unknown field"` (one entry per unknown field), `"Invalid format"` (a failed `.regex()` check whose message would reveal the pattern) and the `_truncated` entry added when there are more than 20 field errors; keys have no request-part prefix, the root of a part uses the part name, and keys are cut to 64 characters ending with `…` (full rules in validation.md §5). The `ValidationError.errors` description in `openapi.yaml` documents these rules; its schema shape does not change
 
 ---
@@ -404,6 +459,7 @@ For endpoints returning **204 No Content**:
 
 - contract tests validate OpenAPI compliance
 - E2E tests MUST match spec
+- every operation MUST declare the four shared refusals (§7), and an acceptance scenario sends a broken, an oversized and an unsupported body to every operation
 - no endpoint exists without OpenAPI definition
 - validation error shape MUST be covered by contract tests when finalized
 - query parameter behavior MUST be validated via contract tests when defined

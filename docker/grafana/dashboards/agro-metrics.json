@@ -124,7 +124,7 @@
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
@@ -142,19 +142,47 @@
           },
           "color": {
             "mode": "palette-classic"
-          }
+          },
+          "min": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unmatched"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "gray"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [8, 6]
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": ["max"],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
@@ -193,18 +221,19 @@
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
-              "mode": "line"
-            }
+              "mode": "line+area"
+            },
+            "axisSoftMax": 0.1
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "transparent",
                 "value": null
               },
               {
@@ -222,13 +251,17 @@
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": ["max", "lastNotNull"],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
@@ -267,7 +300,7 @@
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
@@ -292,13 +325,17 @@
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": ["max", "lastNotNull"],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
@@ -319,8 +356,8 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Duration p50 / p95 / p99 by route",
-      "description": "Request duration percentiles per route. The lines mark the 100 ms read and 150 ms write budgets.",
+      "title": "Duration p95 by route, p50 and p99 overall",
+      "description": "p95 of each route, and p50 and p99 of all the selected routes together: pick one route to see its three percentiles. The lines mark the 100 ms read and 150 ms write budgets.",
       "datasource": {
         "type": "prometheus",
         "uid": "${prometheus}"
@@ -337,11 +374,11 @@
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
-              "mode": "line"
+              "mode": "dashed"
             }
           },
           "thresholds": {
@@ -366,17 +403,63 @@
           },
           "min": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p50 overall"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [8, 6]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p99 overall"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": ["max", "lastNotNull"],
+          "sortBy": "Max",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
@@ -386,8 +469,8 @@
             "type": "prometheus",
             "uid": "${prometheus}"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=\"$environment\",job=\"agro-api\",http_route=~\"$route\"}[$__rate_interval])))",
-          "legendFormat": "p50 {{http_route}}",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=\"$environment\",job=\"agro-api\",http_route=~\"$route\"}[$__rate_interval])))",
+          "legendFormat": "p50 overall",
           "editorMode": "code",
           "range": true,
           "instant": false
@@ -410,8 +493,8 @@
             "type": "prometheus",
             "uid": "${prometheus}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=\"$environment\",job=\"agro-api\",http_route=~\"$route\"}[$__rate_interval])))",
-          "legendFormat": "p99 {{http_route}}",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=\"$environment\",job=\"agro-api\",http_route=~\"$route\"}[$__rate_interval])))",
+          "legendFormat": "p99 overall",
           "editorMode": "code",
           "range": true,
           "instant": false
@@ -467,7 +550,7 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "area",
         "textMode": "value_and_name",
         "justifyMode": "center",
@@ -519,13 +602,17 @@
         "defaults": {
           "unit": "reqps",
           "custom": {
-            "drawStyle": "line",
+            "drawStyle": "bars",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 60,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
               "mode": "off"
+            },
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
             }
           },
           "thresholds": {
@@ -539,9 +626,71 @@
           },
           "color": {
             "mode": "palette-classic"
-          }
+          },
+          "min": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^2\\d\\d$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "shades",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^4\\d\\d$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "shades",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^429$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^5\\d\\d$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "shades",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -551,7 +700,8 @@
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
@@ -573,7 +723,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Outbox lag",
-      "description": "How long the oldest pending outbox event has waited. The line marks the 5-minute alert threshold; \"No data\" means the outbox worker is not exporting or cannot measure.",
+      "description": "How long the oldest pending outbox event has waited. Orange starts at 1 minute as an early sign; red starts at the 5-minute alert threshold. \"Outbox worker not reporting\" means the worker is not exporting or cannot measure.",
       "datasource": {
         "type": "prometheus",
         "uid": "${prometheus}"
@@ -590,19 +740,23 @@
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
-              "mode": "line"
+              "mode": "line+area"
             }
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "transparent",
                 "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
               },
               {
                 "color": "red",
@@ -613,7 +767,7 @@
           "color": {
             "mode": "palette-classic"
           },
-          "noValue": "No data",
+          "noValue": "Outbox worker not reporting",
           "min": 0
         },
         "overrides": []
@@ -622,7 +776,7 @@
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": false
         },
         "tooltip": {
           "mode": "multi",
@@ -648,7 +802,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Retries by level and event",
-      "description": "Messages the consumer worker sent to each retry level, by event name.",
+      "description": "Messages the consumer worker sent to each retry level, by event name. Each bar covers at least 5 minutes, and its count is an estimate.",
       "datasource": {
         "type": "prometheus",
         "uid": "${prometheus}"
@@ -663,14 +817,19 @@
         "defaults": {
           "unit": "short",
           "custom": {
-            "drawStyle": "line",
+            "drawStyle": "bars",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 60,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisSoftMax": 5
           },
           "thresholds": {
             "mode": "absolute",
@@ -684,19 +843,24 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": ["sum"],
+          "sortBy": "Total",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
@@ -712,13 +876,14 @@
           "range": true,
           "instant": false
         }
-      ]
+      ],
+      "interval": "5m"
     },
     {
       "id": 9,
       "type": "timeseries",
       "title": "DLQ messages by event and reason",
-      "description": "Messages the consumer worker sent to the dead letter topic, by event name and reason.",
+      "description": "Messages the consumer worker sent to the dead letter topic, by event name and reason. Each bar covers at least 5 minutes, and its count is an estimate.",
       "datasource": {
         "type": "prometheus",
         "uid": "${prometheus}"
@@ -733,14 +898,19 @@
         "defaults": {
           "unit": "short",
           "custom": {
-            "drawStyle": "line",
+            "drawStyle": "bars",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 60,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisSoftMax": 5
           },
           "thresholds": {
             "mode": "absolute",
@@ -752,21 +922,27 @@
             ]
           },
           "color": {
-            "mode": "palette-classic"
+            "mode": "shades",
+            "fixedColor": "red"
           },
-          "min": 0
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": ["sum"],
+          "sortBy": "Total",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
@@ -782,7 +958,8 @@
           "range": true,
           "instant": false
         }
-      ]
+      ],
+      "interval": "5m"
     },
     {
       "id": 10,
@@ -846,7 +1023,7 @@
       "id": 12,
       "type": "timeseries",
       "title": "Consumer group joins",
-      "description": "Times the consumer worker joined its consumer group, summed across replicas. A burst means the group is rebalancing.",
+      "description": "Times the consumer worker joined its consumer group, summed across replicas. A burst means the group is rebalancing. Each bar covers at least 5 minutes, and its count is an estimate.",
       "datasource": {
         "type": "prometheus",
         "uid": "${prometheus}"
@@ -861,13 +1038,17 @@
         "defaults": {
           "unit": "short",
           "custom": {
-            "drawStyle": "line",
+            "drawStyle": "bars",
             "lineWidth": 1,
-            "fillOpacity": 10,
+            "fillOpacity": 60,
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
               "mode": "off"
+            },
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
             }
           },
           "thresholds": {
@@ -882,7 +1063,8 @@
           "color": {
             "mode": "palette-classic"
           },
-          "min": 0
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       },
@@ -890,11 +1072,12 @@
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": false
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
@@ -910,7 +1093,8 @@
           "range": true,
           "instant": false
         }
-      ]
+      ],
+      "interval": "5m"
     }
   ]
 }

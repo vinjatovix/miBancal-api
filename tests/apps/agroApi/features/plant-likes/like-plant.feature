@@ -3,7 +3,7 @@ Feature: Like and un-like a catalog plant
     I want to like and un-like plants in the shared catalog
     So that popularity reflects the community's real interest
 
-    Scenario: Liking an active plant increments the counter
+    Scenario: Liking an active plant raises the counter
         Given a family exists
         And a plant exists
         When I send a POST user request to "/api/v1/plants/<plantId>/likes" with body
@@ -31,7 +31,7 @@ Feature: Like and un-like a catalog plant
         When the plant likes consumer processes staged events
         Then the stored plant likesCount should be 1
 
-    Scenario: Un-liking a liked plant decrements the counter
+    Scenario: Un-liking a liked plant lowers the counter
         Given a family exists
         And a plant exists
         And the current user has liked the plant

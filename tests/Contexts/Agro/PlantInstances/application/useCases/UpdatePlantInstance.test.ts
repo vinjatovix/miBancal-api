@@ -18,6 +18,7 @@ import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArg
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
@@ -49,6 +50,10 @@ describe('UpdatePlantInstance', () => {
     seedLotLookup = new SeedLotLookupMock();
 
     useCase = new UpdatePlantInstance({
+      gardenAccess: gardenAccessOver({
+        bedRepository,
+        plantInstanceRepository
+      }),
       bedRepository,
       plantRepository,
       plantInstanceRepository,
@@ -465,8 +470,6 @@ describe('UpdatePlantInstance', () => {
     });
 
     it('refuses a sowing day that is not a real day before looking up the crop', async () => {
-      const read = jest.spyOn(plantInstanceRepository, 'findOwnedActiveById');
-
       const rejection = useCase.execute(
         { id: random.uuid(), sownAt: '2026-02-30' },
         user,
@@ -474,7 +477,7 @@ describe('UpdatePlantInstance', () => {
       );
 
       await expect(rejection).rejects.toBeInstanceOf(InvalidArgumentException);
-      expect(read).not.toHaveBeenCalled();
+      expect(plantInstanceRepository.anyOwnerQueries).toEqual([]);
     });
   });
 
@@ -554,8 +557,6 @@ describe('UpdatePlantInstance', () => {
     });
 
     it('refuses a planting day that is not a real day before looking up the crop', async () => {
-      const read = jest.spyOn(plantInstanceRepository, 'findOwnedActiveById');
-
       const rejection = useCase.execute(
         { id: random.uuid(), boughtSeedling: { plantedAt: '2026-02-30' } },
         user,
@@ -566,8 +567,7 @@ describe('UpdatePlantInstance', () => {
         'errors',
         'boughtSeedling.plantedAt'
       ]);
-      expect(read).not.toHaveBeenCalled();
-      read.mockRestore();
+      expect(plantInstanceRepository.anyOwnerQueries).toEqual([]);
     });
 
     it('refuses a conversion without a planting day and saves nothing', async () => {

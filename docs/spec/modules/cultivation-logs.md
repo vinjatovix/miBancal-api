@@ -1,6 +1,6 @@
-# MODULE: CULTIVATION LOGS (EVENTS SYSTEM)
+# MODULE: CULTIVATION LOGS
 
-version: 1.4.0
+version: 1.5.0
 source-spec: v1.4.0
 status: evolving
 
@@ -8,358 +8,221 @@ status: evolving
 
 ## 1. PURPOSE
 
-This module defines the cultivation logging and historical recording layer of MiBancal.
+The cultivation log is the journal of a garden: what a gardener did, to which bed or crop, and on which day.
 
-It represents all time-based actions and state changes that occur in PlantInstances over time.
+It is the source for:
 
-CultivationLogs are the foundation for:
-
-- lifecycle tracking
-- historical analysis
-- simulation
-- future prediction
+- the history of a bed and of a crop
+- the reminders that follow from the work done ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events))
+- later analysis and prediction
 
 ---
 
 ## 2. CORE CONCEPT
 
-A CultivationLog is an immutable record of something that happened in the system.
+An entry states a fact. The log is append-only:
 
-CultivationLogs are:
+- an entry is recorded once and never changes. No operation edits it;
+- its owner can delete it, for good. A mistake is corrected by deleting the entry and recording it again;
+- nothing else changes or deletes it. Moving or removing a crop, deleting a bed or a location and retiring a catalog item leave every entry as it was. Only the erasure of the account deletes the whole log.
 
-- append-only
-- time-based
-- contextual
-- linked to PlantInstances and Beds
+Recording an entry is announced with the event `cultivation-log-entry.recorded`, stored in the same transaction as the entry. Deleting one announces nothing. The event names the entry, its owner, its place, its type and its day. It carries no details and no notes ([event-bus.md §3.2](event-bus.md)).
 
----
-
-## 3. DOMAIN ROLE
-
-CultivationLogs are NOT:
-
-- business logic executors
-- state mutators
-- computation engines
-
-CultivationLogs ARE:
-
-- history records
-- inputs for derived state systems
-- simulation primitives
-- audit trail foundation
+Recording changes no bed, no crop and no reminder by itself. The reminders react to the event a moment later ([reminders.md §5](reminders.md)).
 
 ---
 
-## 4. CULTIVATIONLOG MODEL
+## 3. CURRENT STATE `[DELIVERED ([Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes), [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type), [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-### 4.1 Base CultivationLog Structure `[TARGET STATE (Pending [Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes))]`
+Delivered: the `CultivationLogEntry` aggregate, the use cases `RecordCultivationLogEntry` and `DeleteCultivationLogEntry`, the storage, and the place of the log in the personal data export and the account erasure. The code lives in `src/Contexts/Agro/CultivationLogs`.
 
-Each CultivationLog includes:
+Iteration 71 added the species of a bed entry (`plantId`, §5.2): the rule for every type and scope, the check against the plant catalog, its storage and its place in the export.
 
-- id (EventId branded UUID)
-- userId (UserId branded UUID)
-- scope (explicit enum: `'bed'` | `'instance'`) — **`[TARGET STATE (Pending [Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes))]`** (The current codebase strictly maps all logs to a specific plant instance ID and lacks a scope field).
-- bedId (BedId branded UUID) — always present to group entries physically
-- plantInstanceId (PlantInstanceId branded UUID) — mandatory only if `scope === 'instance'`; MUST NOT exist if `scope === 'bed'` (as the log targets the whole container).
-- type (discriminated union)
-- date
-- data (type-specific payload, which may contain an optional/mandatory `plantId` when `scope === 'bed'` for specific allowed log types to target a botanical species) — **`[TARGET STATE (Pending [Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes))]`**
-- notes (optional)
-- metadata (audit fields, e.g. createdAt)
+Iteration 72 added the endpoints of §9, the use cases `ListCultivationLogEntries` and `GetCultivationLogEntryById`, and the indexes of the listing filters (§7).
+
+[Iteration 72b](../../roadmap.md#iteration-72b-historical-bed-and-crop-identity-in-cultivation-log-entries) added the immutable snapshot fields `bedName`, `locationId` and `cropsSnapshot`, captured when recording the entry so historical log readings retain the bed's name and crops even after the bed or crops are deleted.
+
+[Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events) made `RecordCultivationLogEntry` announce each entry, and added the search for later work of one type (`findLaterThan`), which the reaction of the reminders uses.
 
 ---
 
-### 4.2 CultivationLog Typing (CURRENT IMPLEMENTATION)
+## 4. THE ENTRY
 
-CultivationLogs are implemented as a **fully discriminated union type system**:
+| Field             | Presence                 | Rule                                                        |
+| ----------------- | ------------------------ | ----------------------------------------------------------- |
+| `id`              | always                   | UUID given by the caller; an id in use is a conflict        |
+| `userId`          | always                   | the owner                                                   |
+| `scope`           | always                   | `bed` or `instance`                                         |
+| `bedId`           | always                   | given with scope `bed`; taken from the crop with `instance` |
+| `bedName`         | when bed existed         | snapshot of bed name at recording time                      |
+| `locationId`      | optional                 | snapshot of bed location at recording time if set           |
+| `cropsSnapshot`   | always                   | list of `{ plantInstanceId, plantId }` at recording time    |
+| `plantInstanceId` | only with `instance`     | required there, refused with `bed`                          |
+| `plantId`         | only with `bed`, by type | UUID of a catalog plant (§5.2); stored as a binary UUID     |
+| `type`            | always                   | one of the seven types of §5                                |
+| `date`            | always                   | calendar day; refused when it has not started anywhere yet  |
+| `details`         | when the entry has any   | by type (§5); an entry with no detail has no `details`      |
+| `notes`           | optional                 | trimmed, 1 to 1000 characters                               |
+| `recordedAt`      | always                   | instant of recording, from the server clock                 |
 
-- DomainEvent = union of typed integration events
-- CultivationLog<T> generic base
-- CultivationLogDataMap for payload typing
-- strict mapping in CultivationLogMapper (domain ↔ persistence)
+There is no `version` and no audit metadata, because an entry never changes. An absent value leaves no field: `null` is never stored.
 
----
+### 4.1 Scopes
 
-### 4.3 CultivationLog Types
+- `bed`: the work was done on the whole bed. The bed must be an active bed of the gardener.
+- `instance`: the work was done on one crop. The crop can be in any status, so work can still be written down after the crop was removed.
 
-#### Core lifecycle events (IMPLEMENTED)
+### 4.2 The bed of a crop entry
 
-- watering
-- fertilization
-- pruning
-- harvest
-- transplant
-- treatment
+The caller names the crop, never its bed. `PlantInstance` answers for it:
 
----
+- **Any type but `transplant`**: the bed the crop was in on `date` (`bedOn`). On the day of a move that is the destination, and the last one when several moves share a day. A day before the crop entered its first bed, or after its last day, is refused.
+- **`transplant`**: the destination of the move. The crop must have a recorded move with that day and both beds (`hasMoved`).
 
-#### Future agronomic/health events
+The bed is stored with the entry and is not computed again.
 
-- pest_detection
-- disease_detection
-- stress_signal
-- recovery (Explicitly resolves and closes an active anomaly cycle, instructing the Reminders Engine to cancel any ongoing recurring treatments).
-
----
-
-#### Future simulation events
-
-- growth_update
-- stage_transition
-
----
-
-## 5. EVENT PAYLOAD (DATA FIELD)
-
-The `data` field is strictly typed per event.
-
-### watering
-
-```ts
-{
-  amountLiters: PositiveNumber;
-}
-```
-
-### fertilization
-
-```ts
-{
-  fertilizerId: FertilizerId;
-  fertilizerType: FertilizerType;
-  method: FertilizationMethod;
-  amount: PositiveNumber;
-  concentration: PositiveNumber;
-}
-```
-
-### pruning
-
-```ts
-{
-  type: PruningType;
-  intensity: PruningIntensity;
-  plantId?: PlantId; // Optional if scope === 'bed' to target/filter a specific botanical variety in the bed; implicitly resolved if scope === 'instance'
-}
-```
-
-### harvest
-
-```ts
-{
-  yieldGrams: PositiveNumber;
-  isFinal: boolean; // `[TARGET STATE]` true if this harvest terminates the plant instance's lifecycle (triggering 'harvested' state and freeing space), false for partial/successive harvests
-  plantId?: PlantId; // Mandatory if scope === 'bed' to identify the harvested botanical variety; implicitly resolved if scope === 'instance'
-}
-```
-
-### transplant
-
-```ts
-{
-  fromBedId: BedId;
-  toBedId: BedId;
-}
-```
-
-### treatment
-
-```ts
-{
-  target: TreatmentTarget;
-  productId: ProductId;
-  dosage: PositiveNumber;
-}
-```
+**Known limit.** The last day of a removed crop is its `endedAt`. When a crop is removed as harvested or dead and the client sends no `endedAt`, the server stores the UTC day. For a gardener ahead of UTC that can be the day before their own, and an entry for their own day is then refused. The client should send the gardener's local day as `endedAt`.
 
 ---
 
-### 5.1 Agronomic Reasoning for Bed-Scoped plantId Filtering `[TARGET STATE (Pending [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type))]`
+## 5. TYPES AND DETAILS
 
-When logging events at the Bed container scope (`scope === 'bed'`), the presence of the `plantId` (botanical variety reference) is selectively allowed/required based on strict permacultural and agricultural principles:
+| `type`          | Scopes            | Required details                   | Optional details                         |
+| --------------- | ----------------- | ---------------------------------- | ---------------------------------------- |
+| `watering`      | `bed`, `instance` | none                               | `amountLiters`                           |
+| `fertilization` | `bed`, `instance` | `product`, `method`                | `amount`, `concentration`                |
+| `pruning`       | `bed`, `instance` | none                               | `kind`, `intensity`                      |
+| `harvest`       | `bed`, `instance` | none                               | `yieldGrams`                             |
+| `treatment`     | `bed`, `instance` | `target`, `product`                | `amount`, `concentration`, `anomalySlug` |
+| `transplant`    | `instance`        | `fromBedId`, `toBedId` (different) | none                                     |
+| `recovery`      | `bed`, `instance` | `anomalySlug`                      | none                                     |
 
-1. **`harvest` (Allows `plantId`):**
-   - **Reasoning:** In associated or polyculture beds (e.g., a "Milpa" polyculture of maize, beans, and squash), harvesting is a species-specific activity. A gardener harvests 2kg of Beans, not "2kg of generic Bed biomass". Allowing `plantId` enables aggregating yields of a specific crop species across the whole bed without the overhead of logging 50 individual plant-instance events.
+| Detail                       | Values                                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `amountLiters`, `yieldGrams` | number greater than 0                                                                    |
+| `amount`                     | `{ value, unit }`, with `unit` one of `g`, `kg`, `ml`, `l`                               |
+| `concentration`              | `{ value, unit }`, with `unit` one of `ml/l`, `g/l`                                      |
+| `product`                    | `{ gardenInputSlug }` for a catalog item, or `{ name }` (1 to 120 characters) for others |
+| `method`                     | `soil`, `foliar`, `fertigation`                                                          |
+| `kind`                       | `formation`, `maintenance`, `rejuvenation`                                               |
+| `intensity`                  | `low`, `moderate`, `high`                                                                |
+| `target`                     | `pest`, `fungus`, `disease`                                                              |
 
-2. **`pruning` (Allows `plantId`):**
-   - **Reasoning:** Pruning is highly specific to a plant's biological needs. In a mixed bed (e.g., tomatoes companion-planted with basil), a gardener will prune suckers on the tomatoes, but not touch the basil. Specifying `plantId` allows logging "I pruned all the tomatoes in Bed 1" as a single convenient event while maintaining accurate botanical history.
+A detail that the type does not know is refused.
 
-3. **`watering` (No `plantId` allowed):**
-   - **Reasoning:** Irrigation (drip, sprinkler, or rain) percolates into the shared soil matrix, affecting the entire container/bed ecosystem. If a gardener performs highly localized watering, it should be logged under `scope === 'instance'`. At the bed level, watering represents soil hydration, which is species-agnostic.
+- A harvest entry does not end the crop. Ending it is the removal of the crop, with its reason ([plant-instance.md](plant-instance.md)).
+- A `recovery` says that an anomaly is over. The reminders then dismiss the treatments still pending for it in the bed or crop of the entry ([reminders.md §5.4](reminders.md#54-recoveries)).
 
-4. **`fertilization` (No `plantId` allowed):**
-   - **Reasoning:** Soil fertilization (compost or granular slow-release) amends the shared sustratum of the bed, supplying nutrients to all co-habiting species. Foliar sprays or isolated targeted applications should be registered at the `instance` level. Therefore, fertilizing a Bed amends the entire bed container.
+### 5.1 Catalog items
 
-5. **`treatment` (No `plantId` allowed):**
-   - **Reasoning:** Applying ecological treatments (e.g., spraying neem oil or garlic infusion against pests) at the bed level is assumed to cover the entire vegetative canopy of that growing zone to prevent pest or pathogen spread/spores from companion plants. Localized treatments (e.g., painting a wound) must be logged as `instance` events.
+`gardenInputSlug` and `anomalySlug` must name an active item when the entry is recorded. The entry keeps the slug after the item is retired.
 
----
+A treatment that names an anomaly must aim at something that fits its category:
 
-## 6. EVENT PRINCIPLES
+| Category of the anomaly | Targets accepted            |
+| ----------------------- | --------------------------- |
+| `pest`                  | `pest`                      |
+| `disease`               | `fungus`, `disease`         |
+| `disorder`              | `pest`, `fungus`, `disease` |
 
-### 6.1 Immutability
+### 5.2 `plantId` in bed entries `[DELIVERED ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type))]`
 
-Once created, an event MUST NOT be modified.
+An entry with scope `bed` names the species it was about, as its type allows. With scope `instance` the crop already gives the species, so the entry MUST NOT name one.
 
-### 6.2 Append-only log
+| `type`          | Scope `bed`    | Scope `instance` |
+| --------------- | -------------- | ---------------- |
+| `harvest`       | required       | refused          |
+| `pruning`       | optional       | refused          |
+| `watering`      | refused        | refused          |
+| `fertilization` | refused        | refused          |
+| `treatment`     | refused        | refused          |
+| `recovery`      | refused        | refused          |
+| `transplant`    | (no bed scope) | refused          |
 
-Events form a chronological log per PlantInstance.
+1. **`harvest` (required).** In a mixed bed (for example maize, beans and squash) a gardener harvests 2 kg of beans, not 2 kg of bed. With the species, yields add up across the bed without one entry per plant.
+2. **`pruning` (optional).** A gardener prunes the tomatoes of a bed and leaves the basil alone. The species lets one entry say so.
+3. **`watering` (refused).** Water soaks into the soil that the whole bed shares. Watering one plant is an entry with scope `instance`.
+4. **`fertilization` (refused).** It amends the soil that every species of the bed shares. A spray on one plant is an entry with scope `instance`.
+5. **`treatment` (refused).** A treatment at bed level covers all the plants of the bed, to keep the problem from spreading. A local treatment is an entry with scope `instance`.
+6. **`recovery` (refused).** The anomaly is over for the bed, whatever species it hit. A crop that recovers is an entry with scope `instance`.
 
-### 6.3 Determinism
+Checks, in this order after the target: the presence rule of the table, then the shape (a text, then a UUID). The use case then reads the catalog: `plantId` MUST name an active plant when the entry is recorded. Every refusal is an `InvalidArgumentException` with the field key `plantId`. The plant does not need a crop in the bed.
 
-Given the same event sequence, derived state MUST be reproducible.
-
-### 6.4 Traceability
-
-Every event MUST be traceable to:
-
-- user (actor)
-- PlantInstance
-- Bed
-
----
-
-### 6.5 Decoupled Event Bus & Practice Usecase (Kafka) `[TARGET STATE (Pending Iterations [47](../../roadmap.md#iteration-47-write-domain-events-to-outbox-within-transactions), [48](../../roadmap.md#iteration-48-implement-mongodb-change-stream-tailer-for-outbox) & [50](../../roadmap.md#iteration-50-implement-consumer-idempotence-with-ttl-store))]`
-
-To maintain clean architecture boundaries, cross-module notifications (such as notifying the reminders module when a plant is soft-deleted or an agricultural event is logged) are propagated using an asynchronous event-driven pub/sub architecture.
-
-To prevent conflation between the Agricultural Event logs (this module) and the underlying messaging system:
-
-- All asynchronous messaging, Event Bus ports, Kafka adapters, transactional Outbox guarantees, dynamic partitioning keys, and retry topics are defined centrally in:
-  > See **Module: Distributed Event Bus (event-bus.md)**
-
----
-
-## 7. EVENT INFRASTRUCTURE (CURRENT STATE)
-
-### Implemented
-
-- Strongly typed discriminated union (`DomainEvent`)
-- Domain ↔ persistence mapper (`EventMapper`)
-- Persistence document model (`EventDocument`)
-- Value objects & Branded IDs:
-  - Branded IDs (`EventId`, `FertilizerId`, `ProductId`, `PlantId`, `BedId`)
-  - `PositiveNumber`
-
-- Domain factories (test mothers)
-- Unit tests covering full mapping roundtrip
+The entry keeps its `plantId` after the plant is retired. Reading a stored entry applies the presence rule again and does not read the catalog.
 
 ---
 
-### Partial / evolving
+## 6. ORDER
 
-- repository layer (not defined yet)
-- query model for time-series access
-- validation layer per event type (beyond TS + VO constraints)
-- No dedicated event processing layer beyond persistence + mapping
+The log is read by `date`, then by `recordedAt`, then by `id`. The id alone does not give the order: the caller provides it, and a gardener can write down today what they did last week.
 
----
-
-### Missing / future
-
-- EventRepository abstraction
+The listing gives the newest entries first by default. The direction applies to the three fields together. `CultivationLogEntry.position` holds them, and a page starts right after a position, whether the entry that stood there still exists or not.
 
 ---
 
-## 8. RELATIONSHIPS
+## 7. PERSISTENCE
 
-### 8.1 Event → PlantInstance
+Collection `cultivation_log_entries`, one document per entry. Four indexes serve it, and each one ends in the order of §6:
 
-- Events are linked to PlantInstance via `plantInstanceId`
-- Used for historical traceability
-- PlantInstance is NOT derived from events in current architecture
+| Index                                                 | Serves                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------- |
+| `cultivation_log_entries_userId_date`                 | the whole log, the filter by `scope`, the export, the erasure |
+| `cultivation_log_entries_userId_type_date`            | the filter by `type`, the search for later work of one type   |
+| `cultivation_log_entries_userId_bedId_date`           | the filter by `bedId`                                         |
+| `cultivation_log_entries_userId_plantInstanceId_date` | the filter by `plantInstanceId`                               |
 
-### 8.2 Event → Bed
-
-- Events reference Bed via `bedId`
-- Bed acts as a contextual location reference for the event.
-- **Crop Rotation Chronological Source `[TARGET STATE (Pending [Iteration 77](../../roadmap.md#iteration-77-compute-36-month-family-occupancy-via-db-aggregation))]`:** The collection of cultivation events linked to a given Bed is used as the chronological log history to evaluate crop rotation heuristics. The system queries events recorded in the last 36 months to verify whether sequential family repetitions (e.g., planting Solanaceae repeatedly) have occurred, generating non-blocking soil-restorative rotation suggestions.
-
-This means:
-Events are tagged with where they happened, not that Bed has behavior here.
-
-### 8.3 Event → Plant
-
-- Indirect relationship through PlantInstance
-
-### 8.4 Event → User
-
-- Every event is attributable to a user (actor)
+The last three come from the migration `20261219120000-create-cultivation-log-entries-filter-indexes`. The mapping and the indexes are described in [persistence.md](persistence.md) (§6.4 and the index table).
 
 ---
 
-## 9. CURRENT IMPLEMENTATION STATUS
+## 8. PERSONAL DATA
 
-### Implemented (actual state)
+The log belongs to the gardener:
 
-- Fully typed event system (discriminated unions)
-- strict EventMapper (domain ↔ persistence)
-- persistence schema aligned with domain model
-- value objects enforcing invariants
-- test coverage for mapping correctness
+- the personal data export has the section `cultivationLogEntries`, with every entry in the order of §6 and without `userId` ([auth.md](auth.md) §3.7);
+- an entry that names a species gets `plant` in the export, with the id and both catalog names, like the plant of a crop. A plant the catalog no longer holds is given by its id only. The export has no `plantId` field;
+- the erasure of the account deletes every entry ([auth.md](auth.md) §7.1).
 
 ---
 
-### Partial
+## 9. ENDPOINTS `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-- event validation layer per type not formalize
+Path `/api/v1/cultivation-log-entries`. Every operation needs a signed-in gardener and acts only on their entries. An entry of another gardener answers `404`, as an unknown id does.
 
----
+| Operation            | Answer                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| `POST /`             | `201` with the entry; `400` for a broken rule, `404` for the bed or the crop, `409` for an id in use |
+| `GET /`              | `200` with a page of the log, filtered by `type`, `scope`, `bedId` and `plantInstanceId`             |
+| `GET /{id}`          | `200` with the entry                                                                                 |
+| `DELETE /{id}`       | `204`; the entry is gone for good                                                                    |
+| `PATCH`, `PUT /{id}` | no route: `404`, and the entry does not change                                                       |
 
-### Missing
+- A response never holds `userId` nor `null`. An absent value has no field.
+- The listing is paged by cursor, without totals ([query-dsl-contract.md](query-dsl-contract.md) §6.2).
+- A filter by `bedId` matches the bed that the entry holds, so it finds bed entries and crop entries. A transplant matches its destination, not the bed the crop left.
+- The request schema checks only the shape. The rules of §4 and §5 stay in the domain.
 
-- repository abstraction
-- Improve querying of event history (filters, ranges)
-- Add aggregation helpers for analytics (optional)
-
----
-
-## 10. RULES
-
-- Events MUST be immutable
-- Events MUST NOT contain business logic
-- Events MUST NOT directly modify state
-- Events MUST be append-only
-- Events MUST reference PlantInstance and Bed
-- Event payload MUST be type-safe per event type
+The contract is in [openapi.md](openapi.md) (§6.6).
 
 ---
 
-## 11. BOUNDARY RULES (CRITICAL)
+## 10. RELATION TO OTHER MODULES
 
-Events module:
-
-- MUST NOT depend on API layer
-- MUST NOT depend on UI layer
-- MUST NOT depend on infrastructure specifics (DB engines, frameworks)
-- MUST remain domain-level only
-- MUST only expose domain contracts and types
-
----
-
-## 12. RELATION TO OTHER MODULES
-
-### Depends on
-
-- PlantInstance module
-- Bed module
-- User module
-- Shared kernel (Value Objects, Errors)
-
-### Feeds into (future systems)
-
-- State-Based Reminders Engine (treatment/fertilization events passively trigger explicit pending `Reminder` records in the application layer; editing (`PATCH`) a historical Event triggers automatic recalculation, shifting, or invalidation of associated pending Reminders in cascade)
-- Simulation system
-- Analytics system
-- Recommendation engine
-- Time-series query layer
+| Module                                 | Relation                                                                                                                                                                                    |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [bed.md](bed.md)                       | an entry names the bed where the work was done                                                                                                                                              |
+| [plant-instance.md](plant-instance.md) | a crop entry names its crop; the crop says in which bed it was                                                                                                                              |
+| [knowledge.md](knowledge.md)           | an entry can name a garden input and an anomaly by slug                                                                                                                                     |
+| [plant.md](plant.md)                   | a bed entry can name a catalog plant by id; the entry keeps the id after the plant is retired                                                                                               |
+| [reminders.md](reminders.md)           | the reminders react to a recorded entry: they are completed, dismissed or planned (reminders.md §5)                                                                                         |
+| Crop rotation and soil fatigue         | computed from the stays of the crops (`PlantInstance.endedStays()`), not from this log ([Iteration 77](../../roadmap.md#iteration-77-compute-36-month-family-occupancy-via-db-aggregation)) |
 
 ---
 
-## 13. FINAL NOTE
+## 11. RULES
 
-Events are what turn MiBancal from a CRUD system into a temporal model.
-
-Without events: data
-With events: time, causality, and simulation capability
+- An entry MUST NOT be modified after it is recorded.
+- An entry MUST hold the bed where the work was done, and a crop only with scope `instance`.
+- An entry MUST name a species only as §5.2 allows for its scope and type.
+- Recording or deleting an entry MUST NOT change a bed, a crop or a reminder in the same operation.
+- The domain of the log MUST NOT depend on the API, the storage or a framework.

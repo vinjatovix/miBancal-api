@@ -1,0 +1,622 @@
+import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
+import { RecordCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
+import type { RecordCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/RecordCultivationLogEntryInput.js';
+import type { CultivationLogType } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import { CultivationLogEntryRecorded } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/events/index.js';
+import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
+import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
+import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import type { EventBus } from '../../../../../../src/Contexts/shared/application/eventBus/index.js';
+import {
+  DomainConflictException,
+  DomainNotFoundException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import type { DomainEvent } from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
+import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
+import { AnomalyRepositoryMock } from '../../../Anomalies/__mocks__/AnomalyRepositoryMock.js';
+import { AnomalyScenarios } from '../../../Anomalies/domain/mothers/AnomalyScenarios.js';
+import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
+import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { GardenInputRepositoryMock } from '../../../GardenInputs/__mocks__/GardenInputRepositoryMock.js';
+import { GardenInputMother } from '../../../GardenInputs/domain/mothers/GardenInputMother.js';
+import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
+import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
+import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
+import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
+import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
+import { CultivationLogEntryRepositoryMock } from '../../__mocks__/CultivationLogEntryRepositoryMock.js';
+import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
+
+const NOW = new Date('2026-12-10T18:20:00.000Z');
+const GARDEN_INPUT_FIELD = 'details.product.gardenInputSlug';
+const ANOMALY_FIELD = 'details.anomalySlug';
+
+describe('RecordCultivationLogEntry', () => {
+  let cultivationLogEntryRepository: CultivationLogEntryRepositoryMock;
+  let bedRepository: BedRepositoryMock;
+  let locationRepository: LocationRepositoryMock;
+  let plantInstanceRepository: PlantInstanceRepositoryMock;
+  let plantRepository: PlantRepositoryMock;
+  let activePlant: Plant;
+  let gardenInputRepository: GardenInputRepositoryMock;
+  let anomalyRepository: AnomalyRepositoryMock;
+  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let eventBus: EventBus;
+  let unitOfWork: UnitOfWorkMock;
+  let useCase: RecordCultivationLogEntry;
+
+  beforeEach(() => {
+    cultivationLogEntryRepository = new CultivationLogEntryRepositoryMock();
+    bedRepository = new BedRepositoryMock();
+    locationRepository = new LocationRepositoryMock();
+    plantInstanceRepository = new PlantInstanceRepositoryMock();
+    plantRepository = new PlantRepositoryMock();
+    activePlant = PlantFactory.create();
+    plantRepository.addToStorage(activePlant);
+    gardenInputRepository = new GardenInputRepositoryMock();
+    anomalyRepository = new AnomalyRepositoryMock();
+    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
+    eventBus = { publish, subscribe: jest.fn() };
+    unitOfWork = new UnitOfWorkMock();
+    useCase = new RecordCultivationLogEntry({
+      cultivationLogEntryRepository,
+      bedRepository,
+      locationRepository,
+      plantInstanceRepository,
+      plantRepository,
+      gardenInputRepository,
+      anomalyRepository,
+      eventBus,
+      unitOfWork,
+      clock: () => NOW
+    });
+  });
+
+  const ownedBed = (): Bed => {
+    const bed = BedFactory.create();
+    bedRepository.addToStorage(bed);
+    return bed;
+  };
+
+  const foreignBed = (): Bed => BedFactory.create({ id: ownedBed().id });
+
+  const ownedCrop = (crop = PlantInstanceMother.create()): PlantInstance => {
+    plantInstanceRepository.addToStorage(crop);
+    return crop;
+  };
+
+  const onBed = (
+    { id: bedId, userId }: Pick<Bed, 'id' | 'userId'>,
+    type: CultivationLogType = 'watering',
+    overrides: Partial<RecordCultivationLogEntryInput> = {}
+  ): RecordCultivationLogEntryInput => {
+    const input = CultivationLogEntryMother.input(
+      { type, scope: 'bed' },
+      { bedId, userId }
+    );
+
+    return {
+      ...input,
+      ...(input.plantId !== undefined && { plantId: activePlant.id }),
+      ...overrides
+    };
+  };
+
+  const onCrop = (
+    { id: plantInstanceId, userId }: Pick<PlantInstance, 'id' | 'userId'>,
+    type: CultivationLogType = 'watering',
+    overrides: Partial<RecordCultivationLogEntryInput> = {}
+  ): RecordCultivationLogEntryInput =>
+    CultivationLogEntryMother.input(
+      { type, scope: 'instance' },
+      { plantInstanceId, userId, ...overrides }
+    );
+
+  const catalogHolds = (...slugs: ('gardenInput' | 'anomaly')[]): void => {
+    if (slugs.includes('gardenInput')) {
+      gardenInputRepository.addToStorage(
+        GardenInputMother.domainBase({
+          slug: CultivationLogEntryMother.GARDEN_INPUT_SLUG
+        })
+      );
+    }
+    if (slugs.includes('anomaly')) {
+      anomalyRepository.addToStorage(
+        AnomalyScenarios.domainBase({
+          slug: CultivationLogEntryMother.ANOMALY_SLUG
+        })
+      );
+    }
+  };
+
+  const expectNothingStored = (): void => {
+    expect(cultivationLogEntryRepository.stored()).toEqual([]);
+    expect(publish).not.toHaveBeenCalled();
+  };
+
+  const expectNothingRead = (): void => {
+    bedRepository.assertReadCalledTimes('findOwnedActiveById', 0);
+    expect(plantInstanceRepository.ownedByIdQueries).toEqual([]);
+    gardenInputRepository.assertFindActiveBySlugNotCalled();
+    anomalyRepository.assertFindActiveBySlugNotCalled();
+  };
+
+  describe('announcing the entry', () => {
+    it('stores the entry and publishes its one event inside the same unit', async () => {
+      const write = unitOfWork.trace(
+        'store',
+        cultivationLogEntryRepository.create.bind(cultivationLogEntryRepository)
+      );
+      jest
+        .spyOn(cultivationLogEntryRepository, 'create')
+        .mockImplementation(write);
+      publish.mockImplementation(
+        unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
+      );
+
+      const entry = await useCase.execute(onBed(ownedBed()));
+
+      expect(unitOfWork.runCount).toBe(1);
+      expect(unitOfWork.tracedCalls).toEqual([
+        { name: 'store', insideUnit: true, unit: 1 },
+        { name: 'publish', insideUnit: true, unit: 1 }
+      ]);
+      expect(publish.mock.calls).toEqual([
+        [
+          [
+            expect.objectContaining({
+              eventName: 'cultivation-log-entry.recorded',
+              aggregateId: entry.id,
+              occurredAt: NOW
+            })
+          ]
+        ]
+      ]);
+      expect(entry.pullDomainEvents()).toEqual([]);
+    });
+
+    it('publishes the event again when the unit of work runs its work twice', async () => {
+      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+        await work();
+        return work();
+      });
+      jest
+        .spyOn(cultivationLogEntryRepository, 'create')
+        .mockResolvedValue(undefined);
+
+      await useCase.execute(onBed(ownedBed()));
+
+      expect(publish.mock.calls.map(([events]) => events)).toEqual([
+        [expect.any(CultivationLogEntryRecorded)],
+        [expect.any(CultivationLogEntryRecorded)]
+      ]);
+    });
+  });
+
+  describe('for a bed', () => {
+    it('stores and returns a watering of 10 litres', async () => {
+      const bed = ownedBed();
+      const input = onBed(bed);
+
+      const entry = await useCase.execute(input);
+
+      expect(entry.toPrimitives()).toEqual({
+        ...input,
+        bedName: bed.name.value,
+        locationId: bed.locationId,
+        locationName: null,
+        originBedName: null,
+        cropsSnapshot: [],
+        recordedAt: NOW
+      });
+      expect(cultivationLogEntryRepository.stored()).toEqual([entry]);
+    });
+
+    it('holds no details for a watering without litres', async () => {
+      const entry = await useCase.execute(
+        onBed(ownedBed(), 'watering', { details: undefined })
+      );
+
+      expect(entry.toPrimitives()).not.toHaveProperty('details');
+    });
+
+    it.each([
+      ['of another gardener', (): Bed => foreignBed()],
+      ['that does not exist', (): Bed => BedFactory.create()],
+      [
+        'that was deleted',
+        (): Bed => {
+          const bed = BedFactory.create({ deleted: true, deletedAt: NOW });
+          bedRepository.addToStorage(bed);
+          return bed;
+        }
+      ]
+    ])('refuses a bed %s as not found', async (_label, bedOf) => {
+      await expect(useCase.execute(onBed(bedOf()))).rejects.toBeInstanceOf(
+        DomainNotFoundException
+      );
+      expectNothingStored();
+    });
+
+    it('refuses to name a crop too', async () => {
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          onBed(ownedBed(), 'watering', { plantInstanceId: ownedCrop().id })
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['plantInstanceId']);
+      expectNothingStored();
+    });
+
+    it('refuses an invalid entry before it looks for its bed', async () => {
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(onBed(BedFactory.create(), 'treatment', { notes: ' ' }))
+      );
+
+      expect(Object.keys(errors)).toEqual(['notes']);
+      expectNothingRead();
+    });
+
+    it('refuses an id in use and keeps the first entry', async () => {
+      const bed = ownedBed();
+      const first = await useCase.execute(onBed(bed));
+
+      await expect(
+        useCase.execute(onBed(bed, 'pruning', { id: first.id }))
+      ).rejects.toBeInstanceOf(DomainConflictException);
+      expect(cultivationLogEntryRepository.stored()).toEqual([first]);
+      expect(publish).toHaveBeenCalledTimes(1);
+    });
+
+    it('stores two identical waterings of one day', async () => {
+      const bed = ownedBed();
+
+      await useCase.execute(onBed(bed));
+      await useCase.execute(onBed(bed));
+
+      expect(cultivationLogEntryRepository.stored()).toHaveLength(2);
+    });
+  });
+
+  describe('for a crop', () => {
+    it('stores the crop and the bed it was in, and leaves the crop as it was', async () => {
+      const crop = ownedCrop();
+      const before = crop.toPrimitives();
+      const input = onCrop(crop, 'harvest');
+
+      const entry = await useCase.execute(input);
+
+      expect(entry.toPrimitives()).toEqual({
+        ...input,
+        bedId: crop.bedId,
+        bedName: null,
+        locationId: null,
+        locationName: null,
+        originBedName: null,
+        cropsSnapshot: [
+          {
+            plantInstanceId: crop.id,
+            plantId: crop.plantId
+          }
+        ],
+        recordedAt: NOW
+      });
+      expect(
+        plantInstanceRepository.getStored(crop.id)?.toPrimitives()
+      ).toEqual(before);
+      expect(plantInstanceRepository.saveCalls).toEqual([]);
+      bedRepository.assertSaveNotCalled();
+      bedRepository.assertUpdateNotCalled();
+    });
+
+    it('captures bed name, location and crop species in the snapshot when recording on a crop', async () => {
+      const bed = ownedBed();
+      const location = LocationFactory.domainBase({ userId: bed.userId });
+      locationRepository.addToStorage(location);
+      const bedWithLocation = BedFactory.create({
+        id: bed.id,
+        userId: bed.userId,
+        name: bed.name,
+        locationId: location.id
+      });
+      bedRepository.addToStorage(bedWithLocation);
+      const crop = ownedCrop(
+        PlantInstanceMother.create({ bedId: bed.id, userId: bed.userId })
+      );
+      const input = onCrop(crop, 'pruning');
+
+      const entry = await useCase.execute(input);
+
+      expect(entry.bedName).toBe(bed.name.value);
+      expect(entry.locationId).toBe(location.id);
+      expect(entry.locationName).toBe(location.name);
+      expect(entry.cropsSnapshot).toEqual([
+        {
+          plantInstanceId: crop.id,
+          plantId: crop.plantId
+        }
+      ]);
+    });
+
+    it('resolves historical bedName even when the bed was soft-deleted', async () => {
+      const bed = BedFactory.create({ deleted: true, deletedAt: NOW });
+      bedRepository.addToStorage(bed);
+      const crop = ownedCrop(
+        PlantInstanceMother.create({ bedId: bed.id, userId: bed.userId })
+      );
+      const input = onCrop(crop, 'watering');
+
+      const entry = await useCase.execute(input);
+
+      expect(entry.bedName).toBe(bed.name.value);
+    });
+
+    it('resolves originBedName when recording a transplant on a crop', async () => {
+      const destinationBed = ownedBed();
+      const originBed = BedFactory.create({ userId: destinationBed.userId });
+      bedRepository.addToStorage(originBed);
+      const moveDate = '2026-11-01';
+      const crop = ownedCrop(
+        PlantInstanceMother.withTransplants(
+          [originBed.id, destinationBed.id],
+          [moveDate],
+          { userId: destinationBed.userId }
+        )
+      );
+      const input = onCrop(crop, 'transplant', {
+        date: moveDate,
+        details: { fromBedId: originBed.id, toBedId: destinationBed.id }
+      });
+
+      const entry = await useCase.execute(input);
+
+      expect(entry.originBedName).toBe(originBed.name.value);
+      expect(entry.bedName).toBe(destinationBed.name.value);
+    });
+
+    it('accepts a removed crop on the last day of its stay', async () => {
+      const crop = ownedCrop(
+        PlantInstanceMother.removedWith(CropEndReason.HARVESTED)
+      );
+
+      const entry = await useCase.execute(
+        onCrop(crop, 'harvest', { date: PlantInstanceMother.DEFAULT_ENDED_AT })
+      );
+
+      expect(entry.bedId).toBe(crop.bedId);
+    });
+
+    it('refuses a crop of another gardener and a missing one as not found', async () => {
+      const foreign = PlantInstanceMother.create({ id: ownedCrop().id });
+
+      for (const crop of [foreign, PlantInstanceMother.create()]) {
+        await expect(useCase.execute(onCrop(crop))).rejects.toBeInstanceOf(
+          DomainNotFoundException
+        );
+      }
+      expectNothingStored();
+    });
+
+    it.each([
+      ['without a crop', { plantInstanceId: undefined }, 'plantInstanceId'],
+      ['that gives a bed', { bedId: randomBedId() }, 'bedId']
+    ])(
+      'refuses an entry %s before anything is read',
+      async (_label, overrides, field) => {
+        const errors = await rejectedArgumentErrorsOf(
+          useCase.execute(onCrop(ownedCrop(), 'watering', overrides))
+        );
+
+        expect(Object.keys(errors)).toEqual([field]);
+        expectNothingRead();
+        expectNothingStored();
+      }
+    );
+
+    it('refuses a day the crop was in no bed before it reads the catalog', async () => {
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          onCrop(ownedCrop(), 'treatment', { date: '2026-02-01' })
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['date']);
+      gardenInputRepository.assertFindActiveBySlugNotCalled();
+      anomalyRepository.assertFindActiveBySlugNotCalled();
+      expectNothingStored();
+    });
+  });
+
+  describe('the species of a bed entry', () => {
+    const expectRefusedOnItsPlant = async (
+      input: RecordCultivationLogEntryInput
+    ): Promise<void> => {
+      const errors = await rejectedArgumentErrorsOf(useCase.execute(input));
+
+      expect(Object.keys(errors)).toEqual(['plantId']);
+      expectNothingStored();
+    };
+
+    it.each(['harvest', 'pruning'] as const)(
+      'stores a %s that names an active plant, read once from the catalog',
+      async (type) => {
+        const entry = await useCase.execute(
+          onBed(ownedBed(), type, { plantId: activePlant.id })
+        );
+
+        expect(entry.toPrimitives().plantId).toBe(activePlant.id);
+        expect(cultivationLogEntryRepository.stored()).toEqual([entry]);
+        plantRepository.assertReadCalledTimes('findActiveById', 1);
+        plantRepository.assertFindActiveByIdHasBeenCalledWith(activePlant.id);
+      }
+    );
+
+    it.each(['harvest', 'pruning'] as const)(
+      'refuses a %s that names a plant the catalog does not hold',
+      async (type) => {
+        await expectRefusedOnItsPlant(
+          onBed(ownedBed(), type, { plantId: randomPlantId() })
+        );
+      }
+    );
+
+    it('refuses a harvest that names no plant before anything is read', async () => {
+      await expectRefusedOnItsPlant(
+        onBed(ownedBed(), 'harvest', { plantId: undefined })
+      );
+      expectNothingRead();
+      plantRepository.assertFindActiveByIdNotCalled();
+    });
+
+    it('stores a pruning that names no plant without reading the catalog', async () => {
+      const entry = await useCase.execute(
+        onBed(ownedBed(), 'pruning', { plantId: undefined })
+      );
+
+      expect(entry.toPrimitives()).not.toHaveProperty('plantId');
+      expect(cultivationLogEntryRepository.stored()).toEqual([entry]);
+      plantRepository.assertFindActiveByIdNotCalled();
+    });
+
+    it.each(['watering', 'fertilization', 'treatment', 'recovery'] as const)(
+      'refuses a %s that names a plant before anything is read',
+      async (type) => {
+        await expectRefusedOnItsPlant(
+          onBed(ownedBed(), type, { plantId: activePlant.id })
+        );
+        expectNothingRead();
+        plantRepository.assertFindActiveByIdNotCalled();
+      }
+    );
+
+    it.each([
+      ['of another gardener', (): Bed => foreignBed()],
+      ['that does not exist', (): Bed => BedFactory.create()]
+    ])(
+      'refuses a bed %s as not found before it reads the catalog',
+      async (_label, bedOf) => {
+        await expect(
+          useCase.execute(onBed(bedOf(), 'harvest'))
+        ).rejects.toBeInstanceOf(DomainNotFoundException);
+        plantRepository.assertFindActiveByIdNotCalled();
+        expectNothingStored();
+      }
+    );
+
+    it('refuses a harvest of a crop that names a plant', async () => {
+      await expectRefusedOnItsPlant(
+        onCrop(ownedCrop(), 'harvest', { plantId: activePlant.id })
+      );
+    });
+
+    it('stores a harvest of a crop that names no plant', async () => {
+      const entry = await useCase.execute(onCrop(ownedCrop(), 'harvest'));
+
+      expect(entry.toPrimitives()).not.toHaveProperty('plantId');
+      plantRepository.assertFindActiveByIdNotCalled();
+    });
+  });
+
+  describe('catalog items', () => {
+    const DELETED_GARDEN_INPUT = GardenInputMother.domainBase({
+      slug: CultivationLogEntryMother.GARDEN_INPUT_SLUG,
+      status: 'deleted',
+      deletedAt: NOW
+    });
+    const DELETED_ANOMALY = AnomalyScenarios.domainDeleted({
+      slug: CultivationLogEntryMother.ANOMALY_SLUG
+    });
+
+    it.each(['fertilization', 'treatment'] as const)(
+      'refuses a %s with a garden input that is missing or deleted',
+      async (type) => {
+        catalogHolds('anomaly');
+        const bed = ownedBed();
+
+        const missing = await rejectedArgumentErrorsOf(
+          useCase.execute(onBed(bed, type))
+        );
+        gardenInputRepository.addToStorage(DELETED_GARDEN_INPUT);
+        const deleted = await rejectedArgumentErrorsOf(
+          useCase.execute(onBed(bed, type))
+        );
+
+        expect(Object.keys(missing)).toEqual([GARDEN_INPUT_FIELD]);
+        expect(Object.keys(deleted)).toEqual([GARDEN_INPUT_FIELD]);
+        expectNothingStored();
+      }
+    );
+
+    it('stores a product given by its name without reading the garden inputs', async () => {
+      const details = CultivationLogEntryMother.detailsOf(
+        'fertilization',
+        'minimum'
+      );
+
+      const entry = await useCase.execute(
+        onBed(ownedBed(), 'fertilization', { details })
+      );
+
+      expect(entry.details).toEqual(details);
+      gardenInputRepository.assertFindActiveBySlugNotCalled();
+    });
+
+    it.each(['treatment', 'recovery'] as const)(
+      'refuses a %s that names an anomaly missing or deleted',
+      async (type) => {
+        catalogHolds('gardenInput');
+        const bed = ownedBed();
+
+        const missing = await rejectedArgumentErrorsOf(
+          useCase.execute(onBed(bed, type))
+        );
+        anomalyRepository.addToStorage(DELETED_ANOMALY);
+        const deleted = await rejectedArgumentErrorsOf(
+          useCase.execute(onBed(bed, type))
+        );
+
+        expect(Object.keys(missing)).toEqual([ANOMALY_FIELD]);
+        expect(Object.keys(deleted)).toEqual([ANOMALY_FIELD]);
+        expectNothingStored();
+      }
+    );
+
+    it('blames the garden input when the anomaly is missing too', async () => {
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(onBed(ownedBed(), 'treatment'))
+      );
+
+      expect(Object.keys(errors)).toEqual([GARDEN_INPUT_FIELD]);
+    });
+
+    it('refuses a target that does not fit the category of the anomaly', async () => {
+      catalogHolds('gardenInput', 'anomaly');
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          onBed(ownedBed(), 'treatment', {
+            details: {
+              ...CultivationLogEntryMother.detailsOf('treatment'),
+              target: 'fungus'
+            }
+          })
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['details.target']);
+      expectNothingStored();
+    });
+
+    it('refuses a bed of another gardener before a missing garden input', async () => {
+      await expect(
+        useCase.execute(onBed(foreignBed(), 'treatment'))
+      ).rejects.toBeInstanceOf(DomainNotFoundException);
+      gardenInputRepository.assertFindActiveBySlugNotCalled();
+    });
+  });
+});

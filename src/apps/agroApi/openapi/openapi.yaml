@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: MiBancal API
-  version: 2.1.0
+  version: 2.2.0
   description: API for managing plants and user authentication in the MiBancal application.
   termsOfService: http://example.com/terms/
   contact:
@@ -29,6 +29,8 @@ tags:
     description: Endpoints for managing garden beds.
   - name: Locations
     description: Endpoints for managing a user's growing locations (geographic context).
+  - name: LocationSharing
+    description: Invitations and editors of the locations shared between two accounts.
   - name: PlantInstances
     description: Endpoints for managing crop instances in beds.
   - name: Users
@@ -41,6 +43,8 @@ tags:
     description: Authenticated weather forecast and durable daily history for a coordinate.
   - name: Reminders
     description: A gardener's care tasks for a bed or a crop, with their due day and state.
+  - name: CultivationLogEntries
+    description: The journal of the work a gardener did on a bed or on a crop.
   - name: Greenhouses
     description: Greenhouses drawn on the canvas of one of the user's locations.
   - name: SeedLots
@@ -63,6 +67,14 @@ paths:
                 properties:
                   status:
                     type: string
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/auth/register:
@@ -99,6 +111,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/auth/activate:
@@ -123,6 +141,12 @@ paths:
           description: Email validated. Log in with `/auth/login`.
         '400':
           $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/auth/password/forgot:
@@ -151,6 +175,12 @@ paths:
             its way.
         '400':
           $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/auth/password/reset:
@@ -178,6 +208,12 @@ paths:
           description: Password reset completed successfully. No body.
         '400':
           $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/auth/login:
@@ -210,6 +246,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/auth/google:
@@ -281,6 +323,12 @@ paths:
                     example: Invalid Google token
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -362,6 +410,12 @@ paths:
                     example: Invalid GitHub authorization
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -388,8 +442,16 @@ paths:
                 properties:
                   token:
                     type: string
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/auth/update:
@@ -421,6 +483,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/families:
@@ -470,6 +538,12 @@ paths:
                     $ref: '#/components/schemas/PaginationResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -505,6 +579,12 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/families/{idOrSlug}:
@@ -515,6 +595,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/FamilyIdOrSlug'
         - $ref: '#/components/parameters/FamilyFields'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
@@ -533,6 +614,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -576,8 +663,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/anomalies:
@@ -635,6 +728,12 @@ paths:
                     $ref: '#/components/schemas/PaginationResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -671,6 +770,12 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/anomalies/{idOrSlug}:
@@ -685,6 +790,7 @@ paths:
         - $ref: '#/components/parameters/AnomalyIdOrSlug'
         - $ref: '#/components/parameters/AnomalyFields'
         - $ref: '#/components/parameters/AnomalyInclude'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
@@ -703,6 +809,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -744,8 +856,14 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -768,6 +886,8 @@ paths:
       responses:
         '204':
           description: Deleted (no content)
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -778,8 +898,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/garden-inputs:
@@ -838,6 +964,12 @@ paths:
                     $ref: '#/components/schemas/PaginationResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -872,6 +1004,12 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/garden-inputs/{idOrSlug}:
@@ -889,6 +1027,7 @@ paths:
           schema:
             type: string
         - $ref: '#/components/parameters/GardenInputFields'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
@@ -907,6 +1046,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -949,8 +1094,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -968,6 +1119,8 @@ paths:
       responses:
         '204':
           description: No Content
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -976,8 +1129,14 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plants:
@@ -1042,6 +1201,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -1077,6 +1242,12 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plants/{id}:
@@ -1099,6 +1270,7 @@ paths:
           description: A UUID is looked up by id; anything else by slug. Trimmed.
         - $ref: '#/components/parameters/PlantFields'
         - $ref: '#/components/parameters/PlantInclude'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
@@ -1119,6 +1291,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -1166,8 +1344,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -1201,8 +1385,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/beds:
@@ -1245,6 +1435,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -1288,6 +1484,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BedCreateConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/beds/{id}:
@@ -1323,6 +1525,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -1332,7 +1540,17 @@ paths:
       description: >
         Partial update. Check order — authentication, If-Match, then request
         validation. `locationId` can be replaced with another valid location
-        UUID, but setting `locationId: null` is rejected (400).
+        UUID to relocate the bed, but setting `locationId: null` is rejected
+        (400). Relocating between locations is strictly restricted to mobile
+        beds (`container` or `seedbed`); immovable beds are rejected with 409
+        (`immovableBedType`). Canvas placement (`position`, `rotation`) and
+        relative coordinates of active crops are preserved in the destination
+        canvas. Overlap with an existing placed bed (`bedOverlap`) or crossing
+        greenhouse walls (`structureBoundary`) in the destination canvas
+        triggers 409. Leaving a greenhouse resets `environment` to `outdoor`.
+        Layout versions of both origin and destination advance atomically.
+        Relocation is tracked via domain events and bed audit history; it does
+        not generate entries in the cultivation log.
       security:
         - bearerAuth: []
       parameters:
@@ -1365,18 +1583,28 @@ paths:
             The change is refused for one of these causes, read from
             `errors.conflictType`: `bounds` (an active crop would fall outside
             the new shape or size), `bedOverlap` (the new footprint overlaps
-            another placed bed of the same location) or `concurrentModification`
-            (the bed or its location changed at the same time; reload and
-            retry). An outdated `If-Match` version is `412`, not `409`. A name
-            is never the cause of a `409`.
+            another placed bed of the same location), `structureBoundary` (the
+            bed would cross a greenhouse wall), `immovableBedType` (only mobile
+            beds like containers and seedbeds can change location),
+            `differentOwner` (the destination belongs to another person; it
+            answers before a stale `If-Match` version is checked) or
+            `concurrentModification` (the bed or its location changed at the
+            same time; reload and retry). A stale `If-Match` version is a `412`,
+            not a `409`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/BedUpdateConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -1404,8 +1632,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/beds/{id}/copies:
@@ -1492,16 +1726,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BedCopyConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/locations:
     get:
       tags:
         - Locations
-      summary: List owner's locations
+      summary: List own and shared locations
       description: >
-        Owner-scoped, active locations only. Paginated; sortable by `name`
-        (under the `es`/strength-1 collation) and `createdAt`.
+        Active locations that the user owns or that someone shares with them;
+        `permission` tells them apart. An own and a shared location can have the
+        same name. Paginated; sortable by `name` (under the `es`/strength-1
+        collation) and `createdAt`.
       security:
         - bearerAuth: []
       parameters:
@@ -1521,6 +1763,9 @@ paths:
       responses:
         '200':
           description: OK
+          headers:
+            Vary:
+              $ref: '#/components/headers/VaryByReader'
           content:
             application/json:
               schema:
@@ -1539,6 +1784,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -1562,6 +1813,8 @@ paths:
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
+            Vary:
+              $ref: '#/components/headers/VaryByReader'
           content:
             application/json:
               schema:
@@ -1572,6 +1825,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/locations/{id}:
@@ -1593,22 +1852,33 @@ paths:
             type: string
             enum:
               - beds
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Location
           headers:
             ETag:
               $ref: '#/components/headers/ReadETag'
+            Vary:
+              $ref: '#/components/headers/VaryByReader'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Location'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -1633,6 +1903,8 @@ paths:
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
+            Vary:
+              $ref: '#/components/headers/VaryByReader'
           content:
             application/json:
               schema:
@@ -1647,8 +1919,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -1660,7 +1938,9 @@ paths:
         query, no body. The name is reusable afterwards. The location's
         greenhouses and beds are deleted asynchronously, a few seconds after the
         response; the beds' crops are retired and their reminders dismissed as
-        for any deleted bed.
+        for any deleted bed. Only the owner can delete a location: an editor
+        gets `403`, before the version check. Its editors and invited emails end
+        in the same transaction as the location.
       security:
         - bearerAuth: []
       parameters:
@@ -1675,12 +1955,44 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: >-
+            Its editors or invited emails were changing at that moment
+            (`concurrentModification`). Nothing changed and the request can be
+            repeated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - errors
+                properties:
+                  message:
+                    type: string
+                  errors:
+                    type: object
+                    required:
+                      - conflictType
+                    properties:
+                      conflictType:
+                        type: string
+                        enum:
+                          - concurrentModification
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/locations/{id}/anomaly-outlook:
@@ -1731,6 +2043,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/anomaly-alerts:
@@ -1777,6 +2095,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/locations/{id}/layout:
@@ -1820,10 +2144,18 @@ paths:
                 $ref: '#/components/schemas/LocationLayoutResponse'
         '304':
           $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -1874,8 +2206,14 @@ paths:
                 $ref: '#/components/schemas/LayoutConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/locations/{locationId}/greenhouses:
@@ -1909,6 +2247,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -1957,6 +2301,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GreenhouseCreateConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/locations/{locationId}/greenhouses/{id}:
@@ -1991,6 +2341,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -2038,8 +2394,14 @@ paths:
                 $ref: '#/components/schemas/GreenhouseConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -2071,8 +2433,373 @@ paths:
                 $ref: '#/components/schemas/GreenhouseConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/locations/{id}/invited-emails:
+    post:
+      tags:
+        - LocationSharing
+      summary: Invite a person to edit a location
+      description: >
+        Only the owner can invite. The answer is the same whether or not the
+        email has an account, and `notice` says so: the invitation only arrives
+        if the email has an active account, which then gets an email. Inviting
+        the same email again restarts its 7 days. An account can make 10
+        requests in 24 hours; a malformed one does not count, and one refused
+        later does. The refusals are checked in this order: `400` shape, `404`,
+        `403`, `429`, `400` own or refused email, `409`. The answer carries no
+        `ETag`, because a version would change when the person declines.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteToLocation'
+      responses:
+        '202':
+          description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationRequestAccepted'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: >-
+            The person already edits the location (`alreadyEditor`), it has 10
+            editors (`editorLimitReached`), or its editors were changing at that
+            moment and the request can be repeated (`concurrentModification`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    get:
+      tags:
+        - LocationSharing
+      summary: List the emails invited to a location
+      description: >
+        Only the owner can read them. Newest `sentAt` first, then by `id`.
+        Expired, withdrawn and accepted ones are left out. Nothing tells whether
+        an email has an account or whether the person declined. The list carries
+        no `ETag`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+        - in: query
+          name: pagination
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/ListPagination'
+      responses:
+        '200':
+          description: Invited emails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedInvitedEmails'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/locations/{id}/invited-emails/{invitedEmailId}:
+    delete:
+      tags:
+        - LocationSharing
+      summary: Withdraw an invited email
+      description: >
+        Only the owner can withdraw it. Its invitation, if any, can no longer be
+        answered. The answer is the same whether the invitation is pending,
+        declined or never existed. An id that is not in the list, or an expired
+        one, answers `404`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+        - in: path
+          name: invitedEmailId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/locations/{id}/editors:
+    get:
+      tags:
+        - LocationSharing
+      summary: List the people who can edit a location
+      description: >
+        Only the owner can read them. Oldest `since` first, then by `id`. The
+        `id` names the access, not the account. The list carries no `ETag`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+        - in: query
+          name: pagination
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/ListPagination'
+      responses:
+        '200':
+          description: Editors of the location
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedLocationEditors'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/locations/{id}/editors/me:
+    delete:
+      tags:
+        - LocationSharing
+      summary: Leave a shared location
+      description: >
+        The editor stops editing the location and what they created stays with
+        its owner. The owner cannot leave → 403.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/locations/{id}/editors/{editorId}:
+    delete:
+      tags:
+        - LocationSharing
+      summary: Revoke an editor
+      description: >
+        Only the owner can revoke. `editorId` is the `id` of the list of
+        editors. The next request of that person answers `404`, and what they
+        created stays with the owner. An unknown id, or one of another location,
+        answers `404`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationId'
+        - in: path
+          name: editorId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/location-invitations:
+    get:
+      tags:
+        - LocationSharing
+      summary: List the invitations the user can answer
+      description: >
+        The pending, unexpired invitations addressed to the account of the
+        session, newest first. An account that asked to be deleted gets an empty
+        page. The list carries no `ETag`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: pagination
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/ListPagination'
+      responses:
+        '200':
+          description: Received invitations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedLocationInvitations'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/location-invitations/{id}/accept:
+    post:
+      tags:
+        - LocationSharing
+      summary: Accept an invitation and become an editor
+      description: >
+        The user becomes an editor of the location and the email leaves the list
+        of the owner. An invitation that is expired, declined, withdrawn,
+        already accepted or addressed to another account answers `404`, and so
+        does an account that asked to be deleted. The answer carries no `ETag`:
+        an access has no version.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationInvitationId'
+      responses:
+        '200':
+          description: Access granted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrantedLocationAccess'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: >-
+            The location has 10 editors (`editorLimitReached`) and the
+            invitation stays pending, or its editors were changing at that
+            moment and the request can be repeated (`concurrentModification`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptInvitationConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/location-invitations/{id}/decline:
+    post:
+      tags:
+        - LocationSharing
+      summary: Decline an invitation
+      description: >
+        The owner is not told, and their list does not change. The causes of
+        `404` are those of accepting.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LocationInvitationId'
+      responses:
+        '204':
+          description: Declined
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plant-instances:
@@ -2124,6 +2851,12 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     get:
@@ -2174,6 +2907,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plant-instances/batch:
@@ -2185,6 +2924,7 @@ paths:
         checked only against the bed's edges and against exactly repeated
         positions (among the items and against occupying crops). Every active
         crop of the bed occupies its space, harvested and dead ones included.
+        When the answer is `413`, split the batch into smaller requests.
       operationId: batchPlacePlantInstances
       security:
         - bearerAuth: []
@@ -2224,6 +2964,10 @@ paths:
                 $ref: '#/components/schemas/SpatialConflictError'
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -2235,7 +2979,8 @@ paths:
         corrected per item. `growthStatus` may change to any status: harvested
         and dead crops are not locked, may be moved within their bed and may be
         set back to a living status. Every active crop of the bed occupies its
-        space, harvested and dead ones included.
+        space, harvested and dead ones included. When the answer is `413`, split
+        the batch into smaller requests.
       operationId: batchUpdatePlantInstances
       security:
         - bearerAuth: []
@@ -2266,10 +3011,11 @@ paths:
           description: >-
             A position outside the bed, a spacing or same-position collision
             (among the items or with a crop of the bed), or the bed or a crop
-            changed concurrently. A harvested or dead crop never causes a `409`
-            here. `errors.conflictType` names the cause and `errors.itemIndex`
-            the item (see `SpatialConflictError`). An outdated item `version` is
-            a `412`, not a `409`.
+            changed concurrently, or crops of more than one owner
+            (`differentOwner`, checked before the versions). A harvested or dead
+            crop never causes a `409` here. `errors.conflictType` names the
+            cause and `errors.itemIndex` the item (see `SpatialConflictError`).
+            An outdated item `version` is a `412`, not a `409`.
           content:
             application/json:
               schema:
@@ -2278,6 +3024,10 @@ paths:
           $ref: '#/components/responses/PreconditionFailedError'
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -2291,7 +3041,8 @@ paths:
         (`errors["items.<i>.reason"]`, `errors["items.<i>.endedAt"]`). A bed
         changed concurrently answers `409` with `errors.conflictType:
         concurrentModification` and `errors.bedId`; an outdated item `version`
-        answers `412`.
+        answers `412`. When the answer is `413`, split the batch into smaller
+        requests.
       operationId: batchRemovePlantInstances
       security:
         - bearerAuth: []
@@ -2315,7 +3066,9 @@ paths:
         '409':
           description: >-
             A bed changed concurrently (`errors.conflictType:
-            concurrentModification`, see `SpatialConflictError`).
+            concurrentModification`), or the crops belong to more than one owner
+            (`differentOwner`, checked before the versions). See
+            `SpatialConflictError`.
           content:
             application/json:
               schema:
@@ -2324,6 +3077,10 @@ paths:
           $ref: '#/components/responses/PreconditionFailedError'
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plant-instances/transplant:
@@ -2341,7 +3098,10 @@ paths:
         of the request that leave a bed do not occupy it. All or nothing: any
         failed check refuses the whole request, and every bed that gains or
         loses a crop raises its version once. One `plant-instance.transplanted`
-        event is published per moved crop, only if the move is committed.
+        event is published per moved crop, only if the move is committed. Each
+        committed transplant automatically records a corresponding `transplant`
+        entry in the cultivation log. When the answer is `413`, split the batch
+        into smaller requests.
       operationId: transplantPlantInstances
       security:
         - bearerAuth: []
@@ -2371,7 +3131,9 @@ paths:
         '409':
           description: >-
             A position outside the target bed, a spacing or same-position
-            collision, a harvested or dead crop, or a bed changed concurrently.
+            collision, a harvested or dead crop, a bed changed concurrently, or
+            crops and beds of more than one owner (`differentOwner`, checked
+            before the versions).
           content:
             application/json:
               schema:
@@ -2380,6 +3142,10 @@ paths:
           $ref: '#/components/responses/PreconditionFailedError'
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plant-instances/history:
@@ -2434,6 +3200,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plant-instances/{id}:
@@ -2482,6 +3254,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -2535,8 +3313,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -2590,8 +3374,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/users/profile:
@@ -2605,18 +3395,32 @@ paths:
         strong ETag for concurrency.
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: User profile successfully retrieved.
           headers:
             ETag:
               $ref: '#/components/headers/ReadETag'
+            Cache-Control:
+              $ref: '#/components/headers/NoStoreCacheControl'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserProfileView'
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -2653,8 +3457,14 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/users/lookup:
@@ -2680,16 +3490,21 @@ paths:
           required: false
           schema:
             type: string
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: The single matching account.
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/NoStoreCacheControl'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserLookupView'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -2698,6 +3513,12 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/users/me:
@@ -2723,8 +3544,16 @@ paths:
         '202':
           description: |
             The request is recorded (or was already recorded). No body.
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/users/me/export:
@@ -2737,13 +3566,17 @@ paths:
       description: >
         Returns, as one JSON document offered as a file to download, the
         authenticated user's account details and every record they own: gardens
-        (locations), beds, crops, reminders, bookmarks and plant likes, in every
-        state the app keeps them (deleted gardens and beds, ended crops,
-        reminders in every status). Catalog plants appear by reference (id and
-        names). Credentials, email tokens, external provider account ids and
-        document versions are never included. Computed on each request and never
-        stored; no pagination, no ETag, and marked so that no cache keeps a
-        copy. Only ever concerns the requester: there is no way to export
+        (locations), beds, crops, seed lots, greenhouses, reminders, cultivation
+        log entries, bookmarks and plant likes, in every state the app keeps
+        them (deleted gardens and beds, ended crops, reminders in every status).
+        It also lists both sides of the shared locations: those of other people
+        the user can edit, the invitations received, the editors of the user's
+        own locations and the emails invited to them. The content of a location
+        of another person is never included. Catalog plants appear by reference
+        (id and names). Credentials, email tokens, external provider account ids
+        and document versions are never included. Computed on each request and
+        never stored; no pagination, no ETag, and marked so that no cache keeps
+        a copy. Only ever concerns the requester: there is no way to export
         another user's data.
       operationId: exportPersonalData
       security:
@@ -2760,8 +3593,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PersonalDataExport'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/users/{userId}/roles:
@@ -2810,10 +3651,16 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '422':
           $ref: '#/components/responses/UnprocessableEntityError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/bookmarks:
@@ -2845,8 +3692,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserBookmarksResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/bookmarks/plants:
@@ -2887,6 +3742,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/bookmarks/plants/{plantId}:
@@ -2915,6 +3776,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     get:
@@ -2945,6 +3812,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plants/{plantId}/likes:
@@ -2953,9 +3826,10 @@ paths:
         - Plant Likes
       summary: Like a catalog plant
       description: >
-        Registers the authenticated user's like on an active catalog plant and
-        increments the plant's projected `likesCount`. Idempotent: liking an
-        already-liked plant succeeds without a second increment.
+        Registers the authenticated user's like on an active catalog plant.
+        Idempotent: liking an already-liked plant succeeds and changes nothing.
+        The plant's `likesCount` is the number of likes that exist; it is
+        updated asynchronously, usually within seconds.
       security:
         - bearerAuth: []
       parameters:
@@ -2968,15 +3842,13 @@ paths:
           description: Unique identifier of the plant to like.
       responses:
         '200':
-          description: >-
-            Plant was already liked; returned the existing like idempotently (no
-            increment).
+          description: Plant was already liked; returned the existing like idempotently.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlantLikeItem'
         '201':
-          description: Like registered; the counter increased by one.
+          description: Like registered; `likesCount` is updated asynchronously.
           content:
             application/json:
               schema:
@@ -2987,6 +3859,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -2994,9 +3872,10 @@ paths:
         - Plant Likes
       summary: Remove a like from a catalog plant
       description: >
-        Removes the authenticated user's like and decrements the plant's
-        projected `likesCount` (never below zero). Idempotent: removing a like
-        that is not present returns 204 without changing the counter.
+        Removes the authenticated user's like. Idempotent: removing a like that
+        is not present returns 204 and changes nothing. The plant's `likesCount`
+        is the number of likes that exist; it is updated asynchronously, usually
+        within seconds.
       security:
         - bearerAuth: []
       parameters:
@@ -3016,6 +3895,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plants/{plantId}/likes/me:
@@ -3047,6 +3932,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plant-relations:
@@ -3199,6 +4090,12 @@ paths:
                 $ref: '#/components/schemas/PaginatedPlantRelationsResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -3234,6 +4131,12 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/plant-relations/{id}:
@@ -3264,6 +4167,7 @@ paths:
             `sourceFamily`/`targetFamily` embed the family summary (`id`,
             `name`, `slug`) for family-scope sides. Genus-scope sides carry
             their label in `value`.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Plant relation found.
@@ -3274,10 +4178,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlantRelation'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -3326,8 +4238,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -3361,8 +4279,14 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/reminders:
@@ -3429,6 +4353,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -3475,6 +4405,12 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/reminders/{id}:
@@ -3486,6 +4422,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/ReminderId'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Reminder
@@ -3496,12 +4433,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Reminder'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -3544,8 +4489,14 @@ paths:
           $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -3571,8 +4522,195 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/cultivation-log-entries:
+    get:
+      tags:
+        - CultivationLogEntries
+      summary: List the owner's cultivation log
+      description: >
+        Owner-scoped. Entries come by `date`, then by `recordedAt`, then by
+        `id`, newest first unless `sort[date]=asc`; the direction applies to the
+        three. The log is paged by cursor: send `nextCursor` of a page as
+        `pagination[cursor]` to read what follows it. The last page has no
+        `nextCursor`, and no page gives totals. A page starts right after the
+        position of its cursor, whether that entry still exists or not, so
+        entries recorded or deleted meanwhile never repeat or skip others. A
+        cursor may be used with other filters, but only with the direction it
+        was given for. `filter[bedId]` matches the entries of the bed and those
+        of the crops that were in it; a transplant matches its destination.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: filter
+          description: >
+            Declared fields only, one operator per field. Unknown fields,
+            operators or values of the wrong type → 400.
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/CultivationLogFilter'
+        - in: query
+          name: sort
+          description: |
+            Only `date`, `desc` by default. Any other key → 400.
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/CultivationLogSort'
+        - in: query
+          name: pagination
+          description: >
+            Page size and cursor. `page`, a malformed cursor or a cursor given
+            for the other direction → 400.
+          style: deepObject
+          explode: true
+          schema:
+            $ref: '#/components/schemas/CultivationLogCursorPagination'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultivationLogPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - CultivationLogEntries
+      summary: Record work done in the garden
+      description: >
+        Owner-scoped. An entry is never edited: a mistake is corrected by
+        deleting it and recording it again. With scope `bed`, `bedId` is
+        required and names one of the owner's active beds. With scope
+        `instance`, `plantInstanceId` is required, `bedId` is refused and the
+        bed is the one the crop was in on `date`. `plantId` is required for the
+        harvest of a bed, optional for the pruning of a bed and refused
+        otherwise. A day that has not started, a day the crop was in no bed, a
+        plant, garden input or anomaly that is not active, or a treatment target
+        incompatible with the anomaly's category (e.g. `pest` target for a
+        `disease` anomaly) → 400. A bed or a crop that is missing or not the
+        owner's → 404. An id in use → 409.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordCultivationLogEntryRequest'
+      responses:
+        '201':
+          description: Entry recorded. The tag names the instant of recording.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ReadETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultivationLogEntry'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/cultivation-log-entries/{id}:
+    get:
+      tags:
+        - CultivationLogEntries
+      summary: Get an entry of the cultivation log by id
+      description: >
+        A missing entry or another user's entry → 404. The `ETag` names the
+        instant of recording and never changes.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CultivationLogEntryId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Cultivation log entry
+          headers:
+            ETag:
+              $ref: '#/components/headers/ReadETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultivationLogEntry'
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags:
+        - CultivationLogEntries
+      summary: Delete an entry of the cultivation log
+      description: >
+        Removes the entry for good and changes nothing else. An entry has a
+        single version, so no `If-Match` is needed. No query, no body.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CultivationLogEntryId'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/seed-lots:
@@ -3585,6 +4723,9 @@ paths:
         the newest lot comes first. Lots created at the same instant keep a
         stable order across pages. `filter[plantId]` (one plant with `eq`, or
         several with `in`) returns the lots of those plants.
+        `filter[locationId][eq]` lists the lots of the owner of that location,
+        so an editor can choose what to sow in a shared garden. It combines with
+        `filter[plantId]`. Without it, only the lots of the session user.
       security:
         - bearerAuth: []
       parameters:
@@ -3631,6 +4772,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
@@ -3667,6 +4814,12 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '409':
           $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/seed-lots/{id}:
@@ -3675,11 +4828,13 @@ paths:
         - SeedLots
       summary: Get a seed lot by id
       description: |
-        A missing, deleted or another user's lot → 404.
+        A missing or deleted lot → 404, and so is a lot of another user, except
+        for an editor of any of that user's locations, who can read it.
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/SeedLotId'
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Seed lot
@@ -3690,12 +4845,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SeedLot'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     patch:
@@ -3706,7 +4869,8 @@ paths:
         Partial update: an absent field is kept, `null` clears it. `origin`
         cannot be null and `plantId` cannot be changed (400). Check order:
         authentication, If-Match, then request validation. A missing, deleted or
-        another user's lot → 404.
+        another user's lot → 404. An editor of a location of the lot's owner can
+        read the lot but not change it → 403.
       security:
         - bearerAuth: []
       parameters:
@@ -3732,12 +4896,20 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -3748,7 +4920,8 @@ paths:
         Soft delete: the lot disappears from the owner's reads and can no longer
         be chosen for a sowing, but stays stored, and crops sown from it keep
         their `seedLotId`. Check order: authentication, If-Match, then request
-        validation. No query, no body.
+        validation. No query, no body. An editor of a location of the lot's
+        owner → 403.
       security:
         - bearerAuth: []
       parameters:
@@ -3761,12 +4934,20 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '428':
           $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/seed-lots/{id}/germination-ratio:
@@ -3779,7 +4960,8 @@ paths:
         and served without an `ETag`. Totals for the lot and one entry per batch
         (the seeds sown in the same bed on the same day). Bought seedlings and
         crops removed as `mistake` never count. A missing, deleted or another
-        user's lot → 404.
+        user's lot → 404. An editor of a location of the lot's owner → 403,
+        because the ratio counts sowings of every location of the owner.
       security:
         - bearerAuth: []
       parameters:
@@ -3796,8 +4978,16 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/v1/weather/forecast:
@@ -3842,8 +5032,14 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '422':
           $ref: '#/components/responses/UnprocessableEntityError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -3899,16 +5095,22 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
         '422':
           $ref: '#/components/responses/UnprocessableEntityError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 components:
   headers:
     ETag:
       description: >
-        Strong entity tag holding the resource's current `version` as a quoted
-        decimal integer. Always equal to the `version` field of the body.
+        Strong entity tag holding the resource's current version as a quoted
+        decimal integer. Equal to the `version` field when the body has one.
       required: true
       schema:
         type: string
@@ -3928,6 +5130,14 @@ components:
         type: string
         pattern: ^"(0|[1-9][0-9]*)(?:-(0|[1-9][0-9]*))?"$
         example: '"4"'
+    VaryByReader:
+      description: >
+        Names `Authorization`, next to any other request header: the body
+        depends on who reads it, and the `ETag` names only the stored version.
+      required: true
+      schema:
+        type: string
+        example: Origin, Authorization
     PersonalDataExportDisposition:
       description: >
         Offers the answer as a file named with the UTC day it was produced. The
@@ -3937,6 +5147,42 @@ components:
         type: string
         pattern: ^attachment; filename="agro-data-export-\d{4}-\d{2}-\d{2}\.json"$
         example: attachment; filename="agro-data-export-2026-12-10.json"
+    RetryAfter:
+      description: >-
+        Seconds to wait before the next request. The invitation limit does not
+        send it.
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        example: 900
+    RateLimitPolicy:
+      description: Limit of requests and length of its window in seconds.
+      required: false
+      schema:
+        type: string
+        example: 300;w=900
+    RateLimitLimit:
+      description: Requests allowed in the window.
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        example: 300
+    RateLimitRemaining:
+      description: Requests left in the window.
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        example: 0
+    RateLimitReset:
+      description: Seconds until the window ends.
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        example: 900
     NoStoreCacheControl:
       description: No browser or intermediary may keep a copy of the answer.
       required: true
@@ -4121,6 +5367,14 @@ components:
       schema:
         type: string
         format: uuid
+    LocationInvitationId:
+      name: id
+      in: path
+      required: true
+      description: Invitation id, as its addressee lists it
+      schema:
+        type: string
+        format: uuid
     GreenhouseLocationId:
       name: locationId
       in: path
@@ -4163,6 +5417,14 @@ components:
       in: path
       required: true
       description: Reminder identifier (UUID).
+      schema:
+        type: string
+        format: uuid
+    CultivationLogEntryId:
+      name: id
+      in: path
+      required: true
+      description: Cultivation log entry identifier (UUID).
       schema:
         type: string
         format: uuid
@@ -4372,6 +5634,7 @@ components:
         - updatedAt
         - updatedBy
         - version
+        - permission
       properties:
         id:
           type: string
@@ -4396,11 +5659,18 @@ components:
           format: date-time
         createdBy:
           type: string
+          description: >
+            Username of whoever created the record, or `deleted-account-holder`
+            once that account is erased. No username can equal that mark.
         updatedAt:
           type: string
           format: date-time
         updatedBy:
           type: string
+          description: >
+            Username of whoever last changed the record, or
+            `deleted-account-holder` once that account is erased. No username
+            can equal that mark.
         beds:
           type: array
           items:
@@ -4410,6 +5680,22 @@ components:
           type: integer
           minimum: 0
           readOnly: true
+        permission:
+          type: string
+          enum:
+            - owner
+            - editor
+          readOnly: true
+          description: >
+            What the user who reads can do. An editor does everything except
+            deleting the location and deciding who has access. Clients MUST read
+            a missing `permission` as `owner`: a copy stored before this field
+            existed can survive a `304`.
+        ownerUsername:
+          type: string
+          readOnly: true
+          description: |
+            Username of the owner. Present only when `permission` is `editor`.
     CreateLocation:
       type: object
       additionalProperties: false
@@ -4457,6 +5743,211 @@ components:
           minimum: 0
           maximum: 359
           nullable: true
+    InviteToLocation:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 6
+          maxLength: 255
+    InvitedEmail:
+      type: object
+      description: >-
+        An email that the owner invited. `id` is a handle to withdraw it and
+        says nothing about an account.
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - sentAt
+        - expiresAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        sentAt:
+          type: string
+          format: date-time
+          description: Last request for this email.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 7 days after `sentAt`.
+    InvitationRequestAccepted:
+      type: object
+      description: The entry of the email in the list of the owner.
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - sentAt
+        - expiresAt
+        - notice
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        sentAt:
+          type: string
+          format: date-time
+          description: Last request for this email.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 7 days after `sentAt`.
+        notice:
+          type: string
+          description: The same text for every email.
+          enum:
+            - The invitation only arrives if this email has an active account.
+    PaginatedInvitedEmails:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvitedEmail'
+        pagination:
+          $ref: '#/components/schemas/PaginationResponse'
+    LocationInvitation:
+      type: object
+      description: An invitation that the user can answer.
+      additionalProperties: false
+      required:
+        - id
+        - locationName
+        - invitedBy
+        - sentAt
+        - expiresAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        locationName:
+          type: string
+        invitedBy:
+          type: string
+          description: Username of the owner.
+        sentAt:
+          type: string
+          format: date-time
+          description: Last request for this email.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 7 days after `sentAt`.
+    LocationEditor:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - username
+        - since
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the access, not of the account.
+        username:
+          type: string
+        since:
+          type: string
+          format: date-time
+    PaginatedLocationEditors:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocationEditor'
+        pagination:
+          $ref: '#/components/schemas/PaginationResponse'
+    PaginatedLocationInvitations:
+      type: object
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocationInvitation'
+        pagination:
+          $ref: '#/components/schemas/PaginationResponse'
+    GrantedLocationAccess:
+      type: object
+      description: The access that the user has from now on.
+      additionalProperties: false
+      required:
+        - locationId
+        - permission
+        - since
+      properties:
+        locationId:
+          type: string
+          format: uuid
+        permission:
+          type: string
+          enum:
+            - editor
+        since:
+          type: string
+          format: date-time
+          description: When the person accepted.
+    InvitationConflictError:
+      type: object
+      required:
+        - message
+        - errors
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          required:
+            - conflictType
+          properties:
+            conflictType:
+              type: string
+              enum:
+                - alreadyEditor
+                - editorLimitReached
+                - concurrentModification
+    AcceptInvitationConflictError:
+      type: object
+      required:
+        - message
+        - errors
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          required:
+            - conflictType
+          properties:
+            conflictType:
+              type: string
+              enum:
+                - editorLimitReached
+                - concurrentModification
     UserProfileView:
       type: object
       description: >
@@ -4508,6 +5999,31 @@ components:
           format: date-time
         updatedBy:
           type: string
+    GardenMetadata:
+      type: object
+      required:
+        - createdAt
+        - createdBy
+        - updatedAt
+        - updatedBy
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: >
+            Username of whoever created the record, or `deleted-account-holder`
+            once that account is erased. No username can equal that mark.
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          description: >
+            Username of whoever last changed the record, or
+            `deleted-account-holder` once that account is erased. No username
+            can equal that mark.
     PaginationResponse:
       type: object
       properties:
@@ -7494,7 +9010,7 @@ components:
             Present only when `include=location` is requested. Null if
             associated location was soft-deleted or locationId is null.
         metadata:
-          $ref: '#/components/schemas/Metadata'
+          $ref: '#/components/schemas/GardenMetadata'
         deleted:
           type: boolean
         deletedAt:
@@ -7681,7 +9197,14 @@ components:
           format: uuid
           description: >
             Relocates bed to another owned active location. Null is rejected
-            (400). Omitted leaves location and snapshot unchanged.
+            (400). Omitted leaves location unchanged. Relocation is restricted
+            to mobile beds (`container`, `seedbed`); immovable beds return 409
+            (`immovableBedType`). Preserves placement (`position`, `rotation`)
+            and crops. Checked against `bedOverlap` and `structureBoundary` in
+            the destination canvas. Leaving a greenhouse resets `environment` to
+            `outdoor`. Atomically advances layout versions of both locations.
+            Relocation is recorded in bed audit history, not in the cultivation
+            log.
         position:
           nullable: true
           oneOf:
@@ -7986,8 +9509,10 @@ components:
         Not earlier than the day the crop entered its current bed (latest
         transplant day, else a bought seedling's planting day, else `sownAt`),
         which the location layout lists as each crop's `enteredAt`, and not a
-        day that has not yet started anywhere on Earth. Send the gardener's
-        local day.
+        day that has not yet started anywhere on Earth. Clients should always
+        send the gardener's local day: the server does not know their time zone,
+        so the default can be the day before or after it, and the crop then
+        keeps that wrong end day for good.
     CropStayEndReason:
       type: string
       enum:
@@ -8079,7 +9604,7 @@ components:
         notes:
           type: string
         metadata:
-          $ref: '#/components/schemas/Metadata'
+          $ref: '#/components/schemas/GardenMetadata'
         version:
           type: integer
           minimum: 0
@@ -9466,14 +10991,17 @@ components:
                 - internal
                 - existing
                 - concurrentModification
+                - differentOwner
               description: >-
                 `bounds`: the item lies outside the bed. `internal`: the item
                 collides with another item of the request. `existing`: the item
                 collides with a crop already in the bed.
                 `concurrentModification`: the bed or a crop was changed by
-                another request at the same time; reload and retry. Absent only
-                on conflicts that are not about space: an item `id` already in
-                use (batch placement) or a harvested or dead crop sent to
+                another request at the same time; reload and retry.
+                `differentOwner`: the crops, or the beds they come from and go
+                to, belong to more than one person; it names no item. Absent
+                only on conflicts that are not about space: an item `id` already
+                in use (batch placement) or a harvested or dead crop sent to
                 transplant.
             itemIndex:
               type: string
@@ -9563,14 +11091,19 @@ components:
                 - structureBoundary
                 - greenhouseEnvironment
                 - concurrentModification
+                - immovableBedType
+                - differentOwner
               description: >-
                 `bounds`: an active crop would fall outside the bed.
                 `bedOverlap`: the bed would overlap another placed bed.
                 `structureBoundary`: the bed would cross a greenhouse wall.
                 `greenhouseEnvironment`: the bed lies inside a greenhouse, so
-                its environment cannot be anything else.
+                its environment cannot be anything else. `differentOwner`: the
+                destination location belongs to another person.
                 `concurrentModification`: the bed or its location was changed by
-                another request at the same time.
+                another request at the same time. `immovableBedType`: only
+                mobile beds (`container` or `seedbed`) can change location;
+                fixed ground beds or unclassified beds cannot be relocated.
             cropId:
               type: string
               format: uuid
@@ -10182,6 +11715,7 @@ components:
         - rotation
         - createdAt
         - updatedAt
+        - version
       properties:
         id:
           type: string
@@ -10224,6 +11758,10 @@ components:
         updatedAt:
           type: string
           format: date-time
+        version:
+          type: integer
+          minimum: 0
+          readOnly: true
     GreenhouseShape:
       type: object
       additionalProperties: false
@@ -11659,6 +13197,18 @@ components:
               format: uuid
             in:
               $ref: '#/components/schemas/FilterTextList'
+        locationId:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          description: >-
+            Lists the lots of the owner of this location. A location that the
+            session user cannot open answers an empty page.
+          properties:
+            eq:
+              type: string
+              format: uuid
     SeedLotListSort:
       type: object
       additionalProperties: false
@@ -11851,8 +13401,13 @@ components:
         - seedLots
         - greenhouses
         - reminders
+        - cultivationLogEntries
         - bookmarks
         - plantLikes
+        - sharedLocations
+        - receivedInvitations
+        - locationEditors
+        - invitedEmails
       properties:
         exportedAt:
           type: string
@@ -11891,6 +13446,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ExportedReminder'
+        cultivationLogEntries:
+          type: array
+          description: >
+            Every entry of the user's cultivation log, by `date` and then in the
+            order it was recorded.
+          items:
+            $ref: '#/components/schemas/ExportedCultivationLogEntry'
         bookmarks:
           type: array
           items:
@@ -11899,6 +13461,36 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ExportedPlantLike'
+        sharedLocations:
+          type: array
+          description: >
+            The locations of other people that the user can edit, by `since` and
+            then by `locationId`. Their content belongs to their owner and is
+            not part of this export.
+          items:
+            $ref: '#/components/schemas/ExportedSharedLocation'
+        receivedInvitations:
+          type: array
+          description: >
+            The invitations to edit a location of another person that have not
+            expired, declined ones included, by `sentAt` and then by `id`.
+          items:
+            $ref: '#/components/schemas/ExportedReceivedInvitation'
+        locationEditors:
+          type: array
+          description: >
+            The people who can edit a location of the user, by `since` and then
+            by `username`.
+          items:
+            $ref: '#/components/schemas/ExportedLocationEditor'
+        invitedEmails:
+          type: array
+          description: >
+            The emails the user invited that have not expired, by `sentAt` and
+            then by `email`. Every entry holds the same fields, whether or not
+            the email has an account.
+          items:
+            $ref: '#/components/schemas/ExportedInvitedEmail'
     ExportedAccount:
       type: object
       additionalProperties: false
@@ -12302,6 +13894,1085 @@ components:
         updatedAt:
           type: string
           format: date-time
+    ExportedCultivationLogEntry:
+      type: object
+      description: >-
+        `plant` is present only on a bed entry that names a species; a crop
+        entry gets its species from the crop.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plant:
+          $ref: '#/components/schemas/CatalogPlantReference'
+        type:
+          $ref: '#/components/schemas/CultivationLogType'
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gave it.
+        details:
+          $ref: '#/components/schemas/CultivationLogDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    CultivationLogEntry:
+      description: Work done on one day, on a whole bed or on one crop.
+      oneOf:
+        - $ref: '#/components/schemas/CultivationLogWateringEntry'
+        - $ref: '#/components/schemas/CultivationLogFertilizationEntry'
+        - $ref: '#/components/schemas/CultivationLogPruningEntry'
+        - $ref: '#/components/schemas/CultivationLogHarvestEntry'
+        - $ref: '#/components/schemas/CultivationLogTreatmentEntry'
+        - $ref: '#/components/schemas/CultivationLogTransplantEntry'
+        - $ref: '#/components/schemas/CultivationLogRecoveryEntry'
+      discriminator:
+        propertyName: type
+        mapping:
+          watering: '#/components/schemas/CultivationLogWateringEntry'
+          fertilization: '#/components/schemas/CultivationLogFertilizationEntry'
+          pruning: '#/components/schemas/CultivationLogPruningEntry'
+          harvest: '#/components/schemas/CultivationLogHarvestEntry'
+          treatment: '#/components/schemas/CultivationLogTreatmentEntry'
+          transplant: '#/components/schemas/CultivationLogTransplantEntry'
+          recovery: '#/components/schemas/CultivationLogRecoveryEntry'
+    CultivationLogCropSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - plantInstanceId
+        - plantId
+      properties:
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: The crop identifier.
+        plantId:
+          type: string
+          format: uuid
+          description: The species identifier.
+    CultivationLogWateringEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        type:
+          type: string
+          enum:
+            - watering
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogWateringDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    CultivationLogFertilizationEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - details
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        type:
+          type: string
+          enum:
+            - fertilization
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogFertilizationDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    CultivationLogPruningEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plantId:
+          type: string
+          format: uuid
+          description: Species pruned, when an entry of scope `bed` names one.
+        type:
+          type: string
+          enum:
+            - pruning
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogPruningDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    CultivationLogHarvestEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plantId:
+          type: string
+          format: uuid
+          description: Species harvested; present exactly when `scope` is `bed`.
+        type:
+          type: string
+          enum:
+            - harvest
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogHarvestDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    CultivationLogTreatmentEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - details
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        type:
+          type: string
+          enum:
+            - treatment
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogTreatmentDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    CultivationLogTransplantEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - plantInstanceId
+        - type
+        - date
+        - details
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - instance
+        bedId:
+          type: string
+          format: uuid
+          description: Bed the crop was moved into, the same as `details.toBedId`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Crop that was moved.
+        type:
+          type: string
+          enum:
+            - transplant
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogTransplantDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    CultivationLogRecoveryEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - details
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: Snapshot of crops involved in the entry at recording time.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        type:
+          type: string
+          enum:
+            - recovery
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogRecoveryDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    RecordCultivationLogEntryRequest:
+      description: Work to record. `type` decides the form of `details`.
+      oneOf:
+        - $ref: '#/components/schemas/RecordCultivationLogWateringRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogFertilizationRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogPruningRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogHarvestRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogTreatmentRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogTransplantRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogRecoveryRequest'
+      discriminator:
+        propertyName: type
+        mapping:
+          watering: '#/components/schemas/RecordCultivationLogWateringRequest'
+          fertilization: '#/components/schemas/RecordCultivationLogFertilizationRequest'
+          pruning: '#/components/schemas/RecordCultivationLogPruningRequest'
+          harvest: '#/components/schemas/RecordCultivationLogHarvestRequest'
+          treatment: '#/components/schemas/RecordCultivationLogTreatmentRequest'
+          transplant: '#/components/schemas/RecordCultivationLogTransplantRequest'
+          recovery: '#/components/schemas/RecordCultivationLogRecoveryRequest'
+    RecordCultivationLogWateringRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused with `bed`.
+        type:
+          type: string
+          enum:
+            - watering
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogWateringDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogFertilizationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+        - details
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused with `bed`.
+        type:
+          type: string
+          enum:
+            - fertilization
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogFertilizationDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogPruningRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused with `bed`.
+        plantId:
+          type: string
+          format: uuid
+          description: Species pruned; optional with scope `bed`, refused with `instance`.
+        type:
+          type: string
+          enum:
+            - pruning
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogPruningDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogHarvestRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused with `bed`.
+        plantId:
+          type: string
+          format: uuid
+          description: >-
+            Species harvested; required with scope `bed`, refused with
+            `instance`.
+        type:
+          type: string
+          enum:
+            - harvest
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogHarvestDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogTreatmentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+        - details
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused with `bed`.
+        type:
+          type: string
+          enum:
+            - treatment
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogTreatmentDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogTransplantRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - plantInstanceId
+        - type
+        - date
+        - details
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - instance
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Crop that was moved.
+        type:
+          type: string
+          enum:
+            - transplant
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogTransplantDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogRecoveryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+        - details
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused with `bed`.
+        type:
+          type: string
+          enum:
+            - recovery
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogRecoveryDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CultivationLogPage:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CultivationLogEntry'
+        pagination:
+          $ref: '#/components/schemas/CultivationLogPageInfo'
+    CultivationLogPageInfo:
+      type: object
+      additionalProperties: false
+      required:
+        - limit
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Page size used.
+        nextCursor:
+          type: string
+          minLength: 1
+          description: >
+            Opaque cursor of the next page, present only when more entries
+            follow.
+    CultivationLogFilter:
+      type: object
+      additionalProperties: false
+      properties:
+        type:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq:
+              $ref: '#/components/schemas/CultivationLogType'
+            in:
+              $ref: '#/components/schemas/FilterTextList'
+        scope:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq:
+              $ref: '#/components/schemas/CultivationLogScope'
+            in:
+              $ref: '#/components/schemas/FilterTextList'
+        bedId:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          description: Bed the work was done in, for a whole bed or for a crop in it.
+          properties:
+            eq:
+              type: string
+              format: uuid
+            in:
+              $ref: '#/components/schemas/FilterTextList'
+        plantInstanceId:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          properties:
+            eq:
+              type: string
+              format: uuid
+            in:
+              $ref: '#/components/schemas/FilterTextList'
+    CultivationLogSort:
+      type: object
+      additionalProperties: false
+      properties:
+        date:
+          $ref: '#/components/schemas/SortDirection'
+    CultivationLogCursorPagination:
+      description: Default limit 25. Unknown keys → 400.
+      type: object
+      additionalProperties: false
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+        cursor:
+          type: string
+          maxLength: 512
+          description: The `nextCursor` of a previous page.
+    CultivationLogScope:
+      type: string
+      enum:
+        - bed
+        - instance
+    CultivationLogType:
+      type: string
+      enum:
+        - watering
+        - fertilization
+        - pruning
+        - harvest
+        - treatment
+        - transplant
+        - recovery
+    CultivationLogNotes:
+      type: string
+      minLength: 1
+      maxLength: 1000
+    CultivationLogDetails:
+      description: What was done. Its form depends on the `type` of the entry.
+      oneOf:
+        - $ref: '#/components/schemas/CultivationLogWateringDetails'
+        - $ref: '#/components/schemas/CultivationLogFertilizationDetails'
+        - $ref: '#/components/schemas/CultivationLogPruningDetails'
+        - $ref: '#/components/schemas/CultivationLogHarvestDetails'
+        - $ref: '#/components/schemas/CultivationLogTreatmentDetails'
+        - $ref: '#/components/schemas/CultivationLogTransplantDetails'
+        - $ref: '#/components/schemas/CultivationLogRecoveryDetails'
+    CultivationLogWateringDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        amountLiters:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Litres of water.
+    CultivationLogFertilizationDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - product
+        - method
+      properties:
+        product:
+          $ref: '#/components/schemas/LoggedProduct'
+        method:
+          type: string
+          enum:
+            - soil
+            - foliar
+            - fertigation
+        amount:
+          $ref: '#/components/schemas/LoggedAmount'
+        concentration:
+          $ref: '#/components/schemas/LoggedConcentration'
+    CultivationLogPruningDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        kind:
+          type: string
+          enum:
+            - formation
+            - maintenance
+            - rejuvenation
+        intensity:
+          type: string
+          enum:
+            - low
+            - moderate
+            - high
+    CultivationLogHarvestDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        yieldGrams:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Grams harvested.
+    CultivationLogTreatmentDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - target
+        - product
+      properties:
+        target:
+          type: string
+          enum:
+            - pest
+            - fungus
+            - disease
+          description: >
+            Biological target fought by the treatment. When `anomalySlug` is
+            provided, `target` must be compatible with the anomaly's category:
+            `pest` allows only `pest`; `disease` allows `fungus` or `disease`;
+            `disorder` allows any target (`pest`, `fungus`, `disease`). An
+            incompatible target is rejected with HTTP 400 (`details.target`).
+        product:
+          $ref: '#/components/schemas/LoggedProduct'
+        amount:
+          $ref: '#/components/schemas/LoggedAmount'
+        concentration:
+          $ref: '#/components/schemas/LoggedConcentration'
+        anomalySlug:
+          type: string
+          minLength: 1
+          description: Slug of the anomaly the treatment fights.
+    CultivationLogTransplantDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - fromBedId
+        - toBedId
+      properties:
+        fromBedId:
+          type: string
+          format: uuid
+        toBedId:
+          type: string
+          format: uuid
+    CultivationLogRecoveryDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - anomalySlug
+      properties:
+        anomalySlug:
+          type: string
+          minLength: 1
+          description: Slug of the anomaly that is over.
+    LoggedProduct:
+      description: A garden input of the catalog, or the name of any other product.
+      oneOf:
+        - $ref: '#/components/schemas/LoggedCatalogProduct'
+        - $ref: '#/components/schemas/LoggedNamedProduct'
+    LoggedCatalogProduct:
+      type: object
+      additionalProperties: false
+      required:
+        - gardenInputSlug
+      properties:
+        gardenInputSlug:
+          type: string
+          minLength: 1
+          description: Slug of the garden input.
+    LoggedNamedProduct:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    LoggedAmount:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+        - unit
+      properties:
+        value:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Amount of product used.
+        unit:
+          type: string
+          enum:
+            - g
+            - kg
+            - ml
+            - l
+    LoggedConcentration:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+        - unit
+      properties:
+        value:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Product per litre of water.
+        unit:
+          type: string
+          enum:
+            - ml/l
+            - g/l
     ExportedBookmark:
       type: object
       additionalProperties: false
@@ -12324,6 +14995,102 @@ components:
         plant:
           $ref: '#/components/schemas/CatalogPlantReference'
         likedAt:
+          type: string
+          format: date-time
+    ExportedSharedLocation:
+      type: object
+      additionalProperties: false
+      required:
+        - locationId
+        - name
+        - ownerUsername
+        - permission
+        - since
+      properties:
+        locationId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        ownerUsername:
+          type: string
+        permission:
+          type: string
+          enum:
+            - editor
+        since:
+          type: string
+          format: date-time
+    ExportedReceivedInvitation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - locationName
+        - invitedBy
+        - status
+        - sentAt
+        - expiresAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        locationName:
+          type: string
+        invitedBy:
+          type: string
+          description: Username of the owner of the location.
+        status:
+          type: string
+          enum:
+            - pending
+            - declined
+        sentAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    ExportedLocationEditor:
+      type: object
+      additionalProperties: false
+      required:
+        - locationId
+        - username
+        - permission
+        - since
+      properties:
+        locationId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        permission:
+          type: string
+          enum:
+            - editor
+        since:
+          type: string
+          format: date-time
+    ExportedInvitedEmail:
+      type: object
+      additionalProperties: false
+      required:
+        - locationId
+        - email
+        - sentAt
+        - expiresAt
+      properties:
+        locationId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        sentAt:
+          type: string
+          format: date-time
+        expiresAt:
           type: string
           format: date-time
   responses:
@@ -12368,8 +15135,8 @@ components:
                 type: string
     PayloadTooLargeError:
       description: >-
-        The request body exceeds the JSON body size limit (1 MB by default).
-        Split the batch into smaller requests.
+        The request body exceeds the size limit (1 MB by default), or a form has
+        more than 1000 fields.
       content:
         application/json:
           schema:
@@ -12387,6 +15154,57 @@ components:
             message: Request body too large
             errors:
               body: Exceeds the request body size limit
+    UnsupportedMediaTypeError:
+      description: >-
+        The request body uses a compression or a character set that the API
+        cannot read.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - message
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: string
+          example:
+            message: Unsupported request body format
+            errors:
+              body: Unsupported compression
+    TooManyRequestsError:
+      description: >-
+        The client reached a limit of requests, by address or by account. It can
+        try again later. When the limit of invitations refuses the request, the
+        `RateLimit-…` headers describe the general limit, not the limit of
+        invitations. A web page of another origin cannot read these headers.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimitPolicy'
+        RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - message
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: string
     ConflictError:
       description: >-
         Conflict with a business rule (e.g. duplicate resource, bed that still

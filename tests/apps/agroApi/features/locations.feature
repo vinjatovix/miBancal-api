@@ -22,9 +22,11 @@ Feature: User Locations
                 "id": "11111111-1111-4111-8111-111111111101",
                 "name": "Huerto trasero",
                 "latitude": 40.4168,
-                "longitude": -3.7038
+                "longitude": -3.7038,
+                "permission": "owner"
             }
             """
+        And the response header "Vary" should include "Authorization"
         When I send a GET user request to "/api/v1/locations/11111111-1111-4111-8111-111111111101"
         Then the response status code should be 200
         And the response body should contain
@@ -276,6 +278,14 @@ Feature: User Locations
             }
             """
         Then the response status code should be 409
+
+    Scenario: A location already read is not sent again
+        Given a location named "Huerto" exists
+        And I use If-None-Match '"0"'
+        When I send a GET user request to "/api/v1/locations/<Huerto>"
+        Then the response status code should be 304
+        And the response body should be empty
+        And response matches OpenAPI contract
 
     Scenario: A soft-deleted location's name becomes available again
         Given a POST user request to "/api/v1/locations" with body

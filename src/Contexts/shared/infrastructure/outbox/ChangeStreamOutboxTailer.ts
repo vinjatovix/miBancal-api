@@ -7,62 +7,71 @@ import type {
 } from 'mongodb';
 
 import type {
-  EventForwarder,
-  OutboxDispatchRepository,
+  LiveReaderHealth,
+  OutboxEventDelivery,
   OutboxProgressRepository,
-  OutboxRecord,
-  TraceContext,
+  OutboxSearch,
   OutboxTailer,
   OutboxTailerStatus
 } from '../../application/outbox/index.js';
 import type { AppLogger } from '../../plugins/logger.plugin.js';
 import { isUnresumableChangeStreamError } from '../persistence/mongo/mongoErrorCodes.js';
-
-const FALLBACK_INDEX_HINT = 'outbox_processedAt_id';
+import { toOutboxRecord } from './toOutboxRecord.js';
 
 export type OutboxTailerConfig = {
-  OUTBOX_WORKER_FALLBACK_BATCH_SIZE: number;
   OUTBOX_WORKER_RECONNECT_INITIAL_MS: number;
   OUTBOX_WORKER_RECONNECT_MAX_MS: number;
 };
 
 export type ChangeStreamOutboxTailerDependencies = {
   outboxCollection: Collection<Document>;
-  eventForwarder: EventForwarder;
+  outboxEventDelivery: OutboxEventDelivery;
   outboxProgressRepository: OutboxProgressRepository;
-  outboxDispatchRepository: OutboxDispatchRepository;
+  pendingEventSweeper: OutboxSearch;
+  liveReaderHealth: Omit<LiveReaderHealth, 'sentBySearch' | 'silentForMs'>;
   logger: AppLogger;
   workerConfig: OutboxTailerConfig;
 };
 
+type DiscardReason =
+  'otherCollection' | 'refusedByDatabase' | 'silentSinceOpened';
+
+/**
+ * It can miss events, for example when its position is lost. The search sends
+ * those, so a reopened stream may start from now.
+ */
 export class ChangeStreamOutboxTailer implements OutboxTailer {
   private readonly outboxCollection: Collection<Document>;
-  private readonly eventForwarder: EventForwarder;
+  private readonly delivery: OutboxEventDelivery;
   private readonly outboxProgressRepository: OutboxProgressRepository;
-  private readonly outboxDispatchRepository: OutboxDispatchRepository;
+  private readonly search: OutboxSearch;
+  private readonly health: ChangeStreamOutboxTailerDependencies['liveReaderHealth'];
   private readonly logger: AppLogger;
   private readonly config: OutboxTailerConfig;
 
   private running = false;
   private startedAt: Date | undefined;
-  private lastForwardedAt: Date | undefined;
   private lastForwardedId: string | undefined;
   private currentStream: ChangeStream<Document> | undefined;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private resolveReconnect: (() => void) | undefined;
+  private receiving: Promise<void> | undefined;
+  private hasUnprovenPosition = false;
 
   constructor({
     outboxCollection,
-    eventForwarder,
+    outboxEventDelivery,
     outboxProgressRepository,
-    outboxDispatchRepository,
+    pendingEventSweeper,
+    liveReaderHealth,
     logger,
     workerConfig
   }: ChangeStreamOutboxTailerDependencies) {
     this.outboxCollection = outboxCollection;
-    this.eventForwarder = eventForwarder;
+    this.delivery = outboxEventDelivery;
     this.outboxProgressRepository = outboxProgressRepository;
-    this.outboxDispatchRepository = outboxDispatchRepository;
+    this.search = pendingEventSweeper;
+    this.health = liveReaderHealth;
     this.logger = logger;
     this.config = workerConfig;
   }
@@ -71,9 +80,6 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
     return {
       running: this.running,
       ...(this.startedAt !== undefined ? { startedAt: this.startedAt } : {}),
-      ...(this.lastForwardedAt !== undefined
-        ? { lastForwardedAt: this.lastForwardedAt }
-        : {}),
       ...(this.lastForwardedId !== undefined
         ? { lastForwardedId: this.lastForwardedId }
         : {})
@@ -84,9 +90,7 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
     this.startedAt = new Date();
     this.running = true;
     try {
-      const progress = await this.outboxProgressRepository.load();
-      this.lastForwardedId = progress.lastForwardedId;
-      await this.runUntilStopped(progress.resumeToken);
+      await this.runUntilStopped(await this.loadPosition());
     } finally {
       this.running = false;
     }
@@ -103,24 +107,38 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
     if (stream !== undefined) {
       await this.closeStream(stream);
     }
+    // The worker disconnects from Kafka and MongoDB next. A send cut there is
+    // repeated at the next start, or taken for a refusal. If it fails, the event
+    // stays pending.
+    await Promise.allSettled([this.receiving]);
+  }
+
+  public async discardUnprovenPosition(): Promise<void> {
+    if (this.hasUnprovenPosition) {
+      await this.discardPosition('silentSinceOpened');
+    }
   }
 
   private async runUntilStopped(initialToken?: ResumeToken): Promise<void> {
     let resumeToken = initialToken;
-    let drainFirst = false;
+    let reconnecting = false;
     let backoff = this.config.OUTBOX_WORKER_RECONNECT_INITIAL_MS;
 
     while (this.running) {
       try {
-        await this.watchLive(resumeToken, drainFirst);
+        await this.watchLive(resumeToken, reconnecting);
         return;
       } catch (error) {
         if (!this.running) {
           return;
         }
-        if (isUnresumableChangeStreamError(error)) {
+        reconnecting = true;
+        if (
+          resumeToken !== undefined &&
+          isUnresumableChangeStreamError(error)
+        ) {
+          await this.discardPosition('refusedByDatabase');
           resumeToken = undefined;
-          drainFirst = true;
           backoff = this.config.OUTBOX_WORKER_RECONNECT_INITIAL_MS;
           continue;
         }
@@ -134,7 +152,6 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
           backoff * 2,
           this.config.OUTBOX_WORKER_RECONNECT_MAX_MS
         );
-        drainFirst = false;
         resumeToken = await this.reloadResumeTokenOrKeep(resumeToken);
       }
     }
@@ -153,134 +170,90 @@ export class ChangeStreamOutboxTailer implements OutboxTailer {
   }
 
   private async watchLive(
-    resumeToken?: ResumeToken,
-    drainFirst = false
+    resumeToken: ResumeToken,
+    reconnecting: boolean
   ): Promise<void> {
     const stream = this.openInsertStream(resumeToken);
     this.currentStream = stream;
+    this.hasUnprovenPosition = resumeToken !== undefined;
+    // Counted from here too, so that an opening that never ends is noticed.
+    this.health.streamOpened();
+    this.health.waitingForEvents();
 
     try {
-      if (drainFirst) {
-        // Establish the live cursor from now *before* draining the rotated-oplog
-        // backlog, so no event committed during the hand-off slips the gap
-        // (Iteration 48 loss window). The discarded change is re-read by the
-        // backlog drain; overlap duplicates are tolerated (at-least-once).
-        await stream.tryNext();
-        await this.drainFallback();
-      }
+      // The driver opens the stream on the first read, not in `watch`. Only
+      // then can the search cover what the previous stream missed.
+      const first = await stream.tryNext();
+      this.health.streamOpened();
+      if (reconnecting) this.search.trigger();
+      if (first !== null) await this.receive(first);
+      this.health.waitingForEvents();
 
       for await (const change of stream) {
-        if (!this.running) {
-          break;
-        }
-        await this.forwardLiveInsert(
-          change as ChangeStreamInsertDocument<Document>
-        );
+        await this.receive(change);
+        this.health.waitingForEvents();
       }
     } finally {
       this.currentStream = undefined;
+      this.health.streamClosed();
       await this.closeStream(stream);
     }
   }
 
-  private async forwardLiveInsert(
-    change: ChangeStreamInsertDocument<Document>
-  ): Promise<void> {
-    const record = this.toRecord(change.fullDocument);
-    await this.eventForwarder.forward(record);
-    await this.outboxDispatchRepository.markDispatched(
-      record.eventId,
-      new Date()
-    );
-    this.lastForwardedAt = new Date();
-    this.lastForwardedId = record.eventId;
+  private receive(change: Document): Promise<void> {
+    this.receiving = this.deliverInsert(change);
+
+    return this.receiving;
+  }
+
+  private async deliverInsert(change: Document): Promise<void> {
+    this.health.eventReceived();
+    this.hasUnprovenPosition = false;
+    if (!this.running) return;
+
+    const { _id: position, fullDocument } =
+      change as ChangeStreamInsertDocument<Document>;
+    const record = toOutboxRecord(fullDocument);
+    const { outcome } = await this.delivery.deliver(record);
+    if (outcome === 'delivered') this.lastForwardedId = record.eventId;
+
     await this.outboxProgressRepository.save({
-      resumeToken: change._id,
-      lastForwardedId: record.eventId
+      resumeToken: position,
+      ...(this.lastForwardedId !== undefined && {
+        lastForwardedId: this.lastForwardedId
+      })
     });
   }
 
-  private async drainFallback(): Promise<void> {
-    this.logger.warn(
-      'Outbox tailer entering fallback catch-up (unresumable change stream)'
-    );
-
-    const cursor = this.outboxCollection
-      .find(this.fallbackFilter())
-      .sort({ _id: 1 })
-      .hint(FALLBACK_INDEX_HINT)
-      .batchSize(this.config.OUTBOX_WORKER_FALLBACK_BATCH_SIZE);
-
-    try {
-      for await (const document of cursor) {
-        if (!this.running) {
-          break;
-        }
-        await this.forwardFallbackDocument(document);
-      }
-    } finally {
-      await cursor.close();
-    }
-  }
-
-  private fallbackFilter(): Document {
-    // Equality on `processedAt` (never stored, so `null` matches the absent
-    // field) lets the composite `{ processedAt: 1, _id: 1 }` index serve the
-    // `_id` range and the `_id` sort together, avoiding an in-memory SORT.
-    const filter: Document = { processedAt: null };
-    if (this.lastForwardedId !== undefined) {
-      filter._id = { $gt: this.lastForwardedId };
-    }
-    return filter;
-  }
-
-  private async forwardFallbackDocument(document: Document): Promise<void> {
-    const id = document._id as string;
-    if (this.lastForwardedId !== undefined && id <= this.lastForwardedId) {
-      return;
-    }
-
-    const record = this.toRecord(document);
-    await this.eventForwarder.forward(record);
-    await this.outboxDispatchRepository.markDispatched(
-      record.eventId,
-      new Date()
-    );
-    this.lastForwardedAt = new Date();
-    this.lastForwardedId = record.eventId;
-    await this.outboxProgressRepository.save({
-      lastForwardedId: record.eventId
-    });
-  }
-
-  private toRecord(document: Document): OutboxRecord {
-    return {
-      eventId: document._id as string,
-      eventName: document.eventName as string,
-      aggregateId: document.aggregateId as string,
-      occurredAt: document.occurredAt as Date,
-      payload: document.payload as object,
-      createdAt: document.createdAt as Date,
-      ...(document.traceContext
-        ? { traceContext: document.traceContext as TraceContext }
-        : {}),
-      ...(typeof document.causationId === 'string'
-        ? { causationId: document.causationId }
-        : {})
-    };
-  }
-
-  private async reloadResumeToken(): Promise<ResumeToken> {
+  private async loadPosition(): Promise<ResumeToken> {
     const progress = await this.outboxProgressRepository.load();
     this.lastForwardedId = progress.lastForwardedId;
+    if (progress.isPositionOfOtherCollection) {
+      await this.discardPosition('otherCollection');
+    }
     return progress.resumeToken;
+  }
+
+  private async discardPosition(reason: DiscardReason): Promise<void> {
+    this.hasUnprovenPosition = false;
+    this.logger.warn('Outbox saved position discarded', undefined, { reason });
+    try {
+      await this.outboxProgressRepository.discard();
+    } catch (error) {
+      // The reader continues without the position. If it is still stored at the
+      // next load, it is discarded again.
+      this.logger.warn(
+        'Outbox tailer could not delete its saved position',
+        error
+      );
+    }
   }
 
   private async reloadResumeTokenOrKeep(
     current: ResumeToken
   ): Promise<ResumeToken> {
     try {
-      return await this.reloadResumeToken();
+      return await this.loadPosition();
     } catch (error) {
       // Mongo can be transiently unreachable mid-reconnect (primary election,
       // paused dev cluster). Surviving it keeps the worker from dying and

@@ -1,6 +1,6 @@
 # MODULE: MODULES MAP
 
-version: 1.5.0
+version: 1.6.0
 source-spec: v1.5.0
 status: stable
 
@@ -101,8 +101,8 @@ Rules:
 
 Rules:
 
-- append-only model (future)
-- references PlantInstance + Bed
+- append-only: an entry is recorded once, never edited, and only its owner deletes it
+- every entry references a Bed; it references a PlantInstance only with scope `instance`
 - no domain mutation
 
 ---
@@ -393,6 +393,23 @@ Rules:
 
 ---
 
+### 3.18bis Location Sharing System (Delivered — [Iteration 94](../../roadmap.md#iteration-94-share-a-location-with-another-user))
+
+```sh
+/modules/location-sharing.md
+```
+
+- invitations by email, accesses of editors and their end
+- `GardenAccess`: who can open a location, bed, crop or seed lot, and as whom
+
+Rules:
+
+- depends only on the repository interfaces of Locations, Beds, PlantInstances, SeedLots and Auth
+- the use cases of those modules ask `GardenAccess`, and no other component decides who can open a record
+- stores account ids, never usernames
+
+---
+
 ### 3.19 Plant Relations System `[TARGET STATE (Pending [Iteration 37](../../roadmap.md#iteration-37-implement-plantrelation-aggregate-and-repository))]`
 
 ```sh
@@ -491,6 +508,23 @@ Rules:
 
 ---
 
+### 3.24 Backups System (Delivered — [Iteration 51g](../../roadmap.md#iteration-51g-back-up-the-production-database-and-recover-it))
+
+```sh
+/modules/persistence.md (Sec. 5.10)
+```
+
+- one encrypted copy of the whole database per day, stored outside its provider (`src/apps/databaseBackup`)
+- restore, load and account commands for the owner (`src/apps/recovery`)
+
+Rules:
+
+- no HTTP endpoint and no domain event
+- the scheduled process can encrypt a copy and never open one
+- a copy is loaded only into an empty database
+
+---
+
 ## 4. DEPENDENCY RULES
 
 ```sh
@@ -518,9 +552,13 @@ Reminders → PlantInstance (references PlantInstance)
 PlantInstance → Weather (Agro shared SiteWeatherReader port; OutlookSiteWeatherReader adapter calls GetWeatherOutlook)
 Locations → Weather (the same port, for the anomaly outlook: emergence windows and weather risks)
 Locations → Anomalies (reads the emergence models and the risk seasons with their infection criteria; the outlook is assembled in Anomalies/domain/outlook from Anomalies/domain/emergence and Anomalies/domain/weatherRisk)
-Reminders → Events (re-calculates on logged Events)
+Reminders → Events (reacts to cultivation-log-entry.recorded)
+Reminders → CultivationLogs (reads the entry announced and the later ones)
+Reminders → Plants (reads the watering interval of the catalog)
 Spatial → PlantRelations (uses graph to compile reports)
 PlantRelations → Domain (references Plant, User)
+Backups → MongoDB (reads and loads whole collections) and R2 (stores the copies)
+Recovery commands → Backups and Auth (services that mark accounts and cancel passwords)
 EventBus → Application (defines Port)
 EventBus Adapters (InMemory / Kafka) → EventBus (implements Port)
 Outbox Publisher → MongoDB (tails outbox via Change Stream)
@@ -616,11 +654,18 @@ No mutation allowed
 
 ---
 
+### 5.9bis Location Sharing ↔ Locations, Greenhouses, Beds, PlantInstances & SeedLots
+
+- Each use case opens its records through `GardenAccess` and then queries by the id of their owner ([ADR 0008](../../adr/0008-location-access-rule.md)).
+- Reminders, the cultivation log and the anomaly outlook still work with the session's id ([location-sharing.md](location-sharing.md)).
+
+---
+
 ### 5.10 Reminders ↔ Core Systems
 
 - Reminders reference Beds and optional PlantInstances.
 - Deleting a Bed or soft-deleting a PlantInstance triggers automatic cascading invalidations (dismissal) of corresponding future Reminders.
-- Creating, editing, or deleting cultivation Events triggers automatic scheduling and adjustment of scheduled Reminders.
+- Recording an entry in the cultivation log completes the Reminders that it covers, and a logged watering plans the next one. A `recovery` dismisses the pending treatments against its anomaly in that bed or crop. The reaction is asynchronous ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
 
 ---
 
@@ -643,7 +688,9 @@ No mutation allowed
 | SeedBank           | Private seed lots          | YES            |
 | Auth               | Session & profile security | NO             |
 | Reminders          | Stateful care schedules    | YES            |
+| Location Sharing   | Editors & invitations      | YES            |
 | Plant Relations    | Directed companion graph   | YES            |
+| Backups            | Copies & recovery          | NO             |
 
 ---
 

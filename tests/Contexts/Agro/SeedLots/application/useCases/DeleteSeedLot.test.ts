@@ -6,6 +6,7 @@ import {
   DomainNotFoundException,
   DomainStaleVersionException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { SeedLotRepositoryMock } from '../../__mocks__/SeedLotRepositoryMock.js';
 import { SeedLotFactory } from '../../domain/mothers/SeedLotFactory.js';
 
@@ -15,7 +16,10 @@ describe('DeleteSeedLot', () => {
 
   beforeEach(() => {
     seedLotRepository = new SeedLotRepositoryMock();
-    useCase = new DeleteSeedLot({ seedLotRepository });
+    useCase = new DeleteSeedLot({
+      gardenAccess: gardenAccessOver({ seedLotRepository }),
+      seedLotRepository
+    });
   });
 
   it('keeps the lot stored as deleted', async () => {

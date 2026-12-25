@@ -30,6 +30,7 @@ import {
   PlantSeeder,
   UserSeeder
 } from '../../shared/seeders/index.js';
+import { recordRequestLog, type RequestLogRecorder } from './requestLog.js';
 import { SuiteClock } from './suiteClock.js';
 
 export type SuiteRole = 'admin' | 'user' | 'anotherUser' | 'collaborator';
@@ -42,6 +43,7 @@ export interface SuiteResources {
   readonly appContainer: AppContainer;
   readonly environmentArranger: EnvironmentArranger;
   readonly clock: SuiteClock;
+  readonly requestLog: RequestLogRecorder;
   readonly tokens: Readonly<Record<SuiteRole, string>>;
   readonly ids: Readonly<Record<SuiteRole, string>>;
   readonly usernames: Readonly<Record<SuiteRole, string>>;
@@ -132,7 +134,8 @@ const buildSuite = async (): Promise<SuiteResources> => {
     overrides
   });
 
-  await app.start(container.resolve('logger'));
+  const requestLog = recordRequestLog(container.resolve('logger'));
+  await app.start(requestLog.logger);
 
   if (!app.httpServer) {
     throw new TypeError('HTTP server is not available');
@@ -171,6 +174,7 @@ const buildSuite = async (): Promise<SuiteResources> => {
     appContainer,
     environmentArranger,
     clock,
+    requestLog,
     tokens,
     ids,
     usernames,

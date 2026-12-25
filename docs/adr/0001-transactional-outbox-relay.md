@@ -34,3 +34,20 @@ Aggregates record domain events and use cases publish them through the `EventBus
 | Run the relay inside the API process             | Every API replica would tail the outbox, multiplying the forwarded events as the API scales horizontally.                                                     |
 | A native TTL index on `outbox` for cleanup       | A broker or relay outage longer than the TTL would delete events that were never forwarded. Cleanup must only remove records with `processedAt` set.          |
 | A `/health` endpoint for relay liveness          | The hosting platform (Railway) checks health only at deploy time and restarts a running service only when it exits, so an endpoint would trigger no recovery. |
+
+## Amendment (2026-12-24): a periodic search of pending events
+
+[Iteration 51f](../roadmap.md#iteration-51f-never-lose-a-domain-event-in-silence) found that events could be lost with no error. These points replace parts of the decision above; the current rules are in [event-bus.md §3.1](../spec/modules/event-bus.md).
+
+- **`_id` order is not commit order** (decision 1). The id is created before its transaction commits, so an event can be stored after another one with a higher id. The old recovery read (`_id > lastForwardedId`) skipped it for ever.
+- **The search replaces the recovery read** (decision 3). An event is pending while it has no `processedAt`. A search sends every pending event at start, after each reconnection and every 30 s. When the resume token is lost, the live watch still opens first and the search runs after it.
+- **A refused event does not stop the others** (decisions 2 and 4). When a reachable broker refuses one event, the event stays pending, the worker continues with the next one, and the search tries it again.
+- **The watchdog looks at overdue events** (decision 5), whatever their id is, and at sends that end, not at the last id. It also exits when the live reader is silent: the search sent an event that a working stream would have received.
+- The `outbox` collection no longer grows without bound: events expire after 90 days since Iteration 91, delivered or not.
+
+| Alternative                                | Why it was rejected                                       |
+| ------------------------------------------ | --------------------------------------------------------- |
+| A time margin behind the progress mark     | An event outside the margin is still lost                 |
+| Delete each event when it is sent          | The 90-day history is lost                                |
+| Strict numbering of the events             | Discarded with the owner in favour of the delivery record |
+| An external change data capture (CDC) tool | Discarded with the owner in favour of the delivery record |

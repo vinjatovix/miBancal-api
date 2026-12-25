@@ -12,6 +12,7 @@ Feature: Personal data export
     And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
     And the gardener owns a greenhouse and a greenhouse deleted at "2026-11-18T10:00:00.000Z"
+    And the gardener owns a cultivation log entry for a bed and another for a crop
     And a family exists
     And a plant exists
     And the gardener grows, bookmarked and liked the plant
@@ -24,6 +25,7 @@ Feature: Personal data export
     And the export section "crops" lists exactly "growing crop, harvested crop, plant crop"
     And the export section "seedLots" lists exactly "live seed lot, deleted seed lot"
     And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
+    And the export section "cultivationLogEntries" lists exactly "bed entry, crop entry"
     And the export section "greenhouses" lists exactly "active greenhouse, deleted greenhouse"
     And the export section "bookmarks" names exactly the plant
     And the export section "plantLikes" names exactly the plant
@@ -116,6 +118,43 @@ Feature: Personal data export
       """
     And response matches OpenAPI contract
 
+  Scenario: Cultivation log entries appear with the work, its day and when it was recorded
+    Given I am signed in as a gardener
+    And the gardener owns a cultivation log entry for a bed and another for a crop
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "bed entry" of section "cultivationLogEntries" should contain
+      """
+      {
+        "scope": "bed",
+        "type": "watering",
+        "date": "2026-12-10",
+        "details": { "amountLiters": 10 },
+        "notes": "Under the leaves",
+        "recordedAt": "2026-12-10T18:20:00.000Z"
+      }
+      """
+    And the export entry "bed entry" of section "cultivationLogEntries" should not have the field "plantInstanceId"
+    And the export entry "bed entry" of section "cultivationLogEntries" should not have the field "plant"
+    And the export entry "crop entry" of section "cultivationLogEntries" should not have the field "plant"
+    And the export entry "crop entry" of section "cultivationLogEntries" should contain
+      """
+      {
+        "scope": "instance",
+        "type": "pruning",
+        "details": { "kind": "maintenance", "intensity": "low" }
+      }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: Every type of logged work appears in the export
+    Given I am signed in as a gardener
+    And the gardener logged every type of work in each scope it allows, with and without its optional details, and with every choice of detail
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "cultivationLogEntries" holds all that work with its details
+    And response matches OpenAPI contract
+
   Scenario: A recent account exports the terms it accepted at sign-up
     Given I am signed in as a gardener
     When I send a GET logged-in request to "/api/v1/users/me/export"
@@ -168,7 +207,7 @@ Feature: Personal data export
     And response matches OpenAPI contract
 
   Scenario: The export never holds another gardener's records
-    Given another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a bookmark and a like
+    Given another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a cultivation log entry, a bookmark and a like
     And I am signed in as a gardener
     And the gardener owns an active garden and a garden deleted at "2026-11-15T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
@@ -219,7 +258,113 @@ Feature: Personal data export
     And the like of the unknown plant should name it by its id only
     And response matches OpenAPI contract
 
+  Scenario: A bed harvest names its plant with its catalog names
+    Given I am signed in as a gardener
+    And a family exists
+    And a plant exists
+    And the gardener harvested the plant from a bed
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "bed harvest" of section "cultivationLogEntries" should name the plant with its catalog names only
+    And response matches OpenAPI contract
+
+  Scenario: A bed harvest of a soft-deleted plant keeps the names of its plant
+    Given I am signed in as a gardener
+    And a family exists
+    And a soft-deleted plant exists
+    And the gardener harvested the plant from a bed
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "bed harvest" of section "cultivationLogEntries" should name the plant with its catalog names only
+    And response matches OpenAPI contract
+
+  Scenario: A bed harvest whose plant the catalog no longer holds names it by its id only
+    Given I am signed in as a gardener
+    And the gardener harvested from a bed a plant the catalog does not hold
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "bed harvest" of section "cultivationLogEntries" should name the unknown plant by its id only
+    And response matches OpenAPI contract
+
   Scenario: Every collection keyed by user belongs to the personal data inventory
     When the collections of the migrated database are inspected
     Then every collection with an index led by "userId" should belong to the personal data inventory
+    And every collection with an index led by "ownerId" should belong to the personal data inventory
+    And every collection with an index led by "editorId" should belong to the personal data inventory
+    And every collection with an index led by "invitation.accountId" should belong to the personal data inventory
     And every collection of the personal data inventory should exist
+
+  Scenario: An editor exports the shared locations and the invitations received, and nothing of the garden
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a greenhouse named "Tunel"
+    And the location "Huerta" has a bed named "Norte" at 100, 100
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the gardener "lucia" has a seed lot named "Semillas" of the plant
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" has a location named "Terraza"
+    And the gardener "marta" has a declined invitation "Rechazada" to the location "Terraza"
+    And the gardener "lucia" has a location named "Balcon"
+    And the gardener "marta" has an expired invitation "Caducada" to the location "Balcon"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "sharedLocations" should hold in order, dates aside:
+      """
+      [{ "locationId": "<Huerta>", "name": "Huerta", "ownerUsername": "lucia", "permission": "editor" }]
+      """
+    And each entry of the export section "sharedLocations" should hold exactly the fields "locationId, name, ownerUsername, permission, since"
+    And the export section "receivedInvitations" should hold in order, dates aside:
+      """
+      [{ "id": "<Rechazada>", "locationName": "Terraza", "invitedBy": "lucia", "status": "declined" }]
+      """
+    And each entry of the export section "receivedInvitations" should hold exactly the fields "id, locationName, invitedBy, status, sentAt, expiresAt"
+    And the export section "locations" lists exactly ""
+    And the export section "locationEditors" should hold in order, dates aside:
+      """
+      []
+      """
+    And the export should not mention "lucia, Tunel, Norte, Tomate, Semillas"
+    And response matches OpenAPI contract
+
+  Scenario: An owner exports the editors and the invited emails, and nothing tells which emails have an account
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "nora" has an activated account
+    And the gardener "olga" has an activated account
+    And the gardener "pilar" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "nora" has a pending invitation "Pendiente" to the location "Huerta"
+    And the gardener "olga" has a declined invitation "Rechazada" to the location "Huerta"
+    And the gardener "pilar" has an expired invitation "Caducada" to the location "Huerta"
+    And the location "Huerta" invited "sin.cuenta@seeded.com", which has no account
+    And the gardener "lucia" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "locationEditors" should hold in order, dates aside:
+      """
+      [{ "locationId": "<Huerta>", "username": "marta", "permission": "editor" }]
+      """
+    And each entry of the export section "locationEditors" should hold exactly the fields "locationId, username, permission, since"
+    And the export section "invitedEmails" should hold in order, dates aside:
+      """
+      [
+        { "locationId": "<Huerta>", "email": "nora@seeded.com" },
+        { "locationId": "<Huerta>", "email": "olga@seeded.com" },
+        { "locationId": "<Huerta>", "email": "sin.cuenta@seeded.com" }
+      ]
+      """
+    And each entry of the export section "invitedEmails" should hold exactly the fields "locationId, email, sentAt, expiresAt"
+    And the export should not mention "marta, nora, olga, Pendiente, Rechazada, Caducada"
+    And response matches OpenAPI contract
+
+  Scenario: An export request with an unknown query parameter is refused
+    Given I am signed in as a gardener
+    When I send a GET logged-in request to "/api/v1/users/me/export?unknown=1"
+    Then the response status code should be 400
+    And the response errors should include "unknown"
+    And response matches OpenAPI contract

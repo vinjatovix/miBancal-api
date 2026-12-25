@@ -59,9 +59,9 @@ Bed is NOT:
 
 ### 4.3 Bed → User & Location
 
-- Bed is scoped to a single User.
-- Access is enforced per user ownership.
-- Cross-user access is forbidden. Another user's bed is reported as not found (`404`), not `403`, so bed ids cannot be probed; this also applies before any `If-Match` version check.
+- Bed is scoped to a single User, the owner of its location when it has one.
+- The owner opens it, and so do the editors of its location ([location-sharing.md](location-sharing.md)). A bed without a location is private. What an editor creates belongs to the owner of the location.
+- For anyone else, another user's bed is reported as not found (`404`), not `403`, so bed ids cannot be probed; this also applies before any `If-Match` version check.
 - **Immutable Geographic Snapshot** _(CURRENTLY IMPLEMENTED, [Iteration 29](../../roadmap.md#iteration-29-user-locations-aggregate-and-bed-climate-snapshot))_: `POST /beds` accepts an optional `locationId`. When present, the use case resolves an owned active `Location` (see **Module: Location**, location.md) and copies its provided `postalCode`/`country`/`timezone`/`hemisphere` into the `Bed` document as static properties; fields the location does not carry stay absent (no synthetic defaults). An unknown or non-owned `locationId` is rejected `404` before any bed is persisted. Without a `locationId`, the bed has no geographic context. `PATCH /beds/{id}` accepts the same `locationId` (a uuid re-snapshots/replaces, `null` clears it via `$unset`, omitted leaves it unchanged); raw geographic fields are never writable on a bed (rejected `400` at the transport boundary). Because the snapshot is a copy, not a live reference, editing the source `Location` afterwards never rewrites the bed's geographic snapshot — climatic and seasonal history (crop rotations, planting calendars, seasonal shifts, local task schedules) stays historically accurate (deleting a location soft-deletes its beds asynchronously via ADR 0007, but leaves the snapshot fields intact on the deleted document). The `User` profile is never consulted for this.
 - **Spatial Positioning within Location Canvas** _(CURRENTLY IMPLEMENTED, [Feature 052](../../specs/052-cross-bed-spatial-engine/spec.md))_:
   - When associated with a `locationId`, a Bed can have a spatial placement on the site canvas defined by `position` (`{ x: number, y: number }` in cm, nullable) and `rotation` (0–359 degrees, nullable, defaults to 0).
@@ -244,6 +244,17 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 - **Radial overflow** (where a plant's mature spacing radius extends past the bed boundaries) does NOT block the resizing operation. No warning is generated yet.
 - **Any inactive or soft-deleted plant instances (`status = 'removed'`) are completely ignored during this check**, allowing the user to resize a bed with erratas once they relocate or soft-delete any active plants physically violating the new borders.
 - **Decoupled Validation Responsibility (Orchestration Pattern):** The `Bed` aggregate itself does not query or load its own plant instances, maintaining the strict rule _'Bed MUST NOT contain plant business logic'_. Instead, the Application Layer use case (`UpdateBed`) orchestrates this validation: it fetches the Bed aggregate, retrieves active `PlantInstances` for that `bedId` from the standalone `PlantInstanceRepository`, and executes the boundary checking logic prior to executing the state mutation.
+
+### Relocation Semantics Across Locations
+
+- Relocating a bed (`PATCH /api/v1/beds/{id}` with a new `locationId`) is strictly restricted to mobile beds (`bedType: container` or `bedType: seedbed`).
+- Attempting to relocate an immovable bed (`in_ground`, `raised_bed`, or unclassified/fixed) is rejected with HTTP 409 Conflict (`conflictType: immovableBedType`).
+- Canvas placement (`position`, `rotation`) is preserved in the destination canvas unless explicitly unplaced (`position: null`). A collision with an existing placed bed in the destination is rejected with HTTP 409 (`conflictType: bedOverlap`).
+- Crossing greenhouse walls in destination triggers HTTP 409 (`conflictType: structureBoundary`). A bed leaving a greenhouse canvas resets its environment to `outdoor`.
+- A bed never changes owner. A destination of another person that the user can open is rejected with HTTP 409 (`conflictType: differentOwner`) before the version is checked; one that the user cannot open is a `404`.
+- Contained crops (`PlantInstance`) remain unchanged inside the bed, keeping their relative coordinates.
+- The layout version / ETag of both the origin and destination locations advance atomically upon relocation.
+- Greenhouses are location-scoped structures and cannot be relocated between locations.
 
 ### 7.4 Pre-computed Ecological Report Persistence & Eventual Consistency
 

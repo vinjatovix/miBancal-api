@@ -4,7 +4,7 @@ import {
   createPlantInstanceId,
   type PlantInstanceId
 } from '../../domain/PlantInstanceId.js';
-import type { BatchItemRef } from './loadOwnedBatchCrops.js';
+import type { BatchItemRef } from './openBatchCrops.js';
 
 export function assertBatchVersions(
   items: ReadonlyArray<BatchItemRef>,

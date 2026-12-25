@@ -1,325 +1,326 @@
 import type {
-  OutboxPendingWorkChecker,
   OutboxTailer,
   OutboxTailerStatus,
-  WatchdogClock,
-  WatchdogScheduler
+  OverdueQuery
 } from '../../../../../src/Contexts/shared/application/outbox/index.js';
-import { OutboxWatchdog } from '../../../../../src/Contexts/shared/application/outbox/OutboxWatchdog.js';
-import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { OutboxWatchdog } from '../../../../../src/Contexts/shared/application/outbox/index.js';
+import { fakeLogger } from '../../infrastructure/mailer/fakeLogger.js';
+import { deferred } from './__fixtures__/deferred.js';
+import { FakeClock } from './__fixtures__/fakeClock.js';
+import { ManualScheduler, settle } from './__fixtures__/manualScheduler.js';
 
-class FakeClock implements WatchdogClock {
-  private currentMs = 1000;
-
-  now(): number {
-    return this.currentMs;
-  }
-
-  advance(ms: number): void {
-    this.currentMs += ms;
-  }
-}
-
-class FakeScheduler implements WatchdogScheduler {
-  public intervalMs?: number;
-  public tick?: () => void;
-  public stopped = false;
-
-  start(intervalMs: number, tick: () => void): void {
-    this.intervalMs = intervalMs;
-    this.tick = tick;
-    this.stopped = false;
-  }
-
-  stop(): void {
-    this.stopped = true;
-  }
-
-  async trigger(): Promise<void> {
-    this.tick?.();
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-  }
-}
-
-type HarnessOptions = {
-  status?: Partial<OutboxTailerStatus>;
-  hasPendingWork?: boolean;
-  intervalMs?: number;
-  stallTimeoutMs?: number;
+const NOW = Date.parse('2026-12-24T12:00:00.000Z');
+const LAST_ID = '01932f30-0000-7000-8000-000000000001';
+const CONFIG = {
+  intervalMs: 5_000,
+  stallTimeoutMs: 30_000,
+  overdueAfterMs: 40_000,
+  discardTimeoutMs: 20
 };
 
-const createHarness = (options: HarnessOptions = {}) => {
+const createHarness = () => {
   const clock = new FakeClock();
-  const scheduler = new FakeScheduler();
+  const scheduler = new ManualScheduler();
+  const logger = fakeLogger();
   const exit = jest.fn<void, [number]>();
-
-  const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+  const hasOverdue = jest
+    .fn<Promise<boolean>, [OverdueQuery]>()
+    .mockResolvedValue(true);
+  const status: { current: OutboxTailerStatus } = {
+    current: { running: true, lastForwardedId: LAST_ID }
   };
-
-  let currentStatus: OutboxTailerStatus = {
-    running: true,
-    startedAt: new Date('2026-11-15T10:00:00.000Z'),
-    lastForwardedAt: new Date('2026-11-15T10:00:05.000Z'),
-    lastForwardedId: '01932f30-0000-7000-8000-000000000001',
-    ...options.status
-  };
-
+  const discardUnprovenPosition = jest
+    .fn<Promise<void>, []>()
+    .mockResolvedValue(undefined);
   const tailer: OutboxTailer = {
-    start: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    stop: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    status: jest.fn<OutboxTailerStatus, []>(() => currentStatus)
+    start: () => Promise.resolve(),
+    stop: () => Promise.resolve(),
+    status: () => status.current,
+    discardUnprovenPosition
   };
-
-  const hasPendingWork = jest
-    .fn<Promise<boolean>, [string | undefined]>()
-    .mockResolvedValue(options.hasPendingWork ?? true);
-
-  const pendingChecker: OutboxPendingWorkChecker = {
-    hasPendingWork
+  const delivery = {
+    settledAttempts: 7,
+    refusedIds: new Set<string>(),
+    lastDeliveredAt: new Date(NOW - 50_000)
   };
-
-  const config = {
-    intervalMs: options.intervalMs ?? 5000,
-    stallTimeoutMs: options.stallTimeoutMs ?? 30000
+  const reader: { silentForMs: number | undefined } = {
+    silentForMs: undefined
   };
-
   const watchdog = new OutboxWatchdog({
     tailer,
-    pendingChecker,
+    pendingOutboxReader: { hasOverdue },
+    delivery,
+    liveReaderHealth: { silentForMs: () => reader.silentForMs },
     clock,
+    now: () => NOW,
     scheduler,
     logger,
     exit,
-    config
+    config: CONFIG
   });
+
+  const check = async (): Promise<void> => {
+    scheduler.tick();
+    await settle();
+  };
+  const checkFor = async (ms: number, onCheck = () => undefined as void) => {
+    for (let passed = 0; passed < ms; passed += CONFIG.intervalMs) {
+      clock.advance(CONFIG.intervalMs);
+      onCheck();
+      await check();
+    }
+  };
 
   return {
     watchdog,
     clock,
     scheduler,
-    tailer,
-    pendingChecker,
-    hasPendingWork,
     logger,
     exit,
-    config,
-    updateStatus: (newStatus: Partial<OutboxTailerStatus>) => {
-      currentStatus = { ...currentStatus, ...newStatus };
-    }
+    hasOverdue,
+    status,
+    delivery,
+    reader,
+    discardUnprovenPosition,
+    check,
+    checkFor
   };
 };
 
-describe('OutboxWatchdog - User Story 1: Stall Recovery', () => {
-  it('exits with code 1 and logs error diagnostics when forwarding stalls with pending work past the threshold', async () => {
-    const { watchdog, clock, scheduler, exit, logger, config } = createHarness({
-      hasPendingWork: true,
-      stallTimeoutMs: 30000
+describe('OutboxWatchdog', () => {
+  describe('stalled sends', () => {
+    it('exits with code 1 when no send settles past the stall timeout while an event is overdue', async () => {
+      const { watchdog, check, checkFor, exit, logger } = createHarness();
+      watchdog.start();
+      await check();
+
+      await checkFor(CONFIG.stallTimeoutMs);
+      expect(exit).not.toHaveBeenCalled();
+      await checkFor(CONFIG.intervalMs);
+
+      expect(exit.mock.calls).toEqual([[1]]);
+      expect(logger.error).toHaveBeenCalledWith(
+        'Outbox worker forwarding stalled with pending work',
+        undefined,
+        {
+          elapsedMs: 35_000,
+          stallTimeoutMs: CONFIG.stallTimeoutMs,
+          lastForwardedId: LAST_ID,
+          lastDeliveredAt: '2026-12-24T11:59:10.000Z'
+        }
+      );
     });
 
-    watchdog.start();
-    await scheduler.trigger();
+    it('asks for events that the search should already have sent, except the refused ones', async () => {
+      const { watchdog, check, delivery, hasOverdue } = createHarness();
+      delivery.refusedIds.add('refused');
+      watchdog.start();
 
-    clock.advance(config.stallTimeoutMs + 1000);
-    await scheduler.trigger();
+      await check();
 
-    expect(exit).toHaveBeenCalledTimes(1);
-    expect(exit).toHaveBeenCalledWith(1);
-    expect(logger.error).toHaveBeenCalledTimes(1);
-    expect(logger.error).toHaveBeenCalledWith(
-      'Outbox worker forwarding stalled with pending work',
-      undefined,
-      expect.objectContaining({
-        elapsedMs: 31000,
-        stallTimeoutMs: 30000,
-        lastForwardedId: '01932f30-0000-7000-8000-000000000001',
-        lastProgressAt: '2026-11-15T10:00:05.000Z'
-      })
-    );
-  });
+      expect(hasOverdue).toHaveBeenCalledWith({
+        storedBefore: new Date(NOW - CONFIG.overdueAfterMs),
+        exceptIds: ['refused']
+      });
+    });
 
-  it('disarms deadline and does not exit when forward progress is observed before stall timeout', async () => {
-    const { watchdog, clock, scheduler, exit, logger, updateStatus } =
-      createHarness({
-        hasPendingWork: true,
-        stallTimeoutMs: 30000
+    it('does not exit while a long backlog is being delivered', async () => {
+      const { watchdog, checkFor, exit, delivery } = createHarness();
+      watchdog.start();
+
+      await checkFor(5 * CONFIG.stallTimeoutMs, () => {
+        delivery.settledAttempts += 1;
       });
 
-    watchdog.start();
-    await scheduler.trigger();
-
-    clock.advance(20000);
-    updateStatus({
-      lastForwardedId: '01932f30-0000-7000-8000-000000000002',
-      lastForwardedAt: new Date('2026-11-15T10:00:25.000Z')
-    });
-    await scheduler.trigger();
-
-    clock.advance(15000);
-    await scheduler.trigger();
-
-    expect(exit).not.toHaveBeenCalled();
-    expect(logger.error).not.toHaveBeenCalled();
-  });
-
-  it('skips concurrent ticks while an asynchronous pending work check is in flight', async () => {
-    let resolvePending: (value: boolean) => void = (_val: boolean) => undefined;
-    const { watchdog, scheduler, hasPendingWork, exit } = createHarness();
-    hasPendingWork.mockImplementation(
-      () =>
-        new Promise<boolean>((resolve) => {
-          resolvePending = resolve;
-        })
-    );
-
-    watchdog.start();
-    const tick1 = scheduler.trigger();
-    const tick2 = scheduler.trigger();
-
-    expect(hasPendingWork).toHaveBeenCalledTimes(1);
-
-    resolvePending(false);
-    await Promise.all([tick1, tick2]);
-
-    expect(exit).not.toHaveBeenCalled();
-  });
-
-  it('logs warning and tolerates a transient database error without exiting', async () => {
-    const dbError = new Error('MongoNetworkTimeoutException');
-    const { watchdog, clock, scheduler, exit, logger, hasPendingWork, config } =
-      createHarness();
-    hasPendingWork.mockRejectedValueOnce(dbError).mockResolvedValueOnce(false);
-
-    watchdog.start();
-    await scheduler.trigger();
-
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(
-      'Outbox watchdog pending work check failed',
-      dbError
-    );
-    expect(exit).not.toHaveBeenCalled();
-
-    clock.advance(config.intervalMs);
-    await scheduler.trigger();
-
-    expect(exit).not.toHaveBeenCalled();
-  });
-});
-
-describe('OutboxWatchdog - User Story 2: Silence on Idle Outbox', () => {
-  it('never exits and leaves deadline disarmed while outbox remains idle past 5x stall threshold', async () => {
-    const { watchdog, clock, scheduler, exit, logger, config } = createHarness({
-      hasPendingWork: false,
-      stallTimeoutMs: 30000
+      expect(exit).not.toHaveBeenCalled();
     });
 
-    watchdog.start();
+    it('does not exit while nothing is overdue', async () => {
+      const { watchdog, checkFor, exit, logger, hasOverdue } = createHarness();
+      hasOverdue.mockResolvedValue(false);
+      watchdog.start();
 
-    for (let i = 0; i < 30; i += 1) {
-      clock.advance(config.intervalMs);
-      await scheduler.trigger();
-    }
+      await checkFor(5 * CONFIG.stallTimeoutMs);
 
-    expect(clock.now()).toBeGreaterThan(5 * config.stallTimeoutMs);
-    expect(exit).not.toHaveBeenCalled();
-    expect(logger.error).not.toHaveBeenCalled();
+      expect(exit).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it('gives the whole timeout to an event that becomes overdue after a long idle time', async () => {
+      const { watchdog, check, checkFor, exit, hasOverdue } = createHarness();
+      hasOverdue.mockResolvedValue(false);
+      watchdog.start();
+      await checkFor(120_000);
+
+      hasOverdue.mockResolvedValue(true);
+      await check();
+      await checkFor(CONFIG.stallTimeoutMs);
+      expect(exit).not.toHaveBeenCalled();
+
+      await checkFor(CONFIG.intervalMs);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts no second check while one is in progress', async () => {
+      const { watchdog, scheduler, hasOverdue } = createHarness();
+      hasOverdue.mockReturnValue(new Promise(() => undefined));
+      watchdog.start();
+
+      scheduler.tick();
+      scheduler.tick();
+      await settle();
+
+      expect(hasOverdue).toHaveBeenCalledTimes(1);
+    });
+
+    it('warns when a check fails, and neither exits for it nor forgets the stall', async () => {
+      const { watchdog, check, checkFor, exit, logger, hasOverdue } =
+        createHarness();
+      const failure = new TypeError('no primary');
+      watchdog.start();
+      await check();
+      await checkFor(CONFIG.stallTimeoutMs);
+
+      hasOverdue.mockRejectedValueOnce(failure);
+      await checkFor(CONFIG.intervalMs);
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Outbox watchdog pending work check failed',
+        failure
+      );
+      expect(exit).not.toHaveBeenCalled();
+
+      await checkFor(CONFIG.intervalMs);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it('provides a full fresh timeout window when an event is staged after a long idle period', async () => {
-    const { watchdog, clock, scheduler, exit, logger, hasPendingWork, config } =
-      createHarness({
-        hasPendingWork: false,
-        stallTimeoutMs: 30000
+  describe('silent live reader', () => {
+    it('exits with code 1 past the stall timeout, with nothing overdue', async () => {
+      const { watchdog, check, exit, logger, hasOverdue, reader } =
+        createHarness();
+      hasOverdue.mockResolvedValue(false);
+      watchdog.start();
+
+      reader.silentForMs = CONFIG.stallTimeoutMs;
+      await check();
+      expect(exit).not.toHaveBeenCalled();
+      reader.silentForMs = CONFIG.stallTimeoutMs + 1;
+      await check();
+
+      expect(exit.mock.calls).toEqual([[1]]);
+      expect(logger.error).toHaveBeenCalledWith(
+        'Outbox live reader stopped receiving events',
+        undefined,
+        {
+          silentForMs: CONFIG.stallTimeoutMs + 1,
+          stallTimeoutMs: CONFIG.stallTimeoutMs,
+          lastForwardedId: LAST_ID
+        }
+      );
+    });
+
+    const silentHarness = () => {
+      const harness = createHarness();
+      harness.reader.silentForMs = CONFIG.stallTimeoutMs + 1;
+      harness.watchdog.start();
+      return harness;
+    };
+
+    it('discards a position that never gave an event before it exits', async () => {
+      const { check, exit, discardUnprovenPosition } = silentHarness();
+      const discarded = deferred();
+      discardUnprovenPosition.mockReturnValue(discarded.promise);
+
+      await check();
+      expect(discardUnprovenPosition).toHaveBeenCalledTimes(1);
+      expect(exit).not.toHaveBeenCalled();
+      discarded.resolve();
+      await settle();
+
+      expect(exit.mock.calls).toEqual([[1]]);
+    });
+
+    it('exits after a limit when the discard never ends', async () => {
+      const { check, exit, discardUnprovenPosition } = silentHarness();
+      discardUnprovenPosition.mockReturnValue(new Promise(() => undefined));
+
+      await check();
+      expect(exit).not.toHaveBeenCalled();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 3 * CONFIG.discardTimeoutMs);
       });
 
-    watchdog.start();
-    clock.advance(120000);
-    await scheduler.trigger();
-
-    expect(exit).not.toHaveBeenCalled();
-
-    hasPendingWork.mockResolvedValue(true);
-    await scheduler.trigger();
-
-    expect(exit).not.toHaveBeenCalled();
-
-    clock.advance(config.stallTimeoutMs - 5000);
-    await scheduler.trigger();
-
-    expect(exit).not.toHaveBeenCalled();
-    expect(logger.error).not.toHaveBeenCalled();
-
-    clock.advance(6000);
-    await scheduler.trigger();
-
-    expect(exit).toHaveBeenCalledTimes(1);
-    expect(exit).toHaveBeenCalledWith(1);
-    expect(logger.error).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('OutboxWatchdog - User Story 3: Stopped-Tailer and Graceful Shutdown', () => {
-  it('exits with code 1 and logs error when tailer is not running while not stopped', async () => {
-    const { watchdog, scheduler, exit, logger } = createHarness({
-      status: { running: false }
+      expect(exit.mock.calls).toEqual([[1]]);
     });
 
-    watchdog.start();
-    await scheduler.trigger();
+    it('exits when the discard fails', async () => {
+      const { check, exit, discardUnprovenPosition } = silentHarness();
+      discardUnprovenPosition.mockRejectedValue(new TypeError('no primary'));
 
-    expect(exit).toHaveBeenCalledTimes(1);
-    expect(exit).toHaveBeenCalledWith(1);
-    expect(logger.error).toHaveBeenCalledTimes(1);
-    expect(logger.error).toHaveBeenCalledWith(
-      'Outbox worker tailer stopped unexpectedly',
-      undefined,
-      expect.objectContaining({
-        running: false,
-        lastForwardedId: '01932f30-0000-7000-8000-000000000001',
-        lastProgressAt: '2026-11-15T10:00:05.000Z'
-      })
-    );
-  });
+      await check();
 
-  it('does not exit during or after stop is called', async () => {
-    const { watchdog, scheduler, exit, logger } = createHarness({
-      status: { running: false }
+      expect(exit.mock.calls).toEqual([[1]]);
     });
-
-    watchdog.start();
-    watchdog.stop();
-    await scheduler.trigger();
-
-    expect(exit).not.toHaveBeenCalled();
-    expect(logger.error).not.toHaveBeenCalled();
   });
 
-  it('suppresses exit when stop is called while an async check was in flight', async () => {
-    let resolvePending: (value: boolean) => void = (_val: boolean) => undefined;
-    const { watchdog, clock, scheduler, exit, logger, hasPendingWork, config } =
+  it('keeps the position in the exits that are not for silence', async () => {
+    const { watchdog, check, checkFor, exit, status, discardUnprovenPosition } =
       createHarness();
-    hasPendingWork.mockImplementation(
-      () =>
-        new Promise<boolean>((resolve) => {
-          resolvePending = resolve;
-        })
-    );
-
     watchdog.start();
-    clock.advance(config.stallTimeoutMs + 1000);
-    const triggerPromise = scheduler.trigger();
+    await check();
+    await checkFor(CONFIG.stallTimeoutMs + CONFIG.intervalMs);
+    status.current = { running: false };
+    await check();
 
-    watchdog.stop();
-    resolvePending(true);
-    await triggerPromise;
+    expect(exit).toHaveBeenCalledTimes(2);
+    expect(discardUnprovenPosition).not.toHaveBeenCalled();
+  });
 
-    expect(exit).not.toHaveBeenCalled();
-    expect(logger.error).not.toHaveBeenCalled();
+  describe('stopped live reader and shutdown', () => {
+    it('exits with code 1 when the live reader stopped on its own', async () => {
+      const { watchdog, check, exit, logger, status } = createHarness();
+      status.current = { running: false, lastForwardedId: LAST_ID };
+      watchdog.start();
+
+      await check();
+
+      expect(exit.mock.calls).toEqual([[1]]);
+      expect(logger.error).toHaveBeenCalledWith(
+        'Outbox worker tailer stopped unexpectedly',
+        undefined,
+        {
+          running: false,
+          lastForwardedId: LAST_ID,
+          lastDeliveredAt: '2026-12-24T11:59:10.000Z'
+        }
+      );
+    });
+
+    it('does not exit after it is stopped', async () => {
+      const { watchdog, check, exit, status } = createHarness();
+      status.current = { running: false };
+      watchdog.start();
+
+      watchdog.stop();
+      await check();
+
+      expect(exit).not.toHaveBeenCalled();
+    });
+
+    it('does not exit when it is stopped during a check', async () => {
+      const { watchdog, clock, check, exit, hasOverdue } = createHarness();
+      watchdog.start();
+      await check();
+      clock.advance(CONFIG.stallTimeoutMs + 1);
+      const answer = deferred();
+      hasOverdue.mockReturnValue(answer.promise.then(() => true));
+      await check();
+
+      watchdog.stop();
+      answer.resolve();
+      await settle();
+
+      expect(exit).not.toHaveBeenCalled();
+    });
   });
 });

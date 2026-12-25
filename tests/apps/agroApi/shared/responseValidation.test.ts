@@ -2,6 +2,7 @@ import httpStatus from 'http-status';
 import { z } from 'zod';
 
 import {
+  checkItems,
   checkPage,
   checkResponse
 } from '../../../../src/apps/agroApi/shared/responseValidation.js';
@@ -120,6 +121,43 @@ describe('responseValidation', () => {
       expect(JSON.stringify(logger.error.mock.calls)).not.toContain(
         'secret-stored-value'
       );
+    });
+  });
+
+  describe('checkItems', () => {
+    const nameOf = ({ name }: Record<string, unknown>): string => String(name);
+
+    it('returns every item without unknown keys when all fit', () => {
+      const items = [{ ...validItem('a'), extra: 1 }, validItem('b')];
+
+      const result = checkItems(
+        itemSchema,
+        items,
+        { resource: 'CultivationLogEntry', logger },
+        nameOf
+      );
+
+      expect(result).toEqual([validItem('a'), validItem('b')]);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it('logs every failing item by its name and returns none', () => {
+      const items = [brokenItem('a'), validItem('b'), brokenItem('c')];
+
+      expectInternalError(() =>
+        checkItems(
+          itemSchema,
+          items,
+          { resource: 'CultivationLogEntry', logger },
+          nameOf
+        )
+      );
+
+      const [, details] = loggedEntry(logger);
+      expect(details).toMatchObject({
+        resource: 'CultivationLogEntry',
+        failures: [{ id: 'name-a' }, { id: 'name-c' }]
+      });
     });
   });
 

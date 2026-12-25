@@ -87,7 +87,8 @@ To drive the new system roadmap, this section contrasts the current state of eac
   - Seedbeds are ordinary beds of type `seedbed` in any location: crops there keep coordinates, only the bed's edges and one crop per position are checked, they start as `seeded` by default, and a placed seedbed lists its crops in the location layout like any placed bed (Iteration 84v removed the layout's companion graph).
   - **Transplant Workflow** ([Iteration 75](roadmap.md#iteration-75-transplant-between-beds-and-locations)): `POST /api/v1/plant-instances/transplant` moves up to 100 crops, all or nothing, to other beds in any of the user's locations on one required day. Each crop keeps its id and `sownAt`, takes the target bed and position (checked with the target bed's placement rule), appends a read-only `transplants` entry with both beds and their locations, and `transplantedAt` becomes the latest move. A `seeded` crop becomes `planted` outside a seedbed, every touched bed raises its version once, and one `plant-instance.transplanted` event per crop is staged in the outbox. `PlantInstance.residences()` gives where a crop was on any day since sowing, for degree-day sums (Iteration 84f).
   - **Removal announced** ([Iteration 81](roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion)): every accepted crop removal, single or batch, stages one `plant-instance.removed` event per crop in the removal transaction; the consumer worker then takes the crop out of every pending reminder whose crop set holds it and dismisses with `resolutionCode: 'instanceRemoved'` the reminder whose last crop goes ([Iteration 82b](roadmap.md#iteration-82b-reminders-for-a-set-of-crops-in-one-bed)), so a removed crop leaves no care task behind.
-  - **Bed deleted or emptied** ([Iteration 82](roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion)): deleting a bed dismisses, asynchronously, its pending bed reminders (`bedRemoved`) and takes the crops that went away with it out of every pending crop set, wherever planned, dismissing with `bedRemoved` a set left with none of its crops. When the last active crop leaves a bed (removed or moved out), the bed's crop-dependent reminders (`watering`, `pruning`, `treatment`, `harvest`) are dismissed with `bedEmptied`, while preparation work (`fertilization`, `rotation`, `transplant`) stays.
+  - **Bed deleted or emptied** ([Iteration 82](roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion)): deleting a bed dismisses, asynchronously, its pending bed reminders (`bedRemoved`) and takes the crops that went away with it out of every pending crop set, wherever planned, dismissing with `bedRemoved` a set left with none of its crops. When the last active crop leaves a bed (removed or moved out), the bed's crop-dependent reminders (`pruning`, `treatment`, `harvest`) are dismissed with `bedEmptied`, while `watering` (the soil still needs care) and preparation work (`fertilization`, `rotation`, `transplant`) stay.
+  - **Work logged** ([Iteration 80](roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)): every entry of the cultivation log stages one `cultivation-log-entry.recorded` event; the consumer worker then completes the pending reminders that the work covers (`actionLogged`), plans the next watering from the catalog, and on a `recovery` dismisses the treatments against that anomaly in that bed or crop (`anomalyRecovered`).
 - **Target State (Spec v1.4.0):**
   - **Germination ([Iteration 52](roadmap.md#iteration-52-seed-lots-sowing-holes-and-germination-ratio)):** crops carry an optional `seedLotId`, `holeId` and `germinatedAt`; the germination ratio per seed lot and per sowing batch is computed from them on read.
   - **Cultivation log:** a consumer of `plant-instance.transplanted` records a `'transplant'` entry.
@@ -317,6 +318,7 @@ Agro-Back implements an Express HTTP server starting at `src/index.ts`. All endp
   - `DomainNotFoundException` ──► **404 Not Found**
   - `DomainConflictException` ──► **409 Conflict**
   - `DomainStaleVersionException` ──► **412 Precondition Failed**
+  - `DomainTooManyRequestsException` ──► **429 Too Many Requests**
 
 ### Detailed Active Routes
 
@@ -373,5 +375,10 @@ Agro-Back implements an Express HTTP server starting at `src/index.ts`. All endp
     - `POST /` ──► Bookmarks a plant variety for the authenticated user.
     - `GET /` ──► Lists bookmarked plant IDs for the authenticated user.
     - `DELETE /:plantId` ──► Removes a plant from bookmarks.
-9.  **Health (`/api/v1/health`):**
+9.  **Location sharing (`/api/v1/locations/:id` and `/api/v1/location-invitations`):**
+    - `POST | GET /locations/:id/invited-emails`, `DELETE …/:invitedEmailId` ──► The owner invites an email, lists the invited ones and withdraws one.
+    - `GET /locations/:id/editors`, `DELETE …/:editorId` ──► The owner lists the editors and revokes one.
+    - `DELETE /locations/:id/editors/me` ──► An editor leaves.
+    - `GET /location-invitations`, `POST …/:id/accept`, `POST …/:id/decline` ──► The invited person reads and answers.
+10. **Health (`/api/v1/health`):**
     - `GET /` ──► Returns database and system status.

@@ -28,3 +28,14 @@ The outbox relay delivers at least once ([ADR 0001](0001-transactional-outbox-re
 | A Redis store for processed ids (the roadmap allowed Redis or MongoDB) | Redis cannot join the MongoDB transaction, so a crash between the claim and the effect could leave one without the other. |
 | Keep processed ids forever                                             | The registry would grow without bound. A TTL at least as long as the topic retention covers every possible redelivery.    |
 | Rely on naturally idempotent side effects                              | Not every effect is: a counter increment applied twice is wrong.                                                          |
+
+## Amendment (2026-12-24): claims last 35 days
+
+[Iteration 51f](../roadmap.md#iteration-51f-never-lose-a-domain-event-in-silence) changes the times of decision 4. The current rules are in [event-bus.md §3.3](../spec/modules/event-bus.md).
+
+- **A copy stays in the broker for between 7 and about 14 days, not 7.** Kafka deletes whole segments, only when the newest message of the segment is older than `retention.ms`, and a segment stays open for up to `segment.ms`. Both are 7 days. With claims of 14 days there was no margin.
+- **Claims last 35 days** (migration `20261224120000-extend-processed-events-claims`): 14 days of the first copy in the broker, 14 of a copy replayed from the dead-letter topic on its last day, and 7 of margin. The limit for a manual replay is 21 days after the event was first handled.
+- The default of `KAFKA_TOPIC_RETENTION_SECONDS` is 1209600 (14 days), the real maximum of one copy.
+- The consumers now read a partition with no saved position from its oldest message, so they rely more on the claims.
+- The like counter no longer increments: it stores the number of likes that exist, so a repetition cannot corrupt it. The other effects still need the claim.
+- **Rejected:** a `segment.ms` of 1 day, which would bring the time in the broker close to 8 days. The owner prefers not to change Kafka and to document the real times. Claims of 90 days: the store would grow almost three times more, and no path needs it.

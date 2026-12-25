@@ -28,6 +28,7 @@ The system exposes the following domain resources:
 - PlantInstances
 - Beds
 - Greenhouses (structures on a location's canvas)
+- Editors and invitations of a location
 - Events
 - Users / Auth
 - Families
@@ -163,7 +164,7 @@ _Note on Deletion:_ Removing a plant instance MUST execute a soft delete by chan
 
 - **Endpoint:** `POST /api/v1/plant-instances/transplant` (authenticated). Body `{ transplantedAt, items: [{ id, version, bedId, position? }] }`: one required calendar day for the whole request, 1–1000 items with unique crop ids, strict objects at every depth (`transplants`, `growthStatus` or any other unknown field → `400`). No `ETag` and no `If-Match`: concurrency is per item through `version`, as in the other crop batches.
 - **Behavior:** moves each crop to its target bed, which may be in any of the user's locations, with the given position or none. Rules live in `PlantInstance.transplantTo` (plant-instance.md §5.3) and the `TransplantPlantInstances` use case; spatial checks use the placement rule of each target bed, with every crop of the request excluded from its old bed's occupancy.
-- **Error precedence** (all checks run before anything is written; the first failure refuses the whole request): shape `400` → day not a real calendar day `400` → a crop missing, removed or foreign `404` → an origin or target bed missing, deleted or foreign `404` (no existence leak) → stale crop version `412` → crop rules (target is the current bed `400`, harvested `409`, day before `sownAt` (before `boughtSeedling.plantedAt` for a bought seedling) or before the latest transplant `400`) → bounds, spacing or one-per-position `409` → a bed changed concurrently at commit `409`.
+- **Error precedence** (all checks run before anything is written; the first failure refuses the whole request): shape `400` → day not a real calendar day `400` → a crop missing, removed or foreign `404` → an origin or target bed missing, deleted or foreign `404` (no existence leak) → crops or beds of different owners `409` (`differentOwner`) → stale crop version `412` → crop rules (target is the current bed `400`, harvested `409`, day before `sownAt` (before `boughtSeedling.plantedAt` for a bought seedling) or before the latest transplant `400`) → bounds, spacing or one-per-position `409` → a bed changed concurrently at commit `409`.
 - **Atomicity:** one unit of work raises each touched bed's version once (origin and target), writes each crop's diff and stages one `plant-instance.transplanted` event per crop in the outbox. Nothing is written or published on any refusal.
 - **Response:** `200` with the moved crops in request order, each a `PlantInstanceResponse` carrying `transplantedAt` and `transplants`.
 
@@ -193,17 +194,27 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 
 ---
 
-### 5.4 Events (user) `[TARGET STATE (Pending Iterations [70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes) & [72](../../roadmap.md#iteration-72-expose-cultivationlog-crud-endpoints))]`
+### 5.4 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-Lifecycle events associated with Beds or PlantInstances (governed by the explicit `scope: 'bed' | 'instance'` field).
+The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'instance'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited ([cultivation-logs.md](cultivation-logs.md)).
+
+- **One controller per operation**, in `controllers/CultivationLogEntries/`.
+- **`DELETE` takes no `If-Match`**: an entry has one version, so there is no concurrent edit to protect from.
+- **Strong `ETag`** on `POST` and on the read by id: `"<recordedAt in epoch ms>"`. It is fixed for the life of the entry, and it differs when a deleted id is recorded again.
+- **The listing is paged by cursor**. `logCursor.ts` encodes and decodes the cursor, and the use case receives a position and a direction. The output check is `checkItems`, not `checkPage`, because the page has no totals.
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
-Event payloads require `scope` and `bedId`; `plantInstanceId` is only allowed and mandatory if `scope === 'instance'`. If `scope === 'bed'`, `plantInstanceId` is forbidden, and the presence of `plantId` (UUID) is governed by strict agronomic rules:
+The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and forbids `plantInstanceId`. With `scope === 'instance'` it requires `plantInstanceId` and forbids `bedId`, because the crop gives the bed.
 
-- **`harvest`**: `plantId` is **mandatory** in the payload to identify the harvested botanical species.
-- **`pruning`**: `plantId` is **optional** in the payload to optionally target a specific botanical species in a mixed bed.
-- **`watering`, `fertilization`, `treatment`**: `plantId` is **forbidden** because these soil/environmental actions are applied to the entire Bed container.
+The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints carry it since Iteration 72. The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
+
+- **`harvest`** with `scope === 'bed'`: `plantId` is **required**, to name the harvested species.
+- **`pruning`** with `scope === 'bed'`: `plantId` is **optional**, to name one species of a mixed bed.
+- **`watering`, `fertilization`, `treatment`, `recovery`** with `scope === 'bed'`: `plantId` is **forbidden**, because the work applies to the whole bed.
+- **Any type** with `scope === 'instance'`: `plantId` is **forbidden**, because the crop gives the species.
+
+The Zod schema checks only that `plantId`, when present, is a UUID string. The presence rule and the check against the catalog (an active plant) are business rules and stay in the domain and the use case. A refusal answers `400` with `errors.plantId`.
 
 ---
 
@@ -271,6 +282,15 @@ Every route validates with `validateRequest` (schemas in `controllers/Greenhouse
 
 ---
 
+### 5.9.3 Location Sharing (Delivered — [Iteration 94](../../roadmap.md#iteration-94-share-a-location-with-another-user))
+
+- Under a location, `/locations/{id}`: `POST` and `GET /invited-emails`, `DELETE /invited-emails/{invitedEmailId}`, `GET /editors`, `DELETE /editors/{editorId}` and `DELETE /editors/me`.
+- Under `/location-invitations`, for the invited person: `GET`, `POST /{id}/accept` and `POST /{id}/decline`.
+
+Order: `auth → validateRequest`. No route takes `If-Match` or answers an `ETag`. Domain rules are in [location-sharing.md](location-sharing.md).
+
+---
+
 ### 5.10 Plant Relations `[TARGET STATE (Pending [Iteration 37](../../roadmap.md#iteration-37-implement-plantrelation-aggregate-and-repository))]`
 
 Represents companion planting relationships.
@@ -287,6 +307,24 @@ Refer strictly to **Module: Validation (validation.md) Section 4 and 5** for the
 
 - Errors thrown or rejected by async controllers and middlewares are forwarded to the global `errorHandler` by Express 5 itself; handlers MUST NOT be wrapped in custom async helpers.
 - A write request with no body (Express 5 leaves `req.body` `undefined`) returns `400`, never `500`, with a `body` error from `validateRequest`.
+- The first steps of a request are mounted by `apps/agroApi/requestIntake.ts` in this order: CORS, security headers, general limit, JSON body, form body. Every refusal before the route therefore carries the security headers. CORS answers the preflights itself, before the security headers are added. No answer of the API names the framework: Express is set not to send `X-Powered-By`, and the preflights are included.
+- A known fault of the client while the body is read gets a fixed answer and writes no entry in the logs (`middlewares/helpers/bodyReadRefusal.ts`):
+
+| Fault of the client                                                | Status | `message`                         | `errors.body`                            |
+| ------------------------------------------------------------------ | ------ | --------------------------------- | ---------------------------------------- |
+| Invalid JSON                                                       | 400    | `Validation error`                | `Invalid JSON in request body`           |
+| Connection cut, or body shorter than declared                      | 400    | `Validation error`                | `Incomplete request body`                |
+| Compressed body damaged, cut or empty                              | 400    | `Validation error`                | `Compressed request body cannot be read` |
+| Zstandard body with an external dictionary or a window over 128 MB | 400    | `Validation error`                | `Compressed request body cannot be read` |
+| Form with more than 32 levels of nested fields                     | 400    | `Validation error`                | `Too many levels of nested fields`       |
+| Body over the size limit                                           | 413    | `Request body too large`          | `Exceeds the request body size limit`    |
+| Form with more than 1000 fields                                    | 413    | `Request body too large`          | `Exceeds the limit of form fields`       |
+| Unsupported compression                                            | 415    | `Unsupported request body format` | `Unsupported compression`                |
+| Unsupported character set                                          | 415    | `Unsupported request body format` | `Unsupported character set`              |
+
+- The `400` for a damaged compressed body covers only the damage that the decompressor detects. Deflate, Brotli and Zstandard ignore extra data after a complete body, and Brotli and Zstandard can miss some altered bytes. The API then reads the body as it was decompressed.
+- Any other failure while the body is read stays a `500` with an internal error in the logs, even if the library labels it with a client status. An unknown failure MUST NOT be hidden as a fault of the client.
+- A client that stops sending gets a `408` from the web server after `REQUEST_TIMEOUT_MS`. The API sees it as a cut connection.
 
 ---
 
@@ -294,17 +332,25 @@ Refer strictly to **Module: Validation (validation.md) Section 4 and 5** for the
 
 - 400 → validation error
 - 401 → unauthenticated
-- 403 → forbidden (role mismatch)
+- 403 → forbidden: role mismatch, or an action that only the owner of a shared location can do. The second is answered by the use case after `404`, never to someone who cannot open the record
 - 404 → resource not found
 - 409 → conflict: duplicate resource or domain invariant violation (e.g. deleting a bed that still has plants). Never used for stale versions.
 - 412 → precondition failed: the `If-Match` version is not the current one (see §7.1)
+- 413 → body too large: over the size limit, or a form with more than 1000 fields
+- 415 → unsupported body format: a compression or a character set that the API cannot read. A body that is neither JSON nor a form is not read, so an operation that needs one answers `400`
 - 428 → precondition required: `If-Match` missing or `*` on a protected write
+- 429 → too many requests: the client reached a limit by address (general, sign-in, registration, password reset) or by account, or the account already asked for 10 invitations in the last 24 hours. Every limit answers the shared JSON error
+
+Every operation can give the `400`, the `413`, the `415` and the `429`, and MUST declare them ([openapi.md §7](openapi.md#7-error-contract)).
 
 ### 7.1 Version preconditions (`If-Match` / `ETag`)
 
-- The only entity tag the API emits is the version tag: `ETag: "<version>"` (strong, quoted decimal integer, equal to the body's `version`) on single-resource `GET`, `POST` and `PATCH` of beds, plants and families. Express's automatic `ETag` is disabled, so lists, `204` and error responses carry none.
-- `PATCH /beds/{id}`, `PATCH /plants/{id}`, `PATCH /families/{idOrSlug}`, `DELETE /beds/{id}` and `DELETE /plants/{id}` require `If-Match` with one or more entity tags (RFC 9110 list grammar, validation.md §3.1). The `requireIfMatch` middleware runs after `auth`/`isAdmin` and before body/params validation: missing, empty or `*` → `428`; not an entity-tag list → `400` with an `if-match` error key; otherwise it keeps the versions named by the strong tags for `getExpectedVersions`. It performs no DB access. The write proceeds when one of them is the stored version; weak or never-emitted tags name none and answer `412` after the existence check.
+- Every `GET`, `POST` and `PATCH` that answers one versioned resource sends the version tag: `ETag: "<version>"` (strong, quoted decimal integer, equal to the body's `version` when the body has one). A plant with likes and a location layout extend it to `"<version>-<counter>"`. A cultivation log entry has no version and sends its instant of recording instead (§5.4). Express's automatic `ETag` is disabled, so lists, `204` and error responses carry none.
+- Every `PATCH` and `DELETE` of one versioned resource, except the deletion of the requester's own account (`DELETE /users/me`), requires `If-Match` with one or more entity tags (RFC 9110 list grammar, validation.md §3.1). The `requireIfMatch` middleware runs after `auth`/`isAdmin` and before body/params validation: missing, empty or `*` → `428`; not an entity-tag list → `400` with an `if-match` error key; otherwise it keeps the versions named by the strong tags for `getExpectedVersions`. It performs no DB access. The write proceeds when one of them is the stored version; weak or never-emitted tags name none and answer `412` after the existence check.
+- Before the session is checked: `429` of the general limit → `415` → `413` or `400` of the body → `401/403`. The stricter limits of each route and the invitation limit run later, with their route.
 - Precedence: `401/403 → 428 → 400 (If-Match) → 400 (body/params) → 404 → 412 → 409 → success`.
+- Exceptions to that order for shared locations ([location-sharing.md](location-sharing.md)): a `403` for an action of the owner comes after `404` and before `412`. A `409` with `conflictType: differentOwner` also comes before `412`, because reading the record again cannot solve it. It applies to `PATCH /beds/{id}`, `PATCH` and `DELETE /plant-instances/batch` and `POST /plant-instances/transplant`.
+- Exceptions to the tag rule for shared locations, as constitution 1.15.0 states: a location keeps its tag although `permission` and `ownerUsername` depend on the reader, and its answers carry `Vary: Authorization`. The answer that invites an email carries no tag, because a version would change when the person declines. The other answers of location sharing carry none either.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /beds/{id}/layout` joins this list with the same rules.
 - The version-tag helpers live in `apps/agroApi/shared/versionTags.ts` (`setVersionETag`, `ifMatchSchema`, `getExpectedVersions`), so controllers do not import from a middleware.
 - Computed reads have no stored version of their own and carry no `ETag`: the weather forecast and history, and a location's anomaly outlook (`GET /locations/{id}/anomaly-outlook`, [location.md §3.1](location.md)), as constitution 1.9.2 states. A tag borrowed from a related resource's version would let a client keep stale content.

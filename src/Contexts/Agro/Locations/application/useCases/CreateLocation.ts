@@ -1,8 +1,8 @@
 import { DomainConflictException } from '../../../../shared/domain/errors/index.js';
-import type { Location } from '../../domain/entities/Location.js';
 import type { LocationRepository } from '../../domain/repositories/interfaces/LocationRepository.js';
 import { locationInputMapper } from '../../mappers/locationInputMapper.js';
 import type { CreateLocationInput } from './interfaces/CreateLocationInput.js';
+import type { LocationForReader } from './types/LocationForReader.js';
 
 export type CreateLocationDependencies = {
   locationRepository: LocationRepository;
@@ -15,7 +15,10 @@ export class CreateLocation {
     this.locationRepository = locationRepository;
   }
 
-  async execute(input: CreateLocationInput, user: string): Promise<Location> {
+  async execute(
+    input: CreateLocationInput,
+    user: string
+  ): Promise<LocationForReader> {
     const existing = await this.locationRepository.findActiveByNameForOwner(
       input.userId,
       input.name
@@ -31,6 +34,6 @@ export class CreateLocation {
 
     await this.locationRepository.create(location);
 
-    return location;
+    return { location, permission: 'owner' };
   }
 }

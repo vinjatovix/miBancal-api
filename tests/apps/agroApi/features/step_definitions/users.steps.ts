@@ -78,7 +78,8 @@ const lookup = (
     method: 'GET',
     route: LOOKUP_ROUTE,
     ...(role === undefined ? {} : { role }),
-    query
+    query,
+    conditional: true
   });
 };
 

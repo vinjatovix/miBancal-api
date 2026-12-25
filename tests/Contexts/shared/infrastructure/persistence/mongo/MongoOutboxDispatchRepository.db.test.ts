@@ -72,4 +72,21 @@ describe('MongoOutboxDispatchRepository (real mongo)', () => {
     const stored = await outbox.findOne({ _id: 'event-3' });
     expect(stored?.processedAt).toEqual(later);
   });
+
+  it.each([
+    [
+      'a delivered event',
+      true,
+      async () => {
+        await insertPending('event-3');
+        await repository.markDispatched('event-3', new Date());
+      }
+    ],
+    ['a pending event', false, () => insertPending('event-3')],
+    ['an event that is not stored', false, () => Promise.resolve()]
+  ])('tells whether %s was dispatched: %s', async (_case, expected, given) => {
+    await given();
+
+    await expect(repository.isDispatched('event-3')).resolves.toBe(expected);
+  });
 });

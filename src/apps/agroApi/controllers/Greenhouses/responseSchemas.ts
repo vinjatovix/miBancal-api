@@ -12,7 +12,8 @@ export const greenhouseResponseSchema = z.strictObject({
   position: z.strictObject({ x: z.number(), y: z.number() }).nullable(),
   rotation: z.number().int().min(0).max(359),
   createdAt: dateResponseSchema,
-  updatedAt: dateResponseSchema
+  updatedAt: dateResponseSchema,
+  version: z.number().int().min(0)
 });
 
 export type GreenhouseResponse = z.input<typeof greenhouseResponseSchema>;

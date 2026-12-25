@@ -3,7 +3,8 @@ import type { MongoClient } from 'mongodb';
 import type {
   ConnectableEventForwarder,
   OutboxTailer,
-  OutboxWatchdog
+  OutboxWatchdog,
+  PendingEventSweeper
 } from '../../Contexts/shared/application/outbox/index.js';
 import { isConnectableEventForwarder } from '../../Contexts/shared/application/outbox/index.js';
 import {
@@ -41,6 +42,7 @@ export class OutboxWorkerApp {
   private client?: MongoClient;
   private tailer?: OutboxTailer;
   private watchdog?: OutboxWatchdog;
+  private sweeper?: PendingEventSweeper;
   private lagGauge?: OutboxLagGauge;
   private heartbeatGauge?: DependencyHeartbeatGauge;
   private connectableForwarder?: ConnectableEventForwarder;
@@ -73,6 +75,7 @@ export class OutboxWorkerApp {
     });
     this.tailer = container.resolve('outboxTailer');
     this.watchdog = container.resolve('watchdog');
+    this.sweeper = container.resolve('pendingEventSweeper');
     this.lagGauge = container.resolve('outboxLagGauge');
     this.lagGauge.start();
     this.heartbeatGauge = container.resolve('dependencyHeartbeatGauge');
@@ -87,6 +90,7 @@ export class OutboxWorkerApp {
     }
 
     this.logger.info('Outbox worker started; tailing the outbox collection');
+    this.sweeper.start();
     const tailerPromise = this.tailer.start();
     this.watchdog.start();
     await tailerPromise;
@@ -99,6 +103,11 @@ export class OutboxWorkerApp {
     if (this.watchdog) {
       this.watchdog.stop();
       this.logger.info('Outbox watchdog stopped');
+    }
+
+    if (this.sweeper) {
+      await this.sweeper.stop();
+      this.logger.info('Outbox search stopped');
     }
 
     if (this.tailer) {

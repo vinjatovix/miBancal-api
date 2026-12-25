@@ -5,6 +5,7 @@ import type { MongoClient } from 'mongodb';
 import { createConsumerContainer } from '../../../src/apps/consumerWorker/container.js';
 import { ReconciliationSweeps } from '../../../src/apps/consumerWorker/ReconciliationSweeps.js';
 import { MongoBedRepository } from '../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
+import { MongoCultivationLogEntryRepository } from '../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import { MongoGreenhouseRepository } from '../../../src/Contexts/Agro/Greenhouses/infrastructure/persistence/MongoGreenhouseRepository.js';
 import { DeleteContentsOnLocationDeletedConsumer } from '../../../src/Contexts/Agro/Locations/application/consumers/DeleteContentsOnLocationDeletedConsumer.js';
 import { DeletedLocationSweeper } from '../../../src/Contexts/Agro/Locations/application/services/DeletedLocationSweeper.js';
@@ -14,16 +15,24 @@ import { RemoveCropsOnBedDeletedConsumer } from '../../../src/Contexts/Agro/Plan
 import { OrphanedCropSweeper } from '../../../src/Contexts/Agro/PlantInstances/application/services/OrphanedCropSweeper.js';
 import { MongoOrphanedCropReader } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
 import { MongoPlantInstanceRepository } from '../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
+import { MongoPlantLikeRepository } from '../../../src/Contexts/Agro/PlantLikes/infrastructure/persistence/MongoPlantLikeRepository.js';
 import { PlantLikesCounterConsumer } from '../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import { MongoPlantLikesCounterRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import { DismissRemindersOnBedDeletedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import { DismissRemindersOnBedEmptiedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
+import { UpdateRemindersOnWorkLoggedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
+import { LoggedWorkLedger } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
+import { LoggedWorkReader } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { NextWateringPlanner } from '../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import { MongoReminderRepository } from '../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { MongoAuthRepository } from '../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../src/Contexts/PersonalData/application/index.js';
-import { MongoOwnedRecordsEraser } from '../../../src/Contexts/PersonalData/infrastructure/index.js';
+import {
+  MongoAuthorEraser,
+  MongoOwnedRecordsEraser
+} from '../../../src/Contexts/PersonalData/infrastructure/index.js';
 import {
   ConsumerDispatcher,
   ConsumerDispatchFailure,
@@ -70,7 +79,7 @@ describe('createConsumerContainer', () => {
       consumerGroupId: 'test-group',
       clientId: 'test-client'
     },
-    topicRetentionSeconds: 604800,
+    topicRetentionSeconds: 1209600,
     retry: {
       maxRetries: 3,
       levels: [
@@ -127,6 +136,9 @@ describe('createConsumerContainer', () => {
     expect(container.resolve('plantLikesCounterRepository')).toBeInstanceOf(
       MongoPlantLikesCounterRepository
     );
+    expect(container.resolve('plantLikeRepository')).toBeInstanceOf(
+      MongoPlantLikeRepository
+    );
     expect(container.resolve('plantRepository')).toBeInstanceOf(
       MongoPlantRepository
     );
@@ -182,7 +194,7 @@ describe('createConsumerContainer', () => {
     );
   });
 
-  it('registers the account erasure with the accounts, the owned records and the configured session lifetime', () => {
+  it('registers the account erasure with the accounts, the held records, the author names and the configured session lifetime', () => {
     const container = createConsumerContainer({
       db,
       client,
@@ -196,6 +208,7 @@ describe('createConsumerContainer', () => {
     expect(container.resolve('ownedRecordsEraser')).toBeInstanceOf(
       MongoOwnedRecordsEraser
     );
+    expect(container.resolve('authorEraser')).toBeInstanceOf(MongoAuthorEraser);
     expect(container.resolve('sessionLifetimeMs')).toBe(
       consumerConfig.accountErasure.sessionLifetimeMs
     );
@@ -325,6 +338,31 @@ describe('createConsumerContainer', () => {
     ).toBeInstanceOf(DismissRemindersOnBedDeletedConsumer);
   });
 
+  it('registers the reminder update on logged work with the log and its services', () => {
+    const container = createConsumerContainer({
+      db,
+      client,
+      logger,
+      consumerConfig
+    });
+
+    expect(container.resolve('cultivationLogEntryRepository')).toBeInstanceOf(
+      MongoCultivationLogEntryRepository
+    );
+    expect(container.resolve('loggedWorkReader')).toBeInstanceOf(
+      LoggedWorkReader
+    );
+    expect(container.resolve('loggedWorkLedger')).toBeInstanceOf(
+      LoggedWorkLedger
+    );
+    expect(container.resolve('nextWateringPlanner')).toBeInstanceOf(
+      NextWateringPlanner
+    );
+    expect(
+      container.resolve('updateRemindersOnWorkLoggedConsumer')
+    ).toBeInstanceOf(UpdateRemindersOnWorkLoggedConsumer);
+  });
+
   it('wires both bed deletion consumers into the resolved consumerDispatcher', async () => {
     const container = createConsumerContainer({
       db,
@@ -443,6 +481,7 @@ describe('createConsumerContainer', () => {
       'bed.deleted',
       'plant-instance.removed',
       'plant-instance.transplanted',
+      'cultivation-log-entry.recorded',
       'location.deleted'
     ];
     let inMemory: InMemoryMeter;

@@ -106,6 +106,21 @@ Feature: Asynchronous cascade on location deletion
         And exactly 1 "bed.deleted" outbox records should be staged
         And the staged "bed.deleted" outbox records for bed "Bancal Olvidado" should have no causationId
 
+    Scenario: A location deletion handled after the sweep changes nothing in the contents it deleted
+        Given a location named "Finca Tardia" exists
+        And a greenhouse named "Invernadero Tardio" of 600 by 300 is placed at 0, 0 in location "Finca Tardia"
+        And a bed "Bancal Tardio" with no type is placed at 50, 50 in location "Finca Tardia"
+        And today is "2026-12-02"
+        And the location "Finca Tardia" was deleted by "late-deleter" with its deletion staged
+        And the location reconciliation sweep has run
+        When the domain event consumers process staged events until none remain
+        Then the greenhouse "Invernadero Tardio" should still be deleted on "2026-12-02T12:00:00.000Z" by "late-deleter" at version 1
+        And the bed "Bancal Tardio" should still be deleted on "2026-12-02T12:00:00.000Z" by "late-deleter" at version 1
+        And the greenhouse "Invernadero Tardio" should be deleted at the deletion instant of location "Finca Tardia"
+        And the bed "Bancal Tardio" should be deleted at the deletion instant of location "Finca Tardia"
+        And exactly 1 "bed.deleted" outbox records should be staged
+        And the staged "bed.deleted" outbox records for bed "Bancal Tardio" should have no causationId
+
     Scenario: A location deleted 2 minutes ago is within the grace period and keeps its beds active
         Given a location named "Finca Reciente" exists
         And a bed "Bancal Reciente" with no type is placed at 50, 50 in location "Finca Reciente"

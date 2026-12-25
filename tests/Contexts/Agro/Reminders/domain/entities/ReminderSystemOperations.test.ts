@@ -1,9 +1,14 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { CULTIVATION_LOG_TYPES } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { SystemPlannedReminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderProps.js';
-import type { ReminderType } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
+import {
+  REMINDER_TYPES,
+  type ReminderType
+} from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 import { DISMISSAL_CODES } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ResolutionCode.js';
+import type { LoggedAction } from '../../../../../../src/Contexts/Agro/Reminders/domain/LoggedAction.js';
 import { randomReminderId } from '../../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { SYSTEM_ACTOR } from '../../../../../../src/Contexts/Agro/Reminders/domain/systemActor.js';
 import { ReminderAnomalySlug } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderAnomalySlug.js';
@@ -13,6 +18,10 @@ import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import { invalidArgumentErrorsOf } from '../../../../../Contexts/shared/fixtures/invalidArgumentErrorsOf.js';
+import {
+  CultivationLogEntryMother,
+  type DetailLevel
+} from '../../../CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { ReminderMother } from '../mothers/ReminderMother.js';
 
 const AT = new Date('2026-12-06T05:00:00.000Z');
@@ -102,6 +111,63 @@ describe('Reminder system operations', () => {
       );
 
       expect(errors).toHaveProperty('anomalySlug');
+    });
+  });
+
+  describe('being planned before an instant', () => {
+    it.each([
+      ['one millisecond later', new Date(AT.getTime() + 1), true],
+      ['the same instant', new Date(AT), false],
+      ['an earlier instant', new Date(AT.getTime() - 1), false]
+    ])('should compare strictly with %s', (_case, instant, expected) => {
+      const reminder = ReminderMother.pendingForBed({ createdAt: AT });
+
+      expect(reminder.wasPlannedBefore(instant)).toBe(expected);
+    });
+  });
+
+  describe('being fulfilled by logged work', () => {
+    const { ANOMALY_SLUG } = CultivationLogEntryMother;
+    const treatment = (level: DetailLevel): LoggedAction =>
+      CultivationLogEntryMother.of(
+        { type: 'treatment', scope: 'bed' },
+        {},
+        level
+      );
+
+    it.each(REMINDER_TYPES)(
+      'should accept for a %s reminder only work of its own type',
+      (type) => {
+        const reminder = ReminderMother.ofType(type);
+
+        const fulfilling = CULTIVATION_LOG_TYPES.filter((logged) =>
+          reminder.isFulfilledBy(
+            CultivationLogEntryMother.of({ type: logged, scope: 'instance' })
+          )
+        );
+
+        expect(fulfilling).toEqual(type === 'rotation' ? [] : [type]);
+      }
+    );
+
+    it.each([
+      ['the same anomaly', ANOMALY_SLUG, 'full', true],
+      ['another anomaly', 'powdery-mildew', 'full', false],
+      ['no anomaly', ANOMALY_SLUG, 'minimum', false]
+    ] as const)(
+      'should compare the anomaly it names when the work is against %s',
+      (_case, anomalySlug, level, expected) => {
+        const reminder = ReminderMother.ofType('treatment', { anomalySlug });
+
+        expect(reminder.isFulfilledBy(treatment(level))).toBe(expected);
+      }
+    );
+
+    it('should accept any treatment when the reminder names no anomaly', () => {
+      const reminder = ReminderMother.ofType('treatment');
+
+      expect(reminder.isFulfilledBy(treatment('full'))).toBe(true);
+      expect(reminder.isFulfilledBy(treatment('minimum'))).toBe(true);
     });
   });
 
@@ -227,6 +293,55 @@ describe('Reminder system operations', () => {
 
       expect(outcome).toBe('untouched');
       expect(reminder.toPrimitives()).toEqual(before);
+    });
+  });
+
+  describe('being a treatment against an anomaly', () => {
+    it.each([
+      ['a treatment that names it', 'treatment', 'aphids', true],
+      ['a treatment that names another', 'treatment', 'mildew', false],
+      ['a treatment that names none', 'treatment', undefined, false],
+      ['other work', 'watering', undefined, false]
+    ] as const)(
+      'should answer for %s',
+      (_case, type, anomalySlug, expected) => {
+        const reminder = ReminderMother.ofType(type, {
+          ...(anomalySlug !== undefined && { anomalySlug })
+        });
+
+        expect(reminder.isTreatmentAgainst('aphids')).toBe(expected);
+      }
+    );
+  });
+
+  describe('following up', () => {
+    it('should plan the same work for the same owner, caused by this reminder and without its notes', () => {
+      const previous = ReminderMother.withNotes('north side');
+      const id = randomReminderId();
+      const target = ReminderTarget.bed(randomBedId());
+
+      const next = previous.followUp(
+        { id, target, scheduledDate: day('2026-12-17') },
+        AT
+      );
+
+      expect(next.toPrimitives()).toEqual({
+        id,
+        userId: previous.userId,
+        ...target.toPrimitives(),
+        type: previous.type,
+        scheduledDate: '2026-12-17',
+        status: 'pending',
+        origin: 'system',
+        cause: { kind: 'followUp', previousReminderId: previous.id },
+        metadata: {
+          createdAt: AT,
+          createdBy: SYSTEM_ACTOR,
+          updatedAt: AT,
+          updatedBy: SYSTEM_ACTOR
+        },
+        version: 0
+      });
     });
   });
 

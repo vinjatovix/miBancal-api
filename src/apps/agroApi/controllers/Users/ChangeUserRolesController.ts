@@ -30,7 +30,7 @@ export class ChangeUserRolesController extends HttpController {
   ): Promise<void> => {
     try {
       const { params, body } = getValidatedRequest(res, changeUserRolesRequest);
-      const actor = (res.locals.user as UserSessionInfo).username;
+      const { id, username } = res.locals.user as UserSessionInfo;
 
       const result = await this.changeUserRoles.execute(
         {
@@ -38,7 +38,7 @@ export class ChangeUserRolesController extends HttpController {
           add: body.add ?? [],
           remove: body.remove ?? []
         },
-        actor,
+        { id, username },
         getExpectedVersions(res)
       );
 

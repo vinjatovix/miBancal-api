@@ -14,6 +14,7 @@ import { BedFactory } from '../../../../Contexts/Agro/Beds/domain/mothers/BedFac
 import { GreenhouseRepositoryMock } from '../../../../Contexts/Agro/Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../../Contexts/Agro/LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../../Contexts/Agro/PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { UnitOfWorkMock } from '../../../../Contexts/shared/__mocks__/UnitOfWorkMock.js';
 import {
@@ -39,6 +40,7 @@ describe('LocationLayoutPatchController', () => {
     locationRepository = new LocationRepositoryMock();
     bedRepository = new BedRepositoryMock();
     const updateLocationLayout = new UpdateLocationLayout({
+      gardenAccess: gardenAccessOver({ locationRepository }),
       locationRepository,
       bedRepository,
       greenhouseRepository: new GreenhouseRepositoryMock(),

@@ -6,6 +6,7 @@ import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
 import type { WriteOutcome } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import { createPlantId } from '../../../Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../Plants/domain/repositories/interfaces/PlantRepository.js';
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
@@ -70,6 +71,7 @@ function resolveItemPosition(
 }
 
 export type UpdatePlantInstanceBatchDependencies = {
+  gardenAccess: GardenAccess;
   bedRepository: BedRepository;
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
@@ -79,6 +81,7 @@ export type UpdatePlantInstanceBatchDependencies = {
 };
 
 export class UpdatePlantInstanceBatch {
+  private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
@@ -87,6 +90,7 @@ export class UpdatePlantInstanceBatch {
   private readonly unitOfWork: UnitOfWork;
 
   constructor({
+    gardenAccess,
     bedRepository,
     plantRepository,
     plantInstanceRepository,
@@ -94,6 +98,7 @@ export class UpdatePlantInstanceBatch {
     seedLotLookup,
     unitOfWork
   }: UpdatePlantInstanceBatchDependencies) {
+    this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
@@ -115,12 +120,13 @@ export class UpdatePlantInstanceBatch {
     const seedingChanges = input.items.map((item, index) =>
       parseSeedingChanges(item, `items.${index}.`)
     );
-    const { bed, foundCrops, cropsMap } = await validatePlantInstanceBatch({
-      items: input.items,
-      userId: user.id,
-      plantInstanceRepository: this.plantInstanceRepository,
-      bedRepository: this.bedRepository
-    });
+    const { bed, ownerId, foundCrops, cropsMap } =
+      await validatePlantInstanceBatch({
+        items: input.items,
+        userId: user.id,
+        gardenAccess: this.gardenAccess,
+        bedRepository: this.bedRepository
+      });
 
     await checkSeedLots(
       this.seedLotLookup,
@@ -131,7 +137,7 @@ export class UpdatePlantInstanceBatch {
           `items.${index}.seedLotId`
         )
       ),
-      user.id
+      ownerId
     );
 
     const uniquePlantIds = [...new Set(foundCrops.map((c) => c.plantId))].map(
@@ -165,7 +171,7 @@ export class UpdatePlantInstanceBatch {
       const allBedCrops = await loadPlacedNeighbors(
         this.plantInstanceRepository,
         this.plantRepository,
-        { bedId: bed.id, userId: user.id }
+        { bedId: bed.id, userId: ownerId }
       );
 
       this.cropSpatialService.validateBatchMovement({

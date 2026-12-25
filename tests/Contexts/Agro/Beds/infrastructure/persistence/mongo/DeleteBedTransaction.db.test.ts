@@ -6,7 +6,6 @@ import { up as createOutboxCollection } from '../../../../../../../migrations/sc
 import { DeleteBed } from '../../../../../../../src/Contexts/Agro/Beds/application/useCases/index.js';
 import type { Bed } from '../../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
-import { MongoBedRepository } from '../../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { PlantInstanceLifecycleStatus } from '../../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { MongoPlantInstanceDocument } from '../../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import type { PlantInstancePersistenceMapper } from '../../../../../../../src/Contexts/Agro/PlantInstances/mappers/interfaces/PlantInstancePersistenceMapper.js';
@@ -19,6 +18,7 @@ import {
 } from '../../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { measureMs, median } from '../../../../../../shared/utils/latency.js';
 import { random } from '../../../../../shared/fixtures/random.js';
+import { gardenAccessComponents } from '../../../../LocationSharing/fixtures/gardenAccessComponents.js';
 import { PlantInstanceMother } from '../../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedFactory } from '../../../domain/mothers/BedFactory.js';
 
@@ -89,7 +89,7 @@ async function stagedEvents(): Promise<StagedBedDeletion[]> {
 describe('DeleteBed transaction (integration)', () => {
   beforeAll(async () => {
     context = await createDbTestContext({
-      bedRepository: asClass(MongoBedRepository).singleton(),
+      ...gardenAccessComponents(),
       deleteBed: asClass(DeleteBed).scoped()
     });
     db = context.db;

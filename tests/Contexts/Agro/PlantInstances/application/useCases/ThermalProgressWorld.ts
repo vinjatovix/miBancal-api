@@ -43,10 +43,14 @@ export class ThermalProgressWorld {
     return this.reader;
   }
 
-  site(latitude = 40.4168, longitude = -3.7038): Location {
+  site(
+    latitude = 40.4168,
+    longitude = -3.7038,
+    userId = createUserId(this.user.id)
+  ): Location {
     return this.storeSite(
       LocationFactory.domainBase({
-        userId: createUserId(this.user.id),
+        userId,
         name: LocationFactory.randomName(),
         latitude,
         longitude

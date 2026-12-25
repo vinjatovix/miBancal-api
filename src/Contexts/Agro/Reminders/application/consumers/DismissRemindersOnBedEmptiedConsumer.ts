@@ -79,10 +79,10 @@ export class DismissRemindersOnBedEmptiedConsumer extends IdempotentDomainEventC
     );
   }
 
-  protected async apply({
-    ownerId,
-    bedId
-  }: LeftBed): Promise<AppliedLogContext> {
+  protected async apply(
+    { ownerId, bedId }: LeftBed,
+    { occurredAt }: KafkaDomainEventEnvelope
+  ): Promise<AppliedLogContext> {
     const bed = await this.bedRepository.findOwnedActiveById(bedId, ownerId);
     if (bed === null) return { skipped: 'bedDeleted' };
 
@@ -95,7 +95,11 @@ export class DismissRemindersOnBedEmptiedConsumer extends IdempotentDomainEventC
       bedId
     );
     const dismissedReminders = await dismissAllBySystem(
-      pending.filter((reminder) => reminder.dependsOnCrops()),
+      pending.filter(
+        (reminder) =>
+          reminder.dependsOnCrops() &&
+          reminder.wasPlannedBefore(new Date(occurredAt))
+      ),
       'bedEmptied',
       this.clock(),
       this.reminderRepository

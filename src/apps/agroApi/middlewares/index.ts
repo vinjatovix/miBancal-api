@@ -1,3 +1,7 @@
+export {
+  answerUnknownPath,
+  UNKNOWN_PATH_MESSAGE
+} from './answerUnknownPath.js';
 export { createHttpServerMetricsMiddleware } from './httpServerMetrics.js';
 export { createRequestLoggerMiddleware } from './requestLogger.js';
 export {
@@ -6,7 +10,6 @@ export {
   globalLimiter,
   passwordResetLimiter,
   registrationLimiter,
-  strictLimiter,
   userRateLimiter
 } from './rateLimiters.js';
 export * from './auth.js';

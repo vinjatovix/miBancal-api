@@ -10,6 +10,9 @@ import { Kafka } from 'kafkajs';
 import type { BedRepository } from '../../Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { MongoBedRepository } from '../../Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
+import type { CultivationLogEntryRepository } from '../../Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import { MongoCultivationLogEntryRepository } from '../../Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
+import { cultivationLogEntryPersistenceMapper } from '../../Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import type { GreenhouseRepository } from '../../Contexts/Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
 import { MongoGreenhouseRepository } from '../../Contexts/Agro/Greenhouses/infrastructure/persistence/MongoGreenhouseRepository.js';
 import { greenhousePersistenceMapper } from '../../Contexts/Agro/Greenhouses/mappers/greenhousePersistenceMapper.js';
@@ -23,6 +26,9 @@ import type { PlantInstanceRepository } from '../../Contexts/Agro/PlantInstances
 import { MongoOrphanedCropReader } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoOrphanedCropReader.js';
 import { MongoPlantInstanceRepository } from '../../Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
+import type { PlantLikeRepository } from '../../Contexts/Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
+import { MongoPlantLikeRepository } from '../../Contexts/Agro/PlantLikes/infrastructure/persistence/MongoPlantLikeRepository.js';
+import { plantLikePersistenceMapper } from '../../Contexts/Agro/PlantLikes/mappers/plantLikePersistenceMapper.js';
 import { PlantLikesCounterConsumer } from '../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import type { PlantRepository } from '../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import { PlantQueryMapper } from '../../Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
@@ -32,12 +38,19 @@ import { plantPersistenceMapper } from '../../Contexts/Agro/Plants/mappers/plant
 import { DismissRemindersOnBedDeletedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import { DismissRemindersOnBedEmptiedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
+import { UpdateRemindersOnWorkLoggedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
+import { LoggedWorkLedger } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
+import { LoggedWorkReader } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { NextWateringPlanner } from '../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { ReminderRepository } from '../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import { MongoReminderRepository } from '../../Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { MongoAuthRepository } from '../../Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../Contexts/PersonalData/application/index.js';
-import { MongoOwnedRecordsEraser } from '../../Contexts/PersonalData/infrastructure/index.js';
+import {
+  MongoAuthorEraser,
+  MongoOwnedRecordsEraser
+} from '../../Contexts/PersonalData/infrastructure/index.js';
 import {
   DelayGate,
   FailureClassifier,
@@ -165,6 +178,13 @@ export function createConsumerContainer({
     plantLikesCounterRepository: asClass(
       MongoPlantLikesCounterRepository
     ).singleton(),
+    plantLikeRepository: asFunction(
+      ({ db: database }: ConsumerContainerCradle): PlantLikeRepository =>
+        new MongoPlantLikeRepository({
+          db: database,
+          plantLikePersistenceMapper
+        })
+    ).singleton(),
     plantRepository: asFunction(
       ({ db: database }: ConsumerContainerCradle): PlantRepository =>
         new MongoPlantRepository({
@@ -199,6 +219,15 @@ export function createConsumerContainer({
           reminderPersistenceMapper
         })
     ).singleton(),
+    cultivationLogEntryRepository: asFunction(
+      ({
+        db: database
+      }: ConsumerContainerCradle): CultivationLogEntryRepository =>
+        new MongoCultivationLogEntryRepository({
+          db: database,
+          cultivationLogEntryPersistenceMapper
+        })
+    ).singleton(),
     clock: asValue(() => new Date()),
     outboxRepository: asClass(MongoOutboxRepository).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
@@ -215,6 +244,12 @@ export function createConsumerContainer({
     dismissRemindersOnBedEmptiedConsumer: asClass(
       DismissRemindersOnBedEmptiedConsumer
     ).singleton(),
+    loggedWorkReader: asClass(LoggedWorkReader).singleton(),
+    loggedWorkLedger: asClass(LoggedWorkLedger).singleton(),
+    nextWateringPlanner: asClass(NextWateringPlanner).singleton(),
+    updateRemindersOnWorkLoggedConsumer: asClass(
+      UpdateRemindersOnWorkLoggedConsumer
+    ).singleton(),
     locationContentsCascade: asClass(LocationContentsCascade).singleton(),
     deleteContentsOnLocationDeletedConsumer: asClass(
       DeleteContentsOnLocationDeletedConsumer
@@ -225,6 +260,7 @@ export function createConsumerContainer({
     reconciliationSweeps: asClass(ReconciliationSweeps).singleton(),
     authRepository: asClass(MongoAuthRepository).singleton(),
     ownedRecordsEraser: asClass(MongoOwnedRecordsEraser).singleton(),
+    authorEraser: asClass(MongoAuthorEraser).singleton(),
     sessionLifetimeMs: asFunction(
       ({ consumerConfig: config }: ConsumerContainerCradle) =>
         config.accountErasure.sessionLifetimeMs

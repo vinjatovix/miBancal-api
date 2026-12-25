@@ -28,6 +28,7 @@ import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
@@ -111,6 +112,10 @@ describe('TransplantPlantInstances', () => {
     plantRepository.addToStorage(plant);
 
     useCase = new TransplantPlantInstances({
+      gardenAccess: gardenAccessOver({
+        bedRepository,
+        plantInstanceRepository
+      }),
       bedRepository,
       plantRepository,
       plantInstanceRepository,
@@ -174,8 +179,9 @@ describe('TransplantPlantInstances', () => {
       const crops = [cropIn(originA, 10, 10), cropIn(originB, 10, 10)];
       const findCrops = jest.spyOn(
         plantInstanceRepository,
-        'findOwnedActiveByIds'
+        'findActiveOfAnyOwnerByIds'
       );
+      const findBeds = jest.spyOn(bedRepository, 'findActiveOfAnyOwnerByIds');
 
       await transplant([
         itemFor(crops[0]!, targetA),
@@ -183,10 +189,9 @@ describe('TransplantPlantInstances', () => {
       ]);
 
       expect(findCrops).toHaveBeenCalledTimes(1);
-      bedRepository.assertFindOwnedActiveByIdsCalledTimes(1);
-      bedRepository.assertFindOwnedActiveByIdsCalledWith(
-        [originA.id, originB.id, targetA.id, targetB.id],
-        user.id
+      expect(findBeds).toHaveBeenCalledTimes(1);
+      expect(new Set(findBeds.mock.calls[0]?.[0])).toEqual(
+        new Set([originA.id, originB.id, targetA.id, targetB.id])
       );
     });
 
@@ -439,7 +444,7 @@ describe('TransplantPlantInstances', () => {
       }
     );
 
-    it('refuses a missing or foreign crop before reading beds', async () => {
+    it('refuses a foreign crop after reading only the bed that would share it', async () => {
       const crop = cropIn(bed(), 10, 10);
       const foreign = PlantInstanceMother.create();
       plantInstanceRepository.addToStorage(foreign);
@@ -450,7 +455,7 @@ describe('TransplantPlantInstances', () => {
           { id: foreign.id, version: 0, bedId: random.uuid() }
         ])
       ).rejects.toThrow(DomainNotFoundException);
-      bedRepository.assertFindOwnedActiveByIdsCalledTimes(0);
+      bedRepository.assertAnyOwnerQueriesCount(1);
       expectNothingWritten();
     });
 

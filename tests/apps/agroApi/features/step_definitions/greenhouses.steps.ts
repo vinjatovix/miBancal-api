@@ -61,6 +61,15 @@ Given(
 );
 
 Given(
+  'the greenhouse {string} is stored at version {int}',
+  async function (this: AgroWorld, name: string, version: number) {
+    await updateStoredDocument('greenhouses', namedId(this, name), {
+      $set: { version }
+    });
+  }
+);
+
+Given(
   'an unplaced greenhouse named {string} exists in location {string}',
   async function (this: AgroWorld, name: string, locationName: string) {
     await seedGreenhouse(this, {

@@ -6,6 +6,13 @@ import {
   type UploadDependencies,
   type UploadFetch
 } from '../../scripts/grafanaCloudUpload.js';
+import {
+  COPY_STORED,
+  NOT_COMPARED,
+  RECORDS_LOST
+} from '../../src/Contexts/Backups/application/index.js';
+import { RecordCounts } from '../../src/Contexts/Backups/domain/index.js';
+import { recordCounts } from '../Contexts/Backups/__fixtures__/copies.js';
 
 type RecordedRequest = {
   url: string;
@@ -24,6 +31,10 @@ const DASHBOARD_FILE = 'docker/grafana/dashboards/agro-metrics.json';
 const REAL_ALERT_RULES = readFileSync(ALERT_RULES_FILE, 'utf8');
 
 const RULE_GROUP_PATH = `/api/v1/provisioning/folder/${EXISTING_FOLDER_UID}/rule-groups/agro`;
+
+const BACKUPS_RULE_GROUP_PATH = `${RULE_GROUP_PATH}-backups`;
+// A date, the same in every environment.
+const RULE_WITHOUT_ENVIRONMENT = 'agro-backup-check-due';
 
 const buildDashboard = (): Record<string, unknown> => ({
   id: 7,
@@ -124,9 +135,19 @@ const buildHarness = ({
 };
 
 type UploadedRule = {
+  uid: string;
+  noDataState?: unknown;
   folderUID?: unknown;
   ruleGroup?: unknown;
-  data: Array<{ datasourceUid: string; model: { expr: string } }>;
+  annotations?: { summary: string };
+  data: Array<{
+    datasourceUid: string;
+    relativeTimeRange?: { from: number };
+    model: {
+      expr: string;
+      conditions?: Array<{ evaluator: { type: string; params: number[] } }>;
+    };
+  }>;
 };
 
 type UploadedRuleGroup = {
@@ -138,6 +159,11 @@ type UploadedRuleGroup = {
 const uploadedRuleGroup = (
   request: RecordedRequest | undefined
 ): UploadedRuleGroup => request?.body as UploadedRuleGroup;
+
+const uploadedRules = (requests: readonly RecordedRequest[]): UploadedRule[] =>
+  requests
+    .filter(({ method }) => method === 'PUT')
+    .flatMap((request) => uploadedRuleGroup(request).rules);
 
 describe('Grafana Cloud upload', () => {
   describe('before any request', () => {
@@ -258,19 +284,112 @@ describe('Grafana Cloud upload', () => {
       );
     });
 
-    it('should keep every repository rule on the production environment', async () => {
-      const { deps, requestTo } = buildHarness();
+    it('should keep every repository rule on the production environment, except the reminder of a date', async () => {
+      const { deps, requests } = buildHarness();
 
       await runUpload(deps);
 
-      const { rules } = uploadedRuleGroup(requestTo('PUT', RULE_GROUP_PATH));
-      const rulesWithoutFilter = rules.filter(
+      const rulesWithoutFilter = uploadedRules(requests).filter(
         (rule) =>
           !rule.data[0]?.model.expr.includes(
             'deployment_environment_name="prod"'
           )
       );
-      expect(rulesWithoutFilter).toEqual([]);
+      expect(rulesWithoutFilter.map(({ uid }) => uid)).toEqual([
+        RULE_WITHOUT_ENVIRONMENT
+      ]);
+    });
+
+    it.each([
+      ['agro-backup-missing', COPY_STORED],
+      ['agro-backup-lost-records', RECORDS_LOST],
+      ['agro-backup-not-compared', NOT_COMPARED]
+    ])(
+      'should look in %s for the text that the backup logs',
+      async (uid, text) => {
+        const { deps, requestTo } = buildHarness();
+
+        await runUpload(deps);
+
+        const { rules } = uploadedRuleGroup(
+          requestTo('PUT', BACKUPS_RULE_GROUP_PATH)
+        );
+        const rule = rules.find((candidate) => candidate.uid === uid);
+        expect(rule?.data[0]?.model.expr).toContain(
+          `service_name="database-backup"} |= "${text}"`
+        );
+      }
+    );
+
+    const uploadedBackupRule = async (
+      uid: string
+    ): Promise<UploadedRule | undefined> => {
+      const { deps, requestTo } = buildHarness();
+      await runUpload(deps);
+
+      return uploadedRuleGroup(
+        requestTo('PUT', BACKUPS_RULE_GROUP_PATH)
+      ).rules.find((rule) => rule.uid === uid);
+    };
+
+    it.each([
+      ['agro-backup-missing', 'lt', 1],
+      ['agro-backup-lost-records', 'gt', 0],
+      ['agro-backup-not-compared', 'gt', 0],
+      ['agro-backup-check-due', 'gt', 0]
+    ])('should fire %s when its value is %s %i', async (uid, type, limit) => {
+      const rule = await uploadedBackupRule(uid);
+
+      expect(rule?.data.at(-1)?.model.conditions).toEqual([
+        { evaluator: { type, params: [limit] } }
+      ]);
+    });
+
+    it('should look for a stored copy in the last 26 hours', async () => {
+      const rule = await uploadedBackupRule('agro-backup-missing');
+
+      expect(rule?.data[0]?.model.expr).toContain('[26h]');
+      expect(rule?.data[0]?.relativeTimeRange?.from).toBe(26 * 60 * 60);
+    });
+
+    it('should name the lost records with the fields that the backup logs', async () => {
+      const [loss] = RecordCounts.fromPrimitives(
+        recordCounts({ beds: 0 })
+      ).lossesSince(RecordCounts.fromPrimitives(recordCounts()));
+      const fields = Object.keys(loss ?? {});
+
+      const rule = await uploadedBackupRule('agro-backup-lost-records');
+
+      expect(rule?.data[0]?.model.expr).toContain(
+        `sum by (${fields.join(', ')})`
+      );
+      expect(fields).toHaveLength(3);
+      for (const field of fields) {
+        expect(rule?.annotations?.summary).toContain(`{{ .Labels.${field} }}`);
+      }
+    });
+
+    it('should remind of the restore check on day 15 of every third month at 09:00 UTC', async () => {
+      const rule = await uploadedBackupRule('agro-backup-check-due');
+
+      const expr = rule?.data[0]?.model.expr;
+      expect(expr).toContain('month() % 3 == 0');
+      expect(expr).toContain('day_of_month() == 15');
+      expect(expr).toContain('hour() == 9');
+    });
+
+    it('should treat the silence of the backup process as a missing copy', async () => {
+      const { deps, requestTo } = buildHarness();
+
+      await runUpload(deps);
+
+      const { interval, rules } = uploadedRuleGroup(
+        requestTo('PUT', BACKUPS_RULE_GROUP_PATH)
+      );
+      const missing = rules.find(({ uid }) => uid === 'agro-backup-missing');
+      expect(interval).toBe(300);
+      expect(missing?.data[0]?.model.expr).toContain('or vector(0)');
+      expect(missing?.noDataState).toBe('Alerting');
     });
   });
 
@@ -283,7 +402,8 @@ describe('Grafana Cloud upload', () => {
       expect(printed).toEqual([
         expect.stringContaining('Folder Agro'),
         expect.stringContaining(DASHBOARD_FILE),
-        expect.stringContaining('Rule group agro')
+        expect.stringContaining('Rule group agro:'),
+        expect.stringContaining('Rule group agro-backups:')
       ]);
       expect(printed.join('\n')).not.toContain(TOKEN);
     });

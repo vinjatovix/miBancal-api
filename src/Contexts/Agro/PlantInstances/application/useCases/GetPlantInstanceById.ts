@@ -1,23 +1,22 @@
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
-import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { ComputeThermalProgress } from './ComputeThermalProgress.js';
 import type { CropRead, CropReadOptions } from './interfaces/CropRead.js';
 
 export type GetPlantInstanceByIdDependencies = {
-  plantInstanceRepository: PlantInstanceRepository;
+  gardenAccess: GardenAccess;
   computeThermalProgress: ComputeThermalProgress;
 };
 
 export class GetPlantInstanceById {
-  private readonly repository: PlantInstanceRepository;
+  private readonly gardenAccess: GardenAccess;
   private readonly computeThermalProgress: ComputeThermalProgress;
 
   constructor({
-    plantInstanceRepository,
+    gardenAccess,
     computeThermalProgress
   }: GetPlantInstanceByIdDependencies) {
-    this.repository = plantInstanceRepository;
+    this.gardenAccess = gardenAccess;
     this.computeThermalProgress = computeThermalProgress;
   }
 
@@ -26,17 +25,13 @@ export class GetPlantInstanceById {
     user: UserSessionInfo,
     options: CropReadOptions = {}
   ): Promise<CropRead> {
-    const crop = ensureFound(
-      await this.repository.findOwnedActiveById(id, user.id),
-      'PlantInstance',
-      id
-    );
+    const { record: crop } = await this.gardenAccess.openCrop(id, user.id);
 
     if (options.includeThermalProgress !== true) {
       return { crop };
     }
 
-    const progress = await this.computeThermalProgress.execute([crop], user);
+    const progress = await this.computeThermalProgress.execute([crop]);
     const thermalProgress = progress.get(crop.id);
 
     return thermalProgress === undefined ? { crop } : { crop, thermalProgress };
