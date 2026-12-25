@@ -504,7 +504,7 @@ npm run format
 
 ## Static analysis
 
-SonarCloud analyses every push and pull request. A finding is **fixed in code by default**. Only two mechanisms close a finding as intentional, and both keep the reason in version control:
+SonarCloud analyses every pull request and every change of `develop`. A finding is **fixed in code by default**. Only two mechanisms close a finding as intentional, and both keep the reason in version control:
 
 1. **Line-scoped `NOSONAR`**, only on a loop whose order or shared state matters (or a migration batch/cursor). It goes on the reported line, never on a block or a file, and always carries a reason:
 

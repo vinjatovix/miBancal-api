@@ -229,7 +229,8 @@ Password hashing uses `BCRYPT_SALT_ROUNDS=4` in `.env.test` and the CI test job;
 
 - minimum coverage: 80%
 - coverage is produced by `jest --coverage` (`coverage/lcov.info`), which SonarCloud consumes
-- enforced at CI level
+- enforced at CI level: the `Build` workflow runs the whole suite once per pull request and once per change of `develop`. Jest and Cucumber run in parallel jobs, and SonarCloud reads the coverage of that same Jest run. Nothing runs after a merge to `main`
+- the required check `build` passes only if the lint, the compilation, Jest and Cucumber pass
 - PRs failing coverage MUST be rejected
 
 ---
@@ -257,16 +258,16 @@ Code-smell and bug detection is shifted left into the local pass (`npm run lint`
 `check`, `full-check`) via `eslint-plugin-sonarjs`; SonarCloud stays authoritative
 for everything that needs a full build, coverage report, or cross-file analysis.
 
-| Analysis category                  | Local ESLint (`npm run lint`)   | SonarCloud (`sonar_check.yml`) |
-| ---------------------------------- | ------------------------------- | ------------------------------ |
-| JS/TS code smells                  | Enforced (`error`)              | Audits merged branches         |
-| JS/TS bug rules                    | Enforced (`error`)              | Audits merged branches         |
-| Cyclomatic complexity              | Enforced (`complexity`, max 10) | —                              |
-| Cognitive complexity               | Enforced (`sonarjs`, max 15)    | Enforced (threshold 15)        |
-| Test coverage (LCOV)               | —                               | Authoritative                  |
-| Copy-paste duplication (CPD)       | —                               | Authoritative                  |
-| Taint analysis & security hotspots | —                               | Authoritative                  |
-| Deep / multi-file security rules   | —                               | Authoritative                  |
+| Analysis category                  | Local ESLint (`npm run lint`)   | SonarCloud (`build_matrix.yml`) |
+| ---------------------------------- | ------------------------------- | ------------------------------- |
+| JS/TS code smells                  | Enforced (`error`)              | Audits merged branches          |
+| JS/TS bug rules                    | Enforced (`error`)              | Audits merged branches          |
+| Cyclomatic complexity              | Enforced (`complexity`, max 10) | —                               |
+| Cognitive complexity               | Enforced (`sonarjs`, max 15)    | Enforced (threshold 15)         |
+| Test coverage (LCOV)               | —                               | Authoritative                   |
+| Copy-paste duplication (CPD)       | —                               | Authoritative                   |
+| Taint analysis & security hotspots | —                               | Authoritative                   |
+| Deep / multi-file security rules   | —                               | Authoritative                   |
 
 Beside SonarJS, `npm run lint` enforces the project conventions of `AGENTS.md`. ESLint covers TypeScript; `npm run lint:conventions` (`scripts/validate-conventions.ts`) covers what ESLint does not parse.
 
