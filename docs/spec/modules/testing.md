@@ -229,7 +229,7 @@ Password hashing uses `BCRYPT_SALT_ROUNDS=4` in `.env.test` and the CI test job;
 
 - minimum coverage: 80%
 - coverage is produced by `jest --coverage` (`coverage/lcov.info`), which SonarCloud consumes
-- enforced at CI level: the `Build` workflow runs the whole suite once per pull request and once per change of `develop`. Jest and Cucumber run in parallel jobs, and SonarCloud reads the coverage of that same Jest run. Nothing runs after a merge to `main`
+- enforced at CI level: the `Build` workflow runs the whole suite once per pull request and once per change of `develop`. Jest and Cucumber run in parallel jobs, and SonarCloud reads the coverage of that same Jest run. The `SonarQube` check waits for the quality gate and fails with it. Nothing runs after a merge to `main`
 - the required check `build` passes only if the lint, the compilation, Jest and Cucumber pass
 - PRs failing coverage MUST be rejected
 

@@ -616,6 +616,8 @@ Outside the code, before the application is opened to more people: the privacy p
 - **Definition of Done**:
   - The suite runs once per pull request and once per change of `develop`, as a safety net. It does not run after a merge to `main`, whose pull request has just run it.
   - Jest and Cucumber run in parallel, and SonarCloud reads the coverage of that Jest run.
+  - The `SonarQube` check fails when the quality gate of SonarCloud fails. Before, it only said that the analysis had run.
+  - The third-party actions are pinned to a full commit SHA, with the version in a comment. A new version is a manual change.
   - The required checks keep their names, and `build` fails if any of the jobs it waits for did not succeed.
   - Nobody can force push to `develop`.
 - **Dependencies**: Tooling: Faster Test Suite.
