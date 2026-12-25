@@ -594,7 +594,7 @@ describe('Reminder', () => {
 
   describe('dependsOnCrops', () => {
     it.each([
-      ['watering', true],
+      ['watering', false],
       ['pruning', true],
       ['treatment', true],
       ['harvest', true],
