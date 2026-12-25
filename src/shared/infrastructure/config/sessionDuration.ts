@@ -6,7 +6,6 @@ const VARIABLE = 'JWT_DEFAULT_DURATION';
 const DEFAULT_SESSION_DURATION = '2h';
 
 export type SessionDuration = {
-  duration: string;
   durationMs: number;
 };
 
@@ -18,5 +17,5 @@ export const readSessionDuration = (): SessionDuration => {
     .default(DEFAULT_SESSION_DURATION)
     .asString();
 
-  return { duration, durationMs: parseDurationMs(VARIABLE, duration) };
+  return { durationMs: parseDurationMs(VARIABLE, duration) };
 };

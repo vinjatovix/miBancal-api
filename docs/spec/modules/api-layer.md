@@ -54,14 +54,18 @@ All authentication, session, JWT payload, and user profile location management d
 
 Auth routes validate input with the shared Zod step `validateRequest` (validation.md §3.2–§3.3; rules per route in auth.md §3.3). The strict body schema reports an empty body as one error per missing field. The request objects live in `controllers/Auth/requestSchemas.ts`: routes import them from the controllers barrel and controllers from the sibling file, so dependencies only go `routes → controllers`.
 
-| Route                 | Chain                                                                 |
-| --------------------- | --------------------------------------------------------------------- |
-| `POST /auth/register` | `registrationLimiter → validateRequest(registerRequest) → controller` |
-| `POST /auth/activate` | `authLimiter → validateRequest(activateRequest) → controller`         |
-| `POST /auth/login`    | `authLimiter → validateRequest(loginRequest) → controller`            |
-| `POST /auth/google`   | `authLimiter → validateRequest(googleAuthRequest) → controller`       |
-| `POST /auth/refresh`  | `auth → controller` (no input schema)                                 |
-| `POST /auth/update`   | `auth → validateRequest(updatePasswordRequest) → controller`          |
+| Route                   | Chain                                                                 |
+| ----------------------- | --------------------------------------------------------------------- |
+| `POST /auth/register`   | `registrationLimiter → validateRequest(registerRequest) → controller` |
+| `POST /auth/activate`   | `authLimiter → validateRequest(activateRequest) → controller`         |
+| `POST /auth/login`      | `authLimiter → validateRequest(loginRequest) → controller`            |
+| `POST /auth/google`     | `authLimiter → validateRequest(googleAuthRequest) → controller`       |
+| `POST /auth/refresh`    | `auth → controller` (no input schema)                                 |
+| `POST /auth/logout`     | `auth → validateRequest(signOutRequest) → controller`                 |
+| `POST /auth/logout/all` | `auth → validateRequest(signOutRequest) → controller`                 |
+| `POST /auth/update`     | `auth → validateRequest(updatePasswordRequest) → controller`          |
+
+The two sign-outs have only the general limit, as the renewal: `authLimiter` counts failures, so signing out of expired tabs could block the next sign-in.
 
 Health (`GET /health`, `GET /test-error`) reads no client input and has no input schema.
 

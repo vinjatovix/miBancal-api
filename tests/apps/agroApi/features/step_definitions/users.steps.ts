@@ -4,11 +4,12 @@ import { assert } from 'chai';
 import { API_PREFIXES } from '../../../../../src/apps/agroApi/routes/shared/apiPrefixes.js';
 import type { AuthRepository } from '../../../../../src/Contexts/Auth/domain/repositories/interfaces/AuthRepository.js';
 import { UserRoles } from '../../../../../src/Contexts/Auth/domain/value-objects/UserRoles.js';
-import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/EncrypterTool.js';
+import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { UserMother } from '../../../../Contexts/Auth/domain/mothers/UserMother.js';
 import {
   currentResponse,
   prepareRequest,
+  rawCollection,
   suite,
   type AgroWorld
 } from './utils/index.js';
@@ -32,19 +33,6 @@ const keysAtAnyDepth = (value: unknown): string[] => {
 
 const authRepository = (): AuthRepository =>
   suite().container.resolve<AuthRepository>('authRepository');
-
-const store = async (roles: string[]): Promise<void> => {
-  const user = UserMother.create({
-    roles: new UserRoles(roles),
-    emailValidated: true
-  });
-  const outcome = await authRepository().create(user);
-  assert.strictEqual(
-    outcome,
-    'created',
-    `Could not seed the account ${user.email.value}`
-  );
-};
 
 const seedTarget = async (
   world: AgroWorld,
@@ -108,9 +96,20 @@ Given('a collaborator account exists', async function (this: AgroWorld) {
 });
 
 Given(
-  'an administrator account exists as the only administrator',
+  'the acting administrator is the only administrator',
   async function (this: AgroWorld) {
-    await seedTarget(this, ['user', 'admin']);
+    const { ids } = suite();
+    assert.strictEqual(
+      await authRepository().countByRole('admin'),
+      1,
+      'The acting administrator is not the only one'
+    );
+    // The suite signs it without the base role that a role change demands.
+    await rawCollection('users').updateOne(
+      { _id: toMongoId(ids.admin) },
+      { $set: { roles: ['user', 'admin'] } }
+    );
+    this.userId = ids.admin;
   }
 );
 
@@ -118,32 +117,6 @@ Given(
   'an administrator account exists alongside another administrator',
   async function (this: AgroWorld) {
     await seedTarget(this, ['user', 'admin']);
-    await store(['user', 'admin']);
-  }
-);
-
-When(
-  'the user receives a refreshed session token',
-  async function (this: AgroWorld) {
-    if (!this.userId) {
-      assert.fail('No seeded account in this scenario');
-    }
-    const user = await authRepository().searchById(this.userId);
-    if (!user) {
-      assert.fail(`User ${this.userId} not found`);
-    }
-
-    const token = await suite()
-      .container.resolve<EncrypterTool>('encrypter')
-      .generateToken({
-        id: user.id,
-        email: user.email.value,
-        username: user.username.value,
-        roles: user.roles.toPrimitives()
-      });
-
-    assert.exists(token, 'Could not issue refreshed session token');
-    this.loggedInToken = token;
   }
 );
 

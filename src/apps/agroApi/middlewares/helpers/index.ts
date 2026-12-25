@@ -1,4 +1,10 @@
 export {
+  authenticateBearer,
+  type AuthenticationDependencies,
+  BEARER_PREFIX,
+  rejectAuthentication
+} from './authenticateBearer.js';
+export {
   AUTHENTICATION_FAILED,
   AUTHENTICATION_REJECTED,
   authRejectionFields

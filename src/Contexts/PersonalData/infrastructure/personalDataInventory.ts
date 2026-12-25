@@ -30,7 +30,8 @@ export const PERSONAL_DATA_INVENTORY: Readonly<
   invitationQuota: {
     collection: 'location_invitation_quotas',
     holderField: '_id'
-  }
+  },
+  sessions: { collection: 'user_sessions', holderField: 'userId' }
 };
 
 /** The link that the erasure removes without deleting the entry of the owner. */

@@ -8,7 +8,6 @@ import { random } from '../../shared/fixtures/index.js';
 interface Options {
   login?: boolean;
   token?: boolean;
-  refresh?: boolean;
 }
 
 /** What `hash` returns for any value. */
@@ -18,8 +17,7 @@ export const MOCK_PASSWORD_HASH =
 
 const DEFAULT_OPTIONS: Options = {
   login: false,
-  token: false,
-  refresh: true
+  token: false
 };
 
 export class EncrypterAdapterMock implements EncrypterAdapter {
@@ -30,28 +28,20 @@ export class EncrypterAdapterMock implements EncrypterAdapter {
   private readonly simulateCompareMock = jest
     .fn<(value: string) => Promise<void>>()
     .mockResolvedValue(undefined);
-  private readonly generateTokenMock: jest.Mock<
-    (payload: UnknownRecord, duration?: string) => Promise<Nullable<string>>
-  >;
+  private readonly signTokenMock = jest
+    .fn<(claims: UnknownRecord, expiresAt: Date) => Promise<Nullable<string>>>()
+    .mockResolvedValue(random.word());
   private readonly verifyTokenMock: jest.Mock<
     (token: string) => Promise<Nullable<UnknownRecord>>
   >;
-  private readonly refreshTokenMock: jest.Mock<
-    (token: string) => Promise<Nullable<string>>
-  >;
 
-  constructor({ login, token, refresh }: Options = DEFAULT_OPTIONS) {
+  constructor({ login, token }: Options = DEFAULT_OPTIONS) {
     this.hashMock = jest
       .fn<(password: string) => Promise<string>>()
       .mockResolvedValue(MOCK_PASSWORD_HASH);
     this.compareMock = jest
       .fn<(value: string, encryptedValue: string) => Promise<boolean>>()
       .mockResolvedValue(login ?? false);
-    this.generateTokenMock = jest
-      .fn<
-        (payload: UnknownRecord, duration?: string) => Promise<Nullable<string>>
-      >()
-      .mockResolvedValue(random.word());
     this.verifyTokenMock = token
       ? jest
           .fn<(token: string) => Promise<Nullable<UnknownRecord>>>()
@@ -59,9 +49,6 @@ export class EncrypterAdapterMock implements EncrypterAdapter {
       : jest
           .fn<(token: string) => Promise<Nullable<UnknownRecord>>>()
           .mockResolvedValue(null);
-    this.refreshTokenMock = jest
-      .fn<(token: string) => Promise<Nullable<string>>>()
-      .mockResolvedValue(refresh === false ? null : random.word());
   }
 
   hash(password: string): Promise<string> {
@@ -94,25 +81,36 @@ export class EncrypterAdapterMock implements EncrypterAdapter {
     );
   }
 
-  generateToken(
-    payload: UnknownRecord,
-    duration?: string
-  ): Promise<Nullable<string>> {
-    return this.generateTokenMock(payload, duration);
+  signToken(claims: UnknownRecord, expiresAt: Date): Promise<Nullable<string>> {
+    return this.signTokenMock(claims, expiresAt);
   }
+
+  setSignedToken(token: Nullable<string>): void {
+    this.signTokenMock.mockResolvedValue(token);
+  }
+
+  /** Claims and expiry of the only signed token. */
+  onlySigned(): { claims: UnknownRecord; expiresAt: Date } {
+    expect(this.signTokenMock).toHaveBeenCalledTimes(1);
+    const [claims, expiresAt] = this.signTokenMock.mock.calls[0] ?? [];
+    if (!claims || !expiresAt) throw new TypeError('No token was signed');
+
+    return { claims, expiresAt };
+  }
+
+  assertNothingSigned(): void {
+    expect(this.signTokenMock).not.toHaveBeenCalled();
+  }
+
+  setVerifiedClaims(claims: Nullable<UnknownRecord>): void {
+    this.verifyTokenMock.mockResolvedValue(claims);
+  }
+
   verifyToken(token: string): Promise<Nullable<UnknownRecord>> {
     return this.verifyTokenMock(token);
   }
 
   assertVerifyTokenHasBeenCalledWith(expected: string): void {
     expect(this.verifyTokenMock).toHaveBeenCalledWith(expected);
-  }
-
-  refreshToken(token: string): Promise<Nullable<string>> {
-    return this.refreshTokenMock(token);
-  }
-
-  assertRefreshTokenHasBeenCalledWith(expected: string): void {
-    expect(this.refreshTokenMock).toHaveBeenCalledWith(expected);
   }
 }

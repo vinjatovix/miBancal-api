@@ -143,6 +143,7 @@ Layout (`tests/apps/agroApi/features/step_definitions/`, loaded by the `*.steps.
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `lifecycle.steps.ts`                                    | World constructor, `BeforeAll` / `Before` / `AfterAll`, `{role}` and `{resource}` parameter types                                |
 | `auth.steps.ts`                                         | login, logged-in user removal, auth token check                                                                                  |
+| `sessions.steps.ts`                                     | named sessions of an account in each state, sign-outs, checks of the stored sessions and of the token of an answer               |
 | `beds.steps.ts`, `families.steps.ts`, `plants.steps.ts` | setup (`Given`) and read steps of each bounded context                                                                           |
 | `readRequests.steps.ts`                                 | generic `GET` request steps                                                                                                      |
 | `writeRequests.steps.ts`                                | generic `POST` / `PATCH` / `DELETE` request steps                                                                                |
@@ -342,7 +343,7 @@ class AgroWorld extends World {
 }
 ```
 
-Per-run resources (app, HTTP server, DB client, container, environment arranger, start-up tokens and user ids, seeders) are built once in `BeforeAll` and read through `suite()` (`utils/suite.ts`). Every level is `readonly`, so a step cannot reassign them.
+Per-run resources (app, HTTP server, DB client, container, environment arranger, start-up tokens and user ids, seeders) are built once in `BeforeAll` and read through `suite()` (`utils/suite.ts`). Every level is `readonly`, so a step cannot reassign them. The start-up tokens name stored sessions: `Before` empties the database and then stores the four suite accounts with one session each (`seedSuiteUsers`). A step that signs a token stores its session too, with `openSession` (`utils/sessions.ts`). The suite replaces `clock` and never `sessionClock`: an expired session is stored with a past date.
 
 Rules:
 

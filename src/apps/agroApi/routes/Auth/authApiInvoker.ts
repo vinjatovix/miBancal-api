@@ -8,6 +8,8 @@ import {
   RefreshTokenController,
   RegisterUserLocalController,
   ResetPasswordController,
+  SignOutAllController,
+  SignOutController,
   UpdatePasswordLocalController
 } from '../../controllers/Auth/index.js';
 
@@ -20,6 +22,8 @@ const api = ({
   authenticateWithGoogleController,
   authenticateWithGithubController,
   refreshTokenController,
+  signOutController,
+  signOutAllController,
   updatePasswordLocalController
 }: {
   registerUserLocalController: RegisterUserLocalController;
@@ -30,6 +34,8 @@ const api = ({
   authenticateWithGoogleController: AuthenticateWithGoogleController;
   authenticateWithGithubController: AuthenticateWithGithubController;
   refreshTokenController: RefreshTokenController;
+  signOutController: SignOutController;
+  signOutAllController: SignOutAllController;
   updatePasswordLocalController: UpdatePasswordLocalController;
 }) => {
   return {
@@ -41,6 +47,8 @@ const api = ({
     authenticateWithGoogle: authenticateWithGoogleController.run,
     authenticateWithGithub: authenticateWithGithubController.run,
     refreshToken: refreshTokenController.run,
+    signOut: signOutController.run,
+    signOutAll: signOutAllController.run,
     updatePassword: updatePasswordLocalController.run
   };
 };

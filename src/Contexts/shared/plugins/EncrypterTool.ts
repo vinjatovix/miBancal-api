@@ -9,7 +9,7 @@ export interface EncrypterTool {
    * hash, so they take as long as a wrong password.
    */
   simulateCompare(value: string): Promise<void>;
-  generateToken(payload: UnknownRecord): Promise<Nullable<string>>;
+  /** Signs the claims with this expiry, in whole seconds. */
+  signToken(claims: UnknownRecord, expiresAt: Date): Promise<Nullable<string>>;
   verifyToken(token: string): Promise<Nullable<UnknownRecord>>;
-  refreshToken(token: string): Promise<Nullable<string>>;
 }

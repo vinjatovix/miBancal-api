@@ -176,6 +176,19 @@ describe('EraseDueAccounts on MongoDB', () => {
     ).toBe(2);
   });
 
+  it('deletes every session of the account and keeps those of the others', async () => {
+    const due = await storeAccount(LONG_AGO);
+    const other = await storeAccount();
+    await storeOwnedRecords(db, 'sessions', due.id, 3);
+    await storeOwnedRecords(db, 'sessions', other.id, 2);
+
+    const outcome = await eraseDueAccounts.execute();
+
+    expect(outcome).toMatchObject({ erasedAccounts: 1, deletedRecords: 3 });
+    expect(await countOwnedRecords(db, 'sessions', due.id)).toBe(0);
+    expect(await countOwnedRecords(db, 'sessions', other.id)).toBe(2);
+  });
+
   it('finishes an erasure that stopped half-way', async () => {
     const due = await storeAccount(LONG_AGO);
     await storeOwnedRecords(db, 'reminders', due.id, 2);

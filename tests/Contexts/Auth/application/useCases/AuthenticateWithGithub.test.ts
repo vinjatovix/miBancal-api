@@ -1,7 +1,7 @@
 import {
   AuthenticateWithGithub,
   ProviderUserResolver,
-  SessionTokenIssuer,
+  type SessionOpener,
   TERMS_VERSION_NOT_CURRENT_MESSAGE,
   TermsOfUse
 } from '../../../../../src/Contexts/Auth/application/index.js';
@@ -15,9 +15,11 @@ import {
   AccountNotifierMock,
   AuthRepositoryMock,
   EncrypterAdapterMock,
-  GithubIdentityProviderMock
+  GithubIdentityProviderMock,
+  UserSessionRepositoryMock
 } from '../../__mocks__/index.js';
 import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
+import { sessionOpenerWith } from '../__fixtures__/sessionOpening.js';
 
 const IDENTITY = { userId: '1234567', email: 'github.new@aa.com' };
 
@@ -29,11 +31,12 @@ describe('AuthenticateWithGithub', () => {
   };
 
   let encrypter: EncrypterAdapterMock;
+  let sessions: UserSessionRepositoryMock;
   let repository: AuthRepositoryMock;
   let provider: GithubIdentityProviderMock;
   let notifier: AccountNotifierMock;
   let resolver: ProviderUserResolver;
-  let issuer: SessionTokenIssuer;
+  let opener: SessionOpener;
   let authenticateWithGithub: AuthenticateWithGithub;
 
   beforeEach(() => {
@@ -45,11 +48,15 @@ describe('AuthenticateWithGithub', () => {
       authRepository: repository,
       accountNotifier: notifier
     });
-    issuer = new SessionTokenIssuer({ encrypter });
+    sessions = new UserSessionRepositoryMock();
+    opener = sessionOpenerWith({
+      encrypter,
+      userSessionRepository: sessions
+    });
     authenticateWithGithub = new AuthenticateWithGithub({
       githubIdentityProvider: provider,
       providerUserResolver: resolver,
-      sessionTokenIssuer: issuer,
+      sessionOpener: opener,
       termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
   });
@@ -86,6 +93,9 @@ describe('AuthenticateWithGithub', () => {
     expect(created.toPrimitives().termsAcceptance?.version).toBe(
       CURRENT_TERMS_VERSION
     );
+    expect(sessions.sessions()).toEqual([
+      expect.objectContaining({ userId: created.id })
+    ]);
     notifier.assertNothingSent();
   });
 

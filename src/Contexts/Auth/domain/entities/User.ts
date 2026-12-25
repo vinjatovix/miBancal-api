@@ -10,7 +10,10 @@ import {
   versionAfter
 } from '../../../shared/domain/repositories/WriteOutcome.js';
 import { Email, Metadata } from '../../../shared/domain/valueObject/index.js';
-import { InvalidEmailTokenException } from '../errors/index.js';
+import {
+  InvalidEmailTokenException,
+  InvalidSessionException
+} from '../errors/index.js';
 import { createUserId, type UserId } from '../UserId.js';
 import {
   BASE_ROLE,
@@ -19,6 +22,8 @@ import {
   PASSWORD_RESET_THROTTLE_WINDOW_MS,
   PASSWORD_RESET_TOKEN_TTL_MS,
   PasswordHash,
+  SessionGeneration,
+  type SessionOfGeneration,
   TermsAcceptance,
   UserAuthMethod,
   Username,
@@ -27,6 +32,7 @@ import {
 } from '../value-objects/index.js';
 import type {
   EmailTokenPrimitives,
+  SessionGenerationPrimitives,
   TermsAcceptancePrimitives,
   UserAuthMethodPrimitives
 } from '../value-objects/types/index.js';
@@ -59,6 +65,7 @@ type UserState = {
   metadata: Metadata;
   termsAcceptance?: TermsAcceptance;
   deletionRequestedAt?: Date;
+  sessionGeneration: SessionGeneration;
   version: number;
 };
 
@@ -86,6 +93,7 @@ export class User
     metadata,
     termsAcceptance,
     deletionRequestedAt,
+    sessionGeneration,
     version
   }: {
     id: UserId;
@@ -99,6 +107,7 @@ export class User
     metadata: Metadata;
     termsAcceptance?: TermsAcceptance | undefined;
     deletionRequestedAt?: Date | undefined;
+    sessionGeneration?: SessionGeneration | undefined;
     version?: number | undefined;
   }) {
     super(id);
@@ -125,6 +134,7 @@ export class User
         metadata,
         termsAcceptance,
         deletionRequestedAt,
+        sessionGeneration,
         version
       })
     );
@@ -141,6 +151,7 @@ export class User
     metadata,
     termsAcceptance,
     deletionRequestedAt,
+    sessionGeneration,
     version
   }: {
     email: Email;
@@ -153,6 +164,7 @@ export class User
     metadata: Metadata;
     termsAcceptance?: TermsAcceptance | undefined;
     deletionRequestedAt?: Date | undefined;
+    sessionGeneration?: SessionGeneration | undefined;
     version?: number | undefined;
   }): UserState {
     const state: UserState = {
@@ -163,6 +175,7 @@ export class User
       emailTokens: tokens,
       roles,
       metadata,
+      sessionGeneration: sessionGeneration ?? SessionGeneration.initial(),
       version: version ?? 0
     };
     if (localPassword !== undefined) state.password = localPassword;
@@ -270,6 +283,7 @@ export class User
     metadata,
     termsAcceptance,
     deletionRequestedAt,
+    sessionGeneration,
     version
   }: {
     id: string;
@@ -283,6 +297,7 @@ export class User
     metadata: MetadataPrimitives;
     termsAcceptance?: TermsAcceptancePrimitives | undefined;
     deletionRequestedAt?: Date | undefined;
+    sessionGeneration?: SessionGenerationPrimitives | undefined;
     version?: number | undefined;
   }): User {
     return new User({
@@ -308,6 +323,9 @@ export class User
       }),
       ...(deletionRequestedAt !== undefined && {
         deletionRequestedAt: new Date(deletionRequestedAt)
+      }),
+      ...(sessionGeneration !== undefined && {
+        sessionGeneration: SessionGeneration.fromPrimitives(sessionGeneration)
       }),
       // A stored document without a version is read as 0.
       version: version ?? 0
@@ -352,6 +370,10 @@ export class User
 
   get deletionRequestedAt(): Date | undefined {
     return this.state.deletionRequestedAt;
+  }
+
+  get sessionGeneration(): SessionGeneration {
+    return this.state.sessionGeneration;
   }
 
   /** After a write, advances the in-memory version so the `ETag` matches storage. */
@@ -406,6 +428,7 @@ export class User
   toPrimitives(): UserPrimitives {
     const { password, emailTokens, termsAcceptance, deletionRequestedAt } =
       this.state;
+    const sessionGeneration = this.sessionGeneration.toPrimitives();
 
     return {
       id: this.id,
@@ -423,6 +446,7 @@ export class User
         termsAcceptance: termsAcceptance.toPrimitives()
       }),
       ...(deletionRequestedAt !== undefined && { deletionRequestedAt }),
+      ...(sessionGeneration !== undefined && { sessionGeneration }),
       version: this.version
     };
   }
@@ -472,8 +496,18 @@ export class User
     );
   }
 
-  /** Replaces the local password, keeping when the local method was linked. */
-  changePassword(hash: PasswordHash, at: Date): void {
+  /**
+   * Replaces the local password, keeping when the local method was linked, and
+   * closes every session but the one that asks. That one must still be open:
+   * the exemption would open it again.
+   */
+  changePassword(
+    hash: PasswordHash,
+    session: SessionOfGeneration,
+    at: Date
+  ): void {
+    if (!this.admitsSession(session)) throw new InvalidSessionException();
+
     if (this.state.password === undefined) {
       throw new DomainUnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
     }
@@ -483,7 +517,8 @@ export class User
         password: hash,
         authMethods: this.state.authMethods.map((method) =>
           method.isLocal() ? method.withPassword(hash) : method
-        )
+        ),
+        sessionGeneration: this.sessionGeneration.next(session.id)
       },
       at
     );
@@ -511,7 +546,8 @@ export class User
   /**
    * Resets the password using an unexpired passwordReset token. Proves inbox
    * ownership: validates the email, adds or updates the local auth method,
-   * purges any activation and reset tokens, and preserves third-party providers.
+   * purges any activation and reset tokens, preserves third-party providers and
+   * closes every session.
    */
   resetPassword(tokenHash: string, newPassword: PasswordHash, at: Date): void {
     const token = this.state.emailTokens.find((stored) =>
@@ -535,7 +571,8 @@ export class User
           (stored) =>
             stored.purpose !== 'passwordReset' &&
             stored.purpose !== 'activation'
-        )
+        ),
+        sessionGeneration: this.sessionGeneration.next()
       },
       at
     );
@@ -572,21 +609,31 @@ export class User
   }
 
   /**
-   * Records the owner's request to delete the account. Asking again keeps the
-   * first request time and changes nothing.
+   * Records the owner's request to delete the account and closes every session.
+   * Asking again keeps the first request time and changes nothing.
    */
   requestDeletion(at: Date): void {
     if (this.isPendingDeletion()) return;
 
-    this.commit({ deletionRequestedAt: at }, at);
+    this.commit(
+      {
+        deletionRequestedAt: at,
+        sessionGeneration: this.sessionGeneration.next()
+      },
+      at
+    );
   }
 
   /**
    * Leaves the account without a password. A reset by email gives it a new one;
-   * the other ways to sign in stay.
+   * the other ways to sign in stay. Always closes every session, because one
+   * opened with Google or GitHub needs no password.
    */
   cancelPassword(at: Date): void {
-    if (this.state.password === undefined) return;
+    if (this.state.password === undefined) {
+      this.closeSessions(at);
+      return;
+    }
 
     const { password: _password, ...rest } = this.state;
 
@@ -596,8 +643,18 @@ export class User
       emailTokens: rest.emailTokens.filter(
         (token) => token.purpose !== 'passwordReset'
       ),
+      sessionGeneration: rest.sessionGeneration.next(),
       metadata: Metadata.update(rest.metadata, rest.username.value, at)
     });
+  }
+
+  /** Closes every session, also the one that a password change exempted. */
+  closeSessions(at: Date): void {
+    this.commit({ sessionGeneration: this.sessionGeneration.next() }, at);
+  }
+
+  admitsSession(session: SessionOfGeneration): boolean {
+    return !this.isPendingDeletion() && this.sessionGeneration.admits(session);
   }
 
   isPendingDeletion(): boolean {

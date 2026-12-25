@@ -1,6 +1,7 @@
 import type { User } from '../../../../../src/Contexts/Auth/domain/entities/User.js';
 import { EmailTokenMother } from '../mothers/EmailTokenMother.js';
 import { UserMother } from '../mothers/UserMother.js';
+import { UserSessionMother } from '../mothers/UserSessionMother.js';
 
 // Tokens built by the mothers expire relative to the current time.
 const AT = new Date();
@@ -22,7 +23,12 @@ const STATE_CHANGES: StateChange[] = [
     'changing the password',
     () => ({
       user: UserMother.active(),
-      change: (user) => user.changePassword(UserMother.otherPasswordHash(), AT)
+      change: (user) =>
+        user.changePassword(
+          UserMother.otherPasswordHash(),
+          UserSessionMother.of(user),
+          AT
+        )
     })
   ],
   [

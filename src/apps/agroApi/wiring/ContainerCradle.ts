@@ -181,13 +181,16 @@ import type { SeedLotPersistenceMapper } from '../../../Contexts/Agro/SeedLots/m
 import type { SiteWeatherReader } from '../../../Contexts/Agro/shared/application/weather/index.js';
 import type { AccountNotifier } from '../../../Contexts/Auth/application/notifications/index.js';
 import type { AccountNameReader } from '../../../Contexts/Auth/application/queries/AccountNameReader.js';
+import type { SessionCheckReader } from '../../../Contexts/Auth/application/queries/SessionCheckReader.js';
 import type {
   ProviderUserResolver,
-  SessionTokenIssuer,
+  SessionOpener,
+  SessionTokenSigner,
   TermsOfUse
 } from '../../../Contexts/Auth/application/services/index.js';
 import type {
   ActivateAccount,
+  AuthenticateSession,
   AuthenticateWithGithub,
   AuthenticateWithGoogle,
   ChangeUserRoles,
@@ -199,10 +202,13 @@ import type {
   RegisterUserLocal,
   RequestAccountDeletion,
   ResetPassword,
+  SignOut,
+  SignOutAll,
   UpdatePasswordLocal,
   UpdateUserProfile
 } from '../../../Contexts/Auth/application/useCases/index.js';
 import type { MongoAuthRepository } from '../../../Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
+import type { MongoUserSessionRepository } from '../../../Contexts/Auth/infrastructure/persistence/MongoUserSessionRepository.js';
 import type { CheckHealth } from '../../../Contexts/health/application/useCases/CheckHealth.js';
 import type {
   ExportPersonalData,
@@ -254,6 +260,8 @@ import type {
   RefreshTokenController,
   RegisterUserLocalController,
   ResetPasswordController,
+  SignOutAllController,
+  SignOutController,
   UpdatePasswordLocalController
 } from '../controllers/Auth/index.js';
 import type {
@@ -415,7 +423,11 @@ export type ContainerCradle = {
   outboxRepository: OutboxRepository;
   accountNotifier: AccountNotifier;
   providerUserResolver: ProviderUserResolver;
-  sessionTokenIssuer: SessionTokenIssuer;
+  sessionOpener: SessionOpener;
+  sessionTokenSigner: SessionTokenSigner;
+  sessionCheckReader: SessionCheckReader;
+  sessionClock: () => Date;
+  sessionLifetimeMs: number;
   currentTermsVersion: string;
   termsOfUse: TermsOfUse;
   frontendBaseUrl: string;
@@ -445,6 +457,7 @@ export type ContainerCradle = {
   githubIdentityProvider: GithubIdentityProviderTool;
   oneTimeToken: OneTimeTokenTool;
   authRepository: MongoAuthRepository;
+  userSessionRepository: MongoUserSessionRepository;
   familyRepository: MongoFamilyRepository;
   familyReadRepository: FamilyReadRepository;
   anomalyRepository: MongoAnomalyRepository;
@@ -478,7 +491,10 @@ export type ContainerCradle = {
 
   checkHealth: CheckHealth;
   registerUserLocal: RegisterUserLocal;
+  authenticateSession: AuthenticateSession;
   loginUserLocal: LoginUserLocal;
+  signOut: SignOut;
+  signOutAll: SignOutAll;
   authenticateWithGoogle: AuthenticateWithGoogle;
   authenticateWithGithub: AuthenticateWithGithub;
   activateAccount: ActivateAccount;
@@ -591,6 +607,8 @@ export type ContainerCradle = {
   healthController: HealthController;
   registerUserLocalController: RegisterUserLocalController;
   loginUserLocalController: LoginUserLocalController;
+  signOutController: SignOutController;
+  signOutAllController: SignOutAllController;
   authenticateWithGoogleController: AuthenticateWithGoogleController;
   authenticateWithGithubController: AuthenticateWithGithubController;
   activateAccountController: ActivateAccountController;
