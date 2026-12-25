@@ -606,6 +606,21 @@ Outside the code, before the application is opened to more people: the privacy p
 - **Dependencies**: Iteration 24 (the transaction tests keep their 150 ms write budget under parallel runs).
 - **Risks**: `process.getActiveResourcesInfo()` is still experimental in Node 22; a type that is not a leak is ignored in one place with a comment.
 
+## Tooling: Run the Test Suite Once in CI
+
+**Spec Module(s)**: [testing.md](spec/modules/testing.md)
+
+- **Status**: Done when merged (branch `150-single-test-run-in-ci`, requested by the maintainer; not a numbered iteration because it changes no product behaviour)
+- **Value delivered**: From a branch to production, the CI runs the whole suite 3 times instead of 9, with the same tests, and a new push cancels the run of the previous one.
+- **Problem**: The `Build` workflow ran for the push and again for the pull request, and SonarCloud repeated the suite only to get the coverage of Jest. The same happened after each merge.
+- **Definition of Done**:
+  - The suite runs once per pull request and once per change of `develop`, as a safety net. It does not run after a merge to `main`, whose pull request has just run it.
+  - Jest and Cucumber run in parallel, and SonarCloud reads the coverage of that Jest run.
+  - The required checks keep their names, and `build` fails if any of the jobs it waits for did not succeed.
+  - Nobody can force push to `develop`.
+- **Dependencies**: Tooling: Faster Test Suite.
+- **Risks**: The deployment does not wait for the CI, so the run on `develop` warns about a problem and does not stop it.
+
 ## Tooling: SonarCloud Issues Cleanup
 
 **Spec Module(s)**: [testing.md](spec/modules/testing.md), [persistence.md](spec/modules/persistence.md)
