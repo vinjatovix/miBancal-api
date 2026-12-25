@@ -1,5 +1,36 @@
 # Changelog
 
+## [2.2.0](https://github.com/vinjatovix/miBancal-api/compare/v2.1.0...v2.2.0) (2026-12-25)
+
+
+### Features
+
+* **api:** answer paths the API does not serve with its JSON not found error ([efca99c](https://github.com/vinjatovix/miBancal-api/commit/efca99c815a2ad302a065d9086d9c449c43afec1))
+* **auth:** log role changes and alert on sensitive account activity ([b8feee5](https://github.com/vinjatovix/miBancal-api/commit/b8feee57565f113524566af9103c85ffb0f2d044))
+* **backups:** copy the database every day, encrypted, and recover from a copy ([aaa9a87](https://github.com/vinjatovix/miBancal-api/commit/aaa9a87936eae6d2ec805ba0e1c7725ce6c36f0d))
+* **beds:** restrict relocation across locations to mobile bed types ([1ab8fba](https://github.com/vinjatovix/miBancal-api/commit/1ab8fba72ea15bec4912ebfc6b5072ca3d854174))
+* **cultivation-logs:** capture immutable bed and crop snapshots in log entries ([bd17cda](https://github.com/vinjatovix/miBancal-api/commit/bd17cda2a768d38085950814e8d3ccfc3c75fb65))
+* **cultivation-logs:** capture location and bed snapshots and record transplants ([e836e7d](https://github.com/vinjatovix/miBancal-api/commit/e836e7da11447c77ca5973a8fcdf4819f1af23dd))
+* **cultivation-logs:** expose the log to record, read, list and delete ([7c21439](https://github.com/vinjatovix/miBancal-api/commit/7c21439a2288665660818e036082f7409f8071ff))
+* **cultivation-logs:** name the species on bed harvests and prunings ([5fa2f57](https://github.com/vinjatovix/miBancal-api/commit/5fa2f57f1f77f4890c3747c0344e241b1219a1d7))
+* **cultivation-logs:** record gardening work in an append-only log ([5d28095](https://github.com/vinjatovix/miBancal-api/commit/5d2809558bf03d35bd10a1cf8db25031e16f239c))
+* **greenhouses:** send the version in every greenhouse answer ([dafeb4c](https://github.com/vinjatovix/miBancal-api/commit/dafeb4c9e10de340ec7976504fedd37999e88598))
+* **locations:** share a location with other users who can edit it ([8d3c75a](https://github.com/vinjatovix/miBancal-api/commit/8d3c75a209bd65abf2e6080a3220d205b03c4ac5))
+* **observability:** make the logs dashboard easier to read ([52b9315](https://github.com/vinjatovix/miBancal-api/commit/52b93152864d6cd94538334d552cdd5a7055d575))
+* **observability:** make the metrics dashboard easier to read ([2252bb5](https://github.com/vinjatovix/miBancal-api/commit/2252bb57a917a67052a7033a81dca72832b5391a))
+* **observability:** watch heavy catalog readers, crawlers and mass scraping ([08a7faf](https://github.com/vinjatovix/miBancal-api/commit/08a7faf72fbbf7eb5c56e09cb2c18b79d68c65cd))
+* **reminders:** complete, dismiss and plan reminders from the work a gardener logs ([8887df1](https://github.com/vinjatovix/miBancal-api/commit/8887df1dafc099785a00bbb553f4862a0cd395d0))
+
+
+### Bug Fixes
+
+* **api:** answer and declare every early refusal with the shared JSON error ([5f6e695](https://github.com/vinjatovix/miBancal-api/commit/5f6e6958a9e414820faf2bc855c5a5c950c47d68))
+* **events:** never lose a domain event in silence ([5c5da22](https://github.com/vinjatovix/miBancal-api/commit/5c5da22ad5a53f7da6ca00ce7cc08c67f9a300bb))
+* **observability:** read the catalog scraping alert fields without a JSON parser ([5295932](https://github.com/vinjatovix/miBancal-api/commit/52959327fd161f28abef8a00ac38ec35536c362f))
+* **openapi:** declare the 304 answer on every read that sends an ETag ([d7ce94f](https://github.com/vinjatovix/miBancal-api/commit/d7ce94fabe5fe255f86c708406a2709791ab999b))
+* **reminders:** keep the pending waterings of a bed left without crops ([2878553](https://github.com/vinjatovix/miBancal-api/commit/28785537c96de946fd4eff4d79341da9e3c3617e))
+* **users:** keep browsers from storing the profile and the user lookup ([b93cc20](https://github.com/vinjatovix/miBancal-api/commit/b93cc20b0bca75410fa23fbdb25fb6657e18fe39))
+
 ## [2.1.0](https://github.com/vinjatovix/miBancal-api/compare/v2.0.2...v2.1.0) (2026-12-18)
 
 
