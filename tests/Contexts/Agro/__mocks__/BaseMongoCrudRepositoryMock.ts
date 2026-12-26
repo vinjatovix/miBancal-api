@@ -263,7 +263,7 @@ export abstract class BaseMongoCrudRepositoryMock<
     const calls = this.updateMock.mock.calls as [TPrimitives, TPrimitives][];
     expect(this.updateMock).toHaveBeenCalled();
 
-    return calls[calls.length - 1] as [TPrimitives, TPrimitives];
+    return calls.at(-1) as [TPrimitives, TPrimitives];
   }
 
   getStoredPrimitives(id: string): TPrimitives | undefined {

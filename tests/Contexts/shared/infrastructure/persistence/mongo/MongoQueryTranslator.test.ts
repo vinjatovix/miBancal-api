@@ -228,13 +228,13 @@ describe('MongoQueryTranslator', () => {
     );
 
     it.each([
-      ['contains', { contains: '.*' }, '\\.\\*'],
-      ['startsWith', { startsWith: '^S' }, '^\\^S'],
-      ['endsWith', { endsWith: '$' }, '\\$$'],
+      ['contains', { contains: '.*' }, String.raw`\.\*`],
+      ['startsWith', { startsWith: '^S' }, String.raw`^\^S`],
+      ['endsWith', { endsWith: '$' }, String.raw`\$$`],
       [
         'contains (nested repetition)',
         { contains: '(a+)+$' },
-        '\\(a\\+\\)\\+\\$'
+        String.raw`\(a\+\)\+\$`
       ]
     ])('should match %s input literally', (_operator, condition, expected) => {
       const result = MongoQueryTranslator.toMongo({ name: condition });

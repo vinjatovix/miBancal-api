@@ -59,11 +59,10 @@ export class LocationRepositoryMock
   reserveSharingGuard(id: string, ownerId: string): Promise<boolean> {
     this.reservedSharingGuards.push(id);
     const location = this.storage.get(id);
+    if (location === undefined) return Promise.resolve(false);
 
     return Promise.resolve(
-      location !== undefined &&
-        location.userId === ownerId &&
-        this.isActive(location)
+      location.userId === ownerId && this.isActive(location)
     );
   }
 

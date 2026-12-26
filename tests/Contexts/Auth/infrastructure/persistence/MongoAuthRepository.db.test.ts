@@ -356,9 +356,7 @@ describe('MongoAuthRepository', () => {
 
       const unit = unitOfWork.run(async () => {
         outcomes.push(
-          await repository.deleteIfReplaceable(expired, new Date())
-        );
-        outcomes.push(
+          await repository.deleteIfReplaceable(expired, new Date()),
           await repository.create(UserMother.pending({ email: other.email }))
         );
         throw new AbortUnit();

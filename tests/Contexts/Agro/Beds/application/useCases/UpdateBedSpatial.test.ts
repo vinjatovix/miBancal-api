@@ -37,7 +37,7 @@ describe('UpdateBed Spatial Placement', () => {
   ): Promise<DomainConflictException> => {
     const error = await execution.then(
       () => undefined,
-      (rejection: unknown) => rejection
+      (err: unknown) => err
     );
     expect(error).toBeInstanceOf(DomainConflictException);
     return error as DomainConflictException;

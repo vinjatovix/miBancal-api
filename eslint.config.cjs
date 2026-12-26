@@ -6,6 +6,9 @@ const tsParser = require('@typescript-eslint/parser');
 const typescriptEslint = require('@typescript-eslint/eslint-plugin');
 const importX = require('eslint-plugin-import-x');
 const sonarjs = require('eslint-plugin-sonarjs');
+// Pinned in package.json to the exact version that SonarJS uses: another version
+// finds other lines than SonarCloud. Move it only when SonarJS moves its own.
+const unicorn = require('eslint-plugin-unicorn').default;
 const js = require('@eslint/js');
 
 const { FlatCompat } = require('@eslint/eslintrc');
@@ -56,6 +59,171 @@ const TEST_TITLE_SELECTORS = [
   `CallExpression${TEST_CALL} > TemplateLiteral:first-child > TemplateElement[value.raw=/${specIdPattern}/]`
 ].map((selector) => ({ selector, message: TEST_TITLE_MESSAGE }));
 
+// The rules that SonarCloud takes from eslint-plugin-unicorn, so that their
+// findings appear before the pull request. The owner agreed to leave six out:
+// - consistent-function-scoping: refuses helpers kept next to the test or the
+//   closure that uses them.
+// - no-array-callback-reference: refuses passing a named function to `map` or
+//   `filter`, a style of this project.
+// - numeric-separators-style: asks for separators in short numbers and codes,
+//   such as ports and Mongo error codes.
+// - no-array-method-this-argument: mistakes the second argument of repository
+//   methods such as `find` for `thisArg`.
+// - prefer-default-parameters: contradicts the rule that resolves object
+//   defaults in the body (S7737).
+// - no-negated-condition: refuses `x !== undefined ? a : b`.
+// SonarCloud keeps watching the first five. It does not apply
+// no-negated-condition.
+const UNICORN_RULES = [
+  'catch-error-name',
+  'consistent-date-clone',
+  'consistent-empty-array-spread',
+  'dom-node-dataset',
+  'error-message',
+  'new-for-builtins',
+  'no-abusive-eslint-disable',
+  'no-accessor-recursion',
+  'no-anonymous-default-export',
+  'no-instanceof-builtins',
+  'no-invalid-fetch-options',
+  'no-named-default',
+  'no-negation-in-equality-check',
+  'no-object-as-default-parameter',
+  'no-single-promise-in-promise-methods',
+  'no-thenable',
+  'no-this-assignment',
+  'no-typeof-undefined',
+  'no-unnecessary-polyfills',
+  'no-unreadable-iife',
+  'no-useless-fallback-in-spread',
+  'no-useless-length-check',
+  'no-useless-promise-resolve-reject',
+  'no-useless-spread',
+  'prefer-array-find',
+  'prefer-array-flat',
+  'prefer-array-flat-map',
+  'prefer-array-index-of',
+  'prefer-array-some',
+  'prefer-at',
+  'prefer-blob-reading-methods',
+  'prefer-class-fields',
+  'prefer-code-point',
+  'prefer-date-now',
+  'prefer-dom-node-remove',
+  'prefer-export-from',
+  'prefer-includes',
+  'prefer-math-min-max',
+  'prefer-math-trunc',
+  'prefer-modern-dom-apis',
+  'prefer-modern-math-apis',
+  'prefer-native-coercion-functions',
+  'prefer-negative-index',
+  'prefer-node-protocol',
+  'prefer-number-properties',
+  'prefer-prototype-methods',
+  'prefer-set-has',
+  'prefer-set-size',
+  'prefer-single-call',
+  'prefer-string-raw',
+  'prefer-string-replace-all',
+  'prefer-string-trim-start-end',
+  'prefer-structured-clone',
+  'prefer-top-level-await',
+  'prefer-type-error',
+  'require-module-specifiers'
+];
+
+// The names that SonarJS accepts for a caught error (S7718).
+const CAUGHT_ERROR_NAMES = [
+  '^(e|ex)$',
+  '[eE][xX][cC][eE][pP][tT][iI][oO][nN]$',
+  '[eE][rR][rR]$',
+  '^_',
+  String.raw`^\w\$\d+$`,
+  '^[cC][aA][uU][sS][eE]$',
+  '^[rR][eE][aA][sS][oO][nN]$'
+];
+
+const unicornRules = {
+  ...Object.fromEntries(
+    UNICORN_RULES.map((name) => [`unicorn/${name}`, 'error'])
+  ),
+  'unicorn/catch-error-name': ['error', { ignore: CAUGHT_ERROR_NAMES }]
+};
+
+// The rest of the rules that SonarCloud takes from plugins other than its own:
+// eslint-plugin-sonarjs does not ship them, so each one is named here. Left to
+// the compiler: those that TypeScript already refuses. The options are the ones
+// that SonarJS sets, to find the same lines as SonarCloud.
+const TYPESCRIPT_RULES = [
+  'default-param-last',
+  'no-confusing-non-null-assertion',
+  'no-mixed-enums',
+  'no-useless-constructor',
+  'prefer-enum-initializers',
+  'prefer-for-of',
+  'prefer-function-type',
+  'prefer-literal-enum-member',
+  'prefer-optional-chain',
+  'prefer-readonly',
+  'prefer-return-this-type',
+  'prefer-string-starts-ends-with'
+];
+
+const CORE_RULES = [
+  'no-caller',
+  'no-constructor-return',
+  'no-extend-native',
+  'no-extra-bind',
+  'no-lone-blocks',
+  'no-lonely-if',
+  'no-multi-str',
+  'no-octal-escape',
+  'no-proto',
+  'no-self-compare',
+  'no-sequences',
+  'no-throw-literal',
+  'no-unneeded-ternary',
+  'no-unreachable-loop',
+  'no-useless-call',
+  'no-useless-rename',
+  'prefer-object-has-own',
+  'prefer-object-spread',
+  'prefer-regex-literals'
+];
+
+const IMPORT_RULES = [
+  'no-absolute-path',
+  'no-mutable-exports',
+  'no-self-import'
+];
+
+const asErrors = (prefix, names) =>
+  Object.fromEntries(names.map((name) => [`${prefix}${name}`, 'error']));
+
+const sonarCloudRules = {
+  ...asErrors('@typescript-eslint/', TYPESCRIPT_RULES),
+  ...asErrors('', CORE_RULES),
+  ...asErrors('import-x/', IMPORT_RULES),
+  'new-cap': ['error', { newIsCap: true, capIsNew: false, properties: false }],
+  '@typescript-eslint/no-empty-function': [
+    'error',
+    { allow: ['arrowFunctions', 'constructors', 'private-constructors'] }
+  ],
+  '@typescript-eslint/no-extraneous-class': [
+    'error',
+    { allowStaticOnly: true, allowWithDecorator: true }
+  ],
+  '@typescript-eslint/prefer-nullish-coalescing': [
+    'error',
+    {
+      ignoreConditionalTests: true,
+      ignoreMixedLogicalExpressions: true,
+      ignorePrimitives: true
+    }
+  ]
+};
+
 const compat = new FlatCompat({
   baseDirectory: __dirname,
   recommendedConfig: js.configs.recommended,
@@ -84,7 +252,8 @@ module.exports = defineConfig([
 
     plugins: {
       '@typescript-eslint': typescriptEslint,
-      'import-x': importX
+      'import-x': importX,
+      unicorn
     },
 
     extends: compat.extends(
@@ -95,6 +264,8 @@ module.exports = defineConfig([
     ),
 
     rules: {
+      ...unicornRules,
+      ...sonarCloudRules,
       complexity: ['error', 10],
       'max-params': ['error', 7],
       'sonarjs/cognitive-complexity': ['error', 15],
@@ -145,7 +316,7 @@ module.exports = defineConfig([
   {
     // AGENTS.md suppression policy: only line-scoped directives that name the
     // rule and give a `-- <rationale>`.
-    files: ['src/**/*.ts', 'tests/**/*.ts'],
+    files: ['src/**/*.ts', 'tests/**/*.ts', 'scripts/**/*.ts', '*.ts'],
     plugins: {
       '@eslint-community/eslint-comments': eslintComments
     },
@@ -189,7 +360,7 @@ module.exports = defineConfig([
   {
     // External snake_case names live only as string values in wire-name
     // tables at each provider boundary.
-    files: ['src/**/*.ts', 'tests/**/*.ts'],
+    files: ['src/**/*.ts', 'tests/**/*.ts', 'scripts/**/*.ts', '*.ts'],
     rules: {
       camelcase: [
         'error',
@@ -315,10 +486,11 @@ module.exports = defineConfig([
     // Component-scanner fixtures are empty shells on purpose: they exercise
     // file discovery, not behaviour. Local counterpart to the fixture
     // scaffolding exemption in sonar-project.properties (there scoped to
-    // `typescript:S1186` empty-function; here `no-empty-collection`).
+    // `typescript:S1186` empty-function; here also `no-empty-collection`).
     files: ['tests/apps/agroApi/wiring/fixtures/**/*.{ts,tsx}'],
     rules: {
-      'sonarjs/no-empty-collection': 'off'
+      'sonarjs/no-empty-collection': 'off',
+      '@typescript-eslint/no-empty-function': 'off'
     }
   },
 

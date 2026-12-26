@@ -40,7 +40,7 @@ describe('familyExtra', () => {
     const act = (): FamilyExtraPrimitives | undefined => familyExtra(extra);
 
     expect(act).toThrow(InvalidArgumentException);
-    expect(act).toThrow(new RegExp(`Family\\.extra\\.${key}`));
+    expect(act).toThrow(new RegExp(String.raw`Family\.extra\.${key}`));
   });
 
   it('should keep a positive integer species count', () => {

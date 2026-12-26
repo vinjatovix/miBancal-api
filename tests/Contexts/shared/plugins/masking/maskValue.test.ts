@@ -130,7 +130,10 @@ describe('masking a value', () => {
 
   it('keeps the masked reasons of an aggregate error', () => {
     const copy = maskValue(
-      new AggregateError([new TypeError(`no user ${seeded.email}`)])
+      new AggregateError(
+        [new TypeError(`no user ${seeded.email}`)],
+        'every attempt failed'
+      )
     ) as AggregateError;
 
     expect(copy.errors).toEqual([

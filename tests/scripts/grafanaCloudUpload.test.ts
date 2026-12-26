@@ -280,7 +280,7 @@ describe('Grafana Cloud upload', () => {
       );
       expect(JSON.stringify(rules)).not.toContain('${AGRO_');
       expect(JSON.stringify(rules)).not.toContain(
-        'deployment_environment_name=\\"local\\"'
+        String.raw`deployment_environment_name=\"local\"`
       );
     });
 

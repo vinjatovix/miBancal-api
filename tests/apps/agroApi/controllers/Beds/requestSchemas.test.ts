@@ -300,7 +300,7 @@ describe('Bed requestSchemas', () => {
         { position: { x: -Infinity, y: 10 } },
         'position'
       ],
-      ['a NaN position x', { position: { x: NaN, y: 10 } }, 'position'],
+      ['a NaN position x', { position: { x: Number.NaN, y: 10 } }, 'position'],
       [
         'an Infinity position y',
         { position: { x: 10, y: Infinity } },
@@ -311,7 +311,7 @@ describe('Bed requestSchemas', () => {
         { position: { x: 10, y: -Infinity } },
         'position'
       ],
-      ['a NaN position y', { position: { x: 10, y: NaN } }, 'position'],
+      ['a NaN position y', { position: { x: 10, y: Number.NaN } }, 'position'],
       ['a negative rotation', { rotation: -1 }, 'rotation'],
       ['a rotation above 359', { rotation: 360 }, 'rotation'],
       ['a non-integer rotation', { rotation: 45.5 }, 'rotation'],

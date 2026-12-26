@@ -143,7 +143,7 @@ describe('PlantRelation', () => {
       );
     });
 
-    it.each([0, -1, 6, 2.5, NaN])(
+    it.each([0, -1, 6, 2.5, Number.NaN])(
       'throws InvalidArgumentException when strength is out of bounds or not an integer (%s)',
       (invalidStrength) => {
         expect(() =>

@@ -53,7 +53,7 @@ describe('hourlyDailyCount', () => {
   it('counts every hour of a day that has 23 or 25 hours', () => {
     const counts = hourlyDailyCount(
       [...hoursOf('2026-03-29', 23), ...hoursOf('2026-10-25', 25)],
-      [...Array<number>(23).fill(95), ...Array<number>(25).fill(95)],
+      [...new Array<number>(23).fill(95), ...new Array<number>(25).fill(95)],
       atLeastNinety
     );
 

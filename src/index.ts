@@ -30,8 +30,6 @@ async function startServer() {
   }
 }
 
-void startServer();
-
 let shuttingDown = false;
 
 // Only flushes pending telemetry: the API still stops at once, as it did
@@ -48,3 +46,5 @@ process.on('SIGTERM', () => void flushTelemetryAndExit());
 process.on('SIGINT', () => void flushTelemetryAndExit());
 
 installCrashGuards(exitOnFatalError);
+
+await startServer();

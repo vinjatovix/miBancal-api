@@ -2,9 +2,10 @@ import { toCultivationLogEntryResponse } from '../../../../../src/apps/agroApi/c
 import { cultivationLogEntryResponseSchema } from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/responseSchemas.js';
 import { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import { throughJson } from '../../../../shared/utils/throughJson.js';
 
 const asJson = (entry: CultivationLogEntry): unknown =>
-  JSON.parse(JSON.stringify(toCultivationLogEntryResponse(entry)));
+  throughJson(toCultivationLogEntryResponse(entry));
 
 const holdsNull = (value: unknown): boolean => {
   if (value === null) return true;

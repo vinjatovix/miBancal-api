@@ -464,7 +464,7 @@ describe('Plant requestSchemas', () => {
       it('should reject too many propagation methods', async () => {
         const methods = Object.fromEntries(
           Array.from({ length: REQUEST_LIMITS.recordKeys + 1 }, (_, i) => [
-            `method${String.fromCharCode(97 + i)}`,
+            `method${String.fromCodePoint(97 + i)}`,
             {}
           ])
         );
