@@ -1972,6 +1972,64 @@
       ]
     },
     {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Emails sent",
+      "description": "Emails of every kind that the provider accepted. The alert fires above 50 in 24 hours.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 93
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 60,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": ["sum"]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(count_over_time({deployment_environment_name=\"$environment\", service_name=\"agro-api\"} |= \"Email sent\" [$__auto]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "emails sent"
+        }
+      ]
+    },
+    {
       "id": 16,
       "type": "row",
       "title": "Services",
@@ -1980,7 +2038,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 93
+        "y": 101
       },
       "panels": []
     },
@@ -1996,7 +2054,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 94
+        "y": 102
       },
       "fieldConfig": {
         "defaults": {
@@ -2054,7 +2112,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 94
+        "y": 102
       },
       "fieldConfig": {
         "defaults": {
@@ -2144,7 +2202,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 102
+        "y": 110
       },
       "fieldConfig": {
         "defaults": {
@@ -2206,7 +2264,7 @@
         "h": 8,
         "w": 20,
         "x": 4,
-        "y": 102
+        "y": 110
       },
       "options": {
         "showTime": true,

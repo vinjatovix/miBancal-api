@@ -73,7 +73,7 @@ The dashboards have an **Environment** selector (one environment at a time) and 
 
 ## Alert rules
 
-There are seventeen rules, in the groups `agro` (13) and `agro-backups` (4). All of them filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. The only exception is `Restore check of every 3 months`, which reads only the date. They notify through the contact point described in [Alert notifications](#alert-notifications).
+There are eighteen rules, in the groups `agro` (13), `agro-backups` (4) and `agro-email-quota` (1). All of them filter `deployment_environment_name="prod"` in Grafana Cloud, so `dev` never fires them. The only exception is `Restore check of every 3 months`, which reads only the date. They notify through the contact point described in [Alert notifications](#alert-notifications).
 
 | Rule                                            | Fires when                                                                                    | Covers                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -94,6 +94,7 @@ There are seventeen rules, in the groups `agro` (13) and `agro-backups` (4). All
 | Database copy with far fewer records            | The last copy has at least 20 % fewer accounts, locations, beds or crops                      | A mass deletion by mistake. Severity `critical`. Steps in [its section](#database-copy-with-far-fewer-records).                                                                                                                                                                                           |
 | Database copy could not be compared             | The counts of the previous copy could not be read                                             | A loss that nobody would see. Severity `warning`. Steps in [its section](#database-copy-could-not-be-compared).                                                                                                                                                                                           |
 | Restore check of every 3 months                 | 15 March, June, September and December, 09:00 UTC                                             | A key or a copy that no longer works. Severity `info`. Steps in [its section](#restore-check-of-every-3-months).                                                                                                                                                                                          |
+| Emails sent above 50 in 24 hours                | The provider accepted more than 50 emails of any kind in the last 24 hours                    | A slow trickle that spends the daily email quota without a 15-minute alert. Severity `warning`. The threshold is provisional: review it by 2027-02-28. Steps in [its section](#emails-sent-above-50-in-24-hours).                                                                                         |
 
 The heartbeat rules read the gauge `agro_dependency_heartbeat_age_seconds{agro_dependency="mongodb"|"kafka"}`: seconds since the last successful heartbeat, or since start before the first one. A stopped or scaled-down service sends no data, and those rules treat that as OK. The consumer worker is the exception: `Consumer worker stopped sending data` fires when it is silent.
 
@@ -212,7 +213,7 @@ When it fires:
 
 Limits:
 
-- A slow trickle that never passes 20 in 15 minutes can spend the daily email quota without an alert.
+- A slow trickle that never passes 20 in 15 minutes does not fire this rule. The daily alert [Emails sent above 50 in 24 hours](#emails-sent-above-50-in-24-hours) covers it.
 - A log export outage, or a spent log quota, hides the requests from the rule.
 
 ### Password reset requests above 20 in 15 minutes
@@ -237,8 +238,39 @@ When it fires:
 
 Limits:
 
-- A slow trickle that never passes 20 in 15 minutes can spend the daily email quota without an alert.
+- A slow trickle that never passes 20 in 15 minutes does not fire this rule. The daily alert [Emails sent above 50 in 24 hours](#emails-sent-above-50-in-24-hours) covers it.
 - A log export outage, or a spent log quota, hides the requests from the rule.
+
+### Emails sent above 50 in 24 hours
+
+Many emails left in one day, even if no 15-minute alert fired. The rule counts one entry `Email sent` per email that the provider accepted in the last 24 hours, of every kind and over all clients.
+
+- **What does not count**: requests that send no email, such as a reset request for an unknown email, and emails that the provider refused.
+- **Threshold**: more than 50 in 24 hours. Severity `warning`. The value is provisional: review it by 2027-02-28, or when the email plan changes.
+- **Why it matters**: Resend's free plan allows 100 emails a day. Once they are spent, nobody receives activation or password reset emails until 00:00 UTC, and the refused ones are not sent later.
+
+When it fires:
+
+1. See the shape in the panel **Emails sent** of the [Security row](local-observability-logs.md#security-row), environment `prod`, last 24 hours: a steady trickle or a burst.
+2. In Resend, see the kinds of email and how many are left today: 100 less those sent and received since 00:00 UTC. The count of the alert covers 24 hours, so it does not give that number.
+3. List in Explore the addresses with most registrations, reset requests and location invitations:
+
+   ```logql
+   topk(20, sum by (client_address, http_route) (count_over_time({deployment_environment_name="prod", service_name="agro-api"} | http_request_method="POST" | http_route=~"/api/v1/(auth/(register|password/forgot)|locations/:id/invited-emails)" | http_response_status_code=202 or http_request_aborted="true" [24h])))
+   ```
+
+   It ranks requests, not emails: a reset request for an unknown email counts here and sends none. Each account can ask for 10 invitations in 24 hours, so many invitations come from several accounts.
+
+4. For abuse, block the addresses or their range at Cloudflare's edge when the Cloudflare proxy is on. With the proxy off, no edge block applies and the per-address limiter stays the only protection.
+5. For a normal busy day (many addresses with few requests each, several kinds of email), raise the threshold or change the email plan.
+
+Limits:
+
+- The quota is renewed at 00:00 UTC and the count covers 24 hours, so the alert can fire, or stay active, after the renewal.
+- No alert says that the quota is spent.
+- While the alert stays active, a further rise raises no new one. One that is still active from the day before says nothing when the renewed quota is spent.
+- These emails do not count, and can spend the quota: those whose acceptance was not confirmed, those sent from outside production with the same provider account, and those that the account receives.
+- A log export outage, or a spent log quota, hides emails from the rule.
 
 ## Alert notifications
 

@@ -1,6 +1,6 @@
 # Runbook: local metrics in Grafana
 
-The API, the outbox worker and the consumer worker send metrics over OTLP to the same local Grafana stack as the logs ([logs runbook](local-observability-logs.md), [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md); traces are in the [traces runbook](local-observability-traces.md)). Prometheus inside the stack stores them; Grafana shows them in the **Agro · Metrics** dashboard and evaluates six alert rules. The weather worker sends no metrics.
+The API, the outbox worker and the consumer worker send metrics over OTLP to the same local Grafana stack as the logs ([logs runbook](local-observability-logs.md), [ADR 0006](../adr/0006-opentelemetry-and-grafana-observability.md); traces are in the [traces runbook](local-observability-traces.md)). Prometheus inside the stack stores them; Grafana shows them in the **Agro · Metrics** dashboard and evaluates the [alert rules](#alert-rules). The weather worker sends no metrics.
 
 ## Start the stack and turn the export on
 
@@ -74,7 +74,7 @@ The last two panels list up to 20 traces of the selected time range; a trace id 
 
 ## Alert rules
 
-Grafana → **Alerting** → **Alert rules**, folder **Agro**, groups `agro`, evaluated every 30 s, and `agro-backups`, every 5 minutes. They are loaded from `docker/grafana/alerting/agro-alerts.yaml`. No contact point is configured: state changes stay in the local Grafana, and nothing leaves the machine.
+Grafana → **Alerting** → **Alert rules**, folder **Agro**, groups `agro`, evaluated every 30 s, `agro-backups`, every 5 minutes, and `agro-email-quota`, every 10 minutes. They are loaded from `docker/grafana/alerting/agro-alerts.yaml`. No contact point is configured: state changes stay in the local Grafana, and nothing leaves the machine.
 
 `No database copy in 26 hours` always fires in the local stack, because no copy is scheduled there. That is correct, and it notifies nobody.
 
@@ -144,6 +144,8 @@ Every rule except the reminder `Restore check of every 3 months` filters `deploy
 ### Sensitive account changes
 
 Three rules of the group `agro` read Loki, not Prometheus. Their meaning, threshold and steps are in the production runbook: [Administrator role granted](production-observability.md#administrator-role-granted), [Registrations above 20 in 15 minutes](production-observability.md#registrations-above-20-in-15-minutes) and [Password reset requests above 20 in 15 minutes](production-observability.md#password-reset-requests-above-20-in-15-minutes).
+
+The rule of the group `agro-email-quota` also reads Loki: [Emails sent above 50 in 24 hours](production-observability.md#emails-sent-above-50-in-24-hours).
 
 ## Everyday queries
 

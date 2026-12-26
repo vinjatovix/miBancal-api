@@ -95,13 +95,13 @@ Run them in Grafana → Explore → Loki. The dashboard queries use `$__auto`, G
 
 Grafana → Dashboards → **Agro · Logs**, loaded from the repo on start. **Logs** picks the Loki datasource (default `loki`) and **Environment** one environment at a time (default `local`); every query filters `deployment_environment_name="$environment"`, so the same file serves the Grafana Cloud stack with `dev` or `prod`. Three more controls filter it: **Service** and **Level** (several values, or All) and **Search**, a text that a log line must contain, without regard to case. Service filters the Errors and Warnings counters, the Search row and the two Services charts; Level and Search filter only the Search row. The API panels always show `agro-api`.
 
-| Row      | Panels                                                                                                                                                                                                                                                                                                                                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (top)    | counters for the selected time range: requests, 5xx, 4xx, p95 latency, errors, warnings                                                                                                                                                                                                                                                                                               |
-| Search   | entries per level over time, and the entries themselves; expand one to see its fields                                                                                                                                                                                                                                                                                                 |
-| API      | requests per status code, the 10 route templates with the highest p95, the 10 busiest routes, failed requests (status 400 or more) with their client, and requests over the 100 ms read latency budget                                                                                                                                                                                |
-| Security | scanning (unmatched paths answered `404`) over time, `401` and `403` on real routes by client and route (sign-in routes included), rate limits reached by limiter, the 10 clients with most failed requests, the 10 clients with most successful requests, requests from self-declared bots, catalog detail reads by client, role changes, registrations, and password reset requests |
-| Services | entries per service, warnings and errors per service, events the consumer worker dead-lettered (`event="domain-event.dead-lettered"`), and the warnings and errors of the three workers                                                                                                                                                                                               |
+| Row      | Panels                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (top)    | counters for the selected time range: requests, 5xx, 4xx, p95 latency, errors, warnings                                                                                                                                                                                                                                                                                                            |
+| Search   | entries per level over time, and the entries themselves; expand one to see its fields                                                                                                                                                                                                                                                                                                              |
+| API      | requests per status code, the 10 route templates with the highest p95, the 10 busiest routes, failed requests (status 400 or more) with their client, and requests over the 100 ms read latency budget                                                                                                                                                                                             |
+| Security | scanning (unmatched paths answered `404`) over time, `401` and `403` on real routes by client and route (sign-in routes included), rate limits reached by limiter, the 10 clients with most failed requests, the 10 clients with most successful requests, requests from self-declared bots, catalog detail reads by client, role changes, registrations, password reset requests, and emails sent |
+| Services | entries per service, warnings and errors per service, events the consumer worker dead-lettered (`event="domain-event.dead-lettered"`), and the warnings and errors of the three workers                                                                                                                                                                                                            |
 
 Request panels keep only request logs with `| http_response_status_code!=""` (authentication rejections and unexpected errors also carry `http_route`). The message of a request log is fixed, so the request lists and the dashboard search add method, path, status, duration, request id, client address, user agent and Cloudflare Worker zone (`cf-worker=`, only when the request came from a Worker) to the line with `line_format`. A Cloudflare address in **Clients with most failed requests** (Security row) next to a Worker zone is traffic sent from a Cloudflare Worker; report the zone to Cloudflare. The queries are in `docker/grafana/dashboards/agro-logs.json`, and each is a LogQL query you can paste into Explore.
 
@@ -204,6 +204,20 @@ sum(count_over_time({deployment_environment_name="$environment", service_name="a
 ```
 
 Accepted requests, whether or not the email has an account, and those whose client cut the connection before the answer. An alert fires above 20 in 15 minutes over all clients: follow [its steps](production-observability.md#password-reset-requests-above-20-in-15-minutes).
+
+**Emails sent**
+
+```logql
+sum(count_over_time({deployment_environment_name="$environment", service_name="agro-api"} |= "Email sent" [$__auto]))
+```
+
+Emails of every kind that the provider accepted. Simulated local emails do not count. An alert fires above 50 in 24 hours: follow [its steps](production-observability.md#emails-sent-above-50-in-24-hours).
+
+The legend shows the total. It can be higher than the count of the alert, because the first bar can hold emails from just before the selected range. For the exact number, run this instant query in Explore, with the environment in place of `$environment`:
+
+```logql
+sum(count_over_time({deployment_environment_name="$environment", service_name="agro-api"} |= "Email sent" [24h]))
+```
 
 #### Mass catalog scraping above 150 pages in 1 hour
 
