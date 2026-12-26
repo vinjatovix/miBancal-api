@@ -6,35 +6,54 @@ Deliver a secure, high-performance, and event-driven permaculture backend utiliz
 
 ---
 
-## Audit Snapshot (2026-11-13, statuses updated 2026-12-11)
+## Audit Snapshot (2026-11-13, statuses updated 2026-12-26)
 
 Delivery has **not** followed phase order strictly — several late features (hierarchical companions, genus, slug) shipped ahead of mid-phase work. Status below is audited against the codebase (bounded contexts, routes, migrations) and git history, **not** against phase numbers. The governing rule for what to do next is **dependencies, not phase order**.
 
-Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
+Legend:
 
-| Phase                         | Iterations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Status  |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| 0 — Core Architecture         | 1–19b                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | ✅ Done |
-| 1 — Spatial Engine Prep       | 20–24                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | ✅ Done |
-| 2 — Identity & Access         | 25–30b, 30c ⬜ (proposal, unscheduled: stored roles on session renewal)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | ✅ Done |
-| 3 — Taxonomy & Social         | 31, 33, 34 ✅ · **32 ⬜ (no DeleteFamily route)**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 🟡      |
-| 4 — Botanical Enhancements    | 35, 37, 38 ✅ · **36 ⬜ (southern-hemisphere shift)**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 🟡      |
-| 5 — Organics & Diagnostics    | 39, 40, 41 ✅ · 41b ✅ · **42 ⬜ (no dilution calculator)**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 🟡      |
-| 6 — Observability             | 43 ✅ (logs to Loki, local stack) · 43b ✅ (request, outbox and retry/DLQ metrics to Prometheus with dashboard and alerts, local stack) · 43c ✅ (request-to-consumer traces in Tempo with links to logs, local stack) · 44 ✅ (masking of logs and spans) · 45 ✅ (OpenTelemetry → Grafana stack, [ADR 0006](adr/0006-opentelemetry-and-grafana-observability.md)) · 45f ✅ (alert on consumer rebalance loops) · 45g ✅ (attacks and unusual requests) · 45h ✅ (JSON 404 for unknown paths) · 45i ✅ (heavy readers and crawlers) · 45j ✅ (sensitive account changes) · 45a, 45k, 45l ⬜ (proposals, unscheduled: logger package, browser reports, daily email quota alert)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 🟡      |
-| **7 — Distributed Event Bus** | **45b ✅ · 45c ✅ · 45d ✅ · 46 ✅ · 47 ✅ · 48 ✅ (Change Stream tailer) · 48b ✅ (watchdog self-exit) · 49 ✅ (Kafka routing by partition key) · 49b ✅ (Local Kafka Web UI) · 50 ✅ (consumer idempotence TTL — first Kafka consumer live) · 50b ✅ (consumer dispatch registry & fan-out) · 51 ✅ (progressive retry & DLQ) · 51b ✅ (async bed-deletion crop cascade) · 51c ✅ (consumer seam hardening) · 51d ✅ (cascade location deletion to greenhouses and beds) · 51e ✅ (never skip the first message of an unread partition) · 51f ✅ (never lose a domain event in silence) · 51g 🟡 (database backups and recovery: code done, setup and rehearsal pending) · 45e ⬜**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 🟡      |
-| 8 — Seed Lots & Germination   | 52 ✅ (seed lots, sowing holes and germination ratio; replaces the former 52–55 and 76, which counted seeds)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | ✅ Done |
-| 9 — Spatial Engine Core       | 56, 59, 60 ✅ · **58a ✅ delivered, branch `119-round-bed-shape` (bed shape; folds in 65)** · **58d ✅ delivered, branch `121-bed-conflict-causes` (bed update 409 conflict causes contract)** · **58e ✅ delivered, branch `122-bed-copies` (bed copies and non-unique bed names)** · **58f ✅ delivered, branch `123-layout-crop-hole-lot` (sowing hole and seed lot in the layout)** · **58c ✅ delivered, branch `127-layout-greenhouses` (greenhouses on the layout)** · **58g ✅ delivered, branch `141-bed-relocation-semantics` (moving pots and seedbeds between locations)** · 57, 58b 🟡 (verify SFG snap / volumetric)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 🟡      |
-| 10 — Microclimates            | 61–64 ⬜ (no `shadeZones`/`sunExposure`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | ⬜      |
-| 11 — Interactive Layout API   | 66, 67 ✅ · 65 🟡 · **68, 69 ⬜**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 🟡      |
-| 12 — Cultivation Logs         | **70–72 ✅ delivered (append-only cultivation log, species of a bed entry, endpoints on branch `134-cultivation-log-endpoints`)** · **72b ✅ delivered, branch `139-historical-log-entities` (deleted bed and crop names)** · **72c ✅ delivered, branch `140-anomaly-treatment-target-openapi` (anomaly/treatment target contract)** · 73 ⬜                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 🟡      |
-| 13 — Nurseries & Analytics    | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ✅ (transplant between beds and locations) · 76–78 ⬜ (no `occupancy`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 🟡      |
-| 14 — Reminders Engine         | 79 ✅ (stateful reminders, their CRUD and their final shape) · 80 ✅ (reminders that follow the cultivation log) · 81, 82, 82b ✅ (dismissal on crop removal and bed deletion, reminders for a set of crops) · 82c ⬜ (proposal, unscheduled: keep watering beds without crops) · 83–86 ⬜, except 83, 84, 84b, 84c, 84d, 84e, 84f, 84g, 84h, 84i, 84j, 84k, 84l, 84n, 84o, 84p, 84q, 84s, 84t, 84u, 84v, 84w, 84x, 84y, 84z, 84aa, 84ab ✅ (weather forecast, fetch deduplication, durable history, agronomic variables, thermal profiles, curated baselines, crop thermal progress, generic GDD removed, favourable weather conditions, five-year climatology, bought seedlings, spring emergence windows for pests, plant susceptibility lists, one-shot weather run, disease sheets split by organism, crop risks in the outlook, consistent plant anomaly links, anomaly alert summary, crop batch contract for the plan editor, batch catalogue reads for the location layout, crops in the location layout, crop removal with a reason and ended-crop history, the day each crop entered its bed in the layout, every flight of the season in pest emergence windows, every flight curated, risk season and infection events, weather risks for the remaining diseases and pests) · 84ac ✅ (optional humid hours, open temperature bands and the rust, anthracnose and Phytophthora sheets split by organism) · 87–90, 90b ✅ (companions, id filter — delivered by 84u, genus, slug, legacy plant slugs) | 🟡      |
-| GDPR                          | 91, 92, 93 ✅ (account deletion, personal data export, terms acceptance at sign-up)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | ✅ Done |
-| Shared Locations              | 94 ✅ delivered, branch `144-share-location` (share a location with other users who can edit it) · 94b, 94c ⬜ (proposals, unscheduled: share its log and reminders, hand over beds and plants to it)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 🟡      |
+- ✅ Delivered: nothing necessary to complete what the entry delivers is left, in the code or outside it.
+- 🟡 Partial: a part is done, and a task that is necessary to complete it is left, in the code or outside it (a check in production, a load of data). The status says which one.
+- ⬜ Pending: nothing of it is built. Proposals are here too.
 
-**Blocking the most work:** nothing now. Iteration 80 (reminders that follow the work done) is delivered, and Iteration 84r no longer waits for it: of its dependencies, only Iteration 86 is left. Phase 12 (cultivation logs) has only Iteration 73 left. Phase 7 (the event bus) no longer blocks anything: only the hygiene Iteration 45e is left.
+A later review declared not blocking, a condition to open the application to the public, a source that was not found and an idea for the future do not count as something left. `npm run lint:conventions` checks that the statuses, the table, "Next up" and the links agree.
 
-**Next up (2026-12-25):** [Iteration 51g](#iteration-51g-back-up-the-production-database-and-recover-it) first: its first setup in production and the rehearsal of a recovery, because until then production has no copy. Then [Iteration 85](#iteration-85-delay-irrigation-reminders-based-on-precipitation) and [Iteration 86](#iteration-86-bypass-rain-delays-for-indoorgreenhouse-beds) together (waterings that wait for the rain). Their spec is a draft of 2026-12-10, older than Iteration 80, so it is reviewed before planning. Afterwards, [Iteration 84r](#iteration-84r-proposal-weather-driven-treatment-reminders) (which waits only for 86) or [Iteration 73](#iteration-73-implement-nested-soil-analysis-log-on-bed) (soil analysis). Unscheduled proposals: [45k](#iteration-45k-proposal-unscheduled-receive-browser-security-and-error-reports) (browser reports), [45l](#iteration-45l-proposal-unscheduled-daily-alert-on-the-email-quota) (daily alert on the email quota), [94b](#iteration-94b-proposal-unscheduled-shared-work-log-reminders-and-alerts) and [94c](#iteration-94c-proposal-unscheduled-hand-over-beds-and-plants-to-a-shared-garden) (they complete the sharing of a location of [94](#iteration-94-share-a-location-with-another-user), delivered, which is announced to users once the three are) and [30c](#iteration-30c-proposal-unscheduled-read-the-stored-roles-on-session-renewal) (stored roles on session renewal).
+| Phase                       | Iterations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Status |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| 0 — Core Architecture       | 1–11, 13–19b ✅ · 12 🟡 (Zod in Plants: the domain does not require the root system yet)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 🟡     |
+| 1 — Spatial Engine Prep     | 20, 21, 23, 24 ✅ · 22 🟡 (soft deletion: the schema of beds and crops is not unified)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 🟡     |
+| 2 — Identity & Access       | 25–30b ✅ · 30c 🟡 (sessions kept in the database: delivered, release checks pending) · 30d ⬜ (proposal, unscheduled: see the devices with an open session)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 🟡     |
+| 3 — Taxonomy & Social       | 31, 33, 34 ✅ · 32 🟡 (no route to delete a family)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 🟡     |
+| 4 — Botanical Enhancements  | 35, 37, 38 ✅ · 36 ⬜ (southern-hemisphere shift)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 🟡     |
+| 5 — Organics & Diagnostics  | 39–41b ✅ · 42 ⬜ (no dilution calculator)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 🟡     |
+| 6 — Observability           | 43 ✅ (logs to Loki, local stack) · 43b ✅ (request, outbox and retry/DLQ metrics to Prometheus with dashboard and alerts, local stack) · 43c ✅ (request-to-consumer traces in Tempo with links to logs, local stack) · 44 ✅ (masking of logs and spans) · 45 ✅ (OpenTelemetry → Grafana stack, [ADR 0006](adr/0006-opentelemetry-and-grafana-observability.md)) · 45f ✅ (alert on consumer rebalance loops) · 45g ✅ (attacks and unusual requests) · 45h ✅ (JSON 404 for unknown paths) · 45i ✅ (heavy readers and crawlers) · 45j 🟡 (sensitive account changes: a manual check is left) · 45a, 45k, 45l ⬜ (proposals, unscheduled: logger package, browser reports, daily email quota alert)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 🟡     |
+| 7 — Distributed Event Bus   | 45b, 45c, 45d, 46, 47 ✅ · 48 ✅ (Change Stream tailer) · 48b ✅ (watchdog self-exit) · 49 ✅ (Kafka routing by partition key) · 49b ✅ (local Kafka web UI) · 50 ✅ (consumer idempotence TTL: first Kafka consumer live) · 50b ✅ (consumer dispatch registry and fan-out) · 51 ✅ (progressive retry and DLQ) · 51b ✅ (async bed-deletion crop cascade) · 51c ✅ (consumer seam hardening) · 51d ✅ (cascade location deletion to greenhouses and beds) · 51e ✅ (never skip the first message of an unread partition) · 51f ✅ (never lose a domain event in silence) · 51g ✅ (database backups and recovery) · 51h ⬜ (proposal, unscheduled: repeat after a recovery what the copy does not have) · 45e ⬜ (hygiene cleanup)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 🟡     |
+| 8 — Seed Lots & Germination | 52 ✅ (seed lots, sowing holes and germination ratio; replaces the former 52–55 and 76, which counted seeds)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | ✅     |
+| 9 — Spatial Engine Core     | 56, 59 ✅ · 58a ✅ (bed shape, branch `119-round-bed-shape`; folds in 65) · 58c ✅ (greenhouses on the layout, branch `127-layout-greenhouses`) · 58d ✅ (causes of the 409 conflicts of a bed update, branch `121-bed-conflict-causes`) · 58e ✅ (bed copies and non-unique bed names, branch `122-bed-copies`) · 58f ✅ (sowing hole and seed lot in the layout, branch `123-layout-crop-hole-lot`) · 58g 🟡 (moving pots and seedbeds between locations, branch `141-bed-relocation-semantics`: no trace of the move) · 57, 58b, 60 ⬜ (SFG snap, volume of a container, spacing as a warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 🟡     |
+| 10 — Microclimates          | 61–64 ⬜ (no `shadeZones` or `sunExposure`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | ⬜     |
+| 11 — Interactive Layout API | 65 ✅ (delivered in 58a) · 66–69 ⬜ (layout simulation, layout save, its cached warnings and its event)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 🟡     |
+| 12 — Cultivation Logs       | 70–72 ✅ (append-only cultivation log, species of a bed entry, endpoints on branch `134-cultivation-log-endpoints`) · 72b ✅ (deleted bed and crop names, branch `139-historical-log-entities`) · 72c ✅ (anomaly and treatment target contract, branch `140-anomaly-treatment-target-openapi`) · 73 ⬜ (soil analysis)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 🟡     |
+| 13 — Nurseries & Analytics  | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ✅ (transplant between beds and locations) · 77, 78 ⬜ (no `occupancy`; the former 76 is part of 52)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 🟡     |
+| 14 — Reminders Engine       | 79 ✅ (stateful reminders, their CRUD and their final shape) · 80 ✅ (reminders that follow the cultivation log) · 81–82b ✅ (dismissal on crop removal and bed deletion, reminders for a set of crops) · 82c ⬜ (proposal, unscheduled: keep watering beds without crops) · 83, 84, 84b, 84c ✅ (weather forecast, fetch deduplication, durable history, agronomic variables) · 84d, 84e, 84f ✅ (thermal profiles, curated baselines, crop thermal progress) · 84g, 84h, 84i ✅ (spring emergence windows for pests, favourable weather conditions, crop risks in the outlook) · 84j, 84k, 84l ✅ (generic GDD removed, five-year climatology, bought seedlings) · 84m 🟡 (item of a batch named in crop rule errors: acceptance scenarios missing) · 84n, 84o, 84p, 84q ✅ (plant susceptibility lists, one-shot weather run, disease sheets split by organism, consistent plant anomaly links) · 84r ⬜ (proposal: treatment reminders driven by the weather) · 84s, 84t, 84u, 84v ✅ (anomaly alert summary, crop batch contract for the plan editor, batch catalogue reads for the location layout, crops in the location layout) · 84w, 84x, 84y ✅ (crop removal with a reason and ended-crop history, the day each crop entered its bed in the layout, every flight of the season in pest emergence windows) · 84z–84ac ✅ (every flight curated, risk season and infection events, weather risks for the remaining diseases and pests, optional humid hours and open temperature bands) · 85, 86 ⬜ (waterings that wait for the rain) · 87 🟡 (companions by genus, family and broadcast: the spatial evaluation engine is pending) · 88–90b ✅ (id filter delivered by 84u, genus, slug, legacy plant slugs) | 🟡     |
+| GDPR                        | 91–93 ✅ (account deletion, personal data export, terms acceptance at sign-up)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | ✅     |
+| Shared Locations            | 94 ✅ (share a location with other users who can edit it, branch `144-share-location`) · 94b, 94c ⬜ (proposals, unscheduled: share its log and reminders, hand over beds and plants to it)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 🟡     |
+
+**Blocking the most work:** nothing of the order below. Iteration 84r waits only for Iteration 86. Outside that order, the interactive layout and the vertical strata wait for Iteration 60, which is not built: 63 and 66 need it, and 64, 67, 68 and 69 go behind them.
+
+**Next up (order agreed on 2026-12-26).** Take the first one that is not done:
+
+1. [Iteration 30c](#iteration-30c-keep-the-sessions-in-the-database): only the checks after its release are left.
+2. [Iteration 45j](#iteration-45j-log-and-alert-on-sensitive-account-changes): only a manual check of the alerts on the local stack is left.
+3. A short clean-up in one change: [58g](#iteration-58g-bed-relocation-semantics-across-locations) (the contract stops promising a trace of the relocation, which does not exist), [84m](#iteration-84m-proposal-unscheduled-name-the-batch-item-in-crop-rule-errors) (the two acceptance scenarios) and [12](#iteration-12-migrate-plants-endpoints-to-zod) (the domain requires the root system).
+4. [Iteration 45l](#iteration-45l-proposal-unscheduled-daily-alert-on-the-email-quota): daily alert on the email quota, before the application is opened to more people.
+5. [Iteration 85](#iteration-85-delay-irrigation-reminders-based-on-precipitation) and [Iteration 86](#iteration-86-bypass-rain-delays-for-indoorgreenhouse-beds) together (waterings that wait for the rain). Their spec is a draft of 2026-12-10, older than Iteration 80, so it is reviewed before planning.
+6. [Iteration 94b](#iteration-94b-proposal-unscheduled-shared-work-log-reminders-and-alerts) and then [Iteration 94c](#iteration-94c-proposal-unscheduled-hand-over-beds-and-plants-to-a-shared-garden): they complete the sharing of a location ([94](#iteration-94-share-a-location-with-another-user)), which is announced to users once the three are delivered.
+
+Afterwards, [Iteration 84r](#iteration-84r-proposal-weather-driven-treatment-reminders) (which waits only for 86) or [Iteration 73](#iteration-73-implement-nested-soil-analysis-log-on-bed) (soil analysis). [Iteration 60](#iteration-60-generate-advisory-warnings-for-spatial-overlaps) (spacing overlaps as warnings: not built) opens the interactive layout, and [87](#iteration-87-hierarchical-taxonomic-and-broadcast-companion-resolution-for-plant-relations) (the spatial evaluation of companions) goes with it. Proposals without a place in the order: [45k](#iteration-45k-proposal-unscheduled-receive-browser-security-and-error-reports) (browser reports), [51h](#iteration-51h-proposal-unscheduled-repeat-after-a-recovery-the-changes-that-the-copy-does-not-have) (repeat changes after a recovery), [82c](#iteration-82c-proposal-unscheduled-keep-watering-beds-without-crops) (keep watering beds without crops) and [30d](#iteration-30d-proposal-unscheduled-see-the-devices-with-an-open-session) (see the devices with an open session).
+
+Iterations that were marked as delivered and still have something necessary left, also without a place in the order: [22](#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance) (one soft-deletion schema for beds and crops), [66](#iteration-66-implement-stateless-layout-simulation-endpoint) (layout simulation: not built) and [67](#iteration-67-implement-transactional-batch-save-layout-endpoint) (layout save: not built).
+
+Outside the code, before the application is opened to more people: the privacy policy has to name Grafana Labs, the encrypted copies and their provider, the invited emails and the data that passes through Kafka, and the owner signs the data processing agreement of Grafana Labs. The front end holds the text.
 
 ---
 
@@ -44,7 +63,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [domain-core.md](spec/modules/domain-core.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Secures domain purity by eliminating infrastructure type leakage.
 - **Definition of Done**: `MetadataPrimitives.ts` is moved to the shared domain folder; imports are updated.
 - **Dependencies**: None.
@@ -60,7 +79,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [domain-core.md](spec/modules/domain-core.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Prevents primitive obsession and type blindness across aggregate IDs.
 - **Definition of Done**: `Uuid` class is replaced with TypeScript intersection types (e.g., `type PlantId = string & { __brand: 'PlantId' }`).
 - **Dependencies**: None.
@@ -76,7 +95,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [domain-core.md](spec/modules/domain-core.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Optimizes MongoDB B-Tree insert operations and provides native chronological sorting.
 - **Definition of Done**: ID factories generate UUIDv7. Validation schemas accept both UUIDv4 and UUIDv7.
 - **Dependencies**: Iteration 2.
@@ -92,7 +111,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [modules-map.md](spec/modules/modules-map.md), [api-layer.md](spec/modules/api-layer.md), [query.md](spec/modules/query.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Isolates transport-level parsing from the pure domain core.
 - **Definition of Done**: `GenericQueryParser` and utilities are moved to `src/apps/agroApi/query/`.
 - **Dependencies**: None.
@@ -108,7 +127,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [persistence.md](spec/modules/persistence.md), [domain-core.md](spec/modules/domain-core.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Purifies repositories into pure data-access mechanisms devoid of domain logic.
 - **Definition of Done**: `findById` methods return `null` instead of throwing `DomainNotFoundException`.
 - **Dependencies**: None.
@@ -125,7 +144,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [domain-core.md](spec/modules/domain-core.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Implementation notes**: Beds, Families and Plants use cases resolve single-aggregate lookups through `ensureFound` (`DomainNotFoundException` → 404). Auth use cases handle `null` explicitly: `UpdatePasswordLocal` uses `ensureFound`, while `LoginUserLocal` and `ValidateMail` intentionally map absence to `DomainUnauthorizedException` (401) to avoid account enumeration, and `RegisterUserLocal` / `AuthenticateWithGoogle` treat absence as a valid branch. PlantInstances and Events have no use cases yet.
 - **Value delivered**: Centralizes business rules in the application layer.
 - **Definition of Done**: All use cases check repository outputs and explicitly throw `DomainNotFoundException` if null.
@@ -142,7 +161,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [domain-core.md](spec/modules/domain-core.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Eliminates anemic domain models by enforcing mutations via explicit business methods.
 - **Definition of Done**: Generic `applyPatch` helpers are removed from use cases. Aggregates expose methods like `updateTraits()`.
 - **Dependencies**: None.
@@ -158,7 +177,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [domain-core.md](spec/modules/domain-core.md), [persistence.md](spec/modules/persistence.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Bypasses costly read-after-write operations by keeping audit trails perfectly synced in memory.
 - **Definition of Done**: Aggregate mutation methods update `updatedAt` in memory. Usecases return the modified aggregate directly. `MongoCrudRepository.updateWithDiff` stops injecting `updatedAt`/`updatedBy` (constitution §V: repositories must not inject metadata silently). `$inc: { version: 1 }` is kept as an accepted exception (a concurrency mechanism, not audit metadata).
 - **Implementation notes**: Bed, Plant and Family mutation methods receive the acting username and refresh `updatedAt`/`updatedBy` only on a real change (decided with `hasStateChanged`, built on the same `diffObjects` storage uses); soft delete shares one timestamp for `deletedAt` and `updatedAt`, `Bed.addPlant` also refreshes audit data, and `Bed.removePlant(plantId, user)` does so only when a plant is actually removed. `updateWithDiff(current, updated)` no longer takes a username, never injects audit fields, and returns a `WriteOutcome` (`'written'` | `'unchanged'`), which use cases apply with `aggregate.syncVersion(outcome)` (version + 1 or unchanged) before returning the in-memory aggregate (successful edit: 1 read + 1 write, no read-back). An empty diff is confirmed with the same active + version filter as a write and answers `412`/`404` like a failed write; update use cases no longer short-circuit when no field was sent. Mutation methods also take an optional `at`; `UpdateBed` and `UpdatePlant` pass one `at` to every mutation, so a request leaves a single `updatedAt`. Aggregate state is immutable (`Bed` now replaces frozen props like `Family` and `Plant` instead of mutating them). See domain-core.md Sec. 5.2 and persistence.md Sec. 4.3.
@@ -176,7 +195,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [validation.md](spec/modules/validation.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Provides a robust foundation for strict, type-safe payload validation.
 - **Definition of Done**: Zod middleware is created. Output matches the dot-notation `ApiErrorResponse` contract.
 - **Implementation notes**:
@@ -199,7 +218,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [validation.md](spec/modules/validation.md), [auth.md](spec/modules/auth.md), [api-layer.md](spec/modules/api-layer.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Proves the Zod validation pattern on simple endpoints before tackling complex domains.
 - **Definition of Done**: `express-validator` is retired for Health and Auth. Zod schemas are active.
 - **Implementation notes**:
@@ -221,7 +240,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [query-dsl-contract.md](spec/modules/query-dsl-contract.md), [query.md](spec/modules/query.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Secures the database against Regular Expression Injection (ReDoS).
 - **Definition of Done**: `escapeRegex` utility is applied to all string filter inputs in the Query Translator.
 - **Implementation notes**: `MongoQueryTranslator.buildRegex` escapes `contains` / `startsWith` / `endsWith` values with the shared `escapeRegex` and adds the anchors afterwards, so `filter[name][contains]=.*` no longer matches everything, `(` answers `200` instead of `500`, and `(a+)+$` is a cheap literal search. Text operator results no longer go through identifier conversion (a UUID-shaped `contains` value used to become a binary id inside `$regex`); `eq`, set and range values still do. The unused `FamilyQueryMapper` (the only other path that built patterns from raw text) is removed; `PlantQueryMapper` already escaped and is unchanged. Tests: `escapeRegex` unit test, translator cases for the 14 special characters per operator, the slow pattern and UUID text, and literal-match scenarios in `get-all-families.feature`. No API contract change. See persistence.md Sec. 5.8.4.1 and query-dsl-contract.md (StringFilter).
@@ -239,7 +258,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant.md](spec/modules/plant.md), [validation.md](spec/modules/validation.md)
 
-- **Status**: In progress (request validation done; domain enforcement pending)
+- **Status**: 🟡 Partial. The validation of requests is done; the domain still accepts a plant without `rootSystem`.
 - **Value delivered**: Unifies runtime payload validation and TypeScript type-safety for the botanical catalog.
 - **Definition of Done**: `express-validator` is retired for Plants routes. Zod schemas are implemented.
 - **Implementation notes**: The four Plant routes (`POST`, `GET /:id`, `PATCH /:id`, `DELETE /:id`) validate with Zod schemas in `controllers/Plants/requestSchemas.ts` through `validateRequest`; controllers read `getValidatedRequest` and no longer check the id by hand. `routes/Plant/reqSchemas.ts` and the express-validator helpers only it used (`rangeSchema`, `hasOnlyKeys`, `hasKeysMatching`) are removed. Behavior changes: `PATCH` rejects `id` in the body (`400 Unknown field`) and every route rejects unknown query parameters; `PATCH` now applies `phenology.flowering` and `phenology.harvest` (`Plant.updatePhenology`, `plantInputMapper.toChanges`); `PollinationType` adds `water`, `bird`, `bat`; months outside 1–12 are a field-level `400` from the schema instead of a domain message (ranges with `min > max` stay a domain `400`, see below); create requires `identity.scientificName` and a full `knowledge.rootSystem` (`type`, `depthCm`, `spreadCm`, decided 2026-10-02, since the domain `RootSystem` needs all three and `{}` used to end in a `500`), plus `knowledge.soil`, `light.hoursMin` and `propagation.methods`. Aliases are trimmed by the schema and empty ones are still dropped by the domain. OpenAPI `CreatePlant`/`UpdatePlant` match.
@@ -302,7 +321,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [family.md](spec/modules/family.md), [validation.md](spec/modules/validation.md)
 
-- **Status**: Done (2026-10-02)
+- **Status**: ✅ Delivered (2026-10-02)
 - **Value delivered**: Secures taxonomy catalog endpoints with strict typing.
 - **Definition of Done**: `express-validator` is retired for Families routes. Zod schemas are implemented.
 - **Implementation notes**: `POST`, `GET /:idOrSlug` and `PATCH /:idOrSlug` validate with Zod schemas in `controllers/Families/requestSchemas.ts` through `validateRequest`; controllers read `getValidatedRequest`, and `UpdateFamilyController` no longer checks `idOrSlug` by hand. `routes/Family/reqSchemas.ts` is removed and the Families routes no longer use `validateBody` (`PATCH` order unchanged: `auth → isAdmin → requireIfMatch → validateRequest`). The listing keeps its query parser (Iteration 14). The schemas check shape (trimmed required text with the shared limits, new shared `requiredLongTextSchema`/`trimmedLongTextSchema`, bounded typed lists, strict `extra`); the rules live in the domain: the `Family` constructor trims and rejects blank required text, normalises `aliases`, `highlights` and `extra.subfamilies` with the new shared `uniqueTextList` (`shared/domain/utils`) and `extra` with `familyExtra`, so create, load and update apply the same rules. OpenAPI `Family`, `CreateFamily`, `UpdateFamily` (+ `UpdateFamilyExtra`, `FamilyTextList`, `FamilyHighlights`, `FamilyExtra`, `RequiredLongText`) and the `idOrSlug` parameter (`pattern: '\S'`) match. Pre-release check: no stored family fails the stricter rules (0 of 69 local families).
@@ -335,7 +354,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md), [query-dsl-contract.md](spec/modules/query-dsl-contract.md), [validation.md](spec/modules/validation.md), [api-layer.md](spec/modules/api-layer.md), [persistence.md](spec/modules/persistence.md), [openapi.md](spec/modules/openapi.md)
 
-- **Status**: Done (2026-10-03)
+- **Status**: ✅ Delivered (2026-10-03)
 - **Value delivered**: Completes the Zod transition, fully retiring `express-validator` and securing dynamic query parameters.
 - **Definition of Done**: `express-validator` is removed from `package.json`. Beds and generic Query options (filters, pagination, sort) use Zod.
 - **Implementation notes**:
@@ -371,7 +390,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [api-layer.md](spec/modules/api-layer.md)
 
-- **Status**: Done (2026-10-03)
+- **Status**: ✅ Delivered (2026-10-03)
 - **Value delivered**: Eliminates verbose DI registration boilerplate, preventing composition-root errors during scaling.
 - **Definition of Done**: Manual `container.ts` class registrations are replaced with dynamic directory scanning using Awilix `asClass` registration in `PROXY` mode with `strict: true`.
 - **Implementation notes**:
@@ -392,7 +411,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [testing.md](spec/modules/testing.md)
 
-- **Status**: Done (2026-10-03)
+- **Status**: ✅ Delivered (2026-10-03)
 - **Value delivered**: Improves test suite execution speed and resolves state cross-contamination.
 - **Definition of Done**: Step files are split into bounded contexts. Execution state is strictly encapsulated inside Cucumber World (`this`).
 - **Implementation notes**:
@@ -414,7 +433,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [persistence.md](spec/modules/persistence.md)
 
-- **Status**: Done (2026-10-03)
+- **Status**: ✅ Delivered (2026-10-03)
 - **Value delivered**: Establishes robust, traceable, and versioned database schema transformations.
 - **Definition of Done**: `migrate-mongo` is configured. Programmatic collection index creation is removed from repository startup routines.
 - **Implementation notes** (see persistence.md Sec. 5.7):
@@ -444,7 +463,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [architecture-boundaries.md](spec/modules/architecture-boundaries.md), [validation.md](spec/modules/validation.md), [openapi.md](spec/modules/openapi.md)
 
-- **Status**: Done (2026-10-03)
+- **Status**: ✅ Delivered (2026-10-03)
 - **Outcome**: the four catalog `GET` routes read through `PlantReadRepository` / `FamilyReadRepository` (inclusion projection, shared `MongoPageQuery` paging) and send a plain read view checked by strict Zod response schemas (strip mode; a failure logs every failing id and answers `500`). The contract publishes `FamilySummary` and the `oneOf` family relation (`PlantIdentityView`); the API keeps sending the plain id until Iteration 19. Write routes keep their bodies; `PATCH /families/{idOrSlug}` no longer calls the read use cases to turn a slug into an id: `UpdateFamily` takes `idOrSlug` and loads the aggregate once, by id (UUID) or by slug, through `FamilyRepository`.
 - **Contract finding**: GET bodies already sent `metadata` (plants and families) and plant `status`/`deletedAt`, which the OpenAPI schemas never declared. They are now declared as read-only response fields, so bodies stay identical and the strict check keeps them.
 
@@ -463,10 +482,12 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [query-dsl-contract.md](spec/modules/query-dsl-contract.md), [api-layer.md](spec/modules/api-layer.md), [openapi.md](spec/modules/openapi.md)
 
+- **Status**: ✅ Delivered. The catalog reads accept `fields[…]` and `include=family`.
 - **Value delivered**: Reduces network payload sizes by allowing clients to request specific fields and relations.
-- **Definition of Done**: The catalog read schemas (listings and single reads of Plants and Families) accept and normalize JSON:API `include` and `fields[type]` parameters into the query options, and the read paths apply them: only the requested top-level fields are read and sent, and `include=family` embeds the `FamilySummary` published in Iteration 18. (The original wording named `GenericQueryParser`, removed in Iteration 14; corrected 2026-10-04. Spec: `specs/023-jsonapi-sparse-fields/`.)
+- **Definition of Done**: The catalog read schemas (listings and single reads of Plants and Families) accept and normalize JSON:API `include` and `fields[type]` parameters into the query options, and the read paths apply them: only the requested top-level fields are read and sent, and `include=family` embeds the `FamilySummary` published in Iteration 18. (The original wording named `GenericQueryParser`, removed in Iteration 14; corrected 2026-10-04.)
 - **Dependencies**: Iteration 14 (strict listing schemas), Iteration 18 (catalog read repositories, `FamilySummary` contract).
 - **Outcome**: The four catalog `GET` routes accept `fields[plants]` / `fields[families]`. The schemas trim the list, drop repeats and keep the declared order, and `id` is always sent. The read repositories narrow their projection, so fields that were not asked for are never read. On the plant routes, `include=family` embeds `{ id, name, slug }` with one `families` read per page, through the `FamilySummaryReader` port that Plants owns; a family that is not found keeps the plain id. A single read that uses either parameter sends no `ETag`, so it never answers `304`. The contract adds `PlantFields`, `FamilyFields`, `PlantInclude`, `PlantFieldset` and `FamilyFieldset`. Measured on 100 plants: the `fields[plants]=identity` page is 11.9% of the full page, and `include=family` takes a median of 13.3 ms.
+- **Contract correction (2026-12-26)**: the contract now names `slug` and `likesCount` among the fields of `fields[plants]`, declares `slug` in `PlantFieldset` and requires it in `Plant`. The API already accepted and sent both fields, so its responses do not change.
 - **Risks**: None.
 - **Prompt for /speckit.specify**:
   ```text
@@ -479,9 +500,9 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant.md](spec/modules/plant.md), [query-dsl-contract.md](spec/modules/query-dsl-contract.md), [api-layer.md](spec/modules/api-layer.md), [persistence.md](spec/modules/persistence.md), [openapi.md](spec/modules/openapi.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Plant listings show one picture per plant without downloading the whole `knowledge` section, which was 87.5% of a 25-plant page (89,983 B against 12,439 B without it).
-- **Definition of Done**: `Plant` exposes a read-only, non-null `image` (`{ url, title?, source? }`) derived from the first `knowledge.resources` entry of type `image` in stored order. Every plant has at least one image resource: create requires one, and an update cannot remove the last one (`400` at `knowledge.resources`). It is selectable in `fields[plants]` on both plant reads and is part of the full read. A read that selects `image` without `knowledge` fetches only that first image resource from MongoDB (a computed `image` key in the projection: `$first` of `$filter` with `limit: 1`). Create and update reject `image`. No new storage or migration. (Added 2026-10-10 as a follow-up of Iteration 19, outside the original plan. Spec: `specs/025-plant-primary-image/`.)
+- **Definition of Done**: `Plant` exposes a read-only, non-null `image` (`{ url, title?, source? }`) derived from the first `knowledge.resources` entry of type `image` in stored order. Every plant has at least one image resource: create requires one, and an update cannot remove the last one (`400` at `knowledge.resources`). It is selectable in `fields[plants]` on both plant reads and is part of the full read. A read that selects `image` without `knowledge` fetches only that first image resource from MongoDB (a computed `image` key in the projection: `$first` of `$filter` with `limit: 1`). Create and update reject `image`. No new storage or migration. (Added 2026-10-10 as a follow-up of Iteration 19, outside the original plan.)
 - **Dependencies**: Iteration 18 (catalog read repositories), Iteration 19 (sparse fieldsets).
 - **Risks**: MongoDB rejects `$elemMatch` projections on nested fields such as `knowledge.resources` (checked on 7.0), so the first image is selected with an aggregation expression; `$filter` with `limit` needs MongoDB 5.2 or later. The read side (expression) and the write responses (`PlantKnowledge.primaryImage()`) apply the same rule in two places; an integration test keeps them equal.
 - **Out of scope**: response compression (gzip/br) for the whole API, a `primary` flag on resources, and filtering or sorting by image.
@@ -502,7 +523,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [bed.md](spec/modules/bed.md), [modules-map.md](spec/modules/modules-map.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Resolves database size limits and enables efficient spatial queries by breaking the embedded document anti-pattern.
 - **Definition of Done**: `PlantInstances` are extracted from the `Bed` aggregate into a standalone `plant_instances` collection with its own repository. Crucially, position coordinates are defined as optional/nullable from day one inside schemas, mappers, and domain entities to prevent breaking database changes when implementing Nurseries.
 - **Implementation notes**: The data migration for crops embedded in `beds.plantInstances` was dropped on purpose: when this iteration shipped (2026-10-10) no environment, dev or production, held any bed or crop, so there was nothing to move. Migration `20261005140000-create-plant-instances-collection.js` only creates the collection and its indexes, and the Bed mappers ignore the legacy field.
@@ -519,6 +540,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant.md](spec/modules/plant.md)
 
+- **Status**: ✅ Delivered. The stored value of a removed plant is `DELETED`.
 - **Value delivered**: Prepares the unified soft-deletion contract before building complex time-travel spatial engines.
 - **Definition of Done**: `Plant` aggregate uses `status: 'active' | 'removed'` and `deletedAt: Date | null`.
 - **Dependencies**: None.
@@ -534,6 +556,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [bed.md](spec/modules/bed.md)
 
+- **Status**: 🟡 Partial. Beds and crops are soft-deleted, but the schema is not unified: `Bed` keeps `deleted`, and `PlantInstance` uses `instanceStatus` and `removedAt`.
 - **Value delivered**: Completes the unified soft-deletion contract across all core aggregates.
 - **Definition of Done**: `Bed` and `PlantInstance` use the unified `status` and `deletedAt` schema.
 - **Dependencies**: Iteration 20, Iteration 21.
@@ -549,7 +572,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md), [persistence.md](spec/modules/persistence.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Prepares the Bed for transactional locking to prevent spatial race conditions.
 - **Definition of Done**: A `version` property is added to `Bed`. Write operations increment the version.
 - **Implementation notes**: Delivered with a wider scope than planned. OCC lives in `MongoCrudRepository.updateWithDiff`, so it applies to Bed, Plant and Family. The client supplies the version it is modifying with `If-Match` (required on `PATCH` bed/plant/family and `DELETE` bed/plant; missing → `428`, malformed → `400`) and reads it from a strong `ETag` on single-resource responses. Use cases check it with `ensureVersion` after the existence check; an outdated version is rejected with `412` (`DomainStaleVersionException`), and `409` is kept for business rules. Existing documents are backfilled by migration `1.0.0/20260927120000-add-aggregate-version.js`. See persistence.md Sec. 4.3.
@@ -571,7 +594,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md), [plant-instance.md](spec/modules/plant-instance.md), [persistence.md](spec/modules/persistence.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Guarantees atomic spatial placements across decoupled collections.
 - **Definition of Done**: Standalone `PlantInstance` creations and associated `Bed` version increments execute atomically inside a MongoDB `ClientSession`. Deleting a bed and soft-deleting its active crops run in the same transaction: before this iteration `DeleteBed` wrote the bed first and the crops second, so an infrastructure failure between them could leave active crops in a deleted bed.
 - **Dependencies**: Iteration 20, Iteration 23.
@@ -589,17 +612,34 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [testing.md](spec/modules/testing.md)
 
-- **Status**: Done when merged (branch `028-faster-test-suite`, requested by the maintainer; not a numbered iteration because it changes no product behaviour)
+- **Status**: ✅ Delivered (branch `028-faster-test-suite`, requested by the maintainer; not a numbered iteration because it changes no product behaviour)
 - **Value delivered**: The pre-PR run (`npm test`) drops from ~160 s to under 45 s with the same tests, coverage files and contract checks, and leaks fail the run instead of being hidden by `--forceExit`.
 - **Definition of Done**: `test:unit` runs in parallel with coverage and without `--detectOpenHandles` / `--forceExit`; a per-file leak guard and a main-process watchdog fail the run naming `npm run test:unit:leaks`; Jest projects `no-db` and `db` (`*.db.test.ts`) can run alone, `no-db` without Docker; database tests build only the components they use (`createDbTestContext`) and the reset empties collections concurrently; the logger writes no files and is silent under `NODE_ENV=test` unless `TEST_LOGS=1`; tests hash passwords with bcrypt cost 4.
 - **Dependencies**: Iteration 24 (the transaction tests keep their 150 ms write budget under parallel runs).
 - **Risks**: `process.getActiveResourcesInfo()` is still experimental in Node 22; a type that is not a leak is ignored in one place with a comment.
 
+## Tooling: Run the Test Suite Once in CI
+
+**Spec Module(s)**: [testing.md](spec/modules/testing.md)
+
+- **Status**: ✅ Delivered (branch `150-single-test-run-in-ci`, requested by the maintainer; not a numbered iteration because it changes no product behaviour)
+- **Value delivered**: From a branch to production, the CI runs the whole suite 3 times instead of 9, with the same tests, and a new push cancels the run of the previous one.
+- **Problem**: The `Build` workflow ran for the push and again for the pull request, and SonarCloud repeated the suite only to get the coverage of Jest. The same happened after each merge.
+- **Definition of Done**:
+  - The suite runs once per pull request and once per change of `develop`, as a safety net. It does not run after a merge to `main`, whose pull request has just run it.
+  - Jest and Cucumber run in parallel, and SonarCloud reads the coverage of that Jest run.
+  - The `SonarQube` check fails when the quality gate of SonarCloud fails. Before, it only said that the analysis had run.
+  - The third-party actions are pinned to a full commit SHA, with the version in a comment. A new version is a manual change.
+  - The required checks keep their names, and `build` fails if any of the jobs it waits for did not succeed.
+  - Nobody can force push to `develop`.
+- **Dependencies**: Tooling: Faster Test Suite.
+- **Risks**: The deployment does not wait for the CI, so the run on `develop` warns about a problem and does not stop it.
+
 ## Tooling: SonarCloud Issues Cleanup
 
 **Spec Module(s)**: [testing.md](spec/modules/testing.md), [persistence.md](spec/modules/persistence.md)
 
-- **Status**: Done when merged (branch `029-sonarcloud-issues-cleanup`, requested by the maintainer; not a numbered iteration because it changes no product behaviour)
+- **Status**: ✅ Delivered (branch `029-sonarcloud-issues-cleanup`, requested by the maintainer; not a numbered iteration because it changes no product behaviour)
 - **Value delivered**: Resolves 50 static analysis and maintainability findings across CI workflows, application use cases, value objects, test suites, and schema migrations. Standardizes intentional suppression rules in version control and eliminates implicit package install hooks in CI.
 - **Definition of Done**:
   - CI install steps in `.github/workflows/build_matrix.yml` and `.github/workflows/sonar_check.yml` execute `npm ci --ignore-scripts` to eliminate supply-chain risk from arbitrary lifecycle scripts; any tool requiring its install hook receives an explicit, named `npm rebuild <pkg>` step.
@@ -646,7 +686,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Stays to review** (no reliable automatic check): no persisted `null`, comments that say why and not what, Gherkin `Given` steps that build state without calling the API, factories instead of inline test objects, no business rules in request validation, PATCH semantics.
 - **Dependencies**: Tooling: Shift-Left SonarJS via ESLint (suppression conventions).
 - **Risks**: A rule with many existing violations turns the change into a wide refactor; the dry-run count decides the scope before specifying.
-- **Scope decided from the dry run (2026-12-10, spec `specs/116-lint-project-conventions/`)**: every rule above is in, with its existing violations fixed. The rule against exact error strings in tests had 94 (50 string literals, 44 regular expressions) and moved to **Tooling: Semantic Error Assertions in Tests**.
+- **Scope decided from the dry run (2026-12-10)**: every rule above is in, with its existing violations fixed. The rule against exact error strings in tests had 94 (50 string literals, 44 regular expressions) and moved to **Tooling: Semantic Error Assertions in Tests**.
 - **Delivered scope**: `npm run lint` runs ESLint and then `npm run lint:conventions` (`scripts/validate-conventions.ts`), so the `pre-push` hook and CI get every rule with no new step. ESLint checks domain and Spatial imports, raw `Error` in `src/`, explicit return types on every exported function and public method of `src/`, `camelcase` in `src/` and `tests/`, the Jest test groups, ids in Jest titles and the suppression policy (new dev dependency `@eslint-community/eslint-plugin-eslint-comments`; unused directives fail). The script checks file names, Gherkin titles and `--forceExit`; the id pattern is shared through `scripts/conventionPatterns.json`. Findings fixed in the same change, more than first counted: 6 domain imports (event payload schemas and the Kafka envelope moved to the application layer, `EventMapper` to the context's `mappers/`), 13 raw `Error` (now `createError.internal`, same messages), 19 test titles with user-story or contract ids, 36 missing return types, 34 snake_case identifiers (external names now live only as string values in wire-name tables at the Open-Meteo and GitHub boundaries and in test fixture factories), 6 file names, 4 no-db tests importing driver values and 48 suppressions (mocks return `Promise.resolve`/`Promise.reject` instead of being `async` without `await`). The db-test rule refuses `createAppContainer` by name: a db test may still import the container's types, and the outbox worker's integration test builds the worker's own container on purpose.
 - **Proposal**: `Coordinates` (shared domain) throws a `TypeError`; it should raise `InvalidArgumentException` like the rest of the domain. Out of this change because the rule covers `Error` only.
 
@@ -654,7 +694,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [openapi.md](spec/modules/openapi.md), [api-layer.md](spec/modules/api-layer.md), [observability-pipeline.md](spec/modules/observability-pipeline.md), [testing.md](spec/modules/testing.md)
 
-- **Status**: ✅ Delivered (2026-12-24, branch `146-declare-missing-400s`; [spec](../specs/146-declare-missing-400s/spec.md), [plan](../specs/146-declare-missing-400s/plan.md)). Found on 2026-12-20 as seven missing `400`; the owner widened the scope on 2026-12-24. Not a numbered iteration because it adds no product feature.
+- **Status**: ✅ Delivered (2026-12-24, branch `146-declare-missing-400s`). Found on 2026-12-20 as seven missing `400`; the owner widened the scope on 2026-12-24. Not a numbered iteration because it adds no product feature.
 - **Value delivered**: The contract tells clients about every refusal of these four kinds that they can receive, with its real format. The logs no longer record a fault of the client as an internal error.
 - **Scope**: The `400` in the nine operations that did not declare it (location layout, profile, personal data export, account deletion, bookmark listing, deletion of an anomaly and of a garden input, session renewal and health check), each with an acceptance scenario. The `413`, the `415` and the `429` in all 103 operations. An automated check fails when an operation lacks one of the four.
 - **Changes in the behaviour of the API** (closed list):
@@ -669,11 +709,24 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Dependencies**: None.
 - **Risks**: A client that reads the text of the `429` now finds it in `message`. The web client uses only the status.
 
+## Tooling: Catch More SonarCloud Findings in the Local Lint
+
+- **Status**: ✅ Delivered (2026-12-26, branch `152-local-sonar-lint`; agreed on 2026-12-25). The marks of this roadmap that did not match the code or their own text were corrected in the same change.
+- **Value delivered**: A finding appears on the computer and not in the pull request, so nobody has to correct it after the review.
+- **Problem**: SonarCloud applies 61 rules that match those of `eslint-plugin-unicorn`, and `eslint-plugin-sonarjs` does not have them. The lint also skipped `scripts/` and the TypeScript files of the root.
+- **Definition of Done**:
+  - The lint applies 56 of those rules, and the code follows them (91 lines, nearly all in tests).
+  - It leaves out six rules of the plugin that mark correct code (827 findings), with the reason in the configuration: `consistent-function-scoping`, `numeric-separators-style`, `no-array-callback-reference`, `no-negated-condition`, `prefer-default-parameters` and `no-array-method-this-argument`. SonarCloud keeps watching five of them; it does not apply `no-negated-condition`.
+  - The lint applies `@typescript-eslint/prefer-optional-chain`, which SonarCloud has as `S6582`. The plugin is already installed and the rule is not in the sets in use. The code follows it (13 lines, nearly all in tests). In a comparison with `!==` the short form can break `sonarjs/different-types-comparison`; two separate conditions satisfy both.
+  - The lint also applies the other 37 rules that SonarCloud takes from `typescript-eslint`, ESLint and the import plugin, which `eslint-plugin-sonarjs` does not ship (added on 2026-12-26, after `S6557` escaped to the pull request). The three plugins were already installed. The code follows them (9 lines, none in `src/`).
+  - `npm run lint` also covers `scripts/` and the root files.
+  - `npm run lint:conventions` checks this roadmap: every iteration has a status written in one way, the table of phases and "Next up" agree with it, and no internal link is broken. The 32 iterations without a status get one first, checked against the code.
+
 ## Tooling: Semantic Error Assertions in Tests
 
 **Spec Module(s)**: [testing.md](spec/modules/testing.md)
 
-- **Status**: Planned (split from **Tooling: Lint the Project Conventions** on 2026-12-10 because of its backlog). Not a numbered iteration because it changes no product behaviour.
+- **Status**: ⬜ Pending (split from **Tooling: Lint the Project Conventions** on 2026-12-10 because of its backlog). Not a numbered iteration because it changes no product behaviour.
 - **Value delivered**: Tests stop breaking when an error message is reworded, and the rule of AGENTS.md against asserting exact error strings is checked by the lint instead of by review.
 - **Definition of Done**:
   - The lint refuses exact error strings in test assertions (string literals and regular expressions matched against an error message).
@@ -691,7 +744,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md)
 
-- **Status**: Completed
+- **Status**: ✅ Delivered
 - **Value delivered**: Establishes technology-agnostic email sending infrastructure.
 - **Definition of Done**: `Mailer` port defined. In-memory adapter implemented for tests. Real delivery through Resend's HTTPS API (free plan: 100 emails/day). Local development (`NODE_ENV === 'development'`) sends for real when `RESEND_API_KEY` is set and simulates delivery (logs the message) when it is not. Tests record in memory, production always sends, and any other `NODE_ENV` stops start-up.
 - **Decisions taken**:
@@ -714,7 +767,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md)
 
-- **Status**: Completed (2026-10-16, spec `specs/030-email-account-activation/`)
+- **Status**: ✅ Delivered (2026-10-16)
 - **Value delivered**: Secures user workspace access through verifiable identities.
 - **Definition of Done**: Account creation issues an activation token. Login is blocked for unverified users in every mode.
 - **Decisions taken (2026-10-16, before `/speckit.specify`)**:
@@ -722,7 +775,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - **Email is sent in the background**: use cases do not wait for the `Mailer` before answering. Sending can take up to `MAIL_SEND_TIMEOUT_MS` (5 s), far above the 150 ms write budget, and registration without account enumeration needs the same response time whether or not the account exists. No queue yet: an in-process fire-and-forget call whose failures are caught and logged.
   - **`MailDeliveryException` gets no HTTP mapping**: with background sending it never reaches the client, so it is only logged (recipient's domain and `reason`, never the token or the body), closing the question left open by Iteration 25.
   - **`User` gets mutation methods (decided; was the Iteration 8 proposal)**: `User` is still anemic: use cases build a partial `UserPatch` and compute its audit metadata themselves, the pattern Iteration 7 removed from Bed, Plant and Family. Give `User` mutation methods that take the acting user and refresh `updatedAt`/`updatedBy` in memory (e.g. `validateEmail(user)`, `changePassword(hash, user)`, `linkAuthMethod(method, user)`, plus removing the local password when linking to an unvalidated account), persist the full state (as `updateWithDiff` does) and remove `UserPatch`. The pre-hijacking rules below become domain rules of `User`, not use-case code. User does **not** get a `version` / `If-Match`: no User endpoint needs it.
-  - **Activation link (decided 2026-10-16 in the spec)**: mail clients' link scanners open links automatically, and today the link hits `GET /auth/validate/:token` directly, so a scanner would validate an account its recipient never created. The emailed link now leads to a frontend page that confirms with a `POST` carrying the token in the body; `GET /auth/validate/:token` is removed. Activation only confirms (`204`, no session token): the user logs in afterwards, as after a password reset (Iteration 26b). Spec: `specs/030-email-account-activation/`.
+  - **Activation link (decided 2026-10-16 in the spec)**: mail clients' link scanners open links automatically, and today the link hits `GET /auth/validate/:token` directly, so a scanner would validate an account its recipient never created. The emailed link now leads to a frontend page that confirms with a `POST` carrying the token in the body; `GET /auth/validate/:token` is removed. Activation only confirms (`204`, no session token): the user logs in afterwards, as after a password reset (Iteration 26b).
 - **Proposal (from the Iteration 10 review, decided 2026-09-30 to do here)**: `POST /auth/register` reveals whether an email already has an account (`400` if the email is taken, `409` if the id is, `201` otherwise). Follow OWASP: answer every well-formed registration the same way and email the owner of an existing account instead ("someone tried to register with your email"). It needs the `Mailer` from Iteration 25, changes the register contract (OpenAPI and features), and must still reject a reused `id` without saying whether it exists. Until then `authLimiter` (5 failed attempts per IP every 15 minutes) is the only mitigation.
 - **Requirement (decided 2026-10-16): protect against account pre-hijacking.** Today an attacker can register locally with someone else's email and a password of their own. The account stays unvalidated, but when the real owner later signs in with Google, `AuthenticateWithGoogle` links Google to that account and marks it validated, and the attacker's password keeps working: both share one account, with the owner's data. `LoginUserLocal` does not check `emailValidated` yet, so the attacker can even log in before that. The rules, which also apply to every OAuth provider (Iteration 28) and are described in [auth.md §3.5](spec/modules/auth.md):
   - Login with a password, and token refresh, are refused while `emailValidated` is false, in every mode, so an unvalidated account never gets a session.
@@ -756,7 +809,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md)
 
-- **Status**: Completed (2026-10-16, spec `specs/031-password-reset-email/`)
+- **Status**: ✅ Delivered (2026-10-16)
 - **Value delivered**: Users who forgot their password, or whose password was removed when they linked an OAuth provider ([Iteration 26](#iteration-26-implement-email-account-activation-flow)), can set a new one without help. Accounts that only sign in through a provider can add a password. (Added 2026-10-16 as a follow-up of Iteration 26, outside the original plan.)
 - **Definition of Done**: Two public endpoints, following the OWASP Forgot Password Cheat Sheet:
   - `POST /auth/password/forgot` with `email`: always answers `202` with the same body, whether or not the email has an account. If it has one, the owner gets an email with a reset link. The answer does not wait for the mailer, so its timing does not reveal the account either; delivery failures are logged.
@@ -765,8 +818,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - Completing a reset proves the person controls the inbox, so it also sets `emailValidated: true`. On an account pre-hijacked as described in Iteration 26, the real owner's reset replaces the attacker's password and locks the attacker out.
   - `POST /auth/password/forgot` uses its own `passwordResetLimiter` (5 per IP every 15 minutes, counting every request: every answer is a `202`, so counting only failures would never stop it); `POST /auth/password/reset` keeps `authLimiter` (decided in the spec; this line first planned `authLimiter` for both). Acceptance scenarios cover: unknown email (same `202`, no email sent), reset of a local account, reset of a Google-only account (adds a password), reused and expired tokens, and the notice email.
 - **Dependencies**: Iterations 25 and 26 (it reuses the one-time email token mechanism and the background sending built there).
-- **Risks**: Access tokens issued before the reset stay valid until they expire, because JWTs are stateless and cannot be revoked; their short lifetime is the only limit. Link scanners in some mail clients open links automatically, which is why the link leads to the frontend form and only `POST /auth/password/reset` uses the token.
-- **Out of scope**: revoking active sessions, security questions, SMS.
+- **Risks**: Access tokens issued before the reset stayed valid until they expired. Since [Iteration 30c](#iteration-30c-keep-the-sessions-in-the-database) a reset closes every session. Link scanners in some mail clients open links automatically, which is why the link leads to the frontend form and only `POST /auth/password/reset` uses the token.
+- **Out of scope**: revoking active sessions (done later in [Iteration 30c](#iteration-30c-keep-the-sessions-in-the-database)), security questions, SMS.
 - **Proposal closed (from the Iteration 26 analysis)**: login timing for password-less accounts. Already resolved in Iteration 26, which runs `EncrypterTool.simulateCompare` when the email is unknown or the account has no local password; nothing left to do here.
 - **Decided (was the Iteration 26 review proposal)**: registration may reuse a username held by the pending account it replaces. When the only account holding the username is the replaceable pending account (activation token expired or absent) of the same email, it is the account being replaced, not a conflict. Any other holder, including an expired pending account of another email, an active account or a pending one with a valid link, is still `409 "Username already in use"`. The scenario "Replacing an expired account cannot reuse its username" became "Replacing an expired account keeps its own username", plus "Another email cannot take the username of an expired account". See [auth.md §3.1](spec/modules/auth.md).
 - **Implementation notes**:
@@ -788,7 +841,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md)
 
-- **Status**: Completed (2026-10-17, spec `specs/032-google-oauth-login/`)
+- **Status**: ✅ Delivered (2026-10-17)
 - **Value delivered**: Enhances sign-in security and user onboarding with single-sign-on.
 - **Definition of Done**: Google OAuth endpoint receives a Google ID token (`idToken`, obtained by the client through Google Sign-In), verifies its signature and audience, requires a verified email, resolves or creates the user, and issues a stateless JWT.
 - **Implementation notes**: `POST /auth/google` takes `idToken`, not an authorization `code`: the client runs the Google Sign-In flow and the API verifies the token with `google-auth-library`, without storing any state. Since [Iteration 26](#iteration-26-implement-email-account-activation-flow), linking Google to an existing account by email follows the pre-hijacking rules (`User.linkProvider`).
@@ -813,7 +866,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md)
 
-- **Status**: Completed (2026-10-17, spec `specs/033-github-oauth-login/`)
+- **Status**: ✅ Delivered (2026-10-17)
 - **Value delivered**: Expands single-sign-on options for developer-centric users.
 - **Definition of Done**: GitHub OAuth endpoint receives an authorization `code` (with the PKCE `code_verifier` the client generated), exchanges it with GitHub using the `client_secret`, reads the user's id and their **primary, verified** email from `GET /user/emails`, and issues a stateless JWT. No email that is both primary and verified means `401`. Google and GitHub resolve the user through one shared step (find by provider id, then by email, then link or create) that applies the pre-hijacking rules from [Iteration 26](#iteration-26-implement-email-account-activation-flow).
 - **Implementation notes**: GitHub does not issue ID tokens (it is OAuth 2.0, not OpenID Connect), so it cannot follow Google's flow literally: the API must exchange the code server-side, and that call needs the `client_secret`. What stays common is everything after the provider has given a verified email and a stable user id. Extract that step from `AuthenticateWithGoogle` instead of copying it. Accounts are matched by GitHub's numeric user id, never by login name, which users can change.
@@ -832,7 +885,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [location.md](spec/modules/location.md), [bed.md](spec/modules/bed.md), [modules-map.md](spec/modules/modules-map.md)
 
-- **Status**: Completed (2026-11-02, spec `specs/049-user-locations/`). Supersedes the original "Add Geographic Fields to User Profile and Bed Aggregate" scope (see the decision note below). Branch `048-add-geographic-fields` is superseded by this model: the geographic fields it added to the `User` profile are removed, `Hemisphere`/`isValidIanaTimezone` relocated to the `Locations` context, and its `GetUserProfile`/`UpdateUserProfile` plumbing is kept (identity/roles only).
+- **Status**: ✅ Delivered (2026-11-02). Supersedes the original "Add Geographic Fields to User Profile and Bed Aggregate" scope (see the decision note below). Branch `048-add-geographic-fields` is superseded by this model: the geographic fields it added to the `User` profile are removed, `Hemisphere`/`isValidIanaTimezone` relocated to the `Locations` context, and its `GetUserProfile`/`UpdateUserProfile` plumbing is kept (identity/roles only).
 - **Value delivered**: Sets the schema foundation for localized, climate-aware rules while letting one user keep several growing sites (e.g. a year-round home garden and a seasonal holiday plot).
 - **Definition of Done**:
   - A new per-user `Location` aggregate (collection `locations`, one document per location) stores a `name` plus optional `postalCode`, `country`, `timezone` and `hemisphere` — every geographic field optional. CRUD is scoped to the owner, mirroring the existing per-user Bookmarks aggregate.
@@ -852,9 +905,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [persistence.md](spec/modules/persistence.md), [api-layer.md](spec/modules/api-layer.md)
 
-- **Status**: Completed (2026-11-13)
+- **Status**: ✅ Delivered (2026-11-13)
 - **Outcome**: A domain-neutral `CacheRepository` port (`get` / `set`-with-TTL / `delete` / generation-based listing invalidation) plus a `cacheAside` helper with process-local single-flight. The resilience stack is a `ResilientCache` decorator over an `ioredis`-backed `RedisCache` and a bounded, short-lived in-memory LRU fallback: every Redis call races a 50 ms ceiling, backend errors are swallowed and logged once per state transition, and the backend auto-recovers. With no `REDIS_URL` the factory returns the in-memory cache alone, so tests and local dev need no Redis. The four reference catalogs (plants, families, anomalies, garden inputs) are cached in their read use cases with a 24 h TTL and invalidated from the write use cases (delete the affected id/slug keys and bump the catalog generation). Curator reads and sparse single-entry reads bypass the cache, so soft-deleted records never populate the public cache and single-entry keys hold only the full canonical representation. The plant `likesCount` is excluded from the cached projection and merged live on every read (single read for one plant, one batch read for a listing). Volatile aggregates (beds, plant instances, locations) are never cached. No OpenAPI change and no migration.
-- **Spec**: `specs/058-redis-caching-integration/`.
 - **Re-scoped (2026-11-13)**: the original premise — caching the user's `Location` documents — is dropped. Location documents are tiny and owner-scoped, so caching them adds little. This iteration instead delivers (1) a reusable, resilient cache **foundation** (a storage-agnostic `CacheRepository` port backed by Redis with an immediate, short-lived local-memory fallback) and (2) caching of the **read-only reference catalogs** — plants, families, anomalies, garden inputs — with a long TTL and active invalidation on curator writes. It is the smallest slice that proves Redis + Railway + fallback end to end against endpoints that already exist, with no new external dependency.
 - **Value delivered**: Removes the database from the hot path for the rarely-changing reference catalogs, and establishes the caching capability the weather and idempotence features later reuse.
 - **Explicitly out of scope / deferred to reuse this foundation**: Open-Meteo weather forecasts cached ~2 h by geographic cell (needs the weather integration built first — see Iteration 83) and the consumer-idempotence TTL store (Iteration 50). Volatile aggregates — beds, plant instances, locations — are **never** cached (they can change minute to minute).
@@ -872,14 +924,13 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md), [api-layer.md](spec/modules/api-layer.md), [openapi.md](spec/modules/openapi.md)
 
-- **Spec**: `specs/034-manage-user-roles/` (delivered).
-- **Status**: Delivered. `PATCH /api/v1/users/{userId}/roles` (admin-only, `If-Match`, delta over the manageable role `admin`, idempotent, last-administrator safeguard → 409, overlapping add/remove → 422, minimal `{id, roles, metadata}` + `ETag`) and `GET /api/v1/users/lookup` (admin-only exact lookup by email XOR username → `{id, username, email, roles}` + `ETag`). The `User` aggregate gained a persisted `version`; no migration (version is in-code-defaulted and materialised by `$inc`).
+- **Status**: ✅ Delivered. `PATCH /api/v1/users/{userId}/roles` (admin-only, `If-Match`, delta over the manageable role `admin`, idempotent, last-administrator safeguard → 409, overlapping add/remove → 422, minimal `{id, roles, metadata}` + `ETag`) and `GET /api/v1/users/lookup` (admin-only exact lookup by email XOR username → `{id, username, email, roles}` + `ETag`). The `User` aggregate gained a persisted `version`; no migration (version is in-code-defaulted and materialised by `$inc`).
 - **Value delivered**: Lets an administrator grant and revoke roles on other accounts so trusted people can perform privileged actions and permissions can be withdrawn, without reaching into the database.
 - **Definition of Done**: An admin-only endpoint adds and/or removes roles on a target account, identified by its stable `UserId`. The change is expressed as a delta over the _manageable_ (elevated) roles only — in this iteration just `admin`; the base role `user` is permanent and never grantable/revocable (sending it in the delta is a 400), so an account always keeps at least `user` by construction (`collaborator` is added later in Iteration 31). The delta is idempotent, guarded by optimistic concurrency (`If-Match`), recorded in audit metadata, never removes the last administrator (409), and returns a minimal payload (id + resulting roles). A separate admin-only exact lookup by email OR username returns a matching account's id plus minimal identifying fields, with no substring search or navigable user listing.
 - **Dependencies**: Iteration 26 (`User` mutation methods and audit metadata). Note: `User` gets a `version` / `If-Match` for this feature, which Iteration 26 had deferred as unnecessary for its own endpoints.
 - **Risks**: Accidentally exposing the user base through the lookup (mitigated by exact-match only, using the existing unique email/username indexes) or locking the platform out of administration (mitigated by the last-administrator safeguard, within the concurrency limit noted below).
 - **Known limitations / follow-ups**:
-  - ~~**Last-administrator safeguard is not concurrency-safe.**~~ Resolved (2026-10-18, spec `specs/035-admin-safeguard-concurrency/`, commit `822c42f`): the administrator count and the role write now run inside one transaction with a re-check after writing, so two simultaneous revocations of the last two administrators can no longer both succeed.
+  - ~~**Last-administrator safeguard is not concurrency-safe.**~~ Resolved (2026-10-18, commit `822c42f`): the administrator count and the role write now run inside one transaction with a re-check after writing, so two simultaneous revocations of the last two administrators can no longer both succeed.
   - **`countByRole` has no supporting index.** Counting accounts by role is an equality filter on `roles` with no index, so it scans the collection. It runs only when revoking `admin` (a rare operation) over a tiny set of accounts, so it is left unindexed for now. Add an index on `roles` (a migration) if role-based counts or filters become frequent.
 - **Prompt for /speckit.specify**:
   ```text
@@ -888,31 +939,61 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Add an admin-only endpoint to grant/revoke the manageable (elevated) roles on an account by its stable id (delta semantics over `admin` only; base role `user` permanent and non-manageable; optimistic concurrency, audit metadata, last-admin safeguard, minimal response), plus an admin-only exact lookup by email or username that returns the account id and minimal identifying fields.
   ```
 
-## Iteration 30c (Proposal, unscheduled): Read the Stored Roles on Session Renewal
+## Iteration 30c: Keep the Sessions in the Database
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md)
 
-- **Value delivered**: An account that loses the administrator role stops being an administrator at its next session renewal, without signing everybody out.
-- **Why**: Authorization reads the roles from the token, and the renewal signs the old roles again without comparing them with the stored ones. A removed administrator who renews before the token expires (`JWT_DEFAULT_DURATION`, 2 hours by default) keeps the access without limit and can grant themselves the role again. Today the only cut-off is to remove the role, rotate `JWT_SECRET` and redeploy the API.
+- **Status**: 🟡 Partial. Delivered on 2026-12-25 (branch `149-database-sessions`); the checks after the release are left. It replaces the smaller change that only read the stored roles on session renewal. [ADR 0010](adr/0010-sessions-in-the-database.md) has the reasons. Missing, after the deployment: check that the API, the worker and the backup process run the new version, check the first copy without sessions, and compare the cost of the check in production 7 days before and after.
+- **Value delivered**: Access can be taken away at once: a person who changes their password puts out whoever stole their session, and an account that loses the administrator role stops being an administrator at its next request.
+- **Why**: The API trusted the signed token and did not look at the account, so an open session could not be closed. A stolen session stayed open after a password change and could be renewed without limit. The renewal also copied the roles of the old token, so a removed administrator kept the access and could grant themselves the role again. The only cut-off was to rotate `JWT_SECRET` and redeploy the API, which signed everybody out.
 - **Definition of Done**:
-  - `POST /api/v1/auth/refresh` signs the new token with the roles stored for the account, not with those of the old token.
-  - A role granted or removed takes effect at the next renewal, and tests cover both cases.
-  - The production runbook updates the steps of the alert **Administrator role granted**.
+  - Each sign-in (password, Google, GitHub) opens a session stored in the database, and the token names it.
+  - Each authenticated request is refused with the usual `401` if its session is closed or expired, and authorization uses the roles stored for the account.
+  - A password change closes the other sessions of the account, and a reset or a deletion request closes all of them.
+  - A person can sign out, and sign out of all their devices.
+  - Expired sessions are removed from the database by themselves.
+  - Tests cover a role granted, a role removed and a session closed, each one at the next request.
+  - A recovered copy of the database does not open again a session that was closed after the copy.
+  - [auth.md](spec/modules/auth.md) no longer says that no account check is made per request, and the production runbook updates the steps of the alert **Administrator role granted**.
 - **Dependencies**: Iteration 30b.
-- **Risks**: A token already issued stays valid until it expires, so a removed administrator keeps the access for up to 2 hours. The emergency cut-off stays necessary for an immediate stop.
+- **Work of the front end** (the release does not need it):
+  - Call `POST /auth/logout` when the person signs out, and treat `401` as signed out. Until then, its sign-out only deletes the token of the browser.
+  - Offer "sign out of all devices" with `POST /auth/logout/all`.
+  - Tell the person to export the data before the deletion request, because the export is no longer possible after it.
+  - Correct the two texts of the account deletion that say that the sessions close in 2 hours at most. They close at once.
+  - Update its copy of the contract. If the answer of a deletion request is lost and the person repeats it, the second one gets `401`, and the front end signs out without the confirmation.
+- **Out of scope**: the list of devices with an open session, in [Iteration 30d](#iteration-30d-proposal-unscheduled-see-the-devices-with-an-open-session).
+- **Risks**: One more read per authenticated request, so its cost is measured. If the database does not answer, no authenticated request is served. The tokens issued before the release have no session, so everybody signs in again once. A return to the previous version accepts closed sessions again; the owner accepted it ([runbook](runbooks/production-observability.md#after-a-return-to-a-version-without-stored-sessions)).
 - **Prompt for /speckit.specify**:
   ```text
-  READ THE STORED ROLES ON SESSION RENEWAL
-  WHY: Renewing a session copies the roles of the old token, so an account that lost the administrator role keeps it for as long as it renews.
-  WHAT: Sign renewed tokens with the roles stored for the account, so that a granted or removed role takes effect at the next renewal.
+  KEEP THE SESSIONS IN THE DATABASE
+  WHY: The API trusts the signed token, so an open session cannot be closed: a stolen one survives a password change, and a removed administrator keeps the role while renewing.
+  WHAT: Store each session, check it and the stored roles on every authenticated request, close the sessions on password change, reset and account deletion, and let a person sign out of one or all devices.
+  ```
+
+## Iteration 30d (Proposal, unscheduled): See the Devices With an Open Session
+
+**Spec Module(s)**: [auth.md](spec/modules/auth.md)
+
+- **Status**: ⬜ Pending (proposal, 2026-12-25, from the specification of [Iteration 30c](#iteration-30c-keep-the-sessions-in-the-database)).
+- **Value delivered**: A person sees where their account is open and closes only the device that they do not recognise.
+- **Problem**: A person can sign out of this device or of all of them. They cannot see the others or choose one.
+- **To settle in specify**: what tells one device from another (the browser, an approximate place, the last use), because each of them is personal data that the sessions do not hold today, and how long it is kept.
+- **Dependencies**: Iteration 30c.
+- **Risks**: More personal data in the database, in the export and in the privacy policy.
+- **Prompt for /speckit.specify**:
+  ```text
+  SEE THE DEVICES WITH AN OPEN SESSION
+  WHY: Someone who suspects a stolen access can only close every session. They cannot see which device is not theirs.
+  WHAT: List the open sessions of the account with enough data to recognise each device, and let the person close one of them.
   ```
 
 ## Tooling: Per-User Rate Limiting on Authenticated Routes
 
 **Spec Module(s)**: [api-layer.md](spec/modules/api-layer.md), [auth.md](spec/modules/auth.md)
 
-- **Status**: Partially done (spec `specs/037-client-ip-rate-limit/`, commits `3e6eab1`, `a07c819`; not a numbered iteration — cross-cutting middleware with no product-behaviour change of its own). The per-user rate limiter on authenticated routes and the client-IP resolution are in place (`middlewares/rateLimiters.ts`), on top of the `authLimiter`/`registrationLimiter`/`passwordResetLimiter` introduced in Iterations 26 and 26b.
-- **Still open (`tasks.md`)**: route the request logger through the shared client-IP resolver (T007), run the quickstart validation (T009), and make sure rate limits are bypassed under test so runs stay fast and deterministic (T010).
+- **Status**: 🟡 Partial (commits `3e6eab1`, `a07c819`; not a numbered iteration — cross-cutting middleware with no product-behaviour change of its own). The per-user rate limiter on authenticated routes and the client-IP resolution are in place (`middlewares/rateLimiters.ts`), on top of the `authLimiter`/`registrationLimiter`/`passwordResetLimiter` introduced in Iterations 26 and 26b.
+- **Still open**: the end-to-end check that two clients have separate budgets. Its written steps have to be rewritten first, because they set `CF-Connecting-IP`, which is no longer read (see the decision of 2026-12-16 below). The request logger already takes the client IP from the shared resolver, and the limits are already bypassed under test.
 - **Dependencies**: Iteration 26 (`authLimiter`).
 - **Proposal (from the Iteration 45 planning, 2026-12-14, not yet decided; own PR; required before the API runs more than one replica)**: a shared store for the rate limiters.
   - Today `express-rate-limit` keeps its counters in the memory of each process.
@@ -933,7 +1014,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md), [family.md](spec/modules/family.md), [openapi.md](spec/modules/openapi.md), [plant-relation.md](spec/modules/plant-relation.md)
 
-- **Status**: Completed (2026-10-19, spec `specs/036-collaborator-role/`, commit `9025a82`)
+- **Status**: ✅ Delivered (2026-10-19, commit `9025a82`)
 - **Value delivered**: Enables secure community-driven catalog updates.
 - **Definition of Done**: `collaborator` role is recognized in authorization middleware and applied to catalog write endpoints.
 - **Implementation notes**: `collaborator` joins `admin` and the base `user` in `UserRoles` (`USER_ROLES`); it is a manageable role alongside `admin` (`MANAGEABLE_ROLES`), so Iteration 30b's role-management endpoint grants and revokes it too. `EnsureAuthentication` recognizes it, and the five catalog write endpoints (`POST`/`PATCH`/`DELETE` on Plants and Families) now authorize `admin` **or** `collaborator`; the OpenAPI descriptions state it.
@@ -950,6 +1031,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [family.md](spec/modules/family.md), [openapi.md](spec/modules/openapi.md)
 
+- **Status**: 🟡 Partial. Updating a family by id or slug is delivered. The `DELETE` endpoint is missing.
 - **Value delivered**: Simplifies API consumer usage by allowing slug-based updates and completes missing administrative endpoints.
 - **Progress**: `PATCH /families/{idOrSlug}` already resolves the id or slug inside `UpdateFamily` (Iteration 18); `DELETE` is still pending.
 - **Definition of Done**: Polymorphic `idOrSlug` lookup is extended to mutation routes (`PATCH`, `DELETE` Families). Since the administrative `DELETE /api/v1/families/:idOrSlug` usecase, controller, and repository routing are completely missing, this iteration includes implementing the full `DeleteFamily` application usecase, repository method, and Express router controller.
@@ -966,7 +1048,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [auth.md](spec/modules/auth.md), [plant.md](spec/modules/plant.md)
 
-- **Status**: Completed (2026-10-23, specs `specs/038-user-bookmarks/` and `specs/039-filter-plants-bookmarked/`, commits `656720a`, `3ce8631`)
+- **Status**: ✅ Delivered (2026-10-23, commits `656720a`, `3ce8631`)
 - **Value delivered**: Provides a high-performance productivity tool for users to bookmark favorite plants without causing document size bloat.
 - **Definition of Done**: Bookmarks are stored in a private `user_bookmarks` collection with CRUD endpoints.
 - **Implementation notes**: New `Contexts/Agro/Bookmarks` aggregate (`UserBookmarks`, one document per user) with its own `MongoUserBookmarksRepository` and the `user_bookmarks` collection + indexes created by migration `20261023120000-create-user-bookmarks-collection`. Endpoints under `/api/v1/bookmarks`: list (optional `include=plant` enriches each favorite with a plant summary), add a plant (`POST /bookmarks/plants`, idempotent — a repeat returns the existing reference), remove (`DELETE /bookmarks/plants/{plantId}`) and check presence (`GET /bookmarks/plants/{plantId}`). Each user sees only their own collection (privacy feature). OpenAPI publishes the routes and the `UserBookmarksResponse`/`CheckPlantBookmarkResponse` schemas.
@@ -984,9 +1066,9 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant.md](spec/modules/plant.md)
 
-- **Status**: Completed (2026-10-24, spec `specs/040-plant-like-counters/`, commit `24f090f`). Functionally complete and shipped; the spec's final verification steps (full `npm test`, format/lint/build, diff review) remain unchecked in `tasks.md`, so run them before the next release cut.
+- **Status**: ✅ Delivered (2026-10-24, commit `24f090f`). Its final verification steps (tests, format, lint and build) were left unchecked at the time; CI has run them on every pull request since.
 - **Value delivered**: Enables social popularity ranking without heavy query joins.
-- **Definition of Done**: Likes project as a read-only counter (`likesCount`) on the `Plant` aggregate. Dislikes (`dislikesCount`) are deferred to a later iteration — v1 covers likes only (decided 2026-10-23, see `specs/040-plant-like-counters/spec.md`).
+- **Definition of Done**: Likes project as a read-only counter (`likesCount`) on the `Plant` aggregate. Dislikes (`dislikesCount`) are deferred to a later iteration — v1 covers likes only (decided 2026-10-23).
 - **Implementation notes**: New `Contexts/Agro/PlantLikes` aggregate with the `plant_likes` collection (migration `20261023130000-create-plant-likes-collection`) recording one like per user per plant. `likesCount` is a read-only projection on the plant: stored on the document (default backfilled by `20261023140000-plants-likes-count-default`), surfaced in `PlantReadView`/`PLANT_FIELDS` and in the write responses, and never writable through any plant create/update path. Endpoints: `POST`/`DELETE /api/v1/plants/{plantId}/likes` (both idempotent, the counter never drops below zero) and `GET /api/v1/plants/{plantId}/likes/me`. OpenAPI and three acceptance features (`like-plant`, `check-plant-like`, `likes-count-projection`) cover it.
 - **Dependencies**: None.
 - **Risks**: Syncing projected counters with individual interaction events.
@@ -1005,7 +1087,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant.md](spec/modules/plant.md), [validation.md](spec/modules/validation.md), [openapi.md](spec/modules/openapi.md)
 
-- **Status**: Completed (2026-11-13, spec `specs/059-optional-plant-sowing/`)
+- **Status**: ✅ Delivered (2026-11-13)
 - **Value delivered**: Enables cataloging non-seed and vegetatively propagated plants.
 - **Definition of Done**: `Plant` aggregate sowing block is refactored to be optional.
 - **Dependencies**: Iteration 12.
@@ -1022,6 +1104,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [bed.md](spec/modules/bed.md), [plant.md](spec/modules/plant.md)
 
+- **Status**: ⬜ Pending. The hemisphere of a location only reaches the anomaly outlook.
 - **Value delivered**: Ensures global users receive accurate planting calendars without duplicating catalog data.
 - **Definition of Done**: If the applicable hemisphere is `'south'`, crop calendars shift by 6 months dynamically in-memory.
 - **Note (2026-11-02, from the Iteration 29 re-spec)**: the hemisphere driving the shift comes from the bed's snapshotted geography (the `Location` chosen at creation), not the `User` profile, which no longer holds geographic fields. A calendar previewed without a bed uses a chosen `Location`.
@@ -1038,6 +1121,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant-relation.md](spec/modules/plant-relation.md), [modules-map.md](spec/modules/modules-map.md)
 
+- **Status**: ✅ Delivered.
 - **Value delivered**: Establishes the core data structure for biological synergies.
 - **Definition of Done**: `PlantRelation` aggregate and repository (`plant_relations` collection) are created.
 - **Dependencies**: None.
@@ -1053,6 +1137,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant-relation.md](spec/modules/plant-relation.md), [api-layer.md](spec/modules/api-layer.md)
 
+- **Status**: ✅ Delivered.
 - **Value delivered**: Allows authorized users to manage the companion planting graph.
 - **Definition of Done**: Write APIs for `PlantRelation` are implemented, restricted to Admin/Collaborator roles.
 - **Dependencies**: Iteration 31, Iteration 37.
@@ -1072,7 +1157,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [api-layer.md](spec/modules/api-layer.md), [openapi.md](spec/modules/openapi.md)
 
-- **Status**: Completed (features `041-anomaly-domain` and `042-anomaly-encyclopedic-content`: spec module [knowledge.md](spec/modules/knowledge.md) delivered; `Anomaly` bounded context with public-read / curator-write CRUD, soft-delete, unique-slug index, visual `SupportResource` attachments, differential diagnosis `confusedWith` pointers, and a one-directional `Plant.anomalies` slug list validated at write time; collection and endpoints fully implemented).
+- **Status**: ✅ Delivered (features `041-anomaly-domain` and `042-anomaly-encyclopedic-content`: spec module [knowledge.md](spec/modules/knowledge.md) delivered; `Anomaly` bounded context with public-read / curator-write CRUD, soft-delete, unique-slug index, visual `SupportResource` attachments, differential diagnosis `confusedWith` pointers, and a one-directional `Plant.anomalies` slug list validated at write time; collection and endpoints fully implemented).
 - **Value delivered**: Unifies crop diagnosis (pests, diseases, disorders) into a central database.
 - **Definition of Done**: `Anomaly` aggregate, collection, and Admin/Collaborator CRUD endpoints are fully implemented. Spec module [knowledge.md](spec/modules/knowledge.md) is documented.
 - **Dependencies**: None.
@@ -1088,7 +1173,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
 
-- **Status**: Completed (feature `043-gardeninput-domain`: `GardenInput` bounded context with public-read / curator-write CRUD, soft-delete, unique-slug index, structured recipes, dosage, and linkability; collection and endpoints fully implemented).
+- **Status**: ✅ Delivered (feature `043-gardeninput-domain`: `GardenInput` bounded context with public-read / curator-write CRUD, soft-delete, unique-slug index, structured recipes, dosage, and linkability; collection and endpoints fully implemented).
 - **Value delivered**: Catalogs organic remedies, treatments, and bio-stimulants with structured recipes.
 - **Definition of Done**: `GardenInput` aggregate and CRUD endpoints are fully implemented.
 - **Dependencies**: None.
@@ -1167,6 +1252,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
 
+- **Status**: ⬜ Pending. A garden input holds its dilution as text only.
 - **Value delivered**: Eliminates crop-burn risk via precise, local spray-tank volumetric dilutions.
 - **Definition of Done**: An application utility service calculates dilution formulas based on spray tank volume (L) and ratio strings (`1:N`).
 - **Dependencies**: Iteration 40.
@@ -1257,7 +1343,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Dependencies**: Iterations 43 and 44.
 - **Also in scope (from Iteration 43b)**: an alert for MongoDB or Kafka unreachable; whether `host.name` stays a metric label (Railway gives each deploy a new host name, which would start new series); an instance id per replica, so two replicas do not write the same series; and the metric export interval and the 5xx alert threshold, tuned with real traffic.
 - **Risks**: The free tier's ingestion limits; the spec sizes the volume and the sampling against them.
-- **Status**: ✅ Delivered 2026-12-15. Release A merged (PR #143) and deployed in dev and prod; release B on branch `128-drop-logs-collection`. Release A (spec `specs/126-otel-prod-export/`): all gates, the local quickstart checks and the local alert test (MongoDB and Kafka unreachable fired) passed. Shipped in code: the file and MongoDB log outputs and their two dependencies removed; masked JSON console lines with `NODE_ENV=production`; every raw console writer routed through the logger (`no-console` lint); the environment gate (`local` default, a deployed process needs `dev` or `prod`) and the instrumentation check; `service.instance.id` from `RAILWAY_REPLICA_ID` on metrics only, no host detector; the dependency heartbeat gauge and three new alert rules (MongoDB and Kafka unreachable, MongoDB connection failed at start); dashboards and rules filtered by environment, with `npm run grafana:upload` for Grafana Cloud; constitution 1.12.0. See the [production runbook](runbooks/production-observability.md).
+- **Status**: ✅ Delivered 2026-12-15. Release A merged (PR #143) and deployed in dev and prod; release B on branch `128-drop-logs-collection`. Release A: all gates, the local quickstart checks and the local alert test (MongoDB and Kafka unreachable fired) passed. Shipped in code: the file and MongoDB log outputs and their two dependencies removed; masked JSON console lines with `NODE_ENV=production`; every raw console writer routed through the logger (`no-console` lint); the environment gate (`local` default, a deployed process needs `dev` or `prod`) and the instrumentation check; `service.instance.id` from `RAILWAY_REPLICA_ID` on metrics only, no host detector; the dependency heartbeat gauge and three new alert rules (MongoDB and Kafka unreachable, MongoDB connection failed at start); dashboards and rules filtered by environment, with `npm run grafana:upload` for Grafana Cloud; constitution 1.12.0. See the [production runbook](runbooks/production-observability.md).
   - **Done, owner (prod cut-over, confirmed 2026-12-15)**: prod OTLP token, prod variables and start commands, Cloud datasource UIDs, both environments deployed (prod live with release 2.0.0), `npm run grafana:upload`. Alerts notify through a Telegram contact point set up by hand (see the runbook's [Alert notifications](runbooks/production-observability.md#alert-notifications)).
   - **Release B (2026-12-15)**: migration `20261215230000-drop-logs-collection` drops `logs` (`down` recreates it empty with its TTL index; dropped entries cannot be restored). Runbook pre-check passed on 2026-12-15: in dev all four services run a commit after release A and the newest `logs` entry is 2026-12-15T00:28Z, before it; in prod three services run v2.0.1 and the outbox worker runs `8badaf9e` (after release A, not redeployed by its watch paths), and the newest `logs` entry is 2026-12-15T04:50Z, before the API's release A deploy (2026-12-15 21:01Z).
   - **Follow-up, one week after the prod deploy (does not block closing)**: compare the weekly logs GB, traces GB and active series with the free-tier limits; review the 5xx threshold; compare `RAILWAY_REPLICA_ID` before and after one redeploy; compare p95 read and write latency with the 100 ms and 150 ms budgets.
@@ -1273,6 +1359,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
+- **Status**: ⬜ Pending (proposal).
 - **Value delivered**: Another service could log the same way (field names, error shape, OTLP export, console format) by installing one package, and the logger gets its own versioned tests.
 - **Definition of Done**: The `buildLogger`/`AppLogger` interface, the OTLP and console formats and the telemetry start and stop live in a package with its own repository, CI and semantic versions; this API installs it and keeps no copy. App-specific pieces (the MongoDB transport until Iteration 45, the request log fields) stay in the API.
 - **Dependencies**: Iteration 45, which removes the file and MongoDB transports and settles the production console format; extracting earlier would publish an interface that is about to change.
@@ -1372,8 +1459,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
-- **Spec**: `specs/143-sensitive-account-alerts/`.
-- **Status**: ✅ Delivered 2026-12-23 on branch `143-sensitive-account-alerts` (proposed 2026-12-21). The owner's manual check of the rules and the dashboard on the local stack, and the upload to Grafana Cloud after the deploy, are pending.
+- **Status**: 🟡 Partial. Delivered on 2026-12-23 on branch `143-sensitive-account-alerts` (proposed 2026-12-21). **Pending, owner**: the manual check of the rules and the dashboard on the local stack. The rules are in Grafana Cloud since 2026-12-25.
 - **Value delivered**: Granting the administrator role, or a burst of new accounts or password-reset emails, raises an alert, and every change of roles leaves an entry that says who changed what.
 - **Why**: Sign-in, registration, password changes and account deletion already write an `info` entry, but `ChangeUserRoles` writes none: a new administrator leaves no trace in the logs. The registration and password-reset limiters count per address (5 in 15 minutes), so a burst spread over many addresses never trips them and nothing counts them overall, while each request may send an email.
 - **Definition of Done**:
@@ -1386,7 +1472,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Follow-ups**:
   - By 2027-02-28, review both thresholds of 20 against real traffic. Adjust the rule file, the runbooks and the module spec together.
   - A slow trickle can spend the daily email quota without an alert: [Iteration 45l](#iteration-45l-proposal-unscheduled-daily-alert-on-the-email-quota).
-  - A removed administrator keeps the role while the session is renewed: [Iteration 30c](#iteration-30c-proposal-unscheduled-read-the-stored-roles-on-session-renewal).
+  - A removed administrator kept the role while the session was renewed: solved in [Iteration 30c](#iteration-30c-keep-the-sessions-in-the-database), where a role change applies at the next request.
 - **Prompt for /speckit.specify**:
   ```text
   LOG AND ALERT ON SENSITIVE ACCOUNT CHANGES
@@ -1398,6 +1484,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md), [openapi.md](spec/modules/openapi.md)
 
+- **Status**: ⬜ Pending (proposal).
 - **Value delivered**: A blocked script injection (a Content Security Policy violation) or an unexpected error in a user's browser reaches Grafana next to the API logs, instead of staying in that browser's console.
 - **Why**: The front enforces a Content Security Policy in production, but a violation is only visible in the browser that hit it. Its unexpected errors are reported with `console.error` and are lost too. Both are the only signal of an attack or a breakage that happens on the client side.
 - **Definition of Done**:
@@ -1418,6 +1505,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
 
+- **Status**: ⬜ Pending (proposal).
 - **Value delivered**: A slow trickle of registrations and password-reset requests raises an alert before it spends the day's emails, so real users keep receiving their activation and reset emails.
 - **Why**: The rules of Iteration 45j fire above 20 requests of one kind in 15 minutes. Resend's free plan allows 100 emails a day. With 19 registrations every 15 minutes, the quota is gone in 75 to 90 minutes and no rule fires.
 - **Definition of Done**:
@@ -1507,6 +1595,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md)
 
+- **Status**: ✅ Delivered. The collection comes from the migration `20261114120000-create-outbox-collection`.
 - **Value delivered**: Adds a **reliability** layer to the existing in-process event bus: a database staging area so events survive crashes and are delivered at-least-once (no ghost events, no lost events). The `EventBus` port and its consumers from Iterations 45c–45d are unchanged.
 - **Definition of Done**: An `outbox` collection is added to MongoDB schema.
 - **Dependencies**: Iteration 45d.
@@ -1554,6 +1643,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md)
 
+- **Status**: ✅ Delivered. `OutboxWatchdog` runs in the outbox worker.
 - **Value delivered**: Gives the standalone outbox worker (Iteration 48) **automatic recovery from an _alive-but-stuck_ state** — process up, change stream silently dead, no forwards progressing — which today nothing detects or fixes. The worker is a Singleton (exactly 1 replica), so a silent stall has no second replica to cover it. The worker already `process.exit(1)`s on `uncaughtException`, `unhandledRejection` and `start()` failure, cases the hosting platform's restart policy already recovers; the only uncovered gap is the stall with **no crash**. This iteration closes it with a **watchdog that turns "stuck" into "crash"**: an in-process timer that, when the tailer has not made progress within a configured window (distinguishing a quiet-but-healthy idle worker from a stuck one), logs and calls `process.exit(1)`, letting the platform restart policy bring the worker back. Resume token + fallback catch-up mean a restart loses nothing.
 - **Why this shape (Railway deployment reality)**: The API and the worker run as **separate Railway services**. Railway does **not** run continuous HTTP liveness probes against a running service — its `healthcheckPath` is evaluated **only at deploy time** to gate zero-downtime traffic switching, and a worker serves no traffic. The only thing that restarts an already-running Railway service is the **restart policy, which fires on process exit (code ≠ 0)**. A `/health` endpoint returning non-2xx would therefore trigger **no automatic restart** on Railway, and a worker service typically exposes no public networking to poll anyway. Self-exit is the platform-idiomatic recovery mechanism here; an HTTP endpoint is not.
 - **Definition of Done**: The worker (`src/apps/outboxWorker/`) runs a watchdog that reads tailer liveness state (`running`, timestamp of the most recent successful forward) through the existing `OutboxTailer` seam (or a small status port) **without coupling the watchdog to the change-stream internals**. When the tailer is not running, or a forward-progress deadline elapses while there is pending work (idle ≠ stuck — a quiet outbox with no new events must **not** trip it), the watchdog logs a diagnostic and calls `process.exit(1)`. The stall threshold is configurable (e.g. `OUTBOX_WORKER_STALL_TIMEOUT_MS`) and documented, along with the expectation that the Railway restart policy performs recovery. Graceful shutdown (`SIGTERM`/`SIGINT`) stops the watchdog cleanly. No HTTP server and no exposed port are added.
@@ -1603,7 +1693,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ## Iteration 50: Implement Consumer Idempotence with TTL Store
 
-**Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md), [specs/071-consumer-idempotence-ttl/spec.md](../specs/071-consumer-idempotence-ttl/spec.md)
+**Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md)
 
 - **Status**: ✅ Delivered (2026-11-16, branch `071-consumer-idempotence-ttl`). Standalone `consumerWorker` app (`src/apps/consumerWorker/`) subscribes to `agro.domain.events` and dedups via a TTL-backed `processed_events` collection (migration `20261116120000-create-processed-events-collection`, TTL 14 days ≥ 7-day topic retention). Each event is claimed and the counter side-effect applied inside one `MongoUnitOfWork` transaction; re-deliveries are skipped as no-ops. The like/unlike counter was migrated off the API's in-process bus onto this consumer; the API's `plant.liked`/`plant.unliked` subscriptions were removed. Deployed on Railway as `dev-consumer-worker`. The Kafka consumer group was renamed from the feature-specific default to the domain-level `agro-domain-events-consumer` (see [Iteration 50b](#iteration-50b-consumer-dispatch-registry-and-event-fan-out) for the one-worker-many-handlers rationale).
 - **Value delivered**: Protects asynchronous side-effects against duplicate message processing.
@@ -1620,10 +1710,10 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 ## Iteration 50b: Consumer Dispatch Registry and Event Fan-Out
 
-**Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md), [specs/072-consumer-dispatch-registry/spec.md](../specs/072-consumer-dispatch-registry/spec.md)
+**Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md)
 
 - **Status**: ✅ Delivered (2026-11-17, branch `072-consumer-dispatch-registry`). Enabling refactor; no new business behavior. `ConsumerWorkerApp.eachMessage` now delegates every parsed `KafkaDomainEventEnvelope` to a single injected `ConsumerDispatcher` that fans it out to all registered consumers whose declared `eventNames` match. Adding a reaction is now "write a handler + append one key to `CONSUMER_REGISTRATIONS`" — the worker's start/stop lifecycle is untouched.
-- **Problem**: `ConsumerWorkerApp.start()` wired a **single** handler by hand (`container.resolve('plantLikesCounterConsumer')` → `plantLikesCounterConsumer.handle(envelope)`). Every new reaction (the bed-deletion cascade in [Iteration 51b](#iteration-51b-migrate-bed-deletion-crop-cascade-to-async-kafka-consumer), SeedBatch stock in [Iteration 76](#iteration-76-decrement-seedbatch-stock-and-handle-grace-period-refunds-via-kafka-consumers), the Reminder consumers in Iterations 80–82) would otherwise require editing the worker's lifecycle code, which does not scale and couples the app shell to each domain reaction.
+- **Problem**: `ConsumerWorkerApp.start()` wired a **single** handler by hand (`container.resolve('plantLikesCounterConsumer')` → `plantLikesCounterConsumer.handle(envelope)`). Every new reaction (the bed-deletion cascade in [Iteration 51b](#iteration-51b-migrate-bed-deletion-crop-cascade-to-async-kafka-consumer), the seed stock then planned and later replaced by [Iteration 52](#iteration-52-seed-lots-sowing-holes-and-germination-ratio), the Reminder consumers in Iterations 80–82) would otherwise require editing the worker's lifecycle code, which does not scale and couples the app shell to each domain reaction.
 - **Value delivered**: Adding an async reaction becomes "write a handler class + register one row", with **zero** changes to `ConsumerWorkerApp`. Mirrors the API-side `EVENT_SUBSCRIPTIONS` registry pattern established in Iterations 45c–45d, bringing the Kafka consumer side to parity with the in-process bus.
 - **Definition of Done** (all met):
   - A `DomainEventConsumer` interface + `ConsumerDispatcher` (in `src/Contexts/shared/application/consumers/`) receive each parsed `KafkaDomainEventEnvelope` and fan it out to **all** matching registered consumers; `ConsumerWorkerApp` resolves and delegates to the single `consumerDispatcher` instead of a hardcoded consumer.
@@ -1647,7 +1737,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md)
 
-- **Status**: Delivered (branch `073-progressive-retry-dlq`, 2026-11-17). The `consumerWorker` moved to an `eachBatch` loop with manual offset resolution; retryable failures republish up a fixed ladder (`retry.5s → retry.30s → retry.5m`, attempt count in Kafka headers) with non-blocking pause+seek+timed-resume delay gating; exhausted budgets, non-retryable domain-validation errors, and corrupt attempt counts route to `agro.domain.events.dlq` with failure metadata and exactly one `domain-event.dead-lettered` structured-log alert. Retry state is Kafka-header-only (no Mongo schema change). The administrative **DLQ replay tool** remains deferred / out of scope.
+- **Status**: ✅ Delivered (branch `073-progressive-retry-dlq`, 2026-11-17). The `consumerWorker` moved to an `eachBatch` loop with manual offset resolution; retryable failures republish up a fixed ladder (`retry.5s → retry.30s → retry.5m`, attempt count in Kafka headers) with non-blocking pause+seek+timed-resume delay gating; exhausted budgets, non-retryable domain-validation errors, and corrupt attempt counts route to `agro.domain.events.dlq` with failure metadata and exactly one `domain-event.dead-lettered` structured-log alert. Retry state is Kafka-header-only (no Mongo schema change). The administrative **DLQ replay tool** remains deferred / out of scope.
 - **Value delivered**: Secures event processing against transient drops and poison pills without blocking partitions.
 - **Definition of Done**: Processing failures are redirected to progressive retry topics (`retry.5s`) and eventually to a DLQ.
 - **Dependencies**: Iteration 50.
@@ -1743,7 +1833,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md), [reminders.md](spec/modules/reminders.md), [observability-pipeline.md](spec/modules/observability-pipeline.md), [auth.md](spec/modules/auth.md)
 
-- **Status**: ✅ Delivered (2026-12-24, branch `145-prevent-event-loss`, [spec](../specs/145-prevent-event-loss/spec.md), [plan](../specs/145-prevent-event-loss/plan.md)). One pull request with Iteration 51e.
+- **Status**: ✅ Delivered (2026-12-24, branch `145-prevent-event-loss`). One pull request with Iteration 51e.
 - **Value delivered**: Every change that announces an event produces its effect: the reminders of a crop that was removed go away, the crops of a deleted bed are retired. A failure delays the effect, or an alert tells about it.
 - **Problem**: The outbox worker recovered its backlog by id (`_id > lastForwardedId`) and only when the change stream could not resume. An event stored after another one with a higher id, or skipped by the stream, was never sent, and the watchdog did not see it either, because it compared ids too. One event that the broker refused also stopped all the events after it.
 - **Outcome**:
@@ -1765,19 +1855,37 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [persistence.md §5.10](spec/modules/persistence.md#510-backups-and-recovery), [event-bus.md](spec/modules/event-bus.md), [auth.md §7.1](spec/modules/auth.md), [location-sharing.md](spec/modules/location-sharing.md)
 
-- **Status**: 🟡 Code done (2026-12-25, branch `147-database-backups`). **Pending, owner**: first setup in production, first real copy, alerts and the timed rehearsal of a recovery. The iteration closes with the rehearsal.
+- **Status**: ✅ Delivered (2026-12-26). In production since 2026-12-25 (release 2.2.0), with its alerts, and rehearsed the same day. The owner checked the first copy made by the schedule (2026-12-26, 03:15 UTC): it is correct.
 - **Value delivered**: If the database is lost or damaged, the growers recover their gardens as they were at most about a day before.
-- **Problem**: Production runs on the free plan of Atlas, which makes no backups. A mistake or the loss of the cluster would destroy every garden for ever.
+- **Problem**: The database provider makes no backups for a cluster of this size. A mistake or the loss of the cluster would destroy every garden for ever.
 - **Outcome** ([ADR 0009](adr/0009-encrypted-backups-outside-the-database-provider.md)):
   - A daily process copies the whole database at one single moment, encrypts it and stores it in Cloudflare R2 for about 30 days.
   - Commands restore a copy on a computer, load it into an empty database, mark again the accounts to delete and cancel old passwords.
   - Four alerts: no copy in 26 hours, a copy with far fewer records, a copy that could not be compared, and a reminder every 3 months to restore one.
   - The outbox worker discards by itself a saved position that a recovery made invalid.
   - Runbook: [database-backup-and-recovery.md](runbooks/database-backup-and-recovery.md).
-- **Checked on Atlas (2026-12-25)**: a dry run on the free development cluster read 28 collections and 8,060 documents at one single moment in 6.6 s.
+- **Checked on Atlas (2026-12-25)**: a dry run on the development cluster read 28 collections and 8,060 documents at one single moment in 6.6 s.
+- **Rehearsed on production (2026-12-25)**: data was changed in the application on purpose. Then the owner stopped the services, deleted the production database and loaded the last copy into the same cluster. The 28 collections, 6,082 documents and every index matched, the application showed the data as before the changes, and a new copy was stored. The services were stopped for about 8 minutes, from 07:55 to 08:03 (CET). **Not rehearsed**: a new cluster with a change of the variables in Railway, and the commands that mark accounts and cancel passwords.
 - **Accepted by the owner (2026-12-25)**: the data of an erased account and the invited emails can stay in the encrypted copies for up to about 30 days; a recovery loses up to about 24 hours; the key is checked by hand every 3 months.
 - **Later, unscheduled**: the local and CI image of MongoDB is 7.0 and production runs 8.0, so the local image could move to 8.0.
 - **Dependencies**: Iterations 45 (alerts), 48, 51f, 91 and 94.
+
+## Iteration 51h (Proposal, unscheduled): Repeat After a Recovery the Changes That the Copy Does Not Have
+
+**Spec Module(s)**: [persistence.md §5.10](spec/modules/persistence.md#510-backups-and-recovery), [auth.md §7.1](spec/modules/auth.md), [location-sharing.md](spec/modules/location-sharing.md)
+
+- **Status**: ⬜ Pending (proposal, 2026-12-25, from the first rehearsal of a recovery).
+- **Value delivered**: After a recovery, an erased account stays erased, a stolen password stays useless and an ended access stays ended, with no identifiers copied by hand in the middle of an emergency.
+- **Problem**: The load prints four log queries. The operator runs them, copies each account into two commands, and corrects the roles and the shared accesses by hand in the database. It is slow and easy to get wrong when there are many changes.
+- **To settle in specify**: how the command reads the logs (a credential that only reads them), what it does when the logs do not reach the date of the copy, and whether it applies everything or asks for each kind of change. It always shows the list and asks before writing.
+- **Dependencies**: Iteration 51g.
+- **Risks**: A log entry that is missing looks like no change. The command must say from when to when it read, and stop if the logs do not cover that time.
+- **Prompt for /speckit.specify**:
+  ```text
+  REPEAT AFTER A RECOVERY THE CHANGES THAT THE COPY DOES NOT HAVE
+  WHY: A recovery brings back erased accounts, old passwords, old roles and ended accesses. Repeating those changes by hand is slow and easy to get wrong in an emergency.
+  WHAT: One command that reads from the logs the changes made after the copy (deletion requests, passwords, administrator roles and accesses to shared gardens), shows the list and applies it after a confirmation. It stops if the logs do not cover the time since the copy.
+  ```
 
 ---
 
@@ -1814,6 +1922,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [spatial.md](spec/modules/spatial.md)
 
+- **Status**: ✅ Delivered. The distance lives in `CropSpatialService`.
 - **Value delivered**: Provides the math foundation for spacing validation.
 - **Definition of Done**: `SpatialService` calculates distances between crops based on mature spacing constraints.
 - **Dependencies**: None.
@@ -1829,6 +1938,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [spatial.md](spec/modules/spatial.md)
 
+- **Status**: ⬜ Pending. Nothing snaps to cells yet.
 - **Value delivered**: Supports highly optimized urban Square Foot Gardening layouts.
 - **Definition of Done**: Continuous centimeter placements snap to virtual 30cm cell centers if `isSfg` is enabled.
 - **Dependencies**: Iteration 56.
@@ -1875,6 +1985,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [spatial.md](spec/modules/spatial.md), [bed.md](spec/modules/bed.md)
 
+- **Status**: ⬜ Pending. A bed stores no volume and no depth.
 - **Value delivered**: Prevents root-bound stress and soil exhaustion in pot gardening, with the measurements a gardener actually knows: a pot is bought by its diameter and its litres, not by its depth.
 - **Container model (decided 2026-12-10 with the owner; replaces the earlier `volumeLiters` + `depthCm` instead of width/height; the footprint comes from 58a)**:
   - **Footprint**: the bed's shape and size from [Iteration 58a](#iteration-58a-round-beds-and-an-extensible-bed-shape) (a round pot is a `circle` whose `width`/`height` is its diameter; a planter is a rectangle).
@@ -1890,11 +2001,11 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   WHAT: Using the bed shape and size from Iteration 58a as the footprint, a container bed requires volumeLiters and accepts an optional measured depthCm; without it the depth is estimated from litres and footprint area with a fixed taper factor and reported as estimated. SpatialService compares the plant's root depth with that depth (orientative when estimated) and tracks total soil capacity against volumeLiters. Follow bed.md §5.2.
   ```
 
-## Iteration 58c (Proposal): Greenhouses on the Location Layout
+## Iteration 58c: Greenhouses on the Location Layout
 
 **Spec Module(s)**: [location.md](spec/modules/location.md), [bed.md](spec/modules/bed.md), [spatial.md](spec/modules/spatial.md)
 
-- **Status**: Proposal from the front end (2026-12-11), accepted in principle. Specified, planned and implemented 2026-12-15 on branch `127-layout-greenhouses` ([spec](../specs/127-layout-greenhouses/spec.md), [plan](../specs/127-layout-greenhouses/plan.md)); merged into `develop`. Open questions settled with the owner: the environment stays one stored field, set to `greenhouse` by any write that leaves a bed inside a greenhouse, `409` on changing it while inside, never reset when the bed leaves or the greenhouse goes (the front end patches it); the combined batch replaces `beds-layout` with `PATCH /locations/{id}/layout` (`{ beds, greenhouses }`, every spatial conflict `409`); deleting or unplacing a greenhouse leaves its beds unchanged (deleting the parent location cascades to both, soft-deleting the greenhouse and its beds via Iteration 51d).
+- **Status**: ✅ Delivered. Proposal from the front end (2026-12-11), specified, planned and implemented 2026-12-15 on branch `127-layout-greenhouses`; merged into `develop`. Open questions settled with the owner: the environment stays one stored field, set to `greenhouse` by any write that leaves a bed inside a greenhouse, `409` on changing it while inside, never reset when the bed leaves or the greenhouse goes (the front end patches it); the combined batch replaces `beds-layout` with `PATCH /locations/{id}/layout` (`{ beds, greenhouses }`, every spatial conflict `409`); deleting or unplacing a greenhouse leaves its beds unchanged (deleting the parent location cascades to both, soft-deleting the greenhouse and its beds via Iteration 51d).
 - **Value delivered**: A grower draws their greenhouse on the location canvas and puts beds in it; those beds count as greenhouse beds everywhere without setting it bed by bed.
 - **Front-end proposal**:
   - New resource inside a location: a greenhouse with `id`, `name`, `width`, `height`, `shape` (the 58a object; only `rectangle` in this iteration), `position` (nullable: not placed) and `rotation`. Own CRUD with ETag/If-Match like beds. Leave room for other structure types later (e.g. a type field with value `greenhouse`) without implementing them.
@@ -1963,8 +2074,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md), [location.md](spec/modules/location.md), [spatial.md](spec/modules/spatial.md), [openapi.md](spec/modules/openapi.md)
 
-- **Status**: ✅ Delivered (2026-12-22, branch `141-bed-relocation-semantics`, PR #171; contract descriptions completed in PR #173). Only `container` and `seedbed` beds change location; any other type answers `409` `immovableBedType`. See [bed.md](spec/modules/bed.md).
-  - **Gap (found 2026-12-23)**: no domain event records a relocation, although this Definition of Done asks for a trace in "bed history / domain events" and the OpenAPI description of `PATCH /beds/{id}` says it is "tracked via domain events". Either record the event or correct the contract.
+- **Status**: 🟡 Partial. Delivered on 2026-12-22 (branch `141-bed-relocation-semantics`, PR #171; contract descriptions completed in PR #173), except the trace of a relocation (see the gap below). Only `container` and `seedbed` beds change location; any other type answers `409` `immovableBedType`. See [bed.md](spec/modules/bed.md).
+  - **Gap (found 2026-12-23)**: no domain event records a relocation, although this Definition of Done asks for a trace in "bed history / domain events" and the OpenAPI description of `PATCH /beds/{id}` says it is "tracked via domain events". Decided on 2026-12-26: correct the contract and this Definition of Done, without a new event.
 - **Value delivered**: Clear, safe, and fully documented behavior when moving a bed (e.g., a container or movable bed) between locations via `PATCH /api/v1/beds/{id}`.
 - **Why**: `PATCH /api/v1/beds/{id}` accepts a new `locationId`, but the domain and OpenAPI contract do not define what happens to location-dependent state (coordinates, rotation, collisions, greenhouse placement, crop history, and layout versions). Gardeners moving pots between terraces and gardens need predictable layout outcomes.
 - **Definition of Done**:
@@ -1988,6 +2099,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [spatial.md](spec/modules/spatial.md)
 
+- **Status**: ✅ Delivered. Two crops on one point answer `409`.
 - **Value delivered**: Prevents impossible physical realities without frustrating the user with overly strict spacing errors.
 - **Definition of Done**: Exact geometric collisions of 0cm throw hard domain exceptions.
 - **Dependencies**: Iteration 58.
@@ -2003,6 +2115,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [spatial.md](spec/modules/spatial.md)
 
+- **Status**: ⬜ Pending. The API still refuses a spacing overlap with `409`, and returns no `ecologicalReport`.
 - **Value delivered**: Provides flexible layout feedback without halting user actions.
 - **Definition of Done**: Spacing and boundary validation failures are returned as advisory warnings inside the `ecologicalReport`.
 - **Dependencies**: Iteration 59.
@@ -2022,6 +2135,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Maps localized shadows to optimize crop placements.
 - **Definition of Done**: `shadeZones` bounding boxes are added to `Bed` schema.
 - **Dependencies**: None.
@@ -2037,6 +2151,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [spatial.md](spec/modules/spatial.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Prevents solar stress by matching crops to their ideal light conditions.
 - **Definition of Done**: `SpatialService` resolves (x,y) exposure and compares it against `Plant` light traits to generate warnings.
 - **Dependencies**: Iteration 61.
@@ -2052,6 +2167,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [spatial.md](spec/modules/spatial.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Enables dense permacultural designs like Three Sisters guilds.
 - **Definition of Done**: Spatial engine incorporates biological `stratum` types to bypass overlap warnings for different vertical zones.
 - **Dependencies**: Iteration 60.
@@ -2067,6 +2183,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [spatial.md](spec/modules/spatial.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Supports high-density synergistic plantings naturally.
 - **Definition of Done**: Mature spacing requirements are scaled down by 20% for strong beneficial companions in the spatial math.
 - **Dependencies**: Iteration 63.
@@ -2103,6 +2220,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [openapi.md](spec/modules/openapi.md), [bed.md](spec/modules/bed.md)
 
+- **Status**: ⬜ Pending. The endpoint does not exist.
 - **Value delivered**: Optimizes network footprint during rapid visual Drag & Drop edits.
 - **Definition of Done**: `POST /api/v1/beds/:id/layout/validate` runs spatial engine in-memory with 0 writes and ignores SeedBank checks.
 - **Dependencies**: Iteration 60, Iteration 62.
@@ -2118,6 +2236,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [openapi.md](spec/modules/openapi.md), [bed.md](spec/modules/bed.md)
 
+- **Status**: ⬜ Pending. The endpoint does not exist. The crop batches of [Iteration 84t](#iteration-84t-crop-batch-contract-for-the-plan-editor) cover part of the need.
 - **Value delivered**: Consolidates grid modifications into safe, atomic operations and makes layout saves safe against concurrent edits.
 - **Definition of Done**: `PUT /api/v1/beds/:id/layout` clears active instances and persists new coordinates in a single ClientSession transaction. It checks no seed stock: packets carry no quantity ([Iteration 52](#iteration-52-seed-lots-sowing-holes-and-germination-ratio)). It requires `If-Match: "<bed version>"` like the other bed writes (missing or `*` → `428`, malformed → `400`, outdated → `412`), bumps the bed `version` and returns the new `ETag`. The version check runs before any layout validation, and the conditional write on the bed is part of the same transaction.
 - **Dependencies**: Iteration 24, Iteration 66.
@@ -2134,6 +2253,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Guarantees ultra-fast O(1) reads for layout retrieval.
 - **Definition of Done**: Batch save endpoint pre-calculates warnings and stores them natively on Bed/Instance documents. GET routes read these snapshots directly.
 - **Dependencies**: Iteration 67.
@@ -2149,6 +2269,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [event-bus.md](spec/modules/event-bus.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Triggers safe asynchronous side-effects (like reminder recalculation) without blocking the HTTP thread.
 - **Definition of Done**: Batch save endpoint writes `BedLayoutSaved` event to outbox, which streams to Kafka. The event payload must explicitly segregate `addedInstances` (newly placed plants) from `movedInstances` (re-positioned existing plants) so that mere spatial reorganization on the UI Canvas is not treated as new sowing.
 - **Dependencies**: Iteration 47, Iteration 68.
@@ -2168,7 +2289,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md)
 
-- **Status**: ✅ Delivered (2026-12-18, branch `132-cultivation-log`, merged into `develop` in commit `5d280955`, [spec](../specs/132-cultivation-log/spec.md)). `CultivationLogEntry` records seven types of work on a bed or on a crop. An entry never changes, its owner can delete it, and it outlives the crop, the bed and the catalog items it names. A crop entry takes its bed from the crop's own history. The personal data export and the account erasure cover the log. The unused `Agro` events draft was removed. The endpoints came with Iteration 72. Rules in [cultivation-logs.md](spec/modules/cultivation-logs.md).
+- **Status**: ✅ Delivered (2026-12-18, branch `132-cultivation-log`, merged into `develop` in commit `5d280955`). `CultivationLogEntry` records seven types of work on a bed or on a crop. An entry never changes, its owner can delete it, and it outlives the crop, the bed and the catalog items it names. A crop entry takes its bed from the crop's own history. The personal data export and the account erasure cover the log. The unused `Agro` events draft was removed. The endpoints came with Iteration 72. Rules in [cultivation-logs.md](spec/modules/cultivation-logs.md).
 - **Value delivered**: Provides a chronological agricultural log for tracking history.
 - **Definition of Done**: Append-only `CultivationLog` entity implemented with explicit `scope: 'bed' | 'instance'`.
 - **Dependencies**: None.
@@ -2184,7 +2305,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md)
 
-- **Status**: ✅ Delivered (2026-12-18, branch `133-cultivation-log-species`, merged into `develop` in commit `5fa2f57f`, [spec](../specs/133-cultivation-log-species/spec.md)). A bed entry names a catalog plant as its type allows: required for `harvest`, optional for `pruning`, refused for `watering`, `fertilization`, `treatment` and `recovery`; every crop entry refuses one. The plant must be active when the entry is recorded, and the entry keeps it after the plant is retired. The personal data export names it as `plant`, with both catalog names. The endpoints came with Iteration 72. Rules in [cultivation-logs.md](spec/modules/cultivation-logs.md) §5.2.
+- **Status**: ✅ Delivered (2026-12-18, branch `133-cultivation-log-species`, merged into `develop` in commit `5fa2f57f`). A bed entry names a catalog plant as its type allows: required for `harvest`, optional for `pruning`, refused for `watering`, `fertilization`, `treatment` and `recovery`; every crop entry refuses one. The plant must be active when the entry is recorded, and the entry keeps it after the plant is retired. The personal data export names it as `plant`, with both catalog names. The endpoints came with Iteration 72. Rules in [cultivation-logs.md](spec/modules/cultivation-logs.md) §5.2.
 - **Value delivered**: Ensures precise agronomic logging (e.g., harvesting species vs watering soil).
 - **Definition of Done**: Bed-scoped logs restrict `plantId` correctly (mandatory for harvest, optional for pruning, forbidden for watering).
 - **Dependencies**: Iteration 70.
@@ -2200,7 +2321,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md)
 
-- **Status**: ✅ Delivered (2026-12-19, branch `134-cultivation-log-endpoints`, [spec](../specs/134-cultivation-log-endpoints/spec.md)). `/api/v1/cultivation-log-entries` records, reads, lists and deletes entries; no route edits one. The listing comes newest first, filters by `type`, `scope`, `bedId` and `plantInstanceId`, and is paged by a cursor on `date`, `recordedAt` and `id`, without totals. A migration adds one index for each of the filters by type, bed and crop. Contract in [openapi.md](spec/modules/openapi.md) §6.6, cursor in [query-dsl-contract.md](spec/modules/query-dsl-contract.md) §6.2.
+- **Status**: ✅ Delivered (2026-12-19, branch `134-cultivation-log-endpoints`). `/api/v1/cultivation-log-entries` records, reads, lists and deletes entries; no route edits one. The listing comes newest first, filters by `type`, `scope`, `bedId` and `plantInstanceId`, and is paged by a cursor on `date`, `recordedAt` and `id`, without totals. A migration adds one index for each of the filters by type, bed and crop. Contract in [openapi.md](spec/modules/openapi.md) §6.6, cursor in [query-dsl-contract.md](spec/modules/query-dsl-contract.md) §6.2.
 - **Value delivered**: Connects the UI to the chronological log engine.
 - **Definition of Done**: Endpoints to record, list and delete the entries of the cultivation log, with query filter support. Entries are never edited.
   - **Cursor**: it has to follow the order `date`, `recordedAt`, `_id` ([query-dsl-contract.md §6.2](spec/modules/query-dsl-contract.md)). The id alone does not give it, because the client provides the id.
@@ -2256,6 +2377,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md), [cultivation-logs.md](spec/modules/cultivation-logs.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Tracks key chemical and structural soil measurements over time to enrich diagnostics.
 - **Definition of Done**: A nested historical reading log (pH, texture, organic matter) is added to `Bed`.
 - **Dependencies**: Iteration 40.
@@ -2344,6 +2466,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Analyzes crop rotation histories rapidly without hydrating massive object graphs in Node.js.
 - **Definition of Done**: An optimized MongoDB Aggregation Pipeline calculates cumulative active days per botanical family using flat `HistoricalCropSummary` projections. A crop occupies its bed from `transplantedAt ?? sownAt`, and crops in a `seedbed` are left out (Iteration 74).
 - **Dependencies**: Iteration 74.
@@ -2360,6 +2483,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md), [spatial.md](spec/modules/spatial.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Warns growers before pathogen and nutrient depletion occurs.
 - **Definition of Done**: Spatial engine raises non-blocking warnings if cumulative family occupancy exceeds thresholds (e.g., 365 days). Seedbeds never receive rotation warnings (Iteration 74).
 - **Dependencies**: Iteration 77, Iteration 68.
@@ -2411,7 +2535,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
 
-- **Status**: ✅ Delivered (2026-12-20, branch `136-log-driven-reminders`, [spec](../specs/136-log-driven-reminders/spec.md), [plan](../specs/136-log-driven-reminders/plan.md)). Each recorded entry of the log stages `cultivation-log-entry.recorded`. The consumer `work-logged-reminder-update` (consumer worker) completes the pending reminders that the work covers, plans the next watering and, on a recovery, dismisses the treatments. No endpoint, contract or migration changed. Deploy the consumer worker before the API, or both together: an older worker ignores the event. Rules in [reminders.md §5](spec/modules/reminders.md).
+- **Status**: ✅ Delivered (2026-12-20, branch `136-log-driven-reminders`). Each recorded entry of the log stages `cultivation-log-entry.recorded`. The consumer `work-logged-reminder-update` (consumer worker) completes the pending reminders that the work covers, plans the next watering and, on a recovery, dismisses the treatments. No endpoint, contract or migration changed. Deploy the consumer worker before the API, or both together: an older worker ignores the event. Rules in [reminders.md §5](spec/modules/reminders.md).
   - **Decided in specify**: only waterings plan a next reminder, with the interval of the plant catalog; work on a part of the bed or the crops completes nothing; early work completes at most one reminder, due up to 7 days later, and only the first work of a day does; a recovery clears only the bed or crop that its entry names; deleting an entry undoes nothing.
 - **Value delivered**: Keeps care schedules perfectly synced with real actions and automatically clears resolved issues.
 - **Definition of Done**: Logging a cultivation event completes matching pending Reminders and, for a watering, schedules the next one asynchronously. Logging a recovery dismisses the pending treatment reminders against that anomaly in the bed or crop that the entry names.
@@ -2429,7 +2553,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [event-bus.md](spec/modules/event-bus.md), [plant-instance.md](spec/modules/plant-instance.md)
 
-- **Status**: ✅ Delivered (2026-12-08, branch `109-dismiss-reminders-crop-removal`, [spec](../specs/109-dismiss-reminders-crop-removal/spec.md)). The crop aggregate records `plant-instance.removed` on every accepted removal (single and batch, any reason), staged in the outbox in the removal transaction; the consumer `crop-removed-reminder-dismissal` (consumer worker) dismisses the crop's pending reminders with `instanceRemoved` through the new by-crop index (DDL-only migration `20261208120000-create-reminders-crop-index.js`). Removal answers unchanged. Rules in [reminders.md §6](spec/modules/reminders.md#6-cascading-invalidation-rules).
+- **Status**: ✅ Delivered (2026-12-08, branch `109-dismiss-reminders-crop-removal`). The crop aggregate records `plant-instance.removed` on every accepted removal (single and batch, any reason), staged in the outbox in the removal transaction; the consumer `crop-removed-reminder-dismissal` (consumer worker) dismisses the crop's pending reminders with `instanceRemoved` through the new by-crop index (DDL-only migration `20261208120000-create-reminders-crop-index.js`). Removal answers unchanged. Rules in [reminders.md §6](spec/modules/reminders.md#6-cascading-invalidation-rules).
   - **Scope narrowed** (decided in specify): the bed deletion cascade retires crops in bulk outside the aggregate and announces nothing, so the reminders of a deleted bed's crops are left to Iteration 82.
 - **Value delivered**: Prevents ghost alerts for plants that no longer exist.
 - **Definition of Done**: Removing a crop, alone or in a batch, dismisses its pending Reminders, with `resolutionCode: 'instanceRemoved'` ([reminders.md §3.7](spec/modules/reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution)); `dismissedReason` is left untouched. Adds the by-crop index left out by Iteration 79. The bed deletion cascade is left to Iteration 82.
@@ -2446,7 +2570,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [event-bus.md](spec/modules/event-bus.md), [bed.md](spec/modules/bed.md), [plant-instance.md](spec/modules/plant-instance.md)
 
-- **Status**: ✅ Delivered (2026-12-08, branch `110-dismiss-reminders-bed-deletion`, [spec](../specs/110-dismiss-reminders-bed-deletion/spec.md)). Two consumers in the consumer worker: `bed-deleted-reminder-dismissal` (on `bed.deleted`) dismisses with `bedRemoved` the bed's pending reminders and those of the crops that went away with it, wherever planned, whether the crop cascade has run or not; `bed-emptied-reminder-dismissal` (on `plant-instance.removed`, whose payload gains `bedId`, and `plant-instance.transplanted`) dismisses with `bedEmptied` the crop-dependent bed reminders (`pruning`, `treatment`, `harvest`; also `watering` until 2026-12-25) of a still-active bed left with no active crop. New by-bed index (DDL-only migration `20261208130000-create-reminders-bed-index.js`). Endpoint answers unchanged. Rules in [reminders.md §6](spec/modules/reminders.md#6-cascading-invalidation-rules).
+- **Status**: ✅ Delivered (2026-12-08, branch `110-dismiss-reminders-bed-deletion`). Two consumers in the consumer worker: `bed-deleted-reminder-dismissal` (on `bed.deleted`) dismisses with `bedRemoved` the bed's pending reminders and those of the crops that went away with it, wherever planned, whether the crop cascade has run or not; `bed-emptied-reminder-dismissal` (on `plant-instance.removed`, whose payload gains `bedId`, and `plant-instance.transplanted`) dismisses with `bedEmptied` the crop-dependent bed reminders (`pruning`, `treatment`, `harvest`; also `watering` until 2026-12-25) of a still-active bed left with no active crop. New by-bed index (DDL-only migration `20261208130000-create-reminders-bed-index.js`). Endpoint answers unchanged. Rules in [reminders.md §6](spec/modules/reminders.md#6-cascading-invalidation-rules).
   - **Changed (decision of the owner, 2026-12-25)**: a bed left without crops keeps its pending waterings, because the soil needs care also without crops. It replaces the decision of 2026-12-08, which counted `watering` as crop-dependent. The waterings of a crop still go with the crop, and those of a deleted bed with the bed. Waterings dismissed before the change stay as they are.
   - **Left out**: planning new waterings for a bed without crops ([Iteration 82c](#iteration-82c-proposal-unscheduled-keep-watering-beds-without-crops)); no backfill of reminders of beds deleted or emptied before this iteration; a reopened reminder is only dismissed again by a later deletion or emptying.
 - **Value delivered**: Cleans up schedules when entire physical structures are removed.
@@ -2465,7 +2589,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [event-bus.md](spec/modules/event-bus.md)
 
-- **Status**: ✅ Delivered (2026-12-09, branch `111-reminder-crop-groups`, [spec](../specs/111-reminder-crop-groups/spec.md)). Requested by agro-front feature 071 ("one crop" target and reminders for a selection on the plan).
+- **Status**: ✅ Delivered (2026-12-09, branch `111-reminder-crop-groups`). Requested by agro-front feature 071 ("one crop" target and reminders for a selection on the plan).
 - **Delivered**:
   - A reminder targets its bed (`scope: 'bed'`) or a set of 1 to 1000 distinct crops of that bed, of one or several species (`scope: 'crops'`, `plantInstanceIds`, order kept); a single plant is a set of one. The single-crop target (`scope: 'instance'`, `plantInstanceId`) is retired from the API, the domain and storage.
   - Creation reads the set in one query and refuses missing (404), other-bed (400) and no-longer-growing (409) crops, in that order, naming every crop of the reported kind as `plantInstanceIds.<index>`; repeats are refused by the body schema at the repeat's index.
@@ -2481,7 +2605,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
 
-- **Status**: ⬜ Proposal (2026-12-25, from the decision to keep the pending waterings of a bed left without crops, [Iteration 82](#iteration-82-dismiss-reminders-on-bed-deletion)).
+- **Status**: ⬜ Pending (proposal, 2026-12-25, from the decision to keep the pending waterings of a bed left without crops, [Iteration 82](#iteration-82-dismiss-reminders-on-bed-deletion)).
 - **Value delivered**: The soil of a resting bed keeps being watered without the gardener planning each watering by hand.
 - **Problem**: The interval of the next watering comes from the crops of the bed. Without crops there is none, so completing the pending watering of an empty bed plans no other.
 - **To settle in specify**: the frequency without crops (a fixed one, one chosen by the gardener for the bed, or the last one that its crops had), whether it applies to every type of bed, and when it stops.
@@ -2498,7 +2622,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)
 
-- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`, [spec](../specs/076-weather-forecast-history/spec.md)). Authenticated `GET /api/v1/weather/forecast` backed by Open-Meteo, cached per GeoHash cell with a 2-hour TTL by default and a stale-grace fallback during provider outages. Delivered together with Iterations 84 and 84b.
+- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`). Authenticated `GET /api/v1/weather/forecast` backed by Open-Meteo, cached per GeoHash cell with a 2-hour TTL by default and a stale-grace fallback during provider outages. Delivered together with Iterations 84 and 84b.
 - **Value delivered**: Lays the foundation for meteorologically adaptive agriculture and exposes authenticated weather forecast endpoints for growing sites.
 - **Definition of Done**: Open-Meteo API integration fetches temperature and precipitation forecasts. Results cache in Redis by GeoHash (precision 6, ~1 km) with a 2-hour TTL and grace-window stale fallback. Exposed via authenticated REST endpoint `/api/v1/weather/forecast`.
 - **Dependencies**: Iteration 30.
@@ -2515,7 +2639,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)
 
-- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`, [spec](../specs/076-weather-forecast-history/spec.md)). Concurrent forecast fetches for the same cold cell share one in-flight request (`coalesce`), so only one upstream call leaves per cell. Delivered together with Iterations 83 and 84b.
+- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`). Concurrent forecast fetches for the same cold cell share one in-flight request (`coalesce`), so only one upstream call leaves per cell. Delivered together with Iterations 83 and 84b.
 - **Value delivered**: Protects against thundering herds when thousands of reminders fire simultaneously.
 - **Definition of Done**: First thread initiates Open-Meteo fetch; concurrent threads await the same Promise without making new HTTP requests.
 - **Dependencies**: Iteration 83.
@@ -2531,7 +2655,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md)
 
-- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`, [spec](../specs/076-weather-forecast-history/spec.md)). `GET /api/v1/weather/history` serves the stored `weather_daily` records of a date range and reports uncovered gaps; requested cells are tracked in `weather_cells` and backfilled from the ERA5 archive by the separate `weatherWorker`. Delivered together with Iterations 83 and 84.
+- **Status**: ✅ Delivered (2026-11-20, branch `076-weather-forecast-history`). `GET /api/v1/weather/history` serves the stored `weather_daily` records of a date range and reports uncovered gaps; requested cells are tracked in `weather_cells` and backfilled from the ERA5 archive by the separate `weatherWorker`. Delivered together with Iterations 83 and 84.
 - **Operation**: npm scripts `weather:dev` / `start:weather` launch the worker, and `dev:services` starts it with the other workers. The deployed mode is a scheduled one-shot run (Iteration 84o: `start:weather:once` as a Railway cron service every 6 h, one run then exit). The long-running mode (`weather:dev`, `start:weather`, `dev:services`; one run at start-up, then every 6 h) stays for local development. Only one weather execution may run at a time per database: the archive spending budget is shared through Mongo, but nothing stops two executions from fetching the same chunk.
 - **Value delivered**: Unlocks historical climate tracking and retrospective agronomic analysis for growing sites.
 - **Definition of Done**: Persistent daily weather observations (`weather_daily`) queried by date range with uncovered gap reporting via `/api/v1/weather/history`. Requested geographic cells are tracked in `weather_cells` and lazily backfilled from Open-Meteo ERA5 archive on a dedicated worker schedule (`weatherWorker`).
@@ -2549,7 +2673,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md)
 
-- **Status**: ✅ Delivered (2026-11-22, branch `077-weather-agronomic-variables`, [spec](../specs/077-weather-agronomic-variables/spec.md)). Opt-in `variables` parameter on both weather endpoints, as described in the Definition of Done below.
+- **Status**: ✅ Delivered (2026-11-22, branch `077-weather-agronomic-variables`). Opt-in `variables` parameter on both weather endpoints, as described in the Definition of Done below.
 - **Superseded in part**: Iteration 84j removed the generic `gdd` variable (forecast pass-through and history derivation); the rest of this entry stands as delivered.
 - **Value delivered**: Growers and care engines get the agronomic variables that drive irrigation, phenology and crop-protection decisions (reference evapotranspiration, vapour pressure deficit, soil temperature and moisture by depth, photoperiod, growing degree days, humidity, precipitation probability and hours, wind, solar radiation, weather code, leaf wetness and moon data) on the existing forecast and history endpoints.
 - **Definition of Done**: Opt-in `variables` query parameter on `/api/v1/weather/forecast` and `/api/v1/weather/history`; without it both responses are byte-identical to Iteration 84b. One shared provider-neutral variable catalog with per-endpoint applicability in OpenAPI (`x-weather-applicability`). Soil layers exposed as `{ fromCm, toCm, mean }`. Forecast cached under `weather:forecast:v2:{cell}` with one provider call per cell regardless of selection. History stores the provider-sourced measurements in `weather_daily` (`agronomy`, `timezone`) and already-covered cells re-capture themselves through `weather_cells.measurementSet`. No migration.
@@ -2696,7 +2820,8 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant-instance.md](spec/modules/plant-instance.md), [api-layer.md](spec/modules/api-layer.md)
 
-- **Value delivered**: When a crop rule refuses a batch, the grower sees which crop broke it. Today, a rule checked by the crop itself (a sowing day after the planting day, a conversion into a bought seedling without a planting day, a sowing day after the first transplant) names the field without the item: `sownAt` or `boughtSeedling.plantedAt` instead of `items.1.sownAt`. Shape and day-format errors already name the item.
+- **Status**: 🟡 Partial. Batch placement and batch update already name the item in crop rule errors. The two acceptance scenarios are missing.
+- **Value delivered**: When a crop rule refuses a batch, the grower sees which crop broke it. When this was proposed, a rule checked by the crop itself (a sowing day after the planting day, a conversion into a bought seedling without a planting day, a sowing day after the first transplant) named the field without the item: `sownAt` or `boughtSeedling.plantedAt` instead of `items.1.sownAt`. Shape and day-format errors already named the item.
 - **Definition of Done**:
   - Batch placement and batch update report every crop rule error under `items.<index>.<field>`, for every rule the crop checks; single requests are unchanged.
   - Acceptance scenarios cover one placement rule and one update rule in a batch of at least two items.
@@ -2858,7 +2983,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [location.md](spec/modules/location.md), [knowledge.md](spec/modules/knowledge.md), [plant-instance.md](spec/modules/plant-instance.md)
 
-- **Status**: ✅ Delivered (2026-12-01, branch `097-outlook-crop-risks`). The outlook lists, under each emergence window and favourable-conditions entry, the threatened living crops, the active remedies and an `attention` level, plus `cropsWithoutAnomalyList` at the top level, as described in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y), which now holds the one statement of the attention rule. The rule "the outlook reads no bed or crop" is reversed and rewritten in place there. Divergences from the plan below:
+- **Status**: ✅ Delivered (2026-12-01, branch `097-outlook-crop-risks`). The outlook lists, under each emergence window and favourable-conditions entry, the threatened living crops, the active remedies and an `attention` level, plus `cropsWithoutAnomalyList` at the top level, as described in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84i-84y-and-84aa), which now holds the one statement of the attention rule. The rule "the outlook reads no bed or crop" is reversed and rewritten in place there. Divergences from the plan below:
   - **`dead` growth status added** (owner scope addition): crops accept the terminal status `dead`, set only by the user. It behaves like `harvested` everywhere: left out of the outlook (and, until [Iteration 84v](#iteration-84v-crops-in-the-location-layout-companion-graph-out) removed it, of the layout's companion graph), transplant refused (`409`), thermal progress unavailable with the new reason `dead` right after `harvested` ([plant-instance.md](spec/modules/plant-instance.md)). No migration.
   - **Retired garden inputs left out of `remedies`**, unlike the anomaly sheet's `include=remedies` embed, which shows them as their plain slug.
   - **Crop item**: the field is `plantInstanceId` and the item carries `warnings` (`greenhouse`), five fields instead of the four listed below.
@@ -2888,13 +3013,13 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [location.md](spec/modules/location.md)
 
-- **Status**: proposal (2026-12-01), split from [Iteration 84i](#iteration-84i-crop-risks-in-the-anomaly-outlook) because it needs the Reminders Engine of Phase 14, which is not built yet.
+- **Status**: ⬜ Pending (proposal, 2026-12-01), split from [Iteration 84i](#iteration-84i-crop-risks-in-the-anomaly-outlook) because it needs the Reminders Engine of Phase 14, which was not built then. Of its dependencies, only Iteration 86 is left.
 - **Value delivered**: A gardener gets a preventive treatment reminder on their calendar when the weather puts one of their crops at risk, and it goes away by itself when the risk passes.
 - **Definition of Done**:
   - Reminders are their own resource ([Iteration 79](#iteration-79-implement-stateful-reminder-aggregate-and-crud)); a treatment reminder refers to the risk by `anomalySlug` and its scope (`plantInstanceId` or `bedId`) and never changes the outlook shape of Iteration 84i. The reminder shape is the one fixed by the Iteration 79 amendment ([reminders.md §3.7](spec/modules/reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution)): `origin: 'system'`, `anomalySlug` and `cause: { kind: 'anomalyRisk', outlookEntry }`, where `outlookEntry` says whether an emergence window or a favourable-conditions entry raised it.
   - An outlook entry whose `attention` reaches `now` (or `soon`, settled in specify) for a crop schedules a preventive treatment `Reminder` (`type: 'treatment'`, scope `instance` or `bed`), whose notes take the entry's `remedies`. Not from `GardenInput.targets`, which is free text holding display names, not anomaly slugs. No reminder is created while a pending treatment reminder for the same anomaly and crop or bed exists, whoever made it (the `filter[anomaly]` lookup).
   - When the attention drops before the scheduled day, the pending reminder is dismissed with `resolutionCode: 'riskSubsided'`; logging a `recovery` dismisses the pending treatment reminders of the bed or crop that the entry names with `anomalyRecovered` (delivered in Iteration 80). Only pending reminders are touched; how a reminder the user reopened or dismissed is kept from being recreated or dismissed again is settled in specify.
-- **Dependencies**: Iteration 84i, Iteration 79, Iteration 80, Iteration 86. The attention levels and their rule are stated once in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y); this iteration reuses them and `ListLocationLivingCrops` without changing the outlook shape.
+- **Dependencies**: Iteration 84i, Iteration 79, Iteration 80, Iteration 86. The attention levels and their rule are stated once in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84i-84y-and-84aa); this iteration reuses them and `ListLocationLivingCrops` without changing the outlook shape.
 - **Risks**: Alert fatigue; mitigated by scheduling reminders only for the top `attention` levels, with the same rule as the outlook.
 - **Prompt for /speckit.specify**:
   ```text
@@ -2916,7 +3041,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Value delivered**: A gardener sees at a glance, in one request, whether any of their locations has a pest or disease risk that hits their crops now or soon, and where.
 - **Definition of Done**:
   - **One read for the badge**: one user-scoped request returns, for each of the user's locations that is not deleted, how many distinct anomalies have `attention` `now` and how many `soon` among their outlook entries (emergence windows plus favourable-conditions entries) with at least one entry in `affectedCrops`, each anomaly counted once at its most urgent level, plus the totals. The path and whether locations with nothing to report are listed are settled in specify.
-  - **Same rule, no new computation**: the counts come from the same outlook computation as `GET /api/v1/locations/{id}/anomaly-outlook` ([location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y)): the same living crops, indoor exclusion, greenhouse inclusion and `attention` rule, so the summary and each outlook never disagree. The detail stays in the per-location outlook.
+  - **Same rule, no new computation**: the counts come from the same outlook computation as `GET /api/v1/locations/{id}/anomaly-outlook` ([location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84i-84y-and-84aa)): the same living crops, indoor exclusion, greenhouse inclusion and `attention` rule, so the summary and each outlook never disagree. The detail stays in the per-location outlook.
   - **Locations without an outlook**: a location without coordinates is reported as unavailable with the outlook's reason, never as "no risk"; the same forward-compatibility rule applies (an unknown reason is unavailable).
   - **Weather reads**: locations sharing a weather cell read it once per request, reusing the weather cache and the in-flight deduplication of [Iteration 84](#iteration-84-implement-promise-deduplication-for-weather-fetching). How a cold cell or a provider failure on one location affects the response (wait, or report that location as unavailable) is settled in specify.
 - **Dependencies**: Iteration 84i.
@@ -3008,7 +3133,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - **Model**: `emergence.flights` replaces `emergence.thresholds`. It holds 1–5 flights in season order. Each flight is `{ thresholds }` with today's threshold rules: `start` required, then optional `peak` and `end`, degree days strictly increasing. All thresholds are counted from the model's single `countFrom` day with its base and cut-off. Each flight starts later than the previous one; flights may overlap. The last flight must have an `end`, so a season always closes. Every rejection names its field path, as today.
   - **Stored shape**: one migration moves each stored `thresholds` list into `flights[0].thresholds`. `down` reverses it only for models with one flight and refuses otherwise. MongoDB never stores `null`.
   - **Outlook**: each emergence window replaces `thresholds` with `flights`. Each flight is `{ generation, state: 'expected' | 'underway' | 'over', thresholds }`, and its thresholds are reached or expected exactly as today. A flight is under way from its `start` until its `end` is reached, or until the next flight's `start` when it has no `end`. Whether the window also gives a season summary for the front end is settled in specify.
-  - **Attention** (one rule, rewritten in place in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y)):
+  - **Attention** (one rule, rewritten in place in [location.md §3.1](spec/modules/location.md#31-anomaly-outlook-iterations-84g-84i-84y-and-84aa)):
     - `now` while any flight is under way.
     - Otherwise, the `start` of the next expected flight uses today's projection rule: `soon` on a forecast day, `watch` within a typical range or without a date, `none` if not reached within a year.
     - `none` once every flight is over.
@@ -3027,7 +3152,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
 
-- **Status**: ✅ Delivered (2026-12-06, branch `106-curate-pest-flights`): seven pest models applied to the local catalog, pending the dump to dev and production.
+- **Status**: ✅ Delivered (2026-12-06, branch `106-curate-pest-flights`): seven pest models applied to the local catalog, and in dev since the dump of 2026-12-08. In production, checked on 2026-12-26: its sheets, plants and garden inputs are equal to the local catalog, and no link is broken.
 - **Curation rules relaxed** (owner, 6 December: the app is orientative, and an incomplete model must not show wrong output). The curation of Iteration 84g required every figure to come from one model read in its full text. That left codling moth and cabbage root fly without an end of flight. Following the split already used for plant thermal data ([Iteration 84e](#iteration-84e-curate-baseline-thermal-requirements-for-catalog-plants)):
   - **Accepted, labelled `approximate` with the reason in the threshold `description`**:
     - Extension services and official plant-health bulletins, such as MAPA or regional services. Spanish sources are preferred.
@@ -3063,7 +3188,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [location.md](spec/modules/location.md), [weather.md](spec/modules/weather.md), [reminders.md](spec/modules/reminders.md)
 
-- **Status**: ✅ Delivered in the local catalog (2026-12-07, branch `107-pest-risk-season`). The dump of the curated catalog to dev and production is pending, after the two migrations have run there. The owner chose the two-level model below on 2026-12-06.
+- **Status**: ✅ Delivered (2026-12-07, branch `107-pest-risk-season`), in dev since the dump of 2026-12-08. In production, checked on 2026-12-26: its sheets, plants and garden inputs are equal to the local catalog, and no link is broken. The owner chose the two-level model below on 2026-12-06.
 - **Audit** (2026-12-06): the outlook rule was replayed on every day from 1 January to 30 November 2026. The weather was the archived daily weather of the owner's garden cell (Galicia, 43.6° N), standing in for a perfect forecast. The rule is a run of `consecutiveDays` days whose mean temperature, and humidity when the sheet sets it, fall in range, looked for in the 7 past days and the 16 forecast days.
   - Spider mites were at `now` on 62 % of days, from April to November.
   - Powdery mildews were at `now` on 40 %, every day from June to September.
@@ -3102,7 +3227,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
 
-- **Status**: ✅ Delivered in the local catalog (2026-12-07, branch `107-pest-risk-season`), through the maintainer API with `If-Match`. The dump to dev and production is pending, together with that of Iteration 84aa. No dataset or script is kept in the repository.
+- **Status**: ✅ Delivered (2026-12-07, branch `107-pest-risk-season`), through the maintainer API with `If-Match`, and in dev since the dump of 2026-12-08. In production, checked on 2026-12-26: its sheets, plants and garden inputs are equal to the local catalog, and no link is broken. No dataset or script is kept in the repository.
 - **Curation rules changed by the owner** (2026-12-07): the app is international, so a sheet holds what reliable sources say about the organism, and each site's weather decides whether it alerts. This replaces, for every sheet curated from now on, two rules of [Iteration 84aa](#iteration-84aa-rework-favourable-conditions-into-risk-season-and-infection-events): Spanish sources first, and the gate that replays a sheet against a Spanish month calendar on one Galician cell.
   - **Sources**: any reliable source, in any country or language: official plant-health guides, university extension services, peer-reviewed studies. Every figure is cited with its quote. Figures in °F are converted to °C with one decimal.
   - **Months**: only those a source states. When no source gives a calendar, the season holds all twelve months and the temperature band does the work.
@@ -3124,7 +3249,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [location.md](spec/modules/location.md)
 
-- **Status**: ✅ Delivered (2026-12-08, branch `108-open-risk-bands`, [spec](../specs/108-open-risk-bands/spec.md)). Planned by the owner on 2026-12-07; on 2026-12-08 the owner added the split of `roya`, `antracnosis` and `phytophthora` by organism, with weather models where sourced.
+- **Status**: ✅ Delivered (2026-12-08, branch `108-open-risk-bands`), and in dev since the dump of that day. In production, checked on 2026-12-26: its sheets, plants and garden inputs are equal to the local catalog, and no link is broken. Only the plants of the local catalog name `roya`, `antracnosis` and `phytophthora`. Planned by the owner on 2026-12-07; on 2026-12-08 the owner added the split of `roya`, `antracnosis` and `phytophthora` by organism, with weather models where sourced.
 - **Delivered**:
   - `infectionCriteria.humidHours` is optional (`null` removes it); criteria need humid hours or a minimum precipitation, refused at `infectionCriteria` otherwise. A day is judged only on the requirements the criteria hold, so a rule on rain alone never counts a day without weather for lack of humid hours.
   - `meanTemperature` of both blocks holds a minimum, a maximum or both; a band with no bound is refused at its path. Stored sheets read unchanged: before the curation, the code before and after this iteration returned the 70 sheets and the outlook of the test location byte-equal.
@@ -3136,7 +3261,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
     - Every season and criteria block cites its source and is approximate; no source gives months, so they hold the twelve. `mildiu-de-las-cucurbitaceas` now names `tristeza-del-pimiento` and `antracnosis-de-las-cucurbitaceas` as look-alikes (NC State Extension).
     - Waiting for a source naming their organism, these plants lost the grouped link and hold no sheet for it: safflower and foxtail millet (rust), tomatillo (anthracnose), pepino dulce (anthracnose and Phytophthora) and mung bean (Phytophthora).
     - The outlook of the test location lists 48 weather risks (37 before the split); every earlier entry stays the same.
-  - The curated catalog of Iterations 84aa, 84ab and 84ac (`anomalies` and `plants`) went to dev on 2026-12-08; production takes it with the release that ships this code, since two sheets need it (`septoriosis-del-apio` holds an open band, `mildiu-de-la-vid` criteria without humid hours). After each dump, run there the reference check of Iteration 84p for `roya`, `antracnosis` and `phytophthora` (plants and sheets that name them).
+  - The curated catalog of Iterations 84aa, 84ab and 84ac (`anomalies` and `plants`) went to dev on 2026-12-08, and was found complete in production on 2026-12-26. It could only go there with the release that ships this code, since two sheets need it (`septoriosis-del-apio` holds an open band, `mildiu-de-la-vid` criteria without humid hours). After each dump, run there the reference check of Iteration 84p for `roya`, `antracnosis` and `phytophthora` (plants and sheets that name them).
   - Curation rounds stop here (owner, 2026-12-08): the remaining sources are left as proposals below and the roadmap moves on to the reminders.
 - **Value delivered**: published rules that the current blocks cannot hold go into the catalog as their sources state them, without invented figures.
 - **Definition of Done**:
@@ -3156,7 +3281,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md), [openapi.md](spec/modules/openapi.md)
 
-- **Status**: ✅ Delivered (2026-11-23, branch `080-remove-generic-gdd`, [spec](../specs/080-remove-generic-gdd/spec.md)).
+- **Status**: ✅ Delivered (2026-11-23, branch `080-remove-generic-gdd`).
 - **Value delivered**: The front end cannot mistake a base 0 °C, cap 50 °C degree-day figure for a crop's heat accumulation.
 - **Definition of Done**: `gdd` is removed from the weather variables of forecast and history (schemas, contract, presenters, tests). Crop degree days come only from Iteration 84f, with each plant's base and cut-off. Today the two endpoints are also inconsistent: the forecast passes the provider value through, the history derives it.
 - **Dependencies**: None. Coordinate with the front end if it already shows `gdd`.
@@ -3172,7 +3297,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [weather.md](spec/modules/weather.md)
 
-- **Status**: ✅ Delivered (2026-11-25, branch `084-weather-climatology`, [spec](../specs/084-weather-climatology/spec.md)).
+- **Status**: ✅ Delivered (2026-11-25, branch `084-weather-climatology`).
 - **Divergences recorded**:
   - The spending budget (sliding 60 s / 60 min / 24 h, defaults 300 / 2,500 / 5,000, half the free tier) covers **every** archive request of the worker, not only the extension.
   - The four extra years carry **base measurements only** (temperature, precipitation and, since Iteration 84aa, humid hours); agronomic variables stay limited to the most recent year.
@@ -3210,6 +3335,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
 
+- **Status**: ⬜ Pending. `Reminder.defer` exists since Iteration 79, but nothing calls it.
 - **Planned together with Iteration 86** (decided 2026-12-10): one spec and one branch, since 86 only narrows which beds this rule reaches.
 - **Value delivered**: Prevents water waste and soil oversaturation.
 - **Definition of Done**: Pending irrigation reminders are delayed if precipitation > 5mm based on cached weather data. They are only delayed, never dismissed, so a watering is never lost silently: the day moves and the reminder carries `deferral: { originalDate, reason: 'rain' }`, with `originalDate` kept across repeated delays ([reminders.md §3.7](spec/modules/reminders.md#37-final-shape-origin-anomaly-cause-deferral-and-system-resolution)). User-made and system-made watering reminders are both delayed; `origin` does not change.
@@ -3228,6 +3354,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
 
+- **Status**: ⬜ Pending.
 - **Value delivered**: Ensures protected crops do not wither during outdoor storms.
 - **Definition of Done**: Meteorological checks are bypassed for `'indoor'` and `'greenhouse'` beds: their watering reminders never get a `deferral`. Specified and shipped with Iteration 85, which also keeps container beds out of the delay.
 - **Dependencies**: Iteration 85.
@@ -3243,7 +3370,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant-relation.md](spec/modules/plant-relation.md), [spatial.md](spec/modules/spatial.md)
 
-- **Status**: In progress (read-side resolution delivered; spatial evaluation engine pending).
+- **Status**: 🟡 Partial. The resolution on reads is delivered; the spatial evaluation engine is pending.
 - **Implementation notes (read-side, delivered)**: The relations listing resolves a whole plant in one query via `filter[appliesToPlantId][eq]=<plantId>`. The application layer loads the plant and derives its genus from the scientific name (first word, capitalized — stored scientific names are lower-case while a relation's stored genus value is capitalized, so the derivation normalizes before matching; a name with no derivable genus, e.g. a leading hybrid "×", skips the genus tier only, never fails) and takes its family id; the query mapper then matches, in a single `$or` clause (correct pagination/order/totals), the plant as source OR target across the plant, genus and family tiers plus broadcast (`target.scope = all`, never on source). Each item on such a query carries `appliesVia` (`plant | genus | family | all`, most specific tier, precedence `plant > genus > family > all`) and `role` (`source | target`, tie between sides resolved to `target`). Unknown plant → matches plant + broadcast tiers only. The scope model itself (plant/genus/family/all on source and target, with broadcast forbidden on source) landed with the aggregate and CRUD (Iterations 37–38). Still pending here: the spatial **evaluation** engine that shadows broader tiers with narrower ones by proximity. See plant-relation.md §8bis.
 - **Value delivered**: Prevents relationship gaps for cultivars, generic soil pest repellents (e.g. _Tagetes_ spp.), nitrogen fixers (e.g. _Trifolium_ / clover), and broader botanical groups by supporting scoped taxonomic relationships and broadcast neighborhood services (`target: all`).
 - **Definition of Done**:
@@ -3292,7 +3419,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant.md](spec/modules/plant.md), [api-layer.md](spec/modules/api-layer.md), [query.md](spec/modules/query.md), [persistence.md](spec/modules/persistence.md)
 
-- **Status**: Delivered (2026-10-31).
+- **Status**: ✅ Delivered (2026-10-31).
 - **Value delivered**: Lets the catalog be browsed by botanical genus. In the UI, a plant's genus (shown in its detail) becomes a clickable chip that lists every catalog member of that genus (e.g. from garlic's detail, jump to all _Allium_). This makes genus a real, queryable dimension of the catalog, matching the first-class genus concept the relations engine already resolves on (Iteration 87), instead of leaving it only derived for display.
 - **Definition of Done**:
   - `identity.genus` is persisted on every plant, derived with the shared `deriveGenus` (capitalized first word of `scientificName`; a name with no derivable genus — e.g. a leading hybrid `×` — stores no genus, exactly as the relations read-side already handles), and kept in sync whenever `scientificName` changes (create and `PATCH`), so the stored genus never drifts from the scientific name.
@@ -3314,7 +3441,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [plant.md](spec/modules/plant.md), [api-layer.md](spec/modules/api-layer.md), [persistence.md](spec/modules/persistence.md)
 
-- **Status**: Delivered (2026-10-31).
+- **Status**: ✅ Delivered (2026-10-31).
 - **Value delivered**: The plant detail route (`GET /plants/{idOrSlug}`) resolves a UUID by id and anything else by a stable, human-readable slug, so clients can link to a plant by name (e.g. `/plants/allium-sativum`) instead of carrying its UUID. This matches how the family, anomaly and garden-input catalogs already expose a slug lookup.
 - **Definition of Done**:
   - Every plant carries a `slug`, derived by the `PlantIdentity` value object as the slugified `scientificName` (so it is stable and taxonomically meaningful). Like `genus`, the slug is derived output-only: it is recomputed whenever `scientificName` changes and is never read from input or storage, so it cannot drift.
@@ -3349,7 +3476,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 - **Value delivered**: Lets a user permanently erase their account and all personal data, closing the legal gap identified before taking the product to production (GDPR Art. 17 / LOPDGDD, since the app targets users in the EU). Today there is no `DELETE` path for a user account anywhere in the API.
 - **Definition of Done**: matches [auth.md §7.1](spec/modules/auth.md#71-account-deletion--right-to-be-forgotten-gdpr-currently-implemented-iteration-91):
   - `DELETE /api/v1/users/me` (authenticated) records the deletion request on the `User` through a `User` method (an optional `deletionRequestedAt`, set by the server; `User` has no `status` field, its state comes from its fields) and answers `202`: the erasure itself is asynchronous.
-  - From that moment `canStartSession()` is false, so login (password, Google, GitHub) and `POST /auth/refresh` answer the same uniform `401` as other blocked accounts. There are no stored refresh tokens to revoke: refresh re-signs a still-valid access token after checking `canStartSession()`, so rejecting it there ends the session.
+  - From that moment `canStartSession()` is false, so login (password, Google, GitHub) and `POST /auth/refresh` answer the same uniform `401` as other blocked accounts. Since [Iteration 30c](#iteration-30c-keep-the-sessions-in-the-database) the request also closes every open session at once.
   - The access token keeps its current lifetime (`JWT_DEFAULT_DURATION`, `2h` by default). The front end only refreshes on a timer while the tab is open, so a 15-minute token would log users out every time they come back after a short absence. Instead, the erasure waits out that lifetime: a user is erased only once `deletionRequestedAt` is older than `JWT_DEFAULT_DURATION`, so every token issued before the request has already expired and no late write can leave orphaned data behind after the erasure.
   - A scheduled sweep in the existing worker process picks up the users that are due and hard-deletes everything they own, filtered by `userId`, in bounded batches (e.g. 100 per short transaction): `locations`, `beds`, `plant_instances` (active and ended crops), `reminders`, `user_bookmarks` and `plant_likes`. Last, it hard-deletes the `User` document. No domain event is published per deleted document: every owner-scoped collection is purged, so no consumer is left to keep in sync.
   - The sweep is resumable: a crash mid-way leaves the user still due, and the next run deletes what is left, collection by collection, without failing on what is already gone.
@@ -3443,7 +3570,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
   - **Reads**: `GET /api/v1/locations` includes the locations shared with the user, marked as shared and with the user's permission. Anyone who is neither owner nor editor still gets `404`.
   - **No change of owner**: moving a bed and transplanting a crop are refused between locations of different owners, and that cause is answered before an outdated copy. Handing over own beds and plants is Iteration 94c. A copy of a bed always stays in its location.
   - **GDPR**: memberships and invitations join the personal data export and the account erasure, for both sides. Erasing the owner's account erases the garden and its memberships; erasing an editor's account removes their access, keeps what they created and replaces their name in the audit metadata with a neutral mark, also in gardens they had already left. Invited emails are erased when withdrawn or shortly after they expire, since some belong to people without an account.
-- **Settled in specify and clarify** ([spec](../specs/144-share-location/spec.md)): an editor links the owner's seed lots and reads their full record, without the germination ratio; an owner-only action answers `403` to an editor; an invitation lasts 7 days.
+- **Settled in specify and clarify**: an editor links the owner's seed lots and reads their full record, without the germination ratio; an owner-only action answers `403` to an editor; an invitation lasts 7 days.
 - **Out of scope**: a read-only role, transferring a location to another owner, public links, sharing a single bed, the cultivation log, reminders and alerts (Iteration 94b), and handing over own beds or plants (Iteration 94c).
 - **Dependencies**: None pending. The announcement to users waits for Iterations 94b and 94c: the front end should not announce sharing before an editor can also log the work done and bring their own containers and plants.
 - **Risks**: A read or write that skips the access rule exposes another user's garden or refuses a legitimate editor; every location-scoped endpoint needs scenarios for owner, editor and stranger. Two people editing at once will meet more version conflicts (`412`/`409`). Invitation emails count against the 100 daily emails and could be used to bother other users, so they need their own rate limit. An owner who mistypes the email gets no error and only notices it in the list of invited emails, which must look the same for an email with and without an account. Someone who declines can be invited again at once, so the rate limit is their only protection. The name must not be `collaborator`, which is already the global role that maintains the catalog.
@@ -3458,7 +3585,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md), [reminders.md](spec/modules/reminders.md), [location.md](spec/modules/location.md)
 
-- **Status**: ⬜ Proposal (asked by the owner on 2026-12-23).
+- **Status**: ⬜ Pending (proposal, asked by the owner on 2026-12-23).
 - **Value delivered**: Everyone who works in a shared garden sees what has been done, who did it and what is left to do, so nobody waters or treats twice.
 - **Definition of Done**:
   - **Work log**: an editor records and lists cultivation log entries of the shared location. Each new entry says who recorded it; today an entry only stores its owner and has no audit metadata.
@@ -3480,7 +3607,7 @@ Legend: ✅ Done · 🟡 Partial / verify · ⬜ Pending
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md), [plant-instance.md](spec/modules/plant-instance.md), [seed-bank.md](spec/modules/seed-bank.md), [reminders.md](spec/modules/reminders.md), [cultivation-logs.md](spec/modules/cultivation-logs.md)
 
-- **Status**: ⬜ Proposal (asked by the owner on 2026-12-23). It goes after Iteration 94 and before sharing is announced to users.
+- **Status**: ⬜ Pending (proposal, asked by the owner on 2026-12-23). It goes after Iteration 94 and before sharing is announced to users.
 - **Value delivered**: Someone who works in their partner's garden can bring their own container, seedbed or plants to it, and the application records what happened in both gardens.
 - **Why**: Iteration 94 refuses every move between owners. Until this iteration, the person has to remove the plants from their garden, with a reason that is not true, and create them by hand in the other one.
 - **Definition of Done**:

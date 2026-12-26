@@ -5,6 +5,7 @@ import { readSessionDuration } from '../../../../shared/infrastructure/config/se
 
 function loadEnvs() {
   loadEnvFile();
+  const session = readSessionDuration();
 
   return {
     PORT: env.get('PORT').required().asPortNumber(),
@@ -36,7 +37,7 @@ function loadEnvs() {
     MONGO_PASSWORD: env.get('MONGO_PASSWORD').required().asString(),
     MONGO_REPLICA_SET: env.get('MONGO_REPLICA_SET').required().asString(),
     JWT_SECRET: env.get('JWT_SECRET').required().asString(),
-    JWT_DEFAULT_DURATION: readSessionDuration().duration,
+    SESSION_LIFETIME_MS: session.durationMs,
     FRONTEND_BASE_URL: env
       .get('FRONTEND_BASE_URL')
       .required()

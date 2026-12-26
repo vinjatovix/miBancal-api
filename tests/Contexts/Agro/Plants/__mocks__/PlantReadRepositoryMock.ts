@@ -109,7 +109,7 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
       if (idSet.has(view.id) && view.status !== 'DELETED') {
         result.push({
           id: view.id,
-          slug: view.slug ?? '',
+          slug: view.slug,
           name: {
             primary: view.identity.name.primary,
             ...(view.identity.name.aliases && {
@@ -180,7 +180,7 @@ export class PlantReadRepositoryMock implements PlantReadRepository {
 
   addToStorage(view: PlantReadView): void {
     this.storage.set(view.id, view);
-    if (view.slug) this.slugIndex.set(view.slug, view);
+    this.slugIndex.set(view.slug, view);
   }
 
   /* ---------- assertions ---------- */

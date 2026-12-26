@@ -8,6 +8,7 @@ import {
   AuthRepositoryMock,
   EncrypterAdapterMock
 } from '../../../../Contexts/Auth/__mocks__/index.js';
+import { sessionOpenerWith } from '../../../../Contexts/Auth/application/__fixtures__/sessionOpening.js';
 
 import {
   buildNext,
@@ -25,7 +26,8 @@ describe('LoginUserLocalController', () => {
   beforeEach(() => {
     loginUserLocal = new LoginUserLocal({
       authRepository: new AuthRepositoryMock({ find: true }),
-      encrypter: new EncrypterAdapterMock({ login: true })
+      encrypter: new EncrypterAdapterMock({ login: true }),
+      sessionOpener: sessionOpenerWith()
     });
     controller = new LoginUserLocalController({ loginUserLocal });
   });

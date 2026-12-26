@@ -1,7 +1,7 @@
 import {
   AuthenticateWithGoogle,
   ProviderUserResolver,
-  SessionTokenIssuer,
+  type SessionOpener,
   TERMS_VERSION_NOT_CURRENT_MESSAGE,
   TermsOfUse
 } from '../../../../../src/Contexts/Auth/application/index.js';
@@ -15,10 +15,12 @@ import {
   AccountNotifierMock,
   AuthRepositoryMock,
   EncrypterAdapterMock,
-  GoogleIdTokenVerifierMock
+  GoogleIdTokenVerifierMock,
+  UserSessionRepositoryMock
 } from '../../__mocks__/index.js';
 import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import { sessionOpenerWith } from '../__fixtures__/sessionOpening.js';
 
 describe('AuthenticateWithGoogle', () => {
   const request = {
@@ -27,11 +29,12 @@ describe('AuthenticateWithGoogle', () => {
   };
 
   let encrypter: EncrypterAdapterMock;
+  let sessions: UserSessionRepositoryMock;
   let repository: AuthRepositoryMock;
   let verifier: GoogleIdTokenVerifierMock;
   let notifier: AccountNotifierMock;
   let resolver: ProviderUserResolver;
-  let issuer: SessionTokenIssuer;
+  let opener: SessionOpener;
   let authenticateWithGoogle: AuthenticateWithGoogle;
 
   beforeEach(() => {
@@ -48,11 +51,15 @@ describe('AuthenticateWithGoogle', () => {
       authRepository: repository,
       accountNotifier: notifier
     });
-    issuer = new SessionTokenIssuer({ encrypter });
+    sessions = new UserSessionRepositoryMock();
+    opener = sessionOpenerWith({
+      encrypter,
+      userSessionRepository: sessions
+    });
     authenticateWithGoogle = new AuthenticateWithGoogle({
       googleIdTokenVerifier: verifier,
       providerUserResolver: resolver,
-      sessionTokenIssuer: issuer,
+      sessionOpener: opener,
       termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
   });
@@ -61,7 +68,7 @@ describe('AuthenticateWithGoogle', () => {
     const storedUser = UserMother.activeLinkedTo('google', 'google-sub-1');
     repository.setSearchByProviderResult(storedUser);
     const resolveSpy = jest.spyOn(resolver, 'resolve');
-    const issueSpy = jest.spyOn(issuer, 'issue');
+    const openSpy = jest.spyOn(opener, 'open');
 
     const token = await authenticateWithGoogle.run(request);
 
@@ -74,7 +81,10 @@ describe('AuthenticateWithGoogle', () => {
       invalidAuthorizationMessage: 'Invalid Google token',
       termsVersion: CURRENT_TERMS_VERSION
     });
-    expect(issueSpy).toHaveBeenCalledWith(storedUser);
+    expect(openSpy).toHaveBeenCalledWith(storedUser);
+    expect(sessions.sessions()).toEqual([
+      expect.objectContaining({ userId: storedUser.id })
+    ]);
   });
 
   it('should refuse a terms version other than the current one before contacting Google or reading any account', async () => {

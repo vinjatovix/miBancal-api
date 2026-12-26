@@ -143,6 +143,7 @@ Layout (`tests/apps/agroApi/features/step_definitions/`, loaded by the `*.steps.
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `lifecycle.steps.ts`                                    | World constructor, `BeforeAll` / `Before` / `AfterAll`, `{role}` and `{resource}` parameter types                                |
 | `auth.steps.ts`                                         | login, logged-in user removal, auth token check                                                                                  |
+| `sessions.steps.ts`                                     | named sessions of an account in each state, sign-outs, checks of the stored sessions and of the token of an answer               |
 | `beds.steps.ts`, `families.steps.ts`, `plants.steps.ts` | setup (`Given`) and read steps of each bounded context                                                                           |
 | `readRequests.steps.ts`                                 | generic `GET` request steps                                                                                                      |
 | `writeRequests.steps.ts`                                | generic `POST` / `PATCH` / `DELETE` request steps                                                                                |
@@ -228,7 +229,8 @@ Password hashing uses `BCRYPT_SALT_ROUNDS=4` in `.env.test` and the CI test job;
 
 - minimum coverage: 80%
 - coverage is produced by `jest --coverage` (`coverage/lcov.info`), which SonarCloud consumes
-- enforced at CI level
+- enforced at CI level: the `Build` workflow runs the whole suite once per pull request and once per change of `develop`. Jest and Cucumber run in parallel jobs, and SonarCloud reads the coverage of that same Jest run. The `SonarQube` check waits for the quality gate and fails with it. Nothing runs after a merge to `main`
+- the required check `build` passes only if the lint, the compilation, Jest and Cucumber pass
 - PRs failing coverage MUST be rejected
 
 ---
@@ -256,33 +258,45 @@ Code-smell and bug detection is shifted left into the local pass (`npm run lint`
 `check`, `full-check`) via `eslint-plugin-sonarjs`; SonarCloud stays authoritative
 for everything that needs a full build, coverage report, or cross-file analysis.
 
-| Analysis category                  | Local ESLint (`npm run lint`)   | SonarCloud (`sonar_check.yml`) |
-| ---------------------------------- | ------------------------------- | ------------------------------ |
-| JS/TS code smells                  | Enforced (`error`)              | Audits merged branches         |
-| JS/TS bug rules                    | Enforced (`error`)              | Audits merged branches         |
-| Cyclomatic complexity              | Enforced (`complexity`, max 10) | —                              |
-| Cognitive complexity               | Enforced (`sonarjs`, max 15)    | Enforced (threshold 15)        |
-| Test coverage (LCOV)               | —                               | Authoritative                  |
-| Copy-paste duplication (CPD)       | —                               | Authoritative                  |
-| Taint analysis & security hotspots | —                               | Authoritative                  |
-| Deep / multi-file security rules   | —                               | Authoritative                  |
+- The lint reads `src/`, `tests/`, `scripts/` and the TypeScript files of the root.
+- It also applies 56 rules of `eslint-plugin-unicorn` that SonarCloud has and SonarJS does not, and the 38 that SonarCloud takes from `typescript-eslint`, ESLint and the import plugin, with the options that SonarJS sets (`prefer-optional-chain` is `S6582`, `prefer-string-starts-ends-with` is `S6557`).
+- The version of `eslint-plugin-unicorn` is pinned, because a new one can change what those rules report. Update it on purpose, in its own change.
+- Six rules of that plugin are left out, with the reason of each one in `eslint.config.cjs`: this is a choice of rules agreed by the owner, not a suppression in `src/`. SonarCloud keeps watching five of them.
+
+| Analysis category                  | Local ESLint (`npm run lint`)   | SonarCloud (`build_matrix.yml`) |
+| ---------------------------------- | ------------------------------- | ------------------------------- |
+| JS/TS code smells                  | Enforced (`error`)              | Audits merged branches          |
+| JS/TS bug rules                    | Enforced (`error`)              | Audits merged branches          |
+| Cyclomatic complexity              | Enforced (`complexity`, max 10) | —                               |
+| Cognitive complexity               | Enforced (`sonarjs`, max 15)    | Enforced (threshold 15)         |
+| Test coverage (LCOV)               | —                               | Authoritative                   |
+| Copy-paste duplication (CPD)       | —                               | Authoritative                   |
+| Taint analysis & security hotspots | —                               | Authoritative                   |
+| Deep / multi-file security rules   | —                               | Authoritative                   |
 
 Beside SonarJS, `npm run lint` enforces the project conventions of `AGENTS.md`. ESLint covers TypeScript; `npm run lint:conventions` (`scripts/validate-conventions.ts`) covers what ESLint does not parse.
 
-| Convention                                                     | Checked by                                                 |
-| -------------------------------------------------------------- | ---------------------------------------------------------- |
-| Domain imports no framework, infrastructure, DTOs or mappers   | ESLint `@typescript-eslint/no-restricted-imports`          |
-| Spatial imports no persistence or repositories                 | ESLint `@typescript-eslint/no-restricted-imports`          |
-| No raw `Error` in `src/`                                       | ESLint `no-restricted-syntax`                              |
-| Explicit return types on exported functions and public methods | ESLint `@typescript-eslint/explicit-module-boundary-types` |
-| No snake_case identifiers or unquoted keys                     | ESLint `camelcase`                                         |
-| Test groups (§2.6)                                             | ESLint `@typescript-eslint/no-restricted-imports`          |
-| No spec, plan or task ids in Jest titles                       | ESLint `no-restricted-syntax`                              |
-| Suppressions line-scoped, with rule and `-- <rationale>`       | ESLint `@eslint-community/eslint-comments`                 |
-| No unused suppressions                                         | ESLint `reportUnusedDisableDirectives: 'error'`            |
-| No `_` in file names                                           | `lint:conventions`                                         |
-| No spec, plan or task ids in Gherkin titles                    | `lint:conventions` (pattern in `conventionPatterns.json`)  |
-| No `--forceExit` in `package.json` scripts                     | `lint:conventions`                                         |
+| Convention                                                                           | Checked by                                                 |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| Domain imports no framework, infrastructure, DTOs or mappers                         | ESLint `@typescript-eslint/no-restricted-imports`          |
+| Spatial imports no persistence or repositories                                       | ESLint `@typescript-eslint/no-restricted-imports`          |
+| No raw `Error` in `src/`                                                             | ESLint `no-restricted-syntax`                              |
+| Explicit return types on exported functions and public methods                       | ESLint `@typescript-eslint/explicit-module-boundary-types` |
+| No snake_case identifiers or unquoted keys                                           | ESLint `camelcase`                                         |
+| Test groups (§2.6)                                                                   | ESLint `@typescript-eslint/no-restricted-imports`          |
+| No spec, plan or task ids in Jest titles                                             | ESLint `no-restricted-syntax`                              |
+| Suppressions line-scoped, with rule and `-- <rationale>`                             | ESLint `@eslint-community/eslint-comments`                 |
+| No unused suppressions                                                               | ESLint `reportUnusedDisableDirectives: 'error'`            |
+| No `_` in file names                                                                 | `lint:conventions`                                         |
+| No spec, plan or task ids in Gherkin titles                                          | `lint:conventions` (pattern in `conventionPatterns.json`)  |
+| No `--forceExit` in `package.json` scripts                                           | `lint:conventions`                                         |
+| Roadmap: one status per entry, in one of three forms                                 | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+| Roadmap: iteration ids readable and unique                                           | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+| Roadmap: the table of phases holds every iteration once, with the mark of its status | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+| Roadmap: "Next up" names no delivered entry outside parentheses                      | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+| Roadmap: links lead to a section or file that exists                                 | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+
+`lint:conventions` takes the list of files that git tracks, so it gives the same result on a computer and in CI. A new file linked from the roadmap has to be added with `git add` first.
 
 External snake_case names (provider fields) appear only as string values: in a wire-name table at the provider boundary in `src/`, and in fixture factories in `tests/` that do not import those tables.
 
@@ -342,7 +356,7 @@ class AgroWorld extends World {
 }
 ```
 
-Per-run resources (app, HTTP server, DB client, container, environment arranger, start-up tokens and user ids, seeders) are built once in `BeforeAll` and read through `suite()` (`utils/suite.ts`). Every level is `readonly`, so a step cannot reassign them.
+Per-run resources (app, HTTP server, DB client, container, environment arranger, start-up tokens and user ids, seeders) are built once in `BeforeAll` and read through `suite()` (`utils/suite.ts`). Every level is `readonly`, so a step cannot reassign them. The start-up tokens name stored sessions: `Before` empties the database and then stores the four suite accounts with one session each (`seedSuiteUsers`). A step that signs a token stores its session too, with `openSession` (`utils/sessions.ts`). The suite replaces `clock` and never `sessionClock`: an expired session is stored with a past date.
 
 Rules:
 

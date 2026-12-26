@@ -10,6 +10,7 @@ import type { User } from '../../../../../src/Contexts/Auth/domain/entities/User
 import { randomUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
 import { PasswordHash } from '../../../../../src/Contexts/Auth/domain/value-objects/index.js';
 import { MongoAuthRepository } from '../../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
+import { MongoUserSessionRepository } from '../../../../../src/Contexts/Auth/infrastructure/persistence/MongoUserSessionRepository.js';
 import { EraseDueAccounts } from '../../../../../src/Contexts/PersonalData/application/index.js';
 import {
   MongoAuthorEraser,
@@ -31,6 +32,8 @@ import { OneTimeTokenToolMock } from '../../../shared/__mocks__/OneTimeTokenTool
 import { fakeLogger } from '../../../shared/infrastructure/mailer/fakeLogger.js';
 import { AccountNotifierMock } from '../../__mocks__/index.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import { AccountSessions } from '../__fixtures__/accountSessions.js';
+import { sessionOpenerWith } from '../__fixtures__/sessionOpening.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const SESSION_LIFETIME_MS = 2 * HOUR_MS;
@@ -60,7 +63,14 @@ const storedDocument = (user: User) =>
     .findOne({ _id: toMongoId(user.id) });
 
 const signIn = (user: User, password: string): Promise<string> =>
-  new LoginUserLocal({ authRepository, encrypter }).run({
+  new LoginUserLocal({
+    authRepository,
+    encrypter,
+    sessionOpener: sessionOpenerWith({
+      encrypter,
+      userSessionRepository: new MongoUserSessionRepository({ db })
+    })
+  }).run({
     email: user.email.value,
     password
   });
@@ -164,15 +174,20 @@ describe('accounts of a restored database', () => {
       ).resolves.toMatchObject({ id: user.id });
     });
 
-    it('do not change the second time', async () => {
+    it('close their sessions each time, also without a password', async () => {
       const user = await storeAccount();
+      const accounts = new AccountSessions(db);
       await cancelPasswords([user.id]);
-      const afterTheFirst = await storedDocument(user);
+      const stored = await authRepository.searchById(user.id);
+      if (stored === null) throw new TypeError('The account is not stored');
+      const open = await accounts.signIn(stored);
+      await expect(accounts.isServed(open)).resolves.toBe(true);
 
       await expect(cancelPasswords([user.id])).resolves.toEqual([
-        { userId: user.id, result: 'unchanged' }
+        { userId: user.id, result: 'changed' }
       ]);
-      await expect(storedDocument(user)).resolves.toEqual(afterTheFirst);
+
+      await expect(accounts.isServed(open)).resolves.toBe(false);
     });
 
     it('get a new password by email', async () => {

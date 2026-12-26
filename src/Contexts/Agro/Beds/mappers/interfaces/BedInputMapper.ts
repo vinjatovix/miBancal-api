@@ -4,7 +4,7 @@ import type { Bed } from '../../domain/entities/Bed.js';
 import type { BedChanges } from '../../domain/entities/types/BedChanges.js';
 import type { BedGeographicSnapshot } from '../../domain/entities/types/BedGeographicSnapshot.js';
 
-export type { BedGeographicSnapshot };
+export type { BedGeographicSnapshot } from '../../domain/entities/types/BedGeographicSnapshot.js';
 
 export interface BedInputMapper {
   fromCreateInputToDomain(

@@ -4,12 +4,10 @@ import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantIns
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { randomReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { ReminderMother } from '../../../../Contexts/Agro/Reminders/domain/mothers/ReminderMother.js';
+import { throughJson } from '../../../../shared/utils/throughJson.js';
 
 const asJson = (reminder: Reminder): Record<string, unknown> =>
-  JSON.parse(JSON.stringify(toReminderResponse(reminder))) as Record<
-    string,
-    unknown
-  >;
+  throughJson(toReminderResponse(reminder)) as Record<string, unknown>;
 
 const holdsNull = (value: unknown): boolean => {
   if (value === null) return true;

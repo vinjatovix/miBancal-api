@@ -193,10 +193,12 @@ paths:
         token. Validates password rules and confirmation match before checking
         the token. On success, sets or creates the local password, marks the
         email as validated, removes the reset token, discards any pending
-        activation token, and notifies the owner. Does not issue a session
-        token; user must log in explicitly with the new password. Failed
-        attempts count towards the authentication rate limit (5 failed attempts
-        per 15 minutes per IP).
+        activation token, closes every session of the account, and notifies the
+        owner. Does not issue a session token; user must log in explicitly with
+        the new password. `409` when the account kept changing at the same time:
+        nothing changed and the client can try again. Failed attempts count
+        towards the authentication rate limit (5 failed attempts per 15 minutes
+        per IP).
       requestBody:
         required: true
         content:
@@ -208,6 +210,8 @@ paths:
           description: Password reset completed successfully. No body.
         '400':
           $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
         '415':
@@ -223,7 +227,7 @@ paths:
       summary: Login user
       description: >
         An account whose email is not validated is refused with the same `401`
-        as wrong credentials (except when the API runs in `development`).
+        as wrong credentials.
       requestBody:
         required: true
         content:
@@ -426,8 +430,13 @@ paths:
         - Auth
       summary: Refresh token
       description: >
-        Refused with the same `401` as an invalid token when the account no
-        longer exists or its email is not validated (except in `development`).
+        Renews the session that sends the request and returns a token of that
+        same session, with the current roles of the account. The new expiry is
+        one session lifetime from now, and never later than 30 days after the
+        sign-in. Refused with the same `401` as an invalid token when the token
+        already expires at that limit, when the session was closed meanwhile,
+        and when the account no longer exists, waits to be deleted or its email
+        is not validated.
       security:
         - bearerAuth: []
       responses:
@@ -454,11 +463,73 @@ paths:
           $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Sign out of this device
+      description: >
+        Closes the session that sends the request; its token stops working at
+        once. The other sessions of the account stay open. Takes no query and no
+        fields in the body. A session that was already closed or expired gets
+        the `401` of an invalid token, which a client can treat as signed out.
+      operationId: signOut
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Signed out. No body.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/auth/logout/all:
+    post:
+      tags:
+        - Auth
+      summary: Sign out of all devices
+      description: >
+        Closes every session of the account, the current one included. Takes no
+        query, no fields in the body and no password. `409` when the account
+        kept changing at the same time: nothing was closed and the client can
+        try again.
+      operationId: signOutAll
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Signed out. No body.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/auth/update:
     post:
       tags:
         - Auth
       summary: Update password
+      description: >
+        Changes the password of the requester and closes every other session of
+        the account; the one that sends the request stays open. A refused change
+        closes nothing. `409` when the account changed at the same time.
       security:
         - bearerAuth: []
       requestBody:
@@ -481,8 +552,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
-        '404':
-          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
         '415':
@@ -2698,8 +2769,7 @@ paths:
       summary: List the invitations the user can answer
       description: >
         The pending, unexpired invitations addressed to the account of the
-        session, newest first. An account that asked to be deleted gets an empty
-        page. The list carries no `ETag`.
+        session, newest first. The list carries no `ETag`.
       security:
         - bearerAuth: []
       parameters:
@@ -2736,9 +2806,8 @@ paths:
       description: >
         The user becomes an editor of the location and the email leaves the list
         of the owner. An invitation that is expired, declined, withdrawn,
-        already accepted or addressed to another account answers `404`, and so
-        does an account that asked to be deleted. The answer carries no `ETag`:
-        an access has no version.
+        already accepted or addressed to another account answers `404`. The
+        answer carries no `ETag`: an access has no version.
       security:
         - bearerAuth: []
       parameters:
@@ -3529,25 +3598,28 @@ paths:
       description: >
         Records that the authenticated user wants their account deleted and
         answers at once. From that moment the account cannot start a session
-        (password, Google, GitHub) or renew one; those attempts get the same 401
-        as any account that cannot sign in. Sessions already issued stay valid
-        until they expire. Once every one of them has expired (the session
-        lifetime, two hours by default), a background job permanently deletes
-        the account and everything it owns: gardens, beds, crops, reminders,
-        bookmarks and plant likes. Final: there is no undo. Asking again keeps
-        the time of the first request. Only ever concerns the requester; no
-        body, no confirmation field.
+        (password, Google, GitHub); those attempts get the same 401 as any
+        account that cannot sign in. Every open session closes at once, the one
+        that sends the request included, so a second request gets the usual 401
+        and the time of the first one stays. After one session lifetime (two
+        hours by default), a background job permanently deletes the account and
+        everything it owns: gardens, beds, crops, reminders, bookmarks and plant
+        likes. Final: there is no undo. `409` when the account kept changing at
+        the same time: nothing was recorded and the client can try again. Only
+        ever concerns the requester; no body, no confirmation field.
       operationId: requestAccountDeletion
       security:
         - bearerAuth: []
       responses:
         '202':
           description: |
-            The request is recorded (or was already recorded). No body.
+            The request is recorded and every session is closed. No body.
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
         '415':
@@ -3577,7 +3649,8 @@ paths:
         and document versions are never included. Computed on each request and
         never stored; no pagination, no ETag, and marked so that no cache keeps
         a copy. Only ever concerns the requester: there is no way to export
-        another user's data.
+        another user's data. Not available once the account waits to be deleted:
+        its sessions are closed, so the request gets the usual 401.
       operationId: exportPersonalData
       security:
         - bearerAuth: []
@@ -5214,8 +5287,9 @@ components:
       name: fields
       description: >
         JSON:API sparse fieldset. `fields[plants]` is a comma-separated list of
-        top-level fields: `id`, `identity`, `traits`, `phenology`, `knowledge`,
-        `anomalies`, `image`, `metadata`, `status`, `deletedAt`, `version`.
+        top-level fields: `id`, `slug`, `identity`, `traits`, `phenology`,
+        `knowledge`, `anomalies`, `image`, `metadata`, `status`, `deletedAt`,
+        `version`, `likesCount`.
         `image` is the plant's primary picture, so a listing can show it without
         requesting `knowledge`. Entries are trimmed, blanks and repeats dropped,
         and the order does not matter; `id` is always sent. Any other resource
@@ -5521,12 +5595,16 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: >
-        HS256 JWT returned as `{ token }` by `/auth/login`, `/auth/google` and
-        `/auth/refresh`. Payload: `id` (UUID), `email`, `username`, `roles`
-        (array of `admin` | `user` | `collaborator`), plus the standard `iat`
-        and `exp` claims. Lifetime comes from `JWT_DEFAULT_DURATION` (2h by
-        default); read `exp` instead of assuming it. `/auth/refresh` only renews
-        a token that has not expired yet.
+        HS256 JWT returned as `{ token }` by `/auth/login`, `/auth/google`,
+        `/auth/github` and `/auth/refresh`. Payload: `sid` (UUID of the stored
+        session), `id` (UUID), `email`, `username`, `roles` (array of `admin` |
+        `user` | `collaborator`), plus the standard `iat` and `exp` claims.
+        `email`, `username` and `roles` are for the client only: the API reads
+        the stored values on each request, so a role change applies at the next
+        one. Lifetime comes from `JWT_DEFAULT_DURATION` (2h by default); read
+        `exp` instead of assuming it. A token can stop working before `exp`,
+        when its session is closed. `/auth/refresh` only renews a token that has
+        not expired yet, up to 30 days after the sign-in.
   schemas:
     Role:
       type: string
@@ -7959,6 +8037,7 @@ components:
       type: object
       required:
         - id
+        - slug
         - identity
         - traits
         - phenology
@@ -7970,9 +8049,7 @@ components:
         slug:
           type: string
           readOnly: true
-          description: >
-            URL-friendly identifier derived from the scientific name; absent on
-            legacy documents.
+          description: URL-friendly identifier derived from the scientific name.
         version:
           type: integer
           minimum: 0
@@ -8064,6 +8141,10 @@ components:
       properties:
         id:
           type: string
+        slug:
+          type: string
+          readOnly: true
+          description: URL-friendly identifier derived from the scientific name.
         version:
           type: integer
           minimum: 0
@@ -13560,12 +13641,6 @@ components:
             acceptedAt:
               type: string
               format: date-time
-        deletionRequestedAt:
-          type: string
-          format: date-time
-          description: >
-            When the owner asked for the account to be deleted. Present only
-            while the account is waiting to be erased.
     ExportedRecordStatus:
       type: string
       enum:
@@ -15112,7 +15187,11 @@ components:
                 additionalProperties:
                   type: string
     UnauthorizedError:
-      description: Unauthorized
+      description: >
+        Unauthorized. With a Bearer token, the token is not valid, its session
+        is closed, expired or unknown, or its account no longer exists; the
+        answer never says which. A `500` is not a sign-out: the client keeps its
+        token and tries again.
       content:
         application/json:
           schema:

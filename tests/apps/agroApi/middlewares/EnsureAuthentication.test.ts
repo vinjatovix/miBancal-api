@@ -1,6 +1,17 @@
-import type { Request, Response, NextFunction } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+
 import { EnsureAuthentication } from '../../../../src/apps/agroApi/middlewares/EnsureAuthentication.js';
-import type { EncrypterTool } from '../../../../src/Contexts/shared/plugins/EncrypterTool.js';
+import {
+  AUTHENTICATION_FAILED,
+  AUTHENTICATION_REJECTED
+} from '../../../../src/apps/agroApi/middlewares/helpers/index.js';
+import { createError } from '../../../../src/shared/errors/index.js';
+import {
+  ADMITTED,
+  buildAuthentication,
+  type FakeAuthentication
+} from './fixtures/authentication.js';
+import { buildFakeRequest } from './fixtures/requestLoggerFakes.js';
 
 type MockLogger = {
   warn: jest.Mock;
@@ -10,70 +21,42 @@ type MockLogger = {
 };
 
 describe('EnsureAuthentication.run', () => {
-  const logger: MockLogger = {
-    warn: jest.fn(),
-    error: jest.fn(),
-    info: jest.fn(),
-    debug: jest.fn()
-  };
+  let res: Response;
+  let next: jest.Mock;
 
-  const verifyToken: jest.MockedFunction<EncrypterTool['verifyToken']> =
-    jest.fn();
-
-  const encrypter: jest.Mocked<EncrypterTool> = {
-    hash: jest.fn(),
-    compare: jest.fn(),
-    simulateCompare: jest.fn(),
-    generateToken: jest.fn(),
-    verifyToken,
-    refreshToken: jest.fn()
-  };
-
-  const res = {
-    locals: {}
-  } as Response;
-
-  const next = jest.fn() as NextFunction;
-
-  const makeReq = (auth?: string, originalUrl = '/test'): Request =>
-    ({
-      headers: {
-        authorization: auth,
-        'x-forwarded-for': '203.0.113.9'
-      },
-      get: jest.fn(),
-      method: 'GET',
-      baseUrl: '',
-      originalUrl,
-      ip: '127.0.0.1',
-      socket: { remoteAddress: '127.0.0.1' }
-    }) as unknown as Request;
+  const run = (
+    dependencies: FakeAuthentication,
+    authorization?: string
+  ): Promise<void> =>
+    EnsureAuthentication.run(
+      dependencies,
+      buildFakeRequest({
+        path: '/test',
+        originalUrl: '/test?token=secret',
+        ...(authorization !== undefined && { headers: { authorization } })
+      }),
+      res,
+      next
+    );
 
   beforeEach(() => {
-    jest.clearAllMocks();
-    (res.locals as Record<string, unknown>) = {};
-  });
-  beforeEach(() => {
-    jest.clearAllMocks();
-    (res.locals as Record<string, unknown>) = {};
+    res = { locals: {} } as Response;
+    next = jest.fn();
   });
 
-  it('should fail when no token', async () => {
-    const req = makeReq();
+  it.each([
+    ['no header', undefined],
+    ['a header that is not a bearer token', 'Basic abc']
+  ])('refuses %s without any check', async (_case, authorization) => {
+    const dependencies = buildAuthentication();
 
-    await EnsureAuthentication.run({ logger, encrypter }, req, res, next);
+    await run(dependencies, authorization);
 
-    expect(logger.warn).toHaveBeenCalled();
-    expect(next).toHaveBeenCalled();
-  });
-
-  it('should log a rejection with its reason and request context, never the query', async () => {
-    const req = makeReq(undefined, '/test?token=secret');
-
-    await EnsureAuthentication.run({ logger, encrypter }, req, res, next);
-
-    expect(logger.warn).toHaveBeenCalledWith(
-      'Authentication rejected',
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 401, message: 'Invalid token' })
+    );
+    expect(dependencies.logger.warn).toHaveBeenCalledWith(
+      AUTHENTICATION_REJECTED,
       undefined,
       expect.objectContaining({
         reason: 'missing_bearer',
@@ -82,41 +65,77 @@ describe('EnsureAuthentication.run', () => {
         'client.address': '127.0.0.1'
       })
     );
-    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('secret');
-  });
-
-  it('should fail when token is invalid', async () => {
-    const req = makeReq('Bearer token');
-
-    encrypter.verifyToken.mockResolvedValue(null);
-
-    await EnsureAuthentication.run({ logger, encrypter }, req, res, next);
-
-    expect(verifyToken).toHaveBeenCalledWith('token');
-    expect(logger.warn).toHaveBeenCalled();
-    expect(next).toHaveBeenCalled();
-  });
-
-  it('should authenticate user and set res.locals', async () => {
-    const req = makeReq('Bearer valid-token');
-
-    encrypter.verifyToken.mockResolvedValue({
-      id: 'user-1',
-      roles: ['user']
-    });
-
-    await EnsureAuthentication.run({ logger, encrypter }, req, res, next);
-
-    expect(res.locals.user).toEqual(
-      expect.objectContaining({
-        id: 'user-1',
-        roles: ['user'],
-        token: 'valid-token'
-      })
+    expect(JSON.stringify(dependencies.logger.warn.mock.calls)).not.toContain(
+      'secret'
     );
+    expect(dependencies.authenticateSession.execute).not.toHaveBeenCalled();
+  });
 
+  it.each([
+    'invalid_token',
+    'token_without_session',
+    'session_not_found',
+    'session_expired',
+    'session_closed',
+    'account_not_found'
+  ] as const)(
+    'answers the same to every refused token and logs %s',
+    async (rejection) => {
+      const dependencies = buildAuthentication({ rejection });
+
+      await run(dependencies, 'Bearer the-token');
+
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({ statusCode: 401, message: 'Invalid token' })
+      );
+      expect(dependencies.logger.warn).toHaveBeenCalledWith(
+        AUTHENTICATION_REJECTED,
+        undefined,
+        expect.objectContaining({ reason: rejection })
+      );
+      expect(JSON.stringify(dependencies.logger.warn.mock.calls)).not.toContain(
+        'the-token'
+      );
+      expect(res.locals).toEqual({});
+    }
+  );
+
+  it('leaves the stored user and the session to the route', async () => {
+    const dependencies = buildAuthentication();
+
+    await run(dependencies, 'Bearer the-token');
+
+    expect(dependencies.authenticateSession.execute).toHaveBeenCalledWith(
+      'the-token'
+    );
+    expect(res.locals).toEqual(ADMITTED);
     expect(next).toHaveBeenCalledWith();
   });
+
+  it.each([
+    ['an unexpected error', new TypeError('The database does not answer')],
+    ['an internal error', createError.internal('Unreadable session')]
+  ])(
+    'passes on and logs %s of the check, and never signs out',
+    async (_case, failure) => {
+      const dependencies = buildAuthentication();
+      dependencies.authenticateSession.execute.mockRejectedValue(failure);
+
+      await run(dependencies, 'Bearer the-token');
+
+      expect(next.mock.calls).toEqual([[failure]]);
+      expect(dependencies.logger.error).toHaveBeenCalledWith(
+        AUTHENTICATION_FAILED,
+        failure,
+        expect.objectContaining({ 'url.path': '/test' })
+      );
+      expect(
+        JSON.stringify(dependencies.logger.error.mock.calls)
+      ).not.toContain('the-token');
+      expect(dependencies.logger.warn).not.toHaveBeenCalled();
+      expect(res.locals).toEqual({});
+    }
+  );
 });
 
 describe('EnsureAuthentication.isCatalogMaintainer', () => {

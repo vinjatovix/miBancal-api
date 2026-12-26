@@ -28,6 +28,7 @@ describe('MarkAccountsForDeletion', () => {
     const [before, after] = repository.lastUpdate();
     expect(before).toEqual(user.toPrimitives());
     expect(after.deletionRequestedAt).toEqual(NOW);
+    expect(after.sessionGeneration).toEqual({ number: 1 });
   });
 
   it('should write nothing on an account that is already marked', async () => {

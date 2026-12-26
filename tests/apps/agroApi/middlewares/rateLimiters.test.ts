@@ -266,7 +266,7 @@ describe('rate limit config', () => {
 
       const statuses = await statusesOf(app, LIMIT + 1);
 
-      expect(statuses).toEqual([...Array<number>(LIMIT).fill(202), 429]);
+      expect(statuses).toEqual([...new Array<number>(LIMIT).fill(202), 429]);
     });
   });
 
@@ -284,7 +284,7 @@ describe('rate limit config', () => {
 
       const statuses = await statusesOf(app, LIMIT + 1);
 
-      expect(statuses).toEqual([...Array<number>(LIMIT).fill(400), 429]);
+      expect(statuses).toEqual([...new Array<number>(LIMIT).fill(400), 429]);
     });
   });
 
@@ -294,7 +294,7 @@ describe('rate limit config', () => {
 
       const statuses = await statusesOf(app, LIMIT + 1);
 
-      expect(statuses).toEqual([...Array<number>(LIMIT).fill(202), 429]);
+      expect(statuses).toEqual([...new Array<number>(LIMIT).fill(202), 429]);
     });
   });
 
@@ -536,8 +536,7 @@ describe('rate limit config', () => {
         await lateSignIn.started.promise;
         statuses.push((await signIn()).status);
         lateSignIn.finished.resolve();
-        statuses.push(await lateAnswer);
-        statuses.push((await signIn()).status);
+        statuses.push(await lateAnswer, (await signIn()).status);
       } finally {
         lateSignIn.finished.resolve();
         await closeServer(server);

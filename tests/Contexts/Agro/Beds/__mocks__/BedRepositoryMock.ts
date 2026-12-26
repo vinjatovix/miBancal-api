@@ -104,7 +104,8 @@ export class BedRepositoryMock
     return Promise.resolve(
       [...new Set(ids)]
         .map((id) => this.storage.get(id))
-        .filter((bed): bed is Bed => bed !== undefined && bed.userId === userId)
+        .filter((bed) => bed !== undefined)
+        .filter((bed) => bed.userId === userId)
         .map((bed) => this.toDomain(this.toPrimitives(bed)))
     );
   }

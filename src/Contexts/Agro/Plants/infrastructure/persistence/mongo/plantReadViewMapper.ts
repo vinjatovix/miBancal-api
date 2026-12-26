@@ -99,9 +99,7 @@ export const toPlantReadView = (
   id: PLANT_VIEW_FIELDS.id(document),
   version: PLANT_VIEW_FIELDS.version(document),
   likesCount: PLANT_VIEW_FIELDS.likesCount(document),
-  ...(PLANT_VIEW_FIELDS.slug(document) !== undefined
-    ? { slug: PLANT_VIEW_FIELDS.slug(document) }
-    : {}),
+  slug: PLANT_VIEW_FIELDS.slug(document),
   identity: PLANT_VIEW_FIELDS.identity(document),
   traits: PLANT_VIEW_FIELDS.traits(document),
   phenology: PLANT_VIEW_FIELDS.phenology(document),

@@ -481,6 +481,8 @@ npm run lint
 npm run lint:fix
 ```
 
+Both read `src/`, `tests/`, `scripts/` and the TypeScript files of the root. `npm run lint` then runs `npm run lint:conventions`, which checks file names, Gherkin titles, the scripts of `package.json` and `docs/roadmap.md` (statuses, table of phases, "Next up" and links). The roadmap can only link to files that git tracks.
+
 ### Prettier
 
 ```bash
@@ -504,7 +506,9 @@ npm run format
 
 ## Static analysis
 
-SonarCloud analyses every push and pull request. A finding is **fixed in code by default**. Only two mechanisms close a finding as intentional, and both keep the reason in version control:
+The local lint applies `eslint-plugin-sonarjs`, 56 rules of `eslint-plugin-unicorn` that SonarCloud also has, and the 38 that SonarCloud takes from `typescript-eslint`, ESLint and the import plugin, so most findings appear before the pull request. `eslint-plugin-sonarjs` does not ship the rules that come from other plugins: they are named one by one in `eslint.config.cjs`. If a SonarCloud finding escapes the local lint, enable its rule in the same change that fixes it. Six rules of `eslint-plugin-unicorn` are left out, with the reason of each one in `eslint.config.cjs`: this is a choice of rules agreed by the owner, not a suppression in `src/`.
+
+SonarCloud analyses every pull request and every change of `develop`. A finding is **fixed in code by default**. Only two mechanisms close a finding as intentional, and both keep the reason in version control:
 
 1. **Line-scoped `NOSONAR`**, only on a loop whose order or shared state matters (or a migration batch/cursor). It goes on the reported line, never on a block or a file, and always carries a reason:
 

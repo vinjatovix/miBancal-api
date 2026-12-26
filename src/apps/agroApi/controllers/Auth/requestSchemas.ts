@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { PASSWORDS_DO_NOT_MATCH_MESSAGE } from '../../../../Contexts/Auth/application/index.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
-import { emptyQuery } from '../../shared/requestSchemas.js';
+import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
 
 type PasswordPair = { password: string; repeatPassword: string };
 
@@ -114,4 +114,10 @@ export const forgotPasswordRequest = {
 export const resetPasswordRequest = {
   query: emptyQuery,
   body: resetPasswordBody
+} satisfies RequestSchemas;
+
+/** Shared by both sign-outs: neither names a session or an account. */
+export const signOutRequest = {
+  query: emptyQuery,
+  body: emptyBody
 } satisfies RequestSchemas;

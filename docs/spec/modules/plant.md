@@ -78,6 +78,7 @@ Rules:
 - Output only: the API never reads a slug from input; it is recomputed whenever the scientific name changes.
 - Unique across all plants (`plants_slug_unique`, [persistence.md](./persistence.md)), soft-deleted ones included, so a soft-deleted plant keeps its slug reserved.
 - `GET /plants/{idOrSlug}` resolves anything that is not a UUID by slug. An old slug is not redirected (`404`); links by id keep working.
+- Every plant has a slug, so a full read always sends it; a read with `fields[plants]` sends it when requested.
 - The read view returns the stored slug, which must equal the derived one (read-view parity); the `20261130120000-recompute-plant-slugs` migration brought legacy slugs in line.
 
 ---

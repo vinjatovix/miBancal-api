@@ -34,10 +34,12 @@ import { OutlookSiteWeatherReader } from '../../Contexts/Agro/shared/infrastruct
 import { MailerAccountNotifier } from '../../Contexts/Auth/application/notifications/index.js';
 import {
   ProviderUserResolver,
-  SessionTokenIssuer,
+  SessionOpener,
+  SessionTokenSigner,
   TermsOfUse
 } from '../../Contexts/Auth/application/services/index.js';
 import { MongoAccountNameReader } from '../../Contexts/Auth/infrastructure/persistence/MongoAccountNameReader.js';
+import { MongoSessionCheckReader } from '../../Contexts/Auth/infrastructure/persistence/MongoSessionCheckReader.js';
 import type { CacheRepository } from '../../Contexts/shared/application/cache/index.js';
 import type { Mailer } from '../../Contexts/shared/application/mailer/index.js';
 import { InProcessBackgroundTasks } from '../../Contexts/shared/infrastructure/background/index.js';
@@ -68,7 +70,10 @@ import type {
 import { registerEventSubscribers } from './wiring/eventSubscriptions.js';
 import { scanComponents } from './wiring/scanComponents.js';
 
-export type { AppContainer, ContainerCradle };
+export type {
+  AppContainer,
+  ContainerCradle
+} from './wiring/ContainerCradle.js';
 
 export type ContainerDeps = {
   db: Db;
@@ -160,7 +165,13 @@ export function buildExplicitRegistrations({
     accountNameReader: asClass(MongoAccountNameReader).singleton(),
     accountNotifier: asClass(MailerAccountNotifier).singleton(),
     providerUserResolver: asClass(ProviderUserResolver).singleton(),
-    sessionTokenIssuer: asClass(SessionTokenIssuer).singleton(),
+    sessionOpener: asClass(SessionOpener).singleton(),
+    sessionTokenSigner: asClass(SessionTokenSigner).singleton(),
+    sessionCheckReader: asClass(MongoSessionCheckReader).singleton(),
+    // Apart from `clock`: tokens and the removal of expired sessions follow the
+    // real time, also when a test fixes the day of the domain.
+    sessionClock: asValue(() => new Date()),
+    sessionLifetimeMs: asValue(envs.SESSION_LIFETIME_MS),
     currentTermsVersion: asValue(envs.TERMS_VERSION),
     termsOfUse: asClass(TermsOfUse).singleton(),
     frontendBaseUrl: asValue(envs.FRONTEND_BASE_URL),

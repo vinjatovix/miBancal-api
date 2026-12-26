@@ -6,6 +6,8 @@ export * from './LoginUserLocalController.js';
 export * from './RefreshTokenController.js';
 export * from './RegisterUserLocalController.js';
 export * from './ResetPasswordController.js';
+export * from './SignOutAllController.js';
+export * from './SignOutController.js';
 export * from './UpdatePasswordLocalController.js';
 export {
   activateRequest,
@@ -15,5 +17,6 @@ export {
   loginRequest,
   registerRequest,
   resetPasswordRequest,
+  signOutRequest,
   updatePasswordRequest
 } from './requestSchemas.js';

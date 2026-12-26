@@ -12,6 +12,8 @@ import {
 } from '../../domain/value-objects/index.js';
 import { PASSWORDS_DO_NOT_MATCH_MESSAGE } from '../messages.js';
 import type { AccountNotifier } from '../notifications/index.js';
+import { changeAccountWithRetry } from '../services/changeAccountWithRetry.js';
+import { logSessionsClosed } from '../services/logSessionsClosed.js';
 
 const logger = buildLogger('resetPassword');
 
@@ -57,30 +59,22 @@ export class ResetPassword {
     }
 
     const tokenHash = this.oneTimeToken.hash(token);
-    const user = await this.authRepository.searchByEmailToken(
-      'passwordReset',
-      tokenHash
-    );
-    if (user === null) {
-      throw new InvalidEmailTokenException();
-    }
-
-    const before = user.toPrimitives();
-    const passwordHash = new PasswordHash(
-      await this.encrypter.hash(plainPassword.value)
-    );
-    const now = new Date();
-    user.resetPassword(tokenHash, passwordHash, now);
-
-    const outcome = await this.authRepository.update(
-      before,
-      user.toPrimitives()
-    );
-    if (outcome === 'stale') {
-      throw new InvalidEmailTokenException();
-    }
+    let passwordHash: PasswordHash | undefined;
+    const user = await changeAccountWithRetry({
+      authRepository: this.authRepository,
+      find: () =>
+        this.authRepository.searchByEmailToken('passwordReset', tokenHash),
+      change: async (found) => {
+        passwordHash ??= new PasswordHash(
+          await this.encrypter.hash(plainPassword.value)
+        );
+        found.resetPassword(tokenHash, passwordHash, new Date());
+      }
+    });
+    if (user === null) throw new InvalidEmailTokenException();
 
     this.accountNotifier.passwordChanged(user.email);
     logger.info('Password reset', { userId: user.id });
+    logSessionsClosed(logger, user.id, 'passwordReset');
   }
 }

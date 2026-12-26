@@ -5,7 +5,6 @@ import {
   fromMongoId,
   toMongoId
 } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
-import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/index.js';
 import {
   LocationSharingSeeder,
   type SeededInvitationState,
@@ -18,6 +17,7 @@ import {
   currentResponse,
   interpolateJson,
   interpolateRoute,
+  openSession,
   parseJsonObject,
   rawCollection,
   suite,
@@ -83,18 +83,8 @@ const seedGardener = async (
   return gardener;
 };
 
-const sessionTokenOf = async ({
-  id,
-  email,
-  username
-}: SeededUser): Promise<string> => {
-  const token = await suite()
-    .container.resolve<EncrypterTool>('encrypter')
-    .generateToken({ id, email, username, roles: ['user'] });
-  assert.exists(token, `Could not sign a session token for ${username}`);
-
-  return token;
-};
+const sessionTokenOf = (gardener: SeededUser): Promise<string> =>
+  openSession(suite().container, gardener);
 
 const requestDeletion = async ({ id }: SeededUser): Promise<void> => {
   await rawCollection('users').updateOne(

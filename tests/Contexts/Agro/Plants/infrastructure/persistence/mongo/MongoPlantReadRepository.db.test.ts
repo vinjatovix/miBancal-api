@@ -473,6 +473,7 @@ describe('MongoPlantReadRepository', () => {
       const summary1 = summaries.find((s) => s.id === plant1.id);
       expect(summary1).toMatchObject({
         id: plant1.id,
+        slug: plant1.identity.slug,
         name: { primary: plant1.identity.name.primary },
         scientificName: plant1.identity.scientificName
       });

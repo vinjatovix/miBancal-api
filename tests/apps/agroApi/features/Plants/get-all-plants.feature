@@ -189,6 +189,27 @@ Feature: Get All Plants
       """
     And response matches OpenAPI contract
 
+  Scenario: List plants with only their slug
+    Given a family exists
+    And the following named plants exist:
+      | name   | scientificName       |
+      | Rose   | Rosa canina          |
+      | Tomato | Solanum lycopersicum |
+    When I send a GET request to "/api/v1/plants?fields[plants]=slug"
+    Then the response status code should be 200
+    And each item should hold exactly the fields "id,slug"
+    And the response body should be
+      """
+      {
+        "data": [
+          { "id": "<Rose>", "slug": "rosa-canina" },
+          { "id": "<Tomato>", "slug": "solanum-lycopersicum" }
+        ],
+        "pagination": { "page": 1, "limit": 25, "totalItems": 2, "totalPages": 1 }
+      }
+      """
+    And response matches OpenAPI contract
+
   Scenario: A filtered, sorted and paged listing keeps its plants with a fieldset
     Given a family exists
     And the following plants exist:
