@@ -93,14 +93,6 @@ describe('PlantDomainMapper', () => {
     );
   });
 
-  it('should handle knowledge empty fallback', () => {
-    const plant = PlantFactory.create();
-
-    const p = plantDomainMapper.toPrimitives(plant);
-
-    expect(p.knowledge).toBeDefined();
-  });
-
   it('should preserve deletedAt when present', () => {
     const plant = PlantFactory.tomato();
     plant.markAsDeleted('test-user');

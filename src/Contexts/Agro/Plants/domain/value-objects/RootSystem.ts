@@ -1,4 +1,5 @@
 import { requiredText } from '../../../../../shared/domain/utils/requiredText.js';
+import { requiredValue } from '../../../../../shared/domain/utils/requiredValue.js';
 import { Range } from '../../../../../shared/domain/value-objects/Range.js';
 import type { RootSystemPrimitives } from '../entities/types/RootSystemPrimitives.js';
 import type { RootSystemType } from '../entities/types/RootSystemType.js';
@@ -16,9 +17,13 @@ export class RootSystem {
 
   static fromPrimitives(p: RootSystemPrimitives): RootSystem {
     return new RootSystem(
-      p.type,
-      Range.fromPrimitives(p.depthCm),
-      Range.fromPrimitives(p.spreadCm)
+      requiredValue(p.type, 'knowledge.rootSystem.type'),
+      Range.fromPrimitives(
+        requiredValue(p.depthCm, 'knowledge.rootSystem.depthCm')
+      ),
+      Range.fromPrimitives(
+        requiredValue(p.spreadCm, 'knowledge.rootSystem.spreadCm')
+      )
     );
   }
 

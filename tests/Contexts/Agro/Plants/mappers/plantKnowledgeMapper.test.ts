@@ -21,14 +21,6 @@ describe('plantKnowledgeMapper', () => {
       expect(result.notes).toBeDefined();
     });
 
-    it('should handle empty knowledge', () => {
-      const knowledge = PlantKnowledgeBuilder.empty();
-
-      const result = plantKnowledgeMapper.toPrimitives(knowledge);
-
-      expect(result).toEqual({});
-    });
-
     it('should map full knowledge structure', () => {
       const knowledge = PlantKnowledgeBuilder.full();
 
@@ -36,7 +28,7 @@ describe('plantKnowledgeMapper', () => {
 
       expect(result.soil).toEqual(knowledge.soil?.toPrimitives());
 
-      expect(result.rootSystem).toEqual(knowledge.rootSystem?.toPrimitives());
+      expect(result.rootSystem).toEqual(knowledge.rootSystem.toPrimitives());
 
       expect(result.watering?.frequency).toBe('weekly');
     });

@@ -22,7 +22,7 @@ export type MongoPlantDocument = {
 
   phenology: PlantPrimitives['phenology'];
 
-  knowledge?: PlantKnowledgePrimitives;
+  knowledge: PlantKnowledgePrimitives;
 
   anomalies?: string[];
 

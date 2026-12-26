@@ -17,7 +17,7 @@ export const fullPlantView = (): PlantReadView =>
     })
   );
 
-/** A read view with no optional field (no aliases, empty knowledge). */
+/** A read view with no optional field (no aliases, no optional knowledge). */
 export const minimalPlantView = (): PlantReadView =>
   PlantReadViewMother.from(PlantFactory.create());
 

@@ -10,7 +10,7 @@ type CreatePlantKnowledgeDto = PlantKnowledgePrimitives &
   Required<
     Pick<
       PlantKnowledgePrimitives,
-      'rootSystem' | 'soil' | 'light' | 'propagation' | 'resources'
+      'soil' | 'light' | 'propagation' | 'resources'
     >
   >;
 

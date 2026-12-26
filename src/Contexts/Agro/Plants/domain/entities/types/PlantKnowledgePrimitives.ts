@@ -11,7 +11,7 @@ export type PlantKnowledgePrimitives = {
     ph: RangePrimitives;
     availableDepthCm: RangePrimitives;
   };
-  rootSystem?: RootSystemPrimitives;
+  rootSystem: RootSystemPrimitives;
   watering?: {
     frequency: WateringFrequency;
     conditions?: string[];

@@ -1,8 +1,11 @@
+import type { Plant } from '../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { PlantStatus } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/PlantStatus.js';
 import { PollinationType } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/PollinationType.js';
+import type { MongoPlantDocument } from '../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/types/MongoPlantDocument.js';
 import { plantPersistenceMapper } from '../../../../../src/Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
 import { InternalServerError } from '../../../../../src/shared/errors/index.js';
 import { PlantFactory } from '../domain/mothers/PlantFactory.js';
+import { PlantKnowledgeBuilder } from '../domain/mothers/PlantKnowledgeBuilder.js';
 import { PlantPhenologyBuilder } from '../domain/mothers/PlantPhenologyBuilder.js';
 import { PlantResourceBuilder } from '../domain/mothers/PlantResourceBuilder.js';
 import { PlantThermalBuilder } from '../domain/mothers/PlantThermalBuilder.js';
@@ -100,12 +103,13 @@ describe('PlantPersistenceMapper', () => {
       expect(doc.phenology.harvest.description).toBeDefined();
     });
 
-    it('should store only the image resource of a minimal knowledge', () => {
+    it('should store only the root system and the image resource of a minimal knowledge', () => {
       const plant = PlantFactory.create();
 
       const doc = plantPersistenceMapper.toMongoDocument(plant);
 
       expect(doc.knowledge).toEqual({
+        rootSystem: plant.knowledge.rootSystem.toPrimitives(),
         resources: plant.knowledge.resources
       });
     });
@@ -222,32 +226,66 @@ describe('PlantPersistenceMapper', () => {
       expect(restored.anomalies).toEqual([]);
     });
 
-    it('should fallback to empty knowledge', () => {
-      const plant = PlantFactory.create();
+    const storedPlant = (): MongoPlantDocument =>
+      plantPersistenceMapper.toMongoDocument(PlantFactory.create());
 
-      const doc = plantPersistenceMapper.toMongoDocument(plant);
-      const restored = plantPersistenceMapper.fromMongoDocument(doc);
+    const withKnowledge = (knowledge: unknown): MongoPlantDocument =>
+      ({ ...storedPlant(), knowledge }) as unknown as MongoPlantDocument;
 
-      expect(restored.knowledge).toBeDefined();
-    });
+    const withoutKnowledgeKey = (): MongoPlantDocument => {
+      const { knowledge: _knowledge, ...document } = storedPlant();
+
+      return document as unknown as MongoPlantDocument;
+    };
 
     it.each([
-      ['has no knowledge', { knowledge: {} }],
+      ['has no knowledge key', withoutKnowledgeKey],
+      ['has a null knowledge', () => withKnowledge(null)],
+      ['has an empty knowledge', () => withKnowledge({})],
       [
         'has no image resource',
-        { knowledge: { resources: [PlantResourceBuilder.article()] } }
+        () =>
+          withKnowledge(
+            PlantKnowledgeBuilder.withResources([
+              PlantResourceBuilder.article()
+            ]).toPrimitives()
+          )
       ]
     ])(
       'should fail as a server error, not a client one, when the stored plant %s',
-      (_case, broken) => {
-        const document = {
-          ...plantPersistenceMapper.toMongoDocument(PlantFactory.create()),
-          ...broken
-        };
+      (_case, build) => {
+        const document = build();
 
         expect(() =>
           plantPersistenceMapper.fromMongoDocument(document)
         ).toThrow(InternalServerError);
+      }
+    );
+
+    it('should fail as a server error naming the root system when the stored plant has none', () => {
+      const { rootSystem: _rootSystem, ...knowledge } =
+        PlantKnowledgeBuilder.minimal().toPrimitives();
+      const load = (): Plant =>
+        plantPersistenceMapper.fromMongoDocument(withKnowledge(knowledge));
+
+      expect(load).toThrow(InternalServerError);
+      expect(load).toThrow(/knowledge\.rootSystem/);
+    });
+
+    it.each(['type', 'depthCm', 'spreadCm'])(
+      'should fail as a server error naming the part when the stored root system has no %s',
+      (part) => {
+        const knowledge = PlantKnowledgeBuilder.minimal().toPrimitives();
+        const incomplete = Object.fromEntries(
+          Object.entries(knowledge.rootSystem).filter(([key]) => key !== part)
+        );
+        const load = (): Plant =>
+          plantPersistenceMapper.fromMongoDocument(
+            withKnowledge({ ...knowledge, rootSystem: incomplete })
+          );
+
+        expect(load).toThrow(InternalServerError);
+        expect(load).toThrow(`knowledge.rootSystem.${part}`);
       }
     );
   });

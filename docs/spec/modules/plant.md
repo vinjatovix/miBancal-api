@@ -212,13 +212,13 @@ Milestones and sources keep the submitted order: order is significant, and an up
 
 ### 4.4 Knowledge (ecological & propagation reference layer)
 
-The `knowledge` field contains rich agronomic and ecological information (represented by `PlantKnowledge`, required in the domain state since 2026-10-02; a plant stored without `knowledge` is loaded as `PlantKnowledge.empty()`), so mutation methods and mappers need no "absent knowledge" fallback. This layer does not enforce hard domain constraints, but serves as the reference database for companions, soil profiles, and care routines.
+The `knowledge` field contains rich agronomic and ecological information (represented by `PlantKnowledge`, required in the domain state since 2026-10-02), so mutation methods and mappers need no "absent knowledge" fallback. Its root system is mandatory and complete (type, depth and spread) since 2026-12-26: a stored plant without `knowledge`, or without a complete root system, is a server error (`500`). With that exception, this layer does not enforce hard domain constraints, but serves as the reference database for companions, soil profiles, and care routines.
 
-#### 4.4.1 Propagation Knowledge `[TARGET STATE (Pending [Iteration 12](../../roadmap.md#iteration-12-migrate-plants-endpoints-to-zod))]`
+#### 4.4.1 Propagation Knowledge `[CURRENT STATE (Done in [Iteration 12](../../roadmap.md#iteration-12-migrate-plants-endpoints-to-zod))]`
 
 Instead of a flat array of keywords, propagation methods are defined as a rich structured object under `knowledge.propagation.methods` where each active propagation technique is mapped by name (e.g., `'division'`, `'cutting'`, `'layering'`, `'seed'`, `'sucker'`, `'grafting'`) to its own biological requirements.
 
-**Current state (Iteration 12):** on `POST` and `PATCH`, method names must be camelCase letters (`^[a-z][a-zA-Z]*$`), because they become storage paths; any other name returns `400`. Stored names that were not camelCase (`leaf_cutting`, `root cutting`, `air_layering`) were renamed by the `normalize-plant-knowledge` migration. Restricting them to a closed list of known techniques is still pending.
+On `POST` and `PATCH`, method names must be camelCase letters (`^[a-z][a-zA-Z]*$`), because they become storage paths; any other name returns `400`. Stored names that were not camelCase (`leaf_cutting`, `root cutting`, `air_layering`) were renamed by the `normalize-plant-knowledge` migration. The list of techniques is open today: limiting it to known ones is a proposal ([Iteration 38b](../../roadmap.md#iteration-38b-proposal-unscheduled-limit-propagation-methods-to-a-known-list)).
 
 ```ts
 type Season = 'spring' | 'summer' | 'autumn' | 'winter';
@@ -239,7 +239,7 @@ This structured object allows the system to support diverse, multi-method cultiv
 - `soil`:
   - `ph`: Range (advisory pH tolerance, e.g. `[6.0, 6.8]`)
   - `availableDepthCm`: Range (advisory minimum and maximum soil depth needed)
-- `rootSystem`:
+- `rootSystem` (mandatory, with its three parts):
   - `type`: fibrous | taproot | tuberous | rhizomatous
   - `depthCm`: Range (advisory root depth)
   - `spreadCm`: Range (advisory root spread)
@@ -284,7 +284,6 @@ To prevent RAM saturation on the Node.js API and manage operational costs, binar
 
 Rules:
 
-- Optional, may default to empty object.
 - Never contains embedded business logic.
 - Pure reference layer only.
 
@@ -344,7 +343,7 @@ This is enforced in constructor.
 - `updateIdentity(changes, user)` — updates `name.primary`, `name.aliases`, `scientificName`, `family` through `PlantIdentity.update`; text fields trimmed, empty after trim → `InvalidArgumentException` (`400`); `scientificName`/`family` cannot be `null`; aliases trimmed with empty entries dropped, `aliases: null` removes them; ranges must be objects, aliases must be strings
 - `updateTraits(changes, user)` — updates trait fields
 - `updatePhenology(changes, user)` — updates phenology fields through `PlantPhenology.update`; `null` removes `sowing.methods.starter`, `flowering.pollination`, `flowering.pollination.agents` and `harvest.description`. Pollination agents alone keep the stored types; on a plant without pollination they are rejected (`pollination.types` is required). `pollination.types` replaces the stored list; the agents are kept while an `insect`, `bird` or `bat` type remains and dropped otherwise. Repeated types or agents without an animal type → `400`. A blank `harvest.description` → `400`
-- `updateKnowledge(changes, user)` — updates knowledge fields; `rootSystem` cannot be cleared with `null` (`rootSystem: null` → `400`). Object sections (`soil`, `rootSystem`, `watering`, `light`, propagation methods) merge key by key and ranges merge by bound. A section or range created from scratch must carry its required fields (both range bounds, `rootSystem.type`, `watering.frequency`, `light.hoursMin` and `light.type`); no default values are filled in. `propagation` and `ecology` without any field to apply (e.g. `{}`) keep the current value, so they neither create an empty section nor bump `version`. `null` removes `watering`, `watering.conditions`, `light.preference`, `pruning`, `ecology`, `ecology.strategicBenefits`, `notes`, one propagation method (`methods.<name>: null`) or its `seasons`, `estimatedTimeWeeks` and `bestPractices`; `soil`, `rootSystem`, `light`, `propagation` and their required fields reject `null` (`400`); `resources: null`, or a `resources` list without an `image` entry, is rejected by the image rule (`400` at `knowledge.resources`)
+- `updateKnowledge(changes, user)` — updates knowledge fields; `rootSystem` cannot be cleared with `null` (`rootSystem: null` → `400`). Object sections (`soil`, `rootSystem`, `watering`, `light`, propagation methods) merge key by key and ranges merge by bound. A section or range created from scratch must carry its required fields (both range bounds, `watering.frequency`, `light.hoursMin` and `light.type`); no default values are filled in. The root system always exists, so an update only merges into it. `propagation` and `ecology` without any field to apply (e.g. `{}`) keep the current value, so they neither create an empty section nor bump `version`. `null` removes `watering`, `watering.conditions`, `light.preference`, `pruning`, `ecology`, `ecology.strategicBenefits`, `notes`, one propagation method (`methods.<name>: null`) or its `seasons`, `estimatedTimeWeeks` and `bestPractices`; `soil`, `rootSystem`, `light`, `propagation` and their required fields reject `null` (`400`); `resources: null`, or a `resources` list without an `image` entry, is rejected by the image rule (`400` at `knowledge.resources`)
 
 **PATCH semantics (decided 2026-10-02):** JSON Merge Patch (RFC 7396): an absent field is kept, `null` removes an optional field, and required fields reject `null`. Only the clearable fields are `nullable` in the Zod schema and in the OpenAPI `UpdatePlant`/`UpdatePlantKnowledge`; the removal reaches Mongo as a `$unset` through the repository diff. An empty body `{}` is a valid patch that changes nothing (decided 2026-10-02, as for Families): `If-Match` is still checked, so an outdated version answers `412`, and the version is not bumped; a missing body answers `400` at `body`.
 
@@ -577,7 +576,7 @@ acceptable, but must remain isolated
 
 #### 3. Knowledge coupling is still loose
 
-- PlantKnowledge is embedded but optional (becomes required in the domain state in [Iteration 12](../../roadmap.md#iteration-12-migrate-plants-endpoints-to-zod))
+- PlantKnowledge is embedded and required, with a complete root system ([Iteration 12](../../roadmap.md#iteration-12-migrate-plants-endpoints-to-zod))
 - risk of hidden coupling increasing over time
 
 ---

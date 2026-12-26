@@ -102,7 +102,7 @@ describe('PlantInputMapper', () => {
       const plant = plantInputMapper.fromCreateDto(dto, USER);
 
       expect(plant.identity.scientificName).toBe(dto.identity.scientificName);
-      expect(plant.knowledge?.toPrimitives()).toEqual(dto.knowledge);
+      expect(plant.knowledge.toPrimitives()).toEqual(dto.knowledge);
     });
 
     it('should carry the thermal profile when the create dto supplies one', () => {

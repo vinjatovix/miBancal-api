@@ -136,13 +136,11 @@ const knowledgeSchema = z.object({
   soil: z
     .object({ ph: rangeSchema, availableDepthCm: rangeSchema })
     .exactOptional(),
-  rootSystem: z
-    .object({
-      type: requiredShortTextResponseSchema,
-      depthCm: rangeSchema,
-      spreadCm: rangeSchema
-    })
-    .exactOptional(),
+  rootSystem: z.object({
+    type: requiredShortTextResponseSchema,
+    depthCm: rangeSchema,
+    spreadCm: rangeSchema
+  }),
   watering: z
     .object({
       frequency: requiredShortTextResponseSchema,

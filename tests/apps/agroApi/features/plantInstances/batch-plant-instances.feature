@@ -678,6 +678,38 @@ Feature: Batch Plant Instances Operations
         And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567853"
         And the bed stored version should be 0
 
+    Scenario: A batch with a bought seedling sown after its planting day stores none of its crops
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        When I send a POST user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "bedId": "<bedId>",
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567860",
+                        "plantId": "<plantId>",
+                        "sownAt": "2026-03-01"
+                    },
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567861",
+                        "plantId": "<plantId>",
+                        "sownAt": "2026-05-11",
+                        "boughtSeedling": {
+                            "plantedAt": "2026-05-10"
+                        }
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "items.1.sownAt"
+        And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567860"
+        And no crop should be stored with id "e7b0e1b2-5f11-4a12-8e12-9c1234567861"
+        And the bed stored version should be 0
+
     Scenario: A batch update corrects the sowing day of each crop
         Given a family exists
         And a plant exists
@@ -708,6 +740,38 @@ Feature: Batch Plant Instances Operations
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567854" should be at version 1
         And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567855" should be at version 1
         And the bed stored version should be 1
+
+    Scenario: A batch update that sows a bought seedling after its planting day changes no crop
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567862" sown on "2026-03-10" exists in the bed at 20, 20
+        And a bought seedling with id "e7b0e1b2-5f11-4a12-8e12-9c1234567863" sown on "2026-03-25" and planted on "2026-05-10" exists in the bed at 60, 60
+        When I send a PATCH user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "items": [
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567862",
+                        "version": 0,
+                        "sownAt": "2026-03-01"
+                    },
+                    {
+                        "id": "e7b0e1b2-5f11-4a12-8e12-9c1234567863",
+                        "version": 0,
+                        "sownAt": "2026-05-11"
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "items.1.sownAt"
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567862" should hold "2026-03-10" as "sownAt"
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567863" should hold "2026-03-25" as "sownAt"
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567862" should be at version 0
+        And the crop with id "e7b0e1b2-5f11-4a12-8e12-9c1234567863" should be at version 0
+        And the bed stored version should be 0
 
     Scenario: A batch placement with a transplant history is refused
         Given a family exists
