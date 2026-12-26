@@ -71,7 +71,7 @@ describe('plantResponseSchema', () => {
     ).toEqual(view);
   });
 
-  it.each(['identity', 'traits.lifecycle', 'metadata'])(
+  it.each(['slug', 'identity', 'traits.lifecycle', 'metadata'])(
     'rejects a view missing the required field %s',
     (path) => {
       expect(
@@ -264,6 +264,14 @@ describe('plantFieldsetResponseSchema', () => {
 
     expect(
       plantFieldsetResponseSchema(['traits']).safeParse(view).success
+    ).toBe(false);
+  });
+
+  it('rejects a view missing the requested slug', () => {
+    const { id } = fullPlantView();
+
+    expect(
+      plantFieldsetResponseSchema(['slug']).safeParse({ id }).success
     ).toBe(false);
   });
 
