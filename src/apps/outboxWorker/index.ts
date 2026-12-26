@@ -43,4 +43,4 @@ async function startWorker(): Promise<void> {
   }
 }
 
-void startWorker();
+await startWorker();

@@ -78,9 +78,7 @@ describe('outbox collection migration', () => {
       const read = await outbox().findOne({ _id: record._id });
 
       expect(read).toEqual(record);
-      expect(Object.prototype.hasOwnProperty.call(read, 'processedAt')).toBe(
-        false
-      );
+      expect(read).not.toHaveProperty('processedAt');
     });
   });
 

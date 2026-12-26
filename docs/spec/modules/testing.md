@@ -258,6 +258,11 @@ Code-smell and bug detection is shifted left into the local pass (`npm run lint`
 `check`, `full-check`) via `eslint-plugin-sonarjs`; SonarCloud stays authoritative
 for everything that needs a full build, coverage report, or cross-file analysis.
 
+- The lint reads `src/`, `tests/`, `scripts/` and the TypeScript files of the root.
+- It also applies 56 rules of `eslint-plugin-unicorn` that SonarCloud has and SonarJS does not, and the 38 that SonarCloud takes from `typescript-eslint`, ESLint and the import plugin, with the options that SonarJS sets (`prefer-optional-chain` is `S6582`, `prefer-string-starts-ends-with` is `S6557`).
+- The version of `eslint-plugin-unicorn` is pinned, because a new one can change what those rules report. Update it on purpose, in its own change.
+- Six rules of that plugin are left out, with the reason of each one in `eslint.config.cjs`: this is a choice of rules agreed by the owner, not a suppression in `src/`. SonarCloud keeps watching five of them.
+
 | Analysis category                  | Local ESLint (`npm run lint`)   | SonarCloud (`build_matrix.yml`) |
 | ---------------------------------- | ------------------------------- | ------------------------------- |
 | JS/TS code smells                  | Enforced (`error`)              | Audits merged branches          |
@@ -271,20 +276,27 @@ for everything that needs a full build, coverage report, or cross-file analysis.
 
 Beside SonarJS, `npm run lint` enforces the project conventions of `AGENTS.md`. ESLint covers TypeScript; `npm run lint:conventions` (`scripts/validate-conventions.ts`) covers what ESLint does not parse.
 
-| Convention                                                     | Checked by                                                 |
-| -------------------------------------------------------------- | ---------------------------------------------------------- |
-| Domain imports no framework, infrastructure, DTOs or mappers   | ESLint `@typescript-eslint/no-restricted-imports`          |
-| Spatial imports no persistence or repositories                 | ESLint `@typescript-eslint/no-restricted-imports`          |
-| No raw `Error` in `src/`                                       | ESLint `no-restricted-syntax`                              |
-| Explicit return types on exported functions and public methods | ESLint `@typescript-eslint/explicit-module-boundary-types` |
-| No snake_case identifiers or unquoted keys                     | ESLint `camelcase`                                         |
-| Test groups (§2.6)                                             | ESLint `@typescript-eslint/no-restricted-imports`          |
-| No spec, plan or task ids in Jest titles                       | ESLint `no-restricted-syntax`                              |
-| Suppressions line-scoped, with rule and `-- <rationale>`       | ESLint `@eslint-community/eslint-comments`                 |
-| No unused suppressions                                         | ESLint `reportUnusedDisableDirectives: 'error'`            |
-| No `_` in file names                                           | `lint:conventions`                                         |
-| No spec, plan or task ids in Gherkin titles                    | `lint:conventions` (pattern in `conventionPatterns.json`)  |
-| No `--forceExit` in `package.json` scripts                     | `lint:conventions`                                         |
+| Convention                                                                           | Checked by                                                 |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| Domain imports no framework, infrastructure, DTOs or mappers                         | ESLint `@typescript-eslint/no-restricted-imports`          |
+| Spatial imports no persistence or repositories                                       | ESLint `@typescript-eslint/no-restricted-imports`          |
+| No raw `Error` in `src/`                                                             | ESLint `no-restricted-syntax`                              |
+| Explicit return types on exported functions and public methods                       | ESLint `@typescript-eslint/explicit-module-boundary-types` |
+| No snake_case identifiers or unquoted keys                                           | ESLint `camelcase`                                         |
+| Test groups (§2.6)                                                                   | ESLint `@typescript-eslint/no-restricted-imports`          |
+| No spec, plan or task ids in Jest titles                                             | ESLint `no-restricted-syntax`                              |
+| Suppressions line-scoped, with rule and `-- <rationale>`                             | ESLint `@eslint-community/eslint-comments`                 |
+| No unused suppressions                                                               | ESLint `reportUnusedDisableDirectives: 'error'`            |
+| No `_` in file names                                                                 | `lint:conventions`                                         |
+| No spec, plan or task ids in Gherkin titles                                          | `lint:conventions` (pattern in `conventionPatterns.json`)  |
+| No `--forceExit` in `package.json` scripts                                           | `lint:conventions`                                         |
+| Roadmap: one status per entry, in one of three forms                                 | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+| Roadmap: iteration ids readable and unique                                           | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+| Roadmap: the table of phases holds every iteration once, with the mark of its status | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+| Roadmap: "Next up" names no delivered entry outside parentheses                      | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+| Roadmap: links lead to a section or file that exists                                 | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
+
+`lint:conventions` takes the list of files that git tracks, so it gives the same result on a computer and in CI. A new file linked from the roadmap has to be added with `git add` first.
 
 External snake_case names (provider fields) appear only as string values: in a wire-name table at the provider boundary in `src/`, and in fixture factories in `tests/` that do not import those tables.
 

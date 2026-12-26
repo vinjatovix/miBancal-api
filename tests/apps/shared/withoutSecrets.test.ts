@@ -4,6 +4,9 @@ import {
 } from '../../../src/apps/shared/index.js';
 import { mongoServerError } from '../../shared/infrastructure/persistence/mongo/mongoDriverErrors.js';
 
+const groupedFailure = (errors: Error[], message?: string): AggregateError =>
+  new AggregateError(errors, message);
+
 describe('withoutSecrets', () => {
   it('keeps what explains the failure', () => {
     const original = Object.assign(
@@ -27,7 +30,7 @@ describe('withoutSecrets', () => {
   });
 
   it('gives the reasons of a failure that groups others', () => {
-    const grouped = new AggregateError([
+    const grouped = groupedFailure([
       new TypeError('refused ::1'),
       new TypeError('refused 127.0.0.1')
     ]);

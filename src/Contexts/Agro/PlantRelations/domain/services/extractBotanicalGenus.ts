@@ -15,7 +15,7 @@ export const extractBotanicalGenus = (
     return null;
   }
 
-  const lettersOnly = firstToken.replace(/[^a-zA-Z]/g, '');
+  const lettersOnly = firstToken.replaceAll(/[^a-zA-Z]/g, '');
   if (lettersOnly.length < 2) {
     return null;
   }

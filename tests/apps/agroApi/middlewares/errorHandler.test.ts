@@ -25,8 +25,11 @@ class MockAppLogger implements AppLogger {
 }
 
 interface RequestBodyError extends SyntaxError {
-  body?: string;
+  body: string;
 }
+
+const malformedBodyError = (message?: string): RequestBodyError =>
+  Object.assign(new SyntaxError(message), { body: 'some malformed body' });
 
 describe('errorHandler middleware', () => {
   let mockLogger: MockAppLogger;
@@ -221,8 +224,7 @@ describe('errorHandler middleware', () => {
   });
 
   it('should handle SyntaxError with body property and return 400', () => {
-    const error: RequestBodyError = new SyntaxError('Unexpected token }');
-    error.body = 'some malformed body';
+    const error = malformedBodyError('Unexpected token }');
 
     errorHandler({ logger: mockLogger })(error, req, res, next);
 
@@ -236,8 +238,7 @@ describe('errorHandler middleware', () => {
   });
 
   it('should handle SyntaxError with body property and missing message', () => {
-    const error: RequestBodyError = new SyntaxError();
-    error.body = 'some malformed body';
+    const error = malformedBodyError();
 
     errorHandler({ logger: mockLogger })(error, req, res, next);
 

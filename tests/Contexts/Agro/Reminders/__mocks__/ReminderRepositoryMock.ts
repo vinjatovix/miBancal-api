@@ -38,9 +38,10 @@ export class ReminderRepositoryMock
     this.findOwnedByIdMock(id, userId);
 
     const reminder = this.storage.get(id);
+    if (reminder === undefined) return Promise.resolve(null);
 
     return Promise.resolve(
-      reminder && reminder.userId === userId
+      reminder.userId === userId
         ? this.toDomain(this.toPrimitives(reminder))
         : null
     );

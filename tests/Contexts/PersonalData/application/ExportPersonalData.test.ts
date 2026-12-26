@@ -13,6 +13,7 @@ import {
 } from '../../../../src/Contexts/PersonalData/application/index.js';
 import { DomainNotFoundException } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
+import { throughJson } from '../../../shared/utils/throughJson.js';
 import { BedRepositoryMock } from '../../Agro/Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../Agro/Beds/domain/mothers/BedFactory.js';
 import { UserBookmarksRepositoryMock } from '../../Agro/Bookmarks/__mocks__/UserBookmarksRepositoryMock.js';
@@ -706,7 +707,7 @@ describe('ExportPersonalData', () => {
       expect(document.locations[0]).not.toHaveProperty('latitude');
       expect(document.locations[0]).not.toHaveProperty('longitude');
       expect(document.beds[0]).not.toHaveProperty('locationId');
-      expect(holdsNull(JSON.parse(JSON.stringify(document)))).toBe(false);
+      expect(holdsNull(throughJson(document))).toBe(false);
     });
 
     it('orders each section by creation time, then by id, whatever order storage gives them', async () => {
@@ -846,10 +847,7 @@ describe('ExportPersonalData', () => {
       const document = await exportFor(userId);
 
       expect(
-        pathsNamedOutsideTermsVersion(
-          JSON.parse(JSON.stringify(document)),
-          SENSITIVE_KEYS
-        )
+        pathsNamedOutsideTermsVersion(throughJson(document), SENSITIVE_KEYS)
       ).toEqual([]);
       expect(document.account.signInMethods).toHaveLength(3);
       expect(document.account.termsAcceptance?.version).toBeDefined();

@@ -16,7 +16,7 @@ import type {
 
 // The genus derivation is a shared botanical rule (plant catalog and relations
 // derive it identically); re-exported so existing importers keep their path.
-export { deriveGenus };
+export { deriveGenus } from '../../../../../shared/domain/utils/deriveGenus.js';
 
 /** Narrower tiers shadow broader ones; a tie between sides is won by `target`. */
 const SPECIFICITY: Record<AppliesVia, number> = {

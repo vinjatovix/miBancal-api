@@ -1,6 +1,9 @@
 import httpStatus from 'http-status';
 
-import { listPlantRelationsRequest } from '../../../../../src/apps/agroApi/controllers/PlantRelations/requestSchemas.js';
+import {
+  listPlantRelationsRequest,
+  scopedCreatePlantRelationBody
+} from '../../../../../src/apps/agroApi/controllers/PlantRelations/requestSchemas.js';
 import { getValidatedRequest } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { REQUEST_LIMITS } from '../../../../../src/apps/agroApi/shared/requestSchemas.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
@@ -43,7 +46,68 @@ const queryOf = async (query: Query) => {
   return getValidatedRequest(res, listPlantRelationsRequest).query;
 };
 
+const relationBetween = (source: object, target: object) => ({
+  id: random.uuid(),
+  source,
+  target,
+  type: 'beneficial',
+  mechanism: 'pest_repellent',
+  strength: 4,
+  proximity: { minDistanceCm: 0, maxDistanceCm: 50 },
+  reason: 'Keeps the pests of its neighbours away.'
+});
+
+const refusedPathsOf = (body: unknown): string[] =>
+  scopedCreatePlantRelationBody
+    .safeParse(body)
+    .error?.issues.map(({ path }) => path.join('.')) ?? [];
+
 describe('PlantRelation requestSchemas', () => {
+  describe('scopedCreatePlantRelationBody', () => {
+    it('should refuse the same genus written with another letter case', () => {
+      const body = relationBetween(
+        { scope: 'genus', value: 'Tagetes' },
+        { scope: 'genus', value: 'TAGETES' }
+      );
+
+      expect(refusedPathsOf(body)).toEqual(['target']);
+    });
+
+    it('should accept two different genera', () => {
+      const body = relationBetween(
+        { scope: 'genus', value: 'Tagetes' },
+        { scope: 'genus', value: 'Solanum' }
+      );
+
+      expect(scopedCreatePlantRelationBody.safeParse(body).success).toBe(true);
+    });
+
+    it('should accept a plant and a family that share their id', () => {
+      const value = random.uuid();
+      const body = relationBetween(
+        { scope: 'plant', value },
+        { scope: 'family', value }
+      );
+
+      expect(scopedCreatePlantRelationBody.safeParse(body).success).toBe(true);
+    });
+
+    it('should accept a genus that relates to every plant', () => {
+      const body = relationBetween(
+        { scope: 'genus', value: 'Tagetes' },
+        { scope: 'all' }
+      );
+
+      expect(scopedCreatePlantRelationBody.safeParse(body).success).toBe(true);
+    });
+
+    it('should refuse a source without a value', () => {
+      const body = relationBetween({ scope: 'genus' }, { scope: 'genus' });
+
+      expect(refusedPathsOf(body)).toContain('source.value');
+    });
+  });
+
   describe('listPlantRelationsRequest filter[appliesToPlantId]', () => {
     it('should accept one plant with eq', async () => {
       const [id] = uuids(1);

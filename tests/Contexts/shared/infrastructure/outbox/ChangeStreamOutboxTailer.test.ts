@@ -689,9 +689,12 @@ describe('ChangeStreamOutboxTailer', () => {
 
       expect(reported).toEqual([
         ...OPENING,
-        ...['received', 'waiting'],
-        ...['received', 'waiting'],
-        ...['received', 'waiting'],
+        'received',
+        'waiting',
+        'received',
+        'waiting',
+        'received',
+        'waiting',
         'closed'
       ]);
     });
@@ -724,8 +727,12 @@ describe('ChangeStreamOutboxTailer', () => {
       await tailer.start();
 
       expect(reported).toEqual([
-        ...['opened', 'waiting', 'closed'],
-        ...[...OPENING, 'waiting', 'closed']
+        'opened',
+        'waiting',
+        'closed',
+        ...OPENING,
+        'waiting',
+        'closed'
       ]);
     });
   });

@@ -22,9 +22,7 @@ const matchesCategory = (category: string, expected?: string): boolean =>
 const matchesAction = (
   actions: readonly string[] | undefined,
   expected?: string
-): boolean =>
-  expected === undefined ||
-  (actions !== undefined && actions.includes(expected));
+): boolean => expected === undefined || (actions?.includes(expected) ?? false);
 
 export class GardenInputReadRepositoryMock implements GardenInputReadRepository {
   private readonly findByIdMock = jest.fn();

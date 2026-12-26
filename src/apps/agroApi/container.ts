@@ -70,7 +70,10 @@ import type {
 import { registerEventSubscribers } from './wiring/eventSubscriptions.js';
 import { scanComponents } from './wiring/scanComponents.js';
 
-export type { AppContainer, ContainerCradle };
+export type {
+  AppContainer,
+  ContainerCradle
+} from './wiring/ContainerCradle.js';
 
 export type ContainerDeps = {
   db: Db;

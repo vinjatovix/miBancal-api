@@ -137,7 +137,7 @@ describe('ResendMailer', () => {
     await mailer.send(EmailMessageMother.create());
 
     expect(sentRequest(fetchMock).body.from).toBe(
-      `"${word} \\"${word}\\" \\\\" <${address}>`
+      String.raw`"${word} \"${word}\" \\" <${address}>`
     );
   });
 

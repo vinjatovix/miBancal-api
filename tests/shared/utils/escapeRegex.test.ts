@@ -3,19 +3,19 @@ import { escapeRegex } from '../../../src/shared/utils/escapeRegex.js';
 describe('escapeRegex', () => {
   describe('special characters', () => {
     it.each([
-      ['.', '\\.'],
-      ['*', '\\*'],
-      ['+', '\\+'],
-      ['?', '\\?'],
-      ['^', '\\^'],
-      ['$', '\\$'],
-      ['{', '\\{'],
-      ['}', '\\}'],
-      ['(', '\\('],
-      [')', '\\)'],
-      ['|', '\\|'],
-      ['[', '\\['],
-      [']', '\\]'],
+      ['.', String.raw`\.`],
+      ['*', String.raw`\*`],
+      ['+', String.raw`\+`],
+      ['?', String.raw`\?`],
+      ['^', String.raw`\^`],
+      ['$', String.raw`\$`],
+      ['{', String.raw`\{`],
+      ['}', String.raw`\}`],
+      ['(', String.raw`\(`],
+      [')', String.raw`\)`],
+      ['|', String.raw`\|`],
+      ['[', String.raw`\[`],
+      [']', String.raw`\]`],
       ['\\', '\\\\']
     ])(
       'should escape special character "%s" with a single backslash',
@@ -44,7 +44,7 @@ describe('escapeRegex', () => {
 
       const result = escapeRegex(input);
 
-      expect(result).toBe('\\(a\\+\\)\\+\\$');
+      expect(result).toBe(String.raw`\(a\+\)\+\$`);
     });
   });
 });

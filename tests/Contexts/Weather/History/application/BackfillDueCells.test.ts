@@ -90,8 +90,9 @@ const cellsOf = (...cells: WeatherCell[]): InMemoryWeatherCellRepository =>
 const worksOf = (ledger: InMemoryArchiveSpendingRepository): string[] =>
   ledger.entries().map(({ work }) => work);
 
-const priorityOf = (work: string): number =>
-  ARCHIVE_WORK_PRIORITY.findIndex((candidate) => candidate === work);
+const worksByPriority: readonly string[] = ARCHIVE_WORK_PRIORITY;
+
+const priorityOf = (work: string): number => worksByPriority.indexOf(work);
 
 const distinctInOrder = (values: string[]): string[] =>
   values.filter((value, index) => value !== values[index - 1]);

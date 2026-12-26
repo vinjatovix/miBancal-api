@@ -106,7 +106,7 @@ Then(
       REQUIRED_KEYS
     );
     assert.isFalse(
-      Object.prototype.hasOwnProperty.call(doc, 'processedAt'),
+      Object.hasOwn(doc, 'processedAt'),
       'processedAt must be absent, never null'
     );
     assert.strictEqual(doc.aggregateId, doc.payload.bedId);
