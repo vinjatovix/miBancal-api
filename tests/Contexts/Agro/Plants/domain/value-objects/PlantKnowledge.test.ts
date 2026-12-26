@@ -73,20 +73,6 @@ describe('PlantKnowledge', () => {
     expect(knowledge.rootSystem).toBe(mockProps.rootSystem);
   });
 
-  it('should allow empty creation', () => {
-    const knowledge = PlantKnowledge.empty();
-
-    expect(knowledge.soil).toBeUndefined();
-    expect(knowledge.watering).toBeUndefined();
-    expect(knowledge.light).toBeUndefined();
-    expect(knowledge.pruning).toBeUndefined();
-    expect(knowledge.propagation).toBeUndefined();
-    expect(knowledge.ecology).toBeUndefined();
-    expect(knowledge.resources).toBeUndefined();
-    expect(knowledge.notes).toBeUndefined();
-    expect(knowledge.rootSystem).toBeUndefined();
-  });
-
   it('should preserve reference integrity (no cloning)', () => {
     const knowledge = new PlantKnowledge(
       mockProps as unknown as PlantKnowledgeProps
@@ -111,7 +97,10 @@ describe('PlantKnowledge', () => {
         amountMm: 500,
         conditions: ['dry']
       };
-      const primitives: PlantKnowledgePrimitives = { watering: legacyWatering };
+      const primitives: PlantKnowledgePrimitives = {
+        ...PlantKnowledgeBuilder.onlyRootSystem().toPrimitives(),
+        watering: legacyWatering
+      };
 
       const knowledge = PlantKnowledge.fromPrimitives(primitives);
       const result = knowledge.toPrimitives();
@@ -133,9 +122,40 @@ describe('PlantKnowledge', () => {
     });
   });
 
+  describe('required root system', () => {
+    it.each([undefined, null])('should reject %p as root system', (value) => {
+      const incomplete = {
+        ...PlantKnowledgeBuilder.full().toPrimitives(),
+        rootSystem: value
+      } as unknown as PlantKnowledgePrimitives;
+      const load = (): PlantKnowledge =>
+        PlantKnowledge.fromPrimitives(incomplete);
+
+      expect(load).toThrow(InvalidArgumentException);
+      expect(load).toThrow(/knowledge\.rootSystem/);
+    });
+
+    it.each(['type', 'depthCm', 'spreadCm'])(
+      'should reject a root system without %s',
+      (part) => {
+        const primitives = PlantKnowledgeBuilder.full().toPrimitives();
+        const incomplete = {
+          ...primitives,
+          rootSystem: { ...primitives.rootSystem, [part]: undefined }
+        };
+        const load = (): PlantKnowledge =>
+          PlantKnowledge.fromPrimitives(incomplete);
+
+        expect(load).toThrow(InvalidArgumentException);
+        expect(load).toThrow(`knowledge.rootSystem.${part}`);
+      }
+    );
+  });
+
   describe('seasons', () => {
     it('should reject a season repeated in a pruning entry', () => {
       const primitives: PlantKnowledgePrimitives = {
+        ...PlantKnowledgeBuilder.onlyRootSystem().toPrimitives(),
         pruning: [
           {
             type: 'maintenance',
@@ -250,7 +270,10 @@ describe('PlantKnowledge', () => {
 
   describe('ecology', () => {
     it('should leave out a stored ecology without fields', () => {
-      const knowledge = PlantKnowledge.fromPrimitives({ ecology: {} });
+      const knowledge = PlantKnowledge.fromPrimitives({
+        ...PlantKnowledgeBuilder.onlyRootSystem().toPrimitives(),
+        ecology: {}
+      });
 
       expect(knowledge.ecology).toBeUndefined();
       expect(knowledge.toPrimitives()).not.toHaveProperty('ecology');
@@ -283,7 +306,7 @@ describe('PlantKnowledge', () => {
     });
 
     it('should be null without resources', () => {
-      expect(PlantKnowledgeBuilder.empty().primaryImage()).toBeNull();
+      expect(PlantKnowledgeBuilder.onlyRootSystem().primaryImage()).toBeNull();
     });
 
     it('should leave out the title and source the resource lacks', () => {
@@ -333,7 +356,7 @@ describe('PlantKnowledge', () => {
       });
 
       it('should build soil from changes when absent in current knowledge', () => {
-        const knowledge = PlantKnowledge.empty();
+        const knowledge = PlantKnowledgeBuilder.onlyRootSystem();
 
         const result = knowledge.update({
           soil: {
@@ -350,7 +373,7 @@ describe('PlantKnowledge', () => {
       });
 
       it('should reject a partial soil when absent in current knowledge', () => {
-        const knowledge = PlantKnowledge.empty();
+        const knowledge = PlantKnowledgeBuilder.onlyRootSystem();
 
         expect(() => knowledge.update({ soil: { ph: { min: 6 } } })).toThrow(
           InvalidArgumentException
@@ -370,42 +393,43 @@ describe('PlantKnowledge', () => {
           rootSystem: { type: 'taproot', depthCm: { max: 100 } }
         });
 
-        expect(result.toPrimitives().rootSystem?.type).toBe('taproot');
-        expect(result.toPrimitives().rootSystem?.depthCm.max).toBe(100);
-        expect(result.toPrimitives().rootSystem?.depthCm.min).toBe(
-          original.rootSystem!.depthCm.min
+        expect(result.toPrimitives().rootSystem.type).toBe('taproot');
+        expect(result.toPrimitives().rootSystem.depthCm.max).toBe(100);
+        expect(result.toPrimitives().rootSystem.depthCm.min).toBe(
+          original.rootSystem.depthCm.min
         );
       });
 
-      it('should build rootSystem from full changes when absent in current', () => {
-        const knowledge = PlantKnowledge.empty();
+      it.each([
+        ['type', { type: 'taproot' }],
+        ['depthCm', { depthCm: { min: 25, max: 90 } }],
+        ['spreadCm', { spreadCm: { min: 35, max: 95 } }]
+      ])(
+        'should keep the other parts when only %s changes',
+        (_part, change) => {
+          const knowledge = PlantKnowledgeBuilder.full();
+
+          const result = knowledge.update({ rootSystem: change });
+
+          expect(result.toPrimitives().rootSystem).toEqual({
+            ...knowledge.toPrimitives().rootSystem,
+            ...change
+          });
+        }
+      );
+
+      it('should not change when other knowledge is updated', () => {
+        const knowledge = PlantKnowledgeBuilder.full();
 
         const result = knowledge.update({
-          rootSystem: {
-            type: 'fibrous',
-            depthCm: { min: 10, max: 40 },
-            spreadCm: { min: 20, max: 60 }
-          }
+          notes: ['new note'],
+          soil: { ph: { min: 5 } },
+          watering: null
         });
 
-        expect(result.toPrimitives().rootSystem?.type).toBe('fibrous');
-        expect(result.toPrimitives().rootSystem?.depthCm).toEqual({
-          min: 10,
-          max: 40
-        });
-      });
-
-      it('should require type when rootSystem is absent in current', () => {
-        const knowledge = PlantKnowledge.empty();
-
-        expect(() =>
-          knowledge.update({
-            rootSystem: {
-              depthCm: { min: 10, max: 40 },
-              spreadCm: { min: 20, max: 60 }
-            }
-          })
-        ).toThrow(/rootSystem\.type/);
+        expect(result.toPrimitives().rootSystem).toEqual(
+          knowledge.toPrimitives().rootSystem
+        );
       });
     });
 
@@ -435,11 +459,11 @@ describe('PlantKnowledge', () => {
       });
 
       it('should require frequency when watering is absent in current', () => {
-        const knowledge = PlantKnowledge.empty();
+        const knowledge = PlantKnowledgeBuilder.onlyRootSystem();
 
         expect(() =>
           knowledge.update({ watering: { conditions: ['drought'] } })
-        ).toThrow(/watering\.frequency/);
+        ).toThrow(/knowledge\.watering\.frequency/);
       });
     });
 
@@ -456,13 +480,19 @@ describe('PlantKnowledge', () => {
         });
       });
 
-      it('should require hoursMin and type when light is absent in current', () => {
-        const knowledge = PlantKnowledge.empty();
+      it.each([
+        ['hoursMin', { type: 'full_sun' }],
+        ['type', { hoursMin: 6 }]
+      ])(
+        'should require %s when light is absent in current',
+        (missing, light) => {
+          const update = (): PlantKnowledge =>
+            PlantKnowledgeBuilder.onlyRootSystem().update({ light });
 
-        expect(() =>
-          knowledge.update({ light: { preference: 'morning' } })
-        ).toThrow(/light\.hoursMin/);
-      });
+          expect(update).toThrow(InvalidArgumentException);
+          expect(update).toThrow(`knowledge.light.${missing}`);
+        }
+      );
     });
 
     describe('propagation', () => {
@@ -550,12 +580,14 @@ describe('PlantKnowledge', () => {
 
     describe('empty sections', () => {
       it('should not create propagation or ecology from empty changes', () => {
-        const result = PlantKnowledge.empty().update({
+        const knowledge = PlantKnowledgeBuilder.onlyRootSystem();
+
+        const result = knowledge.update({
           propagation: { methods: {} },
           ecology: {}
         });
 
-        expect(result.toPrimitives()).toEqual({});
+        expect(result.toPrimitives()).toEqual(knowledge.toPrimitives());
       });
 
       it('should keep ecology when the changes carry no field', () => {

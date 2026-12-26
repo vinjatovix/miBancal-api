@@ -254,6 +254,7 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 - A bed never changes owner. A destination of another person that the user can open is rejected with HTTP 409 (`conflictType: differentOwner`) before the version is checked; one that the user cannot open is a `404`.
 - Contained crops (`PlantInstance`) remain unchanged inside the bed, keeping their relative coordinates.
 - The layout version / ETag of both the origin and destination locations advance atomically upon relocation.
+- A relocation leaves no trace of its own: it updates the date and the author of the last change of the bed, the previous location is not kept, and it creates no entry in the cultivation log.
 - Greenhouses are location-scoped structures and cannot be relocated between locations.
 
 ### 7.4 Pre-computed Ecological Report Persistence & Eventual Consistency

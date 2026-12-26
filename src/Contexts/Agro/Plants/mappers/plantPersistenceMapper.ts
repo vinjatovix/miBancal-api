@@ -7,30 +7,16 @@ import {
   toMongoId
 } from '../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { Plant } from '../domain/entities/Plant.js';
-import type {
-  PlantKnowledgePrimitives,
-  PlantProps
-} from '../domain/entities/types/index.js';
+import type { PlantProps } from '../domain/entities/types/index.js';
 import { createPlantId } from '../domain/PlantId.js';
 import {
   PlantIdentity,
-  PlantKnowledge,
   PlantLifecycle,
   PlantPhenology
 } from '../domain/value-objects/index.js';
 import type { MongoPlantDocument } from '../infrastructure/persistence/types/MongoPlantDocument.js';
 import type { PlantPersistenceMapper } from './interfaces/PlantPersistenceMapper.js';
 import { plantKnowledgeMapper } from './plantKnowledgeMapper.js';
-
-const mapKnowledge = (
-  knowledge?: PlantKnowledgePrimitives | null
-): PlantKnowledge => {
-  if (!knowledge || Object.keys(knowledge).length === 0) {
-    return PlantKnowledge.empty();
-  }
-
-  return plantKnowledgeMapper.fromPrimitives(knowledge);
-};
 
 const toPlant = (document: MongoPlantDocument): Plant => {
   const phenology = PlantPhenology.fromPrimitives(document.phenology);
@@ -50,7 +36,7 @@ const toPlant = (document: MongoPlantDocument): Plant => {
       })
     },
     phenology,
-    knowledge: mapKnowledge(document.knowledge),
+    knowledge: plantKnowledgeMapper.fromPrimitives(document.knowledge),
     ...(document.anomalies ? { anomalies: document.anomalies } : {}),
     metadata: Metadata.fromPrimitives(document.metadata),
     status: document.status,
@@ -82,7 +68,6 @@ export const plantPersistenceMapper: PlantPersistenceMapper = {
       );
     }
   },
-  mapKnowledge,
   toMongoDocument: function (plant: Plant): MongoPlantDocument {
     const phenology = plant.phenology.toPrimitives();
 

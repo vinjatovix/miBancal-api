@@ -82,7 +82,7 @@ const PLANT_VIEW_FIELDS: ReadViewFieldMappers<
   },
   traits: (document) => document.traits,
   phenology: (document) => document.phenology,
-  knowledge: (document) => document.knowledge ?? {},
+  knowledge: (document) => document.knowledge,
   anomalies: (document) => document.anomalies,
   image: (document) => toPlantImage(document.image),
   metadata: (document) => toMetadata(document.metadata),

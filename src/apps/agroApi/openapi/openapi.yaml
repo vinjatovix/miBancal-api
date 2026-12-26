@@ -1620,8 +1620,7 @@ paths:
         greenhouse walls (`structureBoundary`) in the destination canvas
         triggers 409. Leaving a greenhouse resets `environment` to `outdoor`.
         Layout versions of both origin and destination advance atomically.
-        Relocation is tracked via domain events and bed audit history; it does
-        not generate entries in the cultivation log.
+        Relocation does not generate entries in the cultivation log.
       security:
         - bearerAuth: []
       parameters:
@@ -8041,6 +8040,7 @@ components:
         - identity
         - traits
         - phenology
+        - knowledge
         - image
         - likesCount
       properties:
@@ -8230,7 +8230,6 @@ components:
             - $ref: '#/components/schemas/PlantKnowledge'
             - type: object
               required:
-                - rootSystem
                 - soil
                 - light
                 - propagation
@@ -8795,7 +8794,8 @@ components:
         $ref: '#/components/schemas/RequiredLongText'
     PlantKnowledge:
       type: object
-      nullable: true
+      required:
+        - rootSystem
       properties:
         soil:
           type: object
@@ -9284,8 +9284,7 @@ components:
             and crops. Checked against `bedOverlap` and `structureBoundary` in
             the destination canvas. Leaving a greenhouse resets `environment` to
             `outdoor`. Atomically advances layout versions of both locations.
-            Relocation is recorded in bed audit history, not in the cultivation
-            log.
+            Relocation creates no entry in the cultivation log.
         position:
           nullable: true
           oneOf:

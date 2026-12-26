@@ -3,14 +3,12 @@ import { Metadata } from '../../../shared/domain/valueObject/index.js';
 import type { CreatePlantDto } from '../application/useCases/interfaces/CreatePlantDto.js';
 import { Plant } from '../domain/entities/Plant.js';
 import type {
-  PlantKnowledgePrimitives,
   PlantPrimitives,
   PlantProps
 } from '../domain/entities/types/index.js';
 import { createPlantId } from '../domain/PlantId.js';
 import {
   PlantIdentity,
-  PlantKnowledge,
   PlantLifecycle,
   PlantPhenology
 } from '../domain/value-objects/index.js';
@@ -70,7 +68,7 @@ export const plantDomainMapper = {
         })
       },
       phenology,
-      knowledge: this.mapKnowledge(primitives.knowledge),
+      knowledge: plantKnowledgeMapper.fromPrimitives(primitives.knowledge),
       ...(primitives.anomalies ? { anomalies: primitives.anomalies } : {}),
       metadata: Metadata.fromPrimitives(primitives.metadata),
       status: primitives.status,
@@ -82,13 +80,5 @@ export const plantDomainMapper = {
     }
 
     return new Plant(props);
-  },
-
-  mapKnowledge(knowledge?: PlantKnowledgePrimitives | null): PlantKnowledge {
-    if (!knowledge || Object.keys(knowledge).length === 0) {
-      return PlantKnowledge.empty();
-    }
-
-    return plantKnowledgeMapper.fromPrimitives(knowledge);
   }
 };

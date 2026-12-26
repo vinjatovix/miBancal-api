@@ -40,7 +40,7 @@ export type PlantPrimitives = {
     thermal?: PlantThermalPrimitives;
   };
 
-  knowledge?: PlantKnowledgePrimitives;
+  knowledge: PlantKnowledgePrimitives;
 
   /** Slugs of catalog anomalies this plant is susceptible to (deduplicated). */
   anomalies?: string[];

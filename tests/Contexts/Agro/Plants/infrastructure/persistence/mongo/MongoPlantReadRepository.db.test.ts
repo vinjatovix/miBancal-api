@@ -292,7 +292,11 @@ describe('MongoPlantReadRepository', () => {
         )
         .findOne({ _id: toMongoId(plant.id) });
 
-      return document?.knowledge ?? {};
+      if (!document?.knowledge) {
+        throw new Error(`Plant ${plant.id} is stored without knowledge`);
+      }
+
+      return document.knowledge;
     };
 
     afterEach(() => {
