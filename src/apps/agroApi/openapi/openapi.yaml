@@ -5287,8 +5287,9 @@ components:
       name: fields
       description: >
         JSON:API sparse fieldset. `fields[plants]` is a comma-separated list of
-        top-level fields: `id`, `identity`, `traits`, `phenology`, `knowledge`,
-        `anomalies`, `image`, `metadata`, `status`, `deletedAt`, `version`.
+        top-level fields: `id`, `slug`, `identity`, `traits`, `phenology`,
+        `knowledge`, `anomalies`, `image`, `metadata`, `status`, `deletedAt`,
+        `version`, `likesCount`.
         `image` is the plant's primary picture, so a listing can show it without
         requesting `knowledge`. Entries are trimmed, blanks and repeats dropped,
         and the order does not matter; `id` is always sent. Any other resource
@@ -8036,6 +8037,7 @@ components:
       type: object
       required:
         - id
+        - slug
         - identity
         - traits
         - phenology
@@ -8047,9 +8049,7 @@ components:
         slug:
           type: string
           readOnly: true
-          description: >
-            URL-friendly identifier derived from the scientific name; absent on
-            legacy documents.
+          description: URL-friendly identifier derived from the scientific name.
         version:
           type: integer
           minimum: 0
@@ -8141,6 +8141,10 @@ components:
       properties:
         id:
           type: string
+        slug:
+          type: string
+          readOnly: true
+          description: URL-friendly identifier derived from the scientific name.
         version:
           type: integer
           minimum: 0

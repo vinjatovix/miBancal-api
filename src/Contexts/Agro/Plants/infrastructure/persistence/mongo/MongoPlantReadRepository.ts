@@ -226,7 +226,7 @@ export class MongoPlantReadRepository
 
     return documents.map(({ _id, slug, anomalies }) => ({
       id: fromMongoId(_id),
-      slug: slug ?? '',
+      slug,
       ...(anomalies !== undefined && anomalies.length > 0 && { anomalies })
     }));
   }
@@ -311,7 +311,7 @@ export class MongoPlantReadRepository
 
     return documents.map((doc) => ({
       id: fromMongoId(doc._id),
-      slug: doc.slug ?? '',
+      slug: doc.slug,
       name: {
         primary: doc.identity.name.primary,
         ...(doc.identity.name.aliases && { aliases: doc.identity.name.aliases })
