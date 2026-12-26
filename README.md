@@ -1,4 +1,4 @@
-# miBancal-api [![Version](https://img.shields.io/static/v1?label=Version&message=v2.2.0&color=blue)](https://semver.org) <!-- x-release-please-version -->
+# miBancal-api [![Version](https://img.shields.io/static/v1?label=Version&message=v2.3.0&color=blue)](https://semver.org) <!-- x-release-please-version -->
 
 REST API behind [miBancal](https://www.mibancal.app), an app to plan and run a vegetable garden: beds and their crops, a plant catalog with companion relations, a seed bank, reminders, and pest and disease risk alerts driven by each site's weather.
 
