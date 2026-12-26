@@ -11,6 +11,8 @@ import { formatSender, type SenderIdentity } from './SenderIdentity.js';
 
 const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
 
+export const EMAIL_SENT = 'Email sent';
+
 interface ResendMailerDeps {
   apiKey: string;
   sender: SenderIdentity;
@@ -102,11 +104,11 @@ export class ResendMailer implements Mailer {
     }
 
     if (!isResendSuccess(body)) {
-      this.logger.info('Email sent', { recipientDomain: domain });
+      this.logger.info(EMAIL_SENT, { recipientDomain: domain });
       return {};
     }
 
-    this.logger.info('Email sent', {
+    this.logger.info(EMAIL_SENT, {
       recipientDomain: domain,
       messageId: body.id
     });

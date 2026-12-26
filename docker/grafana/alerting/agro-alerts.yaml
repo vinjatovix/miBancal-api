@@ -899,3 +899,60 @@ groups:
             stored every day and still be useless, for example if the key is
             lost. This reminder does not repeat until the next date.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/database-backup-and-recovery.md#check-every-3-months
+
+  - orgId: 1
+    name: agro-email-quota
+    folder: Agro
+    interval: 10m
+    rules:
+      - uid: agro-daily-email-quota
+        title: Emails sent above 50 in 24 hours
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: ${AGRO_LOKI_UID}
+            model:
+              refId: A
+              expr: >-
+                sum(count_over_time({deployment_environment_name="local", service_name="agro-api"} |= "Email sent" [24h]))
+                or vector(0)
+              queryType: instant
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [50]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 50 emails sent in 24 hours, with a quota of 100 a day.
+          description: >-
+            Counts the emails of every kind that the provider accepted. When the
+            quota runs out, nobody receives activation or password reset emails
+            until 00:00 UTC, and no other alert says so. The threshold of 50 is
+            provisional: review it by 2027-02-28.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#emails-sent-above-50-in-24-hours
