@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: MiBancal API
-  version: 2.2.0
+  version: 2.3.0
   description: API for managing plants and user authentication in the MiBancal application.
   termsOfService: http://example.com/terms/
   contact:
@@ -5289,13 +5289,12 @@ components:
         JSON:API sparse fieldset. `fields[plants]` is a comma-separated list of
         top-level fields: `id`, `slug`, `identity`, `traits`, `phenology`,
         `knowledge`, `anomalies`, `image`, `metadata`, `status`, `deletedAt`,
-        `version`, `likesCount`.
-        `image` is the plant's primary picture, so a listing can show it without
-        requesting `knowledge`. Entries are trimmed, blanks and repeats dropped,
-        and the order does not matter; `id` is always sent. Any other resource
-        type, an unknown or nested name (names are case-sensitive), or an empty
-        list → 400. The response then holds `id` and the requested fields only,
-        and carries no `ETag`.
+        `version`, `likesCount`. `image` is the plant's primary picture, so a
+        listing can show it without requesting `knowledge`. Entries are trimmed,
+        blanks and repeats dropped, and the order does not matter; `id` is
+        always sent. Any other resource type, an unknown or nested name (names
+        are case-sensitive), or an empty list → 400. The response then holds
+        `id` and the requested fields only, and carries no `ETag`.
       style: deepObject
       explode: true
       schema:
