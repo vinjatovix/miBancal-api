@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.3.0](https://github.com/vinjatovix/miBancal-api/compare/v2.2.0...v2.3.0) (2026-12-27)
+
+
+### Features
+
+* **auth:** keep the sessions in the database so that access ends at once ([51c5e14](https://github.com/vinjatovix/miBancal-api/commit/51c5e1457ae416066bee74f71825252807ba483f))
+* **observability:** alert when more than 50 emails are sent in 24 hours ([41708d1](https://github.com/vinjatovix/miBancal-api/commit/41708d188ff0bc53d48bb4c946098e2a98b4611e))
+
+
+### Bug Fixes
+
+* **plants:** publish slug and likesCount in the plant fieldset and require the slug ([03eaa79](https://github.com/vinjatovix/miBancal-api/commit/03eaa7990d3418e0f6f070e9686ac55823c8d91c))
+* **plants:** require the root system and stop promising a trace of the bed relocation ([f77fe45](https://github.com/vinjatovix/miBancal-api/commit/f77fe45e4307040e5647fd66a879536369e6a106))
+
 ## [2.2.0](https://github.com/vinjatovix/miBancal-api/compare/v2.1.0...v2.2.0) (2026-12-25)
 
 
