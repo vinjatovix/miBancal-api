@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { compare as bcryptCompare, hash as bcryptHash } from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import type { SignOptions } from 'jsonwebtoken';
 
 import { getEnvs } from '../../../apps/agroApi/config/plugins/envs.plugin.js';
 import type { Nullable } from '../../../shared/domain/types/Nullable.js';
@@ -31,16 +30,16 @@ export class EncrypterAdapter implements EncrypterTool {
     await bcryptCompare(password, await unusableHash);
   }
 
-  async generateToken(
-    payload: UnknownRecord,
-    duration: string = getEnvs().JWT_DEFAULT_DURATION
+  async signToken(
+    claims: UnknownRecord,
+    expiresAt: Date
   ): Promise<Nullable<string>> {
     return new Promise((resolve) => {
       sign(
-        payload,
+        { ...claims, exp: Math.floor(expiresAt.getTime() / 1000) },
         getEnvs().JWT_SECRET,
-        { expiresIn: duration } as SignOptions,
-        (err, token) => (err ? resolve(null) : resolve(token as string))
+        (err: Error | null, token?: string) =>
+          resolve(err ? null : (token ?? null))
       );
     });
   }
@@ -56,24 +55,5 @@ export class EncrypterAdapter implements EncrypterTool {
         resolve(decoded);
       });
     });
-  }
-
-  async refreshToken(token: string): Promise<Nullable<string>> {
-    const decoded = await this.verifyToken(token);
-    if (!decoded) {
-      return null;
-    }
-
-    const now = Math.floor(Date.now() / 1000);
-    const exp = decoded.exp;
-    if (typeof exp !== 'number') {
-      return null;
-    }
-
-    const payload = { ...decoded };
-    delete payload.exp;
-    delete payload.iat;
-
-    return exp > now ? this.generateToken(payload) : null;
   }
 }

@@ -87,7 +87,7 @@ Log entries: `Location access granted`, `Location access revoked` and `Location 
 
 **Backups.** The encrypted daily copies of the database include the invited emails, also those of people without an account. For the privacy policy: _"If someone invites you to a garden, we store your email address for 7 days after the last invitation, or until the invitation is withdrawn, even if you have no account. It can remain in our encrypted backup copies for up to about 30 more days."_
 
-**After a recovery** from a copy, the accesses that ended later are back. The owner of the application removes them by hand before opening, with the log entries above: the last entry of each pair of location and editor decides ([runbook](../../runbooks/database-backup-and-recovery.md#6-repeat-the-changes-that-the-copy-does-not-have)). An invitation withdrawn after the copy leaves no log, so it returns until it expires.
+**After a recovery** from a copy, the accesses that ended later are back. The owner of the application removes them by hand before opening, with the log entries above: the last entry of each pair of location and editor decides ([runbook](../../runbooks/database-backup-and-recovery.md#3-repeat-what-the-copy-does-not-have)). An invitation withdrawn after the copy leaves no log, so it returns until it expires.
 
 ---
 

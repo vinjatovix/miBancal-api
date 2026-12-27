@@ -90,11 +90,21 @@ describe('envs plugin', () => {
     }
   );
 
-  it('should hand a valid session lifetime on unchanged', () => {
-    process.env.JWT_DEFAULT_DURATION = '90m';
+  it.each([
+    ['90m', 90 * 60 * 1000],
+    [undefined, 2 * 60 * 60 * 1000]
+  ])(
+    'should give the session lifetime %s in milliseconds',
+    (duration, expected) => {
+      if (duration === undefined) {
+        delete process.env.JWT_DEFAULT_DURATION;
+      } else {
+        process.env.JWT_DEFAULT_DURATION = duration;
+      }
 
-    expect(loadEnvs()).toMatchObject({ JWT_DEFAULT_DURATION: '90m' });
-  });
+      expect(loadEnvs()).toMatchObject({ SESSION_LIFETIME_MS: expected });
+    }
+  );
 
   it('should refuse a session lifetime the workers could read differently', () => {
     process.env.JWT_DEFAULT_DURATION = '2 hours';

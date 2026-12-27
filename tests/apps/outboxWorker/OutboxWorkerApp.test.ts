@@ -199,10 +199,14 @@ describe('OutboxWorkerApp', () => {
 
     expect(stopped).toEqual([
       'watchdog',
-      ...['search stopping', 'search stopped'],
-      ...['live reader stopping', 'live reader stopped'],
-      ...['Kafka stopping', 'Kafka stopped'],
-      ...['MongoDB stopping', 'MongoDB stopped']
+      'search stopping',
+      'search stopped',
+      'live reader stopping',
+      'live reader stopped',
+      'Kafka stopping',
+      'Kafka stopped',
+      'MongoDB stopping',
+      'MongoDB stopped'
     ]);
   });
 

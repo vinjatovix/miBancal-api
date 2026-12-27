@@ -37,10 +37,12 @@ const baseRoot = (
     spreadCm: { min: spreadMin, max: spreadMax }
   });
 
+const fibrousRoot = () => baseRoot('fibrous', 20, 60, 30, 80);
+
 const baseTomatoLikeKnowledge = () => ({
   soil: baseSoil(6, 7, 30, 80),
 
-  rootSystem: baseRoot('fibrous', 20, 60, 30, 80),
+  rootSystem: fibrousRoot(),
 
   watering: {
     frequency: 'weekly' as WateringFrequency,
@@ -93,13 +95,17 @@ const baseTomatoLikeKnowledge = () => ({
 });
 
 export const PlantKnowledgeBuilder = {
-  empty(): PlantKnowledge {
-    return PlantKnowledge.empty();
+  /** Without the image that a plant needs. */
+  onlyRootSystem(): PlantKnowledge {
+    return new PlantKnowledge({
+      rootSystem: fibrousRoot()
+    });
   },
 
-  /** Only the one image resource every plant needs. */
+  /** Only what every plant needs: a root system and one image resource. */
   minimal(): PlantKnowledge {
     return new PlantKnowledge({
+      rootSystem: fibrousRoot(),
       resources: [{ type: 'image', url: 'https://example.com/plant.jpg' }]
     });
   },
@@ -108,9 +114,12 @@ export const PlantKnowledgeBuilder = {
     return new PlantKnowledge(baseTomatoLikeKnowledge());
   },
 
-  /** Only `resources`, in the given order. */
+  /** A root system and `resources`, in the given order. */
   withResources(resources: PlantResources): PlantKnowledge {
-    return new PlantKnowledge({ resources });
+    return new PlantKnowledge({
+      rootSystem: fibrousRoot(),
+      resources
+    });
   },
 
   wateredAs(frequency: WateringFrequency): PlantKnowledge {
@@ -134,19 +143,17 @@ export const PlantKnowledgeBuilder = {
       })
     );
 
-    const rootSystem = maybe(() =>
-      RootSystem.fromPrimitives({
-        type: random.arrayElement(['fibrous', 'deep', 'taproot']),
-        depthCm: {
-          min: random.integer({ min: 10, max: 50 }),
-          max: random.integer({ min: 60, max: 120 })
-        },
-        spreadCm: {
-          min: random.integer({ min: 20, max: 60 }),
-          max: random.integer({ min: 70, max: 150 })
-        }
-      })
-    );
+    const rootSystem = RootSystem.fromPrimitives({
+      type: random.arrayElement(['fibrous', 'deep', 'taproot']),
+      depthCm: {
+        min: random.integer({ min: 10, max: 50 }),
+        max: random.integer({ min: 60, max: 120 })
+      },
+      spreadCm: {
+        min: random.integer({ min: 20, max: 60 }),
+        max: random.integer({ min: 70, max: 150 })
+      }
+    });
 
     const watering = maybe(() => {
       const base: {
@@ -241,7 +248,7 @@ export const PlantKnowledgeBuilder = {
 
     return new PlantKnowledge({
       ...(soil && { soil }),
-      ...(rootSystem && { rootSystem }),
+      rootSystem,
       ...(watering && { watering }),
       ...(light && { light }),
       ...(pruning && { pruning }),

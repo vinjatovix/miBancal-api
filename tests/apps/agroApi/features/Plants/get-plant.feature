@@ -138,6 +138,21 @@ Feature: Get Plant
     And the response body should hold exactly the fields "id"
     And response matches OpenAPI contract
 
+  Scenario: Get only the slug of a plant
+    Given a family exists
+    And the following named plants exist:
+      | name | scientificName |
+      | Rose | Rosa canina    |
+    When I send a GET request to "/api/v1/plants/<Rose>?fields[plants]=slug"
+    Then the response status code should be 200
+    And the response body should hold exactly the fields "id,slug"
+    And the response body should be
+      """
+      { "id": "<Rose>", "slug": "rosa-canina" }
+      """
+    And the response should not have an ETag
+    And response matches OpenAPI contract
+
   Scenario: Get a plant with every field listed
     Given a family exists
     And a plant exists

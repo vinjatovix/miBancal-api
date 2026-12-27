@@ -65,8 +65,8 @@ describe('BedFootprint', () => {
       const vertices = verticesOf(figure);
       expect(vertices).toHaveLength(expected.length);
       vertices.forEach((vertex, index) => {
-        expect(vertex.x).toBeCloseTo(expected[index]?.x ?? NaN);
-        expect(vertex.y).toBeCloseTo(expected[index]?.y ?? NaN);
+        expect(vertex.x).toBeCloseTo(expected[index]?.x ?? Number.NaN);
+        expect(vertex.y).toBeCloseTo(expected[index]?.y ?? Number.NaN);
       });
     });
 

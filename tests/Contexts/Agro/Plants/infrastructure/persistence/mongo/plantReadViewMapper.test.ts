@@ -142,12 +142,12 @@ describe('toPlantReadView', () => {
 
     // No `Plant` can hold it (every plant has an image), so there is no
     // round trip to compare with: the read view copies what is stored.
-    it('when the stored knowledge is missing (sent as {}, image null)', () => {
+    it('when the stored knowledge is missing (left undefined, image null)', () => {
       const document = without(stored(PlantFactory.tomato()), 'knowledge');
 
       const view = readView(document);
 
-      expect(view.knowledge).toEqual({});
+      expect(view.knowledge).toBeUndefined();
       expect(view.image).toBeNull();
     });
 
@@ -287,11 +287,10 @@ describe('toPlantSparseView', () => {
     const {
       version: _version,
       status: _status,
-      knowledge: _knowledge,
       ...legacy
     } = stored(PlantFactory.random());
     const document = legacy as StoredPlantDocument;
-    const fields: PlantField[] = ['version', 'status', 'knowledge'];
+    const fields: PlantField[] = ['version', 'status'];
 
     const view = toPlantSparseView(projected(document, fields), fields);
     const full = toPlantReadView(document);
@@ -299,8 +298,7 @@ describe('toPlantSparseView', () => {
     expect(view).toEqual({
       id: full.id,
       version: full.version,
-      status: full.status,
-      knowledge: full.knowledge
+      status: full.status
     });
   });
 

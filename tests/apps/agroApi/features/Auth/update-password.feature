@@ -102,7 +102,7 @@ Feature: Update Password
       """
     And response matches OpenAPI contract
 
-  Scenario: Session of a deleted user returns 404
+  Scenario: The session of a removed account gets the answer of an invalid token
     Given an authentication with body
       """
       {
@@ -119,11 +119,11 @@ Feature: Update Password
         "repeatPassword": "Sup3rSecretPassword!"
       }
       """
-    Then the response status code should be 404
+    Then the response status code should be 401
     And the response body should be
       """
       {
-        "message": "User not found with email: update@password.com"
+        "message": "Invalid token"
       }
       """
     And response matches OpenAPI contract
@@ -186,3 +186,40 @@ Feature: Update Password
     Then the response status code should be 400
     And the response body should not echo "Abcde1!"
     And response matches OpenAPI contract
+
+  Scenario: Changing the password closes the other sessions of the account and keeps the current one
+    Given the account "update@password.com" has a session "laptop" that is open
+    And the account "update@password.com" has a session "stolen" that is open
+    And an active account exists with email "neighbor@password.com"
+    And the account "neighbor@password.com" has a session "neighbor phone" that is open
+    And the requests use the session "laptop"
+    When I send a POST logged-in request to "/api/v1/auth/update" with body
+      """
+      {
+        "oldPassword": "#aD3fe2.0%",
+        "password": "Sup3rSecretPassword!",
+        "repeatPassword": "Sup3rSecretPassword!"
+      }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the session "laptop" should be served
+    And the session "stolen" should be refused like an invalid token
+    And the session "neighbor phone" should be served
+
+  Scenario: A wrong old password closes no session
+    Given the account "update@password.com" has a session "laptop" that is open
+    And the account "update@password.com" has a session "phone" that is open
+    And the requests use the session "laptop"
+    When I send a POST logged-in request to "/api/v1/auth/update" with body
+      """
+      {
+        "oldPassword": "Wr0ngPassword!",
+        "password": "Sup3rSecretPassword!",
+        "repeatPassword": "Sup3rSecretPassword!"
+      }
+      """
+    Then the response status code should be 401
+    And response matches OpenAPI contract
+    And the session "laptop" should be served
+    And the session "phone" should be served

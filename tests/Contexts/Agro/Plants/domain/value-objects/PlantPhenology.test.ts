@@ -198,8 +198,8 @@ describe('PlantPhenology (value object)', () => {
       let error: unknown;
       try {
         phenology.update({ thermal: { upperCutoff: 30 } });
-      } catch (caught) {
-        error = caught;
+      } catch (err) {
+        error = err;
       }
 
       expect(error).toBeInstanceOf(InvalidArgumentException);

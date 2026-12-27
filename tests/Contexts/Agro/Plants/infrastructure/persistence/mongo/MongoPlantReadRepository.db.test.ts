@@ -292,7 +292,11 @@ describe('MongoPlantReadRepository', () => {
         )
         .findOne({ _id: toMongoId(plant.id) });
 
-      return document?.knowledge ?? {};
+      if (!document?.knowledge) {
+        throw new Error(`Plant ${plant.id} is stored without knowledge`);
+      }
+
+      return document.knowledge;
     };
 
     afterEach(() => {
@@ -473,6 +477,7 @@ describe('MongoPlantReadRepository', () => {
       const summary1 = summaries.find((s) => s.id === plant1.id);
       expect(summary1).toMatchObject({
         id: plant1.id,
+        slug: plant1.identity.slug,
         name: { primary: plant1.identity.name.primary },
         scientificName: plant1.identity.scientificName
       });

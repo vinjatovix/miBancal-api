@@ -1,18 +1,19 @@
+import type { CurrentSession } from '../../../../../src/Contexts/Auth/application/interfaces/index.js';
 import { UpdatePasswordLocal } from '../../../../../src/Contexts/Auth/application/useCases/UpdatePasswordLocal.js';
-import { randomUserId } from '../../../../../src/Contexts/Auth/domain/UserId.js';
-import { Username } from '../../../../../src/Contexts/Auth/domain/value-objects/Username.js';
+import type { User } from '../../../../../src/Contexts/Auth/domain/entities/User.js';
+import type { UserSession } from '../../../../../src/Contexts/Auth/domain/entities/UserSession.js';
+import { InvalidSessionException } from '../../../../../src/Contexts/Auth/domain/errors/index.js';
 import {
   DomainConflictException,
-  DomainNotFoundException,
   DomainUnauthorizedException,
   InvalidArgumentException
 } from '../../../../../src/Contexts/shared/domain/errors/index.js';
-import { Email } from '../../../../../src/Contexts/shared/domain/valueObject/index.js';
-import { EmailMother } from '../../../shared/domain/mothers/EmailMother.js';
 import { random } from '../../../shared/fixtures/index.js';
 import { AuthRepositoryMock } from '../../__mocks__/AuthRepositoryMock.js';
 import { EncrypterAdapterMock } from '../../__mocks__/EncrypterAdapterMock.js';
+import { UserSessionRepositoryMock } from '../../__mocks__/UserSessionRepositoryMock.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
+import { UserSessionMother } from '../../domain/mothers/UserSessionMother.js';
 import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
 import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 
@@ -21,15 +22,6 @@ jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
     .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
     .loggerPluginMock()
 );
-
-const CURRENT_USER = {
-  id: randomUserId(),
-  username: new Username(
-    random.word({ min: Username.MIN_LENGTH, max: Username.MAX_LENGTH })
-  ).value,
-  email: EmailMother.random().value,
-  roles: []
-};
 
 const PAYLOAD = {
   password: 'Sup3rSecretPassword%',
@@ -42,43 +34,64 @@ describe('UpdatePasswordLocal', () => {
   let repository: AuthRepositoryMock;
   let updatePassword: UpdatePasswordLocal;
 
+  let sessions: UserSessionRepositoryMock;
+  let storedUser: User;
+  let session: UserSession;
+  let currentSession: CurrentSession;
+
+  const build = (): UpdatePasswordLocal =>
+    new UpdatePasswordLocal({
+      authRepository: repository,
+      userSessionRepository: sessions,
+      encrypter
+    });
+
   beforeEach(() => {
     encrypter = new EncrypterAdapterMock({ login: true });
-    repository = new AuthRepositoryMock({ find: true });
-    updatePassword = new UpdatePasswordLocal({
-      authRepository: repository,
-      encrypter
-    });
+    repository = new AuthRepositoryMock();
+    storedUser = UserMother.active();
+    repository.setSearchByIdResult(storedUser);
+    session = UserSessionMother.of(storedUser);
+    sessions = new UserSessionRepositoryMock().hold(session);
+    currentSession = { userId: storedUser.id, sessionId: session.id };
+    recordedLogger.info.mockClear();
+    updatePassword = build();
   });
 
-  it('should throw an error when the user does not exist', async () => {
-    repository = new AuthRepositoryMock();
-    updatePassword = new UpdatePasswordLocal({
-      authRepository: repository,
-      encrypter
-    });
+  it.each([
+    [
+      'the account does not exist',
+      (): void => repository.setSearchByIdResult(null)
+    ],
+    [
+      'the session does not exist',
+      (): void => {
+        currentSession = { ...currentSession, sessionId: random.uuid() };
+      }
+    ],
+    [
+      'the account closed the session meanwhile',
+      (): void =>
+        repository.setSearchByIdResult(
+          UserMother.withSessionGeneration({ number: 1 }, storedUser)
+        )
+    ]
+  ])('should refuse like a bad token when %s', async (_case, arrange) => {
+    arrange();
 
-    await expect(updatePassword.run(PAYLOAD, CURRENT_USER)).rejects.toThrow(
-      DomainNotFoundException
+    await expect(updatePassword.run(PAYLOAD, currentSession)).rejects.toThrow(
+      InvalidSessionException
     );
-
-    await expect(updatePassword.run(PAYLOAD, CURRENT_USER)).rejects.toThrow(
-      `User not found with email: ${CURRENT_USER.email}`
-    );
+    repository.assertNotWritten();
   });
 
   it('should reject a weak new password before looking up the user', async () => {
-    repository = new AuthRepositoryMock();
-    updatePassword = new UpdatePasswordLocal({
-      authRepository: repository,
-      encrypter
-    });
-    const searchSpy = jest.spyOn(repository, 'search');
+    const searchSpy = jest.spyOn(repository, 'searchById');
 
     await expect(
       updatePassword.run(
         { ...PAYLOAD, password: 'weak', repeatPassword: 'weak' },
-        CURRENT_USER
+        currentSession
       )
     ).rejects.toThrow(InvalidArgumentException);
 
@@ -87,14 +100,12 @@ describe('UpdatePasswordLocal', () => {
 
   it('should throw an error when the password is invalid', async () => {
     encrypter = new EncrypterAdapterMock({ login: false });
-    updatePassword = new UpdatePasswordLocal({
-      authRepository: repository,
-      encrypter
-    });
+    updatePassword = build();
 
-    await expect(updatePassword.run(PAYLOAD, CURRENT_USER)).rejects.toThrow(
+    await expect(updatePassword.run(PAYLOAD, currentSession)).rejects.toThrow(
       DomainUnauthorizedException
     );
+    repository.assertNotWritten();
   });
 
   it('should throw an error when the password does not match', async () => {
@@ -103,7 +114,7 @@ describe('UpdatePasswordLocal', () => {
       repeatPassword: 'differentPassword'
     };
 
-    await expect(updatePassword.run(request, CURRENT_USER)).rejects.toThrow(
+    await expect(updatePassword.run(request, currentSession)).rejects.toThrow(
       InvalidArgumentException
     );
   });
@@ -115,19 +126,15 @@ describe('UpdatePasswordLocal', () => {
       oldPassword: PAYLOAD.oldPassword
     };
 
-    await expect(updatePassword.run(request, CURRENT_USER)).rejects.toThrow(
+    await expect(updatePassword.run(request, currentSession)).rejects.toThrow(
       InvalidArgumentException
     );
   });
 
   it('should change the password of the stored user', async () => {
-    const storedUser = UserMother.active({
-      email: new Email(CURRENT_USER.email)
-    });
     const before = storedUser.toPrimitives();
-    repository.setSearchResult(storedUser);
 
-    expect(await updatePassword.run(PAYLOAD, CURRENT_USER)).toBeUndefined();
+    expect(await updatePassword.run(PAYLOAD, currentSession)).toBeUndefined();
 
     const [updatedFrom, updatedTo] = repository.lastUpdate();
     expect(updatedFrom).toEqual(before);
@@ -145,24 +152,32 @@ describe('UpdatePasswordLocal', () => {
     encrypter.assertHashHasBeenCalledWith(PAYLOAD.password);
   });
 
-  it('should answer a conflict when the account changed meanwhile', async () => {
-    repository.setSearchResult(
-      UserMother.active({ email: new Email(CURRENT_USER.email) })
-    );
+  it('should answer a conflict and log nothing when the account changed meanwhile', async () => {
     repository.setUpdateOutcomes('stale');
 
-    await expect(updatePassword.run(PAYLOAD, CURRENT_USER)).rejects.toThrow(
+    await expect(updatePassword.run(PAYLOAD, currentSession)).rejects.toThrow(
       DomainConflictException
     );
+
+    expect(recordedLogger.info).not.toHaveBeenCalled();
   });
 
   it('should name the user by id alone in the password log', async () => {
-    const user = UserMother.active({ email: new Email(CURRENT_USER.email) });
-    repository.setSearchResult(user);
-    recordedLogger.info.mockClear();
+    await updatePassword.run(PAYLOAD, currentSession);
 
-    await updatePassword.run(PAYLOAD, CURRENT_USER);
+    expect(loggedMeta('Password updated')).toEqual({ userId: storedUser.id });
+  });
 
-    expect(loggedMeta('Password updated')).toEqual({ userId: user.id });
+  it('should close every session but the current one', async () => {
+    await updatePassword.run(PAYLOAD, currentSession);
+
+    expect(repository.lastUpdate()[1].sessionGeneration).toEqual({
+      number: 1,
+      exemptSessionId: session.id
+    });
+    expect(loggedMeta('Sessions closed')).toEqual({
+      userId: storedUser.id,
+      cause: 'passwordChange'
+    });
   });
 });

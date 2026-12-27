@@ -1,5 +1,6 @@
 import {
   ConsoleMailer,
+  EMAIL_SENT,
   PLACEHOLDER_SENDER_ADDRESS
 } from '../../../../../src/Contexts/shared/infrastructure/mailer/index.js';
 import { LOCAL_CONSOLE_TEXT } from '../../../../../src/Contexts/shared/plugins/telemetryFields.js';
@@ -56,6 +57,14 @@ describe('ConsoleMailer', () => {
     expect(line).toContain(message.subject);
     expect(line).toContain(message.text);
     expect(line).not.toContain('html:');
+  });
+
+  it('does not log a simulated email as a sent one', async () => {
+    const { mailer, logger } = buildMailer();
+
+    await mailer.send(EmailMessageMother.create());
+
+    expect(firstMessage(logger.info)).not.toContain(EMAIL_SENT);
   });
 
   it('uses the placeholder sender when no address is configured', async () => {

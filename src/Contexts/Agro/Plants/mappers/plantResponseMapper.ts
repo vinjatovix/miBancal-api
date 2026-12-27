@@ -12,7 +12,7 @@ import { plantDomainMapper } from './plantDomainMapper.js';
  */
 export type PlantWriteResponse = Omit<PlantPrimitives, 'identity'> & {
   identity: PlantPrimitives['identity'] & { genus?: string };
-  slug?: string;
+  slug: string;
   image: PlantImagePrimitives;
   likesCount: number;
 };

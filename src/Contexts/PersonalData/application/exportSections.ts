@@ -153,10 +153,6 @@ export const toAccountExport = (user: UserPrimitives): ExportedAccount => ({
   ...optional(
     'termsAcceptance',
     mapDefined(user.termsAcceptance, toTermsAcceptanceExport)
-  ),
-  ...optional(
-    'deletionRequestedAt',
-    mapDefined(user.deletionRequestedAt, instant)
   )
 });
 

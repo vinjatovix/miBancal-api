@@ -95,7 +95,7 @@ const cut = (compressed: Buffer): Buffer =>
   compressed.subarray(0, Math.floor(compressed.length / 2));
 
 const formWithFields = (count: number): string =>
-  [`${SENT_VALUE}=1`, ...Array<string>(count - 1).fill('a=1')].join('&');
+  [`${SENT_VALUE}=1`, ...new Array<string>(count - 1).fill('a=1')].join('&');
 
 const formWithNestedLevels = (levels: number): string =>
   `${SENT_VALUE}${'[b]'.repeat(levels)}=1`;

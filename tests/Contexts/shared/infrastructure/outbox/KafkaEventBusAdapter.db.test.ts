@@ -191,7 +191,7 @@ describe('KafkaEventBusAdapter (real broker)', () => {
 
     const failure = await offline
       .forward(record({}))
-      .catch((caught: unknown) => caught);
+      .catch((err: unknown) => err);
 
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(EventRefusedError);

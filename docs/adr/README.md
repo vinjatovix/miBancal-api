@@ -15,3 +15,4 @@ Records 0001–0004 were written retroactively, from the roadmap and the module 
 | [0007](0007-consumers-record-domain-events.md)                  | Consumers may record domain events                                                          | Accepted (2026-12-17) |
 | [0008](0008-location-access-rule.md)                            | One component decides who can open a garden record                                          | Accepted (2026-12-23) |
 | [0009](0009-encrypted-backups-outside-the-database-provider.md) | Back up the database every day, encrypted, outside its provider                             | Accepted (2026-12-25) |
+| [0010](0010-sessions-in-the-database.md)                        | Store each session and check it, with the stored roles, on every request                    | Accepted (2026-12-25) |

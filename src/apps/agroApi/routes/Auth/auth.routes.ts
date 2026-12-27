@@ -7,6 +7,7 @@ import {
   loginRequest,
   registerRequest,
   resetPasswordRequest,
+  signOutRequest,
   updatePasswordRequest
 } from '../../controllers/Auth/index.js';
 import {
@@ -73,6 +74,18 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
   );
 
   router.post(`${prefix}/refresh`, auth, authApiInvoker('refreshToken'));
+  router.post(
+    `${prefix}/logout`,
+    auth,
+    validateRequest(signOutRequest),
+    authApiInvoker('signOut')
+  );
+  router.post(
+    `${prefix}/logout/all`,
+    auth,
+    validateRequest(signOutRequest),
+    authApiInvoker('signOutAll')
+  );
   router.post(
     `${prefix}/update`,
     auth,

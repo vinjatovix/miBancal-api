@@ -1,4 +1,4 @@
-# miBancal-api [![Version](https://img.shields.io/static/v1?label=Version&message=v2.2.0&color=blue)](https://semver.org) <!-- x-release-please-version -->
+# miBancal-api [![Version](https://img.shields.io/static/v1?label=Version&message=v2.3.0&color=blue)](https://semver.org) <!-- x-release-please-version -->
 
 REST API behind [miBancal](https://www.mibancal.app), an app to plan and run a vegetable garden: beds and their crops, a plant catalog with companion relations, a seed bank, reminders, and pest and disease risk alerts driven by each site's weather.
 
@@ -131,6 +131,8 @@ npm run docker:infra:down
 ```bash
 npm run restoreDB <ENV> <database> <user> <password>   # ENV: DES, PRE, PREINT or PRO
 ```
+
+`DES` takes the server of the cluster from `DES_MONGO_HOST`, in the shell or in `.env`.
 
 > Use the development environment (`DES`). Any other environment holds real users' personal data, which should not leave it: copy it only when a problem cannot be reproduced otherwise, and delete the local copy afterwards.
 

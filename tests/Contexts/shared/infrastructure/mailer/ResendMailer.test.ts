@@ -3,7 +3,10 @@ import {
   type EmailMessage,
   type MailDeliveryReason
 } from '../../../../../src/Contexts/shared/application/mailer/index.js';
-import { ResendMailer } from '../../../../../src/Contexts/shared/infrastructure/mailer/index.js';
+import {
+  EMAIL_SENT,
+  ResendMailer
+} from '../../../../../src/Contexts/shared/infrastructure/mailer/index.js';
 import { EmailMessageMother } from '../../application/mailer/EmailMessageMother.js';
 import { EmailMother } from '../../domain/mothers/EmailMother.js';
 import { random } from '../../fixtures/index.js';
@@ -89,6 +92,16 @@ const sendAndCatch = async (
   throw new TypeError('Expected send to reject');
 };
 
+const expectSentWithoutId = (
+  logger: ReturnType<typeof fakeLogger>,
+  message: EmailMessage
+): void => {
+  expect(logger.info).toHaveBeenCalledTimes(1);
+  expect(logger.info).toHaveBeenCalledWith(EMAIL_SENT, {
+    recipientDomain: message.recipientDomain()
+  });
+};
+
 describe('ResendMailer', () => {
   it('posts the message to the Resend emails endpoint', async () => {
     const { mailer, fetchMock, apiKey, address, appVersion } = buildMailer();
@@ -137,7 +150,7 @@ describe('ResendMailer', () => {
     await mailer.send(EmailMessageMother.create());
 
     expect(sentRequest(fetchMock).body.from).toBe(
-      `"${word} \\"${word}\\" \\\\" <${address}>`
+      String.raw`"${word} \"${word}\" \\" <${address}>`
     );
   });
 
@@ -158,18 +171,22 @@ describe('ResendMailer', () => {
     expect(everythingLogged(logger)).not.toContain(message.text);
   });
 
-  it('resolves with an empty receipt when the success body has no id', async () => {
-    const { mailer, fetchMock } = buildMailer();
+  it('resolves with an empty receipt and still logs the sent email when the success body has no id', async () => {
+    const { mailer, fetchMock, logger } = buildMailer();
     fetchMock.mockResolvedValue(jsonResponse(200, {}));
+    const message = EmailMessageMother.create();
 
-    await expect(mailer.send(EmailMessageMother.create())).resolves.toEqual({});
+    await expect(mailer.send(message)).resolves.toEqual({});
+    expectSentWithoutId(logger, message);
   });
 
   it('resolves when the provider accepted the message but its body cannot be read', async () => {
     const { mailer, fetchMock, logger } = buildMailer();
     fetchMock.mockResolvedValue(unreadableResponse(200));
+    const message = EmailMessageMother.create();
 
-    await expect(mailer.send(EmailMessageMother.create())).resolves.toEqual({});
+    await expect(mailer.send(message)).resolves.toEqual({});
+    expectSentWithoutId(logger, message);
     expect(logger.error).not.toHaveBeenCalled();
   });
 
@@ -183,12 +200,13 @@ describe('ResendMailer', () => {
   });
 
   it('gives up with a time-out when the provider does not answer in time', async () => {
-    const { mailer, fetchMock } = buildMailer({ timeoutMs: 20 });
+    const { mailer, fetchMock, logger } = buildMailer({ timeoutMs: 20 });
     fetchMock.mockImplementation(hangingFetch);
 
     const error = await sendAndCatch(mailer, EmailMessageMother.create());
 
     expect(error.reason).toBe('timeout');
+    expect(logger.info).not.toHaveBeenCalled();
   });
 
   it.each<[number, MailDeliveryReason]>([
@@ -212,6 +230,7 @@ describe('ResendMailer', () => {
     const error = await sendAndCatch(mailer, message);
 
     expect(error.reason).toBe(reason);
+    expect(logger.info).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(
       'Email delivery failed',
@@ -257,6 +276,7 @@ describe('ResendMailer', () => {
     const error = await sendAndCatch(mailer, message);
 
     expect(error.reason).toBe(reason);
+    expect(logger.info).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledTimes(1);
     for (const text of [everythingLogged(logger), error.message]) {
       expect(text).not.toContain(apiKey);

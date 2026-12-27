@@ -27,6 +27,8 @@ const INTERNAL_COLLECTION_PREFIX = 'system.';
 const OUTBOX_COLLECTION = 'outbox';
 // `processedAt` is never stored as null, so null matches only its absence.
 const PENDING_EVENTS: Filter<Document> = { processedAt: null };
+// A restored session would let in someone put out after the copy.
+const SESSIONS_COLLECTION = 'user_sessions';
 // The server limits each answer by its size, so this asks for full ones.
 const BATCH_SIZE = 100_000;
 
@@ -140,6 +142,8 @@ export class MongoSnapshotReader implements SnapshotReader {
     signal: AbortSignal
   ): Promise<CopiedDocument[]> {
     signal.throwIfAborted();
+    if (name === SESSIONS_COLLECTION) return [];
+
     const documents = await this.db
       .collection(name)
       .find(name === OUTBOX_COLLECTION ? PENDING_EVENTS : {}, {

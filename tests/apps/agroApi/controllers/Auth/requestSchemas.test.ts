@@ -7,6 +7,7 @@ import {
   googleAuthRequest,
   loginRequest,
   registerRequest,
+  signOutRequest,
   updatePasswordRequest,
   withMatchingPasswords
 } from '../../../../../src/apps/agroApi/controllers/Auth/requestSchemas.js';
@@ -350,5 +351,23 @@ describe('Auth request schemas', () => {
         extra: UNKNOWN_FIELD_MESSAGE
       });
     });
+  });
+});
+
+describe('signOutRequest', () => {
+  it.each([
+    ['no body', {}],
+    ['an empty body', { body: {} }]
+  ])('accepts %s', async (_case, parts) => {
+    expect(await validate(signOutRequest, parts)).toBeUndefined();
+  });
+
+  it.each([
+    ['field', { body: { sessionId: 'one' } }],
+    ['query parameter', { query: { sessionId: 'one' } }]
+  ])('refuses an unknown %s', async (_case, parts) => {
+    expect(await errorsOf(signOutRequest, parts)).toEqual(
+      expect.objectContaining({ sessionId: UNKNOWN_FIELD_MESSAGE })
+    );
   });
 });

@@ -8,6 +8,7 @@ import {
   type AppContainer,
   type ContainerCradle
 } from '../../../../../../src/apps/agroApi/container.js';
+import type { UserSession } from '../../../../../../src/Contexts/Auth/domain/entities/UserSession.js';
 import type { AuthRepository } from '../../../../../../src/Contexts/Auth/domain/repositories/interfaces/AuthRepository.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import type {
@@ -31,6 +32,7 @@ import {
   UserSeeder
 } from '../../shared/seeders/index.js';
 import { recordRequestLog, type RequestLogRecorder } from './requestLog.js';
+import { signSession, storeSession, type SignedSession } from './sessions.js';
 import { SuiteClock } from './suiteClock.js';
 
 export type SuiteRole = 'admin' | 'user' | 'anotherUser' | 'collaborator';
@@ -45,6 +47,8 @@ export interface SuiteResources {
   readonly clock: SuiteClock;
   readonly requestLog: RequestLogRecorder;
   readonly tokens: Readonly<Record<SuiteRole, string>>;
+  /** The sessions that the start-up tokens name, stored before each scenario. */
+  readonly sessions: Readonly<Record<SuiteRole, UserSession>>;
   readonly ids: Readonly<Record<SuiteRole, string>>;
   readonly usernames: Readonly<Record<SuiteRole, string>>;
   readonly fakes: Readonly<{
@@ -69,30 +73,30 @@ const SUITE_USERS: Readonly<
   collaborator: { email: 'collaborator@tsapi.com', roles: ['collaborator'] }
 };
 
-const generateTokens = async (
-  encrypter: EncrypterTool,
+const SUITE_ROLES: readonly SuiteRole[] = [
+  'admin',
+  'user',
+  'anotherUser',
+  'collaborator'
+];
+
+const signSuiteSessions = async (
+  container: AppContainer,
   ids: Readonly<Record<SuiteRole, string>>,
   usernames: Readonly<Record<SuiteRole, string>>
-): Promise<Record<SuiteRole, string>> => {
-  const tokenFor = async (role: SuiteRole): Promise<string> => {
-    const token = await encrypter.generateToken({
+): Promise<Record<SuiteRole, SignedSession>> => {
+  const sessionFor = (role: SuiteRole): Promise<SignedSession> =>
+    signSession(container, {
       id: ids[role],
-      email: SUITE_USERS[role].email,
       username: usernames[role],
-      roles: SUITE_USERS[role].roles
+      ...SUITE_USERS[role]
     });
-    if (!token) {
-      throw new TypeError(`Could not generate the ${role} start-up token`);
-    }
-
-    return token;
-  };
 
   return {
-    admin: await tokenFor('admin'),
-    user: await tokenFor('user'),
-    anotherUser: await tokenFor('anotherUser'),
-    collaborator: await tokenFor('collaborator')
+    admin: await sessionFor('admin'),
+    user: await sessionFor('user'),
+    anotherUser: await sessionFor('anotherUser'),
+    collaborator: await sessionFor('collaborator')
   };
 };
 
@@ -164,7 +168,13 @@ const buildSuite = async (): Promise<SuiteResources> => {
     collaborator: 'collab_user'
   };
 
-  const tokens = await generateTokens(encrypter, ids, usernames);
+  const signed = await signSuiteSessions(container, ids, usernames);
+  const tokens: Record<SuiteRole, string> = {
+    admin: signed.admin.token,
+    user: signed.user.token,
+    anotherUser: signed.anotherUser.token,
+    collaborator: signed.collaborator.token
+  };
 
   return {
     app,
@@ -176,6 +186,12 @@ const buildSuite = async (): Promise<SuiteResources> => {
     clock,
     requestLog,
     tokens,
+    sessions: {
+      admin: signed.admin.session,
+      user: signed.user.session,
+      anotherUser: signed.anotherUser.session,
+      collaborator: signed.collaborator.session
+    },
     ids,
     usernames,
     fakes,
@@ -195,14 +211,14 @@ const buildSuite = async (): Promise<SuiteResources> => {
 
 type SuiteUserDoc = { _id: Binary | string } & Record<string, unknown>;
 
+/** The accounts of the start-up tokens and the sessions that they name. */
 export const seedSuiteUsers = async (db: Db): Promise<void> => {
   const usersCollection = db.collection<SuiteUserDoc>('users');
   const now = new Date();
   const suiteRes = suite();
-  const rolesToSeed: SuiteRole[] = ['user', 'anotherUser'];
 
   await Promise.all(
-    rolesToSeed.map((role) => {
+    SUITE_ROLES.map((role) => {
       const id = suiteRes.ids[role];
       const username = suiteRes.usernames[role];
       const email = SUITE_USERS[role].email;
@@ -229,6 +245,11 @@ export const seedSuiteUsers = async (db: Db): Promise<void> => {
         { upsert: true }
       );
     })
+  );
+  await Promise.all(
+    SUITE_ROLES.map((role) =>
+      storeSession(suiteRes.container, suiteRes.sessions[role])
+    )
   );
 };
 

@@ -1,9 +1,7 @@
 import { type NextFunction, type Request, type Response } from 'express';
-import type {
-  UpdatePasswordLocal,
-  UserSessionInfo
-} from '../../../../Contexts/Auth/application/index.js';
+import type { UpdatePasswordLocal } from '../../../../Contexts/Auth/application/index.js';
 import { getValidatedRequest } from '../../middlewares/validateRequest.js';
+import { currentSession } from '../../shared/currentSession.js';
 import { HttpController } from '../../shared/HttpController.js';
 import { updatePasswordRequest } from './requestSchemas.js';
 
@@ -27,9 +25,9 @@ export class UpdatePasswordLocalController extends HttpController {
   ): Promise<void> => {
     try {
       const { body } = getValidatedRequest(res, updatePasswordRequest);
-      const user = res.locals.user as UserSessionInfo;
+      const { userId, sessionId } = currentSession(res);
 
-      await this.updatePasswordLocal.run(body, user);
+      await this.updatePasswordLocal.run(body, { userId, sessionId });
 
       res.status(this.status()).json({ message: 'User updated successfully' });
     } catch (error) {

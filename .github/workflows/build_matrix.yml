@@ -1,6 +1,38 @@
 name: Build
 
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches:
+      - develop
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PORT: 3377
+  HOST: http://localhost
+  ALLOWED_ORIGINS: http://localhost:3377
+  JSON_BODY_LIMIT: 1mb
+  URL_ENCODED_BODY_LIMIT: 1mb
+  REQUEST_TIMEOUT_MS: 30000
+  HEADERS_TIMEOUT_MS: 35000
+  KEEP_ALIVE_TIMEOUT_MS: 5000
+  NODE_ENV: test
+  MONGO_CONNECTION: mongodb
+  MONGO_URL: localhost:27017
+  MONGO_DB: test
+  MONGO_USERNAME: localUser
+  MONGO_PASSWORD: localPassword
+  MONGO_APP_NAME: 'Cluster0'
+  JWT_SECRET: secret
+  FRONTEND_BASE_URL: http://localhost:5173
+  JWT_DEFAULT_DURATION: 2h
+  BCRYPT_SALT_ROUNDS: 4
+  MONGO_REPLICA_SET: rs0
+  GOOGLE_CLIENT_ID: your-google-client-id.apps.googleusercontent.com
 
 jobs:
   security-scan:
@@ -47,58 +79,119 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  build:
+  static-checks:
     runs-on: ubuntu-latest
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-      PORT: 3377
-      HOST: http://localhost
-      ALLOWED_ORIGINS: http://localhost:3377
-      JSON_BODY_LIMIT: 1mb
-      URL_ENCODED_BODY_LIMIT: 1mb
-      REQUEST_TIMEOUT_MS: 30000
-      HEADERS_TIMEOUT_MS: 35000
-      KEEP_ALIVE_TIMEOUT_MS: 5000
-      NODE_ENV: test
-      MONGO_CONNECTION: mongodb
-      MONGO_URL: localhost:27017
-      MONGO_DB: test
-      MONGO_USERNAME: localUser
-      MONGO_PASSWORD: localPassword
-      MONGO_APP_NAME: 'Cluster0'
-      JWT_SECRET: secret
-      FRONTEND_BASE_URL: http://localhost:5173
-      JWT_DEFAULT_DURATION: 2h
-      BCRYPT_SALT_ROUNDS: 4
-      MONGO_REPLICA_SET: rs0
-      GOOGLE_CLIENT_ID: your-google-client-id.apps.googleusercontent.com
-
     steps:
       - uses: actions/checkout@v4
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
           check-latest: true
+
       - name: Install dependencies
-        run: |
-          npm ci --ignore-scripts
+        run: npm ci --ignore-scripts
 
       - name: Run linting
-        run: |
-          npm run lint
+        run: npm run lint
 
       - name: Build
-        run: |
-          npm run build
+        run: npm run build
 
-      - name: Check Docker Compose
-        run: docker compose version
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Run infra docker
-        run: |
-          npm run docker:infra
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          check-latest: true
 
-      - name: Run tests and generate coverage
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Start the Docker services
+        run: npm run docker:infra
+
+      - name: Run Jest with coverage
+        run: npm run test:unit
+
+      - name: Keep the coverage for SonarCloud
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  acceptance-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          check-latest: true
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Start the Docker services
+        run: npm run docker:infra
+
+      - name: Run Cucumber
+        run: npm run test:features
+
+  # A required check that is skipped counts as passed, so this job always runs
+  # and fails unless every job it waits for succeeded.
+  build:
+    if: always()
+    needs: [static-checks, unit-tests, acceptance-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          npm run test
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
+
+  sonarqube:
+    name: SonarQube
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          check-latest: true
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Get the coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+
+      - name: SonarQube Scan
+        uses: sonarsource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6.0.0
+        with:
+          args: -Dsonar.qualitygate.wait=true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

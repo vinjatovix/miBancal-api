@@ -328,7 +328,9 @@ Agro-Back implements an Express HTTP server starting at `src/index.ts`. All endp
     - `POST /google` ──► Verifies Google ID tokens (stateless OAuth).
     - `POST /github` ──► Stateless GitHub OAuth with PKCE authorization code exchange.
     - `POST /activate` ──► Validates email with activation token.
-    - `POST /refresh` ──► Renews session token.
+    - `POST /refresh` ──► Renews the session, up to 30 days after its sign-in.
+    - `POST /logout` ──► Signs out of this device.
+    - `POST /logout/all` ──► Signs out of all devices.
     - `POST /password/forgot` ──► Issues password reset token and sends email notice.
     - `POST /password/reset` ──► Resets password with token.
     - `POST /password/change` ──► Updates password for authenticated user.

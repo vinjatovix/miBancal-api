@@ -20,10 +20,13 @@ import {
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoUnitOfWork } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import { buildLogger } from '../../../../../src/Contexts/shared/plugins/index.js';
-import { parseDurationMs } from '../../../../../src/shared/infrastructure/config/parseDurationMs.js';
 import { rawCollection, suite, type AgroWorld } from './utils/index.js';
 
-type StoredIndex = { name?: string; expireAfterSeconds?: number };
+type StoredIndex = {
+  name?: string;
+  key: unknown;
+  expireAfterSeconds?: number;
+};
 
 const OTHER_GARDENER_ACCOUNT = 'other account';
 const MINUTE_MS = 60 * 1000;
@@ -32,8 +35,7 @@ const NINETY_DAYS_IN_SECONDS = 90 * 24 * 60 * 60;
 const readIndexes = new WeakMap<AgroWorld, StoredIndex[]>();
 const listedCollections = new WeakMap<AgroWorld, string[]>();
 
-const sessionLifetimeMs = (): number =>
-  parseDurationMs('JWT_DEFAULT_DURATION', getEnvs().JWT_DEFAULT_DURATION);
+const sessionLifetimeMs = (): number => getEnvs().SESSION_LIFETIME_MS;
 
 const longerAgoThanOneSessionLifetime = (): Date =>
   new Date(Date.now() - sessionLifetimeMs() - 2 * MINUTE_MS);
@@ -347,6 +349,27 @@ Then(
 );
 
 Then(
+  'the index {string} should cover the field {string}',
+  function (this: AgroWorld, name: string, field: string) {
+    const index = readIndexes.get(this)?.find((entry) => entry.name === name);
+    assert.exists(index, `No index named ${name}`);
+
+    assert.deepEqual(index.key, { [field]: 1 });
+  }
+);
+
+Then(
+  'the index {string} should remove documents at the instant of their {string}',
+  function (this: AgroWorld, name: string, field: string) {
+    const index = readIndexes.get(this)?.find((entry) => entry.name === name);
+    assert.exists(index, `No index named ${name}`);
+
+    assert.deepEqual(index.key, { [field]: 1 });
+    assert.strictEqual(index.expireAfterSeconds, 0);
+  }
+);
+
+Then(
   'the plant should still be stored as created and last edited by the erased gardener',
   async function (this: AgroWorld) {
     const { username } = signedInAccount(this);
@@ -403,7 +426,7 @@ Then(
   async function (this: AgroWorld) {
     const counts = await recordsPerKind(otherGardenerId(this));
 
-    for (const kind of USER_OWNED_RECORD_KINDS) {
+    for (const kind of [...USER_OWNED_RECORD_KINDS, 'sessions']) {
       assert.isAbove(
         counts[kind] ?? 0,
         0,

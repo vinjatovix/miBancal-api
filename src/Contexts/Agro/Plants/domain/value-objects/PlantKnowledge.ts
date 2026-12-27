@@ -3,6 +3,7 @@ import {
   patchField
 } from '../../../../../shared/domain/utils/patchField.js';
 import { requiredText } from '../../../../../shared/domain/utils/requiredText.js';
+import { requiredValue } from '../../../../../shared/domain/utils/requiredValue.js';
 import type {
   PartialRange,
   RangePrimitives
@@ -203,7 +204,7 @@ export class PlantKnowledge {
   }
 
   toPrimitives(): PlantKnowledgePrimitives {
-    const result: PlantKnowledgePrimitives = {};
+    const result: Omit<PlantKnowledgePrimitives, 'rootSystem'> = {};
 
     const watering = this.serializeWatering();
     if (watering !== undefined) result.watering = watering;
@@ -214,10 +215,8 @@ export class PlantKnowledge {
     if (this.props.resources) result.resources = this.props.resources;
     if (this.props.notes) result.notes = this.props.notes;
     if (this.props.soil) result.soil = this.props.soil.toPrimitives();
-    if (this.props.rootSystem)
-      result.rootSystem = this.props.rootSystem.toPrimitives();
 
-    return result;
+    return { ...result, rootSystem: this.props.rootSystem.toPrimitives() };
   }
 
   private static buildWatering(
@@ -233,12 +232,14 @@ export class PlantKnowledge {
   }
 
   static fromPrimitives(primitives: PlantKnowledgePrimitives): PlantKnowledge {
-    const props: PlantKnowledgeProps = {};
+    const props: PlantKnowledgeProps = {
+      rootSystem: RootSystem.fromPrimitives(
+        requiredValue(primitives.rootSystem, 'knowledge.rootSystem')
+      )
+    };
 
     if (primitives.soil)
       props.soil = SoilProfile.fromPrimitives(primitives.soil);
-    if (primitives.rootSystem)
-      props.rootSystem = RootSystem.fromPrimitives(primitives.rootSystem);
     const watering = PlantKnowledge.buildWatering(primitives);
     if (watering !== undefined) props.watering = watering;
     if (primitives.light) props.light = primitives.light;
@@ -280,11 +281,9 @@ export class PlantKnowledge {
         : this.updateLight(changes.light);
     const propagation = this.updatePropagation(changes.propagation);
 
-    // Optional in the props, since `PlantKnowledge.empty()` has none, so a
-    // section still absent after the merge is left out, not set to undefined.
     return {
+      rootSystem,
       ...(soil !== undefined && { soil }),
-      ...(rootSystem !== undefined && { rootSystem }),
       ...(light !== undefined && { light }),
       ...(propagation !== undefined && { propagation })
     };
@@ -320,10 +319,6 @@ export class PlantKnowledge {
     };
   }
 
-  static empty(): PlantKnowledge {
-    return new PlantKnowledge({});
-  }
-
   /** Merges into the current range, or builds a full one when absent. */
   private buildRange(
     current: Range | undefined,
@@ -332,13 +327,6 @@ export class PlantKnowledge {
   ): Range {
     if (current) return current.with(changes ?? {});
     return Range.fromPartial(changes ?? {}, `knowledge.${field}`);
-  }
-
-  private requireValue<T>(value: T | undefined, field: string): T {
-    if (value === undefined) {
-      throw new InvalidArgumentException(`knowledge.${field} is required`);
-    }
-    return value;
   }
 
   private updateSoil(
@@ -357,21 +345,12 @@ export class PlantKnowledge {
   private updateRootSystem(
     changes: NonNullable<PlantKnowledgeChanges['rootSystem']>
   ): RootSystem {
-    const type = this.requireValue(
-      changes.type ?? this.props.rootSystem?.type,
-      'rootSystem.type'
+    const current = this.props.rootSystem;
+    return new RootSystem(
+      changes.type ?? current.type,
+      current.depthCm.with(changes.depthCm ?? {}),
+      current.spreadCm.with(changes.spreadCm ?? {})
     );
-    const depthCm = this.buildRange(
-      this.props.rootSystem?.depthCm,
-      changes.depthCm,
-      'rootSystem.depthCm'
-    );
-    const spreadCm = this.buildRange(
-      this.props.rootSystem?.spreadCm,
-      changes.spreadCm,
-      'rootSystem.spreadCm'
-    );
-    return new RootSystem(type, depthCm, spreadCm);
   }
 
   private updateWatering(
@@ -380,9 +359,9 @@ export class PlantKnowledge {
     const current = this.props.watering;
     const conditions = patchField(changes.conditions, current?.conditions);
     return {
-      frequency: this.requireValue(
+      frequency: requiredValue(
         changes.frequency ?? current?.frequency,
-        'watering.frequency'
+        'knowledge.watering.frequency'
       ),
       ...(conditions !== undefined && { conditions })
     };
@@ -394,11 +373,14 @@ export class PlantKnowledge {
     const current = this.props.light;
     const preference = patchField(changes.preference, current?.preference);
     return {
-      hoursMin: this.requireValue(
+      hoursMin: requiredValue(
         changes.hoursMin ?? current?.hoursMin,
-        'light.hoursMin'
+        'knowledge.light.hoursMin'
       ),
-      type: this.requireValue(changes.type ?? current?.type, 'light.type'),
+      type: requiredValue(
+        changes.type ?? current?.type,
+        'knowledge.light.type'
+      ),
       ...(preference !== undefined && { preference })
     };
   }

@@ -296,14 +296,20 @@ describe('PlantQueryMapper', () => {
     expect(result.$or).toEqual(
       expect.arrayContaining([
         {
-          'identity.name.primary': { $regex: 'ro\\.se\\*\\[\\]', $options: 'i' }
+          'identity.name.primary': {
+            $regex: String.raw`ro\.se\*\[\]`,
+            $options: 'i'
+          }
         },
         {
-          'identity.name.aliases': { $regex: 'ro\\.se\\*\\[\\]', $options: 'i' }
+          'identity.name.aliases': {
+            $regex: String.raw`ro\.se\*\[\]`,
+            $options: 'i'
+          }
         },
         {
           'identity.scientificName': {
-            $regex: 'ro\\.se\\*\\[\\]',
+            $regex: String.raw`ro\.se\*\[\]`,
             $options: 'i'
           }
         }
@@ -321,8 +327,8 @@ describe('PlantQueryMapper', () => {
     it.each([
       ['eq', 'Tomate', 'Tomate'],
       ['in', ['Tomate', 'Apio'], { $in: ['Tomate', 'Apio'] }],
-      ['startsWith', 'To(m', { $regex: '^To\\(m', $options: 'i' }],
-      ['endsWith', 'a.e', { $regex: 'a\\.e$', $options: 'i' }]
+      ['startsWith', 'To(m', { $regex: String.raw`^To\(m`, $options: 'i' }],
+      ['endsWith', 'a.e', { $regex: String.raw`a\.e$`, $options: 'i' }]
     ])(
       'should map identity %s to $or over the name paths',
       (operator, value, condition) => {
@@ -376,7 +382,9 @@ describe('PlantQueryMapper', () => {
     [
       'rootSystem contains with pattern characters',
       { rootSystem: { contains: '.*' } },
-      { 'knowledge.rootSystem.type': { $regex: '\\.\\*', $options: 'i' } }
+      {
+        'knowledge.rootSystem.type': { $regex: String.raw`\.\*`, $options: 'i' }
+      }
     ],
     [
       'sowingMethod in',

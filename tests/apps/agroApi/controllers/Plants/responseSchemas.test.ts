@@ -71,7 +71,7 @@ describe('plantResponseSchema', () => {
     ).toEqual(view);
   });
 
-  it.each(['identity', 'traits.lifecycle', 'metadata'])(
+  it.each(['slug', 'identity', 'traits.lifecycle', 'metadata'])(
     'rejects a view missing the required field %s',
     (path) => {
       expect(
@@ -80,6 +80,18 @@ describe('plantResponseSchema', () => {
       ).toBe(false);
     }
   );
+
+  it.each([
+    'knowledge',
+    'knowledge.rootSystem',
+    'knowledge.rootSystem.type',
+    'knowledge.rootSystem.depthCm',
+    'knowledge.rootSystem.spreadCm'
+  ])('rejects a full plant without %s', (path) => {
+    expect(
+      plantResponseSchema.safeParse(withoutKeyAt(fullPlantView(), path)).success
+    ).toBe(false);
+  });
 
   it('accepts a view that omits the optional phenology.sowing', () => {
     expect(
@@ -265,6 +277,34 @@ describe('plantFieldsetResponseSchema', () => {
     expect(
       plantFieldsetResponseSchema(['traits']).safeParse(view).success
     ).toBe(false);
+  });
+
+  it('rejects a view missing the requested slug', () => {
+    const { id } = fullPlantView();
+
+    expect(
+      plantFieldsetResponseSchema(['slug']).safeParse({ id }).success
+    ).toBe(false);
+  });
+
+  it.each(['knowledge', 'knowledge.rootSystem'])(
+    'rejects a view without %s when knowledge was requested',
+    (path) => {
+      const view = withoutKeyAt(fullPlantView(), path);
+
+      expect(
+        plantFieldsetResponseSchema(['knowledge']).safeParse(view).success
+      ).toBe(false);
+    }
+  );
+
+  it('accepts a view without knowledge when it was not requested', () => {
+    const view = withoutKeyAt(fullPlantView(), 'knowledge');
+
+    expect(
+      plantFieldsetResponseSchema(['identity', 'traits']).safeParse(view)
+        .success
+    ).toBe(true);
   });
 
   it('ignores a broken field that was not requested', () => {

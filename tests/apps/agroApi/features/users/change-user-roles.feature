@@ -47,7 +47,7 @@ Feature: Admin changes another account's roles
         And response matches OpenAPI contract
 
     Scenario: Granting an already-held role is an idempotent no-op
-        Given an administrator account exists as the only administrator
+        Given the acting administrator is the only administrator
         And I use If-Match '"0"'
         When I send a PATCH admin request to "/api/v1/users/<userId>/roles" with body
             """
@@ -137,8 +137,9 @@ Feature: Admin changes another account's roles
         And the response should have ETag '"1"'
         And response matches OpenAPI contract
 
-    Scenario: Revoked collaborator cannot modify botanical catalogs with a refreshed token
+    Scenario: Revoked collaborator cannot modify botanical catalogs after renewing the session
         Given a collaborator account exists
+        And the account has an open session
         And a family exists
         And I use If-Match '"0"'
         When I send a PATCH admin request to "/api/v1/users/<userId>/roles" with body
@@ -149,7 +150,7 @@ Feature: Admin changes another account's roles
             """
         Then the response status code should be 200
         And the response should have ETag '"1"'
-        When the user receives a refreshed session token
+        When the account renews its session
         And I send a POST logged-in request to "/api/v1/plants" with body
             """
             {
@@ -179,7 +180,7 @@ Feature: Admin changes another account's roles
     # --- User Story 3: safeguards ---
 
     Scenario: Revoking admin from the only administrator is refused
-        Given an administrator account exists as the only administrator
+        Given the acting administrator is the only administrator
         And I use If-Match '"0"'
         When I send a PATCH admin request to "/api/v1/users/<userId>/roles" with body
             """
@@ -285,3 +286,53 @@ Feature: Admin changes another account's roles
         And response matches OpenAPI contract
         And the response body should hold exactly the fields "id,roles,metadata"
         And the response body should hold no terms acceptance
+
+    # --- The stored roles decide the next request ---
+
+    Scenario: A removed administrator is refused at the next request with the same token
+        Given an administrator account exists alongside another administrator
+        And the account has an open session
+        And the stored roles of the account are now "user"
+        When I send a GET logged-in request to "/api/v1/users/lookup"
+        Then the response status code should be 403
+        And response matches OpenAPI contract
+
+    Scenario: A removed administrator keeps the session and reads its own gardens
+        Given an administrator account exists alongside another administrator
+        And the account has an open session
+        And the stored roles of the account are now "user"
+        When I send a GET logged-in request to "/api/v1/locations"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+
+    Scenario: A removed administrator no longer sees a deleted plant of the open catalog
+        Given an administrator account exists alongside another administrator
+        And the account has an open session
+        And a family exists
+        And a soft-deleted plant exists
+        And the stored roles of the account are now "user"
+        When I send a GET logged-in request to "/api/v1/plants/<plantId>"
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+
+    Scenario: A granted role is served at the next request with the same token
+        Given a user-only account exists
+        And the account has an open session
+        And a family exists
+        And a soft-deleted plant exists
+        And the stored roles of the account are now "user,admin"
+        When I send a GET logged-in request to "/api/v1/plants/<plantId>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+
+    Scenario: A renewed token carries the stored roles
+        Given an administrator account exists alongside another administrator
+        And the account has an open session
+        And the stored roles of the account are now "user"
+        When I send a POST logged-in request to "/api/v1/auth/refresh" with body
+            """
+            {}
+            """
+        Then the response status code should be 200
+        And the auth token in the response should carry the roles "user"
+        And response matches OpenAPI contract

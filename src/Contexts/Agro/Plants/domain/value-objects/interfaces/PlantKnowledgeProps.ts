@@ -9,7 +9,7 @@ import type { SoilProfile } from '../SoilProfile.js';
 export interface PlantKnowledgeProps {
   soil?: SoilProfile;
 
-  rootSystem?: RootSystem;
+  rootSystem: RootSystem;
 
   watering?: {
     frequency: WateringFrequency;

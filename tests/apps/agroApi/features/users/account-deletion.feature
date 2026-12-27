@@ -6,19 +6,29 @@ Feature: Account deletion
 
   Scenario: A signed-in gardener asks to delete their account
     Given an active account exists with email "delete.me@aa.com"
-    And a session token for the account "delete.me@aa.com"
+    And the account "delete.me@aa.com" has a session "laptop" that is open
+    And the account "delete.me@aa.com" has a session "phone" that is open
+    And the requests use the session "laptop"
     When I send a DELETE logged-in request to "/api/v1/users/me"
     Then the response status code should be 202
     And the response body should be empty
     And response matches OpenAPI contract
     And the stored account "delete.me@aa.com" should be waiting to be deleted
+    And the session "laptop" should be refused like an invalid token
+    And the session "phone" should be refused like an invalid token
 
-  Scenario: Asking again keeps the time of the first request
+  Scenario: Asking again gets the answer of an invalid token and keeps the time of the first request
     Given an active account exists with email "delete.twice@aa.com"
     And a session token for the account "delete.twice@aa.com"
     And the account "delete.twice@aa.com" asked to be deleted at "2026-12-10T08:00:00.000Z"
     When I send a DELETE logged-in request to "/api/v1/users/me"
-    Then the response status code should be 202
+    Then the response status code should be 401
+    And the response body should be
+      """
+      {
+        "message": "Invalid token"
+      }
+      """
     And response matches OpenAPI contract
     And the stored account "delete.twice@aa.com" should have asked to be deleted at "2026-12-10T08:00:00.000Z"
 

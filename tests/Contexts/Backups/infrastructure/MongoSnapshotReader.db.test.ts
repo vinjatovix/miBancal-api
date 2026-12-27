@@ -205,6 +205,20 @@ describe('MongoSnapshotReader', () => {
       expect(idsIn(snapshot, 'outbox')).toEqual(['pending']);
     });
 
+    it('gives the sessions collection with its indexes and without its documents', async () => {
+      await texts('user_sessions').insertOne({ _id: 'open' });
+      await texts('user_sessions').createIndexes([
+        { key: { expiresAt: 1 }, name: 'expiry', expireAfterSeconds: 0 }
+      ]);
+
+      const snapshot = await readerWith().read(unlimited());
+
+      expect(idsIn(snapshot, 'user_sessions')).toEqual([]);
+      expect(
+        JSON.parse(collectionIn(snapshot, 'user_sessions').metadata)
+      ).toMatchObject({ indexes: [{ name: '_id_' }, { name: 'expiry' }] });
+    });
+
     it('refuses a view', async () => {
       await context.db.createCollection('some_beds', {
         viewOn: 'beds',

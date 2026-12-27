@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import {
   ALERT_RULES_FILE,
@@ -6,12 +6,14 @@ import {
   type UploadDependencies,
   type UploadFetch
 } from '../../scripts/grafanaCloudUpload.js';
+import { readHeadings } from '../../scripts/markdownLinks.js';
 import {
   COPY_STORED,
   NOT_COMPARED,
   RECORDS_LOST
 } from '../../src/Contexts/Backups/application/index.js';
 import { RecordCounts } from '../../src/Contexts/Backups/domain/index.js';
+import { EMAIL_SENT } from '../../src/Contexts/shared/infrastructure/mailer/index.js';
 import { recordCounts } from '../Contexts/Backups/__fixtures__/copies.js';
 
 type RecordedRequest = {
@@ -28,11 +30,15 @@ const TOKEN = 'glsa_test-token-never-printed';
 const EXISTING_FOLDER_UID = 'agro-folder';
 const CREATED_FOLDER_UID = 'new-agro-folder';
 const DASHBOARD_FILE = 'docker/grafana/dashboards/agro-metrics.json';
+const LOGS_DASHBOARD_FILE = 'docker/grafana/dashboards/agro-logs.json';
 const REAL_ALERT_RULES = readFileSync(ALERT_RULES_FILE, 'utf8');
 
 const RULE_GROUP_PATH = `/api/v1/provisioning/folder/${EXISTING_FOLDER_UID}/rule-groups/agro`;
 
 const BACKUPS_RULE_GROUP_PATH = `${RULE_GROUP_PATH}-backups`;
+const EMAIL_QUOTA_RULE_GROUP_PATH = `${RULE_GROUP_PATH}-email-quota`;
+const RUNBOOK_SECTION =
+  /^https:\/\/github\.com\/vinjatovix\/miBancal-api\/blob\/develop\/(docs\/runbooks\/[\w-]+\.md)#(\S+)$/;
 // A date, the same in every environment.
 const RULE_WITHOUT_ENVIRONMENT = 'agro-backup-check-due';
 
@@ -137,9 +143,11 @@ const buildHarness = ({
 type UploadedRule = {
   uid: string;
   noDataState?: unknown;
+  execErrState?: unknown;
   folderUID?: unknown;
   ruleGroup?: unknown;
-  annotations?: { summary: string };
+  labels?: { severity: string };
+  annotations?: { summary: string; runbook_url?: string };
   data: Array<{
     datasourceUid: string;
     relativeTimeRange?: { from: number };
@@ -156,6 +164,10 @@ type UploadedRuleGroup = {
   rules: UploadedRule[];
 };
 
+type LogsDashboard = {
+  panels: Array<{ title: string; targets?: Array<{ expr: string }> }>;
+};
+
 const uploadedRuleGroup = (
   request: RecordedRequest | undefined
 ): UploadedRuleGroup => request?.body as UploadedRuleGroup;
@@ -164,6 +176,29 @@ const uploadedRules = (requests: readonly RecordedRequest[]): UploadedRule[] =>
   requests
     .filter(({ method }) => method === 'PUT')
     .flatMap((request) => uploadedRuleGroup(request).rules);
+
+const linksToAnExistingSection = ({ annotations }: UploadedRule): boolean => {
+  const [, file, section] =
+    RUNBOOK_SECTION.exec(annotations?.runbook_url ?? '') ?? [];
+  if (file === undefined || !existsSync(file)) return false;
+
+  return readHeadings(readFileSync(file, 'utf8')).some(
+    ({ anchor }) => anchor === section
+  );
+};
+
+const uploadedRealGroup = async (path: string): Promise<UploadedRuleGroup> => {
+  const { deps, requestTo } = buildHarness();
+  await runUpload(deps);
+
+  return uploadedRuleGroup(requestTo('PUT', path));
+};
+
+const uploadedRule = async (
+  groupPath: string,
+  uid: string
+): Promise<UploadedRule | undefined> =>
+  (await uploadedRealGroup(groupPath)).rules.find((rule) => rule.uid === uid);
 
 describe('Grafana Cloud upload', () => {
   describe('before any request', () => {
@@ -236,6 +271,20 @@ describe('Grafana Cloud upload', () => {
     });
   });
 
+  describe('the logs dashboard of the repository', () => {
+    it('should count in the emails panel the text that the mailer logs', () => {
+      const { panels } = JSON.parse(
+        readFileSync(LOGS_DASHBOARD_FILE, 'utf8')
+      ) as LogsDashboard;
+
+      const panel = panels.find(({ title }) => title === 'Emails sent');
+
+      expect(panel?.targets?.[0]?.expr).toBe(
+        `sum(count_over_time({deployment_environment_name="$environment", service_name="agro-api"} |= "${EMAIL_SENT}" [$__auto]))`
+      );
+    });
+  });
+
   describe('the alert rules', () => {
     it('should upload each group with provenance disabled, so the UI can still edit it', async () => {
       const { deps, requestTo } = buildHarness();
@@ -280,7 +329,7 @@ describe('Grafana Cloud upload', () => {
       );
       expect(JSON.stringify(rules)).not.toContain('${AGRO_');
       expect(JSON.stringify(rules)).not.toContain(
-        'deployment_environment_name=\\"local\\"'
+        String.raw`deployment_environment_name=\"local\"`
       );
     });
 
@@ -300,6 +349,17 @@ describe('Grafana Cloud upload', () => {
       ]);
     });
 
+    it('should link every repository rule to a section that exists in its runbook', async () => {
+      const { deps, requests } = buildHarness();
+
+      await runUpload(deps);
+
+      const rulesWithBrokenLink = uploadedRules(requests).filter(
+        (rule) => !linksToAnExistingSection(rule)
+      );
+      expect(rulesWithBrokenLink.map(({ uid }) => uid)).toEqual([]);
+    });
+
     it.each([
       ['agro-backup-missing', COPY_STORED],
       ['agro-backup-lost-records', RECORDS_LOST],
@@ -307,30 +367,13 @@ describe('Grafana Cloud upload', () => {
     ])(
       'should look in %s for the text that the backup logs',
       async (uid, text) => {
-        const { deps, requestTo } = buildHarness();
+        const rule = await uploadedRule(BACKUPS_RULE_GROUP_PATH, uid);
 
-        await runUpload(deps);
-
-        const { rules } = uploadedRuleGroup(
-          requestTo('PUT', BACKUPS_RULE_GROUP_PATH)
-        );
-        const rule = rules.find((candidate) => candidate.uid === uid);
         expect(rule?.data[0]?.model.expr).toContain(
           `service_name="database-backup"} |= "${text}"`
         );
       }
     );
-
-    const uploadedBackupRule = async (
-      uid: string
-    ): Promise<UploadedRule | undefined> => {
-      const { deps, requestTo } = buildHarness();
-      await runUpload(deps);
-
-      return uploadedRuleGroup(
-        requestTo('PUT', BACKUPS_RULE_GROUP_PATH)
-      ).rules.find((rule) => rule.uid === uid);
-    };
 
     it.each([
       ['agro-backup-missing', 'lt', 1],
@@ -338,7 +381,7 @@ describe('Grafana Cloud upload', () => {
       ['agro-backup-not-compared', 'gt', 0],
       ['agro-backup-check-due', 'gt', 0]
     ])('should fire %s when its value is %s %i', async (uid, type, limit) => {
-      const rule = await uploadedBackupRule(uid);
+      const rule = await uploadedRule(BACKUPS_RULE_GROUP_PATH, uid);
 
       expect(rule?.data.at(-1)?.model.conditions).toEqual([
         { evaluator: { type, params: [limit] } }
@@ -346,7 +389,10 @@ describe('Grafana Cloud upload', () => {
     });
 
     it('should look for a stored copy in the last 26 hours', async () => {
-      const rule = await uploadedBackupRule('agro-backup-missing');
+      const rule = await uploadedRule(
+        BACKUPS_RULE_GROUP_PATH,
+        'agro-backup-missing'
+      );
 
       expect(rule?.data[0]?.model.expr).toContain('[26h]');
       expect(rule?.data[0]?.relativeTimeRange?.from).toBe(26 * 60 * 60);
@@ -358,7 +404,10 @@ describe('Grafana Cloud upload', () => {
       ).lossesSince(RecordCounts.fromPrimitives(recordCounts()));
       const fields = Object.keys(loss ?? {});
 
-      const rule = await uploadedBackupRule('agro-backup-lost-records');
+      const rule = await uploadedRule(
+        BACKUPS_RULE_GROUP_PATH,
+        'agro-backup-lost-records'
+      );
 
       expect(rule?.data[0]?.model.expr).toContain(
         `sum by (${fields.join(', ')})`
@@ -370,7 +419,10 @@ describe('Grafana Cloud upload', () => {
     });
 
     it('should remind of the restore check on day 15 of every third month at 09:00 UTC', async () => {
-      const rule = await uploadedBackupRule('agro-backup-check-due');
+      const rule = await uploadedRule(
+        BACKUPS_RULE_GROUP_PATH,
+        'agro-backup-check-due'
+      );
 
       const expr = rule?.data[0]?.model.expr;
       expect(expr).toContain('month() % 3 == 0');
@@ -391,6 +443,72 @@ describe('Grafana Cloud upload', () => {
       expect(missing?.data[0]?.model.expr).toContain('or vector(0)');
       expect(missing?.noDataState).toBe('Alerting');
     });
+
+    describe('the daily email quota', () => {
+      const uploadedEmailRule = (): Promise<UploadedRule | undefined> =>
+        uploadedRule(EMAIL_QUOTA_RULE_GROUP_PATH, 'agro-daily-email-quota');
+
+      it('should count the text that the mailer logs over the last 24 hours, and zero when there is none', async () => {
+        const [query] = (await uploadedEmailRule())?.data ?? [];
+
+        expect(query?.model.expr).toBe(
+          `sum(count_over_time({deployment_environment_name="prod", service_name="agro-api"} |= "${EMAIL_SENT}" [24h])) or vector(0)`
+        );
+        expect(query?.relativeTimeRange?.from).toBe(24 * 60 * 60);
+      });
+
+      it('should fire at the first evaluation that counts more than 50 emails', async () => {
+        const rule = await uploadedEmailRule();
+
+        expect(rule).toMatchObject({
+          condition: 'C',
+          for: '0s',
+          data: [
+            { model: { refId: 'A', queryType: 'instant' } },
+            {
+              model: {
+                refId: 'B',
+                type: 'reduce',
+                expression: 'A',
+                reducer: 'last'
+              }
+            },
+            {
+              model: {
+                refId: 'C',
+                type: 'threshold',
+                expression: 'B',
+                conditions: [{ evaluator: { type: 'gt', params: [50] } }]
+              }
+            }
+          ]
+        });
+      });
+
+      it('should stay normal without data and report a failed query as an error', async () => {
+        const rule = await uploadedEmailRule();
+
+        expect(rule?.noDataState).toBe('OK');
+        expect(rule?.execErrState).toBe('Error');
+      });
+
+      it('should evaluate every 10 minutes', async () => {
+        const { interval } = await uploadedRealGroup(
+          EMAIL_QUOTA_RULE_GROUP_PATH
+        );
+
+        expect(interval).toBe(600);
+      });
+
+      it('should warn and link to its steps in the production runbook', async () => {
+        const rule = await uploadedEmailRule();
+
+        expect(rule?.labels?.severity).toBe('warning');
+        expect(rule?.annotations?.runbook_url).toMatch(
+          /production-observability\.md#emails-sent-above-50-in-24-hours$/
+        );
+      });
+    });
   });
 
   describe('the output', () => {
@@ -403,7 +521,8 @@ describe('Grafana Cloud upload', () => {
         expect.stringContaining('Folder Agro'),
         expect.stringContaining(DASHBOARD_FILE),
         expect.stringContaining('Rule group agro:'),
-        expect.stringContaining('Rule group agro-backups:')
+        expect.stringContaining('Rule group agro-backups:'),
+        expect.stringContaining('Rule group agro-email-quota:')
       ]);
       expect(printed.join('\n')).not.toContain(TOKEN);
     });

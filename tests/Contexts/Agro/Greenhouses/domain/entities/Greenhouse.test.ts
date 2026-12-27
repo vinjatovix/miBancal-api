@@ -89,10 +89,9 @@ describe('Greenhouse', () => {
   });
 
   describe('shape', () => {
-    const unsupportedShape = Object.assign(
-      { kind: 'rectangle' as const },
-      { kind: 'circle' }
-    );
+    const unsupportedShape = {
+      kind: 'circle' as string as 'rectangle'
+    };
 
     it('rejects an unsupported shape on creation', () => {
       expect(() =>

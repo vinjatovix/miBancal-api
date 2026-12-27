@@ -22,7 +22,7 @@ export type MongoPlantDocument = {
 
   phenology: PlantPrimitives['phenology'];
 
-  knowledge?: PlantKnowledgePrimitives;
+  knowledge: PlantKnowledgePrimitives;
 
   anomalies?: string[];
 
@@ -39,5 +39,5 @@ export type MongoPlantDocument = {
    * URL-friendly identifier derived from the scientific name (by PlantIdentity);
    * used for slug-based lookups.
    */
-  slug?: string;
+  slug: string;
 };

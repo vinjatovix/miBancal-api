@@ -51,7 +51,7 @@ const buildHarness = (answers: string[], isInteractive = true) => {
 
 describe.each([
   ['markDeletions', /erases them for ever/],
-  ['cancelPasswords', /lose their password/]
+  ['cancelPasswords', /lose their password and every open session/]
 ] as const)('%s', (command, effect) => {
   it('says how many accounts it found before it asks, and the result of each one after it writes', async () => {
     const { terminal, authRepository, commands } = buildHarness([CONFIRMATION]);

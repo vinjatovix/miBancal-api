@@ -143,12 +143,15 @@ describe('OtelConsumerFailureMetrics', () => {
       ...(await collectPoints(RETRY_METRIC)),
       ...(await collectPoints(DLQ_METRIC))
     ].flatMap((point) => Object.values(point.attributes));
-    const bounded = [...EVENT_NAMES, '_OTHER', ...RETRY_LEVELS, ...DLQ_REASONS];
+    const bounded = new Set([
+      ...EVENT_NAMES,
+      '_OTHER',
+      ...RETRY_LEVELS,
+      ...DLQ_REASONS
+    ]);
 
     expect(values).toContain('_OTHER');
-    expect(values.filter((value) => !bounded.includes(String(value)))).toEqual(
-      []
-    );
+    expect(values.filter((value) => !bounded.has(String(value)))).toEqual([]);
   });
 
   it('should label the counts with the event name and the level or reason only', async () => {

@@ -852,7 +852,7 @@ describe('Plant mutation methods', () => {
 
       plant.updateKnowledge({ notes: ['new note'] }, 'test-user');
 
-      expect(plant.knowledge?.notes).toEqual(['new note']);
+      expect(plant.knowledge.notes).toEqual(['new note']);
     });
 
     it('should throw DomainConflictException on a soft-deleted plant', () => {
@@ -903,7 +903,7 @@ describe('Plant mutation methods', () => {
 
 describe('Plant image rule', () => {
   it.each([
-    ['no resources', () => PlantKnowledgeBuilder.empty()],
+    ['no resources', () => PlantKnowledgeBuilder.onlyRootSystem()],
     [
       'no image resource',
       () =>

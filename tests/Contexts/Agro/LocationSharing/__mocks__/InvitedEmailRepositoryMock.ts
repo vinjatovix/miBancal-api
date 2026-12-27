@@ -7,6 +7,15 @@ import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.j
 const newestFirst = (a: InvitedEmail, b: InvitedEmail): number =>
   b.sentAt.getTime() - a.sentAt.getTime() || a.id.localeCompare(b.id);
 
+const isForAccount = (
+  { invitation }: InvitedEmail,
+  accountId: string
+): boolean => {
+  if (invitation === undefined) return false;
+
+  return invitation.accountId === accountId;
+};
+
 export class InvitedEmailRepositoryMock implements InvitedEmailRepository {
   private readonly storage = new Map<string, InvitedEmail>();
   /** Names of the operations, in the order they ran. */
@@ -32,12 +41,11 @@ export class InvitedEmailRepositoryMock implements InvitedEmailRepository {
     this.calls.push('findByInvitationId');
 
     return Promise.resolve(
-      this.matching(
-        (stored) =>
-          stored.invitation !== undefined &&
-          stored.invitation.id === invitationId &&
-          !stored.isExpired(at)
-      )[0] ?? null
+      this.matching((stored) => {
+        if (stored.invitation === undefined) return false;
+
+        return stored.invitation.id === invitationId && !stored.isExpired(at);
+      })[0] ?? null
     );
   }
 
@@ -62,10 +70,9 @@ export class InvitedEmailRepositoryMock implements InvitedEmailRepository {
     this.calls.push('listPendingByAccount');
 
     return this.page(
-      ({ invitation, ...stored }) =>
-        invitation !== undefined &&
-        invitation.accountId === accountId &&
-        invitation.status === 'pending' &&
+      (stored) =>
+        isForAccount(stored, accountId) &&
+        stored.invitation?.status === 'pending' &&
         stored.expiresAt > at,
       pagination
     );
@@ -91,10 +98,7 @@ export class InvitedEmailRepositoryMock implements InvitedEmailRepository {
 
     return Promise.resolve(
       this.matching(
-        (stored) =>
-          stored.invitation !== undefined &&
-          stored.invitation.accountId === accountId &&
-          !stored.isExpired(at)
+        (stored) => isForAccount(stored, accountId) && !stored.isExpired(at)
       ).reverse()
     );
   }
@@ -125,10 +129,10 @@ export class InvitedEmailRepositoryMock implements InvitedEmailRepository {
   ): Promise<boolean> {
     this.calls.push('deleteByIdAndLocation');
     const stored = this.storage.get(id);
+    if (stored === undefined) return Promise.resolve(false);
 
     return Promise.resolve(
-      stored !== undefined &&
-        stored.locationId === locationId &&
+      stored.locationId === locationId &&
         !stored.isExpired(at) &&
         this.storage.delete(id)
     );
@@ -158,8 +162,9 @@ export class InvitedEmailRepositoryMock implements InvitedEmailRepository {
 
   private page(
     predicate: (invitedEmail: InvitedEmail) => boolean,
-    { page, limit }: PaginationParams = { page: 1, limit: 25 }
+    pagination?: PaginationParams
   ): Promise<PaginatedResult<InvitedEmail>> {
+    const { page, limit } = pagination ?? { page: 1, limit: 25 };
     const all = this.matching(predicate);
 
     return Promise.resolve({

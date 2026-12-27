@@ -62,7 +62,7 @@ describe('UpdateBed changing the shape or the size', () => {
   const conflictOf = async (promise: Promise<unknown>) => {
     const error = await promise.then(
       () => undefined,
-      (rejection: unknown) => rejection
+      (err: unknown) => err
     );
     expect(error).toBeInstanceOf(DomainConflictException);
     return error as DomainConflictException;
@@ -222,7 +222,7 @@ describe('UpdateBed changing the shape or the size', () => {
       const bed = ownedBed(60, { height: PositiveNumber.create(40) });
 
       const error = await update(bed, { shape: { kind: 'circle' } }).catch(
-        (rejection: unknown) => rejection
+        (err: unknown) => err
       );
 
       expect(error).toBeInstanceOf(InvalidArgumentException);

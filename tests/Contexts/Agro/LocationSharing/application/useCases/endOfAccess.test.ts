@@ -76,11 +76,14 @@ describe('ending what a location shares', () => {
   });
 
   describe('listing the editors', () => {
-    const list = (user: { id: string }, pagination = { page: 1, limit: 5 }) =>
+    const list = (
+      user: { id: string },
+      pagination?: { page: number; limit: number }
+    ) =>
       new ListLocationEditors(desk.dependencies()).execute(
         locationId(),
         user.id,
-        pagination
+        pagination ?? { page: 1, limit: 5 }
       );
 
     it('answers the access, the name and the date of each editor', async () => {

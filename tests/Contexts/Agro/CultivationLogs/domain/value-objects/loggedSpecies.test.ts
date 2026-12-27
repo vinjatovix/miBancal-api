@@ -6,7 +6,7 @@ import {
   type EntryKind
 } from '../mothers/CultivationLogEntryMother.js';
 
-const BED_TYPES_THAT_NAME_A_SPECIES = ['harvest', 'pruning'];
+const BED_TYPES_THAT_NAME_A_SPECIES = new Set(['harvest', 'pruning']);
 
 const kindsWhere = (
   matches: (kind: EntryKind) => boolean
@@ -14,11 +14,11 @@ const kindsWhere = (
 
 const kindsThatNameASpecies = kindsWhere(
   ({ scope, type }) =>
-    scope === 'bed' && BED_TYPES_THAT_NAME_A_SPECIES.includes(type)
+    scope === 'bed' && BED_TYPES_THAT_NAME_A_SPECIES.has(type)
 );
 const kindsThatRefuseASpecies = kindsWhere(
   ({ scope, type }) =>
-    scope === 'instance' || !BED_TYPES_THAT_NAME_A_SPECIES.includes(type)
+    scope === 'instance' || !BED_TYPES_THAT_NAME_A_SPECIES.has(type)
 );
 const kindsThatMayGoWithoutASpecies = kindsWhere(
   ({ scope, type }) => scope === 'instance' || type !== 'harvest'

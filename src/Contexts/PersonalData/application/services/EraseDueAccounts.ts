@@ -39,9 +39,9 @@ export type EraseDueAccountsDependencies = {
 };
 
 /**
- * Erases the accounts whose every session has expired since their owner asked
- * for the deletion, with everything they hold, and replaces their name in what
- * they did in the gardens of others. Keeps no state: each run starts from what
+ * Erases the accounts whose owner asked for the deletion more than one session
+ * lifetime ago, with everything they hold, and replaces their name in what they
+ * did in the gardens of others. Keeps no state: each run starts from what
  * the data still holds, so a stopped run is finished by the next. An account
  * whose editors just lost their access waits for the next run, because one of
  * their requests could still be writing.

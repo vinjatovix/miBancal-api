@@ -5,24 +5,30 @@ import {
 } from '../../../shared/plugins/index.js';
 import type { AuthRepository } from '../../domain/repositories/interfaces/AuthRepository.js';
 import type { LoginUserRequest } from '../interfaces/index.js';
+import type { SessionOpener } from '../services/SessionOpener.js';
 
 const logger = buildLogger('loginUser');
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials';
-const TOKEN_GENERATION_ERROR_MESSAGE =
-  'Failed to generate authentication token';
 
 export type LoginUserLocalDependencies = {
   authRepository: AuthRepository;
   encrypter: EncrypterTool;
+  sessionOpener: SessionOpener;
 };
 
 export class LoginUserLocal {
   private readonly authRepository: AuthRepository;
   private readonly encrypter: EncrypterTool;
+  private readonly sessionOpener: SessionOpener;
 
-  constructor({ authRepository, encrypter }: LoginUserLocalDependencies) {
+  constructor({
+    authRepository,
+    encrypter,
+    sessionOpener
+  }: LoginUserLocalDependencies) {
     this.authRepository = authRepository;
     this.encrypter = encrypter;
+    this.sessionOpener = sessionOpener;
   }
 
   async run({ email, password }: LoginUserRequest): Promise<string> {
@@ -46,16 +52,7 @@ export class LoginUserLocal {
       throw new DomainUnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
     }
 
-    const token = await this.encrypter.generateToken({
-      id: storedUser.id,
-      email: storedUser.email.value,
-      username: storedUser.username.value,
-      roles: storedUser.roles.value
-    });
-
-    if (!token) {
-      throw new DomainUnauthorizedException(TOKEN_GENERATION_ERROR_MESSAGE);
-    }
+    const token = await this.sessionOpener.open(storedUser);
 
     logger.info('User logged in', {
       userId: storedUser.id,

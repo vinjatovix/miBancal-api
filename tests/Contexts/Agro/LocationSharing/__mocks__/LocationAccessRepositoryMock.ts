@@ -86,10 +86,10 @@ export class LocationAccessRepositoryMock implements LocationAccessRepository {
 
   listByLocation(
     locationId: string,
-    pagination: PaginationParams = { page: 1, limit: 25 }
+    pagination?: PaginationParams
   ): Promise<PaginatedResult<LocationAccess>> {
     this.calls.push('listByLocation');
-    const { page, limit } = pagination;
+    const { page, limit } = pagination ?? { page: 1, limit: 25 };
     const all = this.matching((stored) => stored.locationId === locationId);
 
     return Promise.resolve({

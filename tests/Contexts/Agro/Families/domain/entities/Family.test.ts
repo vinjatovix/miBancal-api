@@ -131,7 +131,7 @@ describe('Family normalisation on create', () => {
     const act = (): unknown => FamilyScenarios.domainRandom({ [field]: '   ' });
 
     expect(act).toThrow(InvalidArgumentException);
-    expect(act).toThrow(new RegExp(`Family\\.${field}`));
+    expect(act).toThrow(new RegExp(String.raw`Family\.${field}`));
   });
 
   it.each(['aliases', 'highlights'] as const)(
@@ -154,7 +154,7 @@ describe('Family normalisation on create', () => {
         });
 
       expect(act).toThrow(InvalidArgumentException);
-      expect(act).toThrow(new RegExp(`Family\\.${field}\\.1`));
+      expect(act).toThrow(new RegExp(String.raw`Family\.${field}\.1`));
     }
   );
 

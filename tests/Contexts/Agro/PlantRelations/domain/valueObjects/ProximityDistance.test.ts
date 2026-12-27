@@ -51,7 +51,7 @@ describe('ProximityDistance', () => {
   });
 
   describe('invariants validation', () => {
-    it.each([-1, -100, 1.5, NaN])(
+    it.each([-1, -100, 1.5, Number.NaN])(
       'throws InvalidArgumentException when minDistanceCm is invalid (%s)',
       (invalidMin) => {
         expect(() => ProximityDistance.create(invalidMin, 50)).toThrow(
@@ -152,7 +152,7 @@ describe('ProximityDistance', () => {
     it.each([
       ['negative distance', -1],
       ['negative distance below zero', -50],
-      ['NaN distance', NaN]
+      ['NaN distance', Number.NaN]
     ])(
       'returns false when distance is non-numeric or negative (%s)',
       (_scenario, invalidDistance) => {

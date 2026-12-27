@@ -213,9 +213,9 @@ describe('TarCopyPackage', () => {
   it('refuses compressed content that is cut', async () => {
     const packed = await copyPackage.pack(copyContent());
 
-    await expect(
-      copyPackage.open(packed.subarray(0, packed.length - 20))
-    ).rejects.toThrow(InvalidCopyPackageException);
+    await expect(copyPackage.open(packed.subarray(0, -20))).rejects.toThrow(
+      InvalidCopyPackageException
+    );
   });
 
   it('refuses files that are cut', async () => {

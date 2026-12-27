@@ -125,9 +125,9 @@ describe('GetPlant', () => {
       const plant = PlantReadViewMother.tomato();
       repository.addToStorage(plant);
 
-      await expect(getPlant.execute(plant.slug!, USER)).resolves.toEqual(plant);
+      await expect(getPlant.execute(plant.slug, USER)).resolves.toEqual(plant);
 
-      repository.assertFindActiveBySlugHasBeenCalledWith(plant.slug!);
+      repository.assertFindActiveBySlugHasBeenCalledWith(plant.slug);
       repository.assertFindActiveByIdNotCalled();
     });
 
@@ -135,22 +135,20 @@ describe('GetPlant', () => {
       const plant = PlantReadViewMother.deleted();
       repository.addToStorage(plant);
 
-      await expect(getPlant.execute(plant.slug!, ADMIN)).resolves.toEqual(
-        plant
-      );
+      await expect(getPlant.execute(plant.slug, ADMIN)).resolves.toEqual(plant);
 
-      repository.assertFindBySlugHasBeenCalledWith(plant.slug!);
+      repository.assertFindBySlugHasBeenCalledWith(plant.slug);
     });
 
     it('hides a deleted plant from regular users looking up by slug', async () => {
       const plant = PlantReadViewMother.deleted();
       repository.addToStorage(plant);
 
-      await expect(getPlant.execute(plant.slug!, USER)).rejects.toBeInstanceOf(
+      await expect(getPlant.execute(plant.slug, USER)).rejects.toBeInstanceOf(
         DomainNotFoundException
       );
 
-      repository.assertFindActiveBySlugHasBeenCalledWith(plant.slug!);
+      repository.assertFindActiveBySlugHasBeenCalledWith(plant.slug);
     });
   });
 

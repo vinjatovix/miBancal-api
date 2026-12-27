@@ -74,10 +74,8 @@ const describeImport = ({ file, target }: ImportStatement): string =>
   `${file} → ${path.relative(SOURCE_ROOT, target)}`;
 
 /** Stateless pure utilities (e.g. deriveGenus) are allowed in read modules. */
-const isSharedUtil = (target: string): boolean => {
-  const segments = domainSegments(target);
-  return segments !== undefined && segments[0] === 'utils';
-};
+const isSharedUtil = (target: string): boolean =>
+  domainSegments(target)?.[0] === 'utils';
 
 describe('read model boundary', () => {
   const files = readModuleFiles();

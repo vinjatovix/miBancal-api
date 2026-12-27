@@ -112,9 +112,7 @@ describe('MongoOutboxRepository (integration)', () => {
         'occurredAt',
         'payload'
       ]);
-      expect(Object.prototype.hasOwnProperty.call(doc, 'processedAt')).toBe(
-        false
-      );
+      expect(Object.hasOwn(doc, 'processedAt')).toBe(false);
       expect(doc.occurredAt).toBeInstanceOf(Date);
       expect(doc.createdAt).toBeInstanceOf(Date);
     });

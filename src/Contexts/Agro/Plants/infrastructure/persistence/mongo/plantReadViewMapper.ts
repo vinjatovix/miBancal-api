@@ -82,7 +82,7 @@ const PLANT_VIEW_FIELDS: ReadViewFieldMappers<
   },
   traits: (document) => document.traits,
   phenology: (document) => document.phenology,
-  knowledge: (document) => document.knowledge ?? {},
+  knowledge: (document) => document.knowledge,
   anomalies: (document) => document.anomalies,
   image: (document) => toPlantImage(document.image),
   metadata: (document) => toMetadata(document.metadata),
@@ -99,9 +99,7 @@ export const toPlantReadView = (
   id: PLANT_VIEW_FIELDS.id(document),
   version: PLANT_VIEW_FIELDS.version(document),
   likesCount: PLANT_VIEW_FIELDS.likesCount(document),
-  ...(PLANT_VIEW_FIELDS.slug(document) !== undefined
-    ? { slug: PLANT_VIEW_FIELDS.slug(document) }
-    : {}),
+  slug: PLANT_VIEW_FIELDS.slug(document),
   identity: PLANT_VIEW_FIELDS.identity(document),
   traits: PLANT_VIEW_FIELDS.traits(document),
   phenology: PLANT_VIEW_FIELDS.phenology(document),

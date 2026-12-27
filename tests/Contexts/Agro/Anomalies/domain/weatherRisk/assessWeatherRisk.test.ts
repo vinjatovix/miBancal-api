@@ -172,7 +172,7 @@ describe('assessWeatherRisk', () => {
       );
 
       expect(entry.days.map(({ infection }) => infection)).toEqual([
-        ...Array<string>(7).fill('notMet'),
+        ...new Array<string>(7).fill('notMet'),
         'met',
         'met',
         'notMet'

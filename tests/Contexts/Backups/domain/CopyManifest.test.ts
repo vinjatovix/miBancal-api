@@ -5,6 +5,7 @@ import {
   IncompleteCopyException,
   InvalidManifestException
 } from '../../../../src/Contexts/Backups/domain/index.js';
+import { throughJson } from '../../../shared/utils/throughJson.js';
 import {
   collectionSummary,
   manifestPrimitives
@@ -22,9 +23,7 @@ describe('CopyManifest', () => {
 
     expect(
       CopyManifest.fromPrimitives(
-        JSON.parse(
-          JSON.stringify(CopyManifest.fromPrimitives(primitives).toPrimitives())
-        )
+        throughJson(CopyManifest.fromPrimitives(primitives).toPrimitives())
       ).toPrimitives()
     ).toEqual(primitives);
   });

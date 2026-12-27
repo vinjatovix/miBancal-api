@@ -22,7 +22,7 @@ export class UserBookmarksRepositoryMock implements UserBookmarksRepository {
   }
 
   findByUserId(userId: UserId): Promise<UserBookmarks | null> {
-    return Promise.resolve(this.storage.get(userId) || null);
+    return Promise.resolve(this.storage.get(userId) ?? null);
   }
 
   save(bookmarks: UserBookmarks): Promise<void> {

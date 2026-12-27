@@ -136,13 +136,11 @@ const knowledgeSchema = z.object({
   soil: z
     .object({ ph: rangeSchema, availableDepthCm: rangeSchema })
     .exactOptional(),
-  rootSystem: z
-    .object({
-      type: requiredShortTextResponseSchema,
-      depthCm: rangeSchema,
-      spreadCm: rangeSchema
-    })
-    .exactOptional(),
+  rootSystem: z.object({
+    type: requiredShortTextResponseSchema,
+    depthCm: rangeSchema,
+    spreadCm: rangeSchema
+  }),
   watering: z
     .object({
       frequency: requiredShortTextResponseSchema,
@@ -201,7 +199,7 @@ export const plantImageSchema = z.object({
 
 export const plantResponseSchema = z.object({
   id: z.string().min(1).max(REQUEST_LIMITS.shortText),
-  slug: requiredShortTextResponseSchema.exactOptional(),
+  slug: requiredShortTextResponseSchema,
   version: z.number().int().min(0),
   likesCount: z.number().int().min(0),
   identity: identitySchema,

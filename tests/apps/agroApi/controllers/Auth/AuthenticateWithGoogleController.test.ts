@@ -6,15 +6,14 @@ import { googleAuthRequest } from '../../../../../src/apps/agroApi/controllers/A
 import {
   AuthenticateWithGoogle,
   ProviderUserResolver,
-  SessionTokenIssuer,
   TermsOfUse
 } from '../../../../../src/Contexts/Auth/application/index.js';
 import {
   AccountNotifierMock,
   AuthRepositoryMock,
-  EncrypterAdapterMock,
   GoogleIdTokenVerifierMock
 } from '../../../../Contexts/Auth/__mocks__/index.js';
+import { sessionOpenerWith } from '../../../../Contexts/Auth/application/__fixtures__/sessionOpening.js';
 import { CURRENT_TERMS_VERSION } from '../../../../Contexts/Auth/domain/mothers/index.js';
 
 import {
@@ -42,9 +41,7 @@ describe('AuthenticateWithGoogleController', () => {
         authRepository: new AuthRepositoryMock({ find: false }),
         accountNotifier: new AccountNotifierMock()
       }),
-      sessionTokenIssuer: new SessionTokenIssuer({
-        encrypter: new EncrypterAdapterMock({ login: true })
-      }),
+      sessionOpener: sessionOpenerWith(),
       termsOfUse: new TermsOfUse({ currentTermsVersion: CURRENT_TERMS_VERSION })
     });
     controller = new AuthenticateWithGoogleController({

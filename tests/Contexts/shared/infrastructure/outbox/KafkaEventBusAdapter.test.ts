@@ -359,7 +359,7 @@ describe('KafkaEventBusAdapter', () => {
 
         const failure = await adapter
           .forward(record())
-          .catch((caught: unknown) => caught);
+          .catch((err: unknown) => err);
 
         expect(failure).toBeInstanceOf(EventRefusedError);
         expect(failure).toMatchObject({

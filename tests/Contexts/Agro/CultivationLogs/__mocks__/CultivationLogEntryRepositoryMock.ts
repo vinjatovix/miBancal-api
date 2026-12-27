@@ -35,22 +35,23 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
   }
 
   deleteOwned(id: string, userId: string): Promise<boolean> {
-    const entry = this.storage.get(id);
+    const isOwned = this.owned(id, userId) !== undefined;
 
-    return Promise.resolve(
-      entry !== undefined && entry.userId === userId && this.storage.delete(id)
-    );
+    return Promise.resolve(isOwned && this.storage.delete(id));
   }
 
   findOwnedById(
     id: string,
     userId: string
   ): Promise<Nullable<CultivationLogEntry>> {
-    const entry = this.storage.get(id);
+    return Promise.resolve(this.owned(id, userId) ?? null);
+  }
 
-    return Promise.resolve(
-      entry !== undefined && entry.userId === userId ? entry : null
-    );
+  private owned(id: string, userId: string): CultivationLogEntry | undefined {
+    const entry = this.storage.get(id);
+    if (entry === undefined) return undefined;
+
+    return entry.userId === userId ? entry : undefined;
   }
 
   findAllOwnedBy(userId: string): Promise<CultivationLogEntry[]> {

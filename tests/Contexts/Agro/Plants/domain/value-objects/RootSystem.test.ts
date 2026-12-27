@@ -23,6 +23,25 @@ describe('RootSystem', () => {
     );
   });
 
+  describe.each(['type', 'depthCm', 'spreadCm'] as const)(
+    'when %s is missing',
+    (part) => {
+      it.each([undefined, null])(
+        'should reject %p naming the part',
+        (value) => {
+          const incomplete = {
+            ...primitives,
+            [part]: value
+          };
+          const load = (): RootSystem => RootSystem.fromPrimitives(incomplete);
+
+          expect(load).toThrow(InvalidArgumentException);
+          expect(load).toThrow(`knowledge.rootSystem.${part}`);
+        }
+      );
+    }
+  );
+
   it('should trim the type', () => {
     const root = RootSystem.fromPrimitives({
       ...primitives,

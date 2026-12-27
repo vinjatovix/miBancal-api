@@ -1,5 +1,8 @@
 import { User } from '../../../../src/Contexts/Auth/domain/entities/User.js';
-import { InvalidEmailTokenException } from '../../../../src/Contexts/Auth/domain/errors/index.js';
+import {
+  InvalidEmailTokenException,
+  InvalidSessionException
+} from '../../../../src/Contexts/Auth/domain/errors/index.js';
 import { randomUserId } from '../../../../src/Contexts/Auth/domain/UserId.js';
 import {
   EmailToken,
@@ -10,12 +13,14 @@ import {
   InvalidArgumentException
 } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import { EmailMother } from '../../shared/domain/mothers/EmailMother.js';
+import { random } from '../../shared/fixtures/index.js';
 import { EmailTokenMother } from './mothers/EmailTokenMother.js';
 import {
   CURRENT_TERMS_VERSION,
   TermsAcceptanceMother
 } from './mothers/TermsAcceptanceMother.js';
 import { UserMother } from './mothers/UserMother.js';
+import { UserSessionMother } from './mothers/UserSessionMother.js';
 
 const REGISTERED_AT = new Date('2026-10-16T08:00:00.000Z');
 const LATER = new Date('2026-10-16T09:00:00.000Z');
@@ -294,7 +299,7 @@ describe('User', () => {
       const user = UserMother.pending({ at: REGISTERED_AT });
       const hash = UserMother.otherPasswordHash();
 
-      user.changePassword(hash, LATER);
+      user.changePassword(hash, UserSessionMother.of(user), LATER);
 
       expect(user.password).toEqual(hash);
       expect(user.findAuthMethod('local')?.toPrimitives()).toEqual({
@@ -310,8 +315,51 @@ describe('User', () => {
       const user = UserMother.googleOnly();
 
       expect(() =>
-        user.changePassword(UserMother.otherPasswordHash(), LATER)
+        user.changePassword(
+          UserMother.otherPasswordHash(),
+          UserSessionMother.of(user),
+          LATER
+        )
       ).toThrow(DomainUnauthorizedException);
+    });
+
+    it('should keep only the session that asks open', () => {
+      const user = UserMother.active();
+      const [current, other] = [
+        UserSessionMother.of(user),
+        UserSessionMother.of(user)
+      ];
+
+      user.changePassword(UserMother.otherPasswordHash(), current, LATER);
+
+      expect(user.admitsSession(current)).toBe(true);
+      expect(user.admitsSession(other)).toBe(false);
+      expect(user.admitsSession(UserSessionMother.of(user))).toBe(true);
+    });
+
+    it('should close the session kept by the previous change', () => {
+      const user = UserMother.active();
+      const first = UserSessionMother.of(user);
+      user.changePassword(UserMother.otherPasswordHash(), first, LATER);
+      const second = UserSessionMother.of(user);
+
+      user.changePassword(UserMother.otherPasswordHash(), second, LATER);
+
+      expect(user.admitsSession(first)).toBe(false);
+      expect(user.admitsSession(second)).toBe(true);
+    });
+
+    it('should refuse a session that is already closed and change nothing', () => {
+      const user = UserMother.active();
+      const closed = UserSessionMother.of(user);
+      user.closeSessions(LATER);
+      const before = user.toPrimitives();
+
+      expect(() =>
+        user.changePassword(UserMother.otherPasswordHash(), closed, LATER)
+      ).toThrow(InvalidSessionException);
+
+      expect(user.toPrimitives()).toEqual(before);
     });
   });
 
@@ -420,6 +468,58 @@ describe('User', () => {
       const result = user.hasRecentResetToken(checkAt);
 
       expect(result).toBe(false);
+    });
+  });
+
+  it('should admit no session while it waits for deletion', () => {
+    const user = UserMother.pendingDeletion();
+
+    expect(user.admitsSession(UserSessionMother.of(user))).toBe(false);
+  });
+
+  describe('closing every session', () => {
+    const token = EmailTokenMother.passwordReset();
+
+    it.each<[string, () => User, (user: User) => void]>([
+      [
+        'a sign-out of all devices',
+        () => UserMother.active(),
+        (user) => user.closeSessions(LATER)
+      ],
+      [
+        'a password reset',
+        () => UserMother.activeWithResetToken(token),
+        (user) =>
+          user.resetPassword(
+            token.tokenHash,
+            UserMother.otherPasswordHash(),
+            REGISTERED_AT
+          )
+      ],
+      [
+        'a deletion request',
+        () => UserMother.active(),
+        (user) => user.requestDeletion(LATER)
+      ],
+      [
+        'the cancellation of the password',
+        () => UserMother.active(),
+        (user) => user.cancelPassword(LATER)
+      ]
+    ])('should follow %s, also for the exempt one', (_case, stored, close) => {
+      const original = stored();
+      const exempt = UserSessionMother.of(original);
+      const user = UserMother.withSessionGeneration(
+        { number: 1, exemptSessionId: exempt.id },
+        original
+      );
+      const open = UserSessionMother.of(user);
+
+      close(user);
+
+      expect(user.toPrimitives().sessionGeneration).toEqual({ number: 2 });
+      expect(user.admitsSession(exempt)).toBe(false);
+      expect(user.admitsSession(open)).toBe(false);
     });
   });
 
@@ -567,12 +667,12 @@ describe('User', () => {
         UserMother.active(),
         REGISTERED_AT
       );
-      const metadataBefore = user.metadata.toPrimitives();
+      const before = user.toPrimitives();
 
       user.requestDeletion(LATER);
 
       expect(user.deletionRequestedAt).toEqual(REGISTERED_AT);
-      expect(user.metadata.toPrimitives()).toEqual(metadataBefore);
+      expect(user.toPrimitives()).toEqual(before);
     });
   });
 
@@ -612,13 +712,18 @@ describe('User', () => {
       ]);
     });
 
-    it('should change nothing in an account without a password', () => {
+    it('should only close the sessions of an account without a password, each time', () => {
       const user = UserMother.googleOnlyWithResetToken();
       const before = user.toPrimitives();
 
       user.cancelPassword(LATER);
+      user.cancelPassword(LATER);
 
-      expect(user.toPrimitives()).toEqual(before);
+      expect(user.toPrimitives()).toEqual({
+        ...before,
+        sessionGeneration: { number: 2 },
+        metadata: { ...before.metadata, updatedAt: LATER }
+      });
     });
   });
 
@@ -629,6 +734,40 @@ describe('User', () => {
 
     it('should be true once the owner asked for the deletion', () => {
       expect(UserMother.pendingDeletion().isPendingDeletion()).toBe(true);
+    });
+  });
+
+  describe('session generation', () => {
+    const stored = { number: 2, exemptSessionId: random.uuid() };
+
+    it('should be 0 and leave no stored field in an account that never closed its sessions at once', () => {
+      const user = UserMother.active();
+
+      expect(user.sessionGeneration.number).toBe(0);
+      expect(user.toPrimitives()).not.toHaveProperty('sessionGeneration');
+    });
+
+    it('should be kept across primitives', () => {
+      expect(
+        UserMother.withSessionGeneration(stored).toPrimitives()
+          .sessionGeneration
+      ).toEqual(stored);
+    });
+
+    it('should not change when a provider is linked', () => {
+      const user = UserMother.withSessionGeneration(stored);
+
+      user.linkProvider(UserMother.randomGoogleAuthMethod(), new Date());
+
+      expect(user.toPrimitives().sessionGeneration).toEqual(stored);
+    });
+
+    it('should not change when the roles change', () => {
+      const user = UserMother.withSessionGeneration(stored);
+
+      user.changeRoles(['admin'], [], 'root', new Date());
+
+      expect(user.toPrimitives().sessionGeneration).toEqual(stored);
     });
   });
 

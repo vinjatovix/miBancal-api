@@ -31,17 +31,18 @@ describe('CancelAccountPasswords', () => {
     const [before, after] = repository.lastUpdate();
     expect(before).toEqual(user.toPrimitives());
     expect(after).not.toHaveProperty('password');
+    expect(after.sessionGeneration).toEqual({ number: 1 });
     expect(after.metadata.updatedAt).toEqual(NOW);
   });
 
-  it('should write nothing on an account without a password', async () => {
+  it('should close the sessions of an account without a password', async () => {
     const user = UserMother.googleOnly();
     const { repository, cancelAccountPasswords } = buildHarness(user);
 
     await expect(cancelAccountPasswords.execute([user.id])).resolves.toEqual([
-      { userId: user.id, result: 'unchanged' }
+      { userId: user.id, result: 'changed' }
     ]);
-    repository.assertNotWritten();
+    expect(repository.lastUpdate()[1].sessionGeneration).toEqual({ number: 1 });
   });
 
   it.each<[string, User | null, UpdateUserOutcome, string]>([

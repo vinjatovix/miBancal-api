@@ -27,6 +27,11 @@ export interface UpdatePasswordRequest {
   oldPassword: string;
 }
 
+export interface CurrentSession {
+  userId: string;
+  sessionId: string;
+}
+
 export interface UserSessionInfo {
   username: string;
   id: string;

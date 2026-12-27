@@ -20,7 +20,6 @@ import {
   PERSONAL_DATA_INVENTORY
 } from '../../../../../src/Contexts/PersonalData/infrastructure/index.js';
 import { toMongoId } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
-import type { EncrypterTool } from '../../../../../src/Contexts/shared/plugins/index.js';
 import { BedFactory } from '../../../../Contexts/Agro/Beds/domain/mothers/BedFactory.js';
 import { UserBookmarksMother } from '../../../../Contexts/Agro/Bookmarks/domain/entities/UserBookmarksMother.js';
 import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
@@ -37,6 +36,7 @@ import type { SeededUser, UserSeedOptions } from '../shared/seeders/index.js';
 import {
   currentResponse,
   interpolateJson,
+  openSession,
   rawCollection,
   suite,
   toHeaderRecord,
@@ -83,16 +83,9 @@ const signIn = async (
   options: UserSeedOptions = {}
 ): Promise<void> => {
   const seeded = await suite().seeders.user.create(options);
-  const token = await component<EncrypterTool>('encrypter').generateToken({
-    id: seeded.id,
-    email: seeded.email,
-    username: seeded.username,
-    roles: ['user']
-  });
-  assert.exists(token, `Could not sign a session token for ${seeded.email}`);
 
   world.seededUsers.set(seeded.email, seeded);
-  world.loggedInToken = token;
+  world.loggedInToken = await openSession(suite().container, seeded);
   world.loggedInEmail = seeded.email;
 };
 
@@ -522,7 +515,8 @@ Given(
 Given(
   'another gardener owns a garden, a bed, a crop, a seed lot, a greenhouse, a reminder, a cultivation log entry, a bookmark and a like',
   async function (this: AgroWorld) {
-    const { id } = await suite().seeders.user.create();
+    const seeded = await suite().seeders.user.create();
+    const { id } = seeded;
     const deletedAt = new Date('2026-11-01T10:00:00.000Z');
 
     remember(this, `${OTHER_GARDENER}account`, id);
@@ -539,6 +533,7 @@ Given(
     await seedReminders(this, id, OTHER_GARDENER);
     await seedCultivationLog(this, id, OTHER_GARDENER);
     await seedPlantRecords(this, id, random.uuid(), OTHER_GARDENER);
+    await openSession(suite().container, seeded);
   }
 );
 
@@ -729,15 +724,6 @@ Then(
       (await exportBody(this)).account as ExportEntry,
       'termsAcceptance'
     );
-  }
-);
-
-Then(
-  'the exported account should show the deletion asked at {string}',
-  async function (this: AgroWorld, at: string) {
-    const account = (await exportBody(this)).account as ExportEntry;
-
-    assert.strictEqual(account.deletionRequestedAt, new Date(at).toISOString());
   }
 );
 
