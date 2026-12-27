@@ -28,12 +28,12 @@ Aggregates record domain events and use cases publish them through the `EventBus
 
 ## Alternatives considered
 
-| Alternative                                      | Why it was rejected                                                                                                                                           |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Publish to the broker directly from the use case | Produces ghost events on rollback and lost events on a crash after commit.                                                                                    |
-| Run the relay inside the API process             | Every API replica would tail the outbox, multiplying the forwarded events as the API scales horizontally.                                                     |
-| A native TTL index on `outbox` for cleanup       | A broker or relay outage longer than the TTL would delete events that were never forwarded. Cleanup must only remove records with `processedAt` set.          |
-| A `/health` endpoint for relay liveness          | The hosting platform (Railway) checks health only at deploy time and restarts a running service only when it exits, so an endpoint would trigger no recovery. |
+| Alternative                                      | Why it was rejected                                                                                                                                                                                                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Publish to the broker directly from the use case | Produces ghost events on rollback and lost events on a crash after commit.                                                                                                                                                                                               |
+| Run the relay inside the API process             | Every API replica would tail the outbox, multiplying the forwarded events as the API scales horizontally.                                                                                                                                                                |
+| A native TTL index on `outbox` for cleanup       | A broker or relay outage longer than the TTL would delete events that were never forwarded. Cleanup must only remove records with `processedAt` set.                                                                                                                     |
+| A `/health` endpoint for relay liveness          | The hosting platform (Railway) restarts a running service only when it exits. It also calls the health path of a running service (seen in the API on 2026-12-27), but nothing shows that a failed check restarts it, so an endpoint could not be relied on for recovery. |
 
 ## Amendment (2026-12-24): a periodic search of pending events
 

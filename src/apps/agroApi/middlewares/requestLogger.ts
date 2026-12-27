@@ -1,8 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 
 import type { AppLogger } from '../../../Contexts/shared/plugins/logger.plugin.js';
+import { API_PREFIXES } from '../routes/shared/index.js';
 import {
   clientHeaderFields,
+  getRouteTemplate,
   optionalField,
   requestLogFields,
   stripQueryAndFragment
@@ -21,6 +23,9 @@ const REQUEST_ATTRIBUTE_NAMES = {
 
 const roundToHundredths = (value: number): number =>
   Math.round(value * 100) / 100;
+
+const isPassedHealthCheck = (req: Request, res: Response): boolean =>
+  getRouteTemplate(req) === API_PREFIXES.health && res.statusCode < 400;
 
 const requestEntryFields = (
   req: Request,
@@ -74,6 +79,10 @@ export const createRequestLoggerMiddleware =
     };
 
     res.once('finish', () => {
+      if (isPassedHealthCheck(req, res)) {
+        return;
+      }
+
       logRequest(false);
     });
 
