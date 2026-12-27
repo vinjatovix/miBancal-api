@@ -148,7 +148,11 @@ export const createGlobalLimiter = (
     {
       name: 'global',
       max: 300,
-      message: 'Too many requests from this IP, please try again later'
+      message: 'Too many requests from this IP, please try again later',
+      keyOptions: {
+        validate: PER_ADDRESS_VALIDATION,
+        keyGenerator: getClientIp
+      }
     },
     overrides
   );
