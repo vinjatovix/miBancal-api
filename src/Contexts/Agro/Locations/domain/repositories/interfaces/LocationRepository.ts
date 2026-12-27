@@ -33,8 +33,6 @@ export interface LocationRepository {
     userId: string,
     name: string
   ): Promise<Nullable<Location>>;
-  /** Active locations of the owner, ordered by name under the `es`/strength-1 collation, then by id. */
-  findByUserId(userId: string): Promise<Location[]>;
   /** Every location of the owner, deleted ones included, in no particular order. */
   findAllOwnedBy(userId: string): Promise<Location[]>;
   findAll(
@@ -46,6 +44,11 @@ export interface LocationRepository {
     sharedIds: readonly string[],
     options?: Omit<QueryOptions<LocationFilter>, 'filter'>
   ): Promise<PaginatedResult<Location>>;
+  /** The same locations as `listOwnedOrShared`, all of them, by name and then by id. */
+  findAllOwnedOrShared(
+    userId: string,
+    sharedIds: readonly string[]
+  ): Promise<Location[]>;
   /**
    * Receives two complete states of the same aggregate, both produced by the
    * same domain mapper (`toPrimitives` before and after the mutation

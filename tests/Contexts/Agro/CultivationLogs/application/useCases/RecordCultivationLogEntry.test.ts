@@ -4,10 +4,12 @@ import { RecordCultivationLogEntry } from '../../../../../../src/Contexts/Agro/C
 import type { RecordCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/RecordCultivationLogEntryInput.js';
 import type { CultivationLogType } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { CultivationLogEntryRecorded } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/events/index.js';
+import type { Location } from '../../../../../../src/Contexts/Agro/Locations/domain/entities/Location.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import type { EventBus } from '../../../../../../src/Contexts/shared/application/eventBus/index.js';
 import {
   DomainConflictException,
@@ -24,6 +26,8 @@ import { GardenInputRepositoryMock } from '../../../GardenInputs/__mocks__/Garde
 import { GardenInputMother } from '../../../GardenInputs/domain/mothers/GardenInputMother.js';
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
@@ -66,7 +70,11 @@ describe('RecordCultivationLogEntry', () => {
       cultivationLogEntryRepository,
       bedRepository,
       locationRepository,
-      plantInstanceRepository,
+      gardenAccess: gardenAccessOver({
+        bedRepository,
+        locationRepository,
+        plantInstanceRepository
+      }),
       plantRepository,
       gardenInputRepository,
       anomalyRepository,
@@ -144,6 +152,15 @@ describe('RecordCultivationLogEntry', () => {
     gardenInputRepository.assertFindActiveBySlugNotCalled();
     anomalyRepository.assertFindActiveBySlugNotCalled();
   };
+
+  it('names in the entry who recorded it, and not in its event', async () => {
+    const entry = await useCase.execute(
+      onBed(ownedBed(), 'watering', { recordedBy: 'garden-editor' })
+    );
+
+    expect(entry.recordedBy).toBe('garden-editor');
+    expect(JSON.stringify(publish.mock.calls)).not.toContain('garden-editor');
+  });
 
   describe('announcing the entry', () => {
     it('stores the entry and publishes its one event inside the same unit', async () => {
@@ -377,6 +394,91 @@ describe('RecordCultivationLogEntry', () => {
 
       expect(entry.originBedName).toBe(originBed.name.value);
       expect(entry.bedName).toBe(destinationBed.name.value);
+    });
+
+    describe('where a transplanted crop came from', () => {
+      const MOVE_DAY = '2026-11-01';
+
+      const transplantBetween = (from: Bed, to: Bed) => {
+        const crop = ownedCrop(
+          PlantInstanceMother.withTransplants([from.id, to.id], [MOVE_DAY], {
+            userId: to.userId
+          })
+        );
+
+        return useCase.execute(
+          onCrop(crop, 'transplant', {
+            date: MOVE_DAY,
+            details: { fromBedId: from.id, toBedId: to.id }
+          })
+        );
+      };
+
+      const bedIn = (location: Location | null, userId: Bed['userId']): Bed => {
+        const bed = BedFactory.create({
+          userId,
+          locationId: location?.id ?? null
+        });
+        bedRepository.addToStorage(bed);
+        return bed;
+      };
+
+      const storedLocation = (
+        userId: Bed['userId'],
+        name: string
+      ): Location => {
+        const location = LocationFactory.domainBase({ userId, name });
+        locationRepository.addToStorage(location);
+        return location;
+      };
+
+      it('keeps the location of the origin bed apart from the destination', async () => {
+        const userId = randomUserId();
+        const origin = storedLocation(userId, 'Huerta');
+        const destination = storedLocation(userId, 'Privada');
+
+        const entry = await transplantBetween(
+          bedIn(origin, userId),
+          bedIn(destination, userId)
+        );
+
+        expect(entry.toPrimitives()).toMatchObject({
+          locationId: destination.id,
+          locationName: 'Privada',
+          originLocationId: origin.id,
+          originLocationName: 'Huerta'
+        });
+      });
+
+      it('keeps the location of the origin bed also when both beds share it', async () => {
+        const userId = randomUserId();
+        const location = storedLocation(userId, 'Huerta');
+
+        const entry = await transplantBetween(
+          bedIn(location, userId),
+          bedIn(location, userId)
+        );
+
+        expect(entry.toPrimitives()).toMatchObject({
+          locationId: location.id,
+          originLocationId: location.id,
+          originLocationName: 'Huerta'
+        });
+      });
+
+      it('holds no origin location when the origin bed had none', async () => {
+        const userId = randomUserId();
+
+        const primitives = (
+          await transplantBetween(
+            bedIn(null, userId),
+            bedIn(storedLocation(userId, 'Huerta'), userId)
+          )
+        ).toPrimitives();
+
+        expect(primitives).not.toHaveProperty('originLocationId');
+        expect(primitives).not.toHaveProperty('originLocationName');
+      });
     });
 
     it('accepts a removed crop on the last day of its stay', async () => {
@@ -617,6 +719,134 @@ describe('RecordCultivationLogEntry', () => {
         useCase.execute(onBed(foreignBed(), 'treatment'))
       ).rejects.toBeInstanceOf(DomainNotFoundException);
       gardenInputRepository.assertFindActiveBySlugNotCalled();
+    });
+  });
+
+  describe('in the garden of someone else', () => {
+    const MOVE_DAY = '2026-05-10';
+    const BEFORE = '2026-05-05';
+    const AFTER = '2026-05-15';
+
+    let garden: SharedGarden;
+    let sharedBed: Bed;
+    let unsharedBed: Bed;
+
+    beforeEach(() => {
+      garden = new SharedGarden();
+      sharedBed = garden.addBed(garden.shared);
+      unsharedBed = garden.addBed(garden.unshared);
+      useCase = new RecordCultivationLogEntry({
+        cultivationLogEntryRepository,
+        bedRepository: garden.bedRepository,
+        locationRepository: garden.locationRepository,
+        gardenAccess: garden.gardenAccess,
+        plantRepository,
+        gardenInputRepository,
+        anomalyRepository,
+        eventBus,
+        unitOfWork,
+        clock: () => NOW
+      });
+    });
+
+    const asEditor = (
+      input: RecordCultivationLogEntryInput
+    ): RecordCultivationLogEntryInput => ({
+      ...input,
+      userId: garden.editor.id,
+      recordedBy: garden.editor.username
+    });
+
+    const expectNotFound = async (
+      input: RecordCultivationLogEntryInput,
+      id: string
+    ): Promise<void> => {
+      const refusal = useCase.execute(input);
+
+      await expect(refusal).rejects.toBeInstanceOf(DomainNotFoundException);
+      await expect(refusal).rejects.toHaveProperty(
+        'message',
+        expect.stringContaining(id)
+      );
+      expectNothingStored();
+      expect(publish).not.toHaveBeenCalled();
+    };
+
+    it('keeps the work of an editor on a bed for the owner, with the names of the garden', async () => {
+      const entry = await useCase.execute(asEditor(onBed(sharedBed)));
+
+      expect(entry.toPrimitives()).toMatchObject({
+        userId: garden.owner.id,
+        recordedBy: garden.editor.username,
+        locationId: garden.shared.id,
+        locationName: garden.shared.name
+      });
+      expect(publish.mock.calls[0]?.[0]).toMatchObject([
+        { payload: { ownerId: garden.owner.id } }
+      ]);
+    });
+
+    it('does not find a bed that is not shared', async () => {
+      await expectNotFound(asEditor(onBed(unsharedBed)), unsharedBed.id);
+    });
+
+    it('takes work on a crop for a day in the shared location only', async () => {
+      const crop = garden.addMovedCrop([unsharedBed, sharedBed], [MOVE_DAY]);
+
+      await expectNotFound(
+        asEditor(onCrop(crop, 'watering', { date: BEFORE })),
+        crop.id
+      );
+      const entry = await useCase.execute(
+        asEditor(onCrop(crop, 'watering', { date: AFTER }))
+      );
+
+      expect(entry.userId).toBe(garden.owner.id);
+      expect(entry.bedId).toBe(sharedBed.id);
+    });
+
+    it('does not find a crop that has left for another location, but its owner does', async () => {
+      const crop = garden.addMovedCrop([sharedBed, unsharedBed], [MOVE_DAY]);
+      const past = onCrop(crop, 'watering', { date: BEFORE });
+
+      await expectNotFound(asEditor(past), crop.id);
+      const entry = await useCase.execute(past);
+
+      expect(entry.bedId).toBe(sharedBed.id);
+    });
+
+    it('does not find the hidden bed that a transplant names', async () => {
+      const crop = garden.addMovedCrop([unsharedBed, sharedBed], [MOVE_DAY]);
+
+      await expectNotFound(
+        asEditor(
+          onCrop(crop, 'transplant', {
+            date: MOVE_DAY,
+            details: { fromBedId: unsharedBed.id, toBedId: sharedBed.id }
+          })
+        ),
+        unsharedBed.id
+      );
+    });
+
+    it('keeps the origin of a transplant between two beds of the shared location', async () => {
+      const origin = garden.addBed(garden.shared);
+      const crop = garden.addMovedCrop([origin, sharedBed], [MOVE_DAY]);
+
+      const entry = await useCase.execute(
+        asEditor(
+          onCrop(crop, 'transplant', {
+            date: MOVE_DAY,
+            details: { fromBedId: origin.id, toBedId: sharedBed.id }
+          })
+        )
+      );
+
+      expect(entry.toPrimitives()).toMatchObject({
+        originBedName: origin.name.value,
+        originLocationId: garden.shared.id,
+        originLocationName: garden.shared.name
+      });
     });
   });
 });

@@ -7,6 +7,7 @@ import { MongoAuthRepository } from '../../../../../src/Contexts/Auth/infrastruc
 import { EraseDueAccounts } from '../../../../../src/Contexts/PersonalData/application/index.js';
 import {
   AUDITED_RECORD_KINDS,
+  type AuditedRecordKind,
   ERASABLE_RECORD_KINDS,
   type ErasableRecordKind,
   ERASED_AUTHOR_MARK,
@@ -211,14 +212,16 @@ const seededAccount = (
   return seeded;
 };
 
+const authorFieldsOf = (kind: AuditedRecordKind): readonly string[] =>
+  kind === 'cultivationLogEntries'
+    ? ['recordedBy']
+    : ['metadata.createdBy', 'metadata.updatedBy'];
+
 const recordsNaming = async (username: string): Promise<number> => {
   const counts = await Promise.all(
     AUDITED_RECORD_KINDS.map((kind) =>
       rawCollection(PERSONAL_DATA_INVENTORY[kind].collection).countDocuments({
-        $or: [
-          { 'metadata.createdBy': username },
-          { 'metadata.updatedBy': username }
-        ]
+        $or: authorFieldsOf(kind).map((field) => ({ [field]: username }))
       })
     )
   );
@@ -237,10 +240,9 @@ Given(
       const { matchedCount } = await rawCollection(collection).updateMany(
         { userId: toMongoId(id) },
         {
-          $set: {
-            'metadata.createdBy': username,
-            'metadata.updatedBy': username
-          }
+          $set: Object.fromEntries(
+            authorFieldsOf(kind).map((field) => [field, username])
+          )
         }
       );
       assert.isAbove(matchedCount, 0, `${owner} has no ${kind}`);

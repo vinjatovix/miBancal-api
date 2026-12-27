@@ -19,12 +19,19 @@ export class RecordTransplantOnPlantInstanceTransplanted {
   async execute(
     event: DomainEvent<PlantInstanceTransplantedPayload>
   ): Promise<void> {
-    const { plantInstanceId, ownerId, fromBedId, toBedId, transplantedAt } =
-      event.payload;
+    const {
+      plantInstanceId,
+      ownerId,
+      fromBedId,
+      toBedId,
+      transplantedAt,
+      transplantedBy
+    } = event.payload;
 
     await this.recordCultivationLogEntry.execute({
       id: randomCultivationLogEntryId(),
       userId: ownerId,
+      recordedBy: transplantedBy,
       scope: 'instance',
       plantInstanceId,
       type: 'transplant',

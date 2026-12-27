@@ -126,6 +126,90 @@ Feature: End the access to a shared location
             | lucia | <acceso> |
             | marta | me       |
 
+    Scenario Outline: When <who> ends the access, the work and the plans stay in the garden and leave the editor
+        Given the gardener "lucia" has these reminders:
+            | name        | bed   | creator | notes      |
+            | de la dueña | Norte | lucia   | Rain water |
+            | propio      | Norte | marta   | Rain water |
+        And the cultivation log of the gardener "lucia" holds:
+            | name           | bed   | location | author | notes      |
+            | riego dueña    | Norte | Huerta   | lucia  | Deep water |
+            | riego editora  | Norte | Huerta   | marta  | Deep water |
+        And the access of "marta" to the location "Huerta" is named "acceso"
+        And the gardener "<who>" is signed in
+        When I send a DELETE logged-in request to "/api/v1/locations/<Huerta>/editors/<path>"
+        Then the response status code should be 204
+        And the stored reminders should be unchanged since they were seeded
+        And the stored cultivation log entry "<riego editora>" should belong to "lucia" and name "marta" as its author
+        And the gardener "lucia" should read from "/api/v1/cultivation-log-entries/<riego editora>" a body containing
+            """
+            { "recordedBy": "marta", "notes": "Deep water" }
+            """
+        And the gardener "lucia" should read from "/api/v1/reminders/<propio>" a body containing
+            """
+            { "notes": "Rain water", "metadata": { "createdBy": "marta" } }
+            """
+
+        Given the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<riego dueña>"
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<riego editora>"
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<riego editora>"
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+
+        When I send a GET logged-in request to "/api/v1/reminders/<propio>"
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries"
+        Then the response status code should be 200
+        And the list should be empty
+        And response matches OpenAPI contract
+
+        When I send a GET logged-in request to "/api/v1/reminders"
+        Then the response status code should be 200
+        And the list should be empty
+        And response matches OpenAPI contract
+
+        When I send a GET logged-in request to "/api/v1/locations/<Huerta>/anomaly-outlook"
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+
+        When I send a GET logged-in request to "/api/v1/anomaly-alerts"
+        Then the response status code should be 200
+        And the response body should identify none of "Huerta"
+        And response matches OpenAPI contract
+
+        Examples:
+            | who   | path     |
+            | lucia | <acceso> |
+            | marta | me       |
+
+    Scenario Outline: A person who gets access again can delete the <what> they created before
+        Given the gardener "lucia" has these reminders:
+            | name  | bed   | creator |
+            | aviso | Norte | andres  |
+        And the cultivation log of the gardener "lucia" holds:
+            | name  | bed   | location | author |
+            | riego | Norte | Huerta   | andres |
+        And the gardener "andres" edits the location "Huerta"
+        And the gardener "andres" is signed in
+        When I use If-Match '"0"'
+        And I send a DELETE logged-in request to "/api/v1/<route>"
+        Then the response status code should be 204
+        And no <what> should be stored with id "<item>"
+
+        Examples:
+            | what                  | route                           | item    |
+            | cultivation log entry | cultivation-log-entries/<riego> | <riego> |
+            | reminder              | reminders/<aviso>               | aviso   |
+
     Scenario Outline: The owner withdraws an invited email in the state <state>
         Given the invited email "guest@seeded.com" of the location "Huerta" is <state> and named "entrada"
         And the gardener "lucia" is signed in

@@ -57,6 +57,12 @@ export const transplantDetailsSchema = z.strictObject({
   toBedId: z.uuid()
 });
 
+export const shownTransplantDetailsSchema = z.union([
+  transplantDetailsSchema,
+  transplantDetailsSchema.pick({ fromBedId: true }),
+  transplantDetailsSchema.pick({ toBedId: true })
+]);
+
 export const recoveryDetailsSchema = z.strictObject({
   anomalySlug: z.string()
 });

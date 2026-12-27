@@ -34,6 +34,20 @@ Feature: Authenticate with GitHub
     And response matches OpenAPI contract
     And the stored user "ana@aa.com" should have a username starting with "anau" other than it
 
+  Scenario: A new GitHub account never gets the name that the app signs with
+    When a POST request to "/api/v1/auth/github" with body
+      """
+      {
+        "code": "test-github|1000012|system%40aa.com",
+        "codeVerifier": "pkce-system",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 200
+    And the response body should include an auth token
+    And response matches OpenAPI contract
+    And the stored user "system@aa.com" should have a username starting with "system" other than it
+
   Scenario: Two simultaneous first GitHub sign-ins of the same person share one account
     When I send 2 concurrent anonymous POST requests to "/api/v1/auth/github" with body
       """

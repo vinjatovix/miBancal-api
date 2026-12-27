@@ -1,5 +1,6 @@
 import { CropEndReason } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { randomPlantId } from '../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import { randomReminderId } from '../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import {
   createUserId,
   randomUserId,
@@ -59,7 +60,9 @@ const SENSITIVE_KEYS = [
   'version',
   'userId',
   'createdBy',
-  'updatedBy'
+  'updatedBy',
+  'recordedBy',
+  'notesByOther'
 ];
 
 const holdsNull = (value: unknown): boolean => {
@@ -328,7 +331,7 @@ describe('ExportPersonalData', () => {
     });
 
     it.each(CultivationLogEntryMother.KINDS)(
-      'exports every field of a $type logged with scope $scope but its owner',
+      'exports every field of a $type logged with scope $scope but its owner and its author',
       async (kind) => {
         const { id: userId } = account();
         const entry = CultivationLogEntryMother.of(kind, { userId });
@@ -336,7 +339,12 @@ describe('ExportPersonalData', () => {
         cultivationLogEntryRepository.addToStorage(
           CultivationLogEntryMother.of(kind)
         );
-        const { userId: _userId, plantId, ...fields } = entry.toPrimitives();
+        const {
+          userId: _userId,
+          recordedBy: _author,
+          plantId,
+          ...fields
+        } = entry.toPrimitives();
         const plant = plantId === undefined ? undefined : namesOf(plantId);
         if (plant !== undefined) plantNameReader.whenFindNamesByIdsKnows(plant);
 
@@ -391,7 +399,9 @@ describe('ExportPersonalData', () => {
           bedName: 'Bancal Destino',
           locationId: '01a29fc8-f176-7689-9023-517d214ebdf3',
           locationName: 'Huerto Principal',
-          originBedName: 'Bancal Origen'
+          originBedName: 'Bancal Origen',
+          originLocationId: '01a29fc8-f176-7689-9023-517d214ebdf4',
+          originLocationName: 'Huerto Viejo'
         }
       );
       cultivationLogEntryRepository.addToStorage(entry);
@@ -403,7 +413,11 @@ describe('ExportPersonalData', () => {
         '01a29fc8-f176-7689-9023-517d214ebdf3'
       );
       expect(cultivationLogEntries[0]?.locationName).toBe('Huerto Principal');
-      expect(cultivationLogEntries[0]?.originBedName).toBe('Bancal Origen');
+      expect(cultivationLogEntries[0]).toMatchObject({
+        originBedName: 'Bancal Origen',
+        originLocationId: '01a29fc8-f176-7689-9023-517d214ebdf4',
+        originLocationName: 'Huerto Viejo'
+      });
     });
 
     it('flattens bookmarks and exports likes with the moment they were made', async () => {
@@ -447,8 +461,193 @@ describe('ExportPersonalData', () => {
         sharedLocations: [],
         receivedInvitations: [],
         locationEditors: [],
-        invitedEmails: []
+        invitedEmails: [],
+        sharedCultivationLogEntries: [],
+        sharedReminders: []
       });
+    });
+  });
+
+  describe('work in the gardens of others', () => {
+    const OWNER = 'garden-owner';
+
+    const editorWithName = (): { userId: string; username: string } => {
+      const { id: userId, username } = account().toPrimitives();
+
+      return { userId, username };
+    };
+
+    const plannedBy = (
+      {
+        createdBy,
+        updatedBy = createdBy
+      }: { createdBy: string; updatedBy?: string },
+      fields: Parameters<typeof ReminderMother.bedPrimitives>[0] = {}
+    ) => {
+      const reminder = ReminderMother.writtenBy(
+        { createdBy, updatedBy },
+        ReminderMother.bedPrimitives({ userId: randomUserId(), ...fields })
+      );
+      reminderRepository.addToStorage(reminder);
+
+      return reminder;
+    };
+
+    it('exports the entries that the person recorded, without the names and the locations of the garden', async () => {
+      const { userId, username } = editorWithName();
+      const plantId = randomPlantId();
+      plantNameReader.whenFindNamesByIdsKnows(namesOf(plantId));
+      const harvest = CultivationLogEntryMother.of(BED_HARVEST, {
+        recordedBy: username,
+        plantId,
+        date: '2026-11-02',
+        notes: 'Three crates'
+      });
+      const move = CultivationLogEntryMother.betweenLocations({
+        recordedBy: username,
+        date: '2026-11-01'
+      });
+      for (const entry of [
+        harvest,
+        move,
+        CultivationLogEntryMother.of(BED_HARVEST, { recordedBy: OWNER }),
+        CultivationLogEntryMother.of(BED_HARVEST, {
+          recordedBy: `${username}a`
+        })
+      ]) {
+        cultivationLogEntryRepository.addToStorage(entry);
+      }
+
+      const document = await exportFor(userId);
+
+      expect(document.cultivationLogEntries).toEqual([]);
+      expect(idsOf(document.sharedCultivationLogEntries)).toEqual([
+        move.id,
+        harvest.id
+      ]);
+      expect(document.sharedCultivationLogEntries[1]).toMatchObject({
+        bedId: harvest.bedId,
+        plant: namesOf(plantId),
+        notes: 'Three crates',
+        date: '2026-11-02'
+      });
+      for (const field of [
+        'bedName',
+        'locationId',
+        'locationName',
+        'originBedName',
+        'originLocationId',
+        'originLocationName',
+        'recordedBy'
+      ]) {
+        expect(document.sharedCultivationLogEntries[0]).not.toHaveProperty(
+          field
+        );
+      }
+    });
+
+    it('keeps apart what the person recorded in their own garden', async () => {
+      const { userId, username } = editorWithName();
+      const own = CultivationLogEntryMother.of(BED_HARVEST, {
+        userId,
+        recordedBy: username
+      });
+      cultivationLogEntryRepository.addToStorage(own);
+      const reminder = plannedBy({ createdBy: username }, { userId });
+
+      const document = await exportFor(userId);
+
+      expect(idsOf(document.cultivationLogEntries)).toEqual([own.id]);
+      expect(idsOf(document.reminders)).toEqual([reminder.id]);
+      expect(document.sharedCultivationLogEntries).toEqual([]);
+      expect(document.sharedReminders).toEqual([]);
+    });
+
+    it('exports the reminders that the person created, not those of others nor of the system', async () => {
+      const { userId, username } = editorWithName();
+      const planned = plannedBy(
+        { createdBy: username },
+        { notes: 'Use rain water' }
+      );
+      plannedBy({ createdBy: OWNER, updatedBy: username });
+      reminderRepository.addToStorage(
+        ReminderMother.systemFollowUp(randomReminderId())
+      );
+
+      const { sharedReminders } = await exportFor(userId);
+
+      expect(sharedReminders).toEqual([
+        expect.objectContaining({ id: planned.id, notes: 'Use rain water' })
+      ]);
+    });
+
+    it('orders the reminders that the person created by creation time, then by id', async () => {
+      const { userId, username } = editorWithName();
+      const plannedAt = (createdAt: string, id: string) =>
+        plannedBy(
+          { createdBy: username },
+          { id, createdAt: new Date(createdAt) }
+        );
+      const last = plannedAt(
+        '2026-11-02T08:00:00.000Z',
+        '0193d1a0-0000-7000-8000-000000000002'
+      );
+      const middle = plannedAt(
+        '2026-11-02T08:00:00.000Z',
+        '0193d1a0-0000-7000-8000-000000000001'
+      );
+      const first = plannedAt(
+        '2026-11-01T08:00:00.000Z',
+        '0193d1a0-0000-7000-8000-000000000003'
+      );
+
+      const { sharedReminders } = await exportFor(userId);
+
+      expect(idsOf(sharedReminders)).toEqual([first.id, middle.id, last.id]);
+    });
+
+    it('leaves out the notes that someone else rewrote, keeping the current day', async () => {
+      const { userId, username } = editorWithName();
+      plannedBy(
+        { createdBy: username, updatedBy: OWNER },
+        {
+          notes: 'Words of the owner',
+          notesByOther: true,
+          scheduledDate: '2026-12-24'
+        }
+      );
+
+      const { sharedReminders } = await exportFor(userId);
+
+      expect(sharedReminders).toEqual([
+        expect.objectContaining({ scheduledDate: '2026-12-24' })
+      ]);
+      expect(sharedReminders[0]).not.toHaveProperty('notes');
+      expect(sharedReminders[0]).not.toHaveProperty('notesByOther');
+    });
+
+    it.each([
+      ['keeps the reason that the person gave', true],
+      ['leaves out a reason when another person made the last change', false]
+    ])('%s', async (_case, isOwnChange) => {
+      const { userId, username } = editorWithName();
+      plannedBy(
+        { createdBy: username, updatedBy: isOwnChange ? username : OWNER },
+        {
+          status: 'dismissed',
+          resolvedAt: ReminderMother.RESOLVED_AT,
+          dismissedReason: 'It rained'
+        }
+      );
+
+      const { sharedReminders } = await exportFor(userId);
+
+      expect(sharedReminders).toEqual([
+        expect.objectContaining({ status: 'dismissed' })
+      ]);
+      expect(sharedReminders[0]?.dismissedReason).toBe(
+        isOwnChange ? 'It rained' : undefined
+      );
     });
   });
 
@@ -837,6 +1036,16 @@ describe('ExportPersonalData', () => {
       cultivationLogEntryRepository.addToStorage(
         CultivationLogEntryMother.forCrop({ userId })
       );
+      const { username } = user.toPrimitives();
+      cultivationLogEntryRepository.addToStorage(
+        CultivationLogEntryMother.forBed({ recordedBy: username })
+      );
+      reminderRepository.addToStorage(
+        ReminderMother.writtenBy(
+          { createdBy: username, updatedBy: username },
+          ReminderMother.bedPrimitives({ notes: 'x', notesByOther: true })
+        )
+      );
       userBookmarksRepository.addToStorage(
         UserBookmarksMother.ofPlants(userId, [plantId])
       );
@@ -849,6 +1058,8 @@ describe('ExportPersonalData', () => {
       expect(
         pathsNamedOutsideTermsVersion(throughJson(document), SENSITIVE_KEYS)
       ).toEqual([]);
+      expect(document.sharedCultivationLogEntries).toHaveLength(1);
+      expect(document.sharedReminders).toHaveLength(1);
       expect(document.account.signInMethods).toHaveLength(3);
       expect(document.account.termsAcceptance?.version).toBeDefined();
     });

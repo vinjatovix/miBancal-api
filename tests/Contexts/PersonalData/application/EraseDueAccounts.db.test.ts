@@ -241,6 +241,24 @@ describe('EraseDueAccounts on MongoDB', () => {
           }
         );
 
+        await storeOwnedRecords(db, 'reminders', owner.id, 1);
+        await db.collection('reminders').updateOne(
+          { userId: toMongoId(owner.id) },
+          {
+            $set: {
+              metadata: { createdBy: username, updatedBy: username },
+              version: 0
+            }
+          }
+        );
+        await storeOwnedRecords(db, 'cultivationLogEntries', owner.id, 1);
+        await db
+          .collection('cultivation_log_entries')
+          .updateOne(
+            { userId: toMongoId(owner.id) },
+            { $set: { recordedBy: username } }
+          );
+
         const stopped = await erasureWith(stoppingAfter(completed)).execute();
 
         expect(stopped).toMatchObject({ failedAccounts: 1, erasedAccounts: 0 });
@@ -263,6 +281,25 @@ describe('EraseDueAccounts on MongoDB', () => {
           },
           version: 1
         });
+        expect(
+          await db
+            .collection('reminders')
+            .findOne({ userId: toMongoId(owner.id) })
+        ).toMatchObject({
+          metadata: {
+            createdBy: ERASED_AUTHOR_MARK,
+            updatedBy: ERASED_AUTHOR_MARK
+          },
+          version: 1
+        });
+        const entry = await db
+          .collection('cultivation_log_entries')
+          .findOne({ userId: toMongoId(owner.id) });
+        expect(entry).toMatchObject({
+          recordedBy: ERASED_AUTHOR_MARK,
+          version: 1
+        });
+        expect(entry).not.toHaveProperty('metadata');
       }
     );
   });

@@ -9,7 +9,6 @@ export type DayRange = {
 };
 
 export interface ReminderFilter {
-  userId: ExactFilter<string>;
   status?: ExactFilter<ReminderStatus>;
   type?: ExactFilter<ReminderType>;
   bedId?: ExactFilter<string>;

@@ -8,6 +8,8 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
+import { storedSharedGarden } from '../../../LocationSharing/fixtures/storedSharedGarden.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
 
 describe('GetCultivationLogEntryById with stored entries', () => {
@@ -17,6 +19,7 @@ describe('GetCultivationLogEntryById with stored entries', () => {
 
   beforeAll(async () => {
     context = await createDbTestContext({
+      ...gardenAccessComponents(),
       cultivationLogEntryRepository: asClass(
         MongoCultivationLogEntryRepository
       ).singleton(),
@@ -39,7 +42,25 @@ describe('GetCultivationLogEntryById with stored entries', () => {
   it('gives the stored entry with every field', async () => {
     const found = await useCase.execute(entry.id, entry.userId);
 
-    expect(found.toPrimitives()).toEqual(entry.toPrimitives());
+    expect(found).toEqual({ kind: 'complete', fields: entry.toPrimitives() });
+  });
+
+  it('gives an editor the departure of a stored transplant to an unshared location', async () => {
+    const { ownerId, editorId, sharedId, unsharedId } =
+      await storedSharedGarden(context);
+    const move = CultivationLogEntryMother.betweenLocations({
+      userId: ownerId,
+      locationId: unsharedId,
+      originLocationId: sharedId
+    });
+    await context.container
+      .resolve('cultivationLogEntryRepository')
+      .create(move);
+
+    const { kind, fields } = await useCase.execute(move.id, editorId);
+
+    expect(kind).toBe('departure');
+    expect(fields.locationId).toBe(sharedId);
   });
 
   it('does not find it for another gardener', async () => {

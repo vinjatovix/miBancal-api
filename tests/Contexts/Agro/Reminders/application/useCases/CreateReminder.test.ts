@@ -11,6 +11,8 @@ import {
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { ActiveAnomalySlugReaderMock } from '../../__mocks__/ActiveAnomalySlugReaderMock.js';
@@ -43,7 +45,7 @@ describe('CreateReminder', () => {
   const cropInput = (plantInstanceIds: string[]): CreateReminderInput =>
     bedInput({ scope: 'crops', plantInstanceIds });
 
-  const addCrop = async (
+  const addCrop = (
     overrides: Parameters<typeof PlantInstanceMother.create>[0] = {}
   ) => {
     const crop = PlantInstanceMother.create({
@@ -51,7 +53,7 @@ describe('CreateReminder', () => {
       bedId: bed.id,
       ...overrides
     });
-    await crops.save(crop);
+    crops.addToStorage(crop);
     return crop;
   };
 
@@ -63,8 +65,10 @@ describe('CreateReminder', () => {
     beds.addToStorage(bed);
     useCase = new CreateReminder({
       reminderRepository: reminders,
-      bedRepository: beds,
-      plantInstanceRepository: crops,
+      gardenAccess: gardenAccessOver({
+        bedRepository: beds,
+        plantInstanceRepository: crops
+      }),
       anomalyReadRepository: anomalies,
       clock: () => NOW
     });
@@ -99,11 +103,7 @@ describe('CreateReminder', () => {
   });
 
   it('should plan a crop reminder for living crops of the bed, in the order sent', async () => {
-    const [first, second, third] = [
-      await addCrop(),
-      await addCrop(),
-      await addCrop()
-    ];
+    const [first, second, third] = [addCrop(), addCrop(), addCrop()];
     const ids = [third.id, first.id, second.id];
 
     const reminder = await useCase.execute(cropInput(ids), ACTOR);
@@ -116,23 +116,17 @@ describe('CreateReminder', () => {
     });
   });
 
-  it('should read the whole set in one query scoped to the owner', async () => {
-    const ids = [(await addCrop()).id, (await addCrop()).id];
-
-    await useCase.execute(cropInput(ids), ACTOR);
-
-    expect(crops.activeByIdsQueries).toEqual([{ ids, userId }]);
-  });
-
   it('should never read crops for a bed reminder', async () => {
+    const read = jest.spyOn(crops, 'findActiveOfAnyOwnerByIds');
+
     await useCase.execute(bedInput(), ACTOR);
 
-    expect(crops.activeByIdsQueries).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('should plan a treatment for crops linked to an active anomaly', async () => {
     anomalies.givenActive('aphid');
-    const crop = await addCrop();
+    const crop = addCrop();
 
     const reminder = await useCase.execute(
       { ...cropInput([crop.id]), type: 'treatment', anomalySlug: 'aphid' },
@@ -154,7 +148,8 @@ describe('CreateReminder', () => {
   });
 
   it('should answer not found for a missing bed before reading any crop', async () => {
-    const crop = await addCrop();
+    const crop = addCrop();
+    const read = jest.spyOn(crops, 'findActiveOfAnyOwnerByIds');
 
     const create = useCase.execute(
       { ...cropInput([crop.id]), bedId: randomBedId() },
@@ -162,11 +157,11 @@ describe('CreateReminder', () => {
     );
 
     await expect(create).rejects.toBeInstanceOf(DomainNotFoundException);
-    expect(crops.activeByIdsQueries).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('should answer not found naming each missing crop', async () => {
-    const crop = await addCrop();
+    const crop = addCrop();
 
     const create = useCase.execute(
       cropInput([crop.id, randomReminderId()]),
@@ -181,7 +176,7 @@ describe('CreateReminder', () => {
   });
 
   it('should reject crops that live in another bed', async () => {
-    const crop = await addCrop({ bedId: randomBedId() });
+    const crop = addCrop({ bedId: randomBedId() });
 
     const create = useCase.execute(cropInput([crop.id]), ACTOR);
 
@@ -196,8 +191,8 @@ describe('CreateReminder', () => {
   it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
     'should reject a %s crop as a conflict',
     async (growthStatus) => {
-      const living = await addCrop();
-      const ended = await addCrop({ growthStatus });
+      const living = addCrop();
+      const ended = addCrop({ growthStatus });
 
       const create = useCase.execute(cropInput([living.id, ended.id]), ACTOR);
 
@@ -217,6 +212,94 @@ describe('CreateReminder', () => {
     const again = useCase.execute(input, ACTOR);
 
     await expect(again).rejects.toBeInstanceOf(DomainConflictException);
+  });
+
+  describe('in a shared garden', () => {
+    let garden: SharedGarden;
+
+    beforeEach(() => {
+      garden = new SharedGarden();
+      useCase = new CreateReminder({
+        reminderRepository: reminders,
+        gardenAccess: garden.gardenAccess,
+        anomalyReadRepository: anomalies,
+        clock: () => NOW
+      });
+    });
+
+    it('should give the reminder of an editor to the owner and sign it as the editor', async () => {
+      const shared = garden.addBed(garden.shared);
+      const crop = garden.addCrop(shared);
+
+      const reminder = await useCase.execute(
+        {
+          ...cropInput([crop.id]),
+          userId: garden.editor.id,
+          bedId: shared.id
+        },
+        garden.editor.username
+      );
+
+      expect(reminders.getStoredPrimitives(reminder.id)).toMatchObject({
+        userId: garden.owner.id,
+        plantInstanceIds: [crop.id],
+        metadata: {
+          createdBy: garden.editor.username,
+          updatedBy: garden.editor.username
+        }
+      });
+    });
+
+    it('should answer an editor the same for a missing crop and for one of an unshared location', async () => {
+      const shared = garden.addBed(garden.shared);
+      const hidden = garden.addCrop(garden.addBed(garden.unshared));
+
+      for (const cropId of [hidden.id, randomReminderId()]) {
+        const create = useCase.execute(
+          {
+            ...cropInput([cropId]),
+            userId: garden.editor.id,
+            bedId: shared.id
+          },
+          garden.editor.username
+        );
+
+        await expect(create).rejects.toBeInstanceOf(DomainNotFoundException);
+        await expect(create).rejects.toHaveProperty(['errors'], {
+          'plantInstanceIds.0': 'not found'
+        });
+      }
+      reminders.assertNothingCreated();
+    });
+
+    it('should reject a bed of one owner with crops of another', async () => {
+      const shared = garden.addBed(garden.shared);
+      const ownCrop = garden.addCrop(garden.addBed(garden.editorsOwn));
+
+      const create = useCase.execute(
+        {
+          ...cropInput([ownCrop.id]),
+          userId: garden.editor.id,
+          bedId: shared.id
+        },
+        garden.editor.username
+      );
+
+      await expect(create).rejects.toBeInstanceOf(InvalidArgumentException);
+      reminders.assertNothingCreated();
+    });
+
+    it('should not find a bed of an unshared location for an editor', async () => {
+      const hidden = garden.addBed(garden.unshared);
+
+      const create = useCase.execute(
+        bedInput({ userId: garden.editor.id, bedId: hidden.id }),
+        garden.editor.username
+      );
+
+      await expect(create).rejects.toBeInstanceOf(DomainNotFoundException);
+      reminders.assertNothingCreated();
+    });
   });
 
   describe('linking a treatment to an anomaly', () => {

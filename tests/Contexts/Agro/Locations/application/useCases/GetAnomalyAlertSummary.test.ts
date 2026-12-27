@@ -16,6 +16,8 @@ import { PestEmergenceViewMother } from '../../../Anomalies/domain/emergence/Pes
 import { AnomalyRemedyMother } from '../../../Anomalies/domain/mothers/AnomalyRemedyMother.js';
 import { RiskSeasonMother } from '../../../Anomalies/domain/weatherRisk/RiskSeasonMother.js';
 import { WeatherRiskViewMother } from '../../../Anomalies/domain/weatherRisk/WeatherRiskViewMother.js';
+import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { LivingCropsSetup } from '../../../PlantInstances/application/useCases/LivingCropsSetup.js';
 import { SiteWeatherReaderFake } from '../../../shared/__mocks__/SiteWeatherReaderFake.js';
 import {
@@ -79,6 +81,7 @@ describe('GetAnomalyAlertSummary', () => {
     crops = new LivingCropsSetup(owner);
     useCase = new GetAnomalyAlertSummary({
       locationRepository: locations,
+      gardenAccess: gardenAccessOver({ locationRepository: locations }),
       anomalyReadRepository: anomalies,
       siteWeatherReader: weather,
       listLocationLivingCrops: crops.useCase(),
@@ -121,8 +124,20 @@ describe('GetAnomalyAlertSummary', () => {
       const summary = await useCase.execute(owner);
 
       expect(summary.locations).toStrictEqual([
-        { locationId: both.id, status: 'available', now: 1, soon: 1 },
-        { locationId: soonOnly.id, status: 'available', now: 0, soon: 1 }
+        {
+          locationId: both.id,
+          permission: 'owner',
+          status: 'available',
+          now: 1,
+          soon: 1
+        },
+        {
+          locationId: soonOnly.id,
+          permission: 'owner',
+          status: 'available',
+          now: 0,
+          soon: 1
+        }
       ]);
     });
 
@@ -183,7 +198,13 @@ describe('GetAnomalyAlertSummary', () => {
       await expect(useCase.execute(owner)).resolves.toStrictEqual({
         totals: { now: 0, soon: 0 },
         locations: [
-          { locationId: empty.id, status: 'available', now: 0, soon: 0 }
+          {
+            locationId: empty.id,
+            permission: 'owner',
+            status: 'available',
+            now: 0,
+            soon: 0
+          }
         ]
       });
     });
@@ -193,7 +214,7 @@ describe('GetAnomalyAlertSummary', () => {
         'the locations',
         () =>
           jest
-            .spyOn(locations, 'findByUserId')
+            .spyOn(locations, 'findAllOwnedOrShared')
             .mockRejectedValue(new DomainNotFoundException('Location'))
       ],
       [
@@ -237,9 +258,16 @@ describe('GetAnomalyAlertSummary', () => {
       await expect(useCase.execute(owner)).resolves.toStrictEqual({
         totals: { now: 1, soon: 0 },
         locations: [
-          { locationId: located.id, status: 'available', now: 1, soon: 0 },
+          {
+            locationId: located.id,
+            permission: 'owner',
+            status: 'available',
+            now: 1,
+            soon: 0
+          },
           {
             locationId: unlocated.id,
+            permission: 'owner',
             status: 'unavailable',
             reason: 'noSiteCoordinates'
           }
@@ -260,13 +288,11 @@ describe('GetAnomalyAlertSummary', () => {
     });
 
     it('answers no location and no alert to a user without locations, reading only the locations', async () => {
-      const readLocations = jest.spyOn(locations, 'findByUserId');
-
       await expect(useCase.execute(owner)).resolves.toStrictEqual({
         totals: { now: 0, soon: 0 },
         locations: []
       });
-      expect(readLocations).toHaveBeenCalledWith(owner);
+      expect(locations.foundOwnedOrShared).toHaveLength(1);
       expect(anomalies.pestEmergenceReads).toBe(0);
       expect(weather.readCount).toBe(0);
     });
@@ -287,6 +313,89 @@ describe('GetAnomalyAlertSummary', () => {
     );
   });
 
+  describe('locations that others share', () => {
+    let garden: SharedGarden;
+
+    beforeEach(() => {
+      garden = new SharedGarden();
+      crops = new LivingCropsSetup(createUserId(garden.owner.id));
+      useCase = new GetAnomalyAlertSummary({
+        locationRepository: garden.locationRepository,
+        gardenAccess: garden.gardenAccess,
+        anomalyReadRepository: anomalies,
+        siteWeatherReader: weather,
+        listLocationLivingCrops: crops.useCase(),
+        clock
+      });
+    });
+
+    it('counts the crops of the owner in a shared location, marks it and adds it to the totals', async () => {
+      plantGrowing(garden.shared, [NOW_PEST, SOON_PEST]);
+      plantGrowing(garden.unshared, [NOW_PEST]);
+
+      const summary = await useCase.execute(garden.editor.id);
+
+      expect(summary.totals).toStrictEqual({ now: 1, soon: 1 });
+      expect(summary.locations).toHaveLength(2);
+      expect(summary.locations).toEqual(
+        expect.arrayContaining([
+          {
+            locationId: garden.shared.id,
+            permission: 'editor',
+            status: 'available',
+            now: 1,
+            soon: 1
+          },
+          {
+            locationId: garden.editorsOwn.id,
+            permission: 'owner',
+            status: 'available',
+            now: 0,
+            soon: 0
+          }
+        ])
+      );
+    });
+
+    it('marks a shared location without coordinates as unavailable', async () => {
+      const unlocated = LocationFactory.withoutCoordinates({
+        userId: createUserId(garden.owner.id)
+      });
+      garden.locationRepository.addToStorage(unlocated);
+      garden.share(unlocated, garden.editor);
+
+      const summary = await useCase.execute(garden.editor.id);
+
+      expect(summary.locations).toContainEqual({
+        locationId: unlocated.id,
+        permission: 'editor',
+        status: 'unavailable',
+        reason: 'noSiteCoordinates'
+      });
+    });
+
+    it('leaves the location out once the access ended', async () => {
+      await garden.endAccess();
+
+      const summary = await useCase.execute(garden.editor.id);
+
+      expect(summary.locations.map(({ locationId }) => locationId)).toEqual([
+        garden.editorsOwn.id
+      ]);
+    });
+
+    it('asks for the own locations and those that others share', async () => {
+      await useCase.execute(garden.editor.id);
+
+      expect(garden.locationRepository.foundOwnedOrShared).toEqual([
+        {
+          userId: garden.editor.id,
+          sharedIds: [garden.shared.id]
+        }
+      ]);
+    });
+  });
+
   describe('parity with the anomaly outlook of each location', () => {
     let remedies: RemedySummaryReaderMock;
     let outlookUseCase: GetLocationAnomalyOutlook;
@@ -300,7 +409,7 @@ describe('GetAnomalyAlertSummary', () => {
         category: 'physical'
       });
       outlookUseCase = new GetLocationAnomalyOutlook({
-        locationRepository: locations,
+        gardenAccess: gardenAccessOver({ locationRepository: locations }),
         anomalyReadRepository: anomalies,
         siteWeatherReader: weather,
         remedySummaryReader: remedies,
@@ -350,20 +459,33 @@ describe('GetAnomalyAlertSummary', () => {
       expect(summary).toStrictEqual({
         totals: { now: 3, soon: 2 },
         locations: [
-          { locationId: outdoor.id, status: 'available', ...expected.outdoor },
-          { locationId: indoor.id, status: 'available', ...expected.indoor },
+          {
+            locationId: outdoor.id,
+            permission: 'owner',
+            status: 'available',
+            ...expected.outdoor
+          },
+          {
+            locationId: indoor.id,
+            permission: 'owner',
+            status: 'available',
+            ...expected.indoor
+          },
           {
             locationId: greenhouse.id,
+            permission: 'owner',
             status: 'available',
             ...expected.greenhouse
           },
           {
             locationId: withoutForecast.id,
+            permission: 'owner',
             status: 'available',
             ...expected.withoutForecast
           },
           {
             locationId: unlocated.id,
+            permission: 'owner',
             status: 'unavailable',
             reason: 'noSiteCoordinates'
           }

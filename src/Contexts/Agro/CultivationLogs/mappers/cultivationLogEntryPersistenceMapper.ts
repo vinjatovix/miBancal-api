@@ -47,6 +47,9 @@ const snapshotsFromMongo = (document: MongoCultivationLogEntryDocument) => ({
   ...(notEmpty(document.originBedName) && {
     originBedName: document.originBedName
   }),
+  ...(document.originLocationId !== undefined && {
+    originLocationId: fromMongoId(document.originLocationId)
+  }),
   ...(document.cropsSnapshot !== undefined && {
     cropsSnapshot: document.cropsSnapshot.map((crop) => ({
       plantInstanceId: fromMongoId(crop.plantInstanceId),
@@ -67,6 +70,9 @@ const snapshotsToMongo = (primitives: CultivationLogEntryPrimitives) => ({
   }),
   ...(notEmpty(primitives.originBedName) && {
     originBedName: primitives.originBedName
+  }),
+  ...(primitives.originLocationId !== undefined && {
+    originLocationId: toMongoId(primitives.originLocationId)
   }),
   ...(primitives.cropsSnapshot !== undefined && {
     cropsSnapshot: primitives.cropsSnapshot.map((crop) => ({
@@ -92,6 +98,7 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         locationId: _locationId,
         locationName: _locationName,
         originBedName: _originBedName,
+        originLocationId: _originLocationId,
         cropsSnapshot: _cropsSnapshot,
         ...fields
       } = document;
@@ -125,6 +132,7 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         locationId: _locationId,
         locationName: _locationName,
         originBedName: _originBedName,
+        originLocationId: _originLocationId,
         cropsSnapshot: _cropsSnapshot,
         ...fields
       } = primitives;

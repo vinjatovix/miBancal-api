@@ -1,6 +1,6 @@
 # MODULE: REMINDERS SYSTEM
 
-version: 1.8.0
+version: 1.9.0
 source-spec: v1.5.0
 status: evolving
 
@@ -28,10 +28,10 @@ Persisting explicit reminder records (with statuses: `pending`, `completed`, `di
 
 ### 3.1 Reminder (Aggregate Root)
 
-Each Reminder is owned by one user and anchored to one of their beds, or to a set of crops in that bed.
+Each Reminder is owned by the owner of the garden and anchored to one of their beds, or to a set of crops in that bed.
 
 - `id`: UUID, sent by the client on creation; a reused id → `409`.
-- `userId`: UUID, the owner. Set from the authenticated user, never from the body.
+- `userId`: UUID, the owner of the bed. Set from the bed, never from the body, also when an editor of the location creates the reminder (§3.8).
 - `scope`: `'bed'` | `'crops'` (§4).
 - `bedId`: UUID of the anchoring bed.
 - `plantInstanceIds`: the crops the reminder covers, 1 to 1000 distinct UUIDs, in the order sent at creation less the crops released since (§6). Present exactly when `scope` is `'crops'`; a bed reminder has no such field at all. A single plant is a set of one. Never empty: a reminder dismissed because its crops left keeps the last ones.
@@ -41,6 +41,7 @@ Each Reminder is owned by one user and anchored to one of their beds, or to a se
 - `resolvedAt`: instant the reminder was completed or dismissed, stamped by the server. Present exactly when `status` is not `'pending'`.
 - `dismissedReason`: free text, trimmed, 1–200 characters. Present only when `status` is `'dismissed'`, and optional then.
 - `notes`: free text, trimmed, 1–1000 characters, optional.
+- `notesByOther`: stored as `true` when the current notes were written by someone else than the creator. Internal: only the export reads it (§3.8), and no answer of the API holds it.
 - `origin`: `'user'` | `'system'`, who made the reminder. Always present (§3.7).
 - `anomalySlug`: slug of the anomaly a `treatment` fights. Optional; never changes (§3.7).
 - `cause`: why the system made the reminder. Present exactly when `origin` is `'system'` (§3.7).
@@ -53,7 +54,7 @@ No field is ever stored or answered as `null`: an optional field without a value
 
 ### 3.2 Creation rules
 
-- The bed must be one of the owner's active beds; otherwise `404` (missing, foreign or soft-deleted). Seedbeds and indoor beds are accepted.
+- The bed must be active and one that the user can open: their own, or one of a location they edit. Otherwise `404` (missing, foreign or soft-deleted). Seedbeds and indoor beds are accepted.
 - For a crop reminder, `plantInstanceIds` holds 1 to 1000 distinct UUIDs (`400` otherwise: key `plantInstanceIds` for an empty or too long list, `plantInstanceIds.<index>: is repeated` for each repeat after its first occurrence). The bed is checked first; then the set is read in one query and every crop must be one of the owner's active crops (`404` when missing, foreign or removed, `not found`), live in the named bed (`400`, `must live in the reminder bed`) and still grow (`409` when harvested or dead, `no longer grows: it is harvested or dead`). The kinds are checked in that order and the first kind found is the answer, naming every crop of that kind as `plantInstanceIds.<index>` (its position in the sent set) and no crop of the other kinds. Crops of several species may share a set.
 - These checks run at creation only. A reminder whose crops are later removed or harvested, or whose bed is later soft-deleted, can still be read, resolved, reopened and deleted.
 - A new reminder is `pending`, at version `0`, with `origin: 'user'`.
@@ -81,16 +82,16 @@ One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carri
 
 ### 3.4 Deletion
 
-`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays.
+`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays. An editor deletes only the reminders they created: any other answers `403`, before the version is checked (§3.8).
 
 ### 3.5 Agenda
 
-`GET /api/v1/reminders` lists the owner's reminders, paginated, with no `ETag`:
+`GET /api/v1/reminders` lists the reminders of the user and those of the locations they edit, paginated, with no `ETag`. Each item holds `permission` (`owner` or `editor`) and `locationId`, where its bed is now, absent when the bed has none:
 
-- filters `status`, `type` (`eq`/`in`), `bedId`, `anomaly` (`eq`/`in`), the crop filter `filter[plantInstanceIds][has]` (reminders whose set holds the crop) or `filter[plantInstanceIds][hasAny]` (holds any of the crops, each reminder once; the list operators of [query-dsl-contract.md](query-dsl-contract.md)), the retired `filter[plantInstanceId]` being refused as an unknown field, and the due-day range `filter[scheduledDate][gte|lte]`, both bounds included, one bound or both ([query-dsl-contract.md §4.4](query-dsl-contract.md)); a start after the end gives an empty page;
+- filters `permission` (`eq`/`in`, `owner` and `editor`; both kinds without it), `status`, `type` (`eq`/`in`), `bedId`, `anomaly` (`eq`/`in`), the crop filter `filter[plantInstanceIds][has]` (reminders whose set holds the crop) or `filter[plantInstanceIds][hasAny]` (holds any of the crops, each reminder once; the list operators of [query-dsl-contract.md](query-dsl-contract.md)), the retired `filter[plantInstanceId]` being refused as an unknown field, and the due-day range `filter[scheduledDate][gte|lte]`, both bounds included, one bound or both ([query-dsl-contract.md §4.4](query-dsl-contract.md)); a start after the end gives an empty page;
 - sorted by `scheduledDate` (ascending when no `sort` is given, `desc` on request), with `_id` breaking ties in the same direction, so reminders due on the same day keep a stable order across pages.
 
-A reminder of another user answers `404` everywhere and never says whether it exists.
+A reminder that the user cannot open answers `404` everywhere and never says whether it exists.
 
 ### 3.6 Collection `reminders`
 
@@ -101,6 +102,7 @@ Created by the DDL-only migration `20261202120000-create-reminders-collection.js
 - **`reminders_userId_scheduledDate`** `{ userId: 1, scheduledDate: 1, _id: 1 }`: serves the agenda with no state filter, with its sort.
 - **`reminders_userId_anomalySlug_status_scheduledDate`** `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }`, partial on `{ anomalySlug: { $exists: true } }`: serves `filter[anomaly]`, with or without a state filter. Created by the DDL-only migration `20261202130000-create-reminders-anomaly-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it). The `scheduledDate, _id` suffix, added to the decided `{ userId, anomalySlug, status }`, lets the outlook's query (several anomalies, pending, by due day) take its sort from the index; only linked reminders enter it.
 - **`reminders_userId_plantInstanceIds_status_scheduledDate`** `{ userId: 1, plantInstanceIds: 1, status: 1, scheduledDate: 1, _id: 1 }`, multikey, partial on `{ plantInstanceIds: { $exists: true } }`: serves the crop reactions (the owner's pending reminders whose set holds any of some crops, §5 and §6 rules 1 and 2) and the agenda's `filter[plantInstanceIds][has|hasAny]` with or without a state filter. Created by the migration `20261209121000-replace-reminders-crop-index.js` (`up` reconciles it by name, comparing key and partial filter, and drops the single-crop index `reminders_userId_plantInstanceId_status_scheduledDate` of `20261208120000-create-reminders-crop-index.js`; `down` restores it). Only crop reminders enter it.
+- **`reminders_metadata_createdBy_userId`** `{ 'metadata.createdBy': 1, userId: 1 }` and **`reminders_metadata_updatedBy`** `{ 'metadata.updatedBy': 1 }`: serve the export and the erasure of an editor. Created by the migration `20261227120000-create-shared-work-indexes.js`.
 - **Conversion**: the schema migration `20261209120000-reminders-crop-sets.js` turned every stored `scope: 'instance'` reminder into `scope: 'crops'` with `plantInstanceIds: [<its crop>]`, version + 1, `metadata.updatedBy: 'system'` (so cached representations revalidate). Its `down` refuses, changing nothing, while any set holds more than one crop.
 - **`reminders_userId_bedId_status_scheduledDate`** `{ userId: 1, bedId: 1, status: 1, scheduledDate: 1, _id: 1 }`, not partial (every reminder has a bed): serves the reactions to the log and the bed dismissals (the owner's pending reminders of one bed, §5 and §6 rule 2) and the agenda's `filter[bedId]`. With a state filter the agenda takes its sort from the index; without one `status` stays unbounded, so the bed's reminders are read from the index and sorted in memory, a sort over one bed's reminders only. `status` stays before `scheduledDate` on purpose, so the dismissals never read a bed's resolved history. Created by the DDL-only migration `20261208130000-create-reminders-bed-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it).
 
@@ -134,6 +136,18 @@ Who writes each code: `actionLogged`, `anomalyRecovered` and `cause.followUp` (I
 - **Forward compatibility**: clients treat an unknown `cause.kind`, `outlookEntry`, `deferral.reason` or `resolutionCode` as unavailable (show it as "made / moved / closed by the system" without detail), as in the outlook ([location.md §3.1](location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y)). These lists may grow without a new version. `origin` is a closed pair.
 - **Storage**: `origin` always stored; the other four only when they have a value, never `null`. `cause.previousReminderId` is a UUID binary, `deferral.originalDate` a `YYYY-MM-DD` string. A DDL-only migration adds the by-anomaly index `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }` restricted to documents that carry `anomalySlug` (§3.6); the Iteration 79 migration is left as it ran. The local `reminders` collection held 0 documents on 2026-12-02, so no backfill is needed.
 
+### 3.8 Shared locations `[DELIVERED ([Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts))]`
+
+The owner and the editors of a location share the reminders of its beds.
+
+- **Access follows the bed**: an editor opens a reminder while its bed is active and stands in a location they edit. When the bed leaves the location, its reminders leave with it. The reminders of a deleted bed are readable only by the owner.
+- **Known limitation**: a crop reminder keeps the bed where it was planned when its crop is transplanted. If the crop leaves for a location that is not shared, the editor still sees and can change its reminder, also after the owner's work there completes it. If the crop arrives from one, the editor sees the crop but not its reminder. [Iteration 94e](../../roadmap.md#iteration-94e-proposal-unscheduled-crop-reminders-between-shared-and-unshared-locations) settles it before sharing is announced to users.
+- An editor creates, reads, edits, resolves and reopens as the owner does. They delete only the reminders they created, never those of the system.
+- `metadata.createdBy` and `metadata.updatedBy` name whoever acted. The reminder belongs to the owner.
+- The reactions of §5 and §6 use the owner of the garden, so the work that an editor logs updates the agenda exactly as the work of the owner.
+- **Export**: the reminders that a person created in the gardens of others are in their section `sharedReminders`, whether or not they still have access. Notes that someone else rewrote are left out, and so is a dismissal reason unless the person made the last change ([auth.md §3.7](auth.md)).
+- **Erasure**: the name of an erased editor becomes `deleted-account-holder` in the audit data, with version + 1.
+
 ---
 
 ## 4. EXPLICIT TARGET SCOPE (NO MAGIC NULLS)
@@ -159,7 +173,7 @@ System codes written by later iterations go to `resolutionCode`, never to `dismi
 
 A gardener logs the work done ([cultivation-logs.md](cultivation-logs.md)), and the agenda follows. Recording an entry stages `cultivation-log-entry.recorded` ([event-bus.md §3.2](event-bus.md)). The consumer `work-logged-reminder-update` (consumer worker) reads the entry from the log and reacts. The answer of the `POST` does not wait for it and does not change.
 
-The reaction to one entry is one transaction with its `processed_events` claim. It only touches reminders that are pending, belong to the same gardener and were planned before the entry was recorded. Each change is stamped by `system`, and the gardener can correct it afterwards (§3.7). The same entry never acts again.
+The reaction to one entry is one transaction with its `processed_events` claim. It only touches reminders that are pending, belong to the owner of the garden and were planned before the entry was recorded. Each change is stamped by `system`, and the gardener can correct it afterwards (§3.7). The same entry never acts again.
 
 ### 5.1 What an entry covers
 

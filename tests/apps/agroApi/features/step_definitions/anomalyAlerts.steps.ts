@@ -14,6 +14,7 @@ import {
 
 type AlertLocationBody = {
   locationId: string;
+  permission: string;
   status: string;
   now?: number;
   soon?: number;
@@ -95,7 +96,11 @@ Then(
 Then(
   'the anomaly alerts of site {string} should be {int} now and {int} soon',
   async function (this: AgroWorld, name: string, now: number, soon: number) {
-    assert.deepEqual(await alertsOfSite(this, name), {
+    const { permission: _permission, ...alerts } = await alertsOfSite(
+      this,
+      name
+    );
+    assert.deepEqual(alerts, {
       locationId: siteIdOf(this, name),
       status: 'available',
       now,
@@ -107,7 +112,11 @@ Then(
 Then(
   'the anomaly alerts of site {string} should be unavailable because {string}',
   async function (this: AgroWorld, name: string, reason: string) {
-    assert.deepEqual(await alertsOfSite(this, name), {
+    const { permission: _permission, ...alerts } = await alertsOfSite(
+      this,
+      name
+    );
+    assert.deepEqual(alerts, {
       locationId: siteIdOf(this, name),
       status: 'unavailable',
       reason
@@ -124,6 +133,13 @@ Then(
       ),
       namesOf(names).map((name) => siteIdOf(this, name))
     );
+  }
+);
+
+Then(
+  'the anomaly alerts of site {string} should have the permission {string}',
+  async function (this: AgroWorld, name: string, permission: string) {
+    assert.equal((await alertsOfSite(this, name)).permission, permission);
   }
 );
 

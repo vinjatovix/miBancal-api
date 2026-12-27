@@ -5,14 +5,16 @@ import type {
   CultivationLogType
 } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type { GardenReach } from '../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
+import type { GardenAuthor } from '../../../../../src/Contexts/Agro/shared/domain/GardenAuthor.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 import type { CalendarDate } from '../../../../../src/shared/domain/value-objects/CalendarDate.js';
 
 export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRepository {
-  readonly findPageOwnedBy = jest.fn<
+  readonly findPageSeenFrom = jest.fn<
     Promise<CultivationLogPage>,
-    [userId: string, query: CultivationLogPageQuery]
+    [reach: GardenReach, query: CultivationLogPageQuery]
   >();
 
   readonly laterThanQueries: {
@@ -40,6 +42,10 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
     return Promise.resolve(isOwned && this.storage.delete(id));
   }
 
+  findOfAnyOwnerById(id: string): Promise<Nullable<CultivationLogEntry>> {
+    return Promise.resolve(this.storage.get(id) ?? null);
+  }
+
   findOwnedById(
     id: string,
     userId: string
@@ -57,6 +63,17 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
   findAllOwnedBy(userId: string): Promise<CultivationLogEntry[]> {
     return Promise.resolve(
       this.stored().filter((entry) => entry.userId === userId)
+    );
+  }
+
+  findAllRecordedForOthersBy({
+    userId,
+    username
+  }: GardenAuthor): Promise<CultivationLogEntry[]> {
+    return Promise.resolve(
+      this.stored().filter(
+        (entry) => entry.userId !== userId && entry.recordedBy === username
+      )
     );
   }
 

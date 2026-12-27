@@ -6,6 +6,18 @@ import type { Bed } from '../../entities/Bed.js';
 import type { BedFilter } from '../../entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../entities/types/BedPrimitives.js';
 
+/** Locations of one owner that the access rule opened to someone else. */
+export type SharedLocations = {
+  ownerId: string;
+  locationIds: readonly string[];
+};
+
+/** The id of a bed and its owner, without loading the bed. */
+export type BedRef = {
+  id: string;
+  ownerId: string;
+};
+
 export interface BedRepository {
   /** A bed of any owner, deleted ones included. */
   findById(id: string): Promise<Nullable<Bed>>;
@@ -14,6 +26,12 @@ export interface BedRepository {
   findActiveOfAnyOwnerById(id: string): Promise<Nullable<Bed>>;
   /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; missing or deleted beds are left out. */
   findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<Bed[]>;
+  /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; deleted beds are included and missing ones left out. */
+  findOfAnyOwnerByIds(ids: readonly string[]): Promise<Bed[]>;
+  /** The active beds that each owner has in their own `locationIds`; only the access rule may call it. */
+  findActiveRefsBySharedLocations(
+    shared: readonly SharedLocations[]
+  ): Promise<BedRef[]>;
   /** Active beds of the location owned by `userId`; deleted beds, beds of other locations or foreign ones are left out. */
   findActiveByLocation(locationId: string, userId: string): Promise<Bed[]>;
   /** Active beds of the owner among `ids`; missing, deleted or foreign ones are left out. */

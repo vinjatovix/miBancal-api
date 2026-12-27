@@ -2,18 +2,34 @@ import type { PaginatedResult } from '../../../../../../shared/domain/query/inte
 import type { QueryOptions } from '../../../../../../shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../../shared/domain/types/Nullable.js';
 import type { WriteOutcome } from '../../../../../shared/domain/repositories/WriteOutcome.js';
+import type { BedReach } from '../../../../LocationSharing/domain/GardenReach.js';
+import type { GardenAuthor } from '../../../../shared/domain/GardenAuthor.js';
 import type { Reminder } from '../../entities/Reminder.js';
 import type { ReminderFilter } from '../../entities/types/ReminderFilter.js';
 import type { ReminderPrimitives } from '../../entities/types/ReminderPrimitives.js';
 
+export type ReminderListOptions = Partial<QueryOptions<ReminderFilter>>;
+
 export interface ReminderRepository {
   create(reminder: Reminder): Promise<void>;
-  findOwnedById(id: string, userId: string): Promise<Nullable<Reminder>>;
-  listOwned(
-    options: QueryOptions<ReminderFilter>
+  /**
+   * A reminder of any owner. Nothing about it can be shown or changed before
+   * the access rule accepts the reader.
+   */
+  findOfAnyOwnerById(id: string): Promise<Nullable<Reminder>>;
+  /** The filter narrows the reach and never widens it. */
+  listWithin(
+    reach: BedReach,
+    options: ReminderListOptions
   ): Promise<PaginatedResult<Reminder>>;
   /** Every reminder of the owner, whatever its status, in no particular order. */
   findAllOwnedBy(userId: string): Promise<Reminder[]>;
+  /**
+   * What the person planned in the gardens of others, in no particular order.
+   * The system signs with a text that an account could hold, so its reminders
+   * are left out by their origin.
+   */
+  findAllPlannedForOthersBy(author: GardenAuthor): Promise<Reminder[]>;
   findPendingForBed(userId: string, bedId: string): Promise<Reminder[]>;
   findPendingForCrops(
     userId: string,

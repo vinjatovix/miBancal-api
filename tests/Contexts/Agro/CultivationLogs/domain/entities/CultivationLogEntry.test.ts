@@ -8,11 +8,16 @@ import {
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
-import type { CropSnapshot } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import type {
+  CropSnapshot,
+  TransplantDetails
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import {
   LOG_NOTES_MAX_LENGTH,
   ReportedWork
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/value-objects/ReportedWork.js';
+import { randomLocationId } from '../../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
+import type { GardenReach } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
@@ -124,6 +129,150 @@ describe('CultivationLogEntry', () => {
     });
   });
 
+  describe('the trace of an entry', () => {
+    it('keeps the author, the location that a crop left and the version', () => {
+      const stored = CultivationLogEntryMother.betweenLocations({
+        recordedBy: 'deleted-account-holder',
+        version: 1
+      }).toPrimitives();
+
+      const entry = CultivationLogEntry.fromPrimitives(stored);
+
+      expect(entry.toPrimitives()).toStrictEqual(stored);
+      expect(entry.recordedBy).toBe('deleted-account-holder');
+      expect(entry.originLocationId).toBe(stored.originLocationId);
+      expect(entry.originLocationName).toBe(stored.originLocationName);
+      expect(entry.version).toBe(1);
+    });
+
+    it('names no author for an old entry and reads it as the first version', () => {
+      const entry = CultivationLogEntryMother.withoutOptionalFields();
+
+      expect(entry.recordedBy).toBeUndefined();
+      expect(entry.version).toBe(0);
+    });
+  });
+
+  describe('what a reader sees of an entry', () => {
+    const elsewhere = randomLocationId();
+    const move = CultivationLogEntryMother.betweenLocations({ version: 1 });
+    const {
+      bedName,
+      locationId = null,
+      locationName,
+      originBedName,
+      originLocationId = '',
+      originLocationName,
+      notes,
+      details,
+      version: _version,
+      ...common
+    } = move.toPrimitives();
+    const beds = details as TransplantDetails;
+
+    const editorOf = (
+      ownerId: string,
+      ...locationIds: (string | null)[]
+    ): GardenReach => ({
+      ownerId: randomUserId(),
+      shared: [{ ownerId, locationIds: locationIds.map((id) => id ?? '') }]
+    });
+
+    it('shows everything to the owner', () => {
+      expect(move.seenFrom({ ownerId: move.userId, shared: [] })).toStrictEqual(
+        {
+          kind: 'complete',
+          fields: move.toPrimitives()
+        }
+      );
+    });
+
+    it('shows everything of work that moved no crop to an editor of its location', () => {
+      const entry = CultivationLogEntryMother.forCrop({ locationId });
+
+      expect(
+        entry.seenFrom(editorOf(entry.userId, elsewhere, locationId))
+      ).toStrictEqual({ kind: 'complete', fields: entry.toPrimitives() });
+    });
+
+    it('shows everything of a transplant to an editor of both locations', () => {
+      expect(
+        move.seenFrom(editorOf(move.userId, originLocationId, locationId))
+      ).toStrictEqual({ kind: 'complete', fields: move.toPrimitives() });
+    });
+
+    it('shows only the arrival to an editor of the destination', () => {
+      expect(move.seenFrom(editorOf(move.userId, locationId))).toStrictEqual({
+        kind: 'arrival',
+        fields: {
+          ...common,
+          bedName,
+          locationId,
+          locationName,
+          notes,
+          details: { toBedId: beds.toBedId }
+        }
+      });
+    });
+
+    it('shows only the arrival when the entry states no origin', () => {
+      const old = CultivationLogEntryMother.of(
+        { type: 'transplant', scope: 'instance' },
+        { locationId }
+      );
+
+      expect(old.seenFrom(editorOf(old.userId, locationId))?.kind).toBe(
+        'arrival'
+      );
+    });
+
+    it('shows only the departure, from its origin, to an editor of the origin', () => {
+      expect(
+        move.seenFrom(editorOf(move.userId, originLocationId))
+      ).toStrictEqual({
+        kind: 'departure',
+        fields: {
+          ...common,
+          bedId: beds.fromBedId,
+          bedName: originBedName,
+          locationId: originLocationId,
+          locationName: originLocationName,
+          details: { fromBedId: beds.fromBedId }
+        }
+      });
+    });
+
+    it('shows the departure also when the destination has no location', () => {
+      const {
+        locationId: _locationId,
+        locationName: _name,
+        ...stored
+      } = move.toPrimitives();
+      const entry = CultivationLogEntry.fromPrimitives(stored);
+
+      expect(
+        entry.seenFrom(editorOf(entry.userId, originLocationId))?.kind
+      ).toBe('departure');
+    });
+
+    it.each<[string, () => GardenReach]>([
+      ['someone with no access', () => editorOf(move.userId, elsewhere)],
+      [
+        'an editor whose access comes from another owner',
+        () => editorOf(randomUserId(), originLocationId, locationId)
+      ],
+      ['the owner who asks only for shared places', () => ({ shared: [] })]
+    ])('shows nothing to %s', (_label, reachOf) => {
+      expect(move.seenFrom(reachOf())).toBeNull();
+    });
+
+    it('shows an entry without a location only to its owner', () => {
+      const entry = CultivationLogEntryMother.forBed({ locationId: null });
+
+      expect(entry.seenFrom(editorOf(entry.userId, locationId))).toBeNull();
+    });
+  });
+
   describe('reporting work before anything is read', () => {
     const report = (
       overrides: Parameters<typeof CultivationLogEntryMother.input>[1]
@@ -218,6 +367,7 @@ describe('CultivationLogEntry', () => {
         ...given
       } = CultivationLogEntryMother.input(BED_WATERING);
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -253,6 +403,7 @@ describe('CultivationLogEntry', () => {
       ];
 
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -290,6 +441,7 @@ describe('CultivationLogEntry', () => {
       ];
 
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -319,6 +471,7 @@ describe('CultivationLogEntry', () => {
       } = CultivationLogEntryMother.input(BED_WATERING);
 
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -341,6 +494,7 @@ describe('CultivationLogEntry', () => {
       } = CultivationLogEntryMother.input(BED_WATERING);
 
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -487,6 +641,7 @@ describe('CultivationLogEntry', () => {
       const input = CultivationLogEntryMother.input(kind);
 
       return CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: randomBedId(),
@@ -589,6 +744,7 @@ describe('CultivationLogEntry', () => {
       const input = CultivationLogEntryMother.input(BED_HARVEST, overrides);
 
       return CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(input.bedId ?? ''),
@@ -663,6 +819,7 @@ describe('CultivationLogEntry', () => {
       overrides: Parameters<typeof CultivationLogEntryMother.input>[1] = {}
     ): CultivationLogEntry =>
       CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: randomBedId(),
@@ -775,6 +932,7 @@ describe('CultivationLogEntry', () => {
       });
 
       return CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(input.bedId ?? ''),
@@ -827,6 +985,7 @@ describe('CultivationLogEntry', () => {
         });
 
         const entry = CultivationLogEntry.record({
+          recordedBy: CultivationLogEntryMother.AUTHOR,
           id: randomCultivationLogEntryId(),
           userId: randomUserId(),
           bedId: createBedId(input.bedId ?? ''),

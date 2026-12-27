@@ -1105,5 +1105,109 @@ describe('MongoBedRepository', () => {
         []
       );
     });
+
+    it('finds deleted ones too when asked for any state', async () => {
+      const foreign = BedFactory.create();
+      const deleted = BedFactory.randomDeleted();
+      await repository.saveMany([foreign, deleted, BedFactory.create()]);
+
+      const found = await repository.findOfAnyOwnerByIds([
+        foreign.id,
+        foreign.id,
+        deleted.id,
+        randomBedId()
+      ]);
+
+      expect(new Set(found.map(({ id }) => id))).toEqual(
+        new Set([foreign.id, deleted.id])
+      );
+      expect(found).toHaveLength(2);
+      await expect(repository.findOfAnyOwnerByIds([])).resolves.toEqual([]);
+    });
+
+    it('sees a bed stored by the transaction it runs in', async () => {
+      const bed = BedFactory.create();
+
+      const found = await unitOfWork.run(async () => {
+        await repository.save(bed);
+        return repository.findOfAnyOwnerByIds([bed.id]);
+      });
+
+      expect(found.map(({ id }) => id)).toEqual([bed.id]);
+    });
+  });
+
+  describe('beds of shared locations', () => {
+    it('answers the active beds that each owner has in their own locations', async () => {
+      const [first, second, kept] = [
+        random.uuid(),
+        random.uuid(),
+        random.uuid()
+      ];
+      const [owner, otherOwner] = [randomUserId(), randomUserId()];
+      const inFirst = BedFactory.create({ userId: owner, locationId: first });
+      const inSecond = BedFactory.create({
+        userId: otherOwner,
+        locationId: second
+      });
+      await repository.saveMany([
+        inFirst,
+        inSecond,
+        BedFactory.create({ userId: owner, locationId: kept }),
+        BedFactory.create({ userId: owner, locationId: second }),
+        BedFactory.create({ userId: owner, locationId: null }),
+        BedFactory.randomDeleted({ userId: owner, locationId: first })
+      ]);
+
+      const refs = await repository.findActiveRefsBySharedLocations([
+        { ownerId: owner, locationIds: [first] },
+        { ownerId: otherOwner, locationIds: [second] }
+      ]);
+
+      expect(new Set(refs)).toEqual(
+        new Set([
+          { id: inFirst.id, ownerId: owner },
+          { id: inSecond.id, ownerId: otherOwner }
+        ])
+      );
+    });
+
+    it('finds nothing in a location paired with another owner', async () => {
+      const bed = BedFactory.create({ locationId: random.uuid() });
+      await repository.save(bed);
+
+      await expect(
+        repository.findActiveRefsBySharedLocations([
+          { ownerId: randomUserId(), locationIds: [bed.locationId ?? ''] }
+        ])
+      ).resolves.toEqual([]);
+    });
+
+    it('asks nothing when no location is shared', async () => {
+      const find = jest.spyOn(Collection.prototype, 'find');
+
+      try {
+        await expect(
+          repository.findActiveRefsBySharedLocations([])
+        ).resolves.toEqual([]);
+        expect(find).not.toHaveBeenCalled();
+      } finally {
+        find.mockRestore();
+      }
+    });
+
+    it('reads the beds of several owners without scanning the collection', async () => {
+      const stages = await planOfTheOnlyFind('beds', () =>
+        repository.findActiveRefsBySharedLocations(
+          Array.from({ length: 3 }, () => ({
+            ownerId: randomUserId(),
+            locationIds: [random.uuid(), random.uuid()]
+          }))
+        )
+      );
+
+      expect(stages.map(({ stage }) => stage)).toContain('IXSCAN');
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+    });
   });
 });

@@ -9,6 +9,7 @@ import { Email } from '../../../shared/domain/valueObject/index.js';
 import { buildLogger } from '../../../shared/plugins/index.js';
 import { User } from '../../domain/entities/User.js';
 import type { AuthRepository } from '../../domain/repositories/interfaces/AuthRepository.js';
+import { RESERVED_USERNAME } from '../../domain/reservedUsername.js';
 import {
   deriveUsernameBase,
   usernameWithSuffix
@@ -225,7 +226,7 @@ export class ProviderUserResolver {
 
   /**
    * The base derived from the email, then a few random 4-digit variants,
-   * then one with 8 random hex characters.
+   * then one with 8 random hex characters. The reserved name is skipped.
    */
   private usernameCandidates(email: Email): Username[] {
     const base = deriveUsernameBase(email);
@@ -234,7 +235,7 @@ export class ProviderUserResolver {
     );
 
     return [
-      new Username(base),
+      ...(base === RESERVED_USERNAME ? [] : [new Username(base)]),
       ...numbered,
       usernameWithSuffix(base, randomBytes(4).toString('hex'))
     ];

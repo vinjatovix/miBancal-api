@@ -4,6 +4,7 @@ import type { ReminderPrimitives } from '../../../../../../src/Contexts/Agro/Rem
 import type { PlannedReminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderProps.js';
 import type { ReminderType } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 import { randomReminderId } from '../../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
+import { SYSTEM_ACTOR } from '../../../../../../src/Contexts/Agro/Reminders/domain/systemActor.js';
 import { DismissalReason } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/DismissalReason.js';
 import { ReminderAnomalySlug } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderAnomalySlug.js';
 import { ReminderNotes } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderNotes.js';
@@ -454,6 +455,33 @@ describe('Reminder', () => {
       expect(reminder.notes).toBe('new');
     });
 
+    it('should mark the notes that someone other than the creator writes', () => {
+      const reminder = ReminderMother.withNotes('old');
+
+      reminder.changeNotes(ReminderNotes.create('new'), ACTOR, AT);
+
+      expect(reminder.toPrimitives().notesByOther).toBe(true);
+    });
+
+    it.each([
+      ['the creator writes them again', ReminderNotes.create('mine')],
+      ['they are removed', null]
+    ])('should drop that mark when %s', (_case, notes) => {
+      const reminder = ReminderMother.withNotes('old', { notesByOther: true });
+
+      reminder.changeNotes(notes, ReminderMother.ACTOR, AT);
+
+      expect(reminder.toPrimitives()).not.toHaveProperty('notesByOther');
+    });
+
+    it('should keep that mark when another field changes', () => {
+      const reminder = ReminderMother.withNotes('old', { notesByOther: true });
+
+      reminder.reschedule(day('2026-12-20'), ReminderMother.ACTOR, AT);
+
+      expect(reminder.toPrimitives().notesByOther).toBe(true);
+    });
+
     it('should remove the notes with null', () => {
       const reminder = ReminderMother.withNotes('old');
 
@@ -494,6 +522,21 @@ describe('Reminder', () => {
       );
 
       expect(changedPaths(before, reminder.toPrimitives())).toEqual([]);
+    });
+  });
+
+  describe('who created it', () => {
+    it('should name only the person who planned it', () => {
+      const reminder = ReminderMother.pendingForBed();
+
+      expect(reminder.createdByPerson(ReminderMother.ACTOR)).toBe(true);
+      expect(reminder.createdByPerson(ACTOR)).toBe(false);
+    });
+
+    it('should not take the system for a person with its name', () => {
+      const reminder = ReminderMother.systemFollowUp(randomReminderId());
+
+      expect(reminder.createdByPerson(SYSTEM_ACTOR)).toBe(false);
     });
   });
 

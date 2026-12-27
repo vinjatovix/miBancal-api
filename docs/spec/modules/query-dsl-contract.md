@@ -141,6 +141,7 @@ Each resource declares its filter fields and their type; a field accepts the ope
 | boolean    | `eq`                                             | `true` or `false`                |
 | day range  | `gte`, `lte` or both                             | a real calendar day `YYYY-MM-DD` |
 
+- **`filter[permission]`** ([Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts)): an enumerated field with `owner` and `editor`, only in `GET /reminders` and `GET /cultivation-log-entries`. It keeps the items of the user's own garden or those of the locations shared with them. It selects the scope of the query and matches no stored field. Without it, the list mixes both.
 - **One operator per field**: a field with no operator or with more than one operator answers `400` (`"Use one operator per field"` at `filter.<field>`). The day-range field is the one exception: it takes `gte`, `lte` or both, both bounds included; with no bound it answers `400` (`"Use 'gte', 'lte' or both"` at `filter.<field>`). A start after the end is not an error: it matches nothing.
 - **Hints**: `has`/`hasAny` on a text, identifier or enumerated field answers `"Use 'in' to match any of several values"`; `in` on a list field answers `"Use 'hasAny' to match any of several values"`; a comma in `eq` or `has` gives the same hints.
 - **List values** (`in`, `hasAny`): a comma-separated string or a repeated key; entries trimmed, blanks dropped, 1–50 entries left; an invalid entry is reported at its index (`filter.lifeCycle.in.1`).

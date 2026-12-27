@@ -2071,7 +2071,8 @@ paths:
         - Locations
       summary: Pest and disease outlook of a location and the crops it threatens
       description: >
-        For the location's owner. Lists every active pest whose sheet holds an
+        For the owner and the editors of the location, with the same content.
+        Lists every active pest whose sheet holds an
         emergence model, with the degree days accumulated at the site since the
         model's count-from day in the current season and, for each flight of the
         season, its state and, for each of its thresholds, the day it was
@@ -2129,8 +2130,9 @@ paths:
         How many pests and diseases threaten the user's crops now or soon, per
         location
       description: >
-        For the authenticated user. Lists every location of the user that is not
-        deleted, ordered by name (case and accents ignored), then by id,
+        For the authenticated user. Lists every location that they own or that
+        is shared with them and is not deleted; `permission` tells which. Own
+        and shared ones come together, ordered by name (case and accents ignored), then by id,
         including locations with nothing to report. For each location with
         coordinates it gives how many distinct anomalies of its anomaly outlook
         (`GET /api/v1/locations/{id}/anomaly-outlook`) have attention `now` and
@@ -2156,7 +2158,7 @@ paths:
         - bearerAuth: []
       responses:
         '200':
-          description: Alert counts of the user's locations.
+          description: Alert counts of the own and shared locations.
           content:
             application/json:
               schema:
@@ -3642,8 +3644,11 @@ paths:
         them (deleted gardens and beds, ended crops, reminders in every status).
         It also lists both sides of the shared locations: those of other people
         the user can edit, the invitations received, the editors of the user's
-        own locations and the emails invited to them. The content of a location
-        of another person is never included. Catalog plants appear by reference
+        own locations and the emails invited to them. The work that the user did
+        in the gardens of others comes apart, in `sharedCultivationLogEntries`
+        and `sharedReminders`, whether or not they still have access, and
+        without the names of the garden, its beds or any other person. Nothing
+        else of a location of another person is included. Catalog plants appear by reference
         (id and names). Credentials, email tokens, external provider account ids
         and document versions are never included. Computed on each request and
         never stored; no pagination, no ETag, and marked so that no cache keeps
@@ -4365,10 +4370,14 @@ paths:
     get:
       tags:
         - Reminders
-      summary: List the owner's reminders
+      summary: List the reminders of the user and of the shared locations
       description: >
-        Owner-scoped and paginated. Read from storage; nothing is computed on
-        read. Without `sort`, reminders come by `scheduledDate` ascending.
+        The user's own reminders, and those of the active beds of the locations
+        that others share with them. The bed decides: a reminder follows its bed
+        to another location, and only the owner sees those of a deleted bed. A
+        filter by a bed or a crop that the user cannot open returns an empty
+        page. `permission` tells own (`owner`) from shared (`editor`) reminders,
+        and `filter[permission]` asks for one kind. Read from storage; nothing is computed on read. Without `sort`, reminders come by `scheduledDate` ascending.
         Reminders due on the same day keep a stable order across pages.
         `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]` bound the
         due day, both bounds included; a start after the end returns an empty
@@ -4418,7 +4427,12 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: '#/components/schemas/Reminder'
+                      description: Marked as own or shared for the user who reads.
+                      allOf:
+                        - $ref: '#/components/schemas/Reminder'
+                        - type: object
+                          required:
+                            - permission
                   pagination:
                     $ref: '#/components/schemas/PaginationResponse'
         '400':
@@ -4438,9 +4452,10 @@ paths:
         - Reminders
       summary: Plan a reminder
       description: >
-        Owner-scoped. The bed must be one of the owner's active beds and, for a
-        crop reminder, every crop must be one of the owner's active crops,
-        living in that bed and still growing. A missing, foreign or soft-deleted
+        The bed must be an active bed of the user or of a location shared with
+        them. The reminder belongs to the owner of that bed (`userId`), and
+        `metadata.createdBy` names who planned it. For a crop reminder, every
+        crop must be an active crop that the user can open, living in that bed and still growing. A missing, foreign or soft-deleted
         bed → 404, before any crop is checked. Missing, foreign or removed crops
         → 404; crops in another bed → 400; harvested or dead crops → 409; in
         that order, each refusal naming every crop of its kind as
@@ -4490,6 +4505,10 @@ paths:
       tags:
         - Reminders
       summary: Get a reminder by id
+      description: >
+        Open to the owner of the garden and, while its bed is active and in a
+        location shared with them, to its editors. `userId` is the owner of the
+        garden, whoever planned the reminder. For anyone else → 404.
       security:
         - bearerAuth: []
       parameters:
@@ -4526,7 +4545,8 @@ paths:
         - Reminders
       summary: Resolve, reopen or edit a reminder
       description: >
-        Check order: authentication, If-Match, then request validation.
+        Open to the owner and to the editors of the location where the bed is
+        now, under the same rules; `metadata.updatedBy` names who did it. Check order: authentication, If-Match, then request validation.
         `origin`, `cause`, `anomalySlug`, `deferral` or `resolutionCode` in the
         body → 400. A change of `type` to a different value on a reminder that
         is system-made or carries an `anomalySlug` → 409.
@@ -4576,8 +4596,11 @@ paths:
         - Reminders
       summary: Delete a reminder
       description: >
-        Removes the reminder permanently, whatever its state. Check order:
-        authentication, If-Match, then request validation. No query, no body.
+        Removes the reminder permanently, whatever its state. The owner of the
+        garden deletes any reminder. An editor deletes only those they created;
+        any other one that they can see, also one made by the system → 403.
+        Check order: authentication, presence of If-Match, request validation,
+        404, 403, then 412. No query, no body.
       security:
         - bearerAuth: []
       parameters:
@@ -4590,6 +4613,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '412':
@@ -4608,9 +4633,13 @@ paths:
     get:
       tags:
         - CultivationLogEntries
-      summary: List the owner's cultivation log
+      summary: List the cultivation log of the user and of the shared locations
       description: >
-        Owner-scoped. Entries come by `date`, then by `recordedAt`, then by
+        The user's own entries, and those of the locations that others share
+        with them, each as `GET /cultivation-log-entries/{id}` answers it and
+        with `permission`, which tells own (`owner`) from shared (`editor`);
+        `filter[permission]` asks for one kind.
+        Entries come by `date`, then by `recordedAt`, then by
         `id`, newest first unless `sort[date]=asc`; the direction applies to the
         three. The log is paged by cursor: send `nextCursor` of a page as
         `pagination[cursor]` to read what follows it. The last page has no
@@ -4619,7 +4648,9 @@ paths:
         entries recorded or deleted meanwhile never repeat or skip others. A
         cursor may be used with other filters, but only with the direction it
         was given for. `filter[bedId]` matches the entries of the bed and those
-        of the crops that were in it; a transplant matches its destination.
+        of the crops that were in it; a transplant matches the `bedId` of its
+        answer, which is its destination unless an editor can only open the
+        origin.
       security:
         - bearerAuth: []
       parameters:
@@ -4673,17 +4704,20 @@ paths:
         - CultivationLogEntries
       summary: Record work done in the garden
       description: >
-        Owner-scoped. An entry is never edited: a mistake is corrected by
+        For the garden of the user, or for a location shared with them: the
+        entry belongs to the owner of the garden and names in `recordedBy` who
+        recorded it. An entry is never edited: a mistake is corrected by
         deleting it and recording it again. With scope `bed`, `bedId` is
-        required and names one of the owner's active beds. With scope
+        required and names an active bed that the user can open. With scope
         `instance`, `plantInstanceId` is required, `bedId` is refused and the
         bed is the one the crop was in on `date`. `plantId` is required for the
         harvest of a bed, optional for the pruning of a bed and refused
         otherwise. A day that has not started, a day the crop was in no bed, a
         plant, garden input or anomaly that is not active, or a treatment target
         incompatible with the anomaly's category (e.g. `pest` target for a
-        `disease` anomaly) → 400. A bed or a crop that is missing or not the
-        owner's → 404. An id in use → 409.
+        `disease` anomaly) → 400. A bed or a crop that is missing or that
+        the user cannot open → 404; for an editor, also a crop on a day when it
+        stood in a location not shared with them. An id in use → 409.
       security:
         - bearerAuth: []
       requestBody:
@@ -4724,8 +4758,15 @@ paths:
         - CultivationLogEntries
       summary: Get an entry of the cultivation log by id
       description: >
-        A missing entry or another user's entry → 404. The `ETag` names the
-        instant of recording and never changes.
+        The owner of the garden and the editors of the location that the entry
+        states can read it. A missing entry, or one that the user cannot see →
+        404. A transplant leaves out the side that an editor cannot open: with
+        only the destination shared, `originBedName` and `details.fromBedId`
+        are absent; with only the origin shared, the entry tells that the crop
+        left, with the origin as its bed and location and without
+        `details.toBedId` and `notes`. The `ETag` names the instant of
+        recording, and changes only when the account of the author is erased.
+        An answer that leaves out a side has no `ETag`.
       security:
         - bearerAuth: []
       parameters:
@@ -4762,8 +4803,11 @@ paths:
         - CultivationLogEntries
       summary: Delete an entry of the cultivation log
       description: >
-        Removes the entry for good and changes nothing else. An entry has a
-        single version, so no `If-Match` is needed. No query, no body.
+        Removes the entry for good and changes nothing else. The owner of the
+        garden deletes any entry. An editor deletes only those they recorded;
+        any other one that they can see, or one of which they see only that the
+        crop left, → 403. Nobody can edit an entry, so no `If-Match` is needed.
+        No query, no body.
       security:
         - bearerAuth: []
       parameters:
@@ -4775,6 +4819,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '413':
@@ -9997,16 +10043,25 @@ components:
         - locations
       properties:
         totals:
-          description: Sums of the counts of the available locations.
+          description: >-
+            Sums of the counts of the available locations, own and shared.
           allOf:
             - $ref: '#/components/schemas/AnomalyAlertCounts'
         locations:
           type: array
           description: >
-            Every location of the user that is not deleted, ordered by name
+            Every own and shared location that is not deleted, ordered by name
             (case and accents ignored), then by id.
           items:
             $ref: '#/components/schemas/AnomalyAlertLocation'
+    LocationPermission:
+      type: string
+      description: >
+        Whether the garden of the item belongs to the user who reads (`owner`)
+        or is shared with them (`editor`).
+      enum:
+        - owner
+        - editor
     AnomalyAlertCounts:
       type: object
       additionalProperties: false
@@ -10040,6 +10095,7 @@ components:
       additionalProperties: false
       required:
         - locationId
+        - permission
         - status
         - now
         - soon
@@ -10047,6 +10103,8 @@ components:
         locationId:
           type: string
           format: uuid
+        permission:
+          $ref: '#/components/schemas/LocationPermission'
         status:
           type: string
           enum:
@@ -10068,12 +10126,15 @@ components:
       additionalProperties: false
       required:
         - locationId
+        - permission
         - status
         - reason
       properties:
         locationId:
           type: string
           format: uuid
+        permission:
+          $ref: '#/components/schemas/LocationPermission'
         status:
           type: string
           enum:
@@ -12866,12 +12927,25 @@ components:
         - metadata
         - version
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        locationId:
+          type: string
+          format: uuid
+          description: >
+            Location where the bed is now. Present only in the items of the
+            list, and absent when the bed has no location. For a deleted bed,
+            the last location that it had.
         id:
           type: string
           format: uuid
         userId:
           type: string
           format: uuid
+          description: >
+            Owner of the garden, whoever planned the reminder.
         scope:
           $ref: '#/components/schemas/ReminderScope'
         bedId:
@@ -13083,6 +13157,19 @@ components:
           properties:
             eq:
               $ref: '#/components/schemas/ReminderAnomalySlug'
+            in:
+              $ref: '#/components/schemas/FilterTextList'
+        permission:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          description: >-
+            Only own items (`owner`) or only those that others share with the
+            user (`editor`). Both kinds when absent.
+          properties:
+            eq:
+              $ref: '#/components/schemas/LocationPermission'
             in:
               $ref: '#/components/schemas/FilterTextList'
     ReminderListSort:
@@ -13487,6 +13574,8 @@ components:
         - receivedInvitations
         - locationEditors
         - invitedEmails
+        - sharedCultivationLogEntries
+        - sharedReminders
       properties:
         exportedAt:
           type: string
@@ -13570,6 +13659,23 @@ components:
             the email has an account.
           items:
             $ref: '#/components/schemas/ExportedInvitedEmail'
+        sharedCultivationLogEntries:
+          type: array
+          description: >
+            The entries that the user recorded in the gardens of others, by
+            `date`, then by `recordedAt` and then by `id`. An entry leaves this
+            list when the owner of the garden deletes it or their account.
+          items:
+            $ref: '#/components/schemas/ExportedSharedCultivationLogEntry'
+        sharedReminders:
+          type: array
+          description: >
+            The reminders that the user created in the gardens of others, by
+            `createdAt` and then by `id`, as they are now. `notes` is present
+            only while the user wrote the current ones, and `dismissedReason`
+            only if the user made the last change.
+          items:
+            $ref: '#/components/schemas/ExportedReminder'
     ExportedAccount:
       type: object
       additionalProperties: false
@@ -14003,6 +14109,58 @@ components:
         originBedName:
           type: string
           description: Snapshot of the origin bed name at recording time.
+        originLocationId:
+          type: string
+          format: uuid
+          description: >-
+            Location that the crop left, at recording time. Only in a transplant.
+        originLocationName:
+          type: string
+          description: Name of the location that the crop left, at recording time.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plant:
+          $ref: '#/components/schemas/CatalogPlantReference'
+        type:
+          $ref: '#/components/schemas/CultivationLogType'
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gave it.
+        details:
+          $ref: '#/components/schemas/CultivationLogDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    ExportedSharedCultivationLogEntry:
+      type: object
+      description: >-
+        Work of the user in the garden of another person, without the names of
+        the garden and its beds. `plant` is present only on a bed entry that names a species; a crop
+        entry gets its species from the crop.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop, the bed it was in on `date`.
         plantInstanceId:
           type: string
           format: uuid
@@ -14069,6 +14227,10 @@ components:
         - date
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14116,6 +14278,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogFertilizationEntry:
       type: object
       additionalProperties: false
@@ -14128,6 +14292,10 @@ components:
         - details
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14175,6 +14343,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogPruningEntry:
       type: object
       additionalProperties: false
@@ -14186,6 +14356,10 @@ components:
         - date
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14237,6 +14411,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogHarvestEntry:
       type: object
       additionalProperties: false
@@ -14248,6 +14424,10 @@ components:
         - date
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14299,6 +14479,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogTreatmentEntry:
       type: object
       additionalProperties: false
@@ -14311,6 +14493,10 @@ components:
         - details
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14358,6 +14544,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogTransplantEntry:
       type: object
       additionalProperties: false
@@ -14371,6 +14559,10 @@ components:
         - details
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14381,7 +14573,9 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Bed the crop was moved into, the same as `details.toBedId`.
+          description: >
+            Bed the crop was moved into, the same as `details.toBedId`. When
+            the answer has no `details.toBedId`, the bed it left.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14413,13 +14607,15 @@ components:
           format: date
           description: Day the work was done, as the gardener gives it.
         details:
-          $ref: '#/components/schemas/CultivationLogTransplantDetails'
+          $ref: '#/components/schemas/CultivationLogShownTransplantDetails'
         notes:
           $ref: '#/components/schemas/CultivationLogNotes'
         recordedAt:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogRecoveryEntry:
       type: object
       additionalProperties: false
@@ -14432,6 +14628,10 @@ components:
         - details
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14479,6 +14679,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     RecordCultivationLogEntryRequest:
       description: Work to record. `type` decides the form of `details`.
       oneOf:
@@ -14761,7 +14963,12 @@ components:
           type: array
           maxItems: 100
           items:
-            $ref: '#/components/schemas/CultivationLogEntry'
+            description: Marked as own or shared for the user who reads.
+            allOf:
+              - $ref: '#/components/schemas/CultivationLogEntry'
+              - type: object
+                required:
+                  - permission
         pagination:
           $ref: '#/components/schemas/CultivationLogPageInfo'
     CultivationLogPageInfo:
@@ -14828,6 +15035,19 @@ components:
               format: uuid
             in:
               $ref: '#/components/schemas/FilterTextList'
+        permission:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          description: >-
+            Only own items (`owner`) or only those that others share with the
+            user (`editor`). Both kinds when absent.
+          properties:
+            eq:
+              $ref: '#/components/schemas/LocationPermission'
+            in:
+              $ref: '#/components/schemas/FilterTextList'
     CultivationLogSort:
       type: object
       additionalProperties: false
@@ -14863,6 +15083,13 @@ components:
         - treatment
         - transplant
         - recovery
+    CultivationLogAuthor:
+      type: string
+      minLength: 1
+      description: >
+        Username of whoever recorded the entry, as it was then. Absent in old
+        entries. After the account is erased it is `deleted-account-holder`.
+      example: garden-editor
     CultivationLogNotes:
       type: string
       minLength: 1
@@ -14968,6 +15195,20 @@ components:
       required:
         - fromBedId
         - toBedId
+      properties:
+        fromBedId:
+          type: string
+          format: uuid
+        toBedId:
+          type: string
+          format: uuid
+    CultivationLogShownTransplantDetails:
+      description: >
+        Both beds, or only the one that an editor can open. The owner of the
+        garden always gets both.
+      type: object
+      additionalProperties: false
+      minProperties: 1
       properties:
         fromBedId:
           type: string

@@ -22,6 +22,15 @@ The owner of a location can now let other people edit it. A request can therefor
 5. `GardenAccess` returns the record it loaded, which replaces the read that the use case did before.
 6. The permission is read from the database on every request.
 
+## Note of 2026-12-27: lists and single records of several owners
+
+[Iteration 94b](../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts) shares the cultivation log and the reminders, and it completes points 2 and 4:
+
+- A list MAY match several owners only through a scope that `GardenAccess` returns (`reachOf`, `bedReachOf`). No repository reads `location_accesses` to build its own.
+- The use cases of the log and of the reminders MAY load one entry or one reminder by its id, without an owner. They MUST check it against `GardenAccess` before anything about it is shown or changed. To put the scope inside that query, opening one reminder would read every shared bed, and telling `404` from `403` would need a second query.
+
+`GardenAccess` still decides every permission. The second point is a default of the flow. The owner saw it on 2026-12-27, in the pause before the implementation, and decided to implement with it.
+
 ## Consequences
 
 - **Gained**: Repositories, indexes, events and consumers did not change. Everything created in a garden belongs to its owner.

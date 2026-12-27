@@ -136,6 +136,13 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     );
   }
 
+  findOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>> {
+    this.anyOwnerQueries.push([id]);
+    const instance = this.storage.get(id);
+
+    return Promise.resolve(instance ? detached(instance) : null);
+  }
+
   readonly ownedByIdQueries: Array<{ id: string; userId: string }> = [];
 
   findOwnedById(id: string, userId: string): Promise<Nullable<PlantInstance>> {
@@ -145,26 +152,6 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
 
     return Promise.resolve(
       instance.userId === userId ? detached(instance) : null
-    );
-  }
-
-  readonly activeByIdsQueries: Array<{ ids: string[]; userId: string }> = [];
-
-  findOwnedActiveByIds(
-    ids: string[],
-    userId: string
-  ): Promise<PlantInstance[]> {
-    this.activeByIdsQueries.push({ ids, userId });
-
-    return Promise.resolve(
-      Array.from(this.storage.values())
-        .filter(
-          (c) =>
-            ids.includes(c.id) &&
-            c.userId === userId &&
-            c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
-        )
-        .map(detached)
     );
   }
 

@@ -39,8 +39,9 @@ frees the name for reuse (the uniqueness index is partial: `status: 'active'`).
 
 Every route is auth-guarded. The owner and the editors of a location can open it
 ([location-sharing.md](location-sharing.md)); anyone else gets `404` without
-disclosure. Only the owner can delete it: an editor gets `403`. The anomaly
-outlook and the alert summary are still visible only to the owner (Iteration 94b).
+disclosure. Only the owner can delete it: an editor gets `403`. An
+editor reads the same anomaly outlook as the owner, and the alert summary of a
+person holds their own locations and those they edit (§3.2).
 
 Every answer with a location holds `permission` (`owner` or `editor`) and, for an
 editor, `ownerUsername`. Both depend on the reader while the `ETag` names only the
@@ -215,7 +216,7 @@ warnings }`. It is not the sheet's free-text `affectedCrops`.
 ### 3.2 Anomaly alert summary (Iteration 84s)
 
 `GET /api/v1/anomaly-alerts` answers the in-app badge in one request: for each
-active location of the user, how many distinct anomalies of its anomaly outlook
+active location of the user or shared with them, how many distinct anomalies of its anomaly outlook
 (§3.1) threaten a living crop `now` and how many `soon`, plus the totals.
 
 - **Counting rule**: only outlook entries (emergence windows and
@@ -227,14 +228,15 @@ active location of the user, how many distinct anomalies of its anomaly outlook
   greenhouse inclusion and attention rule, and reduces its result. A use-case test
   builds both over the same data and pins that they agree. Remedy names are not
   read: they never change `affectedCrops` or `attention`.
-- **Locations**: every active location of the user, including those with nothing
+- **Locations**: every active location of the user and every one they edit, each
+  with `permission` (`owner` or `editor`), including those with nothing
   to report, ordered by name under the `es`/strength-1 collation (case and
   accents ignored), then by id. A location without coordinates is
   `{ status: 'unavailable', reason }` with the outlook's reason, carries no counts
   and adds nothing to the totals: never "no risk". Clients treat an unknown
   `status` or `reason` as unavailable.
-- **Shape**: `{ totals: { now, soon }, locations: [{ locationId, status, now, soon }
-| { locationId, status, reason }] }`. It is a computed read of the user's
+- **Shape**: `{ totals: { now, soon }, locations: [{ locationId, permission, status, now, soon }
+| { locationId, permission, status, reason }] }`. It is a computed read of the user's
   workspace, bounded by their few locations, not a listing of a stored resource,
   so it takes no `filter`, `sort` or `pagination` and answers one object; any
   query parameter or body answers `400`. No ETag: the content changes with the

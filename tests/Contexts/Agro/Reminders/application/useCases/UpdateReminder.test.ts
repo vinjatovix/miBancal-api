@@ -5,6 +5,7 @@ import {
   DomainNotFoundException,
   DomainStaleVersionException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { ReminderRepositoryMock } from '../../__mocks__/ReminderRepositoryMock.js';
 import { ReminderMother } from '../../domain/mothers/ReminderMother.js';
 
@@ -13,12 +14,15 @@ const NOW = new Date('2026-12-06T09:30:00.000Z');
 
 describe('UpdateReminder', () => {
   let reminders: ReminderRepositoryMock;
+  let garden: SharedGarden;
   let useCase: UpdateReminder;
 
   beforeEach(() => {
+    garden = new SharedGarden();
     reminders = new ReminderRepositoryMock();
     useCase = new UpdateReminder({
       reminderRepository: reminders,
+      gardenAccess: garden.gardenAccess,
       clock: () => NOW
     });
   });
@@ -35,6 +39,30 @@ describe('UpdateReminder', () => {
 
     await expect(update).rejects.toBeInstanceOf(DomainNotFoundException);
     reminders.assertUpdateNotCalled();
+  });
+
+  it('should let an editor change the reminder of a shared bed and sign as them', async () => {
+    const reminder = ReminderMother.withNotes('of the owner', {
+      userId: garden.owner.id,
+      bedId: garden.addBed(garden.shared).id
+    });
+    reminders.addToStorage(reminder);
+
+    await useCase.execute(
+      { id: reminder.id, userId: garden.editor.id, notes: 'of the editor' },
+      garden.editor.username,
+      [0]
+    );
+
+    expect(reminders.getLastUpdateArgs()[1]).toMatchObject({
+      userId: garden.owner.id,
+      notes: 'of the editor',
+      notesByOther: true,
+      metadata: {
+        createdBy: ReminderMother.ACTOR,
+        updatedBy: garden.editor.username
+      }
+    });
   });
 
   it('should reject a stale version without writing', async () => {

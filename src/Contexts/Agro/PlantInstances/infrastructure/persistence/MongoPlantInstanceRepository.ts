@@ -181,6 +181,10 @@ export class MongoPlantInstanceRepository
     return this.findManyActiveByIds(ids);
   }
 
+  async findOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>> {
+    return this.findById(id);
+  }
+
   async findOwnedById(
     id: string,
     userId: string
@@ -189,26 +193,6 @@ export class MongoPlantInstanceRepository
       _id: toMongoId(id),
       userId: toMongoId(userId)
     });
-  }
-
-  async findOwnedActiveByIds(
-    ids: string[],
-    userId: string
-  ): Promise<PlantInstance[]> {
-    if (ids.length === 0) return [];
-    const documents = await this.collection()
-      .find<MongoPlantInstanceDocument>(
-        {
-          _id: { $in: ids.map((id) => toMongoId(id)) },
-          userId: toMongoId(userId),
-          ...this.activeFilter()
-        },
-        this.sessionOptions()
-      )
-      .sort(BED_CROPS_SORT)
-      .toArray();
-
-    return documents.map((doc) => this.toDomain(doc));
   }
 
   async findAllOwnedBy(userId: string): Promise<PlantInstance[]> {

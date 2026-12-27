@@ -1,11 +1,14 @@
+import type { BedReach } from '../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
-import type { ReminderFilter } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderFilter.js';
 import type { ReminderPrimitives } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
-import type { ReminderRepository } from '../../../../../src/Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
+import type {
+  ReminderListOptions,
+  ReminderRepository
+} from '../../../../../src/Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import { reminderDomainMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderDomainMapper.js';
+import type { GardenAuthor } from '../../../../../src/Contexts/Agro/shared/domain/GardenAuthor.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { PaginatedResult } from '../../../../../src/shared/domain/query/interfaces/PaginatedResult.js';
-import type { QueryOptions } from '../../../../../src/shared/domain/query/interfaces/QueryOptions.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 import { BaseMongoCrudRepositoryMock } from '../../__mocks__/BaseMongoCrudRepositoryMock.js';
 
@@ -14,8 +17,7 @@ export class ReminderRepositoryMock
   implements ReminderRepository
 {
   private readonly createMock = jest.fn();
-  private readonly findOwnedByIdMock = jest.fn();
-  private readonly listOwnedMock = jest.fn();
+  private readonly listWithinMock = jest.fn();
   private readonly deleteMock = jest.fn();
   private readonly findPendingForBedMock = jest.fn();
   private readonly findPendingForCropsMock = jest.fn();
@@ -34,27 +36,28 @@ export class ReminderRepositoryMock
     return Promise.resolve();
   }
 
-  findOwnedById(id: string, userId: string): Promise<Nullable<Reminder>> {
-    this.findOwnedByIdMock(id, userId);
-
+  findOfAnyOwnerById(id: string): Promise<Nullable<Reminder>> {
     const reminder = this.storage.get(id);
-    if (reminder === undefined) return Promise.resolve(null);
 
     return Promise.resolve(
-      reminder.userId === userId
-        ? this.toDomain(this.toPrimitives(reminder))
-        : null
+      reminder === undefined ? null : this.toDomain(this.toPrimitives(reminder))
     );
   }
 
-  listOwned(
-    options: QueryOptions<ReminderFilter>
+  /** Applies the reach and not the filter, which the use cases only pass on. */
+  listWithin(
+    { ownerId, sharedBeds }: BedReach,
+    options: ReminderListOptions
   ): Promise<PaginatedResult<Reminder>> {
-    this.listOwnedMock(options);
+    this.listWithinMock({ ownerId, sharedBeds }, options);
 
-    const owner = options.filter?.userId.eq;
     const data = Array.from(this.storage.values()).filter(
-      (reminder) => reminder.userId === owner
+      ({ userId, target }) =>
+        userId === ownerId ||
+        sharedBeds.some(
+          (beds) =>
+            beds.ownerId === userId && beds.bedIds.includes(target.bedId)
+        )
     );
 
     return Promise.resolve({
@@ -73,6 +76,18 @@ export class ReminderRepositoryMock
       Array.from(this.storage.values())
         .filter((reminder) => reminder.userId === userId)
         .map((reminder) => this.toDomain(this.toPrimitives(reminder)))
+    );
+  }
+
+  findAllPlannedForOthersBy({
+    userId,
+    username
+  }: GardenAuthor): Promise<Reminder[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values()).filter(
+        (reminder) =>
+          reminder.userId !== userId && reminder.createdByPerson(username)
+      )
     );
   }
 
@@ -151,8 +166,8 @@ export class ReminderRepositoryMock
     expect(this.createMock).not.toHaveBeenCalled();
   }
 
-  assertListOwnedHasBeenCalledWith(options: unknown): void {
-    expect(this.listOwnedMock).toHaveBeenCalledWith(options);
+  assertListWithinHasBeenCalledWith(reach: unknown, options: unknown): void {
+    expect(this.listWithinMock.mock.calls).toEqual([[reach, options]]);
   }
 
   assertDeleteHasBeenCalledWith(id: string, expectedVersion: number): void {

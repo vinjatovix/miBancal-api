@@ -37,7 +37,11 @@ export class DeleteCultivationLogEntryController extends HttpController {
       );
       const user = res.locals.user as UserSessionInfo;
 
-      await this.deleteCultivationLogEntry.execute(params.id, user.id);
+      await this.deleteCultivationLogEntry.execute({
+        id: params.id,
+        userId: user.id,
+        username: user.username
+      });
 
       res.status(this.status()).end();
     } catch (error) {

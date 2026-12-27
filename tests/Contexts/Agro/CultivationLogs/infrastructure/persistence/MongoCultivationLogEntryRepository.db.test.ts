@@ -1,21 +1,28 @@
 import { asClass } from 'awilix';
-import { Binary, type Db } from 'mongodb';
+import { Binary, Collection, type Db } from 'mongodb';
 
 import { up as createCultivationLogEntries } from '../../../../../../migrations/scripts/20261218120000-create-cultivation-log-entries-collection.js';
 import { up as createFilterIndexes } from '../../../../../../migrations/scripts/20261219120000-create-cultivation-log-entries-filter-indexes.js';
 import { up as backfillSnapshots } from '../../../../../../migrations/scripts/20261221120000-backfill-cultivation-log-snapshots.js';
+import { up as createSharedWorkIndexes } from '../../../../../../migrations/scripts/20261227120000-create-shared-work-indexes.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { createCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
-import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type {
   CultivationLogFilter,
   CultivationLogPageQuery,
-  CultivationLogPosition
+  CultivationLogPosition,
+  TransplantDetails
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import type { MongoCultivationLogEntryDocument } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
 import { cultivationLogEntryPersistenceMapper } from '../../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
+import {
+  type LocationId,
+  randomLocationId
+} from '../../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
+import type { GardenReach } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
@@ -32,7 +39,10 @@ import {
   planOfTheOnlyFind
 } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
-import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
+import {
+  CultivationLogEntryMother,
+  type EntryOverrides
+} from '../../domain/mothers/CultivationLogEntryMother.js';
 
 const EARLIEST_ID = createCultivationLogEntryId(
   '00000000-0000-7000-8000-000000000001'
@@ -79,6 +89,7 @@ describe('MongoCultivationLogEntryRepository', () => {
     db = context.db;
     await createCultivationLogEntries(db);
     await createFilterIndexes(db);
+    await createSharedWorkIndexes(db);
     repository = context.container.resolve('cultivationLogEntryRepository');
   });
 
@@ -102,15 +113,20 @@ describe('MongoCultivationLogEntryRepository', () => {
       );
   };
 
-  const pageOf = (
-    userId: string,
+  const pageFrom = (
+    reach: GardenReach,
     query: Partial<CultivationLogPageQuery> = {}
   ) =>
-    repository.findPageOwnedBy(userId, {
+    repository.findPageSeenFrom(reach, {
       direction: 'desc',
       limit: 100,
       ...query
     });
+
+  const pageOf = (
+    userId: string,
+    query: Partial<CultivationLogPageQuery> = {}
+  ) => pageFrom({ ownerId: userId, shared: [] }, query);
 
   const listedIds = async (
     userId: string,
@@ -256,6 +272,43 @@ describe('MongoCultivationLogEntryRepository', () => {
     });
   });
 
+  describe('findAllRecordedForOthersBy', () => {
+    const EDITOR = { userId: randomUserId(), username: 'marta' };
+
+    const recordedBy = (author: string, userId?: string): CultivationLogEntry =>
+      CultivationLogEntryMother.of(
+        { type: 'watering', scope: 'bed' },
+        { recordedBy: author, ...(userId !== undefined && { userId }) }
+      );
+
+    it('returns what the person recorded in the gardens of others, whoever owns them', async () => {
+      const recorded = [recordedBy('marta'), recordedBy('marta')];
+      await createAll([
+        ...recorded,
+        recordedBy('marta', EDITOR.userId),
+        recordedBy('martana'),
+        recordedBy('mar')
+      ]);
+
+      const found = await repository.findAllRecordedForOthersBy(EDITOR);
+
+      expect(new Set(found.map(({ id }) => id))).toEqual(
+        new Set(recorded.map(({ id }) => id))
+      );
+    });
+
+    it('does not read the whole collection', async () => {
+      await createAll([recordedBy('marta')]);
+
+      const stages = await planOfTheOnlyFind('cultivation_log_entries', () =>
+        repository.findAllRecordedForOthersBy(EDITOR)
+      );
+
+      expect(stages.map(({ stage }) => stage)).toContain('IXSCAN');
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+    });
+  });
+
   describe('findOwnedById', () => {
     it('gives the entry of its owner with every field', async () => {
       const entry = CultivationLogEntryMother.forCrop();
@@ -354,7 +407,7 @@ describe('MongoCultivationLogEntryRepository', () => {
     });
   });
 
-  describe('findPageOwnedBy', () => {
+  describe('findPageSeenFrom by the owner', () => {
     const INDEX_BY_FILTER = {
       none: 'cultivation_log_entries_userId_date',
       scope: 'cultivation_log_entries_userId_date',
@@ -725,6 +778,236 @@ describe('MongoCultivationLogEntryRepository', () => {
           expect(names).not.toContain('COLLSCAN');
         }
       );
+    });
+  });
+
+  describe('findPageSeenFrom by an editor', () => {
+    const editorId = randomUserId();
+    const owner = {
+      id: randomUserId(),
+      garden: randomLocationId(),
+      orchard: randomLocationId(),
+      private: randomLocationId()
+    };
+    const neighbour = { id: randomUserId(), garden: randomLocationId() };
+    const reach: GardenReach = {
+      ownerId: editorId,
+      shared: [
+        { ownerId: owner.id, locationIds: [owner.garden, owner.orchard] },
+        { ownerId: neighbour.id, locationIds: [neighbour.garden] }
+      ]
+    };
+
+    const moveBetween = (
+      from: LocationId | undefined,
+      to: LocationId | undefined,
+      overrides: EntryOverrides = {}
+    ): CultivationLogEntry => {
+      const {
+        locationId: _locationId,
+        originLocationId: _originLocationId,
+        ...stored
+      } = CultivationLogEntryMother.betweenLocations({
+        userId: owner.id,
+        ...overrides
+      }).toPrimitives();
+
+      return CultivationLogEntry.fromPrimitives({
+        ...stored,
+        ...(to && { locationId: to }),
+        ...(from && { originLocationId: from })
+      });
+    };
+
+    const onDay = (day: number): { date: string; recordedAt: Date } => ({
+      date: `2026-11-${String(Math.ceil(day / 3)).padStart(2, '0')}`,
+      recordedAt: new Date(Date.UTC(2026, 10, 20, day))
+    });
+
+    const workIn = (
+      userId: string,
+      locationId: string | null,
+      overrides: EntryOverrides = {}
+    ): CultivationLogEntry =>
+      CultivationLogEntryMother.forBed({ userId, locationId, ...overrides });
+
+    const everyRow = (): CultivationLogEntry[] => [
+      workIn(editorId, null, onDay(1)),
+      workIn(owner.id, owner.garden, onDay(2)),
+      workIn(owner.id, owner.private, onDay(3)),
+      workIn(owner.id, null, onDay(4)),
+      workIn(neighbour.id, neighbour.garden, onDay(5)),
+      workIn(neighbour.id, owner.garden, onDay(6)),
+      moveBetween(owner.garden, owner.orchard, onDay(7)),
+      moveBetween(owner.garden, owner.garden, onDay(8)),
+      moveBetween(owner.private, owner.garden, onDay(9)),
+      moveBetween(undefined, owner.garden, onDay(10)),
+      moveBetween(owner.garden, owner.private, onDay(11)),
+      moveBetween(owner.orchard, undefined, onDay(12)),
+      moveBetween(owner.private, owner.private, onDay(13)),
+      moveBetween(neighbour.garden, owner.private, onDay(14)),
+      workIn(randomUserId(), randomLocationId(), onDay(15)),
+      workIn(editorId, randomLocationId(), onDay(16))
+    ];
+
+    const idsFrom = async (
+      from: GardenReach,
+      query: Partial<CultivationLogPageQuery> = {}
+    ): Promise<string[]> => {
+      const ids: string[] = [];
+      let after: CultivationLogPosition | undefined;
+      do {
+        const page = await pageFrom(from, {
+          ...query,
+          ...(after && { after })
+        });
+        ids.push(...page.entries.map(({ id }) => id));
+        after = page.next;
+      } while (after);
+
+      return ids;
+    };
+
+    it.each<[string, GardenReach]>([
+      ['own and shared places', reach],
+      ['shared places alone', { shared: reach.shared }],
+      ['own places alone', { ownerId: editorId, shared: [] }]
+    ])(
+      'gives exactly the entries that can be seen from %s, in both directions',
+      async (_label, from) => {
+        const entries = everyRow();
+        await storeAll(entries);
+        const visible = entries
+          .filter((entry) => entry.seenFrom(from) !== null)
+          .map(({ id }) => id as string);
+
+        for (const limit of [1, 100]) {
+          expect(await idsFrom(from, { limit, direction: 'asc' })).toEqual(
+            visible
+          );
+          expect(await idsFrom(from, { limit, direction: 'desc' })).toEqual(
+            visible.toReversed()
+          );
+        }
+      }
+    );
+
+    it('gives an empty page without a query for a reach with no place', async () => {
+      await storeAll(everyRow());
+      const find = jest.spyOn(Collection.prototype, 'find');
+
+      expect(await pageFrom({ shared: [] })).toEqual({ entries: [] });
+      expect(find).not.toHaveBeenCalled();
+
+      find.mockRestore();
+    });
+
+    describe('filtered by a bed', () => {
+      const departure = moveBetween(owner.garden, owner.private);
+      const { fromBedId, toBedId } = departure.details as TransplantDetails;
+
+      beforeEach(async () => {
+        await storeAll([
+          departure,
+          workIn(owner.id, owner.garden, { bedId: randomBedId() })
+        ]);
+      });
+
+      it.each<[string, CultivationLogFilter, string[]]>([
+        ['the bed it left', { bedId: { eq: fromBedId } }, [departure.id]],
+        [
+          'the bed it left among others',
+          { bedId: { in: [randomBedId(), fromBedId] } },
+          [departure.id]
+        ],
+        ['the hidden destination', { bedId: { eq: toBedId } }, []],
+        [
+          'the crop',
+          { plantInstanceId: { eq: departure.plantInstanceId ?? '' } },
+          [departure.id]
+        ]
+      ])(
+        'finds the departure of a crop by %s as the editor sees it',
+        async (_label, filter, expected) => {
+          expect(await idsFrom(reach, { filter })).toEqual(expected);
+        }
+      );
+
+      it('does not find it by the bed it left for whoever also edits the destination', async () => {
+        const bothSides: GardenReach = {
+          shared: [
+            { ownerId: owner.id, locationIds: [owner.garden, owner.private] }
+          ]
+        };
+
+        expect(
+          await idsFrom(bothSides, { filter: { bedId: { eq: fromBedId } } })
+        ).toEqual([]);
+        expect(
+          await idsFrom(bothSides, { filter: { bedId: { eq: toBedId } } })
+        ).toEqual([departure.id]);
+      });
+
+      it('finds it by its destination for the owner', async () => {
+        expect(
+          await listedIds(owner.id, { filter: { bedId: { eq: toBedId } } })
+        ).toEqual([departure.id]);
+      });
+    });
+
+    describe('query plans', () => {
+      const log = Array.from({ length: 900 }, (_, index) => {
+        const date = CalendarDate.parse('2024-01-01', 'date')
+          .addDays(index)
+          .toString();
+        const place = [
+          { userId: editorId, locationId: null },
+          { userId: owner.id, locationId: owner.garden },
+          { userId: neighbour.id, locationId: neighbour.garden }
+        ][index % 3];
+
+        return CultivationLogEntryMother.forBed({ ...place, date });
+      });
+      const deepPosition = log[450]?.position;
+
+      it.each([
+        ['desc', undefined],
+        ['asc', undefined],
+        ['desc', deepPosition],
+        ['asc', deepPosition]
+      ] as const)(
+        'merges the places in order from their indexes (%s, after %j)',
+        async (direction, after) => {
+          await storeAll([
+            ...log,
+            moveBetween(owner.garden, owner.private, { date: '2024-02-01' })
+          ]);
+
+          const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
+            'cultivation_log_entries',
+            () =>
+              pageFrom(reach, { limit: 25, direction, ...(after && { after }) })
+          );
+          const names = stages.map(({ stage }) => stage);
+
+          expect(names).toContain('SORT_MERGE');
+          expect(names).not.toContain('SORT');
+          expect(names).not.toContain('COLLSCAN');
+          expect(totalDocsExamined).toBeLessThanOrEqual(60);
+        }
+      );
+    });
+  });
+
+  describe('findOfAnyOwnerById', () => {
+    it('gives the entry whoever owns it, and nothing for an unknown id', async () => {
+      const entry = CultivationLogEntryMother.forBed();
+      await repository.create(entry);
+
+      expect(
+        (await repository.findOfAnyOwnerById(entry.id))?.toPrimitives()
+      ).toEqual(entry.toPrimitives());
+      expect(await repository.findOfAnyOwnerById(LATEST_ID)).toBeNull();
     });
   });
 

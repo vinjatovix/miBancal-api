@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import { REMINDER_SCOPES } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderScope.js';
 import { REMINDER_STATUSES } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderStatus.js';
 import { REMINDER_TYPES } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
@@ -102,7 +103,8 @@ const listRemindersQuery = listQuerySchema({
     bedId: identifierField(),
     plantInstanceIds: listField(uuidItem),
     scheduledDate: dayRangeField(),
-    anomaly: exactField(anomalySlugSchema)
+    anomaly: exactField(anomalySlugSchema),
+    permission: enumField(LOCATION_PERMISSIONS)
   },
   sortableKeys: ['scheduledDate']
 });

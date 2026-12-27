@@ -3,12 +3,14 @@ export const AUDITED_RECORD_KINDS = [
   'locations',
   'greenhouses',
   'beds',
-  'crops'
+  'crops',
+  'reminders',
+  'cultivationLogEntries'
 ] as const;
 
 export type AuditedRecordKind = (typeof AUDITED_RECORD_KINDS)[number];
 
-/** Takes the name of an erased person out of the audit data that others keep. */
+/** Takes the name of an erased person out of the records that others keep. */
 export interface AuthorEraser {
   /**
    * Replaces `username` with the mark of an erased author in at most `limit`

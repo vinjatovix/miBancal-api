@@ -12,16 +12,28 @@ import { PERSONAL_DATA_INVENTORY } from './personalDataInventory.js';
 
 type AuditedDocument = { _id: string | Binary };
 
-const AUTHOR_FIELDS = ['metadata.createdBy', 'metadata.updatedBy'] as const;
+const AUDIT_FIELDS = ['metadata.createdBy', 'metadata.updatedBy'] as const;
 
-const naming = (username: string): UnknownRecord => ({
-  $or: AUTHOR_FIELDS.map((field) => ({ [field]: username }))
+const AUTHOR_FIELDS: Readonly<Record<AuditedRecordKind, readonly string[]>> = {
+  locations: AUDIT_FIELDS,
+  greenhouses: AUDIT_FIELDS,
+  beds: AUDIT_FIELDS,
+  crops: AUDIT_FIELDS,
+  reminders: AUDIT_FIELDS,
+  cultivationLogEntries: ['recordedBy']
+};
+
+const naming = (kind: AuditedRecordKind, username: string): UnknownRecord => ({
+  $or: AUTHOR_FIELDS[kind].map((field) => ({ [field]: username }))
 });
 
 // `$literal`, because a username that starts with `$` would be read as a field.
-const markInsteadOf = (username: string): UnknownRecord =>
+const markInsteadOf = (
+  kind: AuditedRecordKind,
+  username: string
+): UnknownRecord =>
   Object.fromEntries(
-    AUTHOR_FIELDS.map((field) => [
+    AUTHOR_FIELDS[kind].map((field) => [
       field,
       {
         $cond: [
@@ -51,7 +63,7 @@ export class MongoAuthorEraser implements AuthorEraser {
     limit: number
   ): Promise<number> {
     const records = await this.collectionOf(kind)
-      .find(naming(username), {
+      .find(naming(kind, username), {
         projection: { _id: 1 },
         limit,
         ...this.sessionOptions()
@@ -60,11 +72,14 @@ export class MongoAuthorEraser implements AuthorEraser {
     if (records.length === 0) return 0;
 
     const { modifiedCount } = await this.collectionOf(kind).updateMany(
-      { _id: { $in: records.map(({ _id }) => _id) }, ...naming(username) },
+      {
+        _id: { $in: records.map(({ _id }) => _id) },
+        ...naming(kind, username)
+      },
       [
         {
           $set: {
-            ...markInsteadOf(username),
+            ...markInsteadOf(kind, username),
             version: { $add: [{ $ifNull: ['$version', 0] }, 1] }
           }
         }
@@ -77,10 +92,13 @@ export class MongoAuthorEraser implements AuthorEraser {
 
   async namesAny(username: string): Promise<boolean> {
     for (const kind of AUDITED_RECORD_KINDS) {
-      const record = await this.collectionOf(kind).findOne(naming(username), {
-        projection: { _id: 1 },
-        ...this.sessionOptions()
-      });
+      const record = await this.collectionOf(kind).findOne(
+        naming(kind, username),
+        {
+          projection: { _id: 1 },
+          ...this.sessionOptions()
+        }
+      );
       if (record !== null) return true;
     }
 

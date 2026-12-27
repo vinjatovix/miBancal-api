@@ -9,14 +9,16 @@ import { PestEmergenceViewMother } from '../../../Anomalies/domain/emergence/Pes
 import { AnomalyRemedyMother } from '../../../Anomalies/domain/mothers/AnomalyRemedyMother.js';
 import { RiskSeasonMother } from '../../../Anomalies/domain/weatherRisk/RiskSeasonMother.js';
 import { WeatherRiskViewMother } from '../../../Anomalies/domain/weatherRisk/WeatherRiskViewMother.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { LivingCropsSetup } from '../../../PlantInstances/application/useCases/LivingCropsSetup.js';
 import { SiteWeatherReaderFake } from '../../../shared/__mocks__/SiteWeatherReaderFake.js';
-import { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
+import type { LocationRepositoryMock } from '../../__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
 
 describe('GetLocationAnomalyOutlook', () => {
   const owner = createUserId(random.uuid());
 
+  let garden: SharedGarden;
   let locations: LocationRepositoryMock;
   let anomalies: AnomalyReadRepositoryMock;
   let weather: SiteWeatherReaderFake;
@@ -26,14 +28,15 @@ describe('GetLocationAnomalyOutlook', () => {
   let useCase: GetLocationAnomalyOutlook;
 
   beforeEach(() => {
-    locations = new LocationRepositoryMock();
+    garden = new SharedGarden();
+    locations = garden.locationRepository;
     anomalies = new AnomalyReadRepositoryMock();
     weather = new SiteWeatherReaderFake();
     remedies = new RemedySummaryReaderMock();
     crops = new LivingCropsSetup(owner);
     now = '2026-06-21T12:00:00.000Z';
     useCase = new GetLocationAnomalyOutlook({
-      locationRepository: locations,
+      gardenAccess: garden.gardenAccess,
       anomalyReadRepository: anomalies,
       siteWeatherReader: weather,
       remedySummaryReader: remedies,
@@ -98,6 +101,45 @@ describe('GetLocationAnomalyOutlook', () => {
       ).toHaveLength(sheets);
     }
   );
+
+  it('gives an editor of the location what its owner gets, crops included', async () => {
+    const gardenCrops = new LivingCropsSetup(createUserId(garden.owner.id));
+    const bed = gardenCrops.bed(garden.shared.id, { environment: 'outdoor' });
+    gardenCrops.crop(bed, gardenCrops.plant('judia', ['arana-roja']));
+    anomalies.givenPestEmergences(countedFrom(1, 1, 'arana-roja'));
+    useCase = new GetLocationAnomalyOutlook({
+      gardenAccess: garden.gardenAccess,
+      anomalyReadRepository: anomalies,
+      siteWeatherReader: weather,
+      remedySummaryReader: remedies,
+      listLocationLivingCrops: gardenCrops.useCase(),
+      clock: () => new Date(now)
+    });
+
+    const seenByTheOwner = await useCase.execute(
+      garden.shared.id,
+      garden.owner.id
+    );
+    const seenByTheEditor = await useCase.execute(
+      garden.shared.id,
+      garden.editor.id
+    );
+
+    expect(seenByTheEditor).toEqual(seenByTheOwner);
+    expect(seenByTheEditor).toMatchObject({
+      emergenceWindows: [{ affectedCrops: [expect.anything()] }]
+    });
+  });
+
+  it('does not find the location for a stranger nor for a former editor', async () => {
+    await garden.endAccess();
+
+    for (const { id } of [garden.stranger, garden.editor]) {
+      await expect(
+        useCase.execute(garden.shared.id, id)
+      ).rejects.toBeInstanceOf(DomainNotFoundException);
+    }
+  });
 
   it('asks for the seven days before the earliest site day when only weather-risk sheets exist', async () => {
     const location = ownedSite();

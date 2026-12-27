@@ -180,6 +180,8 @@ export type ExportedCultivationLogEntry = {
   readonly locationId?: string;
   readonly locationName?: string;
   readonly originBedName?: string;
+  readonly originLocationId?: string;
+  readonly originLocationName?: string;
   readonly plantInstanceId?: string;
   readonly plant?: CatalogPlantReference;
   readonly type: CultivationLogType;
@@ -256,9 +258,26 @@ export type SharingSections = {
   readonly invitedEmails: readonly ExportedInvitedEmail[];
 };
 
+/** Work of the account in the garden of another person, which it does not name. */
+export type ExportedSharedCultivationLogEntry = Omit<
+  ExportedCultivationLogEntry,
+  | 'bedName'
+  | 'locationId'
+  | 'locationName'
+  | 'originBedName'
+  | 'originLocationId'
+  | 'originLocationName'
+>;
+
+export type SharedWorkSections = {
+  readonly sharedCultivationLogEntries: readonly ExportedSharedCultivationLogEntry[];
+  readonly sharedReminders: readonly ExportedReminder[];
+};
+
 export type PersonalDataExport = {
   readonly exportedAt: string;
   readonly formatVersion: typeof PERSONAL_DATA_EXPORT_FORMAT_VERSION;
   readonly account: ExportedAccount;
 } & PersonalDataSections &
-  SharingSections;
+  SharingSections &
+  SharedWorkSections;

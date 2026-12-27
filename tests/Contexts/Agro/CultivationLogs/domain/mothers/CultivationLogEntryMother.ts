@@ -9,6 +9,7 @@ import {
   type CultivationLogScope,
   type CultivationLogType
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import { randomLocationId } from '../../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
@@ -32,6 +33,10 @@ export type EntryOverrides = Partial<
     | 'locationName'
     | 'originBedName'
     | 'cropsSnapshot'
+    | 'recordedBy'
+    | 'originLocationId'
+    | 'originLocationName'
+    | 'version'
   >
 >;
 
@@ -96,6 +101,7 @@ export class CultivationLogEntryMother {
   static readonly RECORDED_AT = new Date('2026-12-10T18:20:00.000Z');
   static readonly GARDEN_INPUT_SLUG = 'neem-oil';
   static readonly ANOMALY_SLUG = 'aphids';
+  static readonly AUTHOR = 'logging-gardener';
 
   static readonly KINDS: readonly EntryKind[] = CULTIVATION_LOG_TYPES.flatMap(
     (type) => scopesOf(type).map((scope) => ({ type, scope }))
@@ -141,7 +147,10 @@ export class CultivationLogEntryMother {
       ...(namesASpecies(kind, level) && { plantId: randomPlantId() }),
       type,
       date: CultivationLogEntryMother.DEFAULT_DAY,
-      ...(level === 'full' && { notes: 'Under the leaves' }),
+      ...(level === 'full' && {
+        notes: 'Under the leaves',
+        recordedBy: CultivationLogEntryMother.AUTHOR
+      }),
       recordedAt: CultivationLogEntryMother.RECORDED_AT,
       ...overrides,
       ...(Object.keys(details).length > 0 && { details })
@@ -171,6 +180,7 @@ export class CultivationLogEntryMother {
 
     return {
       ...given,
+      recordedBy: CultivationLogEntryMother.AUTHOR,
       ...(kind.scope === 'bed' && { bedId }),
       ...overrides
     };
@@ -205,6 +215,21 @@ export class CultivationLogEntryMother {
     return CultivationLogEntryMother.of(
       { type: 'pruning', scope: 'instance' },
       overrides
+    );
+  }
+
+  static betweenLocations(overrides: EntryOverrides = {}): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'transplant', scope: 'instance' },
+      {
+        bedName: 'Bancal de destino',
+        locationId: randomLocationId(),
+        locationName: 'Huerta de destino',
+        originBedName: 'Semillero',
+        originLocationId: randomLocationId(),
+        originLocationName: 'Huerta de origen',
+        ...overrides
+      }
     );
   }
 

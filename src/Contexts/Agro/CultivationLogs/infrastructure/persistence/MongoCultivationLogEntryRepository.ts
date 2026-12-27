@@ -5,10 +5,13 @@ import type { CalendarDate } from '../../../../../shared/domain/value-objects/Ca
 import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoQueryTranslator } from '../../../../shared/infrastructure/persistence/mongo/MongoQueryTranslator.js';
 import { MongoRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoRepository.js';
+import type { GardenReach } from '../../../LocationSharing/domain/GardenReach.js';
+import type { GardenAuthor } from '../../../shared/domain/GardenAuthor.js';
 import type { CultivationLogEntry } from '../../domain/entities/CultivationLogEntry.js';
 import type { CultivationLogPage } from '../../domain/entities/CultivationLogPage.js';
 import type {
   CultivationLogDirection,
+  CultivationLogFilter,
   CultivationLogPageQuery,
   CultivationLogPosition,
   CultivationLogType
@@ -38,6 +41,46 @@ const startingAfter = (
       { date, recordedAt, _id: { [beyond]: toMongoId(id) } }
     ]
   };
+};
+
+const underTheBedItLeft = (
+  filter: CultivationLogFilter
+): Record<string, unknown> => {
+  const { bedId, ...rest } = filter;
+
+  return { ...rest, ...(bedId && { 'details.fromBedId': bedId }) };
+};
+
+// The branches are disjoint, so no entry comes twice. Each location has its own
+// ones, because with several in one `$in` MongoDB sorts everything they match.
+const branchesOf = (
+  { ownerId, shared }: GardenReach,
+  filter: CultivationLogFilter = {}
+): Record<string, unknown>[] => {
+  const matches = MongoQueryTranslator.toMongo(filter);
+  const departureMatches = MongoQueryTranslator.toMongo(
+    underTheBedItLeft(filter)
+  );
+
+  return [
+    ...(ownerId === undefined
+      ? []
+      : [{ ...matches, userId: toMongoId(ownerId) }]),
+    ...shared.flatMap((place) => {
+      const userId = toMongoId(place.ownerId);
+      const locationIds = place.locationIds.map((id) => toMongoId(id));
+
+      return locationIds.flatMap((locationId) => [
+        { ...matches, userId, locationId },
+        {
+          ...departureMatches,
+          userId,
+          originLocationId: locationId,
+          locationId: { $nin: locationIds }
+        }
+      ]);
+    })
+  ];
 };
 
 export class MongoCultivationLogEntryRepository
@@ -96,17 +139,29 @@ export class MongoCultivationLogEntryRepository
     return document && this.toEntry(document);
   }
 
-  async findPageOwnedBy(
-    userId: string,
+  async findOfAnyOwnerById(id: string): Promise<Nullable<CultivationLogEntry>> {
+    const document =
+      await this.collection().findOne<MongoCultivationLogEntryDocument>(
+        { _id: toMongoId(id) },
+        this.sessionOptions()
+      );
+
+    return document && this.toEntry(document);
+  }
+
+  async findPageSeenFrom(
+    reach: GardenReach,
     { filter, direction, limit, after }: CultivationLogPageQuery
   ): Promise<CultivationLogPage> {
+    const [only, ...rest] = branchesOf(reach, filter).map((branch) => ({
+      ...branch,
+      ...(after && startingAfter(after, direction))
+    }));
+    if (only === undefined) return { entries: [] };
+
     const documents = await this.collection()
       .find<MongoCultivationLogEntryDocument>(
-        {
-          ...MongoQueryTranslator.toMongo(filter),
-          ...(after && startingAfter(after, direction)),
-          userId: toMongoId(userId)
-        },
+        rest.length === 0 ? only : { $or: [only, ...rest] },
         this.sessionOptions()
       )
       .sort({ date: direction, recordedAt: direction, _id: direction })
@@ -131,6 +186,20 @@ export class MongoCultivationLogEntryRepository
         this.sessionOptions()
       )
       .sort({ date: 1, recordedAt: 1, _id: 1 })
+      .toArray();
+
+    return documents.map((document) => this.toEntry(document));
+  }
+
+  async findAllRecordedForOthersBy({
+    userId,
+    username
+  }: GardenAuthor): Promise<CultivationLogEntry[]> {
+    const documents = await this.collection()
+      .find<MongoCultivationLogEntryDocument>(
+        { recordedBy: username, userId: { $ne: toMongoId(userId) } },
+        this.sessionOptions()
+      )
       .toArray();
 
     return documents.map((document) => this.toEntry(document));

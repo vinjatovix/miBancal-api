@@ -1,5 +1,6 @@
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
+import type { BedId } from '../../../Beds/domain/BedId.js';
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { Location } from '../../../Locations/domain/entities/Location.js';
@@ -8,7 +9,15 @@ import type { PlantInstance } from '../../../PlantInstances/domain/entities/Plan
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { SeedLot } from '../../../SeedLots/domain/entities/SeedLot.js';
 import type { SeedLotRepository } from '../../../SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
-import type { LocationPermission } from '../../domain/entities/LocationAccess.js';
+import {
+  LOCATION_PERMISSIONS,
+  type LocationPermission
+} from '../../domain/entities/LocationAccess.js';
+import {
+  type BedReach,
+  type GardenReach,
+  sharesLocation
+} from '../../domain/GardenReach.js';
 import type { LocationAccessRepository } from '../../domain/repositories/interfaces/LocationAccessRepository.js';
 
 export type GardenPermission = {
@@ -19,6 +28,23 @@ export type GardenPermission = {
 /** A record that the user can open, with the owner whose queries reach its content. */
 export type Opened<TRecord> = GardenPermission & {
   readonly record: TRecord;
+};
+
+/** Work on a crop, as whoever reports it tells it. */
+export type WorkOnCrop = {
+  readonly cropId: string;
+  /** Beds that the request names; each one has to be open to the user. */
+  readonly namedBedIds: readonly string[];
+  /** The bed where the work was done; it throws when the crop was in none. */
+  readonly bedOf: (crop: PlantInstance) => BedId;
+};
+
+export type WorkedCrop = {
+  readonly ownerId: string;
+  readonly crop: PlantInstance;
+  readonly bedId: BedId;
+  /** In any state. `null` only for an owner whose bed is no longer stored. */
+  readonly bed: Nullable<Bed>;
 };
 
 export type GardenAccessDependencies = {
@@ -33,6 +59,23 @@ type OwnedRecord = { readonly id: string; readonly userId: string };
 
 const placeKey = (locationId: string, ownerId: string): string =>
   `${locationId}/${ownerId}`;
+
+const idsByOwner = <TRecord>(
+  records: readonly TRecord[],
+  ownerOf: (record: TRecord) => string,
+  idOf: (record: TRecord) => string
+): Array<[ownerId: string, ids: string[]]> => {
+  const grouped = new Map<string, string[]>();
+
+  for (const record of records) {
+    const ownerId = ownerOf(record);
+    const ids = grouped.get(ownerId) ?? [];
+    ids.push(idOf(record));
+    grouped.set(ownerId, ids);
+  }
+
+  return [...grouped];
+};
 
 const opened = <TRecord extends OwnedRecord>(
   record: TRecord,
@@ -147,6 +190,123 @@ export class GardenAccess {
       userId,
       ({ bedId }) => locationOfBed.get(bedId) ?? null
     );
+  }
+
+  /** The scope of a list that mixes owners, read again on every request. */
+  async reachOf(
+    userId: string,
+    permissions: readonly LocationPermission[] = LOCATION_PERMISSIONS
+  ): Promise<GardenReach> {
+    const accesses = permissions.includes('editor')
+      ? await this.accesses.findAllByEditor(userId)
+      : [];
+
+    return {
+      ...(permissions.includes('owner') && { ownerId: userId }),
+      shared: idsByOwner(
+        accesses,
+        ({ ownerId }) => ownerId,
+        ({ locationId }) => locationId
+      ).map(([ownerId, locationIds]) => ({ ownerId, locationIds }))
+    };
+  }
+
+  /** The same scope as `reachOf`, by the active beds of the shared locations. */
+  async bedReachOf(
+    userId: string,
+    permissions?: readonly LocationPermission[]
+  ): Promise<BedReach> {
+    const { shared, ...own } = await this.reachOf(userId, permissions);
+    const beds =
+      shared.length === 0
+        ? []
+        : await this.beds.findActiveRefsBySharedLocations(shared);
+
+    return {
+      ...own,
+      sharedBeds: idsByOwner(
+        beds,
+        ({ ownerId }) => ownerId,
+        ({ id }) => id
+      ).map(([ownerId, bedIds]) => ({ ownerId, bedIds }))
+    };
+  }
+
+  /**
+   * Opens a crop in any status, and the bed in any state, to record past work.
+   * An editor needs an access to the place where the crop is now, or last
+   * stood, before the day of the work is looked at.
+   */
+  async openWorkedCrop(work: WorkOnCrop, userId: string): Promise<WorkedCrop> {
+    const crop = ensureFound(
+      await this.crops.findOfAnyOwnerById(work.cropId),
+      'PlantInstance',
+      work.cropId
+    );
+
+    return crop.userId === userId
+      ? this.openOwnWorkedCrop(work, crop)
+      : this.openSharedWorkedCrop(work, crop, userId);
+  }
+
+  /**
+   * The location where each bed is now, deleted ones included; a bed without
+   * location is left out. Only for beds of items that the user can already see.
+   */
+  async locationsOfBeds(
+    bedIds: readonly string[]
+  ): Promise<ReadonlyMap<string, string>> {
+    const beds = await this.beds.findOfAnyOwnerByIds(bedIds);
+
+    return new Map(
+      beds.flatMap(({ id, locationId }) =>
+        locationId === null ? [] : [[id, locationId]]
+      )
+    );
+  }
+
+  private async openOwnWorkedCrop(
+    { bedOf }: WorkOnCrop,
+    crop: PlantInstance
+  ): Promise<WorkedCrop> {
+    const ownerId = crop.userId;
+    const bedId = bedOf(crop);
+    const [bed] = await this.beds.findOwnedByIds([bedId], ownerId);
+
+    return { ownerId, crop, bedId, bed: bed ?? null };
+  }
+
+  private async openSharedWorkedCrop(
+    { namedBedIds, bedOf }: WorkOnCrop,
+    crop: PlantInstance,
+    userId: string
+  ): Promise<WorkedCrop> {
+    const ownerId = crop.userId;
+    const reach = await this.reachOf(userId);
+    const known = await this.beds.findOfAnyOwnerByIds([
+      crop.bedId,
+      ...namedBedIds
+    ]);
+    const isOpen = (bed: Bed): boolean =>
+      bed.userId === userId ||
+      sharesLocation(reach, bed.userId, bed.locationId);
+    const openBedAmong = (beds: readonly Bed[], id: string): Nullable<Bed> =>
+      beds.find((bed) => bed.id === id && isOpen(bed)) ?? null;
+
+    ensureFound(openBedAmong(known, crop.bedId), 'PlantInstance', crop.id);
+    for (const id of namedBedIds) {
+      ensureFound(openBedAmong(known, id), 'Bed', id);
+    }
+
+    const bedId = bedOf(crop);
+    const bed = ensureFound(
+      openBedAmong(known, bedId) ??
+        openBedAmong(await this.beds.findOfAnyOwnerByIds([bedId]), bedId),
+      'PlantInstance',
+      crop.id
+    );
+
+    return { ownerId, crop, bedId, bed };
   }
 
   private async open<TRecord extends OwnedRecord>(

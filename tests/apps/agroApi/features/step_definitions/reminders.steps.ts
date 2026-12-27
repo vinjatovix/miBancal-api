@@ -1,6 +1,6 @@
 import { type DataTable, Given, Then } from '@cucumber/cucumber';
 import { assert } from 'chai';
-import { Binary } from 'mongodb';
+import { Binary, type Document } from 'mongodb';
 
 import { createBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { createPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
@@ -39,12 +39,16 @@ import { BedSeeder } from '../shared/seeders/index.js';
 import {
   assertField,
   buildRequest,
+  gardenerNamed,
+  idBehind,
+  idOf,
   interpolateRoute,
   type MatchRow,
   rawCollection,
   storedBed,
   suite,
   tokenFor,
+  whenGiven,
   type AgroWorld,
   type Role
 } from './utils/index.js';
@@ -434,11 +438,97 @@ Given(
   }
 );
 
+const seededReminders = new WeakMap<AgroWorld, Document[]>();
+
+const storedReminders = (): Promise<Document[]> =>
+  reminders().find().sort({ _id: 1 }).toArray();
+
+const resolutionOf = (
+  status: ReminderStatus
+): Pick<ReminderOverrides, 'status' | 'resolvedAt'> =>
+  status === 'pending'
+    ? { status }
+    : { status, resolvedAt: ReminderMother.RESOLVED_AT };
+
+const usernameIn = (
+  world: AgroWorld,
+  cell: string | undefined,
+  fallback: string
+): string => (cell ? gardenerNamed(world, cell).username : fallback);
+
+const reminderFromRow = (
+  world: AgroWorld,
+  owner: string,
+  row: Record<string, string>
+): Reminder => {
+  const { name = '', bed = '', type, status, creator } = row;
+  const id = random.uuid();
+  world.namedIds.set(name, id);
+  const { id: userId, username } = gardenerNamed(world, owner);
+  const place = {
+    id,
+    userId,
+    bedId: idOf(world, bed),
+    type: asReminderType(type || 'watering'),
+    ...whenGiven(row.day, (scheduledDate) => ({ scheduledDate }))
+  };
+  if (creator === 'system') {
+    assert.isNotOk(
+      status || row.crop || row.notes || row.editor || row.version,
+      'A reminder of the system is seeded pending, for a bed and without notes'
+    );
+
+    return ReminderMother.systemFollowUp(random.uuid(), place);
+  }
+
+  const createdBy = usernameIn(world, creator, username);
+
+  return ReminderMother.writtenBy(
+    { createdBy, updatedBy: usernameIn(world, row.editor, createdBy) },
+    {
+      ...ReminderMother.bedPrimitives({
+        ...place,
+        ...resolutionOf(asReminderStatus(status || 'pending')),
+        ...whenGiven(row.notes, (notes) => ({ notes })),
+        ...whenGiven(row.reason, (dismissedReason) => ({ dismissedReason })),
+        ...whenGiven(row.notesByOther, () => ({ notesByOther: true })),
+        ...whenGiven(row.version, (version) => ({ version: Number(version) }))
+      }),
+      ...whenGiven(row.crop, (crop) => ({
+        scope: 'crops' as const,
+        plantInstanceIds: [idOf(world, crop)]
+      }))
+    }
+  );
+};
+
+/** `creator` may be the name of a gardener or `system`. */
+Given(
+  'the gardener {string} has these reminders:',
+  async function (this: AgroWorld, owner: string, table: DataTable) {
+    for (const row of table.hashes()) {
+      await storeReminder(reminderFromRow(this, owner, row)); // NOSONAR: a later row may name an earlier one
+    }
+
+    seededReminders.set(this, await storedReminders());
+  }
+);
+
+Then(
+  'the stored reminders should be unchanged since they were seeded',
+  async function (this: AgroWorld) {
+    const seeded = seededReminders.get(this);
+    assert.isNotEmpty(seeded, 'No reminder was seeded');
+
+    assert.deepEqual(await storedReminders(), seeded);
+  }
+);
+
 Then(
   'the stored reminder {string} should match:',
   async function (this: AgroWorld, id: string, table: DataTable) {
     const placeholders = this.placeholders();
-    const reminder = await storedReminder(id);
+    const reminder = await storedReminder(idBehind(this, id));
     const rows = table.hashes() as MatchRow[];
 
     for (const row of rows) {
@@ -463,8 +553,10 @@ Then(
 
 Then(
   'no reminder should be stored with id {string}',
-  async function (id: string) {
-    const document = await reminders().findOne({ _id: toMongoId(id) });
+  async function (this: AgroWorld, id: string) {
+    const document = await reminders().findOne({
+      _id: toMongoId(idBehind(this, id))
+    });
     assert.isNull(document, `Reminder ${id} should not be stored`);
   }
 );

@@ -1,6 +1,7 @@
 import type { AppContainer } from '../../../../../../src/apps/agroApi/container.js';
 import { createBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { BedName } from '../../../../../../src/Contexts/Agro/Beds/domain/BedName.js';
+import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { GreenhouseName } from '../../../../../../src/Contexts/Agro/Greenhouses/domain/GreenhouseName.js';
 import type { GreenhouseRepository } from '../../../../../../src/Contexts/Agro/Greenhouses/domain/repositories/interfaces/GreenhouseRepository.js';
@@ -13,6 +14,7 @@ import type {
 import type { LocationAccess } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import type { InvitedEmailRepository } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/repositories/interfaces/InvitedEmailRepository.js';
 import type { LocationAccessRepository } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/repositories/interfaces/LocationAccessRepository.js';
+import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { createPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import type { SeedLotRepository } from '../../../../../../src/Contexts/Agro/SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
@@ -35,6 +37,9 @@ const VALIDITY_DAYS = 7;
 export type SeededInvitationState = 'pending' | 'declined' | 'expired';
 
 type Point = { x: number; y: number };
+
+/** `since` is absent for the bed where the crop was sown. */
+type Stay = { bedId: string; since?: string };
 
 const entryOf = (
   dates: Partial<InvitedEmailProps>,
@@ -59,6 +64,19 @@ export const LocationSharingSeeder = (container: AppContainer) => {
     container.resolve('locationRepository');
   const accesses = (): LocationAccessRepository =>
     container.resolve('locationAccessRepository');
+
+  const beds = (): BedRepository => container.resolve('bedRepository');
+  const crops = (): PlantInstanceRepository =>
+    container.resolve('plantInstanceRepository');
+
+  const bedOf = async (bedId: string): Promise<Bed> => {
+    const bed = await beds().findActiveOfAnyOwnerById(bedId);
+    if (bed === null) {
+      throw new TypeError(`LocationSharingSeeder: no bed ${bedId}`);
+    }
+
+    return bed;
+  };
 
   const locationOf = async (locationId: string): Promise<Location> => {
     const location = await locations().findActiveOfAnyOwnerById(locationId);
@@ -112,7 +130,7 @@ export const LocationSharingSeeder = (container: AppContainer) => {
         metadata: Metadata.create(metadata.createdBy),
         ...(position && { position, rotation: 0 })
       });
-      await container.resolve<BedRepository>('bedRepository').save(bed);
+      await beds().save(bed);
 
       return bed.id;
     },
@@ -122,12 +140,7 @@ export const LocationSharingSeeder = (container: AppContainer) => {
       plantId: string,
       position?: Point
     ): Promise<string> {
-      const bed = await container
-        .resolve<BedRepository>('bedRepository')
-        .findActiveOfAnyOwnerById(bedId);
-      if (bed === null) {
-        throw new TypeError(`LocationSharingSeeder: no bed ${bedId}`);
-      }
+      const bed = await bedOf(bedId);
       const crop = PlantInstanceMother.create({
         userId: createUserId(bed.userId),
         bedId: createBedId(bedId),
@@ -135,9 +148,47 @@ export const LocationSharingSeeder = (container: AppContainer) => {
         metadata: Metadata.create(bed.metadata.createdBy),
         ...(position && { position: new Coordinates(position.x, position.y) })
       });
-      await container
-        .resolve<PlantInstanceRepository>('plantInstanceRepository')
-        .save(crop);
+      await crops().save(crop);
+
+      return crop.id;
+    },
+
+    async bedWithoutLocation(owner: SeededUser, name: string): Promise<string> {
+      const bed = BedFactory.create({
+        userId: createUserId(owner.id),
+        locationId: null,
+        name: new BedName(name),
+        metadata: Metadata.create(owner.username)
+      });
+      await beds().save(bed);
+
+      return bed.id;
+    },
+
+    async moveBed(bedId: string, locationId: string): Promise<void> {
+      const bed = await bedOf(bedId);
+      bed.relocate(locationId, null, bed.metadata.createdBy);
+      await beds().save(bed);
+    },
+
+    async movedCrop(
+      stays: readonly Stay[],
+      plantId: string,
+      harvestedOn?: string
+    ): Promise<string> {
+      const last = await bedOf(stays.at(-1)?.bedId ?? '');
+      const crop = PlantInstanceMother.withTransplants(
+        stays.map(({ bedId }) => createBedId(bedId)),
+        stays.flatMap(({ since }) => since ?? []),
+        {
+          userId: createUserId(last.userId),
+          plantId: createPlantId(plantId),
+          metadata: Metadata.create(last.metadata.createdBy),
+          ...(harvestedOn &&
+            PlantInstanceMother.ending(CropEndReason.HARVESTED, harvestedOn))
+        }
+      );
+      await crops().save(crop);
 
       return crop.id;
     },

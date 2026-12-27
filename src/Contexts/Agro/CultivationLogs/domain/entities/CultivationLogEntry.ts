@@ -1,9 +1,14 @@
+import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
 import { createUserId, type UserId } from '../../../../Auth/domain/UserId.js';
 import { AggregateRoot } from '../../../../shared/domain/entities/AggregateRoot.js';
 import type { Serializable } from '../../../../shared/domain/interfaces/Serializable.js';
 import type { AnomalyCategory } from '../../../Anomalies/domain/entities/types/AnomalyCategory.js';
 import { type BedId, createBedId } from '../../../Beds/domain/BedId.js';
+import {
+  type GardenReach,
+  sharesLocation
+} from '../../../LocationSharing/domain/GardenReach.js';
 import type { PlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
 import type { PlantId } from '../../../Plants/domain/PlantId.js';
 import {
@@ -16,11 +21,29 @@ import type {
   CropSnapshot,
   CultivationLogDetails,
   CultivationLogEntryPrimitives,
+  CultivationLogEntryView,
   CultivationLogPosition,
   CultivationLogScope,
   CultivationLogType,
   StoredCultivationLogEntry
 } from './types/index.js';
+
+type TraceFields = Pick<
+  CultivationLogEntryPrimitives,
+  'recordedBy' | 'originLocationId' | 'originLocationName' | 'version'
+>;
+
+const traceFieldsOf = ({
+  recordedBy,
+  originLocationId,
+  originLocationName,
+  version
+}: Readonly<TraceFields>): TraceFields => ({
+  ...(recordedBy !== undefined && { recordedBy }),
+  ...(originLocationId !== undefined && { originLocationId }),
+  ...(originLocationName !== undefined && { originLocationName }),
+  ...(version !== undefined && { version })
+});
 
 type CultivationLogEntryProps = {
   readonly id: CultivationLogEntryId;
@@ -33,9 +56,10 @@ type CultivationLogEntryProps = {
   readonly locationName?: string | null;
   readonly originBedName?: string | null;
   readonly cropsSnapshot?: ReadonlyArray<CropSnapshot>;
-};
+} & Readonly<TraceFields>;
 
-export type RecordedWork = CultivationLogEntryProps & {
+export type RecordedWork = Omit<CultivationLogEntryProps, 'version'> & {
+  readonly recordedBy: string;
   readonly anomalyCategory?: AnomalyCategory | undefined;
 };
 
@@ -91,7 +115,8 @@ export class CultivationLogEntry
       }),
       ...(stored.cropsSnapshot !== undefined && {
         cropsSnapshot: stored.cropsSnapshot
-      })
+      }),
+      ...traceFieldsOf(stored)
     });
   }
 
@@ -159,12 +184,48 @@ export class CultivationLogEntry
     return this.props.recordedAt;
   }
 
+  get recordedBy(): string | undefined {
+    return this.props.recordedBy;
+  }
+
+  get originLocationId(): string | undefined {
+    return this.props.originLocationId;
+  }
+
+  get originLocationName(): string | undefined {
+    return this.props.originLocationName;
+  }
+
+  get version(): number {
+    return this.props.version ?? 0;
+  }
+
   get position(): CultivationLogPosition {
     return {
       date: this.date.toString(),
       recordedAt: this.recordedAt,
       id: this.id
     };
+  }
+
+  /** `null` when nothing of the entry happened where the reader can look. */
+  seenFrom(reach: GardenReach): Nullable<CultivationLogEntryView> {
+    const complete = {
+      kind: 'complete',
+      fields: this.toPrimitives()
+    } as const;
+    if (reach.ownerId === this.userId) return complete;
+
+    const isOriginShared = sharesLocation(
+      reach,
+      this.userId,
+      this.originLocationId
+    );
+    if (!sharesLocation(reach, this.userId, this.locationId)) {
+      return isOriginShared ? this.departure() : null;
+    }
+
+    return isOriginShared ? complete : (this.arrival() ?? complete);
   }
 
   toPrimitives(): CultivationLogEntryPrimitives {
@@ -192,7 +253,55 @@ export class CultivationLogEntry
       }),
       ...(this.#cropsSnapshot !== undefined && {
         cropsSnapshot: [...this.#cropsSnapshot]
-      })
+      }),
+      ...traceFieldsOf(this.props)
+    };
+  }
+
+  private arrival(): Nullable<CultivationLogEntryView> {
+    const { bedChange } = this.props.reported.work;
+    if (bedChange === undefined) return null;
+    const {
+      originBedName: _originBedName,
+      originLocationId: _originLocationId,
+      originLocationName: _originLocationName,
+      version: _version,
+      ...fields
+    } = this.toPrimitives();
+
+    return {
+      kind: 'arrival',
+      fields: { ...fields, details: { toBedId: bedChange.toBedId } }
+    };
+  }
+
+  private departure(): Nullable<CultivationLogEntryView> {
+    const { bedChange } = this.props.reported.work;
+    if (bedChange === undefined) return null;
+    const {
+      bedName: _bedName,
+      locationId: _locationId,
+      locationName: _locationName,
+      notes: _notes,
+      version: _version,
+      originBedName,
+      originLocationId,
+      originLocationName,
+      ...fields
+    } = this.toPrimitives();
+
+    return {
+      kind: 'departure',
+      fields: {
+        ...fields,
+        bedId: bedChange.fromBedId,
+        ...(originBedName !== undefined && { bedName: originBedName }),
+        ...(originLocationId !== undefined && { locationId: originLocationId }),
+        ...(originLocationName !== undefined && {
+          locationName: originLocationName
+        }),
+        details: { fromBedId: bedChange.fromBedId }
+      }
     };
   }
 

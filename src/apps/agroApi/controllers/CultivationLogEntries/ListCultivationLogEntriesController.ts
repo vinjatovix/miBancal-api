@@ -6,11 +6,12 @@ import type { UserSessionInfo } from '../../../../Contexts/Auth/application/inde
 import type { AppLogger } from '../../../../Contexts/shared/plugins/logger.plugin.js';
 import { getValidatedRequest } from '../../middlewares/validateRequest.js';
 import { HttpController } from '../../shared/HttpController.js';
+import { splitPermission } from '../../shared/permissionFilter.js';
 import { checkItems } from '../../shared/responseValidation.js';
-import { toCultivationLogEntryResponse } from './cultivationLogEntryResponse.js';
+import { toListedCultivationLogEntryResponse } from './cultivationLogEntryResponse.js';
 import { encodeLogCursor, type LogCursor } from './logCursor.js';
 import { listCultivationLogEntriesRequest } from './requestSchemas.js';
-import { cultivationLogEntryResponseSchema } from './responseSchemas.js';
+import { listedCultivationLogEntryResponseSchema } from './responseSchemas.js';
 
 export type ListCultivationLogEntriesControllerDependencies = {
   listCultivationLogEntries: ListCultivationLogEntries;
@@ -49,27 +50,28 @@ export class ListCultivationLogEntriesController extends HttpController {
       const user = res.locals.user as UserSessionInfo;
       const { limit, cursor } = query.pagination;
 
-      const { page, direction } = await this.listCultivationLogEntries.execute(
-        user.id,
-        {
-          ...(query.filter && { filter: query.filter }),
-          ...(query.sort?.date && { direction: query.sort.date }),
-          ...(cursor && { after: positionOf(cursor) }),
-          limit
-        }
-      );
+      const {
+        views,
+        next: position,
+        direction
+      } = await this.listCultivationLogEntries.execute(user.id, {
+        ...splitPermission(query.filter),
+        ...(query.sort?.date && { direction: query.sort.date }),
+        ...(cursor && { after: positionOf(cursor) }),
+        limit
+      });
 
       res.status(this.status()).json({
         data: checkItems(
-          cultivationLogEntryResponseSchema,
-          page.entries.map(toCultivationLogEntryResponse),
+          listedCultivationLogEntryResponseSchema,
+          views.map(toListedCultivationLogEntryResponse),
           { resource: 'CultivationLogEntry', logger: this.logger },
           (item) => item.id
         ),
         pagination: {
           limit,
-          ...(page.next && {
-            nextCursor: encodeLogCursor({ ...page.next, direction })
+          ...(position && {
+            nextCursor: encodeLogCursor({ ...position, direction })
           })
         }
       });

@@ -1,6 +1,6 @@
 # MODULE: CULTIVATION LOGS
 
-version: 1.5.0
+version: 1.6.0
 source-spec: v1.4.0
 status: evolving
 
@@ -23,10 +23,10 @@ It is the source for:
 An entry states a fact. The log is append-only:
 
 - an entry is recorded once and never changes. No operation edits it;
-- its owner can delete it, for good. A mistake is corrected by deleting the entry and recording it again;
-- nothing else changes or deletes it. Moving or removing a crop, deleting a bed or a location and retiring a catalog item leave every entry as it was. Only the erasure of the account deletes the whole log.
+- the owner of the garden can delete it, for good, and an editor can delete the entries they recorded (§9.1). A mistake is corrected by deleting the entry and recording it again;
+- nothing else changes or deletes it. Moving or removing a crop, deleting a bed or a location and retiring a catalog item leave every entry as it was. Only the erasure of the account of the owner deletes the whole log. The erasure of the account of an editor replaces their name in the entries they recorded, and nothing else (§8).
 
-Recording an entry is announced with the event `cultivation-log-entry.recorded`, stored in the same transaction as the entry. Deleting one announces nothing. The event names the entry, its owner, its place, its type and its day. It carries no details and no notes ([event-bus.md §3.2](event-bus.md)).
+Recording an entry is announced with the event `cultivation-log-entry.recorded`, stored in the same transaction as the entry. Deleting one announces nothing. The event names the entry, its owner, its place, its type and its day. The owner is the owner of the garden, whoever recorded the entry. It carries no details, no notes and no username ([event-bus.md §3.2](event-bus.md)).
 
 Recording changes no bed, no crop and no reminder by itself. The reminders react to the event a moment later ([reminders.md §5](reminders.md)).
 
@@ -44,33 +44,37 @@ Iteration 72 added the endpoints of §9, the use cases `ListCultivationLogEntrie
 
 [Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events) made `RecordCultivationLogEntry` announce each entry, and added the search for later work of one type (`findLaterThan`), which the reaction of the reminders uses.
 
+Iteration 94b shares the log of a shared location between its owner and its editors: the author of each entry, the origin of a transplant, the views of an editor (§9.1) and the filter by permission.
+
 ---
 
 ## 4. THE ENTRY
 
-| Field             | Presence                 | Rule                                                        |
-| ----------------- | ------------------------ | ----------------------------------------------------------- |
-| `id`              | always                   | UUID given by the caller; an id in use is a conflict        |
-| `userId`          | always                   | the owner                                                   |
-| `scope`           | always                   | `bed` or `instance`                                         |
-| `bedId`           | always                   | given with scope `bed`; taken from the crop with `instance` |
-| `bedName`         | when bed existed         | snapshot of bed name at recording time                      |
-| `locationId`      | optional                 | snapshot of bed location at recording time if set           |
-| `cropsSnapshot`   | always                   | list of `{ plantInstanceId, plantId }` at recording time    |
-| `plantInstanceId` | only with `instance`     | required there, refused with `bed`                          |
-| `plantId`         | only with `bed`, by type | UUID of a catalog plant (§5.2); stored as a binary UUID     |
-| `type`            | always                   | one of the seven types of §5                                |
-| `date`            | always                   | calendar day; refused when it has not started anywhere yet  |
-| `details`         | when the entry has any   | by type (§5); an entry with no detail has no `details`      |
-| `notes`           | optional                 | trimmed, 1 to 1000 characters                               |
-| `recordedAt`      | always                   | instant of recording, from the server clock                 |
+| Field                                    | Presence                         | Rule                                                                       |
+| ---------------------------------------- | -------------------------------- | -------------------------------------------------------------------------- |
+| `id`                                     | always                           | UUID given by the caller; an id in use is a conflict                       |
+| `userId`                                 | always                           | the owner of the garden, also when an editor records                       |
+| `recordedBy`                             | from Iteration 94b               | username of whoever recorded it; absent in older entries                   |
+| `scope`                                  | always                           | `bed` or `instance`                                                        |
+| `bedId`                                  | always                           | given with scope `bed`; taken from the crop with `instance`                |
+| `bedName`                                | when bed existed                 | snapshot of bed name at recording time                                     |
+| `locationId`                             | optional                         | snapshot of bed location at recording time if set                          |
+| `originLocationId`, `originLocationName` | `transplant`, from Iteration 94b | snapshot of the location that the crop left; never in an answer of the API |
+| `cropsSnapshot`                          | always                           | list of `{ plantInstanceId, plantId }` at recording time                   |
+| `plantInstanceId`                        | only with `instance`             | required there, refused with `bed`                                         |
+| `plantId`                                | only with `bed`, by type         | UUID of a catalog plant (§5.2); stored as a binary UUID                    |
+| `type`                                   | always                           | one of the seven types of §5                                               |
+| `date`                                   | always                           | calendar day; refused when it has not started anywhere yet                 |
+| `details`                                | when the entry has any           | by type (§5); an entry with no detail has no `details`                     |
+| `notes`                                  | optional                         | trimmed, 1 to 1000 characters                                              |
+| `recordedAt`                             | always                           | instant of recording, from the server clock                                |
 
-There is no `version` and no audit metadata, because an entry never changes. An absent value leaves no field: `null` is never stored.
+An entry has no audit metadata. The API never answers its `version`: a stored entry gets one only when the account of its author is erased and the mark replaces the name (§8). An entry without the field is at version `0`. An absent value leaves no field: `null` is never stored.
 
 ### 4.1 Scopes
 
-- `bed`: the work was done on the whole bed. The bed must be an active bed of the gardener.
-- `instance`: the work was done on one crop. The crop can be in any status, so work can still be written down after the crop was removed.
+- `bed`: the work was done on the whole bed. The bed must be an active bed that the gardener can open: their own, or one of a location they edit.
+- `instance`: the work was done on one crop. The crop can be in any status, so work can still be written down after the crop was removed. An editor needs access to the location where the crop stood that day and to the one where it stands now, or where it last stood. Otherwise the crop does not exist for them (`404`).
 
 ### 4.2 The bed of a crop entry
 
@@ -162,47 +166,72 @@ The listing gives the newest entries first by default. The direction applies to 
 
 ## 7. PERSISTENCE
 
-Collection `cultivation_log_entries`, one document per entry. Four indexes serve it, and each one ends in the order of §6:
+Collection `cultivation_log_entries`, one document per entry. Seven indexes serve it. Each one ends in the order of §6, except the one by author:
 
-| Index                                                 | Serves                                                        |
-| ----------------------------------------------------- | ------------------------------------------------------------- |
-| `cultivation_log_entries_userId_date`                 | the whole log, the filter by `scope`, the export, the erasure |
-| `cultivation_log_entries_userId_type_date`            | the filter by `type`, the search for later work of one type   |
-| `cultivation_log_entries_userId_bedId_date`           | the filter by `bedId`                                         |
-| `cultivation_log_entries_userId_plantInstanceId_date` | the filter by `plantInstanceId`                               |
+| Index                                                  | Serves                                                         |
+| ------------------------------------------------------ | -------------------------------------------------------------- |
+| `cultivation_log_entries_userId_date`                  | the whole log, the filter by `scope`, the export, the erasure  |
+| `cultivation_log_entries_userId_type_date`             | the filter by `type`, the search for later work of one type    |
+| `cultivation_log_entries_userId_bedId_date`            | the filter by `bedId`                                          |
+| `cultivation_log_entries_userId_plantInstanceId_date`  | the filter by `plantInstanceId`                                |
+| `cultivation_log_entries_userId_locationId_date`       | the entries of a shared location, for an editor                |
+| `cultivation_log_entries_userId_originLocationId_date` | the crops that left a shared location, for an editor (partial) |
+| `cultivation_log_entries_recordedBy_userId`            | the export and the erasure, by author                          |
 
-The last three come from the migration `20261219120000-create-cultivation-log-entries-filter-indexes`. The mapping and the indexes are described in [persistence.md](persistence.md) (§6.4 and the index table).
+The indexes by type, bed and crop come from the migration `20261219120000-create-cultivation-log-entries-filter-indexes`, and the last three of the table from `20261227120000-create-shared-work-indexes`. The mapping and the indexes are described in [persistence.md](persistence.md) (§6.4 and the index table).
 
 ---
 
 ## 8. PERSONAL DATA
 
-The log belongs to the gardener:
+The log belongs to the owner of the garden, whoever recorded each entry:
 
-- the personal data export has the section `cultivationLogEntries`, with every entry in the order of §6 and without `userId` ([auth.md](auth.md) §3.7);
+- the personal data export has the section `cultivationLogEntries`, with every entry in the order of §6 and without `userId` nor its author ([auth.md](auth.md) §3.7);
 - an entry that names a species gets `plant` in the export, with the id and both catalog names, like the plant of a crop. A plant the catalog no longer holds is given by its id only. The export has no `plantId` field;
-- the erasure of the account deletes every entry ([auth.md](auth.md) §7.1).
+- the erasure of the account of the owner deletes every entry ([auth.md](auth.md) §7.1);
+- the export of an editor has the section `sharedCultivationLogEntries`, with the entries they recorded in the gardens of others. It does not depend on their current access, and it holds no name of the garden or its beds;
+- the erasure of the account of an editor writes `deleted-account-holder` in `recordedBy` and raises the version by one. The entry stays in the garden.
 
 ---
 
 ## 9. ENDPOINTS `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-Path `/api/v1/cultivation-log-entries`. Every operation needs a signed-in gardener and acts only on their entries. An entry of another gardener answers `404`, as an unknown id does.
+Path `/api/v1/cultivation-log-entries`. Every operation needs a signed-in gardener. It acts on their entries and on those of the locations they edit (§9.1). Any other entry answers `404`, as an unknown id does.
 
-| Operation            | Answer                                                                                               |
-| -------------------- | ---------------------------------------------------------------------------------------------------- |
-| `POST /`             | `201` with the entry; `400` for a broken rule, `404` for the bed or the crop, `409` for an id in use |
-| `GET /`              | `200` with a page of the log, filtered by `type`, `scope`, `bedId` and `plantInstanceId`             |
-| `GET /{id}`          | `200` with the entry                                                                                 |
-| `DELETE /{id}`       | `204`; the entry is gone for good                                                                    |
-| `PATCH`, `PUT /{id}` | no route: `404`, and the entry does not change                                                       |
+| Operation            | Answer                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| `POST /`             | `201` with the entry; `400` for a broken rule, `404` for the bed or the crop, `409` for an id in use   |
+| `GET /`              | `200` with a page of the log, filtered by `type`, `scope`, `bedId`, `plantInstanceId` and `permission` |
+| `GET /{id}`          | `200` with the entry                                                                                   |
+| `DELETE /{id}`       | `204`; the entry is gone for good. `403` for an editor who may not delete it (§9.1)                    |
+| `PATCH`, `PUT /{id}` | no route: `404`, and the entry does not change                                                         |
 
-- A response never holds `userId` nor `null`. An absent value has no field.
+- A response holds `recordedBy` when the entry has it. It never holds `userId`, the origin location, `version` nor `null`. An absent value has no field.
 - The listing is paged by cursor, without totals ([query-dsl-contract.md](query-dsl-contract.md) §6.2).
-- A filter by `bedId` matches the bed that the entry holds, so it finds bed entries and crop entries. A transplant matches its destination, not the bed the crop left.
+- A filter by `bedId` matches the bed that the entry holds, so it finds bed entries and crop entries. For the owner, a transplant matches its destination, not the bed the crop left. For an editor, it matches the bed of the view (§9.1).
+- The items of the list hold `permission` (`owner` or `editor`), and `filter[permission]` keeps one kind. Without it the list mixes both.
+- `GET /{id}` and `POST` answer the tag `"<recordedAt in ms>"`, and `"<recordedAt in ms>-1"` once the mark replaced the author.
 - The request schema checks only the shape. The rules of §4 and §5 stay in the domain.
 
 The contract is in [openapi.md](openapi.md) (§6.6).
+
+### 9.1 Shared locations `[DELIVERED ([Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts))]`
+
+An editor sees an entry by the location that it stores, not by where the bed is now. So the entries stay in the garden when a bed leaves it, and the earlier ones of a bed that arrives do not show. An entry without a location is visible only to the owner.
+
+A transplant has two sides, and an editor may open only one:
+
+| View        | When the editor can open | Holds                                                                                       |
+| ----------- | ------------------------ | ------------------------------------------------------------------------------------------- |
+| `complete`  | both locations           | everything, as for the owner                                                                |
+| `arrival`   | only the destination     | the destination and the notes; `details` has only `toBedId`, without `originBedName`        |
+| `departure` | only the origin          | the origin as `bedId`, `bedName` and `locationId`; `details` has only `fromBedId`; no notes |
+
+- An entry that both locations match appears once.
+- A view that hides a side carries no `ETag`, because the tag names the complete entry.
+- A transplant that does not store its origin is an `arrival` for an editor.
+- An editor deletes the entries that they recorded and can see complete or as an arrival. Any other entry they see answers `403`. The owner deletes all.
+- Recording again an `id` in use answers `409`, also when the entry is in a garden that the caller cannot open, and says nothing else about it.
 
 ---
 
@@ -221,7 +250,7 @@ The contract is in [openapi.md](openapi.md) (§6.6).
 
 ## 11. RULES
 
-- An entry MUST NOT be modified after it is recorded.
+- An entry MUST NOT be modified after it is recorded. The only exception is the mark that replaces the name of an erased author.
 - An entry MUST hold the bed where the work was done, and a crop only with scope `instance`.
 - An entry MUST name a species only as §5.2 allows for its scope and type.
 - Recording or deleting an entry MUST NOT change a bed, a crop or a reminder in the same operation.

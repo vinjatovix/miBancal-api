@@ -1,17 +1,21 @@
 import { asClass } from 'awilix';
 
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
-import { MongoBedRepository } from '../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { DeleteCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
-import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import {
+  DomainForbiddenException,
+  DomainNotFoundException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
+import { storedSharedGarden } from '../../../LocationSharing/fixtures/storedSharedGarden.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
 
 describe('DeleteCultivationLogEntry with stored entries', () => {
@@ -27,12 +31,19 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
     for (const entry of entries) await repository.create(entry);
   };
 
+  const deleteAs = (userId: string, id: string): Promise<void> =>
+    useCase.execute({
+      id,
+      userId,
+      username: CultivationLogEntryMother.AUTHOR
+    });
+
   const documents = () =>
     context.db.collection('cultivation_log_entries').find().toArray();
 
   beforeAll(async () => {
     context = await createDbTestContext({
-      bedRepository: asClass(MongoBedRepository).singleton(),
+      ...gardenAccessComponents(),
       cultivationLogEntryRepository: asClass(
         MongoCultivationLogEntryRepository
       ).singleton(),
@@ -56,7 +67,7 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
     const before = await documents();
     await store(mistaken);
 
-    await useCase.execute(mistaken.id, mistaken.userId);
+    await deleteAs(mistaken.userId, mistaken.id);
 
     expect(await documents()).toEqual(before);
   });
@@ -66,9 +77,29 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
     await store(foreign);
     const before = await documents();
 
-    await expect(
-      useCase.execute(foreign.id, randomUserId())
-    ).rejects.toBeInstanceOf(DomainNotFoundException);
+    await expect(deleteAs(randomUserId(), foreign.id)).rejects.toBeInstanceOf(
+      DomainNotFoundException
+    );
+
+    expect(await documents()).toEqual(before);
+  });
+
+  it('lets an editor delete from the garden of the owner only what they recorded', async () => {
+    const { ownerId, editorId, sharedId } = await storedSharedGarden(context);
+    const inTheGarden = { userId: ownerId, locationId: sharedId };
+    const own = CultivationLogEntryMother.forBed(inTheGarden);
+    const ofTheOwner = CultivationLogEntryMother.forBed({
+      ...inTheGarden,
+      recordedBy: 'garden-owner'
+    });
+    await store(ofTheOwner);
+    const before = await documents();
+    await store(own);
+
+    await deleteAs(editorId, own.id);
+    await expect(deleteAs(editorId, ofTheOwner.id)).rejects.toBeInstanceOf(
+      DomainForbiddenException
+    );
 
     expect(await documents()).toEqual(before);
   });
@@ -83,7 +114,7 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
     bed.markAsDeleted('gardener');
     await context.container.resolve<BedRepository>('bedRepository').save(bed);
 
-    await useCase.execute(entry.id, entry.userId);
+    await deleteAs(entry.userId, entry.id);
 
     expect(await documents()).toEqual([]);
   });

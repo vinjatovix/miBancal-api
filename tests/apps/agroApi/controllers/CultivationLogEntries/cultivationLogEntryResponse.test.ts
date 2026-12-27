@@ -1,11 +1,17 @@
-import { toCultivationLogEntryResponse } from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/cultivationLogEntryResponse.js';
-import { cultivationLogEntryResponseSchema } from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/responseSchemas.js';
+import {
+  toCultivationLogEntryResponse,
+  toListedCultivationLogEntryResponse
+} from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/cultivationLogEntryResponse.js';
+import {
+  cultivationLogEntryResponseSchema,
+  listedCultivationLogEntryResponseSchema
+} from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/responseSchemas.js';
 import { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { throughJson } from '../../../../shared/utils/throughJson.js';
 
 const asJson = (entry: CultivationLogEntry): unknown =>
-  throughJson(toCultivationLogEntryResponse(entry));
+  throughJson(toCultivationLogEntryResponse(entry.toPrimitives()));
 
 const holdsNull = (value: unknown): boolean => {
   if (value === null) return true;
@@ -52,19 +58,68 @@ describe('toCultivationLogEntryResponse', () => {
     }
   );
 
-  it.each(['userId', 'version', 'metadata'])(
-    'does not let %s out in a response',
-    (field) => {
-      const body = {
-        ...toCultivationLogEntryResponse(CultivationLogEntryMother.forBed()),
-        [field]: 'x'
-      };
+  it('names the author and hides the version and the location that a crop left', () => {
+    const body = asJson(
+      CultivationLogEntryMother.betweenLocations({
+        recordedBy: 'garden-editor',
+        version: 1
+      })
+    );
 
-      expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
-        false
+    expect(body).toHaveProperty('recordedBy', 'garden-editor');
+    for (const field of ['originLocationId', 'originLocationName', 'version']) {
+      expect(body).not.toHaveProperty(field);
+    }
+    expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
+      true
+    );
+  });
+
+  it.each(['arrival', 'departure'] as const)(
+    'answers a transplant of which only the %s can be seen without the other side',
+    (kind) => {
+      const entry = CultivationLogEntryMother.betweenLocations();
+      const locationId =
+        kind === 'arrival' ? entry.locationId : entry.originLocationId;
+      const view = entry.seenFrom({
+        shared: [{ ownerId: entry.userId, locationIds: [locationId ?? ''] }]
+      });
+      const body = throughJson(
+        toCultivationLogEntryResponse(view?.fields ?? entry.toPrimitives())
       );
+
+      expect(view?.kind).toBe(kind);
+      expect(cultivationLogEntryResponseSchema.parse(body)).toStrictEqual(body);
+      for (const field of [
+        'userId',
+        'originBedName',
+        'originLocationId',
+        'originLocationName',
+        'version'
+      ]) {
+        expect(body).not.toHaveProperty(field);
+      }
     }
   );
+
+  it.each([
+    'userId',
+    'version',
+    'metadata',
+    'originLocationId',
+    'originLocationName'
+  ])('does not let %s out in a response', (field) => {
+    const body = {
+      ...toCultivationLogEntryResponse(
+        CultivationLogEntryMother.forBed().toPrimitives()
+      ),
+      [field]: 'x'
+    };
+
+    expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
+      false
+    );
+  });
 
   it('includes historical bedName, locationId and cropsSnapshot when present', () => {
     const entry = CultivationLogEntry.fromPrimitives({
@@ -91,4 +146,32 @@ describe('toCultivationLogEntryResponse', () => {
     ]);
     expect(cultivationLogEntryResponseSchema.parse(body)).toStrictEqual(body);
   });
+});
+
+describe('toListedCultivationLogEntryResponse', () => {
+  it.each(CultivationLogEntryMother.KINDS)(
+    'answers a $type with scope $scope marked as own or shared',
+    (kind) => {
+      const entry = CultivationLogEntryMother.of(kind);
+
+      const body = throughJson(
+        toListedCultivationLogEntryResponse({
+          kind: 'complete',
+          fields: entry.toPrimitives(),
+          permission: 'editor'
+        })
+      );
+
+      expect(body).toStrictEqual({
+        ...(asJson(entry) as object),
+        permission: 'editor'
+      });
+      expect(listedCultivationLogEntryResponseSchema.parse(body)).toStrictEqual(
+        body
+      );
+      expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
+        false
+      );
+    }
+  );
 });

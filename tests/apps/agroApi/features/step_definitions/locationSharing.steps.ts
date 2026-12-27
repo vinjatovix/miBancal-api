@@ -1,4 +1,4 @@
-import { Given, Then } from '@cucumber/cucumber';
+import { Given, Then, type DataTable } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
 import {
@@ -15,6 +15,9 @@ import {
   buildRequest,
   compareResponseObject,
   currentResponse,
+  emailOf,
+  gardenerNamed,
+  idOf,
   interpolateJson,
   interpolateRoute,
   openSession,
@@ -43,23 +46,7 @@ const recordedGardens = new WeakMap<AgroWorld, StoredGardens>();
 
 const seeder = () => LocationSharingSeeder(suite().container);
 
-const emailOf = (name: string): string => `${name}@seeded.com`;
-
 const nameIn = (email: string): string => email.slice(0, email.indexOf('@'));
-
-const gardenerNamed = (world: AgroWorld, name: string): SeededUser => {
-  const gardener = world.seededUsers.get(emailOf(name));
-  assert.exists(gardener, `No gardener ${name} was seeded`);
-
-  return gardener;
-};
-
-const idOf = (world: AgroWorld, name: string): string => {
-  const id = world.namedIds.get(name);
-  assert.exists(id, `Nothing named ${name} was seeded`);
-
-  return id;
-};
 
 const currentPlantId = (world: AgroWorld): string => {
   assert.exists(world.plantId, 'Seed a family and a plant first');
@@ -202,6 +189,69 @@ Given(
       name,
       await seeder().crop(idOf(this, bed), currentPlantId(this), { x, y })
     );
+  }
+);
+
+Given(
+  'the bed {string} has a crop named {string} of the catalog plant {string}',
+  async function (this: AgroWorld, bed: string, name: string, plant: string) {
+    this.namedIds.set(
+      name,
+      await seeder().crop(idOf(this, bed), idOf(this, plant))
+    );
+  }
+);
+
+const seedMovedCrop = async (
+  world: AgroWorld,
+  name: string,
+  table: DataTable,
+  harvestedOn?: string
+): Promise<void> => {
+  const stays = table.hashes().map(({ bed = '', since }) => ({
+    bedId: idOf(world, bed),
+    ...(since && { since })
+  }));
+
+  world.namedIds.set(
+    name,
+    await seeder().movedCrop(stays, currentPlantId(world), harvestedOn)
+  );
+};
+
+Given(
+  'the gardener {string} has a bed named {string} without a location',
+  async function (this: AgroWorld, owner: string, name: string) {
+    this.namedIds.set(
+      name,
+      await seeder().bedWithoutLocation(gardenerNamed(this, owner), name)
+    );
+  }
+);
+
+Given(
+  'the crop {string} of the plant stood in these beds:',
+  async function (this: AgroWorld, name: string, table: DataTable) {
+    await seedMovedCrop(this, name, table);
+  }
+);
+
+Given(
+  'the crop {string} of the plant was harvested on {string} after it stood in these beds:',
+  async function (
+    this: AgroWorld,
+    name: string,
+    day: string,
+    table: DataTable
+  ) {
+    await seedMovedCrop(this, name, table, day);
+  }
+);
+
+Given(
+  'the bed {string} moved to the location {string}',
+  async function (this: AgroWorld, bed: string, location: string) {
+    await seeder().moveBed(idOf(this, bed), idOf(this, location));
   }
 );
 
@@ -605,6 +655,90 @@ Then(
   }
 );
 
+type ListPageBody = {
+  data: Array<{ id: string }>;
+  pagination: { nextCursor?: string; totalPages?: number };
+};
+
+const queryOfNextPage = (
+  { pagination }: ListPageBody,
+  page: number
+): string | undefined => {
+  if (pagination.nextCursor !== undefined) {
+    return `pagination[cursor]=${pagination.nextCursor}`;
+  }
+
+  return page < (pagination.totalPages ?? 0)
+    ? `pagination[page]=${page + 1}`
+    : undefined;
+};
+
+Then(
+  'the gardener {string} should read {string} in order from {string} in pages of {int}',
+  async function (
+    this: AgroWorld,
+    reader: string,
+    names: string,
+    route: string,
+    limit: number
+  ) {
+    const read: string[] = [];
+    let page = 1;
+    let query: string | undefined = `pagination[limit]=${limit}`;
+
+    while (query !== undefined) {
+      const body = (await readAs(
+        this,
+        reader,
+        `${route}?${query}`
+      )) as unknown as ListPageBody;
+      assert.isAtMost(body.data.length, limit);
+      read.push(...body.data.map(({ id }) => id));
+      const next = queryOfNextPage(body, page);
+      query =
+        next === undefined ? undefined : `pagination[limit]=${limit}&${next}`;
+      page += 1;
+    }
+
+    assert.deepEqual(
+      read,
+      names.split(', ').map((name) => idOf(this, name))
+    );
+  }
+);
+
+Then(
+  'the listed items should be marked as:',
+  async function (this: AgroWorld, table: DataTable) {
+    const { data } = (await currentResponse(this)).body as {
+      data: Array<{ id: string; permission?: string; locationId?: string }>;
+    };
+
+    assert.deepEqual(
+      data.map(({ id, permission, locationId }) => ({
+        id,
+        permission,
+        locationId
+      })),
+      table.hashes().map(({ name = '', permission, location }) => ({
+        id: idOf(this, name),
+        permission,
+        locationId: location ? idOf(this, location) : undefined
+      }))
+    );
+  }
+);
+
+Then(
+  'the response body should hold the id of {string}',
+  async function (this: AgroWorld, name: string) {
+    assert.include(
+      JSON.stringify((await currentResponse(this)).body),
+      idOf(this, name)
+    );
+  }
+);
+
 Then(
   'the response body should not hold the id of {string}',
   async function (this: AgroWorld, name: string) {
@@ -612,6 +746,18 @@ Then(
       JSON.stringify((await currentResponse(this)).body),
       idOf(this, name)
     );
+  }
+);
+
+Then(
+  'the response body should identify none of {string}',
+  async function (this: AgroWorld, names: string) {
+    const body = JSON.stringify((await currentResponse(this)).body);
+
+    for (const name of names.split(', ')) {
+      assert.notInclude(body, idOf(this, name));
+      assert.notInclude(body, name);
+    }
   }
 );
 

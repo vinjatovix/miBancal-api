@@ -118,6 +118,7 @@ export class Reminder extends AggregateRoot<ReminderId> {
         primitives.notes === undefined
           ? undefined
           : ReminderNotes.create(primitives.notes),
+      notesByOther: primitives.notesByOther,
       provenance: ReminderProvenance.fromPrimitives(primitives),
       deferral:
         primitives.deferral === undefined
@@ -144,6 +145,9 @@ export class Reminder extends AggregateRoot<ReminderId> {
         dismissedReason: props.dismissedReason.value
       }),
       ...(props.notes !== undefined && { notes: props.notes.value }),
+      ...(props.notesByOther !== undefined && {
+        notesByOther: props.notesByOther
+      }),
       ...props.provenance.toPrimitives(),
       ...(props.deferral !== undefined && {
         deferral: props.deferral.toPrimitives()
@@ -218,6 +222,11 @@ export class Reminder extends AggregateRoot<ReminderId> {
 
   isPending(): boolean {
     return this.props.status === 'pending';
+  }
+
+  /** The system signs with a name of its own, so the origin counts too. */
+  createdByPerson(username: string): boolean {
+    return this.origin === 'user' && this.props.metadata.createdBy === username;
   }
 
   dependsOnCrops(): boolean {
@@ -337,7 +346,17 @@ export class Reminder extends AggregateRoot<ReminderId> {
     this.assertPending('notes');
     if (sameText(this.props.notes, notes)) return;
 
-    this.commit({ notes: notes ?? undefined }, actor, at);
+    this.commit(
+      {
+        notes: notes ?? undefined,
+        notesByOther:
+          notes !== null && actor !== this.props.metadata.createdBy
+            ? true
+            : undefined
+      },
+      actor,
+      at
+    );
   }
 
   /**

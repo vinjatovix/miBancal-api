@@ -2,12 +2,13 @@ import { z } from 'zod';
 
 import { CULTIVATION_LOG_SCOPES } from '../../../../Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { LOG_NOTES_MAX_LENGTH } from '../../../../Contexts/Agro/CultivationLogs/domain/value-objects/ReportedWork.js';
+import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import {
   fertilizationDetailsSchema,
   harvestDetailsSchema,
   pruningDetailsSchema,
   recoveryDetailsSchema,
-  transplantDetailsSchema,
+  shownTransplantDetailsSchema,
   treatmentDetailsSchema,
   wateringDetailsSchema
 } from './detailSchemas.js';
@@ -30,43 +31,52 @@ const entryFields = {
   plantId: z.uuid().exactOptional(),
   date: z.iso.date(),
   notes: z.string().min(1).max(LOG_NOTES_MAX_LENGTH).exactOptional(),
-  recordedAt: z.iso.datetime()
+  recordedAt: z.iso.datetime(),
+  recordedBy: z.string().min(1).exactOptional()
 };
 
-export const cultivationLogEntryResponseSchema = z.discriminatedUnion('type', [
-  z.strictObject({
-    ...entryFields,
-    type: z.literal('watering'),
-    details: wateringDetailsSchema.exactOptional()
-  }),
-  z.strictObject({
-    ...entryFields,
-    type: z.literal('fertilization'),
-    details: fertilizationDetailsSchema
-  }),
-  z.strictObject({
-    ...entryFields,
-    type: z.literal('pruning'),
-    details: pruningDetailsSchema.exactOptional()
-  }),
-  z.strictObject({
-    ...entryFields,
-    type: z.literal('harvest'),
-    details: harvestDetailsSchema.exactOptional()
-  }),
-  z.strictObject({
-    ...entryFields,
-    type: z.literal('treatment'),
-    details: treatmentDetailsSchema
-  }),
-  z.strictObject({
-    ...entryFields,
-    type: z.literal('transplant'),
-    details: transplantDetailsSchema
-  }),
-  z.strictObject({
-    ...entryFields,
-    type: z.literal('recovery'),
-    details: recoveryDetailsSchema
-  })
-]);
+const entrySchemaWith = <TFields extends typeof entryFields>(fields: TFields) =>
+  z.discriminatedUnion('type', [
+    z.strictObject({
+      ...fields,
+      type: z.literal('watering'),
+      details: wateringDetailsSchema.exactOptional()
+    }),
+    z.strictObject({
+      ...fields,
+      type: z.literal('fertilization'),
+      details: fertilizationDetailsSchema
+    }),
+    z.strictObject({
+      ...fields,
+      type: z.literal('pruning'),
+      details: pruningDetailsSchema.exactOptional()
+    }),
+    z.strictObject({
+      ...fields,
+      type: z.literal('harvest'),
+      details: harvestDetailsSchema.exactOptional()
+    }),
+    z.strictObject({
+      ...fields,
+      type: z.literal('treatment'),
+      details: treatmentDetailsSchema
+    }),
+    z.strictObject({
+      ...fields,
+      type: z.literal('transplant'),
+      details: shownTransplantDetailsSchema
+    }),
+    z.strictObject({
+      ...fields,
+      type: z.literal('recovery'),
+      details: recoveryDetailsSchema
+    })
+  ]);
+
+export const cultivationLogEntryResponseSchema = entrySchemaWith(entryFields);
+
+export const listedCultivationLogEntryResponseSchema = entrySchemaWith({
+  ...entryFields,
+  permission: z.enum(LOCATION_PERMISSIONS)
+});

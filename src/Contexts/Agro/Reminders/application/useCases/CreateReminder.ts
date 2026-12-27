@@ -1,7 +1,5 @@
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
-import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
-import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import { Reminder } from '../../domain/entities/Reminder.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
 import type { CropView } from '../../domain/value-objects/ReminderTarget.js';
@@ -11,43 +9,41 @@ import type { CreateReminderInput } from './interfaces/CreateReminderInput.js';
 
 export type CreateReminderDependencies = {
   reminderRepository: ReminderRepository;
-  bedRepository: BedRepository;
-  plantInstanceRepository: PlantInstanceRepository;
+  gardenAccess: GardenAccess;
   anomalyReadRepository: ActiveAnomalySlugReader;
   clock: () => Date;
 };
 
 export class CreateReminder {
   private readonly reminderRepository: ReminderRepository;
-  private readonly bedRepository: BedRepository;
-  private readonly plantInstanceRepository: PlantInstanceRepository;
+  private readonly gardenAccess: GardenAccess;
   private readonly anomalyReadRepository: ActiveAnomalySlugReader;
   private readonly clock: () => Date;
 
   constructor({
     reminderRepository,
-    bedRepository,
-    plantInstanceRepository,
+    gardenAccess,
     anomalyReadRepository,
     clock
   }: CreateReminderDependencies) {
     this.reminderRepository = reminderRepository;
-    this.bedRepository = bedRepository;
-    this.plantInstanceRepository = plantInstanceRepository;
+    this.gardenAccess = gardenAccess;
     this.anomalyReadRepository = anomalyReadRepository;
     this.clock = clock;
   }
 
   async execute(input: CreateReminderInput, actor: string): Promise<Reminder> {
-    ensureFound(
-      await this.bedRepository.findOwnedActiveById(input.bedId, input.userId),
-      'Bed',
-      input.bedId
+    const { ownerId } = await this.gardenAccess.openBed(
+      input.bedId,
+      input.userId
     );
 
     const crops = await this.findCrops(input);
     const reminder = Reminder.plan(
-      reminderInputMapper.toPlannedReminder(input, crops),
+      reminderInputMapper.toPlannedReminder(
+        { ...input, userId: ownerId },
+        crops
+      ),
       actor,
       this.clock()
     );
@@ -63,12 +59,12 @@ export class CreateReminder {
       return [];
     }
 
-    const crops = await this.plantInstanceRepository.findOwnedActiveByIds(
+    const crops = await this.gardenAccess.openCrops(
       input.plantInstanceIds,
       input.userId
     );
 
-    return crops.map((crop) => ({
+    return crops.map(({ record: crop }) => ({
       id: crop.id,
       bedId: crop.bedId,
       growing: crop.isLiving()

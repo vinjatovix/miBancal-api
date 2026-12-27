@@ -203,8 +203,8 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'instance'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited ([cultivation-logs.md](cultivation-logs.md)).
 
 - **One controller per operation**, in `controllers/CultivationLogEntries/`.
-- **`DELETE` takes no `If-Match`**: an entry has one version, so there is no concurrent edit to protect from.
-- **Strong `ETag`** on `POST` and on the read by id: `"<recordedAt in epoch ms>"`. It is fixed for the life of the entry, and it differs when a deleted id is recorded again.
+- **`DELETE` takes no `If-Match`**: an entry is never edited, so there is no concurrent edit to protect from. An editor gets `403` for an entry that they may not delete.
+- **Strong `ETag`** on `POST` and on the read by id: `"<recordedAt in epoch ms>"`. It differs when a deleted id is recorded again, and it becomes `"<recordedAt in epoch ms>-1"` when the name of an erased author is replaced. A transplant that hides one side from an editor carries no tag.
 - **The listing is paged by cursor**. `logCursor.ts` encodes and decodes the cursor, and the use case receives a position and a direction. The output check is `checkItems`, not `checkPage`, because the page has no totals.
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
@@ -336,7 +336,7 @@ Refer strictly to **Module: Validation (validation.md) Section 4 and 5** for the
 
 - 400 → validation error
 - 401 → unauthenticated
-- 403 → forbidden: role mismatch, or an action that only the owner of a shared location can do. The second is answered by the use case after `404`, never to someone who cannot open the record
+- 403 → forbidden: role mismatch, or an action that only the owner of a shared location can do, or the deletion by an editor of a log entry or a reminder that they may not delete. The second is answered by the use case after `404`, never to someone who cannot open the record
 - 404 → resource not found
 - 409 → conflict: duplicate resource or domain invariant violation (e.g. deleting a bed that still has plants). Never used for stale versions.
 - 412 → precondition failed: the `If-Match` version is not the current one (see §7.1)
@@ -349,12 +349,12 @@ Every operation can give the `400`, the `413`, the `415` and the `429`, and MUST
 
 ### 7.1 Version preconditions (`If-Match` / `ETag`)
 
-- Every `GET`, `POST` and `PATCH` that answers one versioned resource sends the version tag: `ETag: "<version>"` (strong, quoted decimal integer, equal to the body's `version` when the body has one). A plant with likes and a location layout extend it to `"<version>-<counter>"`. A cultivation log entry has no version and sends its instant of recording instead (§5.4). Express's automatic `ETag` is disabled, so lists, `204` and error responses carry none.
+- Every `GET`, `POST` and `PATCH` that answers one versioned resource sends the version tag: `ETag: "<version>"` (strong, quoted decimal integer, equal to the body's `version` when the body has one). A plant with likes and a location layout extend it to `"<version>-<counter>"`. A cultivation log entry has no version and sends its instant of recording instead, with `-1` after the erasure of its author (§5.4). Express's automatic `ETag` is disabled, so lists, `204` and error responses carry none.
 - Every `PATCH` and `DELETE` of one versioned resource, except the deletion of the requester's own account (`DELETE /users/me`), requires `If-Match` with one or more entity tags (RFC 9110 list grammar, validation.md §3.1). The `requireIfMatch` middleware runs after `auth`/`isAdmin` and before body/params validation: missing, empty or `*` → `428`; not an entity-tag list → `400` with an `if-match` error key; otherwise it keeps the versions named by the strong tags for `getExpectedVersions`. It performs no DB access. The write proceeds when one of them is the stored version; weak or never-emitted tags name none and answer `412` after the existence check.
 - Before the session is checked: `429` of the general limit → `415` → `413` or `400` of the body → `401/403`. The stricter limits of each route and the invitation limit run later, with their route.
 - Precedence: `401/403 → 428 → 400 (If-Match) → 400 (body/params) → 404 → 412 → 409 → success`.
-- Exceptions to that order for shared locations ([location-sharing.md](location-sharing.md)): a `403` for an action of the owner comes after `404` and before `412`. A `409` with `conflictType: differentOwner` also comes before `412`, because reading the record again cannot solve it. It applies to `PATCH /beds/{id}`, `PATCH` and `DELETE /plant-instances/batch` and `POST /plant-instances/transplant`.
-- Exceptions to the tag rule for shared locations, as constitution 1.15.0 states: a location keeps its tag although `permission` and `ownerUsername` depend on the reader, and its answers carry `Vary: Authorization`. The answer that invites an email carries no tag, because a version would change when the person declines. The other answers of location sharing carry none either.
+- Exceptions to that order for shared locations ([location-sharing.md](location-sharing.md)): a `403` for an action of the owner, or for a reminder that an editor did not create, comes after `404` and before `412`. A `409` with `conflictType: differentOwner` also comes before `412`, because reading the record again cannot solve it. It applies to `PATCH /beds/{id}`, `PATCH` and `DELETE /plant-instances/batch` and `POST /plant-instances/transplant`.
+- Exceptions to the tag rule for shared locations, as constitution 1.18.0 states: a location keeps its tag although `permission` and `ownerUsername` depend on the reader, and its answers carry `Vary: Authorization`. The answer that invites an email carries no tag, because a version would change when the person declines. A transplant whose origin or destination is hidden from the reader carries none, because the tag names the complete entry. The other answers of location sharing carry none either.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /beds/{id}/layout` joins this list with the same rules.
 - The version-tag helpers live in `apps/agroApi/shared/versionTags.ts` (`setVersionETag`, `ifMatchSchema`, `getExpectedVersions`), so controllers do not import from a middleware.
 - Computed reads have no stored version of their own and carry no `ETag`: the weather forecast and history, and a location's anomaly outlook (`GET /locations/{id}/anomaly-outlook`, [location.md §3.1](location.md)), as constitution 1.9.2 states. A tag borrowed from a related resource's version would let a client keep stale content.
