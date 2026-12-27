@@ -17,7 +17,6 @@ export * from './PlantStatus.js';
 export * from './PlantThermalPrimitives.js';
 export * from './PollinationType.js';
 export * from './PruningPrimitves.js';
-export * from './PrunningType.js';
 export * from './RootSystemPrimitives.js';
 export * from './RootSystemType.js';
 export * from './Seasons.js';

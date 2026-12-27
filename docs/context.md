@@ -310,7 +310,7 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 Agro-Back implements an Express HTTP server starting at `src/index.ts`. All endpoints are registered dynamically via a glob scanner:
 
 - **Scanner (`src/apps/agroApi/routes/registerRoutes.ts`):** Scans the route directory at runtime, identifying files matching `**/*.routes.{ts,js}`.
-- **Invoker Resolution:** Route modules export an array of **Awilix-Express Invokers** (using `bindRun`) which lazily resolve controllers from the container per request.
+- **Invoker Resolution:** Route modules export an array of **Awilix-Express Invokers** (built with `makeInvoker`) which lazily resolve controllers from the container per request.
 - **Structured Exceptions Middleware:** Domain and validation exceptions are intercepted by `errorHandler.ts` and mapped automatically to HTTP codes:
   - `InvalidArgumentException` ──► **400 Bad Request**
   - `DomainUnauthorizedException` ──► **401 Unauthenticated**

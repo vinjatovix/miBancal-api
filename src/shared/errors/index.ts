@@ -1,10 +1,5 @@
 import httpStatus from 'http-status';
 
-export type ValidationFieldError = {
-  message: string;
-  value?: unknown;
-};
-
 export class HttpError extends Error {
   public readonly statusCode: number;
   public readonly errors?: Record<string, string>;

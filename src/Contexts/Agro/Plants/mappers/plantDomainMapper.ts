@@ -1,6 +1,5 @@
 import { Range } from '../../../../shared/domain/value-objects/index.js';
 import { Metadata } from '../../../shared/domain/valueObject/index.js';
-import type { CreatePlantDto } from '../application/useCases/interfaces/CreatePlantDto.js';
 import { Plant } from '../domain/entities/Plant.js';
 import type {
   PlantPrimitives,
@@ -13,12 +12,6 @@ import {
   PlantPhenology
 } from '../domain/value-objects/index.js';
 import { plantKnowledgeMapper } from './plantKnowledgeMapper.js';
-
-export interface PlantMapper {
-  toPrimitives(plant: Plant): PlantPrimitives;
-  fromPrimitives(primitives: PlantPrimitives): Plant;
-  fromCreateDtoToDomain(dto: CreatePlantDto, user: string): Plant;
-}
 
 export const plantDomainMapper = {
   toPrimitives(plant: Plant): PlantPrimitives {

@@ -238,7 +238,7 @@ Use **camelCase or PascalCase depending on the content**:
 | ---------- | ---------------- |
 | utility    | `diffObjects.ts` |
 | mapper     | `bedMapper.ts`   |
-| type/class | `DiffResult.ts`  |
+| type/class | `Metadata.ts`    |
 
 No `snake_case` is used in this project.
 

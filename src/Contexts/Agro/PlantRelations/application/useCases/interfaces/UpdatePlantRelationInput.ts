@@ -12,5 +12,3 @@ export interface UpdatePlantRelationInput {
   };
   reason?: string;
 }
-
-export type UpdatePlantRelationDto = UpdatePlantRelationInput;

@@ -35,7 +35,3 @@ export const getUserBookmarksRequest = {
   query: getUserBookmarksQuerySchema,
   body: emptyBody
 } satisfies RequestSchemas;
-
-export type PlantIdParams = z.infer<typeof plantIdParamSchema>;
-export type AddPlantBookmarkBody = z.infer<typeof addPlantBookmarkBodySchema>;
-export type GetUserBookmarksQuery = z.infer<typeof getUserBookmarksQuerySchema>;
