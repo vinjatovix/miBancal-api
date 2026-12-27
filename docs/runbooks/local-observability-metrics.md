@@ -107,9 +107,10 @@ Every rule except the reminder `Restore check of every 3 months` filters `deploy
 
 ### Kafka unreachable
 
-- **Query**: `max by (job) (agro_dependency_heartbeat_age_seconds{agro_dependency="kafka"})`, fires above `60` for `2m`. Severity `critical`.
+- **Query**: `max by (job) (max_over_time(agro_dependency_heartbeat_age_seconds{agro_dependency="kafka"}[10m]))`, fires above `120` for `1m`. Severity `critical`.
+- **Resolves** up to 10 minutes after the recovery: the highest age of the last 10 minutes counts, also from a process that ended, so a restart during an outage does not resolve it.
 - **Covers** the consumer worker only, whose consumer group heartbeats every 3 s. The outbox worker's producer has no idle heartbeat; the outbox lag rule covers it.
-- **When it fires**: check Kafka (`docker ps`, Kafka UI) and the consumer worker's warnings.
+- **When it fires**: check Kafka (`docker ps`, Kafka UI) and the consumer worker's warnings. The steps are in the [production runbook](production-observability.md#kafka-unreachable).
 
 ### MongoDB connection failed at start
 
@@ -121,7 +122,7 @@ Every rule except the reminder `Restore check of every 3 months` filters `deploy
 - **Query**: `sum(increase(agro_consumer_group_joins_total{job="consumer-worker"}[15m]))`, fires above `10` at once. Severity `critical`.
 - **Threshold**: `increase` extrapolates to the window, so it compares an estimate rather than an exact count; five redeploys in a row measured 6.07 for 5 real joins, which is why the threshold is `10`. The value is provisional until it is reviewed against real redeploys.
 - **No data**: `Normal` (consumer worker not running or exporting).
-- **Covers** a worker that keeps leaving and rejoining its group and so barely consumes. It does not cover a worker that crashes and restarts in a loop: its counter restarts at `0` with each process.
+- **Covers** a worker that keeps leaving and rejoining its group and so barely consumes. It does not cover a worker that crashes and restarts in a loop: its counter restarts at `0` with each process. When the cause is the broker, [Kafka unreachable](#kafka-unreachable) covers that worker.
 - **When it fires**: the panel "Consumer group joins" shows when the burst began; check the consumer worker's warnings (`{service_name="consumer-worker"} | detected_level="warn"`), a slow message holding the batch past the session timeout, and the broker (`docker ps`, Kafka UI). The rule resolves on its own 15 minutes after the last join.
 
 ### Failed sign-ins above 50 in 15 minutes

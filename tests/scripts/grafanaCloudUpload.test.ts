@@ -444,6 +444,53 @@ describe('Grafana Cloud upload', () => {
       expect(missing?.noDataState).toBe('Alerting');
     });
 
+    describe('a Kafka that the consumer worker cannot reach', () => {
+      const uploadedKafkaRule = (): Promise<UploadedRule | undefined> =>
+        uploadedRule(RULE_GROUP_PATH, 'agro-kafka-unreachable');
+
+      it('should read the highest age of the last 10 minutes, so that a restart does not resolve it', async () => {
+        const [query] = (await uploadedKafkaRule())?.data ?? [];
+
+        expect(query?.model.expr).toBe(
+          'max by (job) (max_over_time(agro_dependency_heartbeat_age_seconds{agro_dependency="kafka",deployment_environment_name="prod"}[10m]))'
+        );
+        expect(query?.relativeTimeRange?.from).toBe(600);
+      });
+
+      it('should fire after one minute above 120 seconds, and not without data', async () => {
+        const rule = await uploadedKafkaRule();
+
+        expect(rule).toMatchObject({
+          for: '1m',
+          noDataState: 'OK',
+          labels: { severity: 'critical' }
+        });
+        expect(rule?.data.at(-1)?.model.conditions).toEqual([
+          { evaluator: { type: 'gt', params: [120] } }
+        ]);
+      });
+
+      it('should link to its steps in the production runbook', async () => {
+        const rule = await uploadedKafkaRule();
+
+        expect(rule?.annotations?.runbook_url).toMatch(
+          /production-observability\.md#kafka-unreachable$/
+        );
+      });
+
+      it('should leave a worker that no longer runs to the rule of its silence for 15 minutes', async () => {
+        const rule = await uploadedRule(
+          RULE_GROUP_PATH,
+          'agro-consumer-worker-silent'
+        );
+
+        expect(rule?.data[0]?.model.expr).toBe(
+          'absent_over_time(agro_dependency_heartbeat_age_seconds{deployment_environment_name="prod",job="consumer-worker",agro_dependency="mongodb"}[15m])'
+        );
+        expect(rule?.data[0]?.relativeTimeRange?.from).toBe(900);
+      });
+    });
+
     describe('the daily email quota', () => {
       const uploadedEmailRule = (): Promise<UploadedRule | undefined> =>
         uploadedRule(EMAIL_QUOTA_RULE_GROUP_PATH, 'agro-daily-email-quota');

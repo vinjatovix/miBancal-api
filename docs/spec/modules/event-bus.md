@@ -159,6 +159,26 @@ To prevent a transient failure (e.g., MongoDB unreachable or external API timeou
 
 ---
 
+### 3.4c Life Cycle of the Consumer Worker
+
+- **Start.** The worker first connects to the database and checks that the claims outlive the topic retention. A failure there ends the process at once with code 1. Then it starts its periodic tasks, which do not use Kafka, and only then contacts the broker.
+- **Attempts at start.** While Kafka is unavailable, at any step up to joining the consumer group, the worker disconnects and tries again in the same process, with waits of 5, 10, 20, 40 and then 60 s and no maximum. Only errors of kafkajs repeat, also when they are the cause of another error. Any other error ends the process with code 1. A wrong address or refused credentials are kafkajs errors, so they repeat too, and the alert reveals them.
+- **Started** means joined: `Consumer worker started; listening for domain events` appears after the first `GROUP_JOIN`, because `consumer.run()` also resolves when the join fails.
+- **Recovery by kafkajs.** On a `CRASH` with `restart: true` the worker does nothing.
+- **Definitive stop.** On a `CRASH` with `restart: false` after the first join, the worker logs the cause, waits 3 minutes, closes and exits with code 1, so that the platform restarts it. The wait does not end earlier if Kafka returns: it keeps a broker that comes and goes from spending the [restart limit](../../runbooks/production-observability.md#start-commands). The periodic tasks and the heartbeat measure continue during the wait.
+- **Shutdown.** `SIGTERM` or `SIGINT` interrupts any wait and closes the worker.
+- **Close.** It has a limit of 15 s, in a definitive stop and in a normal shutdown. The first reason to end wins, and later ones are ignored. A periodic task that takes longer can be cut; a later run does what is pending.
+- **Deferred retries.** Each time kafkajs stops the consumer, the worker cancels the pending resumes of §3.4, because resuming a partition without a group throws. The next group reads the deferred message again and defers it again.
+
+| Exit code | When                                                                                                                          |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 0         | `SIGTERM` or `SIGINT`, with a correct close                                                                                   |
+| 1         | Definitive stop, a close that fails or passes 15 s, a start failure that does not come from Kafka, or an unexpected exception |
+
+An event in progress at the exit is delivered again, and its claim prevents a second effect (§3.3).
+
+---
+
 ### 3.5 Message Schema Versioning & Registry Strategy
 
 Every message published to the Event Bus is wrapped in a structured envelope to support safe contract evolution:

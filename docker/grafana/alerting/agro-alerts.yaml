@@ -230,7 +230,7 @@ groups:
             datasourceUid: ${AGRO_PROMETHEUS_UID}
             model:
               refId: A
-              expr: max by (job) (agro_dependency_heartbeat_age_seconds{agro_dependency="kafka",deployment_environment_name="local"})
+              expr: max by (job) (max_over_time(agro_dependency_heartbeat_age_seconds{agro_dependency="kafka",deployment_environment_name="local"}[10m]))
               instant: true
               range: false
           - refId: B
@@ -252,23 +252,26 @@ groups:
               conditions:
                 - evaluator:
                     type: gt
-                    params: [60]
+                    params: [120]
               datasource:
                 type: __expr__
                 uid: __expr__
-        for: 2m
+        for: 1m
         noDataState: OK
         execErrState: Error
         labels:
           severity: critical
         annotations:
-          summary: The consumer worker has had no Kafka heartbeat for over a minute.
+          summary: The consumer worker went over 2 minutes without a Kafka heartbeat in the last 10 minutes.
           description: >-
-            The consumer group heartbeats every 3 seconds, so a minute
-            without one means the consumer worker lost the brokers. The
+            The consumer group heartbeats every 3 seconds, so 2 minutes
+            without one mean that the consumer worker lost the brokers. The
+            highest age of the last 10 minutes counts, also from a process
+            that ended, so a restart does not resolve this alert during an
+            outage and it resolves up to 10 minutes after the recovery. The
             outbox worker's producer has no idle heartbeat; the outbox lag
             rule covers it.
-          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#kafka-unreachable
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#kafka-unreachable
 
       - uid: agro-mongodb-start-failure
         title: MongoDB connection failed at start
