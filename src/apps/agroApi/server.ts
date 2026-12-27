@@ -7,7 +7,6 @@ import migrations from '../../../migrations/index.js';
 import type { BackgroundTasks } from '../../Contexts/shared/application/background/index.js';
 import { agroMeter } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/logger.plugin.js';
-import { isTrustedProxy } from '../../shared/infrastructure/http/trustedProxy.js';
 import { getEnvs } from './config/plugins/envs.plugin.js';
 import type { AppContainer } from './container.js';
 import { errorHandler } from './middlewares/errorHandler.js';
@@ -19,6 +18,8 @@ import {
 import { setupSwagger } from './openapi/setupSwagger.js';
 import { mountRequestIntake } from './requestIntake.js';
 import { registerRoutes } from './routes/registerRoutes.js';
+
+const PLATFORM_PROXY_HOPS = 1;
 
 export class Server {
   private readonly express: express.Express;
@@ -38,7 +39,7 @@ export class Server {
     this.port = port;
     this.host = host;
     this.express = express();
-    this.express.set('trust proxy', isTrustedProxy);
+    this.express.set('trust proxy', PLATFORM_PROXY_HOPS);
     // The version ETag set by controllers is the only entity tag emitted.
     this.express.set('etag', false);
     this.container = container;

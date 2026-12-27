@@ -20,7 +20,6 @@ export {
 } from './rateLimitLogEntry.js';
 export {
   clientHeaderFields,
-  getClientAddress,
   getRouteTemplate,
   optionalField,
   requestLogFields,

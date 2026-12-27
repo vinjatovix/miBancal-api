@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.1](https://github.com/vinjatovix/miBancal-api/compare/v2.3.0...v2.3.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **http:** take the client address from the header Railway sets ([513fde2](https://github.com/vinjatovix/miBancal-api/commit/513fde2a3cc021dd82ae804e551328f75d15e42a))
+
 ## [2.3.0](https://github.com/vinjatovix/miBancal-api/compare/v2.2.0...v2.3.0) (2026-12-27)
 
 

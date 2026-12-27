@@ -1,5 +1,7 @@
 import type { Request } from 'express';
 
+import { getClientAddress } from '../../../../shared/infrastructure/http/real-ip.js';
+
 // Never starts with `/`, so it cannot clash with a route template.
 const UNMATCHED_ROUTE = 'unmatched';
 
@@ -9,11 +11,6 @@ const CLIENT_HEADER_NAMES = {
   userAgent: 'user_agent.original',
   cloudflareWorker: 'cloudflare.worker'
 } as const;
-
-// Express resolves `req.ip` through the trusted proxies only; the raw
-// X-Forwarded-For header is whatever the client chose to send.
-export const getClientAddress = (req: Request): string =>
-  req.ip ?? req.socket.remoteAddress ?? 'unknown';
 
 const getRegisteredRoutePath = (req: Request): string | undefined => {
   const routePath: unknown = (req.route as { path?: unknown } | undefined)
@@ -46,7 +43,7 @@ export const requestLogFields = (req: Request): Record<string, string> => {
     'http.request.method': req.method,
     'http.route': getRouteTemplate(req),
     'url.path': stripQueryAndFragment(req.originalUrl),
-    'client.address': getClientAddress(req),
+    'client.address': getClientAddress(req) ?? 'unknown',
     ...(requestId ? { 'request.id': requestId } : {})
   };
 };
