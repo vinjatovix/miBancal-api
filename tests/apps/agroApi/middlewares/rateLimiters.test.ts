@@ -326,6 +326,48 @@ describe('rate limit config', () => {
     });
   });
 
+  describe('clients behind the same CDN node', () => {
+    const SHARED_CDN_NODE = '203.0.113.81';
+    const FIRST_CLIENT = '198.51.100.7';
+    const SECOND_CLIENT = '198.51.100.8';
+
+    const headersOf = (client: string): Record<string, string> => ({
+      'X-Real-IP': client,
+      'X-Forwarded-For': `${client}, ${SHARED_CDN_NODE}`
+    });
+
+    it.each([
+      { name: 'global', createLimiter: createGlobalLimiter },
+      { name: 'authentication', createLimiter: createAuthLimiter },
+      { name: 'registration', createLimiter: createRegistrationLimiter },
+      { name: 'forgotPassword', createLimiter: createPasswordResetLimiter },
+      { name: 'user', createLimiter: createUserRateLimiter }
+    ])(
+      'should give each one its own budget in the $name limiter',
+      async ({ createLimiter }) => {
+        const app = appWith(
+          createLimiter({
+            skip: neverSkip,
+            logger: buildRecordingLogger(),
+            max: 2
+          }),
+          401
+        );
+        app.set('trust proxy', 1);
+
+        const exhausted = await statusesOf(app, 3, {
+          headers: headersOf(FIRST_CLIENT)
+        });
+        const fresh = await statusesOf(app, 1, {
+          headers: headersOf(SECOND_CLIENT)
+        });
+
+        expect(exhausted).toEqual([401, 401, 429]);
+        expect(fresh).toEqual([401]);
+      }
+    );
+  });
+
   describe('rate limit warning', () => {
     let logger: RecordingLogger;
 
