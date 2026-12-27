@@ -12925,6 +12925,44 @@ components:
         change made by the owner. Clients treat an unknown value as unavailable
         and show the reminder as closed by the system without detail; this list
         may grow without a new version.
+    ReminderMetadata:
+      type: object
+      required:
+        - createdAt
+        - createdBy
+        - updatedAt
+        - updatedBy
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: >
+            Who planned the reminder. With `origin: user`, the username of that
+            person, or `deleted-account-holder` once that account is erased. No
+            username can equal that mark. With `origin: system`, always
+            `system`: the application made it. New accounts cannot take that
+            name.
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          description: >
+            Who last changed the reminder: the username of that person,
+            `deleted-account-holder` once that account is erased, or `system`
+            when the application did it. The application signs when it makes a
+            reminder, completes or dismisses it, moves its day or takes removed
+            crops out of it, so a pending reminder can also hold `system`.
+
+
+            To tell who completed or dismissed a reminder, read `resolutionCode`
+            first. While it is present, the application did, and this field
+            holds `system` unless a person has changed `dismissedReason` since.
+            Without it, a person did, also on a reminder that the application
+            made, and this field names that person, or whoever changed
+            `dismissedReason` last.
     Reminder:
       type: object
       additionalProperties: false
@@ -13014,7 +13052,7 @@ components:
         resolutionCode:
           $ref: '#/components/schemas/ReminderResolutionCode'
         metadata:
-          $ref: '#/components/schemas/Metadata'
+          $ref: '#/components/schemas/ReminderMetadata'
         version:
           type: integer
           minimum: 0
