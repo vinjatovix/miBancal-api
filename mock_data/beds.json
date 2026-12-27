@@ -1,59 +1,32 @@
 [
   {
-    "id": "bed_1",
-    "userId": "user_1",
-
+    "_id": "a4c7e1f0-3b52-4d68-9e07-6f1d2b8c5a93",
+    "userId": "3f0c1a52-7d0e-4a51-9b1c-2f6f3d8a4e10",
+    "locationId": "5b8e2d74-91c3-4f0b-8a6d-1c7e9f2b3a45",
+    "name": "Bancal de verano",
     "width": 300,
     "height": 120,
     "depth": 30,
-
-    "plantInstances": [
-      {
-        "id": "pi_1",
-        "userId": "user_1",
-        "plantId": "plant_calendula",
-
-        "position": {
-          "x": 50,
-          "y": 30
-        },
-
-        "growthStatus": "planted",
-        "instanceStatus": "active",
-
-        "plantedAt": "2026-03-10T09:00:00Z",
-        "removedAt": null,
-
-        "variety": "standard",
-        "notes": "Zona con bastante sol"
-      },
-
-      {
-        "id": "pi_2",
-        "userId": "user_1",
-        "plantId": "plant_calendula",
-
-        "position": {
-          "x": 120,
-          "y": 60
-        },
-
-        "growthStatus": "growing",
-        "instanceStatus": "active",
-
-        "plantedAt": "2026-03-12T09:00:00Z",
-        "removedAt": null,
-
-        "variety": null,
-        "notes": null
-      }
-    ],
-    "metadata": {
-      "createdAt": "2026-05-02T17:04:22.172Z",
-      "createdBy": "register1",
-      "updatedAt": "2026-05-02T17:04:22.172Z",
-      "updatedBy": "register1"
+    "shape": {
+      "kind": "rectangle"
     },
-    "deleted": false
+    "latitude": 40.4168,
+    "longitude": -3.7038,
+    "position": {
+      "x": 0,
+      "y": 0
+    },
+    "rotation": 0,
+    "netOrientation": 0,
+    "environment": "outdoor",
+    "bedType": "raised_bed",
+    "metadata": {
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "createdBy": "johndoe",
+      "updatedAt": "2026-12-01T09:00:00.000Z",
+      "updatedBy": "johndoe"
+    },
+    "deleted": false,
+    "version": 0
   }
 ]
