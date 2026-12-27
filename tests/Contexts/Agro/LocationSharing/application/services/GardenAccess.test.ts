@@ -1,8 +1,19 @@
-import type { Opened } from '../../../../../../src/Contexts/Agro/LocationSharing/application/services/GardenAccess.js';
+import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
+import type {
+  Opened,
+  WorkOnCrop
+} from '../../../../../../src/Contexts/Agro/LocationSharing/application/services/GardenAccess.js';
+import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
+import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
-import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import {
+  DomainNotFoundException,
+  InvalidArgumentException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
+import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { SharedGarden } from '../../fixtures/SharedGarden.js';
 
 type OpenRecord = (
@@ -225,6 +236,340 @@ describe('GardenAccess', () => {
       expect(garden.locationAccessRepository.calls).toEqual([
         'findByEditorAndLocations'
       ]);
+    });
+  });
+
+  describe('the places that a user can open', () => {
+    it('groups the locations shared by one owner', async () => {
+      const { gardenAccess, editor, owner, shared, unshared } = garden;
+      garden.share(unshared, editor);
+
+      await expect(gardenAccess.reachOf(editor.id)).resolves.toEqual({
+        ownerId: editor.id,
+        shared: [
+          {
+            ownerId: owner.id,
+            locationIds: expect.arrayContaining([
+              shared.id,
+              unshared.id
+            ]) as unknown
+          }
+        ]
+      });
+    });
+
+    it('keeps each owner apart', async () => {
+      const { gardenAccess, editor, owner, shared, stranger } = garden;
+      const other = garden.addLocation(stranger, 'Huerta de otra persona');
+      garden.share(other, editor);
+
+      const reach = await gardenAccess.reachOf(editor.id);
+
+      expect(new Set(reach.shared)).toEqual(
+        new Set([
+          { ownerId: owner.id, locationIds: [shared.id] },
+          { ownerId: stranger.id, locationIds: [other.id] }
+        ])
+      );
+    });
+
+    it('reads no access when only own places are asked for', async () => {
+      const { gardenAccess, editor, locationAccessRepository } = garden;
+
+      await expect(gardenAccess.reachOf(editor.id, ['owner'])).resolves.toEqual(
+        { ownerId: editor.id, shared: [] }
+      );
+      expect(locationAccessRepository.calls).toEqual([]);
+    });
+
+    it('leaves out the user when only shared places are asked for', async () => {
+      const { gardenAccess, editor, owner, shared } = garden;
+
+      await expect(
+        gardenAccess.reachOf(editor.id, ['editor'])
+      ).resolves.toEqual({
+        shared: [{ ownerId: owner.id, locationIds: [shared.id] }]
+      });
+    });
+
+    it('holds only the user when nobody shares with them', async () => {
+      const { gardenAccess, stranger, bedRepository } = garden;
+
+      await expect(gardenAccess.reachOf(stranger.id)).resolves.toEqual({
+        ownerId: stranger.id,
+        shared: []
+      });
+      await expect(gardenAccess.bedReachOf(stranger.id)).resolves.toEqual({
+        ownerId: stranger.id,
+        sharedBeds: []
+      });
+      expect(bedRepository.sharedLocationQueries).toEqual([]);
+    });
+
+    it('loses the locations of an ended access', async () => {
+      const { gardenAccess, editor } = garden;
+      garden.addBed(garden.shared);
+      await garden.endAccess();
+
+      await expect(gardenAccess.reachOf(editor.id)).resolves.toEqual({
+        ownerId: editor.id,
+        shared: []
+      });
+      await expect(gardenAccess.bedReachOf(editor.id)).resolves.toEqual({
+        ownerId: editor.id,
+        sharedBeds: []
+      });
+    });
+
+    it('answers the active beds of the shared locations in one query', async () => {
+      const { gardenAccess, editor, owner, bedRepository } = garden;
+      const beds = [garden.addBed(garden.shared), garden.addBed(garden.shared)];
+      garden.addBed(garden.unshared);
+      garden.addBed(garden.editorsOwn);
+      garden.addDeletedBed(garden.shared);
+
+      const reach = await gardenAccess.bedReachOf(editor.id);
+
+      expect(reach.ownerId).toBe(editor.id);
+      expect(reach.sharedBeds).toHaveLength(1);
+      expect(reach.sharedBeds[0]?.ownerId).toBe(owner.id);
+      expect(new Set(reach.sharedBeds[0]?.bedIds)).toEqual(
+        new Set(beds.map(({ id }) => id))
+      );
+      expect(bedRepository.sharedLocationQueries).toHaveLength(1);
+    });
+  });
+
+  describe('the location where a bed is now', () => {
+    it('is answered for deleted beds and left out for beds without one', async () => {
+      const { gardenAccess, shared, unshared, bedRepository } = garden;
+      const active = garden.addBed(shared);
+      const deleted = garden.addDeletedBed(unshared);
+      const nowhere = garden.addBed(shared, { locationId: null });
+
+      const locations = await gardenAccess.locationsOfBeds([
+        active.id,
+        deleted.id,
+        nowhere.id
+      ]);
+
+      expect(locations).toEqual(
+        new Map([
+          [active.id, shared.id],
+          [deleted.id, unshared.id]
+        ])
+      );
+      bedRepository.assertAnyOwnerQueriesCount(1);
+    });
+  });
+
+  describe('work on a crop', () => {
+    const SOWN_BEFORE_THE_MOVE = '2026-04-01';
+    const MOVE_DAY = '2026-05-01';
+    const AFTER_THE_MOVE = '2026-06-01';
+    const BEFORE_SOWING = '2026-01-01';
+
+    const workOn = (
+      crop: PlantInstance,
+      day: string,
+      namedBeds: readonly Bed[] = []
+    ): WorkOnCrop => ({
+      cropId: crop.id,
+      namedBedIds: namedBeds.map(({ id }) => id),
+      bedOf: (worked) => {
+        const bedId = worked.bedOn(CalendarDate.parse(day, 'date'));
+        if (bedId === undefined) {
+          throw new InvalidArgumentException('No bed', { date: 'no bed' });
+        }
+
+        return bedId;
+      }
+    });
+
+    const refusalOf = async (
+      work: WorkOnCrop,
+      user: UserSessionInfo
+    ): Promise<Error> => {
+      const refusal: unknown = await garden.gardenAccess
+        .openWorkedCrop(work, user.id)
+        .then(
+          () => undefined,
+          (error: unknown) => error
+        );
+      expect(refusal).toBeInstanceOf(Error);
+
+      return refusal as Error;
+    };
+
+    const expectNotFoundNaming = (
+      refusal: Error,
+      named: string,
+      hidden: readonly string[]
+    ): void => {
+      expect(refusal).toBeInstanceOf(DomainNotFoundException);
+      expect(refusal.message).toContain(named);
+      for (const id of hidden) expect(refusal.message).not.toContain(id);
+    };
+
+    it.each(['owner', 'editor'] as const)(
+      'opens for its %s with the bed and the owner of the garden',
+      async (role) => {
+        const bed = garden.addBed(garden.shared);
+        const crop = garden.addCrop(bed);
+
+        const worked = await garden.gardenAccess.openWorkedCrop(
+          workOn(crop, AFTER_THE_MOVE),
+          garden[role].id
+        );
+
+        expect(worked.ownerId).toBe(garden.owner.id);
+        expect(worked.crop.id).toBe(crop.id);
+        expect(worked.bedId).toBe(bed.id);
+        expect(worked.bed?.id).toBe(bed.id);
+      }
+    );
+
+    it('opens a removed crop whose last bed is shared', async () => {
+      const crop = garden.addCrop(
+        garden.addBed(garden.shared),
+        PlantInstanceMother.ending(CropEndReason.HARVESTED)
+      );
+
+      await expect(
+        garden.gardenAccess.openWorkedCrop(
+          workOn(crop, AFTER_THE_MOVE),
+          garden.editor.id
+        )
+      ).resolves.toMatchObject({ ownerId: garden.owner.id });
+    });
+
+    it('opens a crop whose bed was deleted', async () => {
+      const bed = garden.addDeletedBed(garden.shared);
+      const crop = garden.addCrop(bed);
+
+      const worked = await garden.gardenAccess.openWorkedCrop(
+        workOn(crop, AFTER_THE_MOVE),
+        garden.editor.id
+      );
+
+      expect(worked.bed?.id).toBe(bed.id);
+    });
+
+    it('does not exist when no crop has that id', async () => {
+      const crop = PlantInstanceMother.create();
+
+      for (const user of [garden.owner, garden.editor]) {
+        expectNotFoundNaming(
+          await refusalOf(workOn(crop, AFTER_THE_MOVE), user),
+          crop.id,
+          []
+        );
+      }
+    });
+
+    it('does not exist for a stranger, not even for a day without a bed', async () => {
+      const bed = garden.addBed(garden.shared);
+      const crop = garden.addCrop(bed);
+
+      expectNotFoundNaming(
+        await refusalOf(workOn(crop, BEFORE_SOWING), garden.stranger),
+        crop.id,
+        [bed.id]
+      );
+    });
+
+    it('does not exist for an editor once the crop left for an unshared location', async () => {
+      const [before, now] = [
+        garden.addBed(garden.shared),
+        garden.addBed(garden.unshared)
+      ];
+      const crop = garden.addMovedCrop([before, now], [MOVE_DAY]);
+      const work = workOn(crop, SOWN_BEFORE_THE_MOVE);
+
+      expectNotFoundNaming(await refusalOf(work, garden.editor), crop.id, [
+        before.id,
+        now.id
+      ]);
+      await expect(
+        garden.gardenAccess.openWorkedCrop(work, garden.owner.id)
+      ).resolves.toMatchObject({ bedId: before.id });
+    });
+
+    it('does not exist for an editor when a removed crop last stood in an unshared location', async () => {
+      const last = garden.addBed(garden.unshared);
+      const crop = garden.addMovedCrop(
+        [garden.addBed(garden.shared), last],
+        [MOVE_DAY],
+        PlantInstanceMother.ending(CropEndReason.HARVESTED)
+      );
+
+      expectNotFoundNaming(
+        await refusalOf(workOn(crop, SOWN_BEFORE_THE_MOVE), garden.editor),
+        crop.id,
+        [last.id]
+      );
+    });
+
+    it.each(['origin', 'destination'] as const)(
+      'refuses an editor who names a bed of an unshared location as the %s',
+      async (side) => {
+        const open = garden.addBed(garden.shared);
+        const hidden = garden.addBed(garden.unshared);
+        const crop = garden.addMovedCrop([hidden, open], [MOVE_DAY]);
+        const named = side === 'origin' ? [hidden, open] : [open, hidden];
+
+        expectNotFoundNaming(
+          await refusalOf(workOn(crop, MOVE_DAY, named), garden.editor),
+          hidden.id,
+          [open.id]
+        );
+      }
+    );
+
+    it('does not hide from an editor a bed of their own that they name', async () => {
+      const bed = garden.addBed(garden.shared);
+      const own = garden.addBed(garden.editorsOwn);
+      const crop = garden.addCrop(bed);
+
+      await expect(
+        garden.gardenAccess.openWorkedCrop(
+          workOn(crop, AFTER_THE_MOVE, [own, bed]),
+          garden.editor.id
+        )
+      ).resolves.toMatchObject({ bedId: bed.id });
+    });
+
+    it('refuses a day without a bed only after the crop is open', async () => {
+      const crop = garden.addCrop(garden.addBed(garden.shared));
+
+      for (const user of [garden.owner, garden.editor]) {
+        const refusal = await refusalOf(workOn(crop, BEFORE_SOWING), user);
+
+        expect(refusal).toBeInstanceOf(InvalidArgumentException);
+        expect((refusal as InvalidArgumentException).errors).toHaveProperty(
+          'date'
+        );
+      }
+    });
+
+    it('does not exist for an editor on a day when the crop stood in an unshared location', async () => {
+      const [before, now] = [
+        garden.addBed(garden.unshared),
+        garden.addBed(garden.shared)
+      ];
+      const crop = garden.addMovedCrop([before, now], [MOVE_DAY]);
+
+      expectNotFoundNaming(
+        await refusalOf(workOn(crop, SOWN_BEFORE_THE_MOVE), garden.editor),
+        crop.id,
+        [before.id]
+      );
+      await expect(
+        garden.gardenAccess.openWorkedCrop(
+          workOn(crop, AFTER_THE_MOVE),
+          garden.editor.id
+        )
+      ).resolves.toMatchObject({ bedId: now.id });
     });
   });
 });

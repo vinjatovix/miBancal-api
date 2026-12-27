@@ -1,29 +1,46 @@
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { ensureVersion } from '../../../../shared/application/utils/ensureVersion.js';
-import { DomainStaleVersionException } from '../../../../shared/domain/errors/index.js';
+import {
+  DomainForbiddenException,
+  DomainStaleVersionException
+} from '../../../../shared/domain/errors/index.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
+import { openReminder } from '../services/openReminder.js';
+import type { DeleteReminderInput } from './interfaces/DeleteReminderInput.js';
 
 export type DeleteReminderDependencies = {
   reminderRepository: ReminderRepository;
+  gardenAccess: GardenAccess;
 };
 
 export class DeleteReminder {
   private readonly reminderRepository: ReminderRepository;
+  private readonly gardenAccess: GardenAccess;
 
-  constructor({ reminderRepository }: DeleteReminderDependencies) {
+  constructor({
+    reminderRepository,
+    gardenAccess
+  }: DeleteReminderDependencies) {
     this.reminderRepository = reminderRepository;
+    this.gardenAccess = gardenAccess;
   }
 
   async execute(
-    id: string,
-    userId: string,
+    { id, userId, username }: DeleteReminderInput,
     expectedVersions: readonly number[]
   ): Promise<void> {
-    const reminder = ensureFound(
-      await this.reminderRepository.findOwnedById(id, userId),
-      'Reminder',
-      id
+    const reminder = await openReminder(
+      {
+        reminderRepository: this.reminderRepository,
+        gardenAccess: this.gardenAccess
+      },
+      id,
+      userId
     );
+
+    if (reminder.userId !== userId && !reminder.createdByPerson(username)) {
+      throw new DomainForbiddenException('You cannot delete this reminder');
+    }
 
     ensureVersion(reminder.version, expectedVersions, 'Reminder', id);
 

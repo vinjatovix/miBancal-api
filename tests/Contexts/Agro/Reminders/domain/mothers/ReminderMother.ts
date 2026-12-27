@@ -92,6 +92,16 @@ export class ReminderMother {
     };
   }
 
+  static writtenBy(
+    authors: Pick<ReminderPrimitives['metadata'], 'createdBy' | 'updatedBy'>,
+    primitives: ReminderPrimitives = ReminderMother.bedPrimitives()
+  ): Reminder {
+    return Reminder.fromPrimitives({
+      ...primitives,
+      metadata: { ...primitives.metadata, ...authors }
+    });
+  }
+
   static pendingForBed(overrides: ReminderOverrides = {}): Reminder {
     return Reminder.fromPrimitives(ReminderMother.bedPrimitives(overrides));
   }

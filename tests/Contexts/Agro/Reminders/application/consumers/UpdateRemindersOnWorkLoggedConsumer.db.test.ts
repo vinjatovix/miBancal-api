@@ -1,12 +1,17 @@
 import { v7 as uuidv7 } from 'uuid';
 
 import { up as createProcessedEventsCollection } from '../../../../../../migrations/scripts/20261116120000-create-processed-events-collection.js';
+import { createBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { MongoBedRepository } from '../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { bedDomainMapper } from '../../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
 import { bedPersistenceMapper } from '../../../../../../src/Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import {
+  CULTIVATION_LOG_TYPES,
+  type CultivationLogType
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import { cultivationLogEntryPersistenceMapper } from '../../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
@@ -26,8 +31,10 @@ import { LoggedWorkLedger } from '../../../../../../src/Contexts/Agro/Reminders/
 import { LoggedWorkReader } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import { NextWateringPlanner } from '../../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
+import { REMINDER_TYPES } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 import { MongoReminderRepository } from '../../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { reminderPersistenceMapper } from '../../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
+import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { MongoAuthRepository } from '../../../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../../../../src/Contexts/PersonalData/application/index.js';
 import {
@@ -50,6 +57,8 @@ import {
 import { UserMother } from '../../../../Auth/domain/mothers/UserMother.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { CultivationLogEntryMother } from '../../../CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
+import { storedSharedGarden } from '../../../LocationSharing/fixtures/storedSharedGarden.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantKnowledgeBuilder } from '../../../Plants/domain/mothers/PlantKnowledgeBuilder.js';
@@ -102,7 +111,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
   let cropRemoved: DomainEventConsumer[];
 
   beforeAll(async () => {
-    context = await createDbTestContext();
+    context = await createDbTestContext(gardenAccessComponents());
     const { db, client } = context;
     const clock = () => now;
     bedRepository = new MongoBedRepository({ db, bedPersistenceMapper });
@@ -169,11 +178,17 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
     await context.close();
   });
 
-  const storedGarden = async (userId = UserMother.active().id) => {
+  const storedGarden = async (
+    userId = UserMother.active().id,
+    locationId?: string
+  ) => {
     const plant = PlantFactory.create({
       knowledge: PlantKnowledgeBuilder.wateredAs('weekly')
     });
-    const bed = BedFactory.create({ userId });
+    const bed = BedFactory.create({
+      userId,
+      ...(locationId !== undefined && { locationId })
+    });
     const crop = PlantInstanceMother.create({
       userId,
       bedId: bed.id,
@@ -253,11 +268,8 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       .map(({ scheduledDate }) => scheduledDate.toString())
       .sort((left, right) => left.localeCompare(right));
 
-  const statusOf = async ({
-    id,
-    userId
-  }: Reminder): Promise<string | undefined> =>
-    (await reminderRepository.findOwnedById(id, userId))?.status;
+  const statusOf = async ({ id }: Reminder): Promise<string | undefined> =>
+    (await reminderRepository.findOfAnyOwnerById(id))?.status;
 
   /** Stops the reaction after it read the reminders, and lets `change` commit. */
   const reactWhile = async (
@@ -474,10 +486,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
         })
       );
 
-      const stored = await reminderRepository.findOwnedById(
-        reminder.id,
-        reminder.userId
-      );
+      const stored = await reminderRepository.findOfAnyOwnerById(reminder.id);
       expect(stored?.toPrimitives()).toEqual({
         ...reminder.toPrimitives(),
         version: 1
@@ -499,10 +508,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
         );
       });
 
-      const stored = await reminderRepository.findOwnedById(
-        reminder.id,
-        reminder.userId
-      );
+      const stored = await reminderRepository.findOfAnyOwnerById(reminder.id);
       expect(stored?.toPrimitives()).toMatchObject({
         notes: 'north side',
         status: 'completed',
@@ -527,6 +533,136 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       await reminderRepository.findAllOwnedBy(reminder.userId)
     ).toHaveLength(1);
     expect(await processedEventsRepository.count()).toBe(0);
+  });
+
+  describe('work of an editor in the garden of another person', () => {
+    const SCHEDULED = '2026-12-12';
+
+    /** What the agenda holds, without the ids that differ between gardens. */
+    const agendaOf = async (userId: string): Promise<string[]> =>
+      (await reminderRepository.findAllOwnedBy(userId))
+        .map((reminder) =>
+          [
+            reminder.type,
+            reminder.target.scope,
+            reminder.scheduledDate.toString(),
+            reminder.status,
+            reminder.resolutionCode ?? 'open',
+            reminder.origin
+          ].join(' ')
+        )
+        .sort((left, right) => left.localeCompare(right));
+
+    const agendaAfter = async (
+      type: CultivationLogType,
+      recordedBy: string
+    ): Promise<string[]> => {
+      const garden = await storedGarden();
+      const { bed } = garden;
+      for (const planned of REMINDER_TYPES) {
+        await storedReminder(garden, {
+          type: planned,
+          scheduledDate: SCHEDULED,
+          ...(planned === 'treatment' && { anomalySlug: 'aphid' })
+        });
+      }
+      const entry = CultivationLogEntryMother.of(
+        { type, scope: type === 'transplant' ? 'instance' : 'bed' },
+        {
+          userId: bed.userId,
+          bedId: bed.id,
+          date: SATURDAY,
+          recordedAt: RECORDED_AT,
+          recordedBy
+        },
+        'minimum'
+      );
+      await cultivationLogEntryRepository.create(entry);
+
+      await reactTo(entry);
+
+      return agendaOf(bed.userId);
+    };
+
+    it.each([...CULTIVATION_LOG_TYPES])(
+      'leaves the reminders after a %s as the same work of the owner does',
+      async (type) => {
+        const afterTheOwner = await agendaAfter(type, 'garden-owner');
+        const afterTheEditor = await agendaAfter(type, 'garden-editor');
+
+        expect(afterTheEditor).toEqual(afterTheOwner);
+        expect(afterTheEditor.length).toBeGreaterThanOrEqual(
+          REMINDER_TYPES.length
+        );
+      }
+    );
+
+    const agendaOfTheCropThatLeft = async (
+      recordedBy: string
+    ): Promise<string[]> => {
+      const garden = await storedGarden();
+      const { bed } = garden;
+      const unshared = BedFactory.create({ userId: bed.userId });
+      await bedRepository.save(unshared);
+      const crop = PlantInstanceMother.withTransplants(
+        [createBedId(bed.id), createBedId(unshared.id)],
+        [SATURDAY],
+        { userId: garden.crop.userId, plantId: garden.crop.plantId }
+      );
+      await plantInstanceRepository.save(crop);
+      await reminderRepository.create(
+        ReminderMother.forCrop(createBedId(unshared.id), crop.id, {
+          userId: bed.userId,
+          type: 'fertilization',
+          scheduledDate: WEDNESDAY
+        })
+      );
+      const entry = CultivationLogEntryMother.of(
+        { type: 'fertilization', scope: 'bed' },
+        {
+          userId: bed.userId,
+          bedId: bed.id,
+          date: WEDNESDAY,
+          recordedAt: RECORDED_AT,
+          recordedBy
+        },
+        'minimum'
+      );
+      await cultivationLogEntryRepository.create(entry);
+
+      await reactTo(entry);
+
+      return agendaOf(bed.userId);
+    };
+
+    it('treats the reminder of a crop that has left the bed as the owner does', async () => {
+      const afterTheOwner = await agendaOfTheCropThatLeft('garden-owner');
+      const afterTheEditor = await agendaOfTheCropThatLeft('garden-editor');
+
+      expect(afterTheEditor).toEqual(afterTheOwner);
+      expect(afterTheEditor).toEqual([
+        `fertilization crops ${WEDNESDAY} completed actionLogged user`
+      ]);
+    });
+
+    it('still updates the reminders when the access ended before the reaction', async () => {
+      const { ownerId, editorId, sharedId } = await storedSharedGarden(context);
+      const garden = await storedGarden(createUserId(ownerId), sharedId);
+      const due = await storedReminder(garden);
+      const entry = await recorded(garden, {
+        date: SATURDAY,
+        locationId: sharedId,
+        recordedBy: 'garden-editor'
+      });
+      const accesses = context.container.resolve('locationAccessRepository');
+      await accesses.deleteAllByLocation(sharedId);
+      expect(await accesses.findAllByEditor(editorId)).toEqual([]);
+
+      await reactTo(entry);
+
+      expect(await statusOf(due)).toBe('completed');
+      expect(await pendingDays(garden)).toEqual([WEEK_AFTER_SATURDAY]);
+    });
   });
 
   describe('a bed deleted while the system reacts', () => {
@@ -572,7 +708,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
     };
 
     const expectCompletedByWork = async (due: Reminder): Promise<void> => {
-      const stored = await reminderRepository.findOwnedById(due.id, due.userId);
+      const stored = await reminderRepository.findOfAnyOwnerById(due.id);
       expect(stored?.toPrimitives()).toMatchObject({
         status: 'completed',
         resolutionCode: 'actionLogged'

@@ -36,7 +36,9 @@ import type {
   ExportedReminder,
   ExportedSeedLot,
   ExportedTermsAcceptance,
-  PersonalDataSections
+  ExportedSharedCultivationLogEntry,
+  PersonalDataSections,
+  SharedWorkSections
 } from './types/index.js';
 
 export type PlantNamesById = ReadonlyMap<string, PlantNames>;
@@ -52,6 +54,12 @@ export type OwnedRecords = {
   readonly bookmarks: Nullable<UserBookmarksPrimitives>;
   readonly plantLikes: readonly PlantLikePrimitives[];
 };
+
+/** What the account did in the gardens of others. */
+export type SharedWork = Pick<
+  OwnedRecords,
+  'reminders' | 'cultivationLogEntries'
+>;
 
 const optional = <K extends string, V>(
   key: K,
@@ -77,6 +85,12 @@ const creationThenId = (entry: { createdAt: string; id: string }): SortKeys => [
   entry.createdAt,
   entry.id
 ];
+
+const dayThenRecordThenId = (entry: {
+  date: string;
+  recordedAt: string;
+  id: string;
+}): SortKeys => [entry.date, entry.recordedAt, entry.id];
 
 const plantReference = (
   plantId: string,
@@ -331,17 +345,13 @@ const toLogDetailsExport = <T extends CultivationLogType>(
   details: CultivationLogDetailsByType[T]
 ): CultivationLogDetailsByType[T] => LOG_DETAILS_EXPORTS[type](details);
 
-const toCultivationLogEntryExport = (
+const toSharedLogEntryExport = (
   entry: CultivationLogEntryPrimitives,
   names: PlantNamesById
-): ExportedCultivationLogEntry => ({
+): ExportedSharedCultivationLogEntry => ({
   id: entry.id,
   scope: entry.scope,
   bedId: entry.bedId,
-  ...optional('bedName', entry.bedName),
-  ...optional('locationId', entry.locationId),
-  ...optional('locationName', entry.locationName),
-  ...optional('originBedName', entry.originBedName),
   ...optional('plantInstanceId', entry.plantInstanceId),
   ...optional(
     'plant',
@@ -357,6 +367,32 @@ const toCultivationLogEntryExport = (
   ),
   ...optional('notes', entry.notes),
   recordedAt: instant(entry.recordedAt)
+});
+
+const toCultivationLogEntryExport = (
+  entry: CultivationLogEntryPrimitives,
+  names: PlantNamesById
+): ExportedCultivationLogEntry => ({
+  ...toSharedLogEntryExport(entry, names),
+  ...optional('bedName', entry.bedName),
+  ...optional('locationId', entry.locationId),
+  ...optional('locationName', entry.locationName),
+  ...optional('originBedName', entry.originBedName),
+  ...optional('originLocationId', entry.originLocationId),
+  ...optional('originLocationName', entry.originLocationName)
+});
+
+/** The owner can rewrite a reminder, and their words are not of its creator. */
+const withoutWordsOfOthers = (
+  { notesByOther, notes, dismissedReason, ...reminder }: ReminderPrimitives,
+  username: string
+): ReminderPrimitives => ({
+  ...reminder,
+  ...optional('notes', notesByOther ? undefined : notes),
+  ...optional(
+    'dismissedReason',
+    reminder.metadata.updatedBy === username ? dismissedReason : undefined
+  )
 });
 
 const toBookmarkExports = (
@@ -376,15 +412,19 @@ const toPlantLikeExport = (
   likedAt: like.likedAt
 });
 
-export const referencedPlantIds = (records: OwnedRecords): string[] => [
+export const referencedPlantIds = (
+  records: OwnedRecords,
+  shared: SharedWork
+): string[] => [
   ...new Set([
     ...records.crops.map(({ plantId }) => plantId),
     ...records.seedLots.map(({ plantId }) => plantId),
     ...(records.bookmarks?.plants ?? []).map(({ plantId }) => plantId),
     ...records.plantLikes.map(({ plantId }) => plantId),
-    ...records.cultivationLogEntries.flatMap(({ plantId }) =>
-      plantId === undefined ? [] : [plantId]
-    )
+    ...[
+      ...records.cultivationLogEntries,
+      ...shared.cultivationLogEntries
+    ].flatMap(({ plantId }) => (plantId === undefined ? [] : [plantId]))
   ])
 ];
 
@@ -411,7 +451,7 @@ export const toPersonalDataSections = (
     records.cultivationLogEntries.map((entry) =>
       toCultivationLogEntryExport(entry, names)
     ),
-    ({ date, recordedAt, id }) => [date, recordedAt, id]
+    dayThenRecordThenId
   ),
   bookmarks: sortedBy(
     toBookmarkExports(records.bookmarks, names),
@@ -420,5 +460,22 @@ export const toPersonalDataSections = (
   plantLikes: sortedBy(
     records.plantLikes.map((like) => toPlantLikeExport(like, names)),
     ({ likedAt, plant }) => [likedAt, plant.id]
+  )
+});
+
+export const toSharedWorkSections = (
+  { reminders, cultivationLogEntries }: SharedWork,
+  names: PlantNamesById,
+  username: string
+): SharedWorkSections => ({
+  sharedCultivationLogEntries: sortedBy(
+    cultivationLogEntries.map((entry) => toSharedLogEntryExport(entry, names)),
+    dayThenRecordThenId
+  ),
+  sharedReminders: sortedBy(
+    reminders.map((reminder) =>
+      toReminderExport(withoutWordsOfOthers(reminder, username))
+    ),
+    creationThenId
   )
 });

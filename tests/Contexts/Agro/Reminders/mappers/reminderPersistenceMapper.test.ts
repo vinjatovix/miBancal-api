@@ -45,6 +45,7 @@ describe('reminderPersistenceMapper', () => {
     expect(document).not.toHaveProperty('resolvedAt');
     expect(document).not.toHaveProperty('dismissedReason');
     expect(document).not.toHaveProperty('notes');
+    expect(document).not.toHaveProperty('notesByOther');
     expect(document).not.toHaveProperty('anomalySlug');
     expect(document).not.toHaveProperty('cause');
     expect(document).not.toHaveProperty('deferral');
@@ -109,6 +110,10 @@ describe('reminderPersistenceMapper', () => {
     ['a bed reminder', () => ReminderMother.pendingForBed()],
     ['a crop reminder', () => ReminderMother.pendingForCrop()],
     ['a completed reminder', () => ReminderMother.completed()],
+    [
+      'a reminder whose notes someone else wrote',
+      () => ReminderMother.withNotes('kept', { notesByOther: true })
+    ],
     [
       'a dismissed reminder with a reason',
       () => ReminderMother.dismissedWithReason('rain', { notes: 'kept' })

@@ -41,19 +41,21 @@ export class GetCultivationLogEntryByIdController extends HttpController {
       );
       const user = res.locals.user as UserSessionInfo;
 
-      const entry = await this.getCultivationLogEntryById.execute(
+      const { kind, fields } = await this.getCultivationLogEntryById.execute(
         params.id,
         user.id
       );
 
-      setVersionETag(res, entry.recordedAt.getTime());
+      if (kind === 'complete') {
+        setVersionETag(res, fields.recordedAt.getTime(), fields.version);
+      }
       res.status(this.status()).json(
         checkResponse(
           cultivationLogEntryResponseSchema,
-          toCultivationLogEntryResponse(entry),
+          toCultivationLogEntryResponse(fields),
           {
             resource: 'CultivationLogEntry',
-            id: entry.id,
+            id: fields.id,
             logger: this.logger
           }
         )

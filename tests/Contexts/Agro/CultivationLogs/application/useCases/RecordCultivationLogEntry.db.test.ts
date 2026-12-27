@@ -5,7 +5,6 @@ import { MongoAnomalyRepository } from '../../../../../../src/Contexts/Agro/Anom
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
-import { MongoBedRepository } from '../../../../../../src/Contexts/Agro/Beds/infrastructure/persistence/MongoBedRepository.js';
 import { RecordCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { RecordCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/RecordCultivationLogEntryInput.js';
 import type {
@@ -16,17 +15,19 @@ import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contex
 import type { MongoCultivationLogEntryDocument } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
 import type { GardenInputRepository } from '../../../../../../src/Contexts/Agro/GardenInputs/domain/repositories/interfaces/GardenInputRepository.js';
 import { MongoGardenInputRepository } from '../../../../../../src/Contexts/Agro/GardenInputs/infrastructure/persistence/MongoGardenInputRepository.js';
-import { MongoLocationRepository } from '../../../../../../src/Contexts/Agro/Locations/infrastructure/persistence/MongoLocationRepository.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
-import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
 import { PlantQueryMapper } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import type { OutboxRepository } from '../../../../../../src/Contexts/shared/application/outbox/index.js';
-import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import {
+  DomainConflictException,
+  DomainNotFoundException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
   createDbTestContext,
@@ -36,6 +37,8 @@ import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArg
 import { AnomalyScenarios } from '../../../Anomalies/domain/mothers/AnomalyScenarios.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { GardenInputMother } from '../../../GardenInputs/domain/mothers/GardenInputMother.js';
+import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
+import { storedSharedGarden } from '../../../LocationSharing/fixtures/storedSharedGarden.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
@@ -54,17 +57,13 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
 
   beforeAll(async () => {
     context = await createDbTestContext({
+      ...gardenAccessComponents(),
       anomalyRepository: asClass(MongoAnomalyRepository).singleton(),
-      bedRepository: asClass(MongoBedRepository).singleton(),
       clock: asValue(() => NOW),
       cultivationLogEntryRepository: asClass(
         MongoCultivationLogEntryRepository
       ).singleton(),
       gardenInputRepository: asClass(MongoGardenInputRepository).singleton(),
-      locationRepository: asClass(MongoLocationRepository).singleton(),
-      plantInstanceRepository: asClass(
-        MongoPlantInstanceRepository
-      ).singleton(),
       plantQueryMapper: asClass(PlantQueryMapper).singleton(),
       plantRepository: asClass(MongoPlantRepository).singleton(),
       recordCultivationLogEntry: asClass(RecordCultivationLogEntry)
@@ -99,8 +98,10 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
         .findAllOwnedBy(userId)
     ).map((entry) => entry.toPrimitives());
 
-  const storedBed = async (): Promise<Bed> => {
-    const bed = BedFactory.create();
+  const storedBed = async (
+    overrides: Parameters<typeof BedFactory.create>[0] = {}
+  ): Promise<Bed> => {
+    const bed = BedFactory.create(overrides);
     await context.container.resolve<BedRepository>('bedRepository').save(bed);
     return bed;
   };
@@ -222,6 +223,33 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
     expect(await documents()).toEqual([]);
   });
 
+  it('stores as a UUID the location that a transplanted crop left', async () => {
+    const origin = await storedBed();
+    const destination = await storedBed({ userId: origin.userId });
+    const crop = await storedCrop(
+      PlantInstanceMother.withTransplants(
+        [origin.id, destination.id],
+        [TODAY],
+        {
+          userId: origin.userId
+        }
+      )
+    );
+
+    const { id } = await useCase.execute(
+      onCrop(crop, 'transplant', {
+        details: { fromBedId: origin.id, toBedId: destination.id }
+      })
+    );
+
+    const [document] = await documents();
+    expect(document).toMatchObject({
+      _id: toMongoId(id),
+      recordedBy: CultivationLogEntryMother.AUTHOR,
+      originLocationId: toMongoId(origin.locationId ?? '')
+    });
+  });
+
   describe('the species of a bed entry', () => {
     it('stores a harvest of 2000 grams with the active plant it names and reads it back', async () => {
       const bed = await storedBed();
@@ -308,6 +336,47 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
         .findOne({ _id: toMongoId(unnamed.id) });
       expect(rawUnnamed).not.toBeNull();
       expect(rawUnnamed).not.toHaveProperty('plantId');
+    });
+  });
+
+  describe('work of an editor', () => {
+    it('is stored and announced for the owner, and names the editor', async () => {
+      const garden = await storedSharedGarden(context);
+      const bed = await storedBed({
+        userId: createUserId(garden.ownerId),
+        locationId: garden.sharedId
+      });
+
+      const { id } = await useCase.execute({
+        ...onBed(bed, 'watering'),
+        userId: garden.editorId,
+        recordedBy: 'garden-editor'
+      });
+
+      expect(await entriesOf(garden.ownerId)).toMatchObject([
+        { id, recordedBy: 'garden-editor', locationId: garden.sharedId }
+      ]);
+      expect(await stagedEvents()).toMatchObject([
+        { payload: { ownerId: garden.ownerId } }
+      ]);
+      expect(JSON.stringify(await stagedEvents())).not.toContain(
+        'garden-editor'
+      );
+    });
+
+    it('stores and announces nothing in a location that is not shared', async () => {
+      const garden = await storedSharedGarden(context);
+      const bed = await storedBed({
+        userId: createUserId(garden.ownerId),
+        locationId: garden.unsharedId
+      });
+
+      await expect(
+        useCase.execute({ ...onBed(bed, 'watering'), userId: garden.editorId })
+      ).rejects.toBeInstanceOf(DomainNotFoundException);
+
+      expect(await documents()).toEqual([]);
+      expect(await stagedEvents()).toEqual([]);
     });
   });
 

@@ -34,8 +34,7 @@ export class DeleteReminderController extends HttpController {
       const user = res.locals.user as UserSessionInfo;
 
       await this.deleteReminder.execute(
-        params.id,
-        user.id,
+        { id: params.id, userId: user.id, username: user.username },
         getExpectedVersions(res)
       );
 

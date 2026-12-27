@@ -11,6 +11,7 @@ import type { PlantInstanceRepository } from '../../../Agro/PlantInstances/domai
 import type { PlantLikeRepository } from '../../../Agro/PlantLikes/domain/repositories/interfaces/PlantLikeRepository.js';
 import type { ReminderRepository } from '../../../Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import type { SeedLotRepository } from '../../../Agro/SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
+import type { GardenAuthor } from '../../../Agro/shared/domain/GardenAuthor.js';
 import type { AccountNameReader } from '../../../Auth/application/queries/AccountNameReader.js';
 import type { AuthRepository } from '../../../Auth/domain/repositories/interfaces/AuthRepository.js';
 import { createUserId } from '../../../Auth/domain/UserId.js';
@@ -19,8 +20,10 @@ import {
   referencedPlantIds,
   toAccountExport,
   toPersonalDataSections,
+  toSharedWorkSections,
   type OwnedRecords,
-  type PlantNamesById
+  type PlantNamesById,
+  type SharedWork
 } from '../exportSections.js';
 import type { PlantNameReader } from '../queries/index.js';
 import {
@@ -116,14 +119,17 @@ export class ExportPersonalData {
       readSharingSections(userId, now, this.sharingSources)
     ]);
     const account = ensureFound(user, 'User', userId).toPrimitives();
-    const names = await this.namesOf(referencedPlantIds(records));
+    const { username } = account;
+    const shared = await this.sharedWorkOf({ userId, username });
+    const names = await this.namesOf(referencedPlantIds(records, shared));
 
     return {
       exportedAt: now.toISOString(),
       formatVersion: PERSONAL_DATA_EXPORT_FORMAT_VERSION,
       account: toAccountExport(account),
       ...toPersonalDataSections(records, names),
-      ...sharing
+      ...sharing,
+      ...toSharedWorkSections(shared, names, username)
     };
   }
 
@@ -164,6 +170,20 @@ export class ExportPersonalData {
       ),
       bookmarks: bookmarks?.toPrimitives() ?? null,
       plantLikes: plantLikes.map((like) => like.toPrimitives())
+    };
+  }
+
+  private async sharedWorkOf(author: GardenAuthor): Promise<SharedWork> {
+    const [reminders, cultivationLogEntries] = await Promise.all([
+      this.reminderRepository.findAllPlannedForOthersBy(author),
+      this.cultivationLogEntryRepository.findAllRecordedForOthersBy(author)
+    ]);
+
+    return {
+      reminders: reminders.map((reminder) => reminder.toPrimitives()),
+      cultivationLogEntries: cultivationLogEntries.map((entry) =>
+        entry.toPrimitives()
+      )
     };
   }
 

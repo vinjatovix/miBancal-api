@@ -3,4 +3,5 @@ import type { ReportedWorkInput } from '../../../domain/value-objects/ReportedWo
 export type RecordCultivationLogEntryInput = ReportedWorkInput & {
   id: string;
   userId: string;
+  recordedBy: string;
 };

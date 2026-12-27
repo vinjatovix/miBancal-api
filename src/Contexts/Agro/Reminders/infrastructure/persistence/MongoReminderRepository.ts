@@ -2,16 +2,22 @@ import type { Db } from 'mongodb';
 
 import type { ExactFilter } from '../../../../../shared/domain/query/interfaces/ExactFilter.js';
 import type { PaginatedResult } from '../../../../../shared/domain/query/interfaces/PaginatedResult.js';
-import type { QueryOptions } from '../../../../../shared/domain/query/interfaces/QueryOptions.js';
+import type { PaginationParams } from '../../../../../shared/domain/query/interfaces/PaginationParams.js';
 import type { SortOptions } from '../../../../../shared/domain/query/interfaces/SortOptions.js';
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../../shared/domain/types/UnknownRecord.js';
 import { MongoCrudRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoCrudRepository.js';
 import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
+import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mongo/MongoPageQuery.js';
+import type { BedReach } from '../../../LocationSharing/domain/GardenReach.js';
+import type { GardenAuthor } from '../../../shared/domain/GardenAuthor.js';
 import type { Reminder } from '../../domain/entities/Reminder.js';
 import type { ReminderFilter } from '../../domain/entities/types/ReminderFilter.js';
 import type { ReminderPrimitives } from '../../domain/entities/types/ReminderPrimitives.js';
-import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
+import type {
+  ReminderListOptions,
+  ReminderRepository
+} from '../../domain/repositories/interfaces/ReminderRepository.js';
 import type { ReminderPersistenceMapper } from '../../mappers/interfaces/ReminderPersistenceMapper.js';
 import type { MongoReminderDocument } from './types/MongoReminderDocument.js';
 
@@ -19,6 +25,8 @@ export type MongoReminderRepositoryDependencies = {
   db: Db;
   reminderPersistenceMapper: ReminderPersistenceMapper;
 };
+
+const NO_PAGINATION: PaginationParams = { page: 1, limit: 1 };
 
 // Reminders due on the same day keep a stable order across pages: `_id`
 // breaks ties in the direction of the due-day sort, so the listing indexes
@@ -39,6 +47,33 @@ const anomalySlugFilter = (
 
   return {};
 };
+
+// The scope and the client can both name beds, so neither may replace the other.
+const branchesOf = (
+  { ownerId, sharedBeds }: BedReach,
+  matches: Record<string, unknown>
+): Record<string, unknown>[] => [
+  ...(ownerId === undefined
+    ? []
+    : [{ ...matches, userId: toMongoId(ownerId) }]),
+  ...sharedBeds.map((beds) => ({
+    $and: [
+      {
+        userId: toMongoId(beds.ownerId),
+        bedId: { $in: beds.bedIds.map((id) => toMongoId(id)) }
+      },
+      matches
+    ]
+  }))
+];
+
+const emptyPage = ({
+  page,
+  limit
+}: PaginationParams = NO_PAGINATION): PaginatedResult<Reminder> => ({
+  data: [],
+  pagination: { page, limit, totalPages: 0, totalItems: 0 }
+});
 
 export class MongoReminderRepository
   extends MongoCrudRepository<
@@ -111,22 +146,50 @@ export class MongoReminderRepository
     );
   }
 
-  async findOwnedById(id: string, userId: string): Promise<Nullable<Reminder>> {
-    return this.findOneDomain({
-      _id: toMongoId(id),
-      userId: toMongoId(userId)
-    });
+  async findOfAnyOwnerById(id: string): Promise<Nullable<Reminder>> {
+    return this.findOneDomain({ _id: toMongoId(id) });
   }
 
-  async listOwned(
-    options: QueryOptions<ReminderFilter>
+  async listWithin(
+    reach: BedReach,
+    { filter, sort, pagination }: ReminderListOptions
   ): Promise<PaginatedResult<Reminder>> {
-    return this.findAll({ ...options, sort: withDayOrder(options.sort) });
+    const [only, ...rest] = branchesOf(reach, this.toMongoFilter(filter));
+    if (only === undefined) return emptyPage(pagination);
+
+    const page = await MongoPageQuery.find<MongoReminderDocument>(
+      this.db.collection(this.collectionName()),
+      {
+        filter: rest.length === 0 ? only : { $or: [only, ...rest] },
+        sort: withDayOrder(sort),
+        ...(pagination && { pagination })
+      }
+    );
+
+    return {
+      data: page.documents.map((document) => this.toDomain(document)),
+      pagination: page.pagination
+    };
   }
 
   async findAllOwnedBy(userId: string): Promise<Reminder[]> {
     const documents = await this.collection()
       .find<MongoReminderDocument>({ userId: toMongoId(userId) })
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
+  async findAllPlannedForOthersBy({
+    userId,
+    username
+  }: GardenAuthor): Promise<Reminder[]> {
+    const documents = await this.collection()
+      .find<MongoReminderDocument>({
+        'metadata.createdBy': username,
+        origin: 'user',
+        userId: { $ne: toMongoId(userId) }
+      })
       .toArray();
 
     return documents.map((document) => this.toDomain(document));

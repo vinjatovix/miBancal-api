@@ -1,5 +1,7 @@
 import type { Nullable } from '../../../../../../shared/domain/types/Nullable.js';
 import type { CalendarDate } from '../../../../../../shared/domain/value-objects/CalendarDate.js';
+import type { GardenReach } from '../../../../LocationSharing/domain/GardenReach.js';
+import type { GardenAuthor } from '../../../../shared/domain/GardenAuthor.js';
 import type { CultivationLogEntry } from '../../entities/CultivationLogEntry.js';
 import type { CultivationLogPage } from '../../entities/CultivationLogPage.js';
 import type {
@@ -16,13 +18,22 @@ export interface CultivationLogEntryRepository {
     id: string,
     userId: string
   ): Promise<Nullable<CultivationLogEntry>>;
-  /** Entries of the owner by day, order of recording and id, in one direction. */
-  findPageOwnedBy(
-    userId: string,
+  /** Whoever calls it checks the access before showing or changing anything. */
+  findOfAnyOwnerById(id: string): Promise<Nullable<CultivationLogEntry>>;
+  /**
+   * Entries that can be seen from the reach by day, order of recording and id,
+   * in one direction. The departure of a crop goes under the bed it left.
+   */
+  findPageSeenFrom(
+    reach: GardenReach,
     query: CultivationLogPageQuery
   ): Promise<CultivationLogPage>;
   /** Every entry of the owner, by day and then by the order of recording. */
   findAllOwnedBy(userId: string): Promise<CultivationLogEntry[]>;
+  /** What the person recorded in the gardens of others, in no particular order. */
+  findAllRecordedForOthersBy(
+    author: GardenAuthor
+  ): Promise<CultivationLogEntry[]>;
   /** Entries of the owner of that type about a later day, in no particular order. */
   findLaterThan(
     userId: string,

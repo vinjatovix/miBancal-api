@@ -57,11 +57,11 @@ const bodyOf = (
   overrides: Fields = {},
   level: DetailLevel = 'full'
 ): Fields => {
-  const { userId: _owner, ...body } = CultivationLogEntryMother.input(
-    kind,
-    {},
-    level
-  );
+  const {
+    userId: _owner,
+    recordedBy: _author,
+    ...body
+  } = CultivationLogEntryMother.input(kind, {}, level);
 
   return { ...body, ...overrides };
 };
@@ -146,7 +146,7 @@ describe('cultivation log request schemas', () => {
       expect(await refusedInBody(body)).toEqual(['details.yieldGrams']);
     });
 
-    it.each(['userId', 'recordedAt', 'color'])(
+    it.each(['userId', 'recordedBy', 'permission', 'recordedAt', 'color'])(
       'refuses the unknown field %s',
       async (field) => {
         expect(
@@ -302,7 +302,8 @@ describe('cultivation log request schemas', () => {
           type: { in: 'watering,fertilization' },
           scope: { eq: 'bed' },
           bedId: { eq: bedId },
-          plantInstanceId: { in: `${crop},${otherCrop}` }
+          plantInstanceId: { in: `${crop},${otherCrop}` },
+          permission: { in: 'owner,editor' }
         }
       });
 
@@ -310,13 +311,20 @@ describe('cultivation log request schemas', () => {
         type: { in: ['watering', 'fertilization'] },
         scope: { eq: 'bed' },
         bedId: { eq: bedId },
-        plantInstanceId: { in: [crop, otherCrop] }
+        plantInstanceId: { in: [crop, otherCrop] },
+        permission: { in: ['owner', 'editor'] }
       });
     });
 
     it.each([
       ['an unknown type', 'type', { eq: 'sowing' }, 'filter.type.eq'],
       ['an unknown scope', 'scope', { eq: 'garden' }, 'filter.scope.eq'],
+      [
+        'an unknown permission',
+        'permission',
+        { eq: 'viewer' },
+        'filter.permission.eq'
+      ],
       ['a bed that is not a UUID', 'bedId', { eq: 'nope' }, 'filter.bedId.eq'],
       ['an undeclared field', 'date', { gte: '2026-12-01' }, 'filter.date'],
       [

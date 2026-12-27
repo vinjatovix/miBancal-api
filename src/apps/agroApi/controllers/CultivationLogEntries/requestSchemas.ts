@@ -5,6 +5,7 @@ import {
   CULTIVATION_LOG_TYPES,
   DEFAULT_LOG_DIRECTION
 } from '../../../../Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
   cursorPaginationSchema,
@@ -87,7 +88,8 @@ const listCultivationLogEntriesQuery = listQuerySchema({
     type: enumField(CULTIVATION_LOG_TYPES),
     scope: enumField(CULTIVATION_LOG_SCOPES),
     bedId: identifierField(),
-    plantInstanceId: identifierField()
+    plantInstanceId: identifierField(),
+    permission: enumField(LOCATION_PERMISSIONS)
   },
   sortableKeys: ['date'],
   pagination: cursorPaginationSchema(logCursorSchema)

@@ -27,6 +27,11 @@ export type CultivationLogEntryPrimitives = {
   locationName?: string | null;
   originBedName?: string | null;
   cropsSnapshot?: CropSnapshot[];
+  recordedBy?: string;
+  originLocationId?: string;
+  originLocationName?: string;
+  /** Only the erasure of the author changes an entry; absent is `0`. */
+  version?: number;
 };
 
 export type StoredCultivationLogEntry = Omit<

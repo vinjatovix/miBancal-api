@@ -23,6 +23,7 @@ export type ReminderProps = {
   resolvedAt?: Date | undefined;
   dismissedReason?: DismissalReason | undefined;
   notes?: ReminderNotes | undefined;
+  notesByOther?: true | undefined;
   provenance: ReminderProvenance;
   deferral?: ReminderDeferral | undefined;
   resolutionCode?: ResolutionCode | undefined;

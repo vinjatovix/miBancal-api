@@ -320,7 +320,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 #### Query parameters
 
-- `CultivationLogFilter`: `type`, `scope`, `bedId`, `plantInstanceId`, each with `eq` or `in`
+- `CultivationLogFilter`: `type`, `scope`, `bedId`, `plantInstanceId`, `permission`, each with `eq` or `in`
 - `CultivationLogSort`: `date` only, `desc` by default
 - `CultivationLogCursorPagination`: `limit` (1 to 100, default 25) and `cursor`. It has no `page`, and `ListPagination` is not used
 
@@ -328,13 +328,16 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 - `RecordCultivationLogEntryRequest` and `CultivationLogEntry`: `oneOf` with one schema per type and `type` as discriminator (`RecordCultivationLogWateringRequest`…, `CultivationLogWateringEntry`…). Each one fixes the value of `type` and the form of `details`, and only `harvest` and `pruning` know `plantId`
 - `CultivationLogEntry` response properties (`[DELIVERED (Iteration 72b)]`): entries expose immutable snapshot fields captured at recording time: `bedName` (string, the name of the bed when recorded), `locationId` (UUID string, location of the bed), and `cropsSnapshot` (array of `{ plantInstanceId: UUID, plantId: UUID }` mapping the crop and species involved). These survive bed and crop deletion so frontends can render historical context without reading deleted entities.
+- `recordedBy`: optional, the username of whoever recorded the entry or `deleted-account-holder`. `permission` (`LocationPermission`: `owner` or `editor`) is required in the items of the list and absent elsewhere ([Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts))
+- `CultivationLogTransplantEntry.details` requires at least one of `fromBedId` and `toBedId`, because an editor can see only one side. The request requires both
 - `CultivationLogPage`: `data` and `pagination` (`CultivationLogPageInfo`: `limit`, and `nextCursor` only when more entries follow)
 - a `transplant` is always about one crop: its request requires `plantInstanceId` and has no `bedId`, and its entry holds the destination as `bedId`
-- `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It never changes. A matching `If-None-Match` on the read by id answers `304`
+- `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It gains `-1` when the name of an erased author is replaced, and an entry with a hidden side has no tag. A matching `If-None-Match` on the read by id answers `304`
 
 #### Schemas shared with the personal data export `[DELIVERED (Iteration 70)]`
 
 - ExportedCultivationLogEntry, CultivationLogScope, CultivationLogType, CultivationLogNotes
+- `ExportedSharedCultivationLogEntry`: the entries of the user in the gardens of others, without the names of the garden
 - `ExportedCultivationLogEntry.plant` (Iteration 71): a `CatalogPlantReference`, present only on a bed entry that names a species; not required
 - CultivationLogDetails (`oneOf`, one schema per type): CultivationLogWateringDetails, CultivationLogFertilizationDetails, CultivationLogPruningDetails, CultivationLogHarvestDetails, CultivationLogTreatmentDetails, CultivationLogTransplantDetails, CultivationLogRecoveryDetails
   - `CultivationLogTreatmentDetails.target` specifies the biological target fought (`pest`, `fungus`, `disease`). When `anomalySlug` is provided, `target` must be compatible with the anomaly's category: `pest` allows only `pest`; `disease` allows `fungus` or `disease`; `disorder` allows any target (`pest`, `fungus`, `disease`). Incompatible targets return HTTP 400 (`details.target`).

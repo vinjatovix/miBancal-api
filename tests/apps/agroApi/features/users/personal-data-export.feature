@@ -232,7 +232,7 @@ Feature: Personal data export
     And the exported account should list the sign-in methods "local, google"
     And the export section "beds" lists exactly "active bed, deleted bed"
     And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
-    And no key named "password, emailTokens, providerUserId, version, userId, createdBy, updatedBy" should appear anywhere in the export besides the version of the accepted terms
+    And no key named "password, emailTokens, providerUserId, version, userId, createdBy, updatedBy, recordedBy, notesByOther" should appear anywhere in the export besides the version of the accepted terms
     And response matches OpenAPI contract
 
   Scenario: Crops, bookmarks and likes name their plant and nothing else from the catalog
@@ -334,6 +334,142 @@ Feature: Personal data export
       """
     And the export should not mention "lucia, Tunel, Norte, Tomate, Semillas"
     And response matches OpenAPI contract
+
+  Scenario Outline: A person who <access> a garden exports what they did there, and nothing that names it
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the gardener "lucia" has a location named "Terraza"
+    And the location "Terraza" has a bed named "Maceta"
+    And the cultivation log of the gardener "lucia" holds:
+      | name     | type       | bed   | crop   | location | from   | origin  | author | date       | recordedAt               | notes      |
+      | tarde    | watering   | Norte |        | Huerta   |        |         | marta  | 2026-05-03 | 2026-05-04T10:00:00.000Z | Rain water |
+      | pronto   | watering   | Norte |        | Huerta   |        |         | marta  | 2026-05-03 | 2026-05-03T10:00:00.000Z | Rain water |
+      | traslado | transplant | Norte | Tomate | Huerta   | Maceta | Terraza | marta  | 2026-05-01 | 2026-05-05T10:00:00.000Z | Rain water |
+      | ajena    | watering   | Norte |        | Huerta   |        |         | lucia  | 2026-05-02 | 2026-05-02T10:00:00.000Z | Rain water |
+    And the gardener "lucia" has these reminders:
+      | name  | bed   | creator | day        | notes      |
+      | aviso | Norte | marta   | 2026-12-05 | Rain water |
+      | otro  | Norte | lucia   | 2026-12-05 | Rain water |
+    And the gardener "marta" <access> the location "Huerta"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the response body should contain
+      """
+      { "formatVersion": 1, "cultivationLogEntries": [], "reminders": [] }
+      """
+    And the export section "sharedCultivationLogEntries" should list in order "traslado, pronto, tarde"
+    And the export entry "traslado" of section "sharedCultivationLogEntries" should contain
+      """
+      {
+        "id": "<traslado>", "scope": "instance", "bedId": "<Norte>", "plantInstanceId": "<Tomate>", "type": "transplant", "date": "2026-05-01",
+        "details": { "fromBedId": "<Maceta>", "toBedId": "<Norte>" }, "notes": "Rain water", "recordedAt": "2026-05-05T10:00:00.000Z"
+      }
+      """
+    And the fields of the export entry "traslado" of section "sharedCultivationLogEntries" should be "id, scope, bedId, plantInstanceId, type, date, details, notes, recordedAt"
+    And the export section "sharedReminders" should list in order "aviso"
+    And each entry of the export section "sharedReminders" should hold exactly the fields "id, scope, bedId, type, scheduledDate, notes, status, origin, createdAt, updatedAt"
+    And the export section "sharedCultivationLogEntries" should contain none of the texts "lucia, Huerta, Terraza, Maceta, Norte"
+    And the export section "sharedReminders" should contain none of the texts "lucia, Huerta, Norte"
+    And the export should not mention "ajena, otro, Terraza"
+    And response matches OpenAPI contract
+
+    Examples:
+      | access          |
+      | edits           |
+      | no longer edits |
+
+  Scenario: The words that the owner wrote in the reminder of an editor are not of its creator
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" has these reminders:
+      | name       | bed   | creator | editor | day        | status    | notes       | notesByOther | reason     |
+      | reescrito  | Norte | marta   | lucia  | 2026-12-24 | dismissed | Owner notes | yes          | Owner idea |
+      | descartado | Norte | marta   | marta  | 2026-12-25 | dismissed | Rain water  |              | It rained  |
+    And the gardener "marta" no longer edits the location "Huerta"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "reescrito" of section "sharedReminders" should contain
+      """
+      { "scheduledDate": "2026-12-24", "type": "watering", "status": "dismissed" }
+      """
+    And the export entry "reescrito" of section "sharedReminders" should not have the field "notes"
+    And the export entry "reescrito" of section "sharedReminders" should not have the field "dismissedReason"
+    And the export entry "descartado" of section "sharedReminders" should contain
+      """
+      { "scheduledDate": "2026-12-25", "notes": "Rain water", "dismissedReason": "It rained" }
+      """
+    And response matches OpenAPI contract
+
+  Scenario: An owner exports the work and the plans of their editors as part of the garden, without who did them
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the gardener "lucia" has a location named "Terraza"
+    And the location "Terraza" has a bed named "Maceta"
+    And the cultivation log of the gardener "lucia" holds:
+      | name     | type       | bed   | crop   | location | from   | origin  | author |
+      | traslado | transplant | Norte | Tomate | Huerta   | Maceta | Terraza | marta  |
+    And the gardener "lucia" has these reminders:
+      | name  | bed   | creator |
+      | aviso | Norte | marta   |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export entry "traslado" of section "cultivationLogEntries" should contain
+      """
+      {
+        "bedName": "Norte", "locationId": "<Huerta>", "locationName": "Huerta",
+        "originBedName": "Maceta", "originLocationId": "<Terraza>", "originLocationName": "Terraza"
+      }
+      """
+    And the export section "reminders" lists exactly "aviso"
+    And the export section "cultivationLogEntries" should contain none of the texts "marta"
+    And the export section "reminders" should contain none of the texts "marta"
+    And the export section "sharedCultivationLogEntries" lists exactly ""
+    And the export section "sharedReminders" lists exactly ""
+    And response matches OpenAPI contract
+
+  Scenario Outline: A <what> that the owner deletes leaves the export of its author
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the cultivation log of the gardener "lucia" holds:
+      | name  | bed   | location | author |
+      | riego | Norte | Huerta   | marta  |
+    And the gardener "lucia" has these reminders:
+      | name  | bed   | creator |
+      | aviso | Norte | marta   |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" is signed in
+    When I use If-Match '"0"'
+    And I send a DELETE logged-in request to "/api/v1/<route>"
+    Then the response status code should be 204
+
+    Given the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "<section>" lists exactly ""
+    And response matches OpenAPI contract
+
+    Examples:
+      | what                  | route                           | section                     |
+      | cultivation log entry | cultivation-log-entries/<riego> | sharedCultivationLogEntries |
+      | reminder              | reminders/<aviso>               | sharedReminders             |
 
   Scenario: An owner exports the editors and the invited emails, and nothing tells which emails have an account
     Given the gardener "lucia" has an activated account

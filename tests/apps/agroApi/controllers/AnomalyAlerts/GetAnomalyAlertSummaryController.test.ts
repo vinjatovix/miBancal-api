@@ -11,6 +11,7 @@ import { DomainNotFoundException } from '../../../../../src/Contexts/shared/doma
 import { AnomalyReadRepositoryMock } from '../../../../Contexts/Agro/Anomalies/__mocks__/AnomalyReadRepositoryMock.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../../Contexts/Agro/LocationSharing/fixtures/gardenAccess.js';
 import { LivingCropsSetup } from '../../../../Contexts/Agro/PlantInstances/application/useCases/LivingCropsSetup.js';
 import { SiteWeatherReaderFake } from '../../../../Contexts/Agro/shared/__mocks__/SiteWeatherReaderFake.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
@@ -37,6 +38,7 @@ describe('GetAnomalyAlertSummaryController', () => {
     controller = new GetAnomalyAlertSummaryController({
       getAnomalyAlertSummary: new GetAnomalyAlertSummary({
         locationRepository: locations,
+        gardenAccess: gardenAccessOver({ locationRepository: locations }),
         anomalyReadRepository: new AnomalyReadRepositoryMock(),
         siteWeatherReader: new SiteWeatherReaderFake(),
         listLocationLivingCrops: new LivingCropsSetup(
@@ -71,7 +73,13 @@ describe('GetAnomalyAlertSummaryController', () => {
     expect(json).toHaveBeenCalledWith({
       totals: { now: 0, soon: 0 },
       locations: [
-        { locationId: location.id, status: 'available', now: 0, soon: 0 }
+        {
+          locationId: location.id,
+          permission: 'owner',
+          status: 'available',
+          now: 0,
+          soon: 0
+        }
       ]
     });
     expect(set).not.toHaveBeenCalledWith('ETag', expect.anything());
@@ -79,7 +87,7 @@ describe('GetAnomalyAlertSummaryController', () => {
 
   it('forwards a failed read to the error handler', async () => {
     const failure = new DomainNotFoundException();
-    jest.spyOn(locations, 'findByUserId').mockRejectedValue(failure);
+    jest.spyOn(locations, 'findAllOwnedOrShared').mockRejectedValue(failure);
 
     const { next } = await read();
 

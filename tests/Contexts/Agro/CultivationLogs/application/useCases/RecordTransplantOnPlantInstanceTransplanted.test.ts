@@ -33,6 +33,7 @@ describe('RecordTransplantOnPlantInstanceTransplanted', () => {
     expect(executeMock).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: '01a29fc8-f176-7689-9023-4c0d0b4af870',
+        recordedBy: 'test-user',
         scope: 'instance',
         plantInstanceId: '01a29fc8-f180-7554-bf58-6dd2dba8da5c',
         type: 'transplant',

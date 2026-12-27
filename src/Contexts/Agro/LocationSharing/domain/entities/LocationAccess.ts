@@ -4,9 +4,17 @@ import { InvalidArgumentException } from '../../../../shared/domain/errors/index
 import type { LocationId } from '../../../Locations/domain/LocationId.js';
 import type { LocationAccessId } from '../LocationAccessId.js';
 
-export type SharedPermission = 'editor';
+export type SharedPermission = Exclude<LocationPermission, 'owner'>;
 
-export type LocationPermission = 'owner' | SharedPermission;
+export const LOCATION_PERMISSIONS = ['owner', 'editor'] as const;
+
+export type LocationPermission = (typeof LOCATION_PERMISSIONS)[number];
+
+/** Only for a record that the reader is already allowed to open. */
+export const permissionOver = (
+  ownerId: string,
+  readerId: string
+): LocationPermission => (ownerId === readerId ? 'owner' : 'editor');
 
 export type LocationAccessProps = {
   readonly id: LocationAccessId;

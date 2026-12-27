@@ -54,7 +54,8 @@ import {
   seedCropInCurrentBed,
   storedBed,
   suite,
-  type AgroWorld
+  type AgroWorld,
+  idBehind
 } from './utils/index.js';
 
 type Ownership = { userId: string; bedId: string };
@@ -779,7 +780,7 @@ Then(
     scheduledDate: string,
     bedName: string
   ) {
-    await assertNextWatering(previousId, {
+    await assertNextWatering(idBehind(this, previousId), {
       scope: 'bed',
       bedId: named(this, bedName),
       scheduledDate
@@ -796,7 +797,7 @@ Then(
     crops: string,
     bedName: string
   ) {
-    await assertNextWatering(previousId, {
+    await assertNextWatering(idBehind(this, previousId), {
       scope: 'crops',
       bedId: named(this, bedName),
       plantInstanceIds: cropIdsOf(this, crops),
@@ -820,7 +821,7 @@ Then(
 Given(
   'the next watering after {string} is called {string}',
   async function (this: AgroWorld, previousId: string, name: string) {
-    const [next, ...others] = await nextAfter(previousId);
+    const [next, ...others] = await nextAfter(idBehind(this, previousId));
     assert.exists(next, `No reminder follows ${previousId}`);
     assert.isEmpty(others, `Several reminders follow ${previousId}`);
 

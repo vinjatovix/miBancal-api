@@ -16,11 +16,13 @@ import {
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import type { MongoPlantInstanceDocument } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
@@ -1523,6 +1525,31 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       await expect(repository.findActiveOfAnyOwnerByIds([])).resolves.toEqual(
         []
       );
+    });
+
+    it('finds a removed one when asked for any state', async () => {
+      const removed = PlantInstanceMother.removedWith(CropEndReason.HARVESTED);
+      await repository.save(removed);
+
+      const found = await repository.findOfAnyOwnerById(removed.id);
+
+      expect(found?.toPrimitives()).toEqual(removed.toPrimitives());
+      await expect(
+        repository.findOfAnyOwnerById(randomPlantInstanceId())
+      ).resolves.toBeNull();
+    });
+
+    it('sees a crop stored by the transaction it runs in', async () => {
+      const crop = PlantInstanceMother.create();
+
+      const found = await context.container
+        .resolve<UnitOfWork>('unitOfWork')
+        .run(async () => {
+          await repository.save(crop);
+          return repository.findOfAnyOwnerById(crop.id);
+        });
+
+      expect(found?.id).toBe(crop.id);
     });
   });
 });

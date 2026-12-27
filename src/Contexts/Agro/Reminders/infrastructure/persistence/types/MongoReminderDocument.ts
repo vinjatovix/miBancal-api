@@ -21,6 +21,8 @@ export type MongoReminderDocument = {
   resolvedAt?: Date;
   dismissedReason?: string;
   notes?: string;
+  /** Someone other than the creator wrote the current notes. */
+  notesByOther?: true;
   origin: ReminderPrimitives['origin'];
   anomalySlug?: string;
   cause?: MongoReminderCause;

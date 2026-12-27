@@ -71,6 +71,37 @@ describe('cultivationLogEntryPersistenceMapper', () => {
     });
   });
 
+  it('stores the location that a crop left as a UUID binary and reads it back', () => {
+    const entry = CultivationLogEntryMother.betweenLocations({ version: 1 });
+
+    const document = mapper.toMongoDocument(entry);
+
+    expect(document.originLocationId).toEqual(
+      toMongoId(entry.originLocationId ?? '')
+    );
+    expect(mapper.fromMongoDocument(document).toPrimitives()).toStrictEqual(
+      entry.toPrimitives()
+    );
+  });
+
+  it('reads an old entry back without new fields', () => {
+    const old = CultivationLogEntryMother.withoutOptionalFields();
+
+    const document = mapper.toMongoDocument(old);
+    const restored = mapper.fromMongoDocument(document).toPrimitives();
+
+    for (const field of [
+      'recordedBy',
+      'originLocationId',
+      'originLocationName',
+      'version'
+    ]) {
+      expect(document).not.toHaveProperty(field);
+      expect(restored).not.toHaveProperty(field);
+    }
+    expect(Object.values(document)).not.toContain(null);
+  });
+
   it('keeps a slug with the shape of a UUID as a text', () => {
     const slug = random.uuid();
     const entry = CultivationLogEntryMother.of(

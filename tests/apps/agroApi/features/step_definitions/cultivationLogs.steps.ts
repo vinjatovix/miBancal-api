@@ -30,12 +30,15 @@ import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
   buildRequest,
   currentResponse,
+  gardenerNamed,
+  interpolateJson,
   interpolateRoute,
   prepareRequest,
   rawCollection,
   storedBed,
   suite,
   tokenFor,
+  whenGiven,
   type AgroWorld,
   type SuiteRole
 } from './utils/index.js';
@@ -121,6 +124,66 @@ const entryFromRow = (
   );
 };
 
+const assertStoredFor = async (
+  world: AgroWorld,
+  id: string,
+  owner: string,
+  author: string
+): Promise<void> => {
+  const entry = await storedEntry(id);
+
+  assert.strictEqual(entry.userId, gardenerNamed(world, owner).id);
+  assert.strictEqual(entry.recordedBy, gardenerNamed(world, author).username);
+};
+
+/**
+ * One row of a shared log. An empty `author`, `location` or `origin` is a field
+ * that the stored entry lacks.
+ */
+const sharedEntryFromRow = (
+  world: AgroWorld,
+  owner: string,
+  row: Record<string, string>
+): CultivationLogEntry => {
+  const { name = '', type, bed = '', crop } = row;
+  const bedId = named(world, bed);
+
+  return CultivationLogEntryMother.of(
+    {
+      type: requireOneOf(CULTIVATION_LOG_TYPES, type || 'watering', 'type'),
+      scope: crop ? 'instance' : 'bed'
+    },
+    {
+      id: idCalled(world, name),
+      userId: gardenerNamed(world, owner).id,
+      bedId,
+      bedName: bed,
+      ...whenGiven(row.location, (location) => ({
+        locationId: named(world, location),
+        locationName: location
+      })),
+      ...whenGiven(row.from, (from) => ({
+        originBedName: from,
+        details: { fromBedId: named(world, from), toBedId: bedId }
+      })),
+      ...whenGiven(row.origin, (origin) => ({
+        originLocationId: named(world, origin),
+        originLocationName: origin
+      })),
+      ...whenGiven(crop, (planted) => ({
+        plantInstanceId: named(world, planted)
+      })),
+      ...whenGiven(row.author, (author) => ({
+        recordedBy: gardenerNamed(world, author).username
+      })),
+      ...whenGiven(row.date, (date) => ({ date })),
+      ...whenGiven(row.recordedAt, (at) => ({ recordedAt: new Date(at) })),
+      ...whenGiven(row.notes, (notes) => ({ notes }))
+    },
+    'minimum'
+  );
+};
+
 const storeRows = (
   world: AgroWorld,
   owner: SuiteRole,
@@ -142,6 +205,16 @@ Given(
   'the cultivation log of another user holds:',
   async function (this: AgroWorld, table: DataTable) {
     await storeRows(this, 'anotherUser', table);
+  }
+);
+
+Given(
+  'the cultivation log of the gardener {string} holds:',
+  async function (this: AgroWorld, owner: string, table: DataTable) {
+    await store(
+      this,
+      table.hashes().map((row) => sharedEntryFromRow(this, owner, row))
+    );
   }
 );
 
@@ -244,6 +317,7 @@ const logWithEventStaged = async (body: WorkBody): Promise<void> => {
   const entry = CultivationLogEntry.record({
     id: createCultivationLogEntryId(body.id),
     userId: createUserId(suite().ids.user),
+    recordedBy: suite().usernames.user,
     bedId: createBedId(await bedOfWork(body, reported)),
     reported,
     recordedAt
@@ -375,6 +449,31 @@ Then(
 );
 
 Then(
+  'the listed {string} of the cultivation log should be:',
+  async function (this: AgroWorld, field: string, docString: string) {
+    const { data } = (await currentResponse(this)).body as {
+      data: Record<string, unknown>[];
+    };
+
+    assert.deepEqual(
+      data.map((entry) => entry[field]),
+      JSON.parse(interpolateJson(docString, this.placeholders()))
+    );
+  }
+);
+
+Then(
+  'the only stored cultivation log entry should belong to {string} and name {string} as its author',
+  async function (this: AgroWorld, owner: string, author: string) {
+    const [only, ...rest] = await storedEntries();
+    assert.exists(only, 'No cultivation log entry is stored');
+    assert.isEmpty(rest);
+
+    await assertStoredFor(this, fromMongoId(only._id), owner, author);
+  }
+);
+
+Then(
   'the page of the log should hold exactly the pagination fields {string}',
   async function (this: AgroWorld, fields: string) {
     const { pagination } = (await currentResponse(this)).body as LogPageBody;
@@ -386,9 +485,13 @@ Then(
 Then(
   'the stored cultivation log entry {string} should be the one in the response',
   async function (this: AgroWorld, reference: string) {
-    const { userId, ...fields } = (
-      await storedEntry(idIn(this, reference))
-    ).toPrimitives();
+    const {
+      userId,
+      originLocationId: _originLocationId,
+      originLocationName: _originLocationName,
+      version: _version,
+      ...fields
+    } = (await storedEntry(idIn(this, reference))).toPrimitives();
 
     assert.strictEqual(userId, suite().ids.user);
     assert.deepEqual((await currentResponse(this)).body, {
@@ -505,6 +608,18 @@ Then(
 
     assert.strictEqual(crop.instanceStatus, 'removed');
     assert.strictEqual(crop.removedAt, bed.deletedAt);
+  }
+);
+
+Then(
+  'the stored cultivation log entry {string} should belong to {string} and name {string} as its author',
+  async function (
+    this: AgroWorld,
+    reference: string,
+    owner: string,
+    author: string
+  ) {
+    await assertStoredFor(this, idIn(this, reference), owner, author);
   }
 );
 

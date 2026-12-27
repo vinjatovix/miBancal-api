@@ -1,12 +1,15 @@
 import { asClass } from 'awilix';
 
 import { ListCultivationLogEntries } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
+import type { CultivationLogPosition } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
+import { storedSharedGarden } from '../../../LocationSharing/fixtures/storedSharedGarden.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
 
 describe('ListCultivationLogEntries with stored entries', () => {
@@ -15,6 +18,7 @@ describe('ListCultivationLogEntries with stored entries', () => {
 
   beforeAll(async () => {
     context = await createDbTestContext({
+      ...gardenAccessComponents(),
       cultivationLogEntryRepository: asClass(
         MongoCultivationLogEntryRepository
       ).singleton(),
@@ -44,17 +48,47 @@ describe('ListCultivationLogEntries with stored entries', () => {
     }
     await repository.create(CultivationLogEntryMother.forBed());
 
-    const { page: first } = await useCase.execute(userId, { limit: 2 });
-    const { page: second } = await useCase.execute(userId, {
+    const first = await useCase.execute(userId, { limit: 2 });
+    const second = await useCase.execute(userId, {
       limit: 2,
       ...(first.next && { after: first.next })
     });
 
-    const daysOf = (entries: typeof first.entries): string[] =>
-      entries.map(({ date }) => date.toString());
-    expect(daysOf(first.entries)).toEqual(['2026-12-03', '2026-12-02']);
-    expect(first.next).toEqual(first.entries.at(-1)?.position);
-    expect(daysOf(second.entries)).toEqual(['2026-12-01']);
+    const daysOf = ({ views }: typeof first): string[] =>
+      views.map(({ fields }) => fields.date);
+    expect(daysOf(first)).toEqual(['2026-12-03', '2026-12-02']);
+    expect(first.next?.id).toBe(first.views.at(-1)?.fields.id);
+    expect(daysOf(second)).toEqual(['2026-12-01']);
     expect(second.next).toBeUndefined();
+  });
+
+  it('mixes the own entries of an editor with those of the shared location, one page after another', async () => {
+    const { ownerId, editorId, sharedId, unsharedId } =
+      await storedSharedGarden(context);
+    const repository = context.container.resolve(
+      'cultivationLogEntryRepository'
+    );
+    const entries = [
+      { userId: editorId, date: '2026-12-01' },
+      { userId: ownerId, locationId: sharedId, date: '2026-12-02' },
+      { userId: ownerId, locationId: unsharedId, date: '2026-12-03' },
+      { userId: editorId, date: '2026-12-04' }
+    ];
+    for (const entry of entries) {
+      await repository.create(CultivationLogEntryMother.forBed(entry));
+    }
+
+    const days: string[] = [];
+    let after: CultivationLogPosition | undefined;
+    do {
+      const { views, next } = await useCase.execute(editorId, {
+        limit: 1,
+        ...(after && { after })
+      });
+      days.push(...views.map(({ fields }) => fields.date));
+      after = next;
+    } while (after);
+
+    expect(days).toEqual(['2026-12-04', '2026-12-02', '2026-12-01']);
   });
 });

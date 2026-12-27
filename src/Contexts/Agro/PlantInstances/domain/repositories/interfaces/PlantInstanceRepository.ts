@@ -82,9 +82,10 @@ export interface PlantInstanceRepository {
   findActiveOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>>;
   /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; missing or deleted crops are left out. */
   findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]>;
+  /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; the crop can be in any status, removed ones included. */
+  findOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>>;
   /** A crop of the owner in any status, removed ones included. */
   findOwnedById(id: string, userId: string): Promise<Nullable<PlantInstance>>;
-  findOwnedActiveByIds(ids: string[], userId: string): Promise<PlantInstance[]>;
   /** Every crop of the owner, removed ones included, in no particular order. */
   findAllOwnedBy(userId: string): Promise<PlantInstance[]>;
   listOwnedActive(

@@ -309,6 +309,27 @@ describe('reminder request schemas', () => {
   });
 
   describe('listing', () => {
+    it('accepts one or both permissions', async () => {
+      await expect(
+        parsedQuery({ query: { filter: { permission: { eq: 'editor' } } } })
+      ).resolves.toMatchObject({ filter: { permission: { eq: 'editor' } } });
+      await expect(
+        parsedQuery({
+          query: { filter: { permission: { in: 'owner,editor' } } }
+        })
+      ).resolves.toMatchObject({
+        filter: { permission: { in: ['owner', 'editor'] } }
+      });
+    });
+
+    it('refuses an unknown permission', async () => {
+      const errors = await errorsOf(listRemindersRequest, {
+        query: { filter: { permission: { eq: 'viewer' } } }
+      });
+
+      expect(Object.keys(errors)).toEqual(['filter.permission.eq']);
+    });
+
     it.each([
       ['status', { eq: 'pending' }],
       ['type', { in: 'watering,pruning' }],

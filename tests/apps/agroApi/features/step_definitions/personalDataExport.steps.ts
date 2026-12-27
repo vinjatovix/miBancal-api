@@ -56,7 +56,9 @@ const SHARING_SECTIONS = [
   'sharedLocations',
   'receivedInvitations',
   'locationEditors',
-  'invitedEmails'
+  'invitedEmails',
+  'sharedCultivationLogEntries',
+  'sharedReminders'
 ] as const;
 
 const SHARING_DATES = new Set(['since', 'sentAt', 'expiresAt']);
@@ -586,6 +588,7 @@ Then(
       (logged ?? []).map((entry) => {
         const {
           userId: _userId,
+          recordedBy: _author,
           plantId,
           recordedAt,
           ...fields
@@ -598,6 +601,25 @@ Then(
         };
       })
     );
+  }
+);
+
+Then(
+  'the export section {string} should list in order {string}',
+  async function (this: AgroWorld, section: string, names: string) {
+    assert.deepEqual(
+      (await exportSection(this, section)).map(({ id }) => id),
+      csv(names).map((name) => namedId(this, name))
+    );
+  }
+);
+
+Then(
+  'the export section {string} should contain none of the texts {string}',
+  async function (this: AgroWorld, section: string, texts: string) {
+    const serialized = JSON.stringify(await exportSection(this, section));
+
+    for (const text of csv(texts)) assert.notInclude(serialized, text);
   }
 );
 
@@ -632,6 +654,21 @@ Then(
     for (const entry of entries) {
       assert.sameMembers(Object.keys(entry), csv(fields));
     }
+  }
+);
+
+Then(
+  'the fields of the export entry {string} of section {string} should be {string}',
+  async function (
+    this: AgroWorld,
+    name: string,
+    section: string,
+    fields: string
+  ) {
+    assert.sameMembers(
+      Object.keys(await exportEntry(this, name, section)),
+      csv(fields)
+    );
   }
 );
 
@@ -676,7 +713,7 @@ Then(
   ) {
     assert.deepInclude(
       await exportEntry(this, name, section),
-      JSON.parse(docString) as ExportEntry
+      JSON.parse(interpolateJson(docString, this.placeholders())) as ExportEntry
     );
   }
 );

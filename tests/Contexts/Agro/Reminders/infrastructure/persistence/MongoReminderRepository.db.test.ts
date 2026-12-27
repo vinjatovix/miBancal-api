@@ -6,7 +6,9 @@ import { up as createRemindersAnomalyIndex } from '../../../../../../migrations/
 import { up as createRemindersCropIndex } from '../../../../../../migrations/scripts/20261208120000-create-reminders-crop-index.js';
 import { up as createRemindersBedIndex } from '../../../../../../migrations/scripts/20261208130000-create-reminders-bed-index.js';
 import { up as replaceRemindersCropIndex } from '../../../../../../migrations/scripts/20261209121000-replace-reminders-crop-index.js';
+import { up as createSharedWorkIndexes } from '../../../../../../migrations/scripts/20261227120000-create-shared-work-indexes.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import type { BedReach } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import {
   type PlantInstanceId,
   randomPlantInstanceId
@@ -15,8 +17,12 @@ import { releaseCropsBySystem } from '../../../../../../src/Contexts/Agro/Remind
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderFilter } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderFilter.js';
 import { randomReminderId } from '../../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
-import type { ReminderRepository } from '../../../../../../src/Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
+import type {
+  ReminderListOptions,
+  ReminderRepository
+} from '../../../../../../src/Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import { DismissalReason } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/DismissalReason.js';
+import { ReminderNotes } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderNotes.js';
 import { MongoReminderRepository } from '../../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import type { MongoReminderDocument } from '../../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/types/MongoReminderDocument.js';
 import { reminderPersistenceMapper } from '../../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
@@ -29,7 +35,6 @@ import {
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import type { ArrayFilter } from '../../../../../../src/shared/domain/query/interfaces/ArrayFilter.js';
-import type { QueryOptions } from '../../../../../../src/shared/domain/query/interfaces/QueryOptions.js';
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import {
   createDbTestContext,
@@ -62,20 +67,18 @@ const createAll = async (reminders: Reminder[]): Promise<void> => {
   }
 };
 
-const ownerOptions = (
-  userId: string,
-  options: Omit<QueryOptions<ReminderFilter>, 'filter'> & {
-    filter?: Omit<ReminderFilter, 'userId'>;
-  } = {}
-): QueryOptions<ReminderFilter> => ({
-  ...options,
-  filter: { ...options.filter, userId: { eq: userId } }
-});
+const ownReach = (ownerId: string): BedReach => ({ ownerId, sharedBeds: [] });
 
-const listedIds = async (
-  options: QueryOptions<ReminderFilter>
+const idsWithin = async (
+  reach: BedReach,
+  options: ReminderListOptions = {}
 ): Promise<string[]> =>
-  (await repository.listOwned(options)).data.map((reminder) => reminder.id);
+  (await repository.listWithin(reach, options)).data.map(({ id }) => id);
+
+const listedIds = (
+  ownerId: string,
+  options?: ReminderListOptions
+): Promise<string[]> => idsWithin(ownReach(ownerId), options);
 
 const idsOf = (found: Reminder[]): string[] =>
   found.map((reminder) => reminder.id).sort((a, b) => a.localeCompare(b));
@@ -108,6 +111,7 @@ describe('MongoReminderRepository', () => {
     await createRemindersCropIndex(db);
     await createRemindersBedIndex(db);
     await replaceRemindersCropIndex(db);
+    await createSharedWorkIndexes(db);
     repository =
       context.container.resolve<ReminderRepository>('reminderRepository');
     unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
@@ -145,45 +149,32 @@ describe('MongoReminderRepository', () => {
     });
   });
 
-  describe('findOwnedById', () => {
-    it('should return the reminder to its owner', async () => {
+  describe('findOfAnyOwnerById', () => {
+    it('should return the reminder of any owner', async () => {
       const reminder = ReminderMother.pendingForCrop({ notes: 'north side' });
       await repository.create(reminder);
 
-      const found = await repository.findOwnedById(
-        reminder.id,
-        reminder.userId
-      );
+      const found = await repository.findOfAnyOwnerById(reminder.id);
 
       expect(found?.toPrimitives()).toEqual(reminder.toPrimitives());
     });
 
-    it('should not return the reminder to another user', async () => {
-      const reminder = ReminderMother.pendingForBed();
-      await repository.create(reminder);
-
-      const found = await repository.findOwnedById(reminder.id, randomUserId());
-
-      expect(found).toBeNull();
-    });
-
     it('should return nothing for an unknown id', async () => {
-      const found = await repository.findOwnedById(
-        ReminderMother.pendingForBed().id,
-        randomUserId()
+      const found = await repository.findOfAnyOwnerById(
+        ReminderMother.pendingForBed().id
       );
 
       expect(found).toBeNull();
     });
   });
 
-  describe('listOwned', () => {
+  describe('listWithin the own garden', () => {
     it("should list only the owner's reminders", async () => {
       const userId = randomUserId();
       const own = ReminderMother.pendingForBed({ userId });
       await createAll([own, ReminderMother.pendingForBed()]);
 
-      const ids = await listedIds(ownerOptions(userId));
+      const ids = await listedIds(userId);
 
       expect(ids).toEqual([own.id]);
     });
@@ -201,11 +192,9 @@ describe('MongoReminderRepository', () => {
       ) as [Reminder, Reminder, Reminder, Reminder, Reminder];
       await createAll([before, first, middle, last, after]);
 
-      const ids = await listedIds(
-        ownerOptions(userId, {
-          filter: { scheduledDate: { gte: '2026-12-02', lte: '2026-12-08' } }
-        })
-      );
+      const ids = await listedIds(userId, {
+        filter: { scheduledDate: { gte: '2026-12-02', lte: '2026-12-08' } }
+      });
 
       expect(ids).toEqual([first.id, middle.id, last.id]);
     });
@@ -228,16 +217,14 @@ describe('MongoReminderRepository', () => {
         ReminderMother.completed({ userId, bedId, type: 'pruning' })
       ]);
 
-      const ids = await listedIds(
-        ownerOptions(userId, {
-          filter: {
-            status: { eq: 'pending' },
-            type: { eq: 'pruning' },
-            bedId: { eq: bedId },
-            plantInstanceIds: { has: plantInstanceId }
-          }
-        })
-      );
+      const ids = await listedIds(userId, {
+        filter: {
+          status: { eq: 'pending' },
+          type: { eq: 'pruning' },
+          bedId: { eq: bedId },
+          plantInstanceIds: { has: plantInstanceId }
+        }
+      });
 
       expect(ids).toEqual([match.id]);
     });
@@ -254,10 +241,10 @@ describe('MongoReminderRepository', () => {
       });
       await createAll([late, early]);
 
-      const ascending = await listedIds(ownerOptions(userId));
-      const descending = await listedIds(
-        ownerOptions(userId, { sort: { scheduledDate: 'desc' } })
-      );
+      const ascending = await listedIds(userId);
+      const descending = await listedIds(userId, {
+        sort: { scheduledDate: 'desc' }
+      });
 
       expect(ascending).toEqual([early.id, late.id]);
       expect(descending).toEqual([late.id, early.id]);
@@ -275,9 +262,7 @@ describe('MongoReminderRepository', () => {
 
         const pages = await Promise.all(
           [1, 2, 3].map((page) =>
-            listedIds(
-              ownerOptions(userId, { sort, pagination: { page, limit: 2 } })
-            )
+            listedIds(userId, { sort, pagination: { page, limit: 2 } })
           )
         );
 
@@ -288,6 +273,203 @@ describe('MongoReminderRepository', () => {
         expect(pages.flat()).toEqual(expected);
       }
     );
+  });
+
+  describe('listWithin several gardens', () => {
+    const gardens = () => {
+      const [reader, lucia, pedro] = [
+        randomUserId(),
+        randomUserId(),
+        randomUserId()
+      ];
+      const [luciasBed, luciasOther, pedrosBed] = [
+        randomBedId(),
+        randomBedId(),
+        randomBedId()
+      ];
+      const reach: BedReach = {
+        ownerId: reader,
+        sharedBeds: [
+          { ownerId: lucia, bedIds: [luciasBed] },
+          { ownerId: pedro, bedIds: [pedrosBed] }
+        ]
+      };
+
+      return { reader, lucia, pedro, luciasBed, luciasOther, pedrosBed, reach };
+    };
+
+    it('should list the own reminders and those of the shared beds, and count both', async () => {
+      const { reader, lucia, pedro, luciasBed, luciasOther, pedrosBed, reach } =
+        gardens();
+      const seen = [
+        ReminderMother.pendingForBed({ userId: reader }),
+        ReminderMother.forBed(luciasBed, { userId: lucia }),
+        ReminderMother.forCrop(luciasBed, randomPlantInstanceId(), {
+          userId: lucia
+        }),
+        ReminderMother.forBed(pedrosBed, { userId: pedro })
+      ];
+      await createAll([
+        ...seen,
+        ReminderMother.forBed(luciasOther, { userId: lucia }),
+        ReminderMother.forBed(luciasBed, { userId: pedro }),
+        ReminderMother.pendingForBed()
+      ]);
+
+      const page = await repository.listWithin(reach, {});
+
+      expect(idsOf(page.data)).toEqual(idsOf(seen));
+      expect(page.pagination.totalItems).toBe(seen.length);
+    });
+
+    it('should list only the shared ones for a reach without the own garden', async () => {
+      const { reader, lucia, luciasBed, reach } = gardens();
+      const shared = ReminderMother.forBed(luciasBed, { userId: lucia });
+      await createAll([
+        shared,
+        ReminderMother.pendingForBed({ userId: reader })
+      ]);
+
+      const ids = await idsWithin({ sharedBeds: reach.sharedBeds });
+
+      expect(ids).toEqual([shared.id]);
+    });
+
+    it('should answer an empty page without asking the database for an empty reach', async () => {
+      await createAll([ReminderMother.pendingForBed()]);
+      const find = jest.spyOn(FindCursor.prototype, 'toArray');
+
+      try {
+        const page = await repository.listWithin(
+          { sharedBeds: [] },
+          { pagination: { page: 2, limit: 10 } }
+        );
+
+        expect(page).toEqual({
+          data: [],
+          pagination: { page: 2, limit: 10, totalPages: 0, totalItems: 0 }
+        });
+        expect(find).not.toHaveBeenCalled();
+      } finally {
+        find.mockRestore();
+      }
+    });
+
+    it('should return the items of an own and of a shared bed asked for together', async () => {
+      const { reader, lucia, luciasBed, reach } = gardens();
+      const ownBed = randomBedId();
+      const wanted = [
+        ReminderMother.forBed(ownBed, { userId: reader }),
+        ReminderMother.forBed(luciasBed, { userId: lucia })
+      ];
+      await createAll([
+        ...wanted,
+        ReminderMother.pendingForBed({ userId: reader })
+      ]);
+
+      const page = await repository.listWithin(reach, {
+        filter: { bedId: { in: [ownBed, luciasBed] } }
+      });
+
+      expect(idsOf(page.data)).toEqual(idsOf(wanted));
+    });
+
+    it('should not let a filter reach a bed that is not shared', async () => {
+      const { lucia, luciasBed, luciasOther, reach } = gardens();
+      await createAll([
+        ReminderMother.forBed(luciasBed, { userId: lucia }),
+        ReminderMother.forBed(luciasOther, { userId: lucia })
+      ]);
+
+      const ids = await idsWithin(reach, {
+        filter: { bedId: { eq: luciasOther } }
+      });
+
+      expect(ids).toEqual([]);
+    });
+
+    it.each(['asc', 'desc'] as const)(
+      'should return each reminder once in %s pages over several owners, also on one day',
+      async (direction) => {
+        const { reader, lucia, pedro, luciasBed, pedrosBed, reach } = gardens();
+        const days = ['2026-12-05', '2026-12-05', '2026-12-08'];
+        const all = days.flatMap((scheduledDate) => [
+          ReminderMother.pendingForBed({ userId: reader, scheduledDate }),
+          ReminderMother.forBed(luciasBed, { userId: lucia, scheduledDate }),
+          ReminderMother.forBed(pedrosBed, { userId: pedro, scheduledDate })
+        ]);
+        await createAll(all);
+
+        const pages = await Promise.all(
+          all.map((_reminder, index) =>
+            idsWithin(reach, {
+              sort: { scheduledDate: direction },
+              pagination: { page: index + 1, limit: 1 }
+            })
+          )
+        );
+
+        const orderOf = (reminder: Reminder): string =>
+          `${reminder.scheduledDate.toString()}/${reminder.id}`;
+        const expected = [...all]
+          .sort((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1))
+          .map(({ id }) => id);
+        if (direction === 'desc') expected.reverse();
+        expect(pages.flat()).toEqual(expected);
+      }
+    );
+
+    it.each<[string, ReminderFilter | undefined]>([
+      ['without a filter', undefined],
+      ['of one state', { status: { eq: 'pending' } }],
+      ['of one bed', { bedId: { eq: randomBedId() } }],
+      ['of one crop', { plantInstanceIds: { has: randomPlantInstanceId() } }]
+    ])(
+      'should read the shared agenda %s without scanning the collection',
+      async (_case, filter) => {
+        const { reader, lucia, luciasBed, reach } = gardens();
+        await reminders().insertMany(
+          Array.from({ length: 600 }, (_unused, index) =>
+            reminderPersistenceMapper.toMongoDocument(
+              index % 2 === 0
+                ? ReminderMother.pendingForBed({ userId: reader })
+                : ReminderMother.forBed(luciasBed, { userId: lucia })
+            )
+          )
+        );
+
+        const stages = await planOfTheOnlyFind('reminders', () =>
+          repository.listWithin(reach, {
+            ...(filter && { filter }),
+            pagination: { page: 1, limit: 25 }
+          })
+        );
+
+        expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      }
+    );
+  });
+
+  describe('notes written by someone else', () => {
+    it('should store the mark and remove it, without null, when the creator writes again', async () => {
+      const reminder = ReminderMother.withNotes('first');
+      await repository.create(reminder);
+      const write = (notes: string, actor: string): Promise<void> =>
+        writeChange(reminder, (changed) =>
+          changed.changeNotes(ReminderNotes.create(notes), actor, AT)
+        );
+
+      await write('second', 'another-gardener');
+      expect(await storedDocument(reminder.id)).toHaveProperty(
+        'notesByOther',
+        true
+      );
+
+      await write('third', ReminderMother.ACTOR);
+      expect(await storedDocument(reminder.id)).not.toHaveProperty(
+        'notesByOther'
+      );
+    });
   });
 
   describe('listing by crop', () => {
@@ -310,9 +492,9 @@ describe('MongoReminderRepository', () => {
         ReminderMother.forBed(bedId, { userId })
       ]);
 
-      const ids = await listedIds(
-        ownerOptions(userId, { filter: { plantInstanceIds: { has: c } } })
-      );
+      const ids = await listedIds(userId, {
+        filter: { plantInstanceIds: { has: c } }
+      });
 
       expect([...ids].sort((a, b) => a.localeCompare(b))).toEqual(
         idsOf(wanted)
@@ -332,11 +514,9 @@ describe('MongoReminderRepository', () => {
         ReminderMother.forCrop(bedId, e, { userId })
       ]);
 
-      const ids = await listedIds(
-        ownerOptions(userId, {
-          filter: { plantInstanceIds: { hasAny: [c, d] } }
-        })
-      );
+      const ids = await listedIds(userId, {
+        filter: { plantInstanceIds: { hasAny: [c, d] } }
+      });
 
       expect([...ids].sort((a, b) => a.localeCompare(b))).toEqual(
         idsOf([both, onlyD])
@@ -370,17 +550,15 @@ describe('MongoReminderRepository', () => {
         ReminderMother.forCrop(randomBedId(), c, { userId })
       ]);
 
-      const page = await repository.listOwned(
-        ownerOptions(userId, {
-          filter: {
-            status: { eq: 'pending' },
-            bedId: { eq: bedId },
-            plantInstanceIds: { has: c }
-          },
-          sort: { scheduledDate: 'desc' },
-          pagination: { page: 1, limit: 1 }
-        })
-      );
+      const page = await repository.listWithin(ownReach(userId), {
+        filter: {
+          status: { eq: 'pending' },
+          bedId: { eq: bedId },
+          plantInstanceIds: { has: c }
+        },
+        sort: { scheduledDate: 'desc' },
+        pagination: { page: 1, limit: 1 }
+      });
 
       expect(page.data.map((reminder) => reminder.id)).toEqual([late.id]);
       expect(page.pagination.totalItems).toBe(2);
@@ -423,12 +601,10 @@ describe('MongoReminderRepository', () => {
         const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
           'reminders',
           async () => {
-            listed = await listedIds(
-              ownerOptions(userId, {
-                filter: { plantInstanceIds: condition(c, d) },
-                pagination: { page: 1, limit: 25 }
-              })
-            );
+            listed = await listedIds(userId, {
+              filter: { plantInstanceIds: condition(c, d) },
+              pagination: { page: 1, limit: 25 }
+            });
           }
         );
 
@@ -474,15 +650,13 @@ describe('MongoReminderRepository', () => {
       await seedAgenda(userId);
 
       const stages = await planOfTheOnlyFind('reminders', () =>
-        repository.listOwned(
-          ownerOptions(userId, {
-            filter: {
-              status: { eq: 'pending' },
-              scheduledDate: { gte: '2026-06-01', lte: '2026-06-07' }
-            },
-            pagination: { page: 1, limit: 25 }
-          })
-        )
+        repository.listWithin(ownReach(userId), {
+          filter: {
+            status: { eq: 'pending' },
+            scheduledDate: { gte: '2026-06-01', lte: '2026-06-07' }
+          },
+          pagination: { page: 1, limit: 25 }
+        })
       );
 
       const names = stages.map(({ stage }) => stage);
@@ -499,9 +673,9 @@ describe('MongoReminderRepository', () => {
       await seedAgenda(userId);
 
       const stages = await planOfTheOnlyFind('reminders', () =>
-        repository.listOwned(
-          ownerOptions(userId, { pagination: { page: 1, limit: 25 } })
-        )
+        repository.listWithin(ownReach(userId), {
+          pagination: { page: 1, limit: 25 }
+        })
       );
 
       const names = stages.map(({ stage }) => stage);
@@ -543,6 +717,56 @@ describe('MongoReminderRepository', () => {
       await expect(repository.findAllOwnedBy(randomUserId())).resolves.toEqual(
         []
       );
+    });
+  });
+
+  describe('findAllPlannedForOthersBy', () => {
+    const EDITOR = { userId: randomUserId(), username: 'marta' };
+
+    const signedBy = (createdBy: string, userId?: string): Reminder =>
+      ReminderMother.writtenBy(
+        { createdBy, updatedBy: createdBy },
+        ReminderMother.bedPrimitives({
+          ...(userId !== undefined && { userId })
+        })
+      );
+
+    it('returns what the person created in the gardens of others, whoever owns them', async () => {
+      const planned = [signedBy('marta'), signedBy('marta')];
+      await createAll([
+        ...planned,
+        signedBy('marta', EDITOR.userId),
+        signedBy('martana'),
+        signedBy('mar'),
+        ReminderMother.writtenBy({ createdBy: 'owner', updatedBy: 'marta' })
+      ]);
+
+      const found = await repository.findAllPlannedForOthersBy(EDITOR);
+
+      expect(idsOf(found)).toEqual(idsOf(planned));
+    });
+
+    it('leaves out the reminders that the system signs with the same text', async () => {
+      const followUp = ReminderMother.systemFollowUp(randomReminderId());
+      await createAll([followUp]);
+
+      expect(
+        await repository.findAllPlannedForOthersBy({
+          userId: EDITOR.userId,
+          username: followUp.toPrimitives().metadata.createdBy
+        })
+      ).toEqual([]);
+    });
+
+    it('does not read the whole collection', async () => {
+      await createAll([signedBy('marta')]);
+
+      const stages = await planOfTheOnlyFind('reminders', () =>
+        repository.findAllPlannedForOthersBy(EDITOR)
+      );
+
+      expect(stages.map(({ stage }) => stage)).toContain('IXSCAN');
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
     });
   });
 
@@ -639,14 +863,12 @@ describe('MongoReminderRepository', () => {
       );
     };
 
-    const bedAgendaPlan = async (
-      userId: string,
-      filter: Omit<ReminderFilter, 'userId'>
-    ) =>
+    const bedAgendaPlan = async (userId: string, filter: ReminderFilter) =>
       planOfTheOnlyFind('reminders', () =>
-        repository.listOwned(
-          ownerOptions(userId, { filter, pagination: { page: 1, limit: 25 } })
-        )
+        repository.listWithin(ownReach(userId), {
+          filter,
+          pagination: { page: 1, limit: 25 }
+        })
       );
 
     it('should serve the agenda of one bed in one state from the bed index with no sort stage', async () => {
@@ -940,7 +1162,7 @@ describe('MongoReminderRepository', () => {
         releaseRetrying(userId, b)
       ]);
 
-      const stored = await repository.findOwnedById(reminder.id, userId);
+      const stored = await repository.findOfAnyOwnerById(reminder.id);
       expect(stored?.target.plantInstanceIds).toEqual([c]);
       expect(stored?.version).toBe(reminder.version + 2);
       expect(stored?.status).toBe('pending');
@@ -1037,10 +1259,7 @@ describe('MongoReminderRepository', () => {
       await repository.create(reminder);
 
       const document = await storedDocument(reminder.id);
-      const found = await repository.findOwnedById(
-        reminder.id,
-        reminder.userId
-      );
+      const found = await repository.findOfAnyOwnerById(reminder.id);
 
       expect(document?.anomalySlug).toBe('aphid');
       expect(found?.anomalySlug).toBe('aphid');
@@ -1070,11 +1289,9 @@ describe('MongoReminderRepository', () => {
         ]);
         const expected = anomaly.eq === undefined ? [mildew, aphid] : [aphid];
 
-        const ids = await listedIds(
-          ownerOptions(userId, {
-            filter: { anomaly, status: { eq: 'pending' } }
-          })
-        );
+        const ids = await listedIds(userId, {
+          filter: { anomaly, status: { eq: 'pending' } }
+        });
 
         expect(ids).toEqual(expected.map((reminder) => reminder.id));
       }
@@ -1090,16 +1307,14 @@ describe('MongoReminderRepository', () => {
       ].map((scheduledDate) => linked(userId, 'aphid', { scheduledDate }));
       await createAll(planned);
 
-      const ids = await listedIds(
-        ownerOptions(userId, {
-          filter: {
-            anomaly: { eq: 'aphid' },
-            scheduledDate: { gte: '2026-12-01', lte: '2026-12-10' }
-          },
-          sort: { scheduledDate: 'desc' },
-          pagination: { page: 2, limit: 2 }
-        })
-      );
+      const ids = await listedIds(userId, {
+        filter: {
+          anomaly: { eq: 'aphid' },
+          scheduledDate: { gte: '2026-12-01', lte: '2026-12-10' }
+        },
+        sort: { scheduledDate: 'desc' },
+        pagination: { page: 2, limit: 2 }
+      });
 
       expect(ids).toEqual([planned[0]?.id]);
     });
@@ -1110,12 +1325,12 @@ describe('MongoReminderRepository', () => {
       const reminder = linked(userId, uuidShapedSlug);
       await repository.create(reminder);
 
-      const byEq = await listedIds(
-        ownerOptions(userId, { filter: { anomaly: { eq: uuidShapedSlug } } })
-      );
-      const byIn = await listedIds(
-        ownerOptions(userId, { filter: { anomaly: { in: [uuidShapedSlug] } } })
-      );
+      const byEq = await listedIds(userId, {
+        filter: { anomaly: { eq: uuidShapedSlug } }
+      });
+      const byIn = await listedIds(userId, {
+        filter: { anomaly: { in: [uuidShapedSlug] } }
+      });
 
       expect(byEq).toEqual([reminder.id]);
       expect(byIn).toEqual([reminder.id]);
@@ -1125,9 +1340,9 @@ describe('MongoReminderRepository', () => {
       const userId = randomUserId();
       await repository.create(linked(userId, 'aphid'));
 
-      const ids = await listedIds(
-        ownerOptions(userId, { filter: { anomaly: { eq: 'thrips' } } })
-      );
+      const ids = await listedIds(userId, {
+        filter: { anomaly: { eq: 'thrips' } }
+      });
 
       expect(ids).toEqual([]);
     });
@@ -1176,12 +1391,10 @@ describe('MongoReminderRepository', () => {
           await seedOwner(userId);
 
           const stages = await planOfTheOnlyFind('reminders', () =>
-            repository.listOwned(
-              ownerOptions(userId, {
-                filter,
-                pagination: { page: 1, limit: 25 }
-              })
-            )
+            repository.listWithin(ownReach(userId), {
+              filter,
+              pagination: { page: 1, limit: 25 }
+            })
           );
 
           expect(stages).toContainEqual({
@@ -1211,10 +1424,7 @@ describe('MongoReminderRepository', () => {
       await repository.create(reminder);
 
       const document = await storedDocument(reminder.id);
-      const found = await repository.findOwnedById(
-        reminder.id,
-        reminder.userId
-      );
+      const found = await repository.findOfAnyOwnerById(reminder.id);
 
       expect(hasNoNull(document)).toBe(true);
       expect(found?.toPrimitives()).toEqual(reminder.toPrimitives());

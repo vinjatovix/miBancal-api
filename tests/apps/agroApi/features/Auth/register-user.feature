@@ -226,6 +226,28 @@ Feature: Register a new user
     And response matches OpenAPI contract
     And no email should have been sent
 
+  Scenario: The name that the app signs with is refused as one already in use
+    When a POST request to "/api/v1/auth/register" with body
+      """
+      {
+        "id": "5d3b8fa2-7c4e-4069-8b1f-2e3d4c5b6a71",
+        "username": "system",
+        "email": "some.gardener@aa.com",
+        "password": "#aD3fe2.0%",
+        "repeatPassword": "#aD3fe2.0%",
+        "acceptedTermsVersion": "2026-12-01"
+      }
+      """
+    Then the response status code should be 409
+    And the response body should be
+      """
+      {
+        "message": "Username already in use"
+      }
+      """
+    And response matches OpenAPI contract
+    And no email should have been sent
+
   Scenario: A username already in use is a conflict also with the email of an existing account
     Given an active account exists with email "nameowner@aa.com", id "8d6f2c4b-0e9a-4fd1-9c8d-7e6f5a4b3c2d" and username "nameowner"
     When a POST request to "/api/v1/auth/register" with body
