@@ -188,6 +188,7 @@ const buildApp = (): ConsumerWorkerApp => {
 
   return new ConsumerWorkerApp({
     logger,
+    onDefinitiveStop: () => undefined,
     connect: () =>
       Promise.resolve({
         db: () => ({}),

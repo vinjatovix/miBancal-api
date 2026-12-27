@@ -5,7 +5,10 @@ import { v7 as uuidv7 } from 'uuid';
 import { up as createProcessedEvents } from '../../../migrations/scripts/20261116120000-create-processed-events-collection.js';
 import { up as extendClaims } from '../../../migrations/scripts/20261224120000-extend-processed-events-claims.js';
 import type { ConsumerConfig } from '../../../src/apps/consumerWorker/config/consumerConfig.js';
-import { ConsumerWorkerApp } from '../../../src/apps/consumerWorker/ConsumerWorkerApp.js';
+import {
+  ConsumerWorkerApp,
+  type ConsumerWorkerAppDependencies
+} from '../../../src/apps/consumerWorker/ConsumerWorkerApp.js';
 import type { KafkaDomainEventEnvelope } from '../../../src/Contexts/shared/application/consumers/index.js';
 import { RETRY_HEADER } from '../../../src/Contexts/shared/application/consumers/index.js';
 import { toMongoId } from '../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
@@ -17,11 +20,13 @@ import {
   type DbTestContext
 } from '../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { createTestDBConfig } from '../../shared/infrastructure/persistence/mongo/testDBConfig.js';
+import { buildLateBroker } from './__fixtures__/lateBroker.js';
 
 jest.setTimeout(90_000);
 
 const CLAIMS_TTL_SECONDS = 3_024_000;
 const WAIT_TIMEOUT_MS = 20_000;
+const FAILED_ATTEMPT_TIMEOUT_MS = 40_000;
 const RETRY_LEVELS = [
   { label: 'short', delayMs: 300 },
   { label: 'medium', delayMs: 600 },
@@ -115,13 +120,17 @@ describe('ConsumerWorkerApp start position (real database and broker)', () => {
     config.retry.dlqTopic
   ];
 
-  const start = async (): Promise<void> => {
+  const start = async (
+    overrides: Partial<ConsumerWorkerAppDependencies> = {}
+  ): Promise<void> => {
     app = new ConsumerWorkerApp({
       logger,
+      onDefinitiveStop: () => undefined,
       connect: () =>
         // The factory keeps a client per name, and the worker closes its own.
         DBClientFactory.createClient(uuidv7(), createTestDBConfig()),
-      consumerConfig: config
+      consumerConfig: config,
+      ...overrides
     });
     await app.start();
   };
@@ -176,6 +185,17 @@ describe('ConsumerWorkerApp start position (real database and broker)', () => {
     }
 
     return false;
+  };
+
+  const failedAttemptWithin = async (timeoutMs: number): Promise<void> => {
+    const deadline = Date.now() + timeoutMs;
+    const hasFailed = (): boolean =>
+      logger.warn.mock.calls.some(
+        ([message]) => message === 'Kafka unavailable at start; trying again'
+      );
+    while (!hasFailed() && Date.now() < deadline) await sleep(50);
+
+    expect(hasFailed()).toBe(true);
   };
 
   it('handles a message published while it was stopped to a partition without a saved position', async () => {
@@ -267,5 +287,48 @@ describe('ConsumerWorkerApp start position (real database and broker)', () => {
     await expect(
       plants.findOne({ _id: toMongoId(plantId) })
     ).resolves.toMatchObject({ likesCount: countNoLikeGives });
+  });
+
+  it('waits for a broker that is unavailable at start, and then handles the event that waited', async () => {
+    const plantId = random.uuid();
+    const plants = context.db.collection<{
+      _id: Binary | string;
+      likesCount?: number;
+    }>('plants');
+    await plants.insertOne({ _id: toMongoId(plantId), likesCount: 41 });
+    await context.db
+      .collection<{ _id: Binary | string }>('plant_likes')
+      .insertMany(
+        Array.from({ length: 3 }, () => ({
+          _id: toMongoId(random.uuid()),
+          userId: toMongoId(random.uuid()),
+          plantId: toMongoId(plantId),
+          likedAt: new Date()
+        }))
+      );
+    const eventId = await publish(plantId);
+    const broker = await buildLateBroker(brokers[0] ?? 'localhost:9092');
+
+    try {
+      const starting = start({
+        consumerConfig: {
+          ...config,
+          kafka: { ...config.kafka, brokers: [broker.address] }
+        },
+        waitBetweenAttempts: () => sleep(100)
+      });
+      await failedAttemptWithin(FAILED_ATTEMPT_TIMEOUT_MS);
+      await expect(claimOf(eventId)).resolves.toBeNull();
+      await broker.open();
+      await starting;
+
+      await expect(handledWithin(eventId)).resolves.toBe(true);
+      await expect(
+        plants.findOne({ _id: toMongoId(plantId) })
+      ).resolves.toMatchObject({ likesCount: 3 });
+      await stop();
+    } finally {
+      await broker.close();
+    }
   });
 });

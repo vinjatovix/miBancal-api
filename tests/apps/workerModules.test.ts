@@ -36,6 +36,52 @@ describe('modules of the workers in Node', () => {
     );
   });
 
+  it.each(['ConsumerWorkerApp', 'consumerWorkerLauncher'])(
+    'loads %s of the consumer worker',
+    async (module) => {
+      await expect(
+        loadInNode(`src/apps/consumerWorker/${module}.ts`)
+      ).resolves.toBe('loaded');
+    }
+  );
+
+  it('ends the consumer worker as failed, and names the invalid variable', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'consumer-'));
+
+    try {
+      const failure: unknown = await run(
+        process.execPath,
+        [
+          '--import',
+          pathToFileURL(require.resolve('tsx')).href,
+          '--import',
+          pathToFileURL(
+            path.resolve('src/apps/consumerWorker/instrumentation.ts')
+          ).href,
+          path.resolve('src/apps/consumerWorker/index.ts')
+        ],
+        {
+          cwd: folder,
+          env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            CONSUMER_RETRY_DELAYS_MS: '0'
+          }
+        }
+      ).catch((error: unknown) => error);
+
+      const { code, stdout } = failure as { code: number; stdout: string };
+      expect(code).toBe(1);
+      expect(JSON.parse(stdout)).toMatchObject({
+        level: 'error',
+        message: 'Error starting the consumer worker',
+        error: expect.stringContaining('CONSUMER_RETRY_DELAYS_MS') as string
+      });
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('starts the backup process with only its own variables, and names the invalid one', async () => {
     const folder = await mkdtemp(path.join(tmpdir(), 'backup-'));
     const fileUrl = (file: string): string => pathToFileURL(file).href;
