@@ -1470,25 +1470,29 @@ paths:
     get:
       tags:
         - Beds
-      summary: Get user beds
+      summary: List own and shared beds
       description: >
-        Returns list of beds belonging to the authenticated user. Supports
-        filtering by locationId and eager embedding of plantInstances and
-        location.
+        Without `filter[locationId]`, returns only the beds of the user. With
+        it, returns the beds of that location, which can be one of the user or
+        one shared with them: an editor gets the same beds as the owner.
+        Supports eager embedding of plantInstances and location.
       security:
         - bearerAuth: []
       parameters:
         - in: query
           name: filter[locationId]
           description: >-
-            Filter beds located at this Location UUID. Non-matching or foreign
-            UUID returns [].
+            Lists the beds of this location, own or shared with the user: an
+            editor gets the same beds as the owner. Without it, only the user's
+            own beds are listed. A location that does not exist or that the user
+            cannot open gives [].
           schema:
             type: string
             format: uuid
         - in: query
           name: filter[locationId][eq]
-          description: Canonical filter syntax for filtering beds by location UUID.
+          description: >-
+            Canonical syntax of `filter[locationId]`, with the same result.
           schema:
             type: string
             format: uuid
@@ -2932,12 +2936,17 @@ paths:
     get:
       tags:
         - PlantInstances
-      summary: List user crops
+      summary: List own and shared crops
       description: >
-        Returns a paginated list of active crops owned by the user. Supports
-        filtering by bed (`filter[bedId][eq]` or `filter[bedId][in]`) and/or
-        plant (`filter[plantId][eq]` or `filter[plantId][in]`), and sorting by
-        sowing day with `sort[sownAt]` (ties broken by crop id).
+        Returns a paginated list of active crops. Without `filter[bedId]`, only
+        those of the user. With it (`filter[bedId][eq]` or `filter[bedId][in]`),
+        the crops of the named beds that are the user's or stand in a location
+        shared with them: an editor gets the same crops as the owner, and own
+        and shared beds named together give the crops of both. Beds that the
+        user cannot open give no crops. Also supports filtering by plant
+        (`filter[plantId][eq]` or `filter[plantId][in]`), which alone lists only
+        the user's crops, and sorting by sowing day with `sort[sownAt]` (ties
+        broken by crop id).
         `include=thermalProgress` adds each crop's degree-day progress. Removed
         crops are listed by `GET /api/v1/plant-instances/history`.
       security:
@@ -3223,14 +3232,18 @@ paths:
       tags:
         - PlantInstances
       operationId: listCropHistory
-      summary: List what earlier crops occupied the user's beds
+      summary: List what earlier crops occupied own and shared beds
       description: >
         One entry per ended stay of a crop in a bed: the crop was removed from
         that bed, or transplanted out of it. The current stay of an active crop
-        is never listed. `filter[bedId]` is required; beds the user does not own
-        or that were deleted give no entries. Crops removed as `mistake`,
-        `not_germinated` or `thinned` are left out (all their stays) unless that
-        reason is named in `filter[endReason]`. Crops removed before end reasons
+        is never listed. `filter[bedId]` is required: without it the answer is
+        `400`, also for the user's own beds. It accepts the user's beds and
+        those of a location shared with them: an editor gets the same entries as
+        the owner, and own and shared beds named together give the entries of
+        both. Beds that the user cannot open or that were deleted give no
+        entries. Crops removed as `mistake`, `not_germinated` or `thinned` are
+        left out (all their stays) unless that reason is named in
+        `filter[endReason]`. Crops removed before end reasons
         existed are listed without `endReason` and `endedAt`, placed in time by
         `removedAt`. Family, genus and spacing are read from the catalogue at
         request time. Default order: most recent end first (`endedAt`, or the
