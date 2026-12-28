@@ -4,6 +4,7 @@ import {
   AMOUNT_UNITS,
   CONCENTRATION_UNITS,
   FERTILIZATION_METHODS,
+  HANDOVER_DIRECTIONS,
   PRUNING_INTENSITIES,
   PRUNING_KINDS,
   TREATMENT_TARGETS
@@ -65,4 +66,8 @@ export const shownTransplantDetailsSchema = z.union([
 
 export const recoveryDetailsSchema = z.strictObject({
   anomalySlug: z.string()
+});
+
+export const handoverDetailsSchema = z.strictObject({
+  direction: z.enum(HANDOVER_DIRECTIONS)
 });

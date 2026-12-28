@@ -261,6 +261,12 @@ To protect data consistency and avoid ghost alerts, the system enforces automati
    - **Who signs.** `metadata.updatedBy` is `system` in a move, a division, a completion by the move and a repair. In a reopening it is the person who reopened, also in the parts.
    - Reminders of crops that moved before this iteration: the count in production of 2026-12-28 found none in another bed, so no migration corrects them. The count is repeated just before and just after the release.
 
+4. **Handovers `[CURRENT STATE ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden))]`:**
+   - No reminder passes to the new owner. In the account of the giver, the rules above do the work, because a handover announces what a removal and a deletion announce: `plant-instance.removed` per crop, and `bed.deleted` for a container.
+   - Loose crops leave their pending sets, and a set without crops is dismissed with `instanceRemoved` (rule 1). A bed left without crops is an emptied bed (rule 2).
+   - The reminders of a container are dismissed with `bedRemoved` (rule 2), and those of its crops with `instanceRemoved` or `bedRemoved`, whichever event arrives first.
+   - Completed and dismissed reminders stay as they were.
+
 ---
 
 ## 7. METEOROLOGICAL ADAPTABILITY & REDIS CACHING

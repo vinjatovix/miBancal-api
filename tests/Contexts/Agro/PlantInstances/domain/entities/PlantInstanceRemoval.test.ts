@@ -86,8 +86,8 @@ describe('PlantInstance removal with a reason', () => {
   describe('the removal announcement', () => {
     it.each([
       [CropEndReason.HARVESTED, harvestedOn('2026-09-15')],
-      [CropEndReason.DEAD, { reason: CropEndReason.DEAD }],
-      [CropEndReason.MISTAKE, { reason: CropEndReason.MISTAKE }]
+      [CropEndReason.DEAD, { reason: CropEndReason.DEAD } as const],
+      [CropEndReason.MISTAKE, { reason: CropEndReason.MISTAKE } as const]
     ])(
       'records exactly one removal of the crop ended as %s',
       (reason, ending) => {
@@ -249,7 +249,7 @@ describe('PlantInstance removal with a reason', () => {
   });
 
   describe('the presence-only ends of a sown seed', () => {
-    it.each([CropEndReason.NOT_GERMINATED, CropEndReason.THINNED])(
+    it.each([CropEndReason.NOT_GERMINATED, CropEndReason.THINNED] as const)(
       'records %s without an end day and keeps the growth status',
       (reason) => {
         const crop = PlantInstanceMother.withGrowthStatus(

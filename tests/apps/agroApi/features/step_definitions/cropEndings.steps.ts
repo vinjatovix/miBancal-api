@@ -140,6 +140,17 @@ Given(
 );
 
 Given(
+  'the crop {string} was handed over on {string}',
+  async function (this: AgroWorld, cropName: string, day: string) {
+    await endCrop(this, cropName, {
+      removedAt: removalInstantOn(day),
+      endReason: 'handed_over',
+      endedAt: day
+    });
+  }
+);
+
+Given(
   'the crop {string} was removed on {string} before end reasons existed',
   async function (this: AgroWorld, cropName: string, day: string) {
     await endCrop(this, cropName, { removedAt: removalInstantOn(day) });

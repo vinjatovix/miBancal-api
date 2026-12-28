@@ -3,6 +3,7 @@ import {
   batchPlacePlantInstancesRequest,
   batchRemovePlantInstancesRequest,
   batchUpdatePlantInstancesRequest,
+  handOverPlantInstancesRequest,
   MAX_CROP_BATCH_ITEMS,
   transplantPlantInstancesRequest
 } from '../../../../../src/apps/agroApi/controllers/PlantInstances/requestSchemas.js';
@@ -136,7 +137,7 @@ describe('batchRequestSchemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants', 'arrival'])(
       'refuses the %s field on an item',
       async (field) => {
         const errors = await errorsOf(batchPlacePlantInstancesRequest, {
@@ -362,6 +363,20 @@ describe('batchRequestSchemas', () => {
       }
     );
 
+    it('refuses the arrival of an item', async () => {
+      const errors = await errorsOf(batchUpdatePlantInstancesRequest, {
+        items: [
+          {
+            id: validCropId1,
+            version: 0,
+            arrival: { arrivedAt: '2026-05-12' }
+          }
+        ]
+      });
+
+      expect(errors).toEqual({ 'items.0.arrival': 'Unknown field' });
+    });
+
     it('refuses a transplant history on an item', async () => {
       const errors = await errorsOf(batchUpdatePlantInstancesRequest, {
         items: [{ id: validCropId1, version: 0, transplants: [] }]
@@ -556,13 +571,16 @@ describe('batchRequestSchemas', () => {
       expect(Object.keys(errors)).toEqual(['items.1.reason']);
     });
 
-    it('refuses an unknown reason', async () => {
-      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
-        items: [{ id: validCropId1, version: 0, reason: 'eaten' }]
-      });
+    it.each(['eaten', 'handed_over'])(
+      'refuses the reason %s',
+      async (reason) => {
+        const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+          items: [{ id: validCropId1, version: 0, reason }]
+        });
 
-      expect(Object.keys(errors)).toEqual(['items.0.reason']);
-    });
+        expect(Object.keys(errors)).toEqual(['items.0.reason']);
+      }
+    );
 
     it.each(['not_germinated', 'thinned'])(
       'refuses an end day on an item removed as %s',
@@ -731,6 +749,66 @@ describe('batchRequestSchemas', () => {
       expect(errors).toEqual({
         'items.1.holeId': 'cannot be changed after sowing'
       });
+    });
+  });
+
+  describe('handOverPlantInstancesRequest', () => {
+    const handedOverAt = '2026-05-12';
+    const item = (id = validCropId1): Record<string, unknown> => ({
+      id,
+      version: 0,
+      bedId: validBedId
+    });
+
+    it('accepts a day and items with and without a position', async () => {
+      const req = buildRequest({
+        body: {
+          handedOverAt,
+          items: [{ ...item(), position: { x: 10, y: 20 } }, item(validCropId2)]
+        }
+      });
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(handOverPlantInstancesRequest, req, res)
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['no day', { items: [item()] }, 'handedOverAt'],
+      [
+        'an instant as the day',
+        { handedOverAt: '2026-05-12T08:00:00Z', items: [item()] },
+        'handedOverAt'
+      ],
+      ['no items', { handedOverAt, items: [] }, 'items'],
+      [
+        'more items than the batch limit',
+        {
+          handedOverAt,
+          items: Array.from({ length: MAX_CROP_BATCH_ITEMS + 1 }, (_u, index) =>
+            item(
+              `${index.toString(16).padStart(8, '0')}-3333-4333-8333-333333333333`
+            )
+          )
+        },
+        'items'
+      ],
+      ['a repeated crop', { handedOverAt, items: [item(), item()] }, 'items'],
+      [
+        'an unknown field',
+        { handedOverAt, items: [item()], locationId: validBedId },
+        'locationId'
+      ],
+      [
+        'an unknown field in an item',
+        { handedOverAt, items: [{ ...item(), notes: 'x' }] },
+        'items.0.notes'
+      ]
+    ])('refuses %s', async (_label, body, field) => {
+      const errors = await errorsOf(handOverPlantInstancesRequest, body);
+
+      expect(errors).toHaveProperty([field]);
     });
   });
 });

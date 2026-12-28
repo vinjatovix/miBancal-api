@@ -16,7 +16,8 @@ const SPECIES_RULE_BY_TYPE: {
   harvest: 'required',
   treatment: 'refused',
   transplant: 'refused',
-  recovery: 'refused'
+  recovery: 'refused',
+  handover: 'refused'
 };
 
 const ruleFor = (

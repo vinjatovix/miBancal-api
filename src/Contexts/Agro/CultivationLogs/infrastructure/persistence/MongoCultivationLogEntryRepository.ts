@@ -115,6 +115,17 @@ export class MongoCultivationLogEntryRepository
     );
   }
 
+  async createMany(entries: readonly CultivationLogEntry[]): Promise<void> {
+    if (entries.length === 0) return;
+    const documents = entries.map((entry) =>
+      this.cultivationLogEntryPersistenceMapper.toMongoDocument(entry)
+    );
+
+    await this.handleMongoError(() =>
+      this.collection().insertMany(documents, this.sessionOptions())
+    );
+  }
+
   async deleteOwned(id: string, userId: string): Promise<boolean> {
     const { deletedCount } = await this.handleMongoError(() =>
       this.collection().deleteOne(

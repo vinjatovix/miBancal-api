@@ -284,6 +284,31 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       });
     });
 
+    it('reads the day a crop arrived from another owner', async () => {
+      const crop = PlantInstanceMother.arrived({
+        sownAt: '2026-03-01',
+        arrivedAt: '2026-05-12',
+        sownAtEstimated: true
+      });
+      await repository.save(crop);
+
+      const [outline] = await repository.findActiveOutlinesByBedIds(
+        [crop.bedId],
+        crop.userId
+      );
+
+      expect(outline).toStrictEqual({
+        id: crop.id,
+        bedId: crop.bedId,
+        plantId: crop.plantId,
+        position: { x: 50, y: 50 },
+        growthStatus: crop.growthStatus,
+        version: 0,
+        sownAt: '2026-03-01',
+        arrivedAt: '2026-05-12'
+      });
+    });
+
     it('reads the latest transplant day of a transplanted crop', async () => {
       const bedId = randomBedId();
       const crop = PlantInstanceMother.transplantedOn(
@@ -646,6 +671,22 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       expect(cleared).not.toHaveProperty('germinatedAt');
       expect(cleared).not.toHaveProperty('seedLotId');
     });
+  });
+
+  it('removes the estimated mark of an arrival together with the new sowing day', async () => {
+    const crop = PlantInstanceMother.arrived({
+      sownAt: '2026-03-01',
+      arrivedAt: '2026-05-12',
+      sownAtEstimated: true
+    });
+    await repository.save(crop);
+
+    const doc = await writeChange(crop, {
+      sownAt: PlantInstanceMother.sownOn('2026-03-05')
+    });
+
+    expect(doc.sownAt).toBe('2026-03-05');
+    expect(doc.arrival).toStrictEqual({ arrivedAt: '2026-05-12' });
   });
 
   describe('bought seedlings', () => {
@@ -1526,6 +1567,25 @@ describe('MongoPlantInstanceRepository (integration)', () => {
 
       expect(found).toEqual([movedIn.id]);
     });
+
+    it.each([
+      CropEndReason.HANDED_OVER,
+      CropEndReason.DEAD,
+      CropEndReason.MISTAKE
+    ])(
+      'leaves out a crop removed at that instant as %s, which was announced on its own',
+      async (reason) => {
+        await repository.save(
+          PlantInstanceMother.removedWith(reason, '2026-12-08', {
+            userId,
+            bedId,
+            removedAt: DELETED_AT
+          })
+        );
+
+        await expect(retiredIds()).resolves.toEqual([]);
+      }
+    );
 
     it('leaves out crops moved out, removed before the deletion, or of another gardener', async () => {
       await repository.saveMany([

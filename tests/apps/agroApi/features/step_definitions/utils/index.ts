@@ -8,6 +8,7 @@ export * from './interpolate.js';
 export * from './issuedTokens.js';
 export * from './mailbox.js';
 export * from './parseJsonObject.js';
+export * from './plainDocument.js';
 export * from './plantOverrides.js';
 export * from './requestLog.js';
 export * from './requests.js';

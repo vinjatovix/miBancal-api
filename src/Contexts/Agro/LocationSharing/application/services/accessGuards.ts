@@ -10,6 +10,18 @@ export const ensureOwner = ({ permission }: GardenPermission): void => {
   }
 };
 
+export const ensureOthersPlace = (
+  destinations: readonly Pick<GardenPermission, 'ownerId'>[],
+  giverId: string
+): void => {
+  if (destinations.some(({ ownerId }) => ownerId === giverId)) {
+    throw new DomainConflictException(
+      'A handover goes to a garden of another person',
+      { conflictType: 'sameOwner' }
+    );
+  }
+};
+
 export const ensureSameOwner = (
   opened: readonly Pick<GardenPermission, 'ownerId'>[]
 ): string => {

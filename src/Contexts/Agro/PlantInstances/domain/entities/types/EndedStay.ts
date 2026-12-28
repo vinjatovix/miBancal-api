@@ -15,6 +15,7 @@ export const STAY_END_REASONS = [
   CropEndReason.MISTAKE,
   CropEndReason.NOT_GERMINATED,
   CropEndReason.THINNED,
+  CropEndReason.HANDED_OVER,
   TRANSPLANTED
 ] as const satisfies readonly StayEndReason[];
 

@@ -104,6 +104,29 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
     expect(await documents()).toEqual(before);
   });
 
+  it('keeps the arrival of a handover from its author until the owner deletes it', async () => {
+    const { ownerId, editorId, sharedId } = await storedSharedGarden(context);
+    const arrival = CultivationLogEntryMother.handover('arrival', {
+      userId: ownerId,
+      locationId: sharedId
+    });
+    const departure = CultivationLogEntryMother.handover('departure', {
+      userId: editorId
+    });
+    await store(departure);
+    const onlyTheDeparture = await documents();
+    await store(arrival);
+    const both = await documents();
+
+    await expect(deleteAs(editorId, arrival.id)).rejects.toBeInstanceOf(
+      DomainForbiddenException
+    );
+    expect(await documents()).toEqual(both);
+
+    await deleteAs(ownerId, arrival.id);
+    expect(await documents()).toEqual(onlyTheDeparture);
+  });
+
   it('deletes an entry about a bed deleted since', async () => {
     const bed = BedFactory.create();
     const entry = CultivationLogEntryMother.forBed({

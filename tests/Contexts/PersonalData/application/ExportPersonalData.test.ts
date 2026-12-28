@@ -275,6 +275,48 @@ describe('ExportPersonalData', () => {
       });
     });
 
+    it.each([
+      [false, { arrivedAt: '2026-05-12' }],
+      [true, { arrivedAt: '2026-05-12', sownAtEstimated: true }]
+    ])(
+      'exports when a crop handed over arrived, with the mark of a guessed sowing day at %s',
+      async (sownAtEstimated, expected) => {
+        const { id: userId } = account();
+        plantInstanceRepository.addToStorage(
+          PlantInstanceMother.arrived(
+            { sownAt: '2026-03-10', arrivedAt: '2026-05-12', sownAtEstimated },
+            { userId: createUserId(userId) }
+          )
+        );
+
+        const { formatVersion, crops } = await exportFor(userId);
+
+        expect(formatVersion).toBe(1);
+        expect(crops[0]).toMatchObject({ sownAt: '2026-03-10' });
+        expect(crops[0]?.arrival).toStrictEqual(expected);
+      }
+    );
+
+    it('exports a crop given away as an ended one, without an arrival', async () => {
+      const { id: userId } = account();
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.removedWith(
+          CropEndReason.HANDED_OVER,
+          '2026-05-12',
+          { userId: createUserId(userId) }
+        )
+      );
+
+      const { crops } = await exportFor(userId);
+
+      expect(crops[0]).toMatchObject({
+        instanceStatus: 'removed',
+        endReason: 'handed_over',
+        endedAt: '2026-05-12'
+      });
+      expect(crops[0]).not.toHaveProperty('arrival');
+    });
+
     it('exports live and deleted seed lots with their plant, marking the deleted ones', async () => {
       const { id: userId } = account();
       const live = SeedLotFactory.full({ userId: createUserId(userId) });
@@ -543,6 +585,42 @@ describe('ExportPersonalData', () => {
         expect(document.sharedCultivationLogEntries[0]).not.toHaveProperty(
           field
         );
+      }
+    });
+
+    it('exports both sides of a handover without the names of the other garden nor the crops', async () => {
+      const { userId, username } = editorWithName();
+      const departure = CultivationLogEntryMother.handover('departure', {
+        userId,
+        recordedBy: username
+      });
+      const arrival = CultivationLogEntryMother.handover('arrival', {
+        recordedBy: username
+      });
+      cultivationLogEntryRepository.addToStorage(departure);
+      cultivationLogEntryRepository.addToStorage(arrival);
+
+      const document = await exportFor(userId);
+      const [given] = document.cultivationLogEntries;
+      const [received] = document.sharedCultivationLogEntries;
+
+      expect(given).toMatchObject({
+        id: departure.id,
+        details: { direction: 'departure' },
+        locationName: departure.locationName
+      });
+      expect(received).toMatchObject({
+        id: arrival.id,
+        details: { direction: 'arrival' }
+      });
+      expect(given).not.toHaveProperty('cropsSnapshot');
+      for (const field of [
+        'cropsSnapshot',
+        'bedName',
+        'locationId',
+        'locationName'
+      ]) {
+        expect(received).not.toHaveProperty(field);
       }
     });
 

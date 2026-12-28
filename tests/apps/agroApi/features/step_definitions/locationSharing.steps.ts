@@ -39,12 +39,17 @@ const GARDEN_COLLECTIONS = [
   'greenhouses',
   'beds',
   'plant_instances',
-  'seed_lots'
+  'seed_lots',
+  'cultivation_log_entries',
+  'reminders'
 ] as const;
 
 type StoredGardens = Record<string, RawDocument[]>;
 
-const recordedGardens = new WeakMap<AgroWorld, StoredGardens>();
+const recordedGardens = new WeakMap<AgroWorld, Map<string, StoredGardens>>();
+
+const pairOf = (first: string, second: string): string =>
+  `${first} and ${second}`;
 
 const seeder = () => LocationSharingSeeder(suite().container);
 
@@ -101,7 +106,17 @@ const storedGardensOf = async (
     )
   );
 
-  return Object.fromEntries(entries);
+  return {
+    ...Object.fromEntries(entries),
+    outbox: await rawCollection('outbox')
+      .find({
+        'payload.ownerId': {
+          $in: names.map((name) => gardenerNamed(world, name).id)
+        }
+      })
+      .sort({ _id: 1 })
+      .toArray()
+  };
 };
 
 Given(
@@ -317,6 +332,17 @@ Given(
   }
 );
 
+/** For someone who edits it so far; the step above gives and ends the access. */
+Given(
+  'the gardener {string} stopped editing the location {string}',
+  async function (this: AgroWorld, editor: string, location: string) {
+    await seeder().stoppedAccess(
+      idOf(this, location),
+      gardenerNamed(this, editor).id
+    );
+  }
+);
+
 Given(
   '{int} other gardeners edit the location {string}',
   async function (this: AgroWorld, count: number, location: string) {
@@ -470,14 +496,20 @@ Given(
 Given(
   'the stored gardens of {string} and {string} are recorded',
   async function (this: AgroWorld, first: string, second: string) {
-    recordedGardens.set(this, await storedGardensOf(this, [first, second]));
+    const recorded =
+      recordedGardens.get(this) ?? new Map<string, StoredGardens>();
+    recorded.set(
+      pairOf(first, second),
+      await storedGardensOf(this, [first, second])
+    );
+    recordedGardens.set(this, recorded);
   }
 );
 
 Then(
   'the stored gardens of {string} and {string} should be unchanged',
   async function (this: AgroWorld, first: string, second: string) {
-    const recorded = recordedGardens.get(this);
+    const recorded = recordedGardens.get(this)?.get(pairOf(first, second));
     assert.exists(recorded, 'No stored gardens were recorded');
 
     assert.deepEqual(await storedGardensOf(this, [first, second]), recorded);

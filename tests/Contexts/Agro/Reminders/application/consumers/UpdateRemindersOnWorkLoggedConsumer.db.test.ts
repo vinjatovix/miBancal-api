@@ -9,8 +9,8 @@ import { bedDomainMapper } from '../../../../../../src/Contexts/Agro/Beds/mapper
 import { bedPersistenceMapper } from '../../../../../../src/Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import {
-  CULTIVATION_LOG_TYPES,
-  type CultivationLogType
+  type CultivationLogType,
+  REPORTABLE_LOG_TYPES
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import { cultivationLogEntryPersistenceMapper } from '../../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
@@ -584,7 +584,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       return agendaOf(bed.userId);
     };
 
-    it.each([...CULTIVATION_LOG_TYPES])(
+    it.each([...REPORTABLE_LOG_TYPES])(
       'leaves the reminders after a %s as the same work of the owner does',
       async (type) => {
         const afterTheOwner = await agendaAfter(type, 'garden-owner');

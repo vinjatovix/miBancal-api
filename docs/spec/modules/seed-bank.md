@@ -95,6 +95,7 @@ Computed by the server, never stored, per lot and per batch (batch = same lot, s
 - `sown`, `germinated`, `notGerminated`, `pending`.
 - A crop is **germinated** when it has `germinatedAt` or was removed as `thinned`; **not germinated** when removed as `not_germinated`; **pending** when it has no `germinatedAt`, is not removed and is still `seeded`.
 - `percentage = germinated / (germinated + notGerminated)`; pending crops are never in the denominator.
+- A crop **handed over** to another person ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)) counts in `sown`. If it had sprouted, it is germinated. If it had not, it is neither pending nor not germinated, because its owner will not know if it sprouts. So `sown` can be more than the sum of the other three.
 - Bought seedlings and crops removed with `mistake` are left out.
 - `percentage` is rounded to one decimal and omitted when no seed has an outcome yet.
 - Batches are listed newest sowing first, then by bed id.
@@ -102,7 +103,7 @@ Computed by the server, never stored, per lot and per batch (batch = same lot, s
 - Crops without a lot (all existing ones) never enter a ratio.
 - One projected query over `plant_instances` (index `plant_instances_user_seed_lot_idx`), behind the `SownSeedReader` port; the calculation is a pure domain function.
 
-`not_germinated` and `thinned` do not count for crop rotation.
+`not_germinated` and `thinned` do not count for crop rotation. The new crop of a handover has no seed lot, so it enters no ratio of its new owner.
 
 ---
 

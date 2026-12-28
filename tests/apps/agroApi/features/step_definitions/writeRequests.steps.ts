@@ -45,7 +45,13 @@ Given(
 When(
   'I send a POST {role} request to {string} with body',
   function (this: AgroWorld, role: Role, route: string, body: string) {
-    prepareRequest(this, { method: 'POST', route, role, body });
+    prepareRequest(this, {
+      method: 'POST',
+      route,
+      role,
+      body,
+      conditional: true
+    });
   }
 );
 

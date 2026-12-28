@@ -1,5 +1,6 @@
 import { makeInvoker } from 'awilix-express';
 import type { GetPlantInstanceByIdController } from '../../controllers/PlantInstances/GetPlantInstanceByIdController.js';
+import type { HandOverPlantInstancesController } from '../../controllers/PlantInstances/HandOverPlantInstancesController.js';
 import type { ListCropHistoryController } from '../../controllers/PlantInstances/ListCropHistoryController.js';
 import type { ListPlantInstancesController } from '../../controllers/PlantInstances/ListPlantInstancesController.js';
 import type { PlacePlantInstanceBatchController } from '../../controllers/PlantInstances/PlacePlantInstanceBatchController.js';
@@ -20,7 +21,8 @@ const api = ({
   updatePlantInstanceBatchController,
   removePlantInstanceController,
   removePlantInstanceBatchController,
-  transplantPlantInstancesController
+  transplantPlantInstancesController,
+  handOverPlantInstancesController
 }: {
   placePlantInstanceController: PlacePlantInstanceController;
   placePlantInstanceBatchController: PlacePlantInstanceBatchController;
@@ -32,6 +34,7 @@ const api = ({
   removePlantInstanceController: RemovePlantInstanceController;
   removePlantInstanceBatchController: RemovePlantInstanceBatchController;
   transplantPlantInstancesController: TransplantPlantInstancesController;
+  handOverPlantInstancesController: HandOverPlantInstancesController;
 }) => ({
   placePlantInstance: placePlantInstanceController.run,
   placePlantInstanceBatch: placePlantInstanceBatchController.run,
@@ -42,7 +45,8 @@ const api = ({
   updatePlantInstanceBatch: updatePlantInstanceBatchController.run,
   removePlantInstance: removePlantInstanceController.run,
   removePlantInstanceBatch: removePlantInstanceBatchController.run,
-  transplantPlantInstances: transplantPlantInstancesController.run
+  transplantPlantInstances: transplantPlantInstancesController.run,
+  handOverPlantInstances: handOverPlantInstancesController.run
 });
 
 export const plantInstanceApiInvoker = makeInvoker(api);

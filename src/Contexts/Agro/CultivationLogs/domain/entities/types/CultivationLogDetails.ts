@@ -73,6 +73,14 @@ export type RecoveryDetails = {
   anomalySlug: string;
 };
 
+export const HANDOVER_DIRECTIONS = ['departure', 'arrival'] as const;
+
+export type HandoverDirection = (typeof HANDOVER_DIRECTIONS)[number];
+
+export type HandoverDetails = {
+  direction: HandoverDirection;
+};
+
 export type CultivationLogDetailsByType = {
   watering: WateringDetails;
   fertilization: FertilizationDetails;
@@ -81,6 +89,7 @@ export type CultivationLogDetailsByType = {
   treatment: TreatmentDetails;
   transplant: TransplantDetails;
   recovery: RecoveryDetails;
+  handover: HandoverDetails;
 };
 
 export type CultivationLogDetails =

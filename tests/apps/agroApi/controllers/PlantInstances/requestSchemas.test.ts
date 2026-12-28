@@ -99,7 +99,7 @@ describe('plant instance request schemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants', 'arrival'])(
       'refuses the %s field',
       async (field) => {
         const errors = await errorsOf(placePlantInstanceRequest, {
@@ -153,7 +153,7 @@ describe('plant instance request schemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants', 'arrival'])(
       'refuses the %s field',
       async (field) => {
         const errors = await errorsOf(updatePlantInstanceRequest, {
@@ -438,14 +438,17 @@ describe('plant instance request schemas', () => {
       expect(Object.keys(errors)).toEqual(['reason']);
     });
 
-    it('refuses an unknown reason', async () => {
-      const errors = await errorsOf(
-        deletePlantInstanceRequest,
-        removal({ reason: 'eaten' })
-      );
+    it.each(['eaten', 'handed_over'])(
+      'refuses the reason %s',
+      async (reason) => {
+        const errors = await errorsOf(
+          deletePlantInstanceRequest,
+          removal({ reason })
+        );
 
-      expect(Object.keys(errors)).toEqual(['reason']);
-    });
+        expect(Object.keys(errors)).toEqual(['reason']);
+      }
+    );
 
     it.each(MALFORMED_DAYS)('refuses the end day %p', async (endedAt) => {
       const errors = await errorsOf(
@@ -531,6 +534,7 @@ describe('plant instance request schemas', () => {
       'mistake',
       'not_germinated',
       'thinned',
+      'handed_over',
       'transplanted'
     ])('accepts the end reason %s', async (reason) => {
       await expect(

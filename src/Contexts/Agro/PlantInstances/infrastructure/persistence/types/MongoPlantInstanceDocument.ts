@@ -23,6 +23,10 @@ export type MongoPlantInstanceDocument = {
     plantedAt: string;
     sownAtEstimated?: true;
   };
+  arrival?: {
+    arrivedAt: string;
+    sownAtEstimated?: true;
+  };
   seedLotId?: Binary | UUID | string;
   holeId?: string;
   germinatedAt?: string;

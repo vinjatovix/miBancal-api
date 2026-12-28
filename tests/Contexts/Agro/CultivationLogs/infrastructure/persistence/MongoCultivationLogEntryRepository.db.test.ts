@@ -134,6 +134,42 @@ describe('MongoCultivationLogEntryRepository', () => {
   ): Promise<string[]> =>
     (await pageOf(userId, query)).entries.map(({ id }) => id);
 
+  describe('createMany', () => {
+    it('stores both sides of a handover and reads back every field', async () => {
+      const departure = CultivationLogEntryMother.handover('departure');
+      const arrival = CultivationLogEntryMother.handover('arrival');
+
+      await repository.createMany([departure, arrival]);
+
+      for (const entry of [departure, arrival]) {
+        const [stored] = await repository.findAllOwnedBy(entry.userId);
+        expect(stored?.toPrimitives()).toEqual(entry.toPrimitives());
+      }
+    });
+
+    it('writes nothing for an empty list', async () => {
+      const insertMany = jest.spyOn(Collection.prototype, 'insertMany');
+
+      await repository.createMany([]);
+
+      expect(insertMany).not.toHaveBeenCalled();
+      insertMany.mockRestore();
+    });
+
+    it('leaves no entry when the unit of work fails', async () => {
+      const entry = CultivationLogEntryMother.handover('departure');
+
+      await expect(
+        context.container.resolve<UnitOfWork>('unitOfWork').run(async () => {
+          await repository.createMany([entry]);
+          throw new DomainConflictException('The handover failed');
+        })
+      ).rejects.toThrow(DomainConflictException);
+
+      expect(await storedDocument(entry.id)).toBeNull();
+    });
+  });
+
   describe('create', () => {
     it.each(CultivationLogEntryMother.KINDS)(
       'stores a $type with scope $scope and reads back every field',

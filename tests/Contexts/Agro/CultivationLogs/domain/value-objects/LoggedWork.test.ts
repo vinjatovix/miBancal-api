@@ -11,14 +11,17 @@ describe('LoggedWork', () => {
     expect(LoggedWork.create(type, details).details).toStrictEqual(details);
   });
 
-  it.each(['fertilization', 'treatment', 'transplant', 'recovery'] as const)(
-    'keeps the minimum details of %s and adds no other',
-    (type) => {
-      const details = CultivationLogEntryMother.detailsOf(type, 'minimum');
+  it.each([
+    'fertilization',
+    'treatment',
+    'transplant',
+    'recovery',
+    'handover'
+  ] as const)('keeps the minimum details of %s and adds no other', (type) => {
+    const details = CultivationLogEntryMother.detailsOf(type, 'minimum');
 
-      expect(LoggedWork.create(type, details).details).toStrictEqual(details);
-    }
-  );
+    expect(LoggedWork.create(type, details).details).toStrictEqual(details);
+  });
 
   it.each(['watering', 'pruning', 'harvest'] as const)(
     'holds no details for a %s that gives none',
@@ -35,7 +38,8 @@ describe('LoggedWork', () => {
     ['treatment', 'product'],
     ['transplant', 'fromBedId'],
     ['transplant', 'toBedId'],
-    ['recovery', 'anomalySlug']
+    ['recovery', 'anomalySlug'],
+    ['handover', 'direction']
   ] as const)('refuses a %s without its %s', (type, missing) => {
     const details = {
       ...CultivationLogEntryMother.detailsOf(type),
@@ -54,7 +58,8 @@ describe('LoggedWork', () => {
     ['treatment', 'target', 'weeds'],
     ['treatment', 'anomalySlug', ' '],
     ['transplant', 'toBedId', 'north'],
-    ['recovery', 'anomalySlug', ' ']
+    ['recovery', 'anomalySlug', ' '],
+    ['handover', 'direction', 'sideways']
   ] as const)(
     'refuses a %s whose %s is not a valid value',
     (type, key, value) => {
@@ -93,6 +98,27 @@ describe('LoggedWork', () => {
       TypeError
     );
   });
+
+  it.each(['departure', 'arrival'])(
+    'holds the %s of a handover, which is no change of bed',
+    (direction) => {
+      const work = LoggedWork.create('handover', { direction });
+
+      expect(work.details).toStrictEqual({ direction });
+      expect(work.bedChange).toBeUndefined();
+    }
+  );
+
+  it.each(['fromBedId', 'toBedId'])(
+    'refuses a handover that names the other bed in %s',
+    (key) => {
+      const details = { direction: 'arrival', [key]: randomBedId() };
+
+      expect(
+        domainErrorFields(() => LoggedWork.create('handover', details))
+      ).toEqual([`details.${key}`]);
+    }
+  );
 
   it('stores the slug of an anomaly trimmed', () => {
     expect(

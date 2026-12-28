@@ -7,6 +7,7 @@ import {
   type CultivationLogDetailsByType,
   FERTILIZATION_METHODS,
   type FertilizationDetails,
+  HANDOVER_DIRECTIONS,
   PRUNING_INTENSITIES,
   PRUNING_KINDS,
   type TransplantDetails,
@@ -117,6 +118,16 @@ const DETAILS_BY_TYPE: {
     keys: ['anomalySlug'],
     parse: (given) => ({
       anomalySlug: slugAt(given.anomalySlug, pathOf('anomalySlug'))
+    })
+  },
+  handover: {
+    keys: ['direction'],
+    parse: (given) => ({
+      direction: choiceAt(
+        HANDOVER_DIRECTIONS,
+        given.direction,
+        pathOf('direction')
+      )
     })
   }
 };

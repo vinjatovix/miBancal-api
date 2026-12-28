@@ -1,7 +1,13 @@
-import type { Binary, Db } from 'mongodb';
+import { asClass } from 'awilix';
+import type { Binary, Db, Document } from 'mongodb';
 
+import { HandOverBed } from '../../../../src/Contexts/Agro/Beds/application/useCases/HandOverBed.js';
+import { CropGrowthStatus } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { MongoPlantLikesCounterRepository } from '../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
+import type { UserSessionInfo } from '../../../../src/Contexts/Auth/application/index.js';
 import type { User } from '../../../../src/Contexts/Auth/domain/entities/User.js';
+import { createUserId } from '../../../../src/Contexts/Auth/domain/UserId.js';
+import { Username } from '../../../../src/Contexts/Auth/domain/value-objects/index.js';
 import { MongoAuthRepository } from '../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../../src/Contexts/PersonalData/application/index.js';
 import {
@@ -20,6 +26,10 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import {
+  handoverComponents,
+  StoredHandoverGarden
+} from '../../Agro/LocationSharing/fixtures/StoredHandoverGarden.js';
 import { UserMother } from '../../Auth/domain/mothers/UserMother.js';
 import {
   countOwnedRecords,
@@ -96,7 +106,10 @@ describe('EraseDueAccounts on MongoDB', () => {
   const noRecords = ERASABLE_RECORD_KINDS.map(() => 0);
 
   beforeAll(async () => {
-    context = await createDbTestContext();
+    context = await createDbTestContext({
+      ...handoverComponents(),
+      handOverBed: asClass(HandOverBed)
+    });
     db = context.db;
     authRepository = new MongoAuthRepository({ db });
     eraseDueAccounts = erasureWith(
@@ -302,5 +315,110 @@ describe('EraseDueAccounts on MongoDB', () => {
         expect(entry).not.toHaveProperty('metadata');
       }
     );
+  });
+
+  describe('after a handover', () => {
+    const COLLECTIONS = [
+      'beds',
+      'plant_instances',
+      'cultivation_log_entries'
+    ] as const;
+
+    let garden: StoredHandoverGarden;
+
+    const storeAccountOf = async (
+      { id, username }: UserSessionInfo,
+      askedAt?: Date
+    ): Promise<void> => {
+      const account = UserMother.active({
+        id: createUserId(id),
+        username: new Username(username)
+      });
+      await authRepository.create(
+        askedAt === undefined
+          ? account
+          : UserMother.pendingDeletion(account, askedAt)
+      );
+    };
+
+    const storedOf = ({ id }: UserSessionInfo): Promise<Document[][]> =>
+      Promise.all(
+        COLLECTIONS.map((name) =>
+          db
+            .collection(name)
+            .find({ userId: toMongoId(id) })
+            .sort({ _id: 1 })
+            .toArray()
+        )
+      );
+
+    const eraseCompletely = async (): Promise<void> => {
+      await eraseDueAccounts.execute();
+      await eraseDueAccounts.execute();
+    };
+
+    beforeEach(async () => {
+      garden = await StoredHandoverGarden.in(context);
+      const pot = await garden.addBed(garden.origin, {
+        bedType: 'container'
+      });
+      await garden.addCrop(pot, { growthStatus: CropGrowthStatus.GROWING });
+      await context.container.resolve('handOverBed').execute(
+        {
+          id: pot.id,
+          locationId: garden.destination.id,
+          handedOverAt: '2026-05-10'
+        },
+        garden.giver,
+        [pot.version]
+      );
+    });
+
+    it('keeps what arrived, with the neutral mark, when its giver is erased', async () => {
+      await storeAccountOf(garden.giver, LONG_AGO);
+      await storeAccountOf(garden.receiver);
+      const [beds = [], crops = [], entries = []] = await storedOf(
+        garden.receiver
+      );
+      const audited = (record: Document): Document => ({
+        ...record,
+        version: (record.version as number) + 1,
+        metadata: {
+          ...(record.metadata as Document),
+          createdBy: ERASED_AUTHOR_MARK,
+          updatedBy: ERASED_AUTHOR_MARK
+        }
+      });
+      expect([beds, crops, entries].map(({ length }) => length)).toEqual([
+        1, 1, 1
+      ]);
+
+      await eraseCompletely();
+
+      expect(await authRepository.searchById(garden.giver.id)).toBeNull();
+      expect(await storedOf(garden.giver)).toEqual([[], [], []]);
+      expect(await storedOf(garden.receiver)).toEqual([
+        beds.map((bed) => audited(bed)),
+        crops.map((crop) => audited(crop)),
+        entries.map((entry) => ({
+          ...entry,
+          version: 1,
+          recordedBy: ERASED_AUTHOR_MARK
+        }))
+      ]);
+    });
+
+    it('keeps the closed records of the giver as they were when the receiver is erased', async () => {
+      await storeAccountOf(garden.receiver, LONG_AGO);
+      await storeAccountOf(garden.giver);
+      const before = await storedOf(garden.giver);
+      expect(before.map(({ length }) => length)).toEqual([1, 1, 1]);
+
+      await eraseCompletely();
+
+      expect(await authRepository.searchById(garden.receiver.id)).toBeNull();
+      expect(await storedOf(garden.receiver)).toEqual([[], [], []]);
+      expect(await storedOf(garden.giver)).toEqual(before);
+    });
   });
 });

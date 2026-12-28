@@ -1,4 +1,5 @@
 import { toPlantInstanceResponse } from '../../../../../src/apps/agroApi/controllers/PlantInstances/plantInstanceResponse.js';
+import { plantInstanceResponseSchema } from '../../../../../src/apps/agroApi/controllers/PlantInstances/responseSchemas.js';
 import { UnavailableReason } from '../../../../../src/Contexts/Agro/PlantInstances/domain/thermal/index.js';
 import { plantInstanceDomainMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstanceDomainMapper.js';
 import { ThermalMilestoneName } from '../../../../../src/Contexts/Agro/Plants/domain/entities/types/ThermalMilestoneName.js';
@@ -80,6 +81,25 @@ describe('toPlantInstanceResponse', () => {
       }).thermalProgress
     ).toEqual({ status: 'unavailable', reason: 'noThermalProfile' });
   });
+
+  it.each([
+    [true, { arrivedAt: '2026-05-12', sownAtEstimated: true }],
+    [false, { arrivedAt: '2026-05-12' }]
+  ])(
+    'answers how a crop arrived, with an estimated sowing day: %s',
+    (sownAtEstimated, arrival) => {
+      const arrived = PlantInstanceMother.arrived({
+        sownAt: '2026-03-01',
+        arrivedAt: '2026-05-12',
+        sownAtEstimated
+      });
+      const response = toPlantInstanceResponse({ crop: arrived });
+
+      expect(response.arrival).toStrictEqual(arrival);
+      expect(() => plantInstanceResponseSchema.parse(response)).not.toThrow();
+      expect(toPlantInstanceResponse({ crop })).not.toHaveProperty('arrival');
+    }
+  );
 
   it('answers the lot, the hole and the germination day only when they are set', () => {
     const sown = PlantInstanceMother.sownFromLot({

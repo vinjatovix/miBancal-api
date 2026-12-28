@@ -36,6 +36,12 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
     return Promise.resolve();
   }
 
+  async createMany(entries: readonly CultivationLogEntry[]): Promise<void> {
+    for (const entry of entries) {
+      await this.create(entry);
+    }
+  }
+
   deleteOwned(id: string, userId: string): Promise<boolean> {
     const isOwned = this.owned(id, userId) !== undefined;
 

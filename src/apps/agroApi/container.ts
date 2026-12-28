@@ -14,6 +14,7 @@ import type { Db, MongoClient } from 'mongodb';
 import { anomalyPersistenceMapper } from '../../Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
 import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { userBookmarksPersistenceMapper } from '../../Contexts/Agro/Bookmarks/mappers/userBookmarksPersistenceMapper.js';
+import { RecordHandover } from '../../Contexts/Agro/CultivationLogs/application/services/RecordHandover.js';
 import { cultivationLogEntryPersistenceMapper } from '../../Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import { familyPersistenceMapper } from '../../Contexts/Agro/Families/mappers/familyPersistenceMapper.js';
 import { gardenInputPersistenceMapper } from '../../Contexts/Agro/GardenInputs/mappers/gardenInputPersistenceMapperImpl.js';
@@ -120,6 +121,7 @@ export function buildExplicitRegistrations({
     cropSpatialService: asClass(CropSpatialService).singleton(),
     companionEvaluationService: asClass(CompanionEvaluationService).singleton(),
     cropMoveFollower: asClass(RemindersFollowCrops).singleton(),
+    handoverLog: asClass(RecordHandover).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
     affectedPlantsReader: aliasTo('plantReadRepository'),
     familySummaryReader: aliasTo('familyReadRepository'),

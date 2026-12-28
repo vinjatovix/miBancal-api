@@ -76,7 +76,7 @@ export type ValidateBatchMovementParams = {
   bed: ShapeOutline;
   items: BatchSpatialItem[];
   existingCrops: ExistingCropSpatial[];
-  excludeCropIds?: Set<string> | string[] | undefined;
+  excludeCropIds?: ReadonlySet<string> | string[] | undefined;
   rule: CropPlacementRule;
 };
 

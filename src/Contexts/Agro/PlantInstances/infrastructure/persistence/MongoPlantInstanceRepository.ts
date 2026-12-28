@@ -40,6 +40,7 @@ type MongoPlantInstanceOutline = Pick<
   | 'version'
   | 'sownAt'
   | 'boughtSeedling'
+  | 'arrival'
   | 'transplantedAt'
   | 'seedLotId'
   | 'holeId'
@@ -54,6 +55,7 @@ const OUTLINE_PROJECTION = {
   version: 1,
   sownAt: 1,
   'boughtSeedling.plantedAt': 1,
+  'arrival.arrivedAt': 1,
   transplantedAt: 1,
   seedLotId: 1,
   holeId: 1
@@ -79,6 +81,7 @@ const toOutline = (doc: MongoPlantInstanceOutline): PlantInstanceOutline => ({
   ...(doc.boughtSeedling && {
     boughtSeedlingPlantedAt: doc.boughtSeedling.plantedAt
   }),
+  ...(doc.arrival && { arrivedAt: doc.arrival.arrivedAt }),
   ...(doc.transplantedAt !== undefined && {
     transplantedAt: doc.transplantedAt
   }),
@@ -359,7 +362,10 @@ export class MongoPlantInstanceRepository
           bedId: toMongoId(bedId),
           $or: [
             this.activeFilter(),
-            { removedAt: { $gte: deletedAt.toISOString() } }
+            {
+              removedAt: { $gte: deletedAt.toISOString() },
+              endReason: { $exists: false }
+            }
           ]
         },
         { ...this.sessionOptions(), projection: { _id: 1 } }

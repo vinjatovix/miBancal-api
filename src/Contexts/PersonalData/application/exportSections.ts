@@ -12,6 +12,7 @@ import type { GreenhousePrimitives } from '../../Agro/Greenhouses/domain/entitie
 import type { LocationPrimitives } from '../../Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import type { TransplantRecordPrimitives } from '../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
 import type { PlantInstancePrimitives } from '../../Agro/PlantInstances/domain/entities/types/PlantInstancePrimitives.js';
+import type { ArrivalPrimitives } from '../../Agro/PlantInstances/domain/value-objects/Arrival.js';
 import type { BoughtSeedlingPrimitives } from '../../Agro/PlantInstances/domain/value-objects/BoughtSeedling.js';
 import type { PlantLikePrimitives } from '../../Agro/PlantLikes/domain/entities/types/PlantLikePrimitives.js';
 import type { ReminderPrimitives } from '../../Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
@@ -119,6 +120,14 @@ const toPositionExport = ({
   y: number;
 }): ExportedBedPosition => ({ x, y });
 
+const toArrivalExport = ({
+  arrivedAt,
+  sownAtEstimated
+}: ArrivalPrimitives): ArrivalPrimitives => ({
+  arrivedAt,
+  ...optional('sownAtEstimated', sownAtEstimated)
+});
+
 const toBoughtSeedlingExport = ({
   plantedAt,
   sownAtEstimated
@@ -221,6 +230,7 @@ const toCropExport = (
     'boughtSeedling',
     mapDefined(crop.boughtSeedling, toBoughtSeedlingExport)
   ),
+  ...optional('arrival', mapDefined(crop.arrival, toArrivalExport)),
   ...optional('transplantedAt', crop.transplantedAt),
   ...optional(
     'transplants',
@@ -337,7 +347,8 @@ const LOG_DETAILS_EXPORTS: {
     ...optional('anomalySlug', anomalySlug)
   }),
   transplant: ({ fromBedId, toBedId }) => ({ fromBedId, toBedId }),
-  recovery: ({ anomalySlug }) => ({ anomalySlug })
+  recovery: ({ anomalySlug }) => ({ anomalySlug }),
+  handover: ({ direction }) => ({ direction })
 };
 
 const toLogDetailsExport = <T extends CultivationLogType>(

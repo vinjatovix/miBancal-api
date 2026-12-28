@@ -98,6 +98,52 @@ describe('DeleteCultivationLogEntry', () => {
     expect(repository.stored()).toEqual([entry]);
   });
 
+  describe.each(['arrival', 'departure'] as const)(
+    'the %s of a handover',
+    (direction) => {
+      const handoverBy = (recordedBy: string): CultivationLogEntry =>
+        stored(
+          CultivationLogEntryMother.handover(direction, {
+            userId: garden.owner.id,
+            locationId: garden.shared.id,
+            recordedBy
+          })
+        );
+
+      it('is deleted by the owner of the log, whoever recorded it', async () => {
+        await deleteAs(garden.owner, handoverBy(garden.editor.username).id);
+
+        expect(repository.stored()).toEqual([]);
+      });
+
+      it('is refused to every editor, its author included', async () => {
+        const entries = [
+          handoverBy(garden.editor.username),
+          handoverBy('another-editor')
+        ];
+
+        for (const { id } of entries) {
+          await expect(deleteAs(garden.editor, id)).rejects.toBeInstanceOf(
+            DomainForbiddenException
+          );
+        }
+        expect(repository.stored()).toEqual(entries);
+      });
+
+      it('does not exist for a stranger nor for an author without access', async () => {
+        const entry = handoverBy(garden.editor.username);
+        await garden.endAccess();
+
+        for (const person of [garden.stranger, garden.editor]) {
+          await expect(deleteAs(person, entry.id)).rejects.toBeInstanceOf(
+            DomainNotFoundException
+          );
+        }
+        expect(repository.stored()).toEqual([entry]);
+      });
+    }
+  );
+
   it('does not find the entry for a stranger or for whoever lost the access', async () => {
     const entry = sharedWorkBy(garden.editor.username);
     await garden.endAccess();

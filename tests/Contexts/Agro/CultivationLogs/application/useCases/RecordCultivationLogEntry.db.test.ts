@@ -171,7 +171,7 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
       { plantInstanceId, userId, ...overrides }
     );
 
-  it.each(CultivationLogEntryMother.KINDS)(
+  it.each(CultivationLogEntryMother.REPORTABLE_KINDS)(
     'records a $type with scope $scope and reads back every field',
     async ({ type, scope }) => {
       await storedCatalog();

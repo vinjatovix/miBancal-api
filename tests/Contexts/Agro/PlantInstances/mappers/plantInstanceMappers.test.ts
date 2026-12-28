@@ -341,6 +341,37 @@ describe('PlantInstance Mappers', () => {
     });
   });
 
+  describe('arrivals in storage', () => {
+    it.each([true, false])(
+      'stores the arrival and reads it back, estimated: %s',
+      (sownAtEstimated) => {
+        const crop = PlantInstanceMother.arrived({
+          sownAt: '2026-03-25',
+          arrivedAt: '2026-05-12',
+          sownAtEstimated
+        });
+
+        const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
+
+        expect(doc.arrival).toStrictEqual({
+          arrivedAt: '2026-05-12',
+          ...(sownAtEstimated && { sownAtEstimated: true })
+        });
+        expect(
+          plantInstancePersistenceMapper.fromMongoDocument(doc).toPrimitives()
+        ).toEqual(crop.toPrimitives());
+      }
+    );
+
+    it('stores no arrival key for a crop that did not arrive', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      expect(doc).not.toHaveProperty('arrival');
+    });
+  });
+
   describe('plantInstanceDomainMapper', () => {
     it('maps PlantInstance to primitives', () => {
       const plant = PlantInstanceMother.create({

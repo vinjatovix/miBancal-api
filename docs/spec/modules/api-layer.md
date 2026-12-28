@@ -172,6 +172,17 @@ _Note on Deletion:_ Removing a plant instance MUST execute a soft delete by chan
 - **Atomicity:** one unit of work raises each touched bed's version once (origin and target), writes each crop's diff, moves the pending reminders of the crops ([reminders.md §6](reminders.md#6-cascading-invalidation-rules)) and stages one `plant-instance.transplanted` event per crop in the outbox. Nothing is written or published on any refusal.
 - **Response:** `200` with the moved crops in request order, each a `PlantInstanceResponse` carrying `transplantedAt` and `transplants`.
 
+#### 5.2.2 Handover API ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden))
+
+Two operations give things to a garden of another person that the user can edit. Domain rules are in [location-sharing.md §3.1](location-sharing.md).
+
+- **`POST /api/v1/plant-instances/handover`**: body `{ handedOverAt, items: [{ id, version, bedId, position? }] }`, 1–1000 items with unique crop ids. No `If-Match` and no `ETag`: each item carries its `version`. Answers `201` with the new crops in request order.
+- **`POST /api/v1/beds/{id}/handover`**: body `{ locationId, handedOverAt }`, with `If-Match` for the version of the bed. Answers `201` with the new bed and its `ETag`.
+- **Error precedence**: shape `400` → day not started anywhere on Earth `400` → crop, bed or destination that the user cannot open `404` → thing of another owner `403` → destination of the giver `409` (`sameOwner`) → stale version `412` → type of the bed `409` (`immovableBedType`), or destinations of several owners `409` (`differentOwner`) → harvested or dead loose crop `409` → day before the crop entered its bed `400` → bounds and spacing `409` → a bed or a garden changed concurrently at commit `409`.
+- **Key of a refused day**: `items.<i>.handedOverAt` for a loose crop. For a container, `handedOverAt` and also `cropId`, the id of the crop at fault.
+- **Atomicity**: closing, creating, both log entries, the versions and the events of the outbox go in one unit of work. A container raises the versions of both locations, and loose crops raise those of the beds they leave and enter.
+- **Repetition**: the same request again answers `404`, because the thing is already closed.
+
 ---
 
 ### 5.3 Beds & Layout Canvas (user) `[TARGET STATE (Pending Iterations [56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator), [66](../../roadmap.md#iteration-66-implement-stateless-layout-simulation-endpoint) & [67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`
@@ -203,7 +214,7 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'instance'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited ([cultivation-logs.md](cultivation-logs.md)).
 
 - **One controller per operation**, in `controllers/CultivationLogEntries/`.
-- **`DELETE` takes no `If-Match`**: an entry is never edited, so there is no concurrent edit to protect from. An editor gets `403` for an entry that they may not delete.
+- **`DELETE` takes no `If-Match`**: an entry is never edited, so there is no concurrent edit to protect from. An editor gets `403` for an entry that they may not delete, and always for one of a handover.
 - **Strong `ETag`** on `POST` and on the read by id: `"<recordedAt in epoch ms>"`. It differs when a deleted id is recorded again, and it becomes `"<recordedAt in epoch ms>-1"` when the name of an erased author is replaced. A transplant that hides one side from an editor carries no tag.
 - **The listing is paged by cursor**. `logCursor.ts` encodes and decodes the cursor, and the use case receives a position and a direction. The output check is `checkItems`, not `checkPage`, because the page has no totals.
 
@@ -213,6 +224,7 @@ The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and for
 
 The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints carry it since Iteration 72. The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
 
+- **`handover`** has no request: the API writes it, and `POST` refuses the type with `400`.
 - **`harvest`** with `scope === 'bed'`: `plantId` is **required**, to name the harvested species.
 - **`pruning`** with `scope === 'bed'`: `plantId` is **optional**, to name one species of a mixed bed.
 - **`watering`, `fertilization`, `treatment`, `recovery`** with `scope === 'bed'`: `plantId` is **forbidden**, because the work applies to the whole bed.
@@ -353,7 +365,7 @@ Every operation can give the `400`, the `413`, the `415` and the `429`, and MUST
 - Every `PATCH` and `DELETE` of one versioned resource, except the deletion of the requester's own account (`DELETE /users/me`), requires `If-Match` with one or more entity tags (RFC 9110 list grammar, validation.md §3.1). The `requireIfMatch` middleware runs after `auth`/`isAdmin` and before body/params validation: missing, empty or `*` → `428`; not an entity-tag list → `400` with an `if-match` error key; otherwise it keeps the versions named by the strong tags for `getExpectedVersions`. It performs no DB access. The write proceeds when one of them is the stored version; weak or never-emitted tags name none and answer `412` after the existence check.
 - Before the session is checked: `429` of the general limit → `415` → `413` or `400` of the body → `401/403`. The stricter limits of each route and the invitation limit run later, with their route.
 - Precedence: `401/403 → 428 → 400 (If-Match) → 400 (body/params) → 404 → 412 → 409 → success`.
-- Exceptions to that order for shared locations ([location-sharing.md](location-sharing.md)): a `403` for an action of the owner, for a reminder that an editor did not create, or for a finished reminder with a crop that the editor cannot open, comes after `404` and before `412`. A `409` with `conflictType: differentOwner` also comes before `412`, because reading the record again cannot solve it. It applies to `PATCH /beds/{id}`, `PATCH` and `DELETE /plant-instances/batch` and `POST /plant-instances/transplant`.
+- Exceptions to that order for shared locations ([location-sharing.md](location-sharing.md)): a `403` for an action of the owner, for a reminder that an editor did not create, or for a finished reminder with a crop that the editor cannot open, comes after `404` and before `412`. A `409` with `conflictType: differentOwner` also comes before `412`, because reading the record again cannot solve it. It applies to `PATCH /beds/{id}`, `PATCH` and `DELETE /plant-instances/batch` and `POST /plant-instances/transplant`. In the two handovers the `403` of a thing of another owner and the `409` with `sameOwner` come before `412`, for the same reason; `differentOwner` comes after it (§5.2.2).
 - Exceptions to the tag rule for shared locations, as constitution 1.18.0 states: a location keeps its tag although `permission` and `ownerUsername` depend on the reader, and its answers carry `Vary: Authorization`. The answer that invites an email carries no tag, because a version would change when the person declines. A transplant whose origin or destination is hidden from the reader carries none, because the tag names the complete entry. The other answers of location sharing carry none either.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /beds/{id}/layout` joins this list with the same rules.
 - The version-tag helpers live in `apps/agroApi/shared/versionTags.ts` (`setVersionETag`, `ifMatchSchema`, `getExpectedVersions`), so controllers do not import from a middleware.

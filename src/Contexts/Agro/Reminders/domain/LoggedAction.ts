@@ -4,7 +4,8 @@ import type { PlantInstanceId } from '../../PlantInstances/domain/PlantInstanceI
 import type { PlantId } from '../../Plants/domain/PlantId.js';
 import type { ReminderType } from './entities/types/ReminderType.js';
 
-export type LoggedActionType = Exclude<ReminderType, 'rotation'> | 'recovery';
+export type LoggedActionType =
+  Exclude<ReminderType, 'rotation'> | 'recovery' | 'handover';
 
 /** What a reminder needs to know of work that the gardener wrote down. */
 export type LoggedAction = {

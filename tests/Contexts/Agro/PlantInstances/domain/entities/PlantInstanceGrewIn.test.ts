@@ -64,14 +64,16 @@ describe('whether a crop grew in a bed on a day', () => {
     }
   );
 
-  it.each([CropEndReason.HARVESTED, CropEndReason.DEAD, CropEndReason.THINNED])(
-    'holds for a crop removed later as %s',
-    (reason) => {
-      const crop = PlantInstanceMother.removedWith(reason, undefined, {
-        bedId: bedA
-      });
+  it.each([
+    CropEndReason.HARVESTED,
+    CropEndReason.DEAD,
+    CropEndReason.THINNED,
+    CropEndReason.HANDED_OVER
+  ])('holds for a crop removed later as %s', (reason) => {
+    const crop = PlantInstanceMother.removedWith(reason, undefined, {
+      bedId: bedA
+    });
 
-      expect(crop.grewIn(bedA, day(WORK_DAY))).toBe(true);
-    }
-  );
+    expect(crop.grewIn(bedA, day(WORK_DAY))).toBe(true);
+  });
 });

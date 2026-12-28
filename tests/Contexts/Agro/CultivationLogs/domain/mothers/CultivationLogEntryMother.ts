@@ -7,7 +7,9 @@ import {
   type CultivationLogDetailsByType,
   type CultivationLogEntryPrimitives,
   type CultivationLogScope,
-  type CultivationLogType
+  type CultivationLogType,
+  type HandoverDirection,
+  REPORTABLE_LOG_TYPES
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { randomLocationId } from '../../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
@@ -59,7 +61,8 @@ const minimumDetails = (): DetailsOfEveryType => ({
   harvest: {},
   treatment: { target: 'fungus', product: { name: 'Horsetail tea' } },
   transplant: { fromBedId: randomBedId(), toBedId: randomBedId() },
-  recovery: { anomalySlug: CultivationLogEntryMother.ANOMALY_SLUG }
+  recovery: { anomalySlug: CultivationLogEntryMother.ANOMALY_SLUG },
+  handover: { direction: 'arrival' }
 });
 
 const fullDetails = (): DetailsOfEveryType => ({
@@ -96,6 +99,11 @@ const namesASpecies = (
   scope === 'bed' &&
   (type === 'harvest' || (type === 'pruning' && level === 'full'));
 
+const kindsOf = <T extends CultivationLogType>(
+  types: readonly T[]
+): { type: T; scope: CultivationLogScope }[] =>
+  types.flatMap((type) => scopesOf(type).map((scope) => ({ type, scope })));
+
 export class CultivationLogEntryMother {
   static readonly DEFAULT_DAY = '2026-12-10';
   static readonly RECORDED_AT = new Date('2026-12-10T18:20:00.000Z');
@@ -103,9 +111,8 @@ export class CultivationLogEntryMother {
   static readonly ANOMALY_SLUG = 'aphids';
   static readonly AUTHOR = 'logging-gardener';
 
-  static readonly KINDS: readonly EntryKind[] = CULTIVATION_LOG_TYPES.flatMap(
-    (type) => scopesOf(type).map((scope) => ({ type, scope }))
-  );
+  static readonly KINDS: readonly EntryKind[] = kindsOf(CULTIVATION_LOG_TYPES);
+  static readonly REPORTABLE_KINDS = kindsOf(REPORTABLE_LOG_TYPES);
 
   static readonly DETAIL_CHOICES = [
     { type: 'fertilization', key: 'method', value: 'soil' },
@@ -148,7 +155,7 @@ export class CultivationLogEntryMother {
       type,
       date: CultivationLogEntryMother.DEFAULT_DAY,
       ...(level === 'full' && {
-        notes: 'Under the leaves',
+        ...(type !== 'handover' && { notes: 'Under the leaves' }),
         recordedBy: CultivationLogEntryMother.AUTHOR
       }),
       recordedAt: CultivationLogEntryMother.RECORDED_AT,
@@ -229,6 +236,25 @@ export class CultivationLogEntryMother {
         originLocationId: randomLocationId(),
         originLocationName: 'Huerta de origen',
         ...overrides
+      }
+    );
+  }
+
+  static handover(
+    direction: HandoverDirection,
+    overrides: EntryOverrides = {}
+  ): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'handover', scope: 'bed' },
+      {
+        bedName: 'Large pot',
+        locationId: randomLocationId(),
+        locationName: 'Shared garden',
+        cropsSnapshot: [
+          { plantInstanceId: randomPlantInstanceId(), plantId: randomPlantId() }
+        ],
+        ...overrides,
+        details: { direction }
       }
     );
   }

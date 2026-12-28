@@ -27,7 +27,7 @@ import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
-const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE } as const;
 
 describe('RemovePlantInstance', () => {
   let bedRepository: BedRepositoryMock;

@@ -51,6 +51,7 @@ export type PlantInstanceOutline = {
   version: number;
   sownAt: string;
   boughtSeedlingPlantedAt?: string;
+  arrivedAt?: string;
   transplantedAt?: string;
   seedLotId?: string;
   holeId?: string;
@@ -116,6 +117,10 @@ export interface PlantInstanceRepository {
   findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]>;
   /** The user's crops removed from the beds or transplanted out of them. */
   findEndedStaySources(params: EndedStaySourceParams): Promise<PlantInstance[]>;
+  /**
+   * The crops that the deletion of the bed ends. One removed with a reason of
+   * its own is left out: it was announced on its own.
+   */
   findIdsRetiredWithBed(
     bedId: string,
     userId: string,

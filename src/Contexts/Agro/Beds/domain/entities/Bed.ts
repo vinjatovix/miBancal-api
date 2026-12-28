@@ -17,7 +17,7 @@ import type {
   Figure,
   ShapeOutline
 } from '../../../shared/domain/spatial/Figure.js';
-import { createBedId, type BedId } from '../BedId.js';
+import { createBedId, randomBedId, type BedId } from '../BedId.js';
 import { BedName } from '../BedName.js';
 import { BedDeleted } from '../events/index.js';
 import { BedFootprint } from '../services/spatial/BedFootprint.js';
@@ -40,6 +40,7 @@ import type { BedClassificationChanges } from './types/BedClassificationChanges.
 import type { BedCopySpec } from './types/BedCopySpec.js';
 import type { BedGeographicSnapshot } from './types/BedGeographicSnapshot.js';
 import type { BedGeometryChanges } from './types/BedGeometryChanges.js';
+import type { BedHandover } from './types/BedHandover.js';
 import type { BedPosition } from './types/BedPosition.js';
 import type { BedProps } from './types/BedProps.js';
 
@@ -342,16 +343,17 @@ export class Bed extends AggregateRoot<BedId> {
       return;
     }
 
-    const isMobile =
-      this.props.bedType === 'container' || this.props.bedType === 'seedbed';
-    if (!isMobile) {
-      throw canvasConflicts.immovableBedType({
-        bedId: this.id,
-        ...(this.props.bedType !== undefined
-          ? { bedType: this.props.bedType }
-          : {})
-      });
-    }
+    this.assertMobile();
+  }
+
+  private assertMobile(): void {
+    const { bedType } = this.props;
+    if (bedType === 'container' || bedType === 'seedbed') return;
+
+    throw canvasConflicts.immovableBedType({
+      bedId: this.id,
+      ...(bedType !== undefined && { bedType })
+    });
   }
 
   /**
@@ -456,6 +458,39 @@ export class Bed extends AggregateRoot<BedId> {
     copy.place(spec.position, this.rotation ?? 0, canvasNorthAngle, actor, at);
 
     return copy;
+  }
+
+  /** The bed that the receiver of a handover gets. This one does not change. */
+  handOverTo(
+    { receiverId, locationId, geo }: BedHandover,
+    actor: string,
+    at: Date
+  ): Bed {
+    if (this.isDeleted) {
+      throw new DomainConflictException('Cannot hand over a deleted bed');
+    }
+    this.assertMobile();
+    const { name, width, height, depth, shape, environment, bedType } =
+      this.props;
+
+    return new Bed({
+      id: randomBedId(),
+      userId: receiverId,
+      locationId,
+      name,
+      width,
+      height,
+      depth,
+      shape,
+      ...geo,
+      ...pickBedClassification({
+        environment: environment === 'greenhouse' ? 'outdoor' : environment,
+        bedType
+      }),
+      metadata: Metadata.create(actor, at),
+      deleted: false,
+      version: 0
+    });
   }
 
   place(

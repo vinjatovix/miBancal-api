@@ -511,6 +511,7 @@ Feature: Batch Plant Instances Operations
         Examples:
             | case                         | second                                              | field           |
             | no reason                    |                                                     | items.1.reason  |
+            | the reason of a handover     | , "reason": "handed_over"                           | items.1.reason  |
             | an end day with a mistake    | , "reason": "mistake", "endedAt": "2026-09-15"      | items.1.endedAt |
             | an end day when thinned      | , "reason": "thinned", "endedAt": "2026-09-15"      | items.1.endedAt |
             | an end day before the sowing | , "reason": "dead", "endedAt": "2026-03-09"         | items.1.endedAt |

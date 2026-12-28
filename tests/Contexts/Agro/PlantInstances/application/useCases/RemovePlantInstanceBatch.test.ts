@@ -25,7 +25,7 @@ import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
-const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE } as const;
 
 describe('RemovePlantInstanceBatch', () => {
   let bedRepository: BedRepositoryMock;
@@ -416,7 +416,7 @@ describe('RemovePlantInstanceBatch', () => {
         CropEndReason.HARVESTED,
         CropEndReason.DEAD,
         CropEndReason.MISTAKE
-      ];
+      ] as const;
       const updateWithDiff = unitOfWork.trace(
         'updateWithDiff',
         plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
