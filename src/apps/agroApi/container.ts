@@ -28,6 +28,7 @@ import { plantLikePersistenceMapper } from '../../Contexts/Agro/PlantLikes/mappe
 import { CompanionEvaluationService } from '../../Contexts/Agro/PlantRelations/domain/services/CompanionEvaluationService.js';
 import { plantRelationPersistenceMapper } from '../../Contexts/Agro/PlantRelations/mappers/plantRelationPersistenceMapper.js';
 import { plantPersistenceMapper } from '../../Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
+import { RemindersFollowCrops } from '../../Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { seedLotPersistenceMapper } from '../../Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
 import { OutlookSiteWeatherReader } from '../../Contexts/Agro/shared/infrastructure/weather/OutlookSiteWeatherReader.js';
@@ -118,6 +119,7 @@ export function buildExplicitRegistrations({
     ),
     cropSpatialService: asClass(CropSpatialService).singleton(),
     companionEvaluationService: asClass(CompanionEvaluationService).singleton(),
+    cropMoveFollower: asClass(RemindersFollowCrops).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
     affectedPlantsReader: aliasTo('plantReadRepository'),
     familySummaryReader: aliasTo('familyReadRepository'),

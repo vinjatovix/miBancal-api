@@ -412,6 +412,12 @@ export class PlantInstance
     );
   }
 
+  movesOn(day: CalendarDate): number {
+    return this.history().filter(({ transplantedAt }) =>
+      transplantedAt.equals(day)
+    ).length;
+  }
+
   moveTo(
     newPosition: Coordinates,
     actingUser: string,

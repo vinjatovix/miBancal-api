@@ -68,6 +68,7 @@ describe('consumerRegistry', () => {
       'dismissRemindersOnCropRemovedConsumer',
       'dismissRemindersOnBedDeletedConsumer',
       'dismissRemindersOnBedEmptiedConsumer',
+      'alignRemindersOnCropTransplantedConsumer',
       'updateRemindersOnWorkLoggedConsumer',
       'deleteContentsOnLocationDeletedConsumer'
     ]);
@@ -96,6 +97,10 @@ describe('consumerRegistry', () => {
       dismissRemindersOnBedEmptiedConsumer: buildConsumer(
         'bed-emptied-reminder-dismissal',
         ['plant-instance.removed', 'plant-instance.transplanted']
+      ),
+      alignRemindersOnCropTransplantedConsumer: buildConsumer(
+        'crop-transplanted-reminder-alignment',
+        ['plant-instance.transplanted']
       ),
       updateRemindersOnWorkLoggedConsumer: buildConsumer(
         'work-logged-reminder-update',
@@ -138,6 +143,10 @@ describe('consumerRegistry', () => {
       'plant-instance.removed',
       'plant-instance.transplanted'
     ]);
+    const alignmentConsumer = buildConsumer(
+      'crop-transplanted-reminder-alignment',
+      ['plant-instance.transplanted']
+    );
     const workLoggedConsumer = buildConsumer('work-logged-reminder-update', [
       'cultivation-log-entry.recorded'
     ]);
@@ -151,6 +160,7 @@ describe('consumerRegistry', () => {
       dismissRemindersOnCropRemovedConsumer: reminderDismissalConsumer,
       dismissRemindersOnBedDeletedConsumer: bedReminderDismissalConsumer,
       dismissRemindersOnBedEmptiedConsumer: bedEmptiedConsumer,
+      alignRemindersOnCropTransplantedConsumer: alignmentConsumer,
       updateRemindersOnWorkLoggedConsumer: workLoggedConsumer,
       deleteContentsOnLocationDeletedConsumer: locationCascadeConsumer
     };
@@ -186,6 +196,10 @@ describe('consumerRegistry', () => {
       expect.objectContaining({ eventName: 'plant-instance.removed' })
     );
     expect(bedEmptiedConsumer.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ eventName: 'plant-instance.transplanted' })
+    );
+    expect(alignmentConsumer.handle).toHaveBeenCalledTimes(1);
+    expect(alignmentConsumer.handle).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'plant-instance.transplanted' })
     );
     expect(workLoggedConsumer.handle).toHaveBeenCalledTimes(1);

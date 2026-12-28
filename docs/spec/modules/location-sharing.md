@@ -33,6 +33,7 @@ It does not hold gardens, beds or crops, and it does not transfer anything betwe
 - An editor reads and edits the location, its layout, greenhouses, beds and crops, batches included. They link the owner's seed lots to crops and read those lots.
 - The owner and the editors share the cultivation log ([cultivation-logs.md §9.1](cultivation-logs.md)), the reminders ([reminders.md §3.8](reminders.md)), the anomaly outlook and the alert summary ([location.md](location.md)) of the location, since [Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts).
 - An editor deletes the log entries and the reminders that they created there, and gets `403` for the others.
+- The bed decides who reads a reminder. A pending crop reminder follows its crops, so it leaves or arrives with them. A completed or dismissed one stays in its bed, and an editor changes or deletes it only when they can open the place of every crop of its set, otherwise `403` ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations), [reminders.md §3.8](reminders.md)).
 - Only the owner deletes the location, invites, withdraws, lists or revokes. Only the owner changes a seed lot or reads its germination ratio. An editor gets `403`.
 - Anyone else gets `404`, before any other check on the record.
 - Everything created in a location belongs to its owner. The audit data names whoever acted.
@@ -47,6 +48,7 @@ It does not hold gardens, beds or crops, and it does not transfer anything betwe
   - `reachOf`: the own id and, per owner, the shared locations. The log and the alert summary use it.
   - `bedReachOf`: the same with the active beds of those locations. The reminders use it.
 - `locationsOfBeds` says where the beds of the listed reminders are now. It is only for beds of items that the reader can already see.
+- `cropsInOpenPlaces` says which crops of one owner are, or last stood, in a place that the user can open. It accepts removed crops and deleted beds. The change of a finished reminder uses it.
 - `openWorkedCrop` opens the crop of a log entry in the bed where it stood that day.
 - When an access ends, the next request finds nothing of the location: not even the entries and reminders that the person created. A person who gets access again can delete them.
 
@@ -88,7 +90,7 @@ Deleting a location ends its accesses and its invited emails in the same transac
 
 ## 7. PERSONAL DATA
 
-The export holds both sides of every shared location and what the person did in the gardens of others, without the names of those gardens ([auth.md §3.7](auth.md)). The erasure of an account ends its accesses, invitations and invited emails, and replaces its name with a neutral mark in the gardens of others, the cultivation log and the reminders included ([auth.md §7.1](auth.md)).
+The export holds both sides of every shared location and what the person did in the gardens of others, without the names of those gardens ([auth.md §3.7](auth.md)). It includes the reminders that left with their crops, with the ids of their current bed and crops. The erasure of an account ends its accesses, invitations and invited emails, and replaces its name with a neutral mark in the gardens of others, the cultivation log and the reminders included ([auth.md §7.1](auth.md)).
 
 Log entries: `Location access granted`, `Location access revoked` and `Location access left`, with `locationId`, `ownerId` and `editorId`. No entry of the application log holds an email, a username or the name of a location, and the event `cultivation-log-entry.recorded` holds no username either.
 

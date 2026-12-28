@@ -175,7 +175,11 @@ Feature: Dismiss the crop work of a bed left without crops
     When I transplant the crops "c1" on "2026-12-01" to bed "South" in a row from 50, 50 every 10 cm
     Then the response status code should be 200
     When the reminders consumer processes staged events
-    Then the stored reminder "5e000000-0000-4000-8000-000000003071" should be unchanged since it was seeded
+    Then the stored reminder "5e000000-0000-4000-8000-000000003071" should match:
+      | field   | operator | value   |
+      | bedId   | eq       | <South> |
+      | status  | eq       | pending |
+      | version | eq       | 1       |
 
   Scenario: A crop leaving a bed deleted in the meantime gives no reminder the emptying code
     Given a pending pruning reminder with id "5e000000-0000-4000-8000-000000003081" exists for the bed "North"

@@ -13,7 +13,11 @@ import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId } from '../../../Beds/domain/BedId.js';
 import { createPlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
 import type { LoggedAction } from '../LoggedAction.js';
-import { createReminderId, type ReminderId } from '../ReminderId.js';
+import {
+  createReminderId,
+  randomReminderId,
+  type ReminderId
+} from '../ReminderId.js';
 import { SYSTEM_ACTOR } from '../systemActor.js';
 import { DismissalReason } from '../value-objects/DismissalReason.js';
 import { ReminderCause } from '../value-objects/ReminderCause.js';
@@ -23,7 +27,10 @@ import {
 } from '../value-objects/ReminderDeferral.js';
 import { ReminderNotes } from '../value-objects/ReminderNotes.js';
 import { ReminderProvenance } from '../value-objects/ReminderProvenance.js';
-import { ReminderTarget } from '../value-objects/ReminderTarget.js';
+import {
+  type CropView,
+  ReminderTarget
+} from '../value-objects/ReminderTarget.js';
 import type { ReminderChanges } from './types/ReminderChanges.js';
 import type { ReminderOrigin } from './types/ReminderOrigin.js';
 import type { ReminderPrimitives } from './types/ReminderPrimitives.js';
@@ -46,6 +53,9 @@ export type CropReleaseCode = Extract<
 >;
 
 export type CropReleaseOutcome = 'dismissed' | 'shrunk' | 'untouched';
+
+export type CropFollowOutcome =
+  { kind: 'unchanged' } | { kind: 'moved'; parts: Reminder[] };
 
 type FollowUpDetails = Pick<
   SystemPlannedReminder,
@@ -423,10 +433,42 @@ export class Reminder extends AggregateRoot<ReminderId> {
     }
   }
 
+  /**
+   * Goes where its crops are and gives back one new reminder per other bed.
+   * A part takes the version that this one gets when it is written: a new
+   * version next to an older history would tell that it was separated.
+   */
+  followCrops(
+    crops: readonly CropView[],
+    actor: string,
+    at: Date
+  ): CropFollowOutcome {
+    this.rejectUnlessPending('only a pending reminder follows its crops');
+
+    const placement = this.props.target.following(crops);
+    if (placement.kind === 'unchanged') return placement;
+
+    this.commit({ target: placement.target }, actor, at);
+
+    return {
+      kind: 'moved',
+      parts: placement.parts.map((target) => this.separated(target))
+    };
+  }
+
   syncVersion(outcome: WriteOutcome): void {
     this.props = Object.freeze({
       ...this.props,
       version: versionAfter(this.props.version, outcome)
+    });
+  }
+
+  private separated(target: ReminderTarget): Reminder {
+    return new Reminder({
+      ...this.props,
+      id: randomReminderId(),
+      target,
+      version: versionAfter(this.props.version, 'written')
     });
   }
 

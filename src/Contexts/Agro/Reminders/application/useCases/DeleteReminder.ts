@@ -5,7 +5,7 @@ import {
 } from '../../../../shared/domain/errors/index.js';
 import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
-import { openReminder } from '../services/openReminder.js';
+import { openReminderToChange } from '../services/openReminder.js';
 import type { DeleteReminderInput } from './interfaces/DeleteReminderInput.js';
 
 export type DeleteReminderDependencies = {
@@ -29,7 +29,7 @@ export class DeleteReminder {
     { id, userId, username }: DeleteReminderInput,
     expectedVersions: readonly number[]
   ): Promise<void> {
-    const reminder = await openReminder(
+    const reminder = await openReminderToChange(
       {
         reminderRepository: this.reminderRepository,
         gardenAccess: this.gardenAccess

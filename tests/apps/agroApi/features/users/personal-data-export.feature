@@ -384,6 +384,55 @@ Feature: Personal data export
       | edits           |
       | no longer edits |
 
+  Scenario: What an editor planned for crops that left the shared garden is still theirs, with the bed and the crops of now
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" has a location named "Terraza"
+    And the location "Terraza" has a bed named "Maceta"
+    And the crop "Tomate" of the plant stood in these beds:
+      | bed    | since      |
+      | Norte  |            |
+      | Maceta | 2026-12-01 |
+    And the crop "Pepino" of the plant stood in these beds:
+      | bed    | since      |
+      | Norte  |            |
+      | Maceta | 2026-12-01 |
+    And the bed "Norte" has a crop named "Lechuga" of the plant at 20, 20
+    And the gardener "lucia" has these reminders:
+      | name     | bed    | crop    | creator | editor | version | day        |
+      | entero   | Maceta | Tomate  | marta   | system | 1       | 2026-12-05 |
+      | queda    | Norte  | Lechuga | marta   | system | 1       | 2026-12-06 |
+      | separado | Maceta | Pepino  | marta   | system | 1       | 2026-12-07 |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the response body should contain
+      """
+      { "formatVersion": 1, "reminders": [] }
+      """
+    And the export section "reminders" lists exactly ""
+    And the export section "sharedReminders" should list in order "entero, queda, separado"
+    And each entry of the export section "sharedReminders" should hold exactly the fields "id, scope, bedId, plantInstanceIds, type, scheduledDate, status, origin, createdAt, updatedAt"
+    And the export entry "entero" of section "sharedReminders" should contain
+      """
+      { "bedId": "<Maceta>", "plantInstanceIds": ["<Tomate>"], "status": "pending" }
+      """
+    And the export entry "queda" of section "sharedReminders" should contain
+      """
+      { "bedId": "<Norte>", "plantInstanceIds": ["<Lechuga>"], "status": "pending" }
+      """
+    And the export entry "separado" of section "sharedReminders" should contain
+      """
+      { "bedId": "<Maceta>", "plantInstanceIds": ["<Pepino>"], "status": "pending" }
+      """
+    And the export section "sharedReminders" should contain none of the texts "lucia, Huerta, Terraza, Maceta, Norte"
+    And response matches OpenAPI contract
+
   Scenario: The words that the owner wrote in the reminder of an editor are not of its creator
     Given the gardener "lucia" has an activated account
     And the gardener "marta" has an activated account

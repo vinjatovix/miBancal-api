@@ -2,14 +2,14 @@ import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/Bed
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { remindersCompletedBy } from '../../../../../../src/Contexts/Agro/Reminders/domain/services/remindersCompletedBy.js';
-import { CultivationLogEntryMother } from '../../../CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import { ReminderMother } from '../mothers/ReminderMother.js';
 
 const EARLIER_ID = '00000000-0000-4000-8000-000000000001';
 const LATER_ID = '00000000-0000-4000-8000-000000000002';
 
 const bedId = randomBedId();
-const work = CultivationLogEntryMother.forBed({ bedId, date: '2026-12-10' });
+const DAY = CalendarDate.parse('2026-12-10', 'day');
 
 const dueOn = (scheduledDate: string, id?: string): Reminder =>
   ReminderMother.forBed(bedId, {
@@ -21,7 +21,7 @@ const completedIds = (
   covered: readonly Reminder[],
   served: readonly Reminder[] = []
 ): string[][] =>
-  remindersCompletedBy(work, covered, (reminder) =>
+  remindersCompletedBy(DAY, covered, (reminder) =>
     served.includes(reminder)
   ).map(({ completed }) => completed.map(({ id }) => id));
 
@@ -77,7 +77,7 @@ describe('the reminders that logged work completes', () => {
     );
 
     const groups = remindersCompletedBy(
-      work,
+      DAY,
       [bedDue, sameSetLater, setNext],
       () => false
     );

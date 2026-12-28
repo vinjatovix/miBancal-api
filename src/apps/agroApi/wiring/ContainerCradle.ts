@@ -98,6 +98,7 @@ import type { WithdrawInvitedEmail } from '../../../Contexts/Agro/LocationSharin
 import type { MongoInvitationQuotaRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoInvitationQuotaRepository.js';
 import type { MongoInvitedEmailRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoInvitedEmailRepository.js';
 import type { MongoLocationAccessRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoLocationAccessRepository.js';
+import type { CropMoveFollower } from '../../../Contexts/Agro/PlantInstances/application/interfaces/CropMoveFollower.js';
 import type {
   PlantAnomalyListReader,
   PlantRotationTraitsReader,
@@ -406,6 +407,7 @@ export type ContainerCradle = {
   cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenceMapper;
   cropSpatialService: CropSpatialService;
   companionEvaluationService: CompanionEvaluationService;
+  cropMoveFollower: CropMoveFollower;
   unitOfWork: UnitOfWork;
   affectedPlantsReader: AffectedPlantsReader;
   familySummaryReader: FamilySummaryReader & PlantRelationFamilySummaryReader;

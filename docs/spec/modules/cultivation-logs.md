@@ -30,6 +30,8 @@ Recording an entry is announced with the event `cultivation-log-entry.recorded`,
 
 Recording changes no bed, no crop and no reminder by itself. The reminders react to the event a moment later ([reminders.md §5](reminders.md)).
 
+The entry of a transplant completes the `transplant` reminder of its crop only when that reminder is for one crop. The transplant itself completes those of several crops, in its own transaction ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations), [reminders.md §6](reminders.md#6-cascading-invalidation-rules)). A transplant reminder of a whole bed is completed by hand.
+
 ---
 
 ## 3. CURRENT STATE `[DELIVERED ([Iteration 70](../../roadmap.md#iteration-70-implement-append-only-cultivationlog-aggregate-with-scopes), [Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type), [Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`

@@ -1,6 +1,7 @@
 import type { NextFunction } from 'express';
 
 import { errorHandler } from '../../../../../src/apps/agroApi/middlewares/errorHandler.js';
+import type { BedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { DeleteCultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/DeleteCultivationLogEntry.js';
 import { RecordCultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/RecordCultivationLogEntry.js';
 import { MailerLocationInvitationNotifier } from '../../../../../src/Contexts/Agro/LocationSharing/application/notifications/MailerLocationInvitationNotifier.js';
@@ -11,6 +12,7 @@ import { LeaveLocation } from '../../../../../src/Contexts/Agro/LocationSharing/
 import { RevokeLocationEditor } from '../../../../../src/Contexts/Agro/LocationSharing/application/useCases/RevokeLocationEditor.js';
 import { CreateReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/CreateReminder.js';
 import { DeleteReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/DeleteReminder.js';
+import { UpdateReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/UpdateReminder.js';
 import type { UserSessionInfo } from '../../../../../src/Contexts/Auth/application/index.js';
 import {
   type Mailer,
@@ -31,6 +33,7 @@ import { GardenInputRepositoryMock } from '../../GardenInputs/__mocks__/GardenIn
 import { PlantRepositoryMock } from '../../Plants/__mocks__/PlantRepositoryMock.js';
 import { ActiveAnomalySlugReaderMock } from '../../Reminders/__mocks__/ActiveAnomalySlugReaderMock.js';
 import { ReminderRepositoryMock } from '../../Reminders/__mocks__/ReminderRepositoryMock.js';
+import { ReminderMother } from '../../Reminders/domain/mothers/ReminderMother.js';
 import { GUEST_EMAIL, SharingDesk } from '../fixtures/SharingDesk.js';
 
 const REFUSED_EMAIL = 'guest@yopmail.com';
@@ -162,7 +165,7 @@ describe('what sharing a location logs', () => {
     let entries: CultivationLogEntryRepositoryMock;
     let reminders: ReminderRepositoryMock;
     let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
-    let bedId: string;
+    let bedId: BedId;
 
     const answersTo = async (
       attempts: readonly (() => Promise<unknown>)[]
@@ -243,6 +246,31 @@ describe('what sharing a location logs', () => {
         gardenAccess: desk.garden.gardenAccess
       }).execute({ id, userId, username }, [0]);
 
+    const reopenReminderAs = (
+      id: string,
+      { id: userId, username }: UserSessionInfo
+    ) =>
+      new UpdateReminder({
+        reminderRepository: reminders,
+        plantInstanceRepository: desk.garden.plantInstanceRepository,
+        gardenAccess: desk.garden.gardenAccess,
+        unitOfWork: desk.unitOfWork,
+        clock: () => DAY
+      }).execute({ id, userId, status: 'pending' }, username, [0]);
+
+    const finishedForCropThatLeft = (): string => {
+      const { garden } = desk;
+      const crop = garden.addCrop(garden.addBed(garden.unshared));
+      const reminder = ReminderMother.forCrops(bedId, [crop.id], {
+        userId: garden.owner.id,
+        status: 'completed',
+        resolvedAt: ReminderMother.RESOLVED_AT
+      });
+      reminders.addToStorage(reminder);
+
+      return reminder.id;
+    };
+
     beforeEach(() => {
       entries = new CultivationLogEntryRepositoryMock();
       reminders = new ReminderRepositoryMock();
@@ -261,13 +289,14 @@ describe('what sharing a location logs', () => {
         await answersTo([
           () => deleteEntryAs(ownersEntry.id, editor),
           () => deleteReminderAs(ownersReminder.id, editor),
+          () => reopenReminderAs(finishedForCropThatLeft(), editor),
           () => deleteEntryAs(ownersEntry.id, stranger),
           () => recordAs(stranger),
           () => planAs(stranger),
           () => deleteEntryAs(ownEntry.id, editor),
           () => deleteReminderAs(ownReminder.id, editor)
         ])
-      ).toEqual([403, 403, 404, 404, 404, undefined, undefined]);
+      ).toEqual([403, 403, 403, 404, 404, 404, undefined, undefined]);
 
       expectNoPersonalData();
       const events = publish.mock.calls.flatMap(([published]) => published);

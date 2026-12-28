@@ -11,9 +11,11 @@ import {
   CropEndReason,
   type CropEnding
 } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { PlantInstanceTransplanted } from '../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
 import { MongoPlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import type { PlantRepository } from '../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
+import { AlignRemindersOnCropTransplantedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/AlignRemindersOnCropTransplantedConsumer.js';
 import { DismissRemindersOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import { DismissRemindersOnBedEmptiedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
@@ -21,6 +23,7 @@ import { UpdateRemindersOnWorkLoggedConsumer } from '../../../../../src/Contexts
 import { LoggedWorkLedger } from '../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import { NextWateringPlanner } from '../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
+import { RemindersFollowCrops } from '../../../../../src/Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import {
   REMINDER_TYPES,
@@ -206,6 +209,13 @@ const buildReminderConsumers = (): DomainEventConsumer[] => {
       ...shared,
       bedRepository: bedRepository(),
       plantInstanceRepository: plantInstanceRepository()
+    }),
+    new AlignRemindersOnCropTransplantedConsumer({
+      ...shared,
+      remindersFollowCrops: new RemindersFollowCrops({
+        ...shared,
+        plantInstanceRepository: plantInstanceRepository()
+      })
     }),
     new UpdateRemindersOnWorkLoggedConsumer({
       ...shared,
@@ -650,6 +660,34 @@ Given(
     crop.markAsRemoved(asCropEnding(reason), 'gardener', suite().clock.now());
     await repository.updateWithDiff(current, crop.toPrimitives());
     await outbox().stage(crop.pullDomainEvents());
+  }
+);
+
+Given(
+  'the move of the crop {string} from bed {string} to bed {string} on {string} is staged',
+  async function (
+    this: AgroWorld,
+    crop: string,
+    fromBed: string,
+    toBed: string,
+    transplantedAt: string
+  ) {
+    const plantInstanceId = named(this, crop);
+    const { userId: ownerId } = await storedCropOwnership(plantInstanceId);
+
+    await outbox().stage([
+      new PlantInstanceTransplanted(
+        {
+          plantInstanceId,
+          ownerId,
+          fromBedId: named(this, fromBed),
+          toBedId: named(this, toBed),
+          transplantedAt,
+          transplantedBy: 'gardener'
+        },
+        suite().clock.now()
+      )
+    ]);
   }
 );
 

@@ -35,6 +35,7 @@ import { PlantQueryMapper } from '../../Contexts/Agro/Plants/infrastructure/pers
 import { MongoPlantLikesCounterRepository } from '../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import { plantPersistenceMapper } from '../../Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
+import { AlignRemindersOnCropTransplantedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/AlignRemindersOnCropTransplantedConsumer.js';
 import { DismissRemindersOnBedDeletedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import { DismissRemindersOnBedEmptiedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
@@ -42,6 +43,7 @@ import { UpdateRemindersOnWorkLoggedConsumer } from '../../Contexts/Agro/Reminde
 import { LoggedWorkLedger } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import { NextWateringPlanner } from '../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
+import { RemindersFollowCrops } from '../../Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import type { ReminderRepository } from '../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import { MongoReminderRepository } from '../../Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
@@ -243,6 +245,10 @@ export function createConsumerContainer({
     ).singleton(),
     dismissRemindersOnBedEmptiedConsumer: asClass(
       DismissRemindersOnBedEmptiedConsumer
+    ).singleton(),
+    remindersFollowCrops: asClass(RemindersFollowCrops).singleton(),
+    alignRemindersOnCropTransplantedConsumer: asClass(
+      AlignRemindersOnCropTransplantedConsumer
     ).singleton(),
     loggedWorkReader: asClass(LoggedWorkReader).singleton(),
     loggedWorkLedger: asClass(LoggedWorkLedger).singleton(),

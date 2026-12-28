@@ -40,6 +40,7 @@ describe('crop use cases in a shared garden', () => {
   let plantRepository: PlantRepositoryMock;
   let seedLotLookup: SeedLotLookupMock;
   let publish: jest.Mock;
+  let follow: jest.Mock;
   let bed: Bed;
 
   const dependencies = () => ({
@@ -47,6 +48,7 @@ describe('crop use cases in a shared garden', () => {
     plantRepository,
     seedLotLookup,
     cropSpatialService: new CropSpatialService(),
+    cropMoveFollower: { follow },
     unitOfWork: new UnitOfWorkMock(),
     eventBus: { publish, subscribe: jest.fn() }
   });
@@ -161,6 +163,7 @@ describe('crop use cases in a shared garden', () => {
     plantRepository.addToStorage(plant);
     seedLotLookup = new SeedLotLookupMock();
     publish = jest.fn().mockResolvedValue(undefined);
+    follow = jest.fn().mockResolvedValue(undefined);
     bed = bedIn();
   });
 
@@ -234,6 +237,12 @@ describe('crop use cases in a shared garden', () => {
     await remove(garden.editor, first);
     await removeBatch(garden.editor, [itemOf(second)]);
     await transplant(garden.editor, bedIn(), [itemOf(third)]);
+    expect(follow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId: garden.owner.id,
+        cropIds: [third.id]
+      })
+    );
 
     const owners = announcedOwners();
     expect(publish).toHaveBeenCalledTimes(3);

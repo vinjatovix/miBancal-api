@@ -1,6 +1,5 @@
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
 import type { Reminder } from '../entities/Reminder.js';
-import type { LoggedAction } from '../LoggedAction.js';
 import type { ReminderTarget } from '../value-objects/ReminderTarget.js';
 
 export const EARLY_COMPLETION_DAYS = 7;
@@ -59,12 +58,12 @@ const completedAmong = (
 };
 
 export const remindersCompletedBy = (
-  { date }: LoggedAction,
+  day: CalendarDate,
   covered: readonly Reminder[],
   isAlreadyServed: (reminder: Reminder) => boolean
 ): CompletedTarget[] =>
   groupedByTarget(covered).flatMap((reminders) => {
-    const completed = completedAmong(reminders, date, isAlreadyServed);
+    const completed = completedAmong(reminders, day, isAlreadyServed);
     const [first] = completed;
 
     return first === undefined ? [] : [{ target: first.target, completed }];

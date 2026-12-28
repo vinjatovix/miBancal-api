@@ -1,0 +1,200 @@
+import { asClass } from 'awilix';
+import type { Document } from 'mongodb';
+
+import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
+import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import { TransplantPlantInstances } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/index.js';
+import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
+import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { PlantQueryMapper } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
+import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
+import type { ReminderRepository } from '../../../../../../src/Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
+import { MongoReminderRepository } from '../../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
+import type { MongoReminderDocument } from '../../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/types/MongoReminderDocument.js';
+import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import { DomainConcurrentModificationException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import {
+  createDbTestContext,
+  type DbTestContext
+} from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
+import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
+import { storedSharedGarden } from '../../../LocationSharing/fixtures/storedSharedGarden.js';
+import { ReminderMother } from '../../../Reminders/domain/mothers/ReminderMother.js';
+import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
+
+const MOVE_DAY = '2026-05-10';
+
+const COLLECTIONS = ['plant_instances', 'beds', 'reminders', 'outbox'] as const;
+
+class ForcedFailure extends Error {}
+
+describe('a stored transplant and the reminders of its crop', () => {
+  let context: DbTestContext;
+  let reminderRepository: ReminderRepository;
+  let ownerId: string;
+  let destination: Bed;
+  let crop: PlantInstance;
+  let reminder: Reminder;
+
+  beforeAll(async () => {
+    context = await createDbTestContext({
+      ...gardenAccessComponents(),
+      plantQueryMapper: asClass(PlantQueryMapper).singleton(),
+      plantRepository: asClass(MongoPlantRepository).singleton(),
+      reminderRepository: asClass(MongoReminderRepository).singleton(),
+      transplantPlantInstances: asClass(TransplantPlantInstances)
+    });
+    reminderRepository = context.container.resolve('reminderRepository');
+  });
+
+  beforeEach(async () => {
+    await context.reset();
+    const garden = await storedSharedGarden(context);
+    ownerId = garden.ownerId;
+    const storedBed = async (): Promise<Bed> => {
+      const bed = BedFactory.create({
+        userId: createUserId(ownerId),
+        locationId: garden.sharedId
+      });
+      await context.container.resolve<BedRepository>('bedRepository').save(bed);
+      return bed;
+    };
+    const origin = await storedBed();
+    destination = await storedBed();
+    crop = PlantInstanceMother.create({
+      userId: origin.userId,
+      bedId: origin.id,
+      growthStatus: CropGrowthStatus.GROWING
+    });
+    await context.container.resolve('plantInstanceRepository').save(crop);
+    reminder = ReminderMother.forCrops(origin.id, [crop.id], {
+      userId: createUserId(ownerId)
+    });
+    await reminderRepository.create(reminder);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await context.close();
+  });
+
+  const transplant = (): Promise<PlantInstance[]> =>
+    context.container.resolve('transplantPlantInstances').execute(
+      {
+        transplantedAt: MOVE_DAY,
+        items: [{ id: crop.id, version: crop.version, bedId: destination.id }]
+      },
+      {
+        id: ownerId,
+        username: 'garden-owner',
+        email: 'garden-owner@example.com',
+        roles: ['user']
+      }
+    );
+
+  const everythingStored = (): Promise<Document[][]> =>
+    Promise.all(
+      COLLECTIONS.map((name) =>
+        context.db.collection(name).find().sort({ _id: 1 }).toArray()
+      )
+    );
+
+  const rewriteNotesElsewhere = async (notes: string): Promise<void> => {
+    await context.db
+      .collection<MongoReminderDocument>('reminders')
+      .updateOne(
+        { _id: toMongoId(reminder.id) },
+        { $set: { notes }, $inc: { version: 1 } }
+      );
+  };
+
+  const changeAfterEachRead = (times: number): jest.SpyInstance => {
+    const read =
+      reminderRepository.findPendingForCrops.bind(reminderRepository);
+    let changes = 0;
+
+    return jest
+      .spyOn(reminderRepository, 'findPendingForCrops')
+      .mockImplementation(async (...args) => {
+        const found = await read(...args);
+        if (changes < times) {
+          changes += 1;
+          await rewriteNotesElsewhere(`Change ${changes}`);
+        }
+        return found;
+      });
+  };
+
+  it('stores nothing when what follows the crops fails', async () => {
+    const before = await everythingStored();
+    jest
+      .spyOn(context.container.resolve('cropMoveFollower'), 'follow')
+      .mockRejectedValue(new ForcedFailure());
+
+    await expect(transplant()).rejects.toBeInstanceOf(ForcedFailure);
+
+    expect(await everythingStored()).toEqual(before);
+  });
+
+  it('stores no moved reminder and no separated part when the transplant fails after them', async () => {
+    const stays = PlantInstanceMother.create({
+      userId: crop.userId,
+      bedId: crop.bedId,
+      growthStatus: CropGrowthStatus.GROWING
+    });
+    await context.container.resolve('plantInstanceRepository').save(stays);
+    await reminderRepository.create(
+      ReminderMother.forCrops(crop.bedId, [stays.id, crop.id], {
+        userId: createUserId(ownerId)
+      })
+    );
+    const before = await everythingStored();
+    const create = jest.spyOn(reminderRepository, 'create');
+    const follower = context.container.resolve('cropMoveFollower');
+    const follow = follower.follow.bind(follower);
+    jest.spyOn(follower, 'follow').mockImplementation(async (move) => {
+      await follow(move);
+      throw new ForcedFailure();
+    });
+
+    await expect(transplant()).rejects.toBeInstanceOf(ForcedFailure);
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(await everythingStored()).toEqual(before);
+  });
+
+  it('keeps the change that someone saves meanwhile, and moves the reminder once', async () => {
+    const reads = changeAfterEachRead(1);
+
+    await transplant();
+
+    expect(reads).toHaveBeenCalledTimes(2);
+    const stored = await reminderRepository.findOfAnyOwnerById(reminder.id);
+    expect(stored?.toPrimitives()).toMatchObject({
+      bedId: destination.id,
+      notes: 'Change 1',
+      version: 2
+    });
+    expect(await context.db.collection('reminders').countDocuments()).toBe(1);
+  });
+
+  it('is a concurrent change when the reminder never stops changing, and moves nothing', async () => {
+    const [crops, beds, , outbox] = await everythingStored();
+    changeAfterEachRead(Number.POSITIVE_INFINITY);
+
+    await expect(transplant()).rejects.toBeInstanceOf(
+      DomainConcurrentModificationException
+    );
+
+    const [cropsAfter, bedsAfter, , outboxAfter] = await everythingStored();
+    expect([cropsAfter, bedsAfter, outboxAfter]).toEqual([crops, beds, outbox]);
+    const stored = await reminderRepository.findOfAnyOwnerById(reminder.id);
+    expect(stored?.target.bedId).toBe(reminder.target.bedId);
+  });
+});

@@ -1,6 +1,7 @@
 import { Given, Then, type DataTable } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
+import { CropGrowthStatus } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import {
   fromMongoId,
   toMongoId
@@ -23,6 +24,7 @@ import {
   openSession,
   parseJsonObject,
   rawCollection,
+  registerCropGroup,
   suite,
   type AgroWorld,
   type RawDocument
@@ -199,6 +201,39 @@ Given(
       name,
       await seeder().crop(idOf(this, bed), idOf(this, plant))
     );
+  }
+);
+
+const GROWTH_STATUSES: readonly string[] = Object.values(CropGrowthStatus);
+
+const isGrowthStatus = (value: string): value is CropGrowthStatus =>
+  GROWTH_STATUSES.includes(value);
+
+/** Each crop is `<group>.<n>`, and the name of the group stands for all. */
+Given(
+  'the bed {string} has {int} {word} crop(s) of the plant called {string}',
+  async function (
+    this: AgroWorld,
+    bed: string,
+    count: number,
+    growthStatus: string,
+    group: string
+  ) {
+    if (!isGrowthStatus(growthStatus)) {
+      assert.fail(`Unknown growth status "${growthStatus}"`);
+    }
+    const ids = await seeder().crops(
+      idOf(this, bed),
+      currentPlantId(this),
+      growthStatus,
+      count
+    );
+    const names = ids.map((_id, index) => `${group}.${index + 1}`);
+
+    names.forEach((name, index) => {
+      this.namedIds.set(name, ids[index] ?? '');
+    });
+    registerCropGroup(this, group, names);
   }
 );
 
@@ -652,6 +687,31 @@ Then(
       compareResponseObject(body, expected),
       `${JSON.stringify(body)} does not contain ${docString}`
     );
+  }
+);
+
+Then(
+  'the gardener {string} should find an empty list in {string}',
+  async function (this: AgroWorld, name: string, route: string) {
+    const { data } = await readAs(this, name, route);
+
+    assert.deepEqual(data, []);
+  }
+);
+
+Then(
+  'the gardener {string} should get a {int} from {string}',
+  async function (
+    this: AgroWorld,
+    name: string,
+    status: number,
+    route: string
+  ) {
+    await buildRequest({
+      method: 'get',
+      route: interpolateRoute(route, this.placeholders()),
+      token: await sessionTokenOf(gardenerNamed(this, name))
+    }).expect(status);
   }
 );
 

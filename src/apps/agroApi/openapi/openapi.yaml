@@ -3179,7 +3179,11 @@ paths:
         loses a crop raises its version once. One `plant-instance.transplanted`
         event is published per moved crop, only if the move is committed. Each
         committed transplant automatically records a corresponding `transplant`
-        entry in the cultivation log. When the answer is `413`, split the batch
+        entry in the cultivation log. The pending reminders of the moved crops
+        go with them in the same operation. When only some crops of a reminder
+        move, it is divided, and each bed gets its own. The `transplant`
+        reminders that the move fulfils are completed: at once those for several
+        crops, and shortly after those for one crop. When the answer is `413`, split the batch
         into smaller requests.
       operationId: transplantPlantInstances
       security:
@@ -3210,9 +3214,9 @@ paths:
         '409':
           description: >-
             A position outside the target bed, a spacing or same-position
-            collision, a harvested or dead crop, a bed changed concurrently, or
-            crops and beds of more than one owner (`differentOwner`, checked
-            before the versions).
+            collision, a harvested or dead crop, a bed or a reminder of the
+            crops changed concurrently, or crops and beds of more than one owner
+            (`differentOwner`, checked before the versions).
           content:
             application/json:
               schema:
@@ -4388,8 +4392,12 @@ paths:
         The user's own reminders, and those of the active beds of the locations
         that others share with them. The bed decides: a reminder follows its bed
         to another location, and only the owner sees those of a deleted bed. A
-        filter by a bed or a crop that the user cannot open returns an empty
-        page. `permission` tells own (`owner`) from shared (`editor`) reminders,
+        pending reminder for crops follows its crops to their new bed; a
+        completed or dismissed one stays in the bed where the work was done. A
+        filter by a bed that the user cannot open returns an empty page. A
+        filter by a crop that the user cannot open returns only the completed
+        and dismissed reminders of that crop that are in a shared bed.
+        `permission` tells own (`owner`) from shared (`editor`) reminders,
         and `filter[permission]` asks for one kind. Read from storage; nothing is computed on read. Without `sort`, reminders come by `scheduledDate` ascending.
         Reminders due on the same day keep a stable order across pages.
         `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]` bound the
@@ -4520,7 +4528,10 @@ paths:
       summary: Get a reminder by id
       description: >
         Open to the owner of the garden and, while its bed is active and in a
-        location shared with them, to its editors. `userId` is the owner of the
+        location shared with them, to its editors. A pending reminder for crops
+        is in the bed where its crops are now, so an editor stops finding it
+        when its crops leave the shared locations. A completed or dismissed one
+        stays in the bed where the work was done. `userId` is the owner of the
         garden, whoever planned the reminder. For anyone else → 404.
       security:
         - bearerAuth: []
@@ -4559,7 +4570,20 @@ paths:
       summary: Resolve, reopen or edit a reminder
       description: >
         Open to the owner and to the editors of the location where the bed is
-        now, under the same rules; `metadata.updatedBy` names who did it. Check order: authentication, If-Match, then request validation.
+        now, under the same rules; `metadata.updatedBy` names who did it.
+        A completed or dismissed reminder for crops stays in the bed where the
+        work was done, also when its crops leave. An editor changes it, or
+        reopens it, only while every crop of its set is, or last stood, in a
+        location shared with them. If not → 403 and nothing changes; the body
+        does not tell which crop or place it is, and no field of the reminder
+        tells it in advance. The owner always changes it.
+        Reopening a reminder for crops takes it to the bed where its crops are
+        now. If they are in several beds, the reminder is divided: the answer is
+        the one with this id, so its `bedId` and `plantInstanceIds` can differ
+        from the previous ones, and each other bed gets a new reminder, which
+        `GET /reminders` lists. All carry the changes of the request.
+        Check order: authentication, presence of If-Match, request validation,
+        404, 403, 412, then 409.
         `origin`, `cause`, `anomalySlug`, `deferral` or `resolutionCode` in the
         body → 400. A change of `type` to a different value on a reminder that
         is system-made or carries an `anomalySlug` → 409.
@@ -4588,6 +4612,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
@@ -4612,6 +4638,9 @@ paths:
         Removes the reminder permanently, whatever its state. The owner of the
         garden deletes any reminder. An editor deletes only those they created;
         any other one that they can see, also one made by the system → 403.
+        A completed or dismissed reminder for crops also answers 403 to the
+        editor who created it when any of its crops is, or last stood, in a
+        location that is not shared with them.
         Check order: authentication, presence of If-Match, request validation,
         404, 403, then 412. No query, no body.
       security:
@@ -12921,7 +12950,8 @@ components:
         - riskSubsided
       description: >
         Present only when the system closed the reminder: `actionLogged` on a
-        completed one; the others on a dismissed one. Removed by any status
+        completed one, because the work was logged or because a transplant did
+        what the reminder planned; the others on a dismissed one. Removed by any status
         change made by the owner. Clients treat an unknown value as unavailable
         and show the reminder as closed by the system without detail; this list
         may grow without a new version.
@@ -12954,7 +12984,11 @@ components:
             `deleted-account-holder` once that account is erased, or `system`
             when the application did it. The application signs when it makes a
             reminder, completes or dismisses it, moves its day or takes removed
-            crops out of it, so a pending reminder can also hold `system`.
+            crops out of it. It also signs after a transplant, when it changes
+            the bed, divides the reminder or takes out the harvested or dead
+            crops that stay behind. So a pending reminder can also hold
+            `system`. A reopening is signed by the person who did it, also in
+            the reminders that it divides into.
 
 
             To tell who completed or dismissed a reminder, read `resolutionCode`
@@ -13002,6 +13036,12 @@ components:
         bedId:
           type: string
           format: uuid
+          description: >
+            The bed of the reminder. While `scope` is `crops` and `status` is
+            `pending`, the application changes it when the crops are
+            transplanted, so a client must not keep it after a transplant. A
+            completed or dismissed reminder keeps the bed where the work was
+            done until someone reopens it.
         plantInstanceIds:
           type: array
           minItems: 1
@@ -13010,10 +13050,14 @@ components:
             type: string
             format: uuid
           description: >
-            Present exactly when `scope` is `crops`: the crops of the bed the
-            reminder covers, in the order sent, less the crops removed since. A
-            single plant is a set of one. Never empty: a reminder dismissed
-            because its crops were removed keeps the last ones.
+            Present exactly when `scope` is `crops`: the crops that the reminder
+            covers, in the order sent, less those removed since and those that
+            went to another bed. When only some crops of a pending reminder
+            move, or when a finished one is reopened with its crops in several
+            beds, each bed gets its own reminder with its crops. The harvested
+            or dead crops that stay behind leave the set. A single plant is a
+            set of one. Never empty: a reminder dismissed because its crops were
+            removed keeps the last ones.
         type:
           $ref: '#/components/schemas/ReminderType'
         scheduledDate:
@@ -13104,7 +13148,9 @@ components:
       additionalProperties: false
       description: >
         JSON Merge Patch. An omitted field is left unchanged and `null` clears
-        an optional field. `{}` is a no-op. The scope, bed and set never change.
+        an optional field. `{}` is a no-op. The scope, bed and set cannot be
+        sent (400). Reopening a completed or dismissed reminder for crops takes it
+        to the bed where its crops are now, so its bed and set can change.
         `scheduledDate`, `type` and `notes` change only while the reminder is
         pending, or in the same request that reopens or resolves it. A string
         `dismissedReason` is accepted only with `status: dismissed` or on a
@@ -13722,7 +13768,10 @@ components:
           type: array
           description: >
             The reminders that the user created in the gardens of others, by
-            `createdAt` and then by `id`, as they are now. `notes` is present
+            `createdAt` and then by `id`, as they are now. They include those
+            that followed their crops to another bed and those separated from
+            them, with the ids of their current bed and crops, also when the
+            user can no longer open them. `notes` is present
             only while the user wrote the current ones, and `dismissedReason`
             only if the user made the last change.
           items:

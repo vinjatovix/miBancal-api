@@ -409,6 +409,193 @@ describe('ReminderTarget', () => {
     });
   });
 
+  describe('following its crops', () => {
+    const inBed = (
+      bedId: BedId,
+      ids: readonly PlantInstanceId[],
+      growing = true
+    ): CropView[] => ids.map((id) => ({ id, bedId, growing }));
+
+    const placementOf = (
+      target: ReminderTarget,
+      crops: readonly CropView[]
+    ): { target: unknown; parts: unknown[] } | 'unchanged' => {
+      const placement = target.following(crops);
+
+      return placement.kind === 'unchanged'
+        ? 'unchanged'
+        : {
+            target: placement.target.toPrimitives(),
+            parts: placement.parts.map((part) => part.toPrimitives())
+          };
+    };
+
+    const setIn = (bedId: BedId, plantInstanceIds: PlantInstanceId[]) => ({
+      scope: 'crops',
+      bedId,
+      plantInstanceIds
+    });
+
+    it('should keep the crops that stay and separate those that moved', () => {
+      const [home, other] = [randomBedId(), randomBedId()];
+      const ids = cropIds(20);
+      const [moved, stay] = [ids.slice(0, 5), ids.slice(5)];
+
+      expect(
+        placementOf(cropsTarget(home, ids), [
+          ...inBed(other, moved),
+          ...inBed(home, stay)
+        ])
+      ).toEqual({ target: setIn(home, stay), parts: [setIn(other, moved)] });
+    });
+
+    it('should go whole with its crops, in their order', () => {
+      const [home, other] = [randomBedId(), randomBedId()];
+      const ids = cropIds(20);
+
+      expect(
+        placementOf(cropsTarget(home, ids), inBed(other, ids.toReversed()))
+      ).toEqual({ target: setIn(other, ids), parts: [] });
+    });
+
+    it('should go with the first growing crop when all leave for several beds', () => {
+      const [home, first, second] = [
+        randomBedId(),
+        randomBedId(),
+        randomBedId()
+      ];
+      const ids = cropIds(20);
+      const [toFirst, toSecond] = [ids.slice(0, 12), ids.slice(12)];
+
+      expect(
+        placementOf(cropsTarget(home, ids), [
+          ...inBed(second, toSecond),
+          ...inBed(first, toFirst)
+        ])
+      ).toEqual({
+        target: setIn(first, toFirst),
+        parts: [setIn(second, toSecond)]
+      });
+    });
+
+    it('should look for the first growing crop and not for the first crop', () => {
+      const [home, first, second] = [
+        randomBedId(),
+        randomBedId(),
+        randomBedId()
+      ];
+      const [dead, inSecond, inFirst] = threeCrops();
+
+      expect(
+        placementOf(cropsTarget(home, [dead, inSecond, inFirst]), [
+          ...inBed(first, [dead], false),
+          ...inBed(second, [inSecond]),
+          ...inBed(first, [inFirst])
+        ])
+      ).toEqual({
+        target: setIn(second, [inSecond]),
+        parts: [setIn(first, [dead, inFirst])]
+      });
+    });
+
+    it('should leave behind the crops of a bed where none grows', () => {
+      const [home, other] = [randomBedId(), randomBedId()];
+      const ids = cropIds(20);
+      const [harvested, moved] = [ids.slice(0, 15), ids.slice(15)];
+
+      expect(
+        placementOf(cropsTarget(home, ids), [
+          ...inBed(home, harvested, false),
+          ...inBed(other, moved)
+        ])
+      ).toEqual({ target: setIn(other, moved), parts: [] });
+    });
+
+    it('should keep the harvested crops next to those that still grow', () => {
+      const [home, other] = [randomBedId(), randomBedId()];
+      const ids = cropIds(20);
+      const growing = ids.slice(0, 10);
+      const harvested = ids.slice(10, 15);
+      const moved = ids.slice(15);
+
+      expect(
+        placementOf(cropsTarget(home, ids), [
+          ...inBed(home, growing),
+          ...inBed(home, harvested, false),
+          ...inBed(other, moved)
+        ])
+      ).toEqual({
+        target: setIn(home, [...growing, ...harvested]),
+        parts: [setIn(other, moved)]
+      });
+    });
+
+    it('should keep every group when no crop grows, and follow the first crop', () => {
+      const [home, first, second] = [
+        randomBedId(),
+        randomBedId(),
+        randomBedId()
+      ];
+      const [one, two] = twoCrops();
+
+      expect(
+        placementOf(cropsTarget(home, [one, two]), [
+          ...inBed(second, [two], false),
+          ...inBed(first, [one], false)
+        ])
+      ).toEqual({
+        target: setIn(first, [one]),
+        parts: [setIn(second, [two])]
+      });
+    });
+
+    it('should count a crop that is not stored as finished in its own bed', () => {
+      const [home, other] = [randomBedId(), randomBedId()];
+      const [missing, moved] = twoCrops();
+
+      expect(
+        placementOf(cropsTarget(home, [missing, moved]), inBed(other, [moved]))
+      ).toEqual({ target: setIn(other, [moved]), parts: [] });
+      expect(placementOf(cropsTarget(home, [missing]), [])).toBe('unchanged');
+    });
+
+    it('should follow a crop that comes back', () => {
+      const [home, other] = [randomBedId(), randomBedId()];
+      const ids = cropIds(2);
+
+      expect(placementOf(cropsTarget(other, ids), inBed(home, ids))).toEqual({
+        target: setIn(home, ids),
+        parts: []
+      });
+    });
+
+    it('should change nothing when it is applied again', () => {
+      const [home, other] = [randomBedId(), randomBedId()];
+      const [moved, stays, harvested] = threeCrops();
+      const crops = [
+        ...inBed(other, [moved]),
+        ...inBed(home, [stays]),
+        ...inBed(home, [harvested], false)
+      ];
+      const placement = cropsTarget(home, [moved, stays, harvested]).following(
+        crops
+      );
+      if (placement.kind === 'unchanged') throw new Error('expected a move');
+
+      for (const target of [placement.target, ...placement.parts]) {
+        expect(placementOf(target, crops)).toBe('unchanged');
+      }
+    });
+
+    it('should never move a bed', () => {
+      const [home, other] = [randomBedId(), randomBedId()];
+
+      expect(
+        placementOf(ReminderTarget.bed(home), inBed(other, cropIds(2)))
+      ).toBe('unchanged');
+    });
+  });
+
   describe('release', () => {
     it('should leave a bed target untouched', () => {
       const release = ReminderTarget.bed(randomBedId()).release(cropIds(1));

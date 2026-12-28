@@ -1,0 +1,198 @@
+@reminders
+Feature: A transplant completes the transplant that I had planned
+    As a gardener
+    I want the reminder to transplant my plants to be done once I transplant them
+    So that nobody is told to move them again
+
+    Background:
+        Given a family exists
+        And a plant with min spacing 10 exists
+        And the gardener "lucia" has an activated account
+        And today is "2026-12-10"
+        And the gardener "lucia" has a location named "Garden"
+        And the location "Garden" has a bed named "North"
+        And the location "Garden" has a bed named "South" at 500, 500
+        And the location "Garden" has a bed named "East" at 1000, 500
+        And the gardener "lucia" is signed in
+
+    Scenario Outline: The plan of several crops due on <day> is <status> once they move
+        Given the bed "North" has 3 growing crops of the plant called "seedlings"
+        And the gardener "lucia" has these reminders:
+            | name | bed   | crop      | type       | day   |
+            | plan | North | seedlings | transplant | <day> |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops     | bed   |
+            | seedlings | South |
+        Then the response status code should be 200
+        And the stored reminder "plan" should match:
+            | field              | operator | value    |
+            | bedId              | eq       | <South>  |
+            | status             | eq       | <status> |
+            | version            | eq       | 1        |
+            | metadata.updatedBy | eq       | system   |
+            | resolutionCode     | <code>   | <value>  |
+        And the stored reminder "plan" should hold the crops "seedlings" in order
+        And the stored reminder "plan" should hold no null
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the stored reminder "plan" should match:
+            | field   | operator | value    |
+            | bedId   | eq       | <South>  |
+            | status  | eq       | <status> |
+            | version | eq       | 1        |
+
+        Examples:
+            | day        | status    | code   | value        |
+            | 2026-11-20 | completed | eq     | actionLogged |
+            | 2026-12-10 | completed | eq     | actionLogged |
+            | 2026-12-11 | completed | eq     | actionLogged |
+            | 2026-12-17 | completed | eq     | actionLogged |
+            | 2026-12-18 | pending   | absent |              |
+
+    Scenario Outline: One move leaves the plans due on <first> and <second> as <firstStatus> and <secondStatus>
+        Given the bed "North" has 3 growing crops of the plant called "seedlings"
+        And the gardener "lucia" has these reminders:
+            | name   | bed   | crop      | type       | day      |
+            | first  | North | seedlings | transplant | <first>  |
+            | second | North | seedlings | transplant | <second> |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops     | bed   |
+            | seedlings | South |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the stored reminder "first" should match:
+            | field   | operator | value         |
+            | bedId   | eq       | <South>       |
+            | status  | eq       | <firstStatus> |
+            | version | eq       | 1             |
+        And the stored reminder "second" should match:
+            | field   | operator | value          |
+            | bedId   | eq       | <South>        |
+            | status  | eq       | <secondStatus> |
+            | version | eq       | 1              |
+
+        Examples:
+            | first      | second     | firstStatus | secondStatus |
+            | 2026-12-10 | 2026-12-15 | completed   | pending      |
+            | 2026-12-08 | 2026-12-10 | completed   | completed    |
+
+    Scenario: Only the crops that move have done their plan
+        Given the bed "North" has 15 growing crops of the plant called "stay"
+        And the bed "North" has 5 growing crops of the plant called "leave"
+        And the gardener "lucia" has these reminders:
+            | name | bed   | crop        | type       | day        |
+            | plan | North | stay, leave | transplant | 2026-12-10 |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops | bed   |
+            | leave | South |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the only completed transplant reminder for the crops "leave" in the bed "South" is called "part"
+        And the stored reminder "part" should match:
+            | field              | operator | value        |
+            | resolutionCode     | eq       | actionLogged |
+            | version            | eq       | 1            |
+            | metadata.updatedBy | eq       | system       |
+        And the only pending transplant reminder for the crops "stay" in the bed "North" is called "rest"
+        And the stored reminder "plan" should hold the crops "stay" in order
+
+    Scenario: The plan is done in each bed when the crops go to two
+        Given the bed "North" has 2 growing crops of the plant called "a"
+        And the bed "North" has 3 growing crops of the plant called "b"
+        And the gardener "lucia" has these reminders:
+            | name | bed   | crop | type       | day        |
+            | plan | North | a, b | transplant | 2026-12-12 |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops | bed   |
+            | a     | South |
+            | b     | East  |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the only completed transplant reminder for the crops "a" in the bed "South" is called "original"
+        And the only completed transplant reminder for the crops "b" in the bed "East" is called "part"
+
+    Scenario: A second move on one day does not complete a plan for later that week
+        Given the crop "c1" of the plant stood in these beds:
+            | bed   | since      |
+            | North |            |
+            | South | 2026-12-10 |
+        And the crop "c2" of the plant stood in these beds:
+            | bed   | since      |
+            | North |            |
+            | South | 2026-12-10 |
+        And the gardener "lucia" has these reminders:
+            | name | bed   | crop   | type       | day        | editor | version |
+            | plan | South | c1, c2 | transplant | 2026-12-14 | system | 1       |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops  | bed  |
+            | c1, c2 | East |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the stored reminder "plan" should match:
+            | field   | operator | value   |
+            | bedId   | eq       | <East>  |
+            | status  | eq       | pending |
+            | version | eq       | 2       |
+
+    Scenario: The log entry of the move completes the plan of one crop, and only once
+        Given the bed "North" has a crop named "alone" of the plant at 20, 20
+        And the bed "North" has a crop named "leaves" of the plant at 60, 20
+        And the bed "North" has a crop named "stays" of the plant at 20, 60
+        And the gardener "lucia" has these reminders:
+            | name  | bed   | crop          | type       | day        |
+            | solo  | North | alone         | transplant | 2026-12-10 |
+            | later | North | alone         | transplant | 2026-12-14 |
+            | both  | North | stays, leaves | transplant | 2026-12-10 |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops         | bed   |
+            | alone, leaves | South |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the stored reminder "solo" should match:
+            | field   | operator | value   |
+            | bedId   | eq       | <South> |
+            | status  | eq       | pending |
+            | version | eq       | 1       |
+        And the only pending transplant reminder for the crops "leaves" in the bed "South" is called "part"
+        When the reminders consumer processes staged events
+        Then the stored reminder "solo" should match:
+            | field          | operator | value        |
+            | status         | eq       | completed    |
+            | resolutionCode | eq       | actionLogged |
+            | version        | eq       | 2            |
+        And the stored reminder "part" should match:
+            | field   | operator | value     |
+            | status  | eq       | completed |
+            | version | eq       | 2         |
+        And the stored reminder "later" should match:
+            | field   | operator | value   |
+            | bedId   | eq       | <South> |
+            | status  | eq       | pending |
+            | version | eq       | 1       |
+        And the stored reminder "both" should match:
+            | field  | operator | value   |
+            | bedId  | eq       | <North> |
+            | status | eq       | pending |
+
+    Scenario: Other work of the crops goes with them pending, and the plan of the whole bed stays
+        Given the bed "North" has 3 growing crops of the plant called "seedlings"
+        And the gardener "lucia" has these reminders:
+            | name  | bed   | crop      | type       | day        |
+            | water | North | seedlings | watering   | 2026-12-10 |
+            | bed   | North |           | transplant | 2026-12-10 |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops     | bed   |
+            | seedlings | South |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the stored reminder "water" should match:
+            | field   | operator | value   |
+            | bedId   | eq       | <South> |
+            | status  | eq       | pending |
+            | version | eq       | 1       |
+        And the reminder "bed" should be stored as it was seeded
