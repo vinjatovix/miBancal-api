@@ -27,14 +27,14 @@ describe('access guards', () => {
     );
   });
 
-  it('accepts records of one owner', () => {
+  it('accepts records of one owner and gives back who it is', () => {
     const ownerId = randomUserId();
 
-    expect(() => ensureSameOwner([{ ownerId }, { ownerId }])).not.toThrow();
+    expect(ensureSameOwner([{ ownerId }, { ownerId }])).toBe(ownerId);
   });
 
   it('refuses records of two owners naming only the cause', () => {
-    const mixOwners = (): void =>
+    const mixOwners = (): string =>
       ensureSameOwner([
         { ownerId: randomUserId() },
         { ownerId: randomUserId() }

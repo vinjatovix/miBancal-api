@@ -14,6 +14,7 @@ import { TransplantPlantInstances } from '../../../../../../src/Contexts/Agro/Pl
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { PlantQueryMapper } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import { MongoReminderRepository } from '../../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
   createDbTestContext,
@@ -49,6 +50,7 @@ describe('the log entry of a transplant with stored gardens', () => {
       recordTransplantOnPlantInstanceTransplanted: asClass(
         RecordTransplantOnPlantInstanceTransplanted
       ),
+      reminderRepository: asClass(MongoReminderRepository).singleton(),
       transplantPlantInstances: asClass(TransplantPlantInstances)
     });
     registerEventSubscribers(context.container);

@@ -155,6 +155,39 @@ describe('DeleteReminder', () => {
       ).rejects.toBeInstanceOf(DomainForbiddenException);
     });
 
+    it.each([
+      ['the current version', [0]],
+      ['an outdated version', [7]]
+    ])(
+      'should refuse the author a finished one whose crop left for an unshared place, with %s',
+      async (_case, versions) => {
+        const reminder = ReminderMother.writtenBy(
+          {
+            createdBy: garden.editor.username,
+            updatedBy: garden.editor.username
+          },
+          ReminderMother.cropPrimitives({
+            userId: garden.owner.id,
+            bedId: garden.addBed(garden.shared).id,
+            plantInstanceIds: [
+              garden.addCrop(garden.addBed(garden.unshared)).id
+            ],
+            status: 'completed',
+            resolvedAt: ReminderMother.RESOLVED_AT
+          })
+        );
+        reminders.addToStorage(reminder);
+
+        await expect(
+          deleteAs(garden.editor, reminder, versions)
+        ).rejects.toBeInstanceOf(DomainForbiddenException);
+        reminders.assertDeleteNotCalled();
+
+        await deleteAs(garden.owner, reminder);
+        expect(reminders.getStored(reminder.id)).toBeUndefined();
+      }
+    );
+
     it('should not find it for a former editor who created it', async () => {
       const reminder = plannedBy(garden.editor.username);
       await garden.endAccess();

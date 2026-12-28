@@ -18,6 +18,7 @@ import {
   DISMISSAL_CODES,
   type DismissalCode
 } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ResolutionCode.js';
+import { SYSTEM_ACTOR } from '../../../../../src/Contexts/Agro/Reminders/domain/systemActor.js';
 import {
   OUTLOOK_ENTRIES,
   type OutlookEntry
@@ -39,6 +40,7 @@ import { BedSeeder } from '../shared/seeders/index.js';
 import {
   assertField,
   buildRequest,
+  cropIdsOf,
   gardenerNamed,
   idBehind,
   idOf,
@@ -454,7 +456,11 @@ const usernameIn = (
   world: AgroWorld,
   cell: string | undefined,
   fallback: string
-): string => (cell ? gardenerNamed(world, cell).username : fallback);
+): string => {
+  if (cell === SYSTEM_ACTOR) return SYSTEM_ACTOR;
+
+  return cell ? gardenerNamed(world, cell).username : fallback;
+};
 
 const reminderFromRow = (
   world: AgroWorld,
@@ -496,13 +502,13 @@ const reminderFromRow = (
       }),
       ...whenGiven(row.crop, (crop) => ({
         scope: 'crops' as const,
-        plantInstanceIds: [idOf(world, crop)]
+        plantInstanceIds: cropIdsOf(world, crop)
       }))
     }
   );
 };
 
-/** `creator` may be the name of a gardener or `system`. */
+/** `creator` may be the name of a gardener or `system`; `crop` may name several. */
 Given(
   'the gardener {string} has these reminders:',
   async function (this: AgroWorld, owner: string, table: DataTable) {
@@ -521,6 +527,48 @@ Then(
     assert.isNotEmpty(seeded, 'No reminder was seeded');
 
     assert.deepEqual(await storedReminders(), seeded);
+  }
+);
+
+Then(
+  /^the reminders? "(.*)" should be stored as (?:it was|they were) seeded$/,
+  async function (this: AgroWorld, names: string) {
+    const ids = new Set(
+      names.split(',').map((name) => idOf(this, name.trim()))
+    );
+    const among = (documents: readonly Document[]): Document[] =>
+      documents.filter(({ _id }) => ids.has(fromMongoId(_id)));
+    const seeded = among(seededReminders.get(this) ?? []);
+    assert.lengthOf(seeded, ids.size, 'Not every reminder was seeded');
+
+    assert.deepEqual(among(await storedReminders()), seeded);
+  }
+);
+
+/** A separated part has a random id, so its bed and its crops find it. */
+Then(
+  'the only {word} {word} reminder for the crops {string} in the bed {string} is called {string}',
+  async function (
+    this: AgroWorld,
+    status: string,
+    type: string,
+    crops: string,
+    bed: string,
+    name: string
+  ) {
+    const cropIds = cropIdsOf(this, crops);
+    const found = await reminders()
+      .find({
+        bedId: toMongoId(idOf(this, bed)),
+        plantInstanceIds: cropIds.map((id) => toMongoId(id)),
+        status: asReminderStatus(status),
+        type: asReminderType(type)
+      })
+      .toArray();
+    assert.lengthOf(found, 1, `Reminders for ${crops} in ${bed}`);
+    const [reminder] = found;
+
+    this.namedIds.set(name, fromMongoId(reminder?._id));
   }
 );
 
@@ -544,8 +592,10 @@ Then(
 
 Then(
   'the stored reminder {string} should hold no null',
-  async function (id: string) {
-    const document = await reminders().findOne({ _id: toMongoId(id) });
+  async function (this: AgroWorld, id: string) {
+    const document = await reminders().findOne({
+      _id: toMongoId(idBehind(this, id))
+    });
     assert.exists(document, `Reminder ${id} is not stored`);
     assert.isFalse(holdsNull(document), `Reminder ${id} stores a null`);
   }
@@ -563,8 +613,8 @@ Then(
 
 Then(
   'the stored reminder {string} should not have the fields {string}',
-  async function (id: string, fields: string) {
-    const reminder = await storedReminder(id);
+  async function (this: AgroWorld, id: string, fields: string) {
+    const reminder = await storedReminder(idBehind(this, id));
 
     for (const field of fields.split(',')) {
       assert.notProperty(

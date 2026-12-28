@@ -265,6 +265,52 @@ export class GardenAccess {
     );
   }
 
+  /**
+   * The ids of the crops that are, or last stood, in a place that the user can
+   * open. Crops in any status and beds in any state count, so that finished
+   * work can be judged. The crops of another owner are left out, and so are
+   * those no longer stored.
+   */
+  async cropsInOpenPlaces(
+    cropIds: readonly string[],
+    ownerId: string,
+    userId: string
+  ): Promise<ReadonlySet<string>> {
+    const stored = await this.crops.findOfAnyOwnerByIds(cropIds);
+    const crops = stored.filter((crop) => crop.userId === ownerId);
+    const openBedIds =
+      ownerId === userId || crops.length === 0
+        ? null
+        : await this.openBedIdsAmong(crops, ownerId, userId);
+
+    return new Set<string>(
+      crops
+        .filter(({ bedId }) => openBedIds === null || openBedIds.has(bedId))
+        .map(({ id }) => id)
+    );
+  }
+
+  private async openBedIdsAmong(
+    crops: readonly PlantInstance[],
+    ownerId: string,
+    userId: string
+  ): Promise<ReadonlySet<string>> {
+    const beds = await this.beds.findOfAnyOwnerByIds([
+      ...new Set(crops.map(({ bedId }) => bedId))
+    ]);
+    const openBeds = await this.openAll(
+      beds,
+      userId,
+      ({ locationId }) => locationId
+    );
+
+    return new Set<string>(
+      openBeds
+        .filter((bed) => bed.ownerId === ownerId)
+        .map(({ record }) => record.id)
+    );
+  }
+
   private async openOwnWorkedCrop(
     { bedOf }: WorkOnCrop,
     crop: PlantInstance

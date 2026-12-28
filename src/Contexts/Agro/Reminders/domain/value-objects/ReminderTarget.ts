@@ -34,6 +34,14 @@ export type CropRelease =
   | { kind: 'shrunk'; target: ReminderTarget }
   | { kind: 'emptied' };
 
+export type CropPlacement =
+  | { kind: 'unchanged' }
+  | {
+      kind: 'placed';
+      target: ReminderTarget;
+      parts: readonly ReminderTarget[];
+    };
+
 export type CropHome = Pick<CropView, 'id' | 'bedId'>;
 
 type TargetState =
@@ -49,6 +57,8 @@ type CropEntry = CropView | undefined;
 const SET_FIELD = 'plantInstanceIds';
 
 const UNTOUCHED: CropRelease = { kind: 'untouched' };
+
+const UNCHANGED: CropPlacement = { kind: 'unchanged' };
 
 const rejectSet = (rule: string): never => {
   throw new InvalidArgumentException(`${SET_FIELD} ${rule}`, {
@@ -112,6 +122,22 @@ const haveSameCrops = (
 
   return left.length === right.length && right.every((id) => held.has(id));
 };
+
+const groupedByBed = (
+  crops: readonly CropView[]
+): Map<BedId, readonly CropView[]> => {
+  const groups = new Map<BedId, CropView[]>();
+
+  for (const crop of crops) {
+    const group = groups.get(crop.bedId) ?? [];
+    group.push(crop);
+    groups.set(crop.bedId, group);
+  }
+
+  return groups;
+};
+
+const isGrowing = ({ growing }: CropView): boolean => growing;
 
 const rejectMissing = (
   requested: readonly PlantInstanceId[],
@@ -237,7 +263,7 @@ export class ReminderTarget {
       : undefined;
   }
 
-  /** Crops move: the bed a set was planned in does not tell two sets apart. */
+  /** Crops move: the bed of a set does not tell two sets apart. */
   isSameAs(other: ReminderTarget): boolean {
     if (this.state.scope === 'bed') {
       return other.scope === 'bed' && other.bedId === this.state.bedId;
@@ -263,6 +289,42 @@ export class ReminderTarget {
     return [...cropsByBed].map(([bedId, ids]) =>
       ReminderTarget.ofCrops(bedId, ids)
     );
+  }
+
+  /**
+   * One target per bed where the set still has a growing crop. This one stays
+   * in its bed while it can, or goes with the first growing crop of the set.
+   */
+  following(crops: readonly CropView[]): CropPlacement {
+    const { bedId, plantInstanceIds } = this;
+    if (plantInstanceIds === undefined) return UNCHANGED;
+
+    const views = new Map(crops.map((crop) => [crop.id, crop]));
+    const held = plantInstanceIds.map(
+      (id): CropView => views.get(id) ?? { id, bedId, growing: false }
+    );
+    const kept = held.some(isGrowing)
+      ? [...groupedByBed(held)].filter(([, group]) => group.some(isGrowing))
+      : [...groupedByBed(held)];
+    const leader = held.find(isGrowing) ?? held[0];
+    const ownBed = kept.some(([keptBed]) => keptBed === bedId)
+      ? bedId
+      : leader?.bedId;
+    const placed = kept.map(([keptBed, group]) =>
+      ReminderTarget.ofCrops(
+        keptBed,
+        group.map(({ id }) => id)
+      )
+    );
+    const target = placed.find((candidate) => candidate.bedId === ownBed);
+
+    return target === undefined || (ownBed === bedId && this.isSameAs(target))
+      ? UNCHANGED
+      : {
+          kind: 'placed',
+          target,
+          parts: placed.filter((candidate) => candidate !== target)
+        };
   }
 
   release(cropIds: readonly string[]): CropRelease {

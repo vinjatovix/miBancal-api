@@ -147,6 +147,111 @@ describe('GardenAccess', () => {
     }
   });
 
+  describe('the crops in the places that someone can open', () => {
+    const openIds = async (
+      crops: readonly PlantInstance[],
+      user: UserSessionInfo = garden.editor
+    ): Promise<string[]> => [
+      ...(await garden.gardenAccess.cropsInOpenPlaces(
+        crops.map(({ id }) => id),
+        garden.owner.id,
+        user.id
+      ))
+    ];
+
+    it('are those of the shared location among those of several', async () => {
+      const open = [
+        garden.addCrop(garden.addBed(garden.shared)),
+        garden.addCrop(garden.addBed(garden.shared))
+      ];
+      const closed = garden.addCrop(garden.addBed(garden.unshared));
+
+      expect(await openIds([open[0]!, closed, open[1]!])).toEqual(
+        open.map(({ id }) => id)
+      );
+    });
+
+    it('count a removed crop by the last bed where it stood', async () => {
+      const [shared, unshared] = [garden.shared, garden.unshared].map(
+        (location) => garden.addBed(location)
+      );
+      const [open, closed] = [shared!, unshared!].map((bed) => {
+        const crop = PlantInstanceMother.removedWith(
+          CropEndReason.HARVESTED,
+          undefined,
+          { userId: createUserId(garden.owner.id), bedId: bed.id }
+        );
+        garden.plantInstanceRepository.addToStorage(crop);
+        return crop;
+      });
+
+      expect(await openIds([open!, closed!])).toEqual([open!.id]);
+    });
+
+    it('count a deleted bed by its location', async () => {
+      const open = garden.addCrop(garden.addDeletedBed(garden.shared));
+      const closed = garden.addCrop(garden.addDeletedBed(garden.unshared));
+
+      expect(await openIds([open, closed])).toEqual([open.id]);
+    });
+
+    it('leave out a crop in a bed without location, except for its owner', async () => {
+      const crop = garden.addCrop(
+        garden.addBed(garden.shared, { locationId: null })
+      );
+
+      expect(await openIds([crop])).toEqual([]);
+      expect(await openIds([crop], garden.owner)).toEqual([crop.id]);
+    });
+
+    it('leave out a crop that is not stored and one of another owner', async () => {
+      const foreign = garden.addCrop(garden.addBed(garden.editorsOwn));
+      const unknown = PlantInstanceMother.create();
+
+      for (const user of [garden.editor, garden.owner]) {
+        expect(await openIds([foreign, unknown], user)).toEqual([]);
+      }
+    });
+
+    it('leave out a crop of the owner in a bed of someone else', async () => {
+      const crop = garden.addCrop(garden.addBed(garden.editorsOwn), {
+        userId: createUserId(garden.owner.id)
+      });
+
+      expect(await openIds([crop])).toEqual([]);
+    });
+
+    it('are all the stored ones for the owner', async () => {
+      const crops = [garden.shared, garden.unshared].map((location) =>
+        garden.addCrop(garden.addBed(location))
+      );
+
+      expect(await openIds(crops, garden.owner)).toEqual(
+        crops.map(({ id }) => id)
+      );
+    });
+
+    it('are none once the access ended', async () => {
+      const crop = garden.addCrop(garden.addBed(garden.shared));
+      await garden.endAccess();
+
+      expect(await openIds([crop])).toEqual([]);
+    });
+
+    it('take one query of accesses for many beds', async () => {
+      const crops = [garden.shared, garden.shared, garden.unshared].map(
+        (location) => garden.addCrop(garden.addBed(location))
+      );
+      garden.locationAccessRepository.calls.length = 0;
+
+      await openIds(crops);
+
+      expect(garden.locationAccessRepository.calls).toEqual([
+        'findByEditorAndLocations'
+      ]);
+    });
+  });
+
   describe('a set of records', () => {
     it('answers own and shared beds and leaves out the rest', async () => {
       const own = garden.addBed(garden.editorsOwn);

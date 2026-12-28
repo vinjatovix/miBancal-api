@@ -14,7 +14,10 @@ import type {
 import type { LocationAccess } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import type { InvitedEmailRepository } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/repositories/interfaces/InvitedEmailRepository.js';
 import type { LocationAccessRepository } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/repositories/interfaces/LocationAccessRepository.js';
-import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  type CropGrowthStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { createPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import type { SeedLotRepository } from '../../../../../../src/Contexts/Agro/SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
@@ -151,6 +154,27 @@ export const LocationSharingSeeder = (container: AppContainer) => {
       await crops().save(crop);
 
       return crop.id;
+    },
+
+    async crops(
+      bedId: string,
+      plantId: string,
+      growthStatus: CropGrowthStatus,
+      count: number
+    ): Promise<string[]> {
+      const bed = await bedOf(bedId);
+      const seeded = Array.from({ length: count }, () =>
+        PlantInstanceMother.create({
+          userId: createUserId(bed.userId),
+          bedId: createBedId(bedId),
+          plantId: createPlantId(plantId),
+          growthStatus,
+          metadata: Metadata.create(bed.metadata.createdBy)
+        })
+      );
+      await crops().saveMany(seeded);
+
+      return seeded.map(({ id }) => id);
     },
 
     async bedWithoutLocation(owner: SeededUser, name: string): Promise<string> {

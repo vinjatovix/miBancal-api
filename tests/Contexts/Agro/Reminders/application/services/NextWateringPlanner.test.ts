@@ -156,7 +156,7 @@ describe('NextWateringPlanner', () => {
       plantInstanceRepository,
       reminderRepository
     }).read(entry, ownerId);
-    const groups = remindersCompletedBy(entry, work.covered, () => false);
+    const groups = remindersCompletedBy(entry.date, work.covered, () => false);
     await completeAllBySystem(
       groups.flatMap(({ completed }) => completed),
       NOW,

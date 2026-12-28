@@ -129,6 +129,10 @@ export class MongoReminderRepository
   } {
     const patch = super.normalizePatch(diff);
 
+    if (typeof patch.set.bedId === 'string') {
+      patch.set.bedId = toMongoId(patch.set.bedId);
+    }
+
     if (Array.isArray(patch.set.plantInstanceIds)) {
       patch.set.plantInstanceIds = (patch.set.plantInstanceIds as string[]).map(
         (id) => toMongoId(id)

@@ -9,6 +9,7 @@ import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
   cropIdsOf,
   currentResponse,
+  idBehind,
   prepareRequest,
   rawCollection,
   registerCropGroup,
@@ -151,6 +152,9 @@ Then(
 Then(
   'the stored reminder {string} should hold the crops {string} in order',
   async function (this: AgroWorld, id: string, crops: string) {
-    assert.deepEqual(await storedReminderCrops(id), cropIdsOf(this, crops));
+    assert.deepEqual(
+      await storedReminderCrops(idBehind(this, id)),
+      cropIdsOf(this, crops)
+    );
   }
 );

@@ -1,5 +1,6 @@
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedType } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
+import type { CropMove } from '../../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/CropMoveFollower.js';
 import {
   TransplantPlantInstances,
   type TransplantPlantInstanceItemInput
@@ -43,6 +44,7 @@ describe('TransplantPlantInstances', () => {
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
   let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let follow: jest.Mock<Promise<void>, [CropMove]>;
   let useCase: TransplantPlantInstances;
   let plant: Plant;
 
@@ -107,6 +109,7 @@ describe('TransplantPlantInstances', () => {
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
     publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
+    follow = jest.fn<Promise<void>, [CropMove]>().mockResolvedValue();
     const eventBus: EventBus = { publish, subscribe: jest.fn() };
     plant = PlantFactory.withMinSpacing(20);
     plantRepository.addToStorage(plant);
@@ -120,6 +123,7 @@ describe('TransplantPlantInstances', () => {
       plantRepository,
       plantInstanceRepository,
       cropSpatialService: spatialService,
+      cropMoveFollower: { follow },
       unitOfWork,
       eventBus
     });
@@ -410,6 +414,62 @@ describe('TransplantPlantInstances', () => {
       expect(published.map((event) => event.aggregateId)).toEqual(
         crops.map((crop) => crop.id)
       );
+    });
+  });
+
+  describe('telling what follows the crops', () => {
+    it('tells once, inside the unit, after the crops and before the events', async () => {
+      const [origin, targetA, targetB] = [bed(), bed(), bed()];
+      const crops = [cropIn(origin, 10, 10), cropIn(origin, 60, 60)];
+      const tracedWrite = unitOfWork.trace(
+        'crop',
+        plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
+      );
+      jest
+        .spyOn(plantInstanceRepository, 'updateWithDiff')
+        .mockImplementation(tracedWrite);
+      follow.mockImplementation(
+        unitOfWork.trace('follow', (): Promise<void> => Promise.resolve())
+      );
+      publish.mockImplementation(
+        unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
+      );
+
+      await transplant([
+        itemFor(crops[0]!, targetA),
+        itemFor(crops[1]!, targetB)
+      ]);
+
+      expect(
+        unitOfWork.tracedCalls.map(({ name, insideUnit }) => [name, insideUnit])
+      ).toEqual([
+        ['crop', true],
+        ['crop', true],
+        ['follow', true],
+        ['publish', true]
+      ]);
+      const [move] = follow.mock.calls[0]!;
+      expect(move).toMatchObject({
+        ownerId: user.id,
+        cropIds: crops.map(({ id }) => id)
+      });
+      expect(move.on.toString()).toBe(DAY);
+      const [events] = publish.mock.calls[0]!;
+      expect(
+        new Set(events.map(({ occurredAt }) => occurredAt.getTime()))
+      ).toEqual(new Set([move.at.getTime()]));
+    });
+
+    it('tells nothing of a refused transplant', async () => {
+      const crop = cropIn(bed(), 10, 10);
+
+      await expect(
+        transplant([{ ...itemFor(crop, bed()), version: crop.version + 1 }])
+      ).rejects.toThrow(DomainStaleVersionException);
+      await expect(
+        transplant([itemFor(crop, bed(), { x: 500, y: 50 })])
+      ).rejects.toThrow(DomainConflictException);
+      expect(follow).not.toHaveBeenCalled();
     });
   });
 

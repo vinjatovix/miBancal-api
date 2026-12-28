@@ -17,6 +17,7 @@ import type { PlantLikeRepository } from '../../../Contexts/Agro/PlantLikes/doma
 import type { PlantLikesCounterConsumer } from '../../../Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import type { PlantLikesCounterRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import type { PlantRepository } from '../../../Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
+import type { AlignRemindersOnCropTransplantedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/AlignRemindersOnCropTransplantedConsumer.js';
 import type { DismissRemindersOnBedDeletedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import type { DismissRemindersOnBedEmptiedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import type { DismissRemindersOnCropRemovedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
@@ -24,6 +25,7 @@ import type { UpdateRemindersOnWorkLoggedConsumer } from '../../../Contexts/Agro
 import type { LoggedWorkLedger } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import type { LoggedWorkReader } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import type { NextWateringPlanner } from '../../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
+import type { RemindersFollowCrops } from '../../../Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import type { ReminderRepository } from '../../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
 import type { AuthRepository } from '../../../Contexts/Auth/domain/repositories/interfaces/AuthRepository.js';
 import type { EraseDueAccounts } from '../../../Contexts/PersonalData/application/index.js';
@@ -91,6 +93,8 @@ export type ConsumerContainerCradle = {
   dismissRemindersOnCropRemovedConsumer: DismissRemindersOnCropRemovedConsumer;
   dismissRemindersOnBedDeletedConsumer: DismissRemindersOnBedDeletedConsumer;
   dismissRemindersOnBedEmptiedConsumer: DismissRemindersOnBedEmptiedConsumer;
+  remindersFollowCrops: RemindersFollowCrops;
+  alignRemindersOnCropTransplantedConsumer: AlignRemindersOnCropTransplantedConsumer;
   loggedWorkReader: LoggedWorkReader;
   loggedWorkLedger: LoggedWorkLedger;
   nextWateringPlanner: NextWateringPlanner;

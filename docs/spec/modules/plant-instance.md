@@ -118,6 +118,7 @@ Seedlings sown in a seedbed are moved to a garden bed, possibly in another locat
 - **Sowing-day bound**: once transplanted, a sowing-day correction (`PATCH`, single or batch) may not be later than the **first** transplant (same day allowed); neither may a bought seedling's `plantedAt`.
 - **Thinning/Discarding:** a seedling discarded when thinning or pricking out is removed with the reason `thinned`; it counts as germinated in its lot's ratio, as it sprouted in the seedbed.
 - **Cultivation log**: each committed move automatically records a `transplant` entry in the cultivation log for that crop with its date, destination bed, origin bed and location. Hardening off remains out of scope.
+- **Reminders** ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations)): the pending reminders of the crops go with them in the same transaction, divided by bed when only some crops move, and the `transplant` reminders that the move fulfils are completed ([reminders.md §6](./reminders.md#6-cascading-invalidation-rules)). `TransplantPlantInstances` calls the port `CropMoveFollower`, so this module imports nothing of the reminders. A refused transplant changes no reminder.
 
 ---
 
@@ -267,7 +268,7 @@ Spatial validation is delegated to SpatialService.
 
 ## 7.3 PlantInstance → Events
 
-- `plant-instance.transplanted` ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): recorded by `transplantTo`, one per moved crop, staged in the outbox in the same transaction as the move. Payload `{ plantInstanceId, ownerId, fromBedId, toBedId, transplantedAt, transplantedBy }`; partition key `plantInstanceId`. Consumer: `bed-emptied-reminder-dismissal` ([Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion), see event-bus.md).
+- `plant-instance.transplanted` ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): recorded by `transplantTo`, one per moved crop, staged in the outbox in the same transaction as the move. Payload `{ plantInstanceId, ownerId, fromBedId, toBedId, transplantedAt, transplantedBy }`; partition key `plantInstanceId`. Consumers: `bed-emptied-reminder-dismissal` ([Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion)) and `crop-transplanted-reminder-alignment` ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations)), see event-bus.md.
 - `plant-instance.removed` ([Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion)): recorded by `markAsRemoved`, one per removed crop and only when the removal is accepted, staged in the outbox in the same transaction as the single or batch removal. Payload `{ plantInstanceId, ownerId, bedId, reason, removedAt, removedBy }`, where `bedId` (Iteration 82) is the bed the crop was in when removed; partition key `plantInstanceId`. Consumers: `crop-removed-reminder-dismissal` and `bed-emptied-reminder-dismissal` (see event-bus.md). Not recorded by the bed-deletion cascade, which writes outside the aggregate.
 - other events modify or annotate state over time (future)
 - PlantInstance does not own event logic

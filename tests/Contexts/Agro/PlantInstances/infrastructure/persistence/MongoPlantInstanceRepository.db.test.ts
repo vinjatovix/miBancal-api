@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { asClass } from 'awilix';
-import type { Db } from 'mongodb';
+import { Collection, type Db } from 'mongodb';
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import { up as moveToSowingDays } from '../../../../../../migrations/scripts/20261124120000-plant-instances-sown-at.js';
 import { up as indexTransplantSources } from '../../../../../../migrations/scripts/20261206120000-plant-instances-transplant-source-index.js';
@@ -1112,6 +1112,70 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       await expect(
         repository.findOwnedById(PlantInstanceMother.create().id, crop.userId)
       ).resolves.toBeNull();
+    });
+  });
+
+  describe('a set of crops in any status', () => {
+    const idsOf = (crops: readonly PlantInstance[]): string[] =>
+      crops.map(({ id }) => id).sort((a, b) => a.localeCompare(b));
+
+    it('returns growing and removed crops, only those of the owner when one is given', async () => {
+      const userId = randomUserId();
+      const growing = PlantInstanceMother.create({ userId });
+      const removed = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED,
+        undefined,
+        { userId }
+      );
+      const foreign = PlantInstanceMother.create();
+      await repository.saveMany([growing, removed, foreign]);
+      const ids = [
+        growing.id,
+        growing.id,
+        removed.id,
+        foreign.id,
+        randomPlantInstanceId()
+      ];
+
+      expect(idsOf(await repository.findOwnedByIds(ids, userId))).toEqual(
+        idsOf([growing, removed])
+      );
+      expect(idsOf(await repository.findOfAnyOwnerByIds(ids))).toEqual(
+        idsOf([growing, removed, foreign])
+      );
+    });
+
+    it('returns nothing without asking the database when no crop is given', async () => {
+      const find = jest.spyOn(Collection.prototype, 'find');
+
+      try {
+        expect(await repository.findOwnedByIds([], randomUserId())).toEqual([]);
+        expect(await repository.findOfAnyOwnerByIds([])).toEqual([]);
+        expect(find).not.toHaveBeenCalled();
+      } finally {
+        find.mockRestore();
+      }
+    });
+
+    it('sees a crop where the transaction it runs in moved it', async () => {
+      const crop = PlantInstanceMother.create();
+      const before = crop.toPrimitives();
+      await repository.save(crop);
+      const bedId = randomBedId();
+      const [owned, ofAnyOwner] = await context.container
+        .resolve<UnitOfWork>('unitOfWork')
+        .run(async () => {
+          await repository.updateWithDiff(before, { ...before, bedId });
+          const byOwner = await repository.findOwnedByIds(
+            [crop.id],
+            crop.userId
+          );
+
+          return [byOwner, await repository.findOfAnyOwnerByIds([crop.id])];
+        });
+
+      expect(owned?.map((found) => found.bedId)).toEqual([bedId]);
+      expect(ofAnyOwner?.map((found) => found.bedId)).toEqual([bedId]);
     });
   });
 

@@ -31,6 +31,10 @@ import type {
   BatchSpatialItem,
   CropSpatialService
 } from '../../domain/services/CropSpatialService.js';
+import type {
+  CropMove,
+  CropMoveFollower
+} from '../interfaces/CropMoveFollower.js';
 import { assertBatchVersions } from './assertBatchVersions.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import { openBatchCrops } from './openBatchCrops.js';
@@ -53,6 +57,7 @@ export type TransplantPlantInstancesDependencies = {
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
   cropSpatialService: CropSpatialService;
+  cropMoveFollower: CropMoveFollower;
   unitOfWork: UnitOfWork;
   eventBus: EventBus;
 };
@@ -66,6 +71,14 @@ type RequestedMove = {
 type PlannedMove = RequestedMove & {
   current: PlantInstancePrimitives;
   target: Bed;
+};
+
+type MoveSignature = Pick<CropMove, 'on' | 'at'> & { actingUser: string };
+
+type CommittedMoves = Omit<CropMove, 'cropIds'> & {
+  moves: PlannedMove[];
+  touchedBeds: Bed[];
+  events: DomainEvent[];
 };
 
 const siteOf = (bed: Bed): CropSite => ({
@@ -101,6 +114,7 @@ export class TransplantPlantInstances {
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly cropSpatialService: CropSpatialService;
+  private readonly cropMoveFollower: CropMoveFollower;
   private readonly unitOfWork: UnitOfWork;
   private readonly eventBus: EventBus;
 
@@ -110,6 +124,7 @@ export class TransplantPlantInstances {
     plantRepository,
     plantInstanceRepository,
     cropSpatialService,
+    cropMoveFollower,
     unitOfWork,
     eventBus
   }: TransplantPlantInstancesDependencies) {
@@ -118,6 +133,7 @@ export class TransplantPlantInstances {
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.cropSpatialService = cropSpatialService;
+    this.cropMoveFollower = cropMoveFollower;
     this.unitOfWork = unitOfWork;
     this.eventBus = eventBus;
   }
@@ -134,18 +150,30 @@ export class TransplantPlantInstances {
     });
     const requested = this.requestedMoves(input.items, cropsMap);
     const openedBeds = await this.openBeds(requested, user.id);
-    ensureSameOwner([...openedCrops, ...openedBeds]);
+    const ownerId = ensureSameOwner([...openedCrops, ...openedBeds]);
+    const at = new Date();
     const beds = new Map<string, Bed>(
       openedBeds.map(({ record }) => [record.id, record])
     );
     assertBatchVersions(input.items, cropsMap);
 
-    const planned = this.moveCrops(requested, beds, on, user.username);
+    const planned = this.moveCrops(requested, beds, {
+      on,
+      at,
+      actingUser: user.username
+    });
     await this.checkTargetBeds(planned);
 
     // Pulled before `run` because the unit of work may retry its callback.
     const events = planned.flatMap(({ crop }) => crop.pullDomainEvents());
-    const outcomes = await this.commit(planned, [...beds.values()], events);
+    const outcomes = await this.commit({
+      moves: planned,
+      touchedBeds: [...beds.values()],
+      events,
+      ownerId,
+      on,
+      at
+    });
 
     planned.forEach(({ crop }, index) => {
       crop.syncVersion(outcomes[index] ?? 'written');
@@ -189,11 +217,8 @@ export class TransplantPlantInstances {
   private moveCrops(
     moves: RequestedMove[],
     beds: ReadonlyMap<string, Bed>,
-    on: CalendarDate,
-    actingUser: string
+    { on, at, actingUser }: MoveSignature
   ): PlannedMove[] {
-    const at = new Date();
-
     return moves.map((move) => {
       const origin = this.bedFrom(beds, move.crop.bedId);
       const target = this.bedFrom(beds, move.item.bedId);
@@ -271,11 +296,14 @@ export class TransplantPlantInstances {
     };
   }
 
-  private async commit(
-    moves: PlannedMove[],
-    touchedBeds: Bed[],
-    events: DomainEvent[]
-  ): Promise<WriteOutcome[]> {
+  private async commit({
+    moves,
+    touchedBeds,
+    events,
+    ownerId,
+    on,
+    at
+  }: CommittedMoves): Promise<WriteOutcome[]> {
     return this.unitOfWork.run(async () => {
       const outcomes: WriteOutcome[] = [];
       // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
@@ -293,6 +321,12 @@ export class TransplantPlantInstances {
           )
         );
       }
+      await this.cropMoveFollower.follow({
+        ownerId,
+        cropIds: moves.map(({ crop }) => crop.id),
+        on,
+        at
+      });
       await this.eventBus.publish(events);
 
       return outcomes;

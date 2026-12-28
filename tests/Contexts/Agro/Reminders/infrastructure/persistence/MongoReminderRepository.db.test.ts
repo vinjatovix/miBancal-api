@@ -1088,6 +1088,93 @@ describe('MongoReminderRepository', () => {
     });
   });
 
+  describe('following crops to another bed', () => {
+    const movedTo = async (
+      reminder: Reminder,
+      bedId: string
+    ): Promise<MongoReminderDocument | null> => {
+      await repository.create(reminder);
+      await repository.updateWithDiff(reminder.toPrimitives(), {
+        ...reminder.toPrimitives(),
+        bedId
+      });
+
+      return storedDocument(reminder.id);
+    };
+
+    const expectUuidBinary = (value: unknown): void => {
+      expect(value).toBeInstanceOf(Binary);
+      expect((value as Binary).sub_type).toBe(Binary.SUBTYPE_UUID);
+    };
+
+    it('should store the new bed as a UUID binary that the lists find', async () => {
+      const ownerId = randomUserId();
+      const [from, to] = [randomBedId(), randomBedId()];
+      const reminder = ReminderMother.forCrops(
+        from,
+        [randomPlantInstanceId()],
+        { userId: ownerId }
+      );
+
+      const document = await movedTo(reminder, to);
+
+      expectUuidBinary(document?.bedId);
+      expect(
+        await listedIds(ownerId, { filter: { bedId: { eq: to } } })
+      ).toEqual([reminder.id]);
+      expect(
+        await listedIds(ownerId, { filter: { bedId: { eq: from } } })
+      ).toEqual([]);
+      expect(
+        await idsWithin({ sharedBeds: [{ ownerId, bedIds: [to] }] })
+      ).toEqual([reminder.id]);
+      expect(
+        await idsWithin({ sharedBeds: [{ ownerId, bedIds: [from] }] })
+      ).toEqual([]);
+    });
+
+    it('should let the pending search of a bed find the changed bed', async () => {
+      const userId = randomUserId();
+      const [from, to] = [randomBedId(), randomBedId()];
+      const reminder = ReminderMother.forBed(from, { userId });
+
+      const document = await movedTo(reminder, to);
+
+      expectUuidBinary(document?.bedId);
+      expect(idsOf(await repository.findPendingForBed(userId, to))).toEqual([
+        reminder.id
+      ]);
+      expect(await repository.findPendingForBed(userId, from)).toEqual([]);
+    });
+
+    it('should read the reminders of a thousand crops from an index, never the whole collection', async () => {
+      const userId = randomUserId();
+      const cropIds = Array.from({ length: 1000 }, () =>
+        randomPlantInstanceId()
+      );
+      await reminders().insertMany(
+        Array.from({ length: 3000 }, (_, index) => {
+          const cropId = cropIds[index];
+
+          return reminderPersistenceMapper.toMongoDocument(
+            ReminderMother.pendingForCrop({
+              userId,
+              ...(cropId !== undefined && { plantInstanceIds: [cropId] })
+            })
+          );
+        })
+      );
+
+      const { stages } = await executionOfTheOnlyFind('reminders', () =>
+        repository.findPendingForCrops(userId, cropIds)
+      );
+
+      const names = stages.map(({ stage }) => stage);
+      expect(names).toContain('IXSCAN');
+      expect(names).not.toContain('COLLSCAN');
+    });
+  });
+
   describe('releasing crops', () => {
     const releaseRetrying = async (
       userId: string,

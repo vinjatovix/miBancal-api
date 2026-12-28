@@ -143,6 +143,31 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     return Promise.resolve(instance ? detached(instance) : null);
   }
 
+  findOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]> {
+    this.anyOwnerQueries.push([...ids]);
+
+    return Promise.resolve(this.storedAmong(ids));
+  }
+
+  readonly ownedByIdsQueries: Array<{ ids: string[]; userId: string }> = [];
+
+  findOwnedByIds(
+    ids: readonly string[],
+    userId: string
+  ): Promise<PlantInstance[]> {
+    this.ownedByIdsQueries.push({ ids: [...ids], userId });
+
+    return Promise.resolve(
+      this.storedAmong(ids).filter((crop) => crop.userId === userId)
+    );
+  }
+
+  private storedAmong(ids: readonly string[]): PlantInstance[] {
+    return Array.from(this.storage.values())
+      .filter((crop) => ids.includes(crop.id))
+      .map(detached);
+  }
+
   readonly ownedByIdQueries: Array<{ id: string; userId: string }> = [];
 
   findOwnedById(id: string, userId: string): Promise<Nullable<PlantInstance>> {

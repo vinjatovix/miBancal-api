@@ -49,6 +49,21 @@ const moveOf = (
   ...overrides
 });
 
+describe('the moves of a crop on one day', () => {
+  it.each<[string, string[], number]>([
+    ['never moved', [], 0],
+    ['moved once that day', ['2026-04-15'], 1],
+    ['moved twice that day', ['2026-04-15', '2026-04-15'], 2],
+    ['moved also on other days', ['2026-04-14', '2026-04-15', '2026-04-16'], 1],
+    ['moved only on other days', ['2026-04-14', '2026-04-16'], 0]
+  ])('are counted for a crop that %s', (_case, days, count) => {
+    const beds = [randomBedId(), ...days.map(() => randomBedId())];
+    const crop = PlantInstanceMother.withTransplants(beds, days);
+
+    expect(crop.movesOn(day('2026-04-15'))).toBe(count);
+  });
+});
+
 describe('PlantInstance transplantTo', () => {
   describe('a successful move', () => {
     it('takes the target bed and position and keeps the crop identity and details', () => {

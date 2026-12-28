@@ -31,6 +31,15 @@ The owner of a location can now let other people edit it. A request can therefor
 
 `GardenAccess` still decides every permission. The second point is a default of the flow. The owner saw it on 2026-12-27, in the pause before the implementation, and decided to implement with it.
 
+## Note of 2026-12-27: finished reminders of crops that left
+
+[Iteration 94e](../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations) keeps a completed or dismissed reminder in the bed where the work was done, also when its crops leave. Two places then count:
+
+- The bed decides who reads it, in the list and by its id.
+- The places of its crops decide which editor changes, reopens or deletes it. `GardenAccess.cropsInOpenPlaces` says which crops are, or last stood, in a place that the editor can open. One crop out of their reach is enough for a `403`. The owner of the garden is never checked.
+
+A reopening repeats that check inside its transaction, because it takes the reminder to the bed of its crops.
+
 ## Consequences
 
 - **Gained**: Repositories, indexes, events and consumers did not change. Everything created in a garden belongs to its owner.

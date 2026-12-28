@@ -185,6 +185,17 @@ export class MongoPlantInstanceRepository
     return this.findById(id);
   }
 
+  async findOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]> {
+    return this.findInAnyStatus(ids);
+  }
+
+  async findOwnedByIds(
+    ids: readonly string[],
+    userId: string
+  ): Promise<PlantInstance[]> {
+    return this.findInAnyStatus(ids, { userId: toMongoId(userId) });
+  }
+
   async findOwnedById(
     id: string,
     userId: string
@@ -383,6 +394,25 @@ export class MongoPlantInstanceRepository
     );
 
     return result.modifiedCount;
+  }
+
+  private async findInAnyStatus(
+    ids: readonly string[],
+    owner: UnknownRecord = {}
+  ): Promise<PlantInstance[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoPlantInstanceDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          ...owner
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((doc) => this.toDomain(doc));
   }
 
   private listedCropsFilter({

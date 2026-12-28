@@ -141,7 +141,7 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
   ): Promise<AppliedLogContext> {
     const laterWork = await this.laterWork(entry, work);
     const served = await this.alreadyServed(entry, work, laterWork);
-    const groups = remindersCompletedBy(entry, work.covered, ({ id }) =>
+    const groups = remindersCompletedBy(entry.date, work.covered, ({ id }) =>
       served.has(id)
     );
     const completedReminders = await completeAllBySystem(
