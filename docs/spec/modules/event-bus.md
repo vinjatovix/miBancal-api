@@ -195,8 +195,8 @@ Every message published to the Event Bus is wrapped in a structured envelope to 
 }
 ```
 
-- **Evolution beyond Envelope Versioning:** While the `"version"` field inside the JSON envelope serves as a fast-routing metadata parameter, the production target state mandates the integration of an official **Schema Registry** (e.g., Confluent Schema Registry or Apicurio Registry) enforcing schemas via **JSON Schema**, **Apache Avro**, or **Protocol Buffers**.
-- **Compatibility Constraints:** The Schema Registry MUST enforce either `BACKWARD` or `FULL` compatibility rules at the broker level to prevent "poison pill" payloads from crashing downstream consumer systems.
+- **No schema registry (decided 2026-12-28):** the producers and the consumers live in this repository, and each payload is checked with its Zod schema when it is read, so a registry adds a service without a benefit. It is studied again if another repository reads the events ([discarded ideas](../../risks-and-opportunities.md#not-worth-it-now)).
+- **Compatible changes:** a new version of a payload has to be readable by the consumers that are already deployed, or the consumer is deployed first.
 
 ---
 
