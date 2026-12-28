@@ -18,41 +18,50 @@ Legend:
 
 A later review declared not blocking, a condition to open the application to the public, a source that was not found and an idea for the future do not count as something left. `npm run lint:conventions` checks that the statuses, the table, "Next up" and the links agree.
 
-| Phase                       | Iterations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Status |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
-| 0 — Core Architecture       | 1–19b ✅                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | ✅     |
-| 1 — Spatial Engine Prep     | 20, 21, 23, 24 ✅ · 22 🟡 (soft deletion: the schema of beds and crops is not unified)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 🟡     |
-| 2 — Identity & Access       | 25–30b ✅ · 30c 🟡 (sessions kept in the database: delivered, release checks pending) · 30d ⬜ (proposal, unscheduled: see the devices with an open session)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 🟡     |
-| 3 — Taxonomy & Social       | 31, 33, 34 ✅ · 32 🟡 (no route to delete a family)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 🟡     |
-| 4 — Botanical Enhancements  | 35, 37, 38 ✅ · 36 ⬜ (southern-hemisphere shift) · 38b ⬜ (proposal, unscheduled: limit propagation methods to a known list)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 🟡     |
-| 5 — Organics & Diagnostics  | 39–41b ✅ · 42 ⬜ (no dilution calculator)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 🟡     |
-| 6 — Observability           | 43 ✅ (logs to Loki, local stack) · 43b ✅ (request, outbox and retry/DLQ metrics to Prometheus with dashboard and alerts, local stack) · 43c ✅ (request-to-consumer traces in Tempo with links to logs, local stack) · 44 ✅ (masking of logs and spans) · 45 ✅ (OpenTelemetry → Grafana stack, [ADR 0006](adr/0006-opentelemetry-and-grafana-observability.md)) · 45f ✅ (alert on consumer rebalance loops) · 45g ✅ (attacks and unusual requests) · 45h ✅ (JSON 404 for unknown paths) · 45i ✅ (heavy readers and crawlers) · 45j ✅ (sensitive account changes) · 45l ✅ (daily alert on the email quota) · 45n 🟡 (restart of a stopped consumer: delivered, alert upload and restart check pending) · 45a, 45k, 45m, 45o, 45p ⬜ (proposals, unscheduled: logger package, browser reports, alert when the email quota is spent, alert on repeated Kafka outages, spaced attempts when the database is unavailable at start)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 🟡     |
-| 7 — Distributed Event Bus   | 45b, 45c, 45d, 46, 47 ✅ · 48 ✅ (Change Stream tailer) · 48b ✅ (watchdog self-exit) · 49 ✅ (Kafka routing by partition key) · 49b ✅ (local Kafka web UI) · 50 ✅ (consumer idempotence TTL: first Kafka consumer live) · 50b ✅ (consumer dispatch registry and fan-out) · 51 ✅ (progressive retry and DLQ) · 51b ✅ (async bed-deletion crop cascade) · 51c ✅ (consumer seam hardening) · 51d ✅ (cascade location deletion to greenhouses and beds) · 51e ✅ (never skip the first message of an unread partition) · 51f ✅ (never lose a domain event in silence) · 51g ✅ (database backups and recovery) · 51h ⬜ (proposal, unscheduled: repeat after a recovery what the copy does not have) · 45e ⬜ (hygiene cleanup)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 🟡     |
-| 8 — Seed Lots & Germination | 52 ✅ (seed lots, sowing holes and germination ratio; replaces the former 52–55 and 76, which counted seeds)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | ✅     |
-| 9 — Spatial Engine Core     | 56, 59 ✅ · 58a ✅ (bed shape, branch `119-round-bed-shape`; folds in 65) · 58c ✅ (greenhouses on the layout, branch `127-layout-greenhouses`) · 58d ✅ (causes of the 409 conflicts of a bed update, branch `121-bed-conflict-causes`) · 58e ✅ (bed copies and non-unique bed names, branch `122-bed-copies`) · 58f ✅ (sowing hole and seed lot in the layout, branch `123-layout-crop-hole-lot`) · 58g ✅ (moving pots and seedbeds between locations, branch `141-bed-relocation-semantics`) · 57, 58b, 60 ⬜ (SFG snap, volume of a container, spacing as a warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 🟡     |
-| 10 — Microclimates          | 61–64 ⬜ (no `shadeZones` or `sunExposure`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | ⬜     |
-| 11 — Interactive Layout API | 65 ✅ (delivered in 58a) · 66–69 ⬜ (layout simulation, layout save, its cached warnings and its event)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 🟡     |
-| 12 — Cultivation Logs       | 70–72 ✅ (append-only cultivation log, species of a bed entry, endpoints on branch `134-cultivation-log-endpoints`) · 72b ✅ (deleted bed and crop names, branch `139-historical-log-entities`) · 72c ✅ (anomaly and treatment target contract, branch `140-anomaly-treatment-target-openapi`) · 73 ⬜ (soil analysis)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 🟡     |
-| 13 — Nurseries & Analytics  | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ✅ (transplant between beds and locations) · 77, 78 ⬜ (no `occupancy`; the former 76 is part of 52)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 🟡     |
-| 14 — Reminders Engine       | 79 ✅ (stateful reminders, their CRUD and their final shape) · 80 ✅ (reminders that follow the cultivation log) · 81–82b ✅ (dismissal on crop removal and bed deletion, reminders for a set of crops) · 82c ⬜ (proposal, unscheduled: keep watering beds without crops) · 83, 84, 84b, 84c ✅ (weather forecast, fetch deduplication, durable history, agronomic variables) · 84d, 84e, 84f ✅ (thermal profiles, curated baselines, crop thermal progress) · 84g, 84h, 84i ✅ (spring emergence windows for pests, favourable weather conditions, crop risks in the outlook) · 84j, 84k, 84l ✅ (generic GDD removed, five-year climatology, bought seedlings) · 84m ✅ (item of a batch named in crop rule errors) · 84n, 84o, 84p, 84q ✅ (plant susceptibility lists, one-shot weather run, disease sheets split by organism, consistent plant anomaly links) · 84r ⬜ (proposal: treatment reminders driven by the weather) · 84s, 84t, 84u, 84v ✅ (anomaly alert summary, crop batch contract for the plan editor, batch catalogue reads for the location layout, crops in the location layout) · 84w, 84x, 84y ✅ (crop removal with a reason and ended-crop history, the day each crop entered its bed in the layout, every flight of the season in pest emergence windows) · 84z–84ac ✅ (every flight curated, risk season and infection events, weather risks for the remaining diseases and pests, optional humid hours and open temperature bands) · 85, 86 ⬜ (waterings that wait for the rain) · 87 🟡 (companions by genus, family and broadcast: the spatial evaluation engine is pending) · 88–90b ✅ (id filter delivered by 84u, genus, slug, legacy plant slugs) | 🟡     |
-| GDPR                        | 91–93 ✅ (account deletion, personal data export, terms acceptance at sign-up)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | ✅     |
-| Shared Locations            | 94 ✅ (share a location with other users who can edit it, branch `144-share-location`) · 94b ✅ (share its log, reminders and alerts, branch `162-shared-work-log`) · 94e 🟡 (the pending reminders of a crop follow it when it is transplanted, branch `164-reminders-follow-crops`: the release is left, with a new count before and after it and the notice to the front end) · 94c 🟡 (hand over beds and plants to it, branch `168-hand-over-to-shared-garden`: the release is left, with the front end first) · 94d, 94f ⬜ (proposals, unscheduled: hide unshared places in the history of a crop, mark the finished reminders that an editor cannot change)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 🟡     |
+| Phase                       | Iterations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Status |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 0 — Core Architecture       | 1–19b ✅                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | ✅     |
+| 1 — Spatial Engine Prep     | 20, 21, 23, 24 ✅ · 22 🟡 (soft deletion: the schema of beds and crops is not unified)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 🟡     |
+| 2 — Identity & Access       | 25–30b ✅ · 30c 🟡 (sessions kept in the database: delivered, release checks pending) · 30d ⬜ (proposal, unscheduled: see the devices with an open session)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 🟡     |
+| 3 — Taxonomy & Social       | 31, 33, 34 ✅ · 32 🟡 (no route to delete a family)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 🟡     |
+| 4 — Botanical Enhancements  | 35, 37, 38 ✅ · 36 ⬜ (southern-hemisphere shift) · 38b ⬜ (proposal, unscheduled: limit propagation methods to a known list)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 🟡     |
+| 5 — Organics & Diagnostics  | 39–41b ✅ · 42 ⬜ (no dilution calculator)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 🟡     |
+| 6 — Observability           | 43 ✅ (logs to Loki, local stack) · 43b ✅ (request, outbox and retry/DLQ metrics to Prometheus with dashboard and alerts, local stack) · 43c ✅ (request-to-consumer traces in Tempo with links to logs, local stack) · 44 ✅ (masking of logs and spans) · 45 ✅ (OpenTelemetry → Grafana stack, [ADR 0006](adr/0006-opentelemetry-and-grafana-observability.md)) · 45f ✅ (alert on consumer rebalance loops) · 45g ✅ (attacks and unusual requests) · 45h ✅ (JSON 404 for unknown paths) · 45i ✅ (heavy readers and crawlers) · 45j ✅ (sensitive account changes) · 45l ✅ (daily alert on the email quota) · 45n 🟡 (restart of a stopped consumer: delivered, alert upload and restart check pending) · 45q ⬜ (latency targets by kind of route) · 45a, 45k, 45m, 45o, 45p ⬜ (proposals, unscheduled: logger package, browser reports, alert when the email quota is spent, alert on repeated Kafka outages, spaced attempts when the database is unavailable at start)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 🟡     |
+| 7 — Distributed Event Bus   | 45b, 45c, 45d, 46, 47 ✅ · 48 ✅ (Change Stream tailer) · 48b ✅ (watchdog self-exit) · 49 ✅ (Kafka routing by partition key) · 49b ✅ (local Kafka web UI) · 50 ✅ (consumer idempotence TTL: first Kafka consumer live) · 50b ✅ (consumer dispatch registry and fan-out) · 51 ✅ (progressive retry and DLQ) · 51b ✅ (async bed-deletion crop cascade) · 51c ✅ (consumer seam hardening) · 51d ✅ (cascade location deletion to greenhouses and beds) · 51e ✅ (never skip the first message of an unread partition) · 51f ✅ (never lose a domain event in silence) · 51g ✅ (database backups and recovery) · 51h ⬜ (proposal, unscheduled: repeat after a recovery what the copy does not have) · 45e ⬜ (hygiene cleanup) · 51i ⬜ (proposal, unscheduled: migrations outside the start of the API)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 🟡     |
+| 8 — Seed Lots & Germination | 52 ✅ (seed lots, sowing holes and germination ratio; replaces the former 52–55 and 76, which counted seeds) · 52b, 52c ⬜ (several seeds in one hole of an open bed, germination that counts what the gardener sees) · 52d ⬜ (proposal, unscheduled: sowing in rows or broadcast) · 52e ⬜ (proposal, unscheduled: warn before a seed lot loses its strength)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 🟡     |
+| 9 — Spatial Engine Core     | 56, 59 ✅ · 58a ✅ (bed shape, branch `119-round-bed-shape`; folds in 65) · 58c ✅ (greenhouses on the layout, branch `127-layout-greenhouses`) · 58d ✅ (causes of the 409 conflicts of a bed update, branch `121-bed-conflict-causes`) · 58e ✅ (bed copies and non-unique bed names, branch `122-bed-copies`) · 58f ✅ (sowing hole and seed lot in the layout, branch `123-layout-crop-hole-lot`) · 58g ✅ (moving pots and seedbeds between locations, branch `141-bed-relocation-semantics`) · 57, 58b, 60 ⬜ (SFG snap, volume of a container, spacing as a warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 🟡     |
+| 10 — Microclimates          | 61–64 ⬜ (no `shadeZones` or `sunExposure`; 62b and 63b are proposals, unscheduled: sun and shade from the orientation, templates of companion plants)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | ⬜     |
+| 11 — Interactive Layout API | 65 ✅ (delivered in 58a) · 66–69 ⬜ (layout simulation, layout save, its cached warnings and its event)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 🟡     |
+| 12 — Cultivation Logs       | 70–72 ✅ (append-only cultivation log, species of a bed entry, endpoints on branch `134-cultivation-log-endpoints`) · 72b ✅ (deleted bed and crop names, branch `139-historical-log-entities`) · 72c ✅ (anomaly and treatment target contract, branch `140-anomaly-treatment-target-openapi`) · 73 ⬜ (soil analysis) · 72d, 72e ⬜ (entries for a set of crops, harvest totals)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 🟡     |
+| 13 — Nurseries & Analytics  | 74a ✅ (bed environment and type) · 74 ✅ (seedbeds as beds, sowing dates) · 75 ✅ (transplant between beds and locations) · 77, 78 ⬜ (no `occupancy`; the former 76 is part of 52) · 74b ⬜ (cell trays)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 🟡     |
+| 14 — Reminders Engine       | 79 ✅ (stateful reminders, their CRUD and their final shape) · 80 ✅ (reminders that follow the cultivation log) · 81–82b ✅ (dismissal on crop removal and bed deletion, reminders for a set of crops) · 82c ⬜ (proposal, unscheduled: keep watering beds without crops) · 83, 84, 84b, 84c ✅ (weather forecast, fetch deduplication, durable history, agronomic variables) · 84d, 84e, 84f ✅ (thermal profiles, curated baselines, crop thermal progress) · 84g, 84h, 84i ✅ (spring emergence windows for pests, favourable weather conditions, crop risks in the outlook) · 84j, 84k, 84l ✅ (generic GDD removed, five-year climatology, bought seedlings) · 84m ✅ (item of a batch named in crop rule errors) · 84n, 84o, 84p, 84q ✅ (plant susceptibility lists, one-shot weather run, disease sheets split by organism, consistent plant anomaly links) · 84r ⬜ (proposal: treatment reminders driven by the weather) · 84s, 84t, 84u, 84v ✅ (anomaly alert summary, crop batch contract for the plan editor, batch catalogue reads for the location layout, crops in the location layout) · 84w, 84x, 84y ✅ (crop removal with a reason and ended-crop history, the day each crop entered its bed in the layout, every flight of the season in pest emergence windows) · 84z–84ac ✅ (every flight curated, risk season and infection events, weather risks for the remaining diseases and pests, optional humid hours and open temperature bands) · 85, 86 ⬜ (waterings that wait for the rain) · 87 🟡 (companions by genus, family and broadcast: the spatial evaluation engine is pending) · 88–90b ✅ (id filter delivered by 84u, genus, slug, legacy plant slugs) · 80b, 80c, 80d ⬜ (completing a reminder records the work, undo of both, reminders that repeat) · 84ad, 86b, 87b ⬜ (proposals, unscheduled: compare a plan with past years, litres of a watering, what to plant next to a crop) | 🟡     |
+| 15 — Homemade Products      | 95, 96, 96b ⬜ (recipe editor role, catalog of preserves, liqueurs, infused oils and seasonings linked to plants, first recipes) · 97 ⬜ (proposal, unscheduled: batches of each gardener)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | ⬜     |
+| GDPR                        | 91–93 ✅ (account deletion, personal data export, terms acceptance at sign-up)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | ✅     |
+| Shared Locations            | 94 ✅ (share a location with other users who can edit it, branch `144-share-location`) · 94b ✅ (share its log, reminders and alerts, branch `162-shared-work-log`) · 94e 🟡 (the pending reminders of a crop follow it when it is transplanted, branch `164-reminders-follow-crops`: the release is left, with a new count before and after it and the notice to the front end) · 94c 🟡 (hand over beds and plants to it, branch `168-hand-over-to-shared-garden`: the release is left, with the front end first) · 94d, 94f ⬜ (proposals, unscheduled: hide unshared places in the history of a crop, mark the finished reminders that an editor cannot change)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 🟡     |
 
 **Blocking the most work:** nothing of the order below. Iteration 84r waits only for Iteration 86. Outside that order, the interactive layout and the vertical strata wait for Iteration 60, which is not built: 63 and 66 need it, and 64, 67, 68 and 69 go behind them.
 
-**Next up (order agreed on 2026-12-26, changed on 2026-12-27: Iterations 45n, 94b, 94e and 94c go before 85 and 86, and 94e goes before 94c).** Take the first one that is not done:
+**Next up (order agreed on 2026-12-26, changed on 2026-12-27: Iterations 45n, 94b, 94e and 94c go before 85 and 86, and 94e goes before 94c; and on 2026-12-28: what the owner missed when using the application goes before them too).** Take the first one that is not done:
 
 1. [Iteration 30c](#iteration-30c-keep-the-sessions-in-the-database): only the checks after its release are left.
 2. [Iteration 45n](#iteration-45n-restart-the-consumer-worker-when-its-kafka-consumer-stops-for-good) (the consumer worker restarts by itself when its Kafka consumer stops for good): only the upload of its alert rule and one check are left, after its release.
 3. [Iteration 94e](#iteration-94e-crop-reminders-between-shared-and-unshared-locations) (the reminders of a crop follow it when it is transplanted): only the release is left. The count in production is repeated just before and just after it, the consumer worker is deployed before the API or together with it, and the front end is told of the changes.
 4. [Iteration 94c](#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden) (hand over beds and plants to a shared garden): only the release is left, with 94e or after it. The front end accepts the new log entry and the new end reason first, and the consumer worker is deployed before the API or together with it. It completes the sharing of a location ([94](#iteration-94-share-a-location-with-another-user) and [94b](#iteration-94b-shared-work-log-reminders-and-alerts)), which is announced to users once it and 94e are delivered.
-5. [Iteration 85](#iteration-85-delay-irrigation-reminders-based-on-precipitation) and [Iteration 86](#iteration-86-bypass-rain-delays-for-indoorgreenhouse-beds) together (waterings that wait for the rain). Their spec is a draft of 2026-12-10, older than Iteration 80, so it is reviewed before planning.
+5. [Iteration 72d](#iteration-72d-log-entries-for-a-set-of-crops), [Iteration 80b](#iteration-80b-completing-a-reminder-records-the-work) and [Iteration 80c](#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together) (the agenda and the log tell the same story): in this order.
+6. [Iteration 72e](#iteration-72e-harvest-totals) (how much each plant, bed, species and variety gives).
+7. [Iteration 45q](#iteration-45q-latency-targets-that-tell-a-slow-route-from-a-normal-one) (latency targets that tell a slow route from a normal one). It is small and depends on nothing, so it can go earlier.
+8. [Iteration 74b](#iteration-74b-cell-trays), [Iteration 52b](#iteration-52b-several-seeds-in-one-hole-of-an-open-bed) and [Iteration 52c](#iteration-52c-germination-that-counts-what-the-gardener-sees) (sowing in trays and in holes, and a germination percentage that is right).
+9. [Iteration 80d](#iteration-80d-reminders-that-repeat) (reminders that repeat).
+10. [Iteration 85](#iteration-85-delay-irrigation-reminders-based-on-precipitation) and [Iteration 86](#iteration-86-bypass-rain-delays-for-indoorgreenhouse-beds) together (waterings that wait for the rain). Their spec is a draft of 2026-12-10, older than Iteration 80, so it is reviewed before planning.
+11. [Iteration 95](#iteration-95-recipe-editor-role), [Iteration 96](#iteration-96-catalog-of-homemade-products) and [Iteration 96b](#iteration-96b-curate-the-first-homemade-products) (homemade products).
 
-Afterwards, [Iteration 84r](#iteration-84r-proposal-weather-driven-treatment-reminders) (which waits only for 86) or [Iteration 73](#iteration-73-implement-nested-soil-analysis-log-on-bed) (soil analysis). [Iteration 60](#iteration-60-generate-advisory-warnings-for-spatial-overlaps) (spacing overlaps as warnings: not built) opens the interactive layout, and [87](#iteration-87-hierarchical-taxonomic-and-broadcast-companion-resolution-for-plant-relations) (the spatial evaluation of companions) goes with it. Proposals without a place in the order: [45k](#iteration-45k-proposal-unscheduled-receive-browser-security-and-error-reports) (browser reports), [45m](#iteration-45m-proposal-unscheduled-alert-when-the-email-quota-is-spent) (alert when the email quota is spent), [45o](#iteration-45o-proposal-unscheduled-alert-on-repeated-kafka-outages) (alert on repeated Kafka outages), [45p](#iteration-45p-proposal-unscheduled-space-the-attempts-of-the-consumer-worker-when-the-database-is-unavailable-at-start) (space the attempts of the consumer worker when the database is unavailable at start), [51h](#iteration-51h-proposal-unscheduled-repeat-after-a-recovery-the-changes-that-the-copy-does-not-have) (repeat changes after a recovery), [82c](#iteration-82c-proposal-unscheduled-keep-watering-beds-without-crops) (keep watering beds without crops), [38b](#iteration-38b-proposal-unscheduled-limit-propagation-methods-to-a-known-list) (limit propagation methods to a known list), [94d](#iteration-94d-proposal-unscheduled-hide-unshared-places-in-the-history-of-a-crop) (hide unshared places in the history of a crop), [94f](#iteration-94f-proposal-unscheduled-mark-the-finished-reminders-that-an-editor-cannot-change) (mark the finished reminders that an editor cannot change) and [30d](#iteration-30d-proposal-unscheduled-see-the-devices-with-an-open-session) (see the devices with an open session).
+Afterwards, [Iteration 84r](#iteration-84r-proposal-weather-driven-treatment-reminders) (which waits only for 86) or [Iteration 73](#iteration-73-implement-nested-soil-analysis-log-on-bed) (soil analysis). [Iteration 60](#iteration-60-generate-advisory-warnings-for-spatial-overlaps) (spacing overlaps as warnings: not built) opens the interactive layout, and [87](#iteration-87-hierarchical-taxonomic-and-broadcast-companion-resolution-for-plant-relations) (the spatial evaluation of companions) goes with it. Proposals without a place in the order: [86b](#iteration-86b-proposal-unscheduled-suggest-how-much-water-a-bed-needs) (litres of a watering), [52e](#iteration-52e-proposal-unscheduled-warn-before-a-seed-lot-loses-its-strength) (warn before a seed lot loses its strength), [63b](#iteration-63b-proposal-unscheduled-templates-of-companion-plants) (templates of companion plants), [87b](#iteration-87b-proposal-unscheduled-suggest-what-to-plant-next-to-a-crop) (what to plant next to a crop), [62b](#iteration-62b-proposal-unscheduled-work-out-sun-and-shade-from-the-orientation) (sun and shade from the orientation), [84ad](#iteration-84ad-proposal-unscheduled-compare-a-plan-with-the-weather-of-past-years) (compare a plan with past years), [51i](#iteration-51i-proposal-unscheduled-run-the-database-migrations-outside-the-start-of-the-api) (migrations outside the start of the API), [52d](#iteration-52d-proposal-unscheduled-sowing-in-rows-or-broadcast) (sowing in rows or broadcast), [97](#iteration-97-proposal-unscheduled-my-batches-of-homemade-products) (batches of homemade products), [45k](#iteration-45k-proposal-unscheduled-receive-browser-security-and-error-reports) (browser reports), [45m](#iteration-45m-proposal-unscheduled-alert-when-the-email-quota-is-spent) (alert when the email quota is spent), [45o](#iteration-45o-proposal-unscheduled-alert-on-repeated-kafka-outages) (alert on repeated Kafka outages), [45p](#iteration-45p-proposal-unscheduled-space-the-attempts-of-the-consumer-worker-when-the-database-is-unavailable-at-start) (space the attempts of the consumer worker when the database is unavailable at start), [51h](#iteration-51h-proposal-unscheduled-repeat-after-a-recovery-the-changes-that-the-copy-does-not-have) (repeat changes after a recovery), [82c](#iteration-82c-proposal-unscheduled-keep-watering-beds-without-crops) (keep watering beds without crops), [38b](#iteration-38b-proposal-unscheduled-limit-propagation-methods-to-a-known-list) (limit propagation methods to a known list), [94d](#iteration-94d-proposal-unscheduled-hide-unshared-places-in-the-history-of-a-crop) (hide unshared places in the history of a crop), [94f](#iteration-94f-proposal-unscheduled-mark-the-finished-reminders-that-an-editor-cannot-change) (mark the finished reminders that an editor cannot change) and [30d](#iteration-30d-proposal-unscheduled-see-the-devices-with-an-open-session) (see the devices with an open session).
 
 Iterations that were marked as delivered and still have something necessary left, also without a place in the order: [22](#iteration-22-standardize-soft-deletion-on-bed-and-plantinstance) (one soft-deletion schema for beds and crops), [66](#iteration-66-implement-stateless-layout-simulation-endpoint) (layout simulation: not built) and [67](#iteration-67-implement-transactional-batch-save-layout-endpoint) (layout save: not built).
 
-Outside the code, before the application is opened to more people: the privacy policy has to name Grafana Labs, the encrypted copies and their provider, the invited emails and the data that passes through Kafka, and the owner signs the data processing agreement of Grafana Labs. The front end holds the text.
+Outside the code, before the application is opened to more people: the privacy policy has to name Grafana Labs, the encrypted copies and their provider, the invited emails and the data that passes through Kafka, and the owner signs the data processing agreement of Grafana Labs, which needs its paid plan. That plan keeps the logs 30 days instead of 14, so the policy and the documents that give that number change with it. The front end holds the text.
+
+Before charging for the application: the free plan of Open-Meteo is only for non-commercial use, so it needs their commercial plan. The limits of the weather worker (`WEATHER_ARCHIVE_BUDGET_PER_MINUTE`, `_PER_HOUR` and `_PER_DAY`) and the cache times of the forecast are reviewed with it.
 
 ---
 
@@ -1632,6 +1641,30 @@ Outside the code, before the application is opened to more people: the privacy p
 
 ---
 
+## Iteration 45q: Latency Targets That Tell a Slow Route From a Normal One
+
+**Spec Module(s)**: [observability-pipeline.md](spec/modules/observability-pipeline.md)
+
+- **Status**: ⬜ Pending (asked by the owner on 2026-12-28).
+- **Value delivered**: The dashboards mark as slow only what is slow, so a real problem stands out.
+- **Why**: Every latency panel uses the budgets of 100 ms for reads and 150 ms for writes, and most of the catalog routes go over them. The table of the slowest routes also shows the highest p95 of any moment of the range: with little traffic, one slow request is enough to give that value. On 2026-12-28 it showed 755 ms for `/api/v1/plants/:id`, 427 ms for `/api/v1/plant-relations/` and 257 ms for `/api/v1/plants/`.
+- **Definition of Done**:
+  - The traces of the slowest catalog routes are read first, to know how much is the database, the network and the code. A cause that can be corrected is corrected or gets its own entry; a target is never raised to hide it.
+  - The targets come from at least 7 days of production data and are written in one place, by kind of route (detail, listing, write, computed read).
+  - The table of routes shows the usual time and the p95 of the whole range, with the number of requests. A route with too few requests is told apart.
+  - The panels of both dashboards, the search of slow traces, the histogram buckets and the runbooks use the new targets.
+- **To settle in specify**:
+  - The value of each target and the least number of requests.
+  - Whether an alert is added. Today no alert reads the latency.
+- **Dependencies**: None.
+- **Risks**: Targets chosen with the traffic of one person may need a review when there are more.
+- **Prompt for /speckit.specify**:
+  ```text
+  LATENCY TARGETS THAT TELL A SLOW ROUTE FROM A NORMAL ONE
+  WHY: Nearly every catalog route is painted as slow, so the panel does not tell which one has a problem, and its table shows the worst moment instead of the usual time.
+  WHAT: Study the slowest routes with their traces, set latency targets by kind of route from a week of production data, and show the usual time, the p95 and the number of requests of each route in the dashboards and runbooks.
+  ```
+
 # Phase 7: Distributed Event Bus
 
 > **Sequencing note (revised 2026-11-13):** The event bus is built **foundation-first**. Iterations 45b–45d deliver a fully functional **in-process** event bus (domain-event primitives, the `EventBus` port and the synchronous `InMemoryEventBusAdapter` described in [event-bus.md](spec/modules/event-bus.md) §2.1–2.2), so every cross-module consumer can be authored and tested with **zero broker infrastructure**. The Transactional Outbox (Iterations 46–48) then adds delivery _reliability_, and Kafka (Iterations 49–51) adds _distribution_ — each as a swap-in behind the **same** `EventBus` port, never a prerequisite for the consumer business logic. Consequently Kafka is a late transport detail, not the thing that makes events work.
@@ -1998,6 +2031,28 @@ Outside the code, before the application is opened to more people: the privacy p
 
 ---
 
+## Iteration 51i (Proposal, unscheduled): Run the Database Migrations Outside the Start of the API
+
+**Spec Module(s)**: [persistence.md](spec/modules/persistence.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28, from the former ideas backlog).
+- **Value delivered**: A migration runs once and before the new version, whatever the number of copies of the API.
+- **Why**: The API applies the pending migrations when it starts. With one copy that is enough. With several, they start at the same time and only the lock of `migrate-mongo` keeps them apart.
+- **Definition of Done**:
+  - The migrations run in their own step of the deployment, and the new version starts only if they succeed.
+  - The API starts without changing the schema, and says so when a migration is missing.
+  - Local start-up and the recovery of a copy keep working with one command.
+- **To settle in specify**:
+  - How the hosting platform runs a step before the deployment.
+- **Dependencies**: None. It is needed before the API runs with more than one copy.
+- **Risks**: The recovery runbook relies today on the API applying the missing migrations.
+- **Prompt for /speckit.specify**:
+  ```text
+  RUN THE DATABASE MIGRATIONS OUTSIDE THE START OF THE API
+  WHY: The API applies the migrations when it starts, which is unsafe when several copies start at the same time.
+  WHAT: Run the migrations in a step of the deployment before the new version starts, keep the local start-up and the recovery simple, and stop the API from changing the schema.
+  ```
+
 # Phase 8: Seed Lots & Germination
 
 ## Iteration 52: Seed Lots, Sowing Holes and Germination Ratio
@@ -2024,6 +2079,99 @@ Outside the code, before the application is opened to more people: the privacy p
   ```
 
 ---
+
+## Iteration 52b: Several Seeds in One Hole of an Open Bed
+
+**Spec Module(s)**: [spatial.md](spec/modules/spatial.md), [plant-instance.md](spec/modules/plant-instance.md), [seed-bank.md](spec/modules/seed-bank.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: A gardener who sows directly in a bed puts several seeds in a hole and thins them later, as they do in the ground.
+- **Why**: Outside a seedbed every crop keeps its spacing with the others, also with the seeds of its own hole, so the second seed of a hole is refused with `409`.
+- **Definition of Done**:
+  - Crops with the same `holeId` do not check the spacing between them. The hole keeps the normal spacing with every other crop of the bed.
+  - The rule is the same in every operation that checks positions: placement, batch, move, transplant, handover, bed copies and the change of type of a bed.
+  - The seeds of a hole stay within a short distance of each other, so a `holeId` cannot be used to skip the spacing of a whole bed.
+  - After thinning, the crop that is left is a normal one. Nothing has to be switched back on.
+  - Seeds are thinned one by one, with the reasons that exist today.
+- **To settle in specify**:
+  - The greatest distance between two seeds of a hole.
+  - Whether a hole can mix species (for example maize and beans). Proposal: only one species.
+  - What a transplant does with a hole that moves whole, as a clump of leeks. Proposal: it stays a hole.
+  - The growth status of a seed sown in an open bed. The germination ratio counts as pending only the crops that are still `seeded`.
+- **Dependencies**: Iteration 52.
+- **Risks**: A flag that turns the spacing off for a crop was discarded: anything could then be planted on top of it, and somebody would have to remember to turn it on again.
+- **Prompt for /speckit.specify**:
+  ```text
+  SEVERAL SEEDS IN ONE HOLE OF AN OPEN BED
+  WHY: Sowing several seeds in a hole and thinning later is usual in direct sowing, but the spacing check refuses the seeds of one hole.
+  WHAT: Crops that share a holeId do not collide with each other, while the hole keeps its spacing with the rest of the bed. Limit how far apart the seeds of a hole can be, and apply the rule in every operation that checks positions.
+  ```
+
+## Iteration 52c: Germination That Counts What the Gardener Sees
+
+**Spec Module(s)**: [seed-bank.md](spec/modules/seed-bank.md), [plant-instance.md](spec/modules/plant-instance.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: The germination percentage is right without marking every seed.
+- **Why**: A seedling that is transplanted without its sprouting day leaves the ratio, although it clearly sprouted. A seed that nobody marked stays pending for ever.
+- **Definition of Done**:
+  - A crop sown from a lot and transplanted counts as germinated, with or without `germinatedAt`. No day is invented.
+  - A pending seed older than the longest germination time of its plant (`phenology.sowing.germinationDays`) is told apart as overdue in the ratio and in the crops of the bed. It is never counted as failed by itself.
+  - The ratio can be read also by bed, not only by lot, so a tray has its own percentage.
+  - The seeds of one hole can sprout on different days: `germinatedAt` of each crop already allows it, and the tests cover it.
+- **To settle in specify**:
+  - Whether the seeds without a lot enter the percentage of a bed. Proposal: yes, because the question there is about the tray.
+- **Dependencies**: Iteration 52.
+- **Risks**: The percentages that the user already sees can change. The release says so.
+- **Prompt for /speckit.specify**:
+  ```text
+  GERMINATION THAT COUNTS WHAT THE GARDENER SEES
+  WHY: Transplanted seedlings without a sprouting day are left out of the germination ratio, and seeds that nobody marked stay pending with no notice.
+  WHAT: Count a transplanted seed as germinated, tell apart the pending seeds that are past the germination time of their plant without counting them as failed, and give the ratio of a bed besides that of a lot.
+  ```
+
+## Iteration 52d (Proposal, unscheduled): Sowing in Rows or Broadcast
+
+**Spec Module(s)**: [spatial.md](spec/modules/spatial.md), [plant-instance.md](spec/modules/plant-instance.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28; the owner left it for later).
+- **Value delivered**: A gardener records a row of carrots or a patch of rocket without placing plants one by one.
+- **Why**: A crop is one plant with a position. Carrots, rocket or cut-and-come-again spinach are sown in a line or over an area, and nobody counts them.
+- **Definition of Done**:
+  - A row or an area of a bed can be sown with a species and a day, and thinned, harvested and removed as a whole.
+- **To settle in specify**:
+  - How it takes space in the bed, enters the rotation and the log, and becomes single plants if some are transplanted.
+- **Dependencies**: Iteration 52b.
+- **Risks**: It is a new concept for the spatial engine, the layout and the reminders.
+- **Prompt for /speckit.specify**:
+  ```text
+  SOWING IN ROWS OR BROADCAST
+  WHY: Some species are sown in rows or broadcast and nobody counts their plants, but the application only knows plants with a position.
+  WHAT: Let a gardener sow a row or an area of a bed as one crop, and settle its space, its thinning, its harvest and its rotation.
+  ```
+
+## Iteration 52e (Proposal, unscheduled): Warn Before a Seed Lot Loses Its Strength
+
+**Spec Module(s)**: [seed-bank.md](spec/modules/seed-bank.md), [plant.md](spec/modules/plant.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28, from the former ideas backlog).
+- **Value delivered**: A gardener uses the old seeds first and sows more of them, before a whole tray fails.
+- **Why**: Seeds lose strength with the years, and each species does it at its own pace. The application knows the germination of a lot but does not relate it to its age.
+- **Definition of Done**:
+  - A lot says when it is near the usual life of the seeds of its plant, or past it.
+  - The germination of its own sowings weighs more than its age: a lot that still sprouts well is not marked as bad.
+  - It is a hint. It never blocks a sowing nor discards a lot.
+- **To settle in specify**:
+  - The source of the usual life of the seeds. The field `seedViabilityYears` is marked as not planned in [plant.md](spec/modules/plant.md), and [seed-bank.md](spec/modules/seed-bank.md) leaves these alerts out, so both change.
+  - Which date of the lot is used, and how many seeds are needed to trust its own germination.
+- **Dependencies**: Iteration 52c.
+- **Risks**: Without a curated value for each species, the hint is noise.
+- **Prompt for /speckit.specify**:
+  ```text
+  WARN BEFORE A SEED LOT LOSES ITS STRENGTH
+  WHY: Seeds lose strength with age and the gardener learns it when a sowing fails.
+  WHAT: Tell when a seed lot is near or past the usual life of the seeds of its plant, giving more weight to the germination of its own sowings, only as a hint.
+  ```
 
 # Phase 9: Spatial Engine Core
 
@@ -2306,6 +2454,52 @@ Outside the code, before the application is opened to more people: the privacy p
 
 ---
 
+## Iteration 62b (Proposal, unscheduled): Work Out Sun and Shade From the Orientation
+
+**Spec Module(s)**: [location.md](spec/modules/location.md), [spatial.md](spec/modules/spatial.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28, from the former ideas backlog).
+- **Value delivered**: A gardener knows which part of a bed is in the shade in each season without drawing it.
+- **Why**: The shade zones of [Iteration 61](#iteration-61-add-shadezones-to-bed-aggregate) are drawn by hand and do not change with the season. The location already keeps its coordinates and its north (`northAngle`).
+- **Definition of Done**:
+  - The gardener places what gives shade (a wall, a tree, a building) with its height.
+  - The hours of sun of each part of a bed are computed for each season from the latitude, the north and those obstacles.
+  - The result feeds the check of [Iteration 62](#iteration-62-validate-localized-sun-exposure-against-plant-preferences). A zone drawn by hand wins over it.
+- **To settle in specify**:
+  - Whether tall crops and greenhouses give shade too.
+  - The precision that is worth computing.
+- **Dependencies**: Iterations 61 and 62.
+- **Risks**: It suggests a precision that the data of the gardener may not have.
+- **Prompt for /speckit.specify**:
+  ```text
+  WORK OUT SUN AND SHADE FROM THE ORIENTATION
+  WHY: Shade zones are drawn by hand and do not change with the season, although the location knows its coordinates and its north.
+  WHAT: Let the gardener place the obstacles that give shade, compute the hours of sun of each part of a bed in each season, and use them in the check of light.
+  ```
+
+## Iteration 63b (Proposal, unscheduled): Templates of Companion Plants
+
+**Spec Module(s)**: [spatial.md](spec/modules/spatial.md), [plant-relation.md](spec/modules/plant-relation.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28, from the former ideas backlog).
+- **Value delivered**: A gardener places a known association, such as the Three Sisters, in one step.
+- **Why**: An association is designed plant by plant, and the gardener has to know its distances and its order.
+- **Definition of Done**:
+  - A curated catalog of templates, each one with its plants, their places, the days between sowings and its source.
+  - A template is placed in a bed as normal crops, all or none, with the checks of any other placement.
+  - Afterwards each crop is moved, thinned or removed alone.
+- **To settle in specify**:
+  - Whether a template stretches to fill a bed.
+  - Whether gardeners can keep their own.
+- **Dependencies**: Iteration 63, for associations that share the ground at different heights. Those of plants side by side do not need it.
+- **Risks**: A template without a reliable source spreads a myth of companion planting.
+- **Prompt for /speckit.specify**:
+  ```text
+  TEMPLATES OF COMPANION PLANTS
+  WHY: Known associations have to be built plant by plant, with distances and an order that the gardener has to look up.
+  WHAT: Offer curated templates of companion plants with their source, placed in a bed in one step as normal crops and with the usual checks.
+  ```
+
 # Phase 11: Interactive Layout API
 
 ## Iteration 65: Block Bed Resizing if Active Crops Overflow Boundaries
@@ -2482,6 +2676,56 @@ Outside the code, before the application is opened to more people: the privacy p
   WHAT: Document the exact compatibility matrix between anomaly categories and treatment targets in the OpenAPI specification, including the 400 error schema for details.target, confirming or correcting the frontend's mapping.
   ```
 
+## Iteration 72d: Log Entries for a Set of Crops
+
+**Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md), [reminders.md](spec/modules/reminders.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: The log says exactly what was done: "watered 14 spinach plants", not the whole bed nor 14 entries.
+- **Why**: A reminder can be for a set of crops of a bed ([Iteration 82b](#iteration-82b-reminders-for-a-set-of-crops-in-one-bed)), but an entry is for a whole bed or for one crop.
+- **Definition of Done**:
+  - An entry can name a set of crops of one bed, with the limits of the reminders (1 to 1000, not repeated). The entries that exist do not change.
+  - It appears once in the list, and is found when filtering by any of its crops.
+  - It completes the reminders whose crops are all in the set. As today, part of the work completes nothing.
+  - The sharing rules, the data export and the account erasure cover it.
+- **To settle in specify**:
+  - The shape of the target in the contract, and how a client that does not know it reads the list.
+- **Dependencies**: Iterations 72, 80 and 82b.
+- **Risks**: The front end accepts the new target before the API is released.
+- **Prompt for /speckit.specify**:
+  ```text
+  LOG ENTRIES FOR A SET OF CROPS
+  WHY: A reminder can be about a set of crops, but a log entry can only be about a whole bed or one crop, so the work cannot be recorded as it was done.
+  WHAT: Let an entry name a set of crops of one bed, list it once, find it by any of its crops and complete the reminders that it covers whole.
+  ```
+
+## Iteration 72e: Harvest Totals
+
+**Spec Module(s)**: [cultivation-logs.md](spec/modules/cultivation-logs.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: A gardener knows how much each plant, bed, species and variety gives, and compares years.
+- **Why**: The log keeps the grams of each harvest (`yieldGrams`), but nothing adds them up.
+- **Definition of Done**:
+  - Totals by crop, by bed, by species and year, and by variety or seed lot, computed on read and never stored.
+  - Grams for each square metre of bed, from its shape.
+  - A harvest of a bed names its species, and counts for the bed and the species. It counts for a crop only when the entry names that crop: it is never shared out between plants.
+  - It counts for a variety only when all the crops of that species in the bed on that day have the same one. The rest is given as "not specified".
+  - A total says how many harvests have no weight. It never shows them as 0.
+  - Harvests of deleted beds and removed crops still count.
+  - A harvest never ends a crop by itself: lettuce and spinach can be cut several times.
+- **To settle in specify**:
+  - How an entry for a set of crops counts ([Iteration 72d](#iteration-72d-log-entries-for-a-set-of-crops)). Proposal: as one for the bed.
+  - Whether an editor sees the totals of a shared garden.
+- **Dependencies**: Iteration 72. Better after 72d.
+- **Risks**: Weights are kept in grams and shown in kilos. Pieces and bunches are out of scope.
+- **Prompt for /speckit.specify**:
+  ```text
+  HARVEST TOTALS
+  WHY: A gardener records the weight of each harvest but cannot see what a plant, a bed, a species or a variety gives, nor compare years.
+  WHAT: Compute harvest totals from the log by crop, bed, species and year, variety or lot, and by square metre, without sharing out the weight of a bed between its plants and saying which harvests have no weight.
+  ```
+
 ## Iteration 73: Implement Nested Soil Analysis Log on Bed
 
 **Spec Module(s)**: [bed.md](spec/modules/bed.md), [cultivation-logs.md](spec/modules/cultivation-logs.md)
@@ -2543,6 +2787,33 @@ Outside the code, before the application is opened to more people: the privacy p
   SEEDBEDS AS BEDS AND EXPLICIT SOWING DATES
   WHY: Crops often start in a seedbed, sometimes at another location, and degree-day milestones count from sowing or from transplanting, which the current plantedAt cannot tell apart.
   WHAT: Treat a seedbed as a Bed with bedType seedbed (any location), keep one PlantInstance per cell, and replace plantedAt with sownAt plus optional transplantedAt, with schemas, contract and migration.
+  ```
+
+## Iteration 74b: Cell Trays
+
+**Spec Module(s)**: [bed.md](spec/modules/bed.md), [spatial.md](spec/modules/spatial.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: A tray of cells is created and sown by its cells, as it is on the table.
+- **Why**: A seedbed is an empty rectangle: the gardener points at positions by hand, and nothing says which cell is free.
+- **Definition of Done**:
+  - A `seedbed` can have cells: rows and columns. Without them it is a free seedbed, as all the ones that exist.
+  - A crop of a tray belongs to a cell. The seeds of one cell share a hole, and the server gives their positions.
+  - Many cells are sown in one request, all or nothing: some cells, whole rows or columns, or every free cell.
+  - The layout says the cells of a tray and what is in each one.
+  - Copies, transplants and handovers keep working. A copy keeps its cells.
+- **To settle in specify**:
+  - What happens to the crops when the rows or the columns change. Proposal: refused while the tray has crops.
+  - Whether a cell can hold two species. Proposal: no.
+  - The greatest number of cells.
+  - Whether a free seedbed can become a tray. Proposal: only when it is empty.
+- **Dependencies**: Iterations 52 and 74.
+- **Risks**: The common models of tray belong to the client: the server only keeps rows, columns and size.
+- **Prompt for /speckit.specify**:
+  ```text
+  CELL TRAYS
+  WHY: Gardeners sow in trays of cells, but a seedbed is an empty rectangle where each position is chosen by hand.
+  WHAT: Give a seedbed optional rows and columns, place its crops by cell with the seeds of a cell as one hole, sow many cells in one request, and show the cells in the layout. The seedbeds that exist stay free.
   ```
 
 ## Iteration 75: Transplant Between Beds and Locations
@@ -2656,6 +2927,83 @@ Outside the code, before the application is opened to more people: the privacy p
   RESCHEDULE REMINDERS AND CANCEL TREATMENTS ON RECOVERY
   WHY: Care calendars must react to real logged actions and cancel ongoing chemical/organic treatments once an anomaly is resolved.
   WHAT: Build Kafka consumers that listen to Event creation, complete matching pending Reminders, and cancel recurring treatment reminders upon receiving a recovery event.
+  ```
+
+## Iteration 80b: Completing a Reminder Records the Work
+
+**Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [cultivation-logs.md](spec/modules/cultivation-logs.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: The gardener says once that the work is done: the reminder is closed, the log has it and the next watering is planned.
+- **Why**: Logging work completes its reminder ([Iteration 80](#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)), but completing the reminder records nothing and does not plan the next watering. The owner expected both.
+- **Definition of Done**:
+  - Completing a reminder always records its entry, both or neither. To close it without having done the work, the gardener dismisses it, which records nothing.
+  - The day is today for the gardener, sent by the client, and can be another past day. The next watering is counted from it.
+  - `watering` and `pruning` need nothing else. `harvest` accepts the weight, and names the species when it is for a bed. `fertilization` and `treatment` need the product.
+  - `transplant` and `rotation` record nothing here: the entry of a transplant comes from the move, and the log has no rotation.
+  - The entry has the target of the reminder: the bed, the crop or the set of crops.
+  - The next watering follows the rules of [reminders.md §5.3](spec/modules/reminders.md#53-planning-the-next-watering). The new entry does not complete a second reminder.
+  - A repeated request does not record the work twice.
+- **To settle in specify**:
+  - Whether it is a new operation or the present `PATCH`, and what a client that sends only `status: completed` gets.
+  - Who is the author when an editor completes a reminder of a shared garden. Proposal: the editor.
+- **Dependencies**: Iterations 80 and [72d](#iteration-72d-log-entries-for-a-set-of-crops).
+- **Risks**: The entry that is recorded also announces an event that completes reminders: without care it closes the watering of next week too.
+- **Prompt for /speckit.specify**:
+  ```text
+  COMPLETING A REMINDER RECORDS THE WORK
+  WHY: Completing a reminder leaves no trace in the log and plans no next watering, so the gardener has to write the same work twice.
+  WHAT: Completing a reminder records its log entry in the same operation, with the day and the details that its type needs, and plans the next watering. Dismissing records nothing. The entry must not complete another reminder.
+  ```
+
+## Iteration 80c: Undo a Completed Reminder and Its Log Entry Together
+
+**Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [cultivation-logs.md](spec/modules/cultivation-logs.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: A mistake is corrected in one place, and the agenda and the log tell the same story.
+- **Why**: Today deleting an entry undoes nothing, and reopening a reminder does not touch the log.
+- **Definition of Done**:
+  - Reopening a reminder that recorded its entry deletes that entry and the next reminder that it planned.
+  - Deleting an entry that completed reminders lets the gardener choose if they go back to pending. The client can know it before asking.
+  - The next reminder is deleted only when it is still pending and nobody changed it.
+  - A reminder completed by an entry that the gardener wrote by hand is reopened without deleting that entry.
+- **To settle in specify**:
+  - What happens to the notes and amounts added to an entry before reopening. Proposal: the client warns that they are lost.
+  - What an editor can undo when the entry is of another person. Today an editor deletes only their own.
+  - What happens with the pairs made before this iteration, which have no link between them.
+- **Dependencies**: Iteration 80b.
+- **Risks**: It reverses the rule that deleting an entry undoes nothing ([reminders.md §5.5](spec/modules/reminders.md#55-deleted-entries)).
+- **Prompt for /speckit.specify**:
+  ```text
+  UNDO A COMPLETED REMINDER AND ITS LOG ENTRY TOGETHER
+  WHY: After a mistake, the agenda and the log contradict each other, because undoing one does not undo the other.
+  WHAT: Reopening a reminder deletes the entry that it recorded and the untouched follow-up that it planned. Deleting an entry lets the gardener choose whether the reminders that it completed go back to pending.
+  ```
+
+## Iteration 80d: Reminders That Repeat
+
+**Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [plant.md](spec/modules/plant.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: Feeding every 15 days or pruning once a year is planned once.
+- **Why**: Only a watering plans the next one. The gardener creates every other repetition by hand.
+- **Definition of Done**:
+  - A reminder can repeat every number of days, weeks, months or years, chosen by the gardener. Completing it plans the next one, counted from the day of the work.
+  - The application proposes a repetition from the catalog, and the gardener accepts it, changes it or removes it: the interval for watering, and the seasons and times a year for pruning.
+  - The catalog has no interval for feeding, so it is chosen by hand.
+  - The interval of the gardener wins over that of the catalog, also for watering.
+  - A repetition ends when its bed or its crops go, or when the gardener stops it.
+- **To settle in specify**:
+  - What dismissing one does. Proposal: it skips this one and plans the next.
+  - The next day of a monthly repetition that starts on the 31st.
+- **Dependencies**: Iterations 80 and 80b.
+- **Risks**: It changes the decision that there is no recurrence rule. Each repetition is still its own reminder.
+- **Prompt for /speckit.specify**:
+  ```text
+  REMINDERS THAT REPEAT
+  WHY: Only waterings plan the next one, so feeding and pruning have to be planned by hand every time.
+  WHAT: Let the gardener repeat a reminder every number of days, weeks, months or years, with a proposal from the plant catalog for watering and pruning. Completing it plans the next one from the day of the work.
   ```
 
 ## Iteration 81: Dismiss Reminders on PlantInstance Deletion
@@ -3440,6 +3788,27 @@ Outside the code, before the application is opened to more people: the privacy p
 - **Dependencies**: Iteration 84b, Iteration 84k.
 - **Roadmap Divergence Note**: Net-new. It revises the deployed mode recorded in the operation note of Iteration 84b (long-running, 1 replica), which was rewritten in place.
 
+## Iteration 84ad (Proposal, unscheduled): Compare a Plan With the Weather of Past Years
+
+**Spec Module(s)**: [weather.md](spec/modules/weather.md), [plant-instance.md](spec/modules/plant-instance.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28, from the former ideas backlog).
+- **Value delivered**: A gardener sees how a sowing would have gone in a cold or a dry year before choosing the day.
+- **Why**: The application keeps five years of daily weather for each area and projects the harvest of a crop that exists, with the average. It cannot answer "what if I sow two weeks earlier?".
+- **Definition of Done**:
+  - For a plant, a place and a sowing day, it gives the harvest day and the main risks (frost, heat, drought) with the weather of each stored year.
+  - It shows the range between years, not one date. It saves nothing.
+- **To settle in specify**:
+  - Which risks the catalog has data for.
+- **Dependencies**: Iterations 84f and 84k.
+- **Risks**: Five years are few to talk about probability: it tells what happened, not what will happen.
+- **Prompt for /speckit.specify**:
+  ```text
+  COMPARE A PLAN WITH THE WEATHER OF PAST YEARS
+  WHY: The projection of a harvest uses the average weather and only crops that exist, so a gardener cannot compare sowing days before deciding.
+  WHAT: For a plant, a place and a sowing day, compute the harvest day and the main weather risks with each stored year, and show the range between years without saving anything.
+  ```
+
 ## Iteration 85: Delay Irrigation Reminders based on Precipitation
 
 **Spec Module(s)**: [reminders.md](spec/modules/reminders.md)
@@ -3475,6 +3844,30 @@ Outside the code, before the application is opened to more people: the privacy p
   WHAT: Apply the Protected Environment Bypass rule in the Reminders engine, skipping Open-Meteo checks for indoor and greenhouse beds.
   ```
 
+## Iteration 86b (Proposal, unscheduled): Suggest How Much Water a Bed Needs
+
+**Spec Module(s)**: [reminders.md](spec/modules/reminders.md), [weather.md](spec/modules/weather.md), [knowledge.md](spec/modules/knowledge.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28, from the former ideas backlog).
+- **Value delivered**: A watering reminder says how many litres, not only when.
+- **Why**: The interval of the catalog is the same in August and in October. The daily reference evapotranspiration (`et0`) is already stored with the weather of each area, and nothing uses it.
+- **Definition of Done**:
+  - A watering reminder of a bed can carry an estimate in litres, from the evapotranspiration since the last watering, the rain, the area of the bed and its crops.
+  - It says that it is an estimate and what it is based on. Without the data it says nothing.
+  - Beds under cover do not count the rain, and their estimate is not offered while there is no weather of their own.
+- **To settle in specify**:
+  - The coefficient of each crop and stage, which the catalog does not have.
+  - How the soil and the mulch count.
+  - Whether it only suggests litres or also changes the day.
+- **Dependencies**: Iterations 85 and 86.
+- **Risks**: A wrong figure harms the crops more than none.
+- **Prompt for /speckit.specify**:
+  ```text
+  SUGGEST HOW MUCH WATER A BED NEEDS
+  WHY: Watering reminders say when but not how much, and the stored evapotranspiration is not used.
+  WHAT: Add to the watering reminders of an outdoor bed an estimate in litres from the evapotranspiration, the rain, the area of the bed and its crops, shown as an estimate and left out when data is missing.
+  ```
+
 ## Iteration 87: Hierarchical Taxonomic and Broadcast Companion Resolution for Plant Relations
 
 **Spec Module(s)**: [plant-relation.md](spec/modules/plant-relation.md), [spatial.md](spec/modules/spatial.md)
@@ -3506,6 +3899,29 @@ Outside the code, before the application is opened to more people: the privacy p
      - Tier 4 (Broadcast / All): General neighbor effect within proximity radius (e.g., Trifolium fixing nitrogen for any adjacent crop).
   3. Specificity Precedence: Narrower rules ALWAYS shadow/override broader rules for the same mechanism (Species > Genus > Family > Broadcast). Specific antagonistic exceptions (e.g., Fennel vs Tomato) strictly override broad family synergies without conflict merging.
   4. Backward Compatibility: Existing species-to-species relations remain fully valid.
+  ```
+
+## Iteration 87b (Proposal, unscheduled): Suggest What to Plant Next to a Crop
+
+**Spec Module(s)**: [plant-relation.md](spec/modules/plant-relation.md), [spatial.md](spec/modules/spatial.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28, from the former ideas backlog).
+- **Value delivered**: A gardener with a free space in a bed gets plants that fit and help their neighbours.
+- **Why**: The application tells which plants get on well, but the gardener has to look for each one and check the season and the space.
+- **Definition of Done**:
+  - For a free place in a bed, it suggests plants that fit, that can be sown now in that place, and that have a beneficial relation with the crops nearby and no harmful one.
+  - Each suggestion says why, with the relation that supports it.
+  - It respects the rotation of the bed where it is known.
+- **To settle in specify**:
+  - How the suggestions are ordered.
+  - Whether it starts from a place or from a whole bed.
+- **Dependencies**: Iteration 87.
+- **Risks**: With 134 curated relations, many places will have no suggestion. It says so instead of filling the gap.
+- **Prompt for /speckit.specify**:
+  ```text
+  SUGGEST WHAT TO PLANT NEXT TO A CROP
+  WHY: The companion relations are only read plant by plant, so a gardener with a free place has to look for candidates and check the season and the space.
+  WHAT: Suggest for a free place the plants that fit, can be sown now and help their neighbours, with the relation that supports each one.
   ```
 
 ## Iteration 88: Expose Filter by ID in Plant Catalog Query
@@ -3850,4 +4266,99 @@ Outside the code, before the application is opened to more people: the privacy p
   MARK THE FINISHED REMINDERS THAT AN EDITOR CANNOT CHANGE
   WHY: An editor reads the finished reminders of a shared bed, but gets a 403 when they change or delete one with a crop in a place that they cannot open. Nothing tells them in advance.
   WHAT: Add an optional locked: true to the items of the reminder agenda when the reader can neither change nor delete the reminder for that reason. The read by id does not carry it, because its ETag does not change when a crop moves. The refusal stays as it is.
+  ```
+
+---
+
+# Phase 15: Homemade Products
+
+## Iteration 95: Recipe Editor Role
+
+**Spec Module(s)**: [auth.md](spec/modules/auth.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: Somebody can take care of the recipes without being able to change plants or anomalies.
+- **Why**: The role `collaborator` edits every shared catalog. Knowing how to make a jam is not knowing agronomy.
+- **Definition of Done**:
+  - A new role edits only the catalog of homemade products. The administrator grants and withdraws it like `collaborator`, and one person can have both.
+  - `collaborator` keeps plants, families, anomalies, relations and garden inputs, and does not edit recipes.
+  - The administrator can do everything, as today.
+- **To settle in specify**:
+  - The name of the role in the API.
+- **Dependencies**: Iterations 30b and 31.
+- **Risks**: A client that does not know the role has to ignore it.
+- **Prompt for /speckit.specify**:
+  ```text
+  RECIPE EDITOR ROLE
+  WHY: Whoever edits recipes does not have to edit plants or anomalies, but the only editing role covers every catalog.
+  WHAT: Add a role that edits only the catalog of homemade products, granted by the administrator and compatible with the role of collaborator, which does not get that catalog.
+  ```
+
+## Iteration 96: Catalog of Homemade Products
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md), [plant.md](spec/modules/plant.md), [openapi.md](spec/modules/openapi.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: A gardener finds what to do with what they grow: preserves, jams, liqueurs, infused oils or seasonings.
+- **Why**: The recipes of garden inputs are for the garden: they require a dose and a way to apply it, and are not linked to plants. A jam does not belong there.
+- **Definition of Done**:
+  - A public catalog with slug, search, filters and pages, like the other ones, edited with the role of [Iteration 95](#iteration-95-recipe-editor-role).
+  - Kinds of the first version: preserves and sauces, jams, ferments and pickles, vinegars, liqueurs and drinks, infusions, infused oils and cosmetics, dried and frozen food, and seasonings.
+  - Each one has ingredients, steps, times, storage, how long it lasts, precautions and sources.
+  - An ingredient can link a plant of the catalog and the part that is used (fruit, flower, leaf, root or seed). A plant lists its products, and a product lists its plants.
+  - A product shows the toxicity notes of the plants that it uses.
+  - A traditional use can be told only as such, with its source and a fixed notice. The application never says that something cures or relieves.
+  - A product is a draft until somebody publishes it. Only the people who edit see the drafts.
+- **To settle in specify**:
+  - Which safety data are required to publish a preserve or an infused oil, because a mistake there can cause botulism.
+  - What happens to a product when one of its plants is deleted.
+- **Dependencies**: Iteration 95.
+- **Risks**: Food safety. No preserve is published without a reliable source for its acidity, its heat treatment and its storage.
+- **Prompt for /speckit.specify**:
+  ```text
+  CATALOG OF HOMEMADE PRODUCTS
+  WHY: Gardeners want to know what to do with their harvest, and the application has only recipes for the garden, which need a dose and are not linked to plants.
+  WHAT: Build a public catalog of homemade products with ingredients linked to plants and their parts, steps, storage, precautions and sources, with drafts, toxicity notes, and traditional uses told only with a source and a notice.
+  ```
+
+## Iteration 96b: Curate the First Homemade Products
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
+
+- **Status**: ⬜ Pending (requirements agreed with the owner on 2026-12-28).
+- **Value delivered**: The catalog opens with the recipes that the owner already uses.
+- **Why**: The owner has about 25 documents with recipes and notes, without the same structure or sources.
+- **Definition of Done**:
+  - Each document becomes a draft with the shape of Iteration 96, linked to its plants.
+  - Each draft has a source, and its doubtful points of food safety are marked for the owner.
+  - Medicinal claims are removed, or written as a traditional use with its source.
+  - Nothing is published until the owner approves it.
+- **Dependencies**: Iteration 96.
+- **Risks**: A source can contradict a recipe that the owner already uses. The source decides what is published.
+- **Prompt for /speckit.specify**:
+  ```text
+  CURATE THE FIRST HOMEMADE PRODUCTS
+  WHY: The catalog of homemade products needs its first content, and the owner has recipes without structure or sources.
+  WHAT: Turn the documents of the owner into linked drafts with sources and marked safety doubts, for the owner to review and publish.
+  ```
+
+## Iteration 97 (Proposal, unscheduled): My Batches of Homemade Products
+
+**Spec Module(s)**: [knowledge.md](spec/modules/knowledge.md)
+
+- **Status**: ⬜ Pending (proposal of 2026-12-28: second phase, after the catalog).
+- **Value delivered**: A gardener knows which jars they have, when they made them and when they expire.
+- **Why**: The catalog tells how to make a product, not what the gardener has in the larder.
+- **Definition of Done**:
+  - A gardener records a batch of a product: day, number of jars, notes and expiry day, which is proposed from the product.
+  - Batches are private, and enter the data export and the account erasure.
+- **To settle in specify**:
+  - Whether a batch can say which harvests it used, and whether the agenda warns before it expires.
+- **Dependencies**: Iteration 96.
+- **Risks**: It must not become an inventory that is a burden to keep.
+- **Prompt for /speckit.specify**:
+  ```text
+  MY BATCHES OF HOMEMADE PRODUCTS
+  WHY: After making preserves, nobody remembers how many jars are left or when they expire.
+  WHAT: Let a gardener record private batches of a homemade product with their day, number of jars and expiry day.
   ```
