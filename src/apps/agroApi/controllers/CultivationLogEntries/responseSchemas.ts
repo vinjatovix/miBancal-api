@@ -5,6 +5,7 @@ import { LOG_NOTES_MAX_LENGTH } from '../../../../Contexts/Agro/CultivationLogs/
 import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import {
   fertilizationDetailsSchema,
+  handoverDetailsSchema,
   harvestDetailsSchema,
   pruningDetailsSchema,
   recoveryDetailsSchema,
@@ -71,6 +72,11 @@ const entrySchemaWith = <TFields extends typeof entryFields>(fields: TFields) =>
       ...fields,
       type: z.literal('recovery'),
       details: recoveryDetailsSchema
+    }),
+    z.strictObject({
+      ...fields,
+      type: z.literal('handover'),
+      details: handoverDetailsSchema
     })
   ]);
 

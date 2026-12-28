@@ -22,6 +22,7 @@ import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/Plant
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { AggregateRoot } from '../../../../../../src/Contexts/shared/domain/entities/AggregateRoot.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import { domainErrorFields } from '../../../../../shared/domain/errors/domainErrorFields.js';
 import {
   CultivationLogEntryMother,
@@ -265,6 +266,25 @@ describe('CultivationLogEntry', () => {
     ])('shows nothing to %s', (_label, reachOf) => {
       expect(move.seenFrom(reachOf())).toBeNull();
     });
+
+    it.each(['departure', 'arrival'] as const)(
+      'shows the %s of a handover complete to an editor of its location and to nobody else',
+      (direction) => {
+        const entry = CultivationLogEntryMother.handover(direction);
+        const complete = { kind: 'complete', fields: entry.toPrimitives() };
+
+        expect(
+          entry.seenFrom({ ownerId: entry.userId, shared: [] })
+        ).toStrictEqual(complete);
+        expect(
+          entry.seenFrom(editorOf(entry.userId, entry.locationId))
+        ).toStrictEqual(complete);
+        expect(entry.seenFrom(editorOf(entry.userId, elsewhere))).toBeNull();
+        expect(
+          entry.seenFrom(editorOf(randomUserId(), entry.locationId))
+        ).toBeNull();
+      }
+    );
 
     it('shows an entry without a location only to its owner', () => {
       const entry = CultivationLogEntryMother.forBed({ locationId: null });
@@ -685,7 +705,7 @@ describe('CultivationLogEntry', () => {
       });
     });
 
-    it.each(CultivationLogEntryMother.KINDS)(
+    it.each(CultivationLogEntryMother.REPORTABLE_KINDS)(
       'leaves the notes, the details, the species and the anomaly of a $type with scope $scope out of the announcement',
       (kind) => {
         const [event] = recorded(kind).pullDomainEvents();
@@ -809,11 +829,83 @@ describe('CultivationLogEntry', () => {
     });
   });
 
-  describe('work that takes no species', () => {
-    const kindsThatRefuseASpecies = CultivationLogEntryMother.KINDS.filter(
-      ({ scope, type }) =>
-        scope === 'instance' || !['harvest', 'pruning'].includes(type)
+  describe('a handover', () => {
+    const bedId = randomBedId();
+    const handover = {
+      id: randomCultivationLogEntryId(),
+      userId: randomUserId(),
+      bedId,
+      target: { scope: 'bed', bedId },
+      date: CalendarDate.parse('2026-05-12', 'date'),
+      direction: 'departure',
+      recordedAt: NOW,
+      recordedBy: CultivationLogEntryMother.AUTHOR,
+      bedName: 'Large pot',
+      cropsSnapshot: []
+    } as const;
+
+    it('is recorded without an announcement', () => {
+      const entry = CultivationLogEntry.recordHandover(handover);
+
+      expect(entry.toPrimitives()).toStrictEqual({
+        id: handover.id,
+        userId: handover.userId,
+        scope: 'bed',
+        bedId,
+        type: 'handover',
+        date: '2026-05-12',
+        details: { direction: 'departure' },
+        recordedAt: NOW,
+        bedName: 'Large pot',
+        cropsSnapshot: [],
+        recordedBy: CultivationLogEntryMother.AUTHOR
+      });
+      expect(entry.pullDomainEvents()).toEqual([]);
+    });
+
+    it('is recorded for one crop', () => {
+      const plantInstanceId = randomPlantInstanceId();
+
+      const entry = CultivationLogEntry.recordHandover({
+        ...handover,
+        target: { scope: 'instance', plantInstanceId }
+      });
+
+      expect(entry.plantInstanceId).toBe(plantInstanceId);
+      expect(entry.bedId).toBe(bedId);
+    });
+
+    it.each(['bed', 'instance'] as const)(
+      'cannot be reported by a person with the scope %s',
+      (scope) => {
+        const input = CultivationLogEntryMother.input({
+          type: 'handover',
+          scope
+        });
+
+        expect(
+          domainErrorFields(() => ReportedWork.create(input, NOW))
+        ).toEqual(['type']);
+      }
     );
+
+    it('is refused when it is stored with a plant', () => {
+      expect(
+        domainErrorFields(() =>
+          CultivationLogEntryMother.handover('arrival', {
+            plantId: randomPlantId()
+          })
+        )
+      ).toEqual(['plantId']);
+    });
+  });
+
+  describe('work that takes no species', () => {
+    const kindsThatRefuseASpecies =
+      CultivationLogEntryMother.REPORTABLE_KINDS.filter(
+        ({ scope, type }) =>
+          scope === 'instance' || !['harvest', 'pruning'].includes(type)
+      );
     const record = (
       kind: (typeof kindsThatRefuseASpecies)[number],
       overrides: Parameters<typeof CultivationLogEntryMother.input>[1] = {}

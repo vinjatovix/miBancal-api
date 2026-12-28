@@ -38,7 +38,8 @@ const SOWN_SEED_END_REASONS: Readonly<
   [CropEndReason.HARVESTED]: 'harvested',
   [CropEndReason.DEAD]: 'dead',
   [CropEndReason.NOT_GERMINATED]: 'not_germinated',
-  [CropEndReason.THINNED]: 'thinned'
+  [CropEndReason.THINNED]: 'thinned',
+  [CropEndReason.HANDED_OVER]: 'handed_over'
 };
 
 // Crops removed as a mistake never reach here: the query leaves them out.

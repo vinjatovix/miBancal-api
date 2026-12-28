@@ -36,7 +36,7 @@ import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js
 
 const WRITE_BUDGET_MS = 150;
 const LATENCY_RUNS = 10;
-const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE } as const;
 const START = new Coordinates(10, 10);
 const TARGET = { x: 60, y: 60 };
 

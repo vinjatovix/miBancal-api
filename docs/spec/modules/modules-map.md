@@ -101,7 +101,7 @@ Rules:
 
 Rules:
 
-- append-only: an entry is recorded once, never edited, and only its owner deletes it
+- append-only: an entry is recorded once and never edited. The owner of the garden deletes it, or the editor who recorded it, except an entry of a handover, which only the owner deletes
 - every entry references a Bed; it references a PlantInstance only with scope `instance`
 - no domain mutation
 
@@ -657,7 +657,8 @@ No mutation allowed
 ### 5.9bis Location Sharing ↔ Locations, Greenhouses, Beds, PlantInstances & SeedLots
 
 - Each use case opens its records through `GardenAccess` and then queries by the id of their owner ([ADR 0008](../../adr/0008-location-access-rule.md)).
-- Reminders, the cultivation log and the anomaly outlook still work with the session's id ([location-sharing.md](location-sharing.md)).
+- Reminders, the cultivation log and the anomaly outlook use it too, since Iteration 94b ([location-sharing.md](location-sharing.md)).
+- A handover ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)) is a use case of Beds (`HandOverBed`) or of PlantInstances (`HandOverPlantInstances`). Both write the log through the port `HandoverLog` of PlantInstances, which `RecordHandover` of CultivationLogs implements, so neither depends on the log.
 
 ---
 

@@ -251,6 +251,19 @@ describe('MongoLocationRepository', () => {
       expect(found.map((location) => location.id)).toEqual([own.id]);
     });
 
+    it('reads what its unit of work has written', async () => {
+      const location = LocationFactory.domainBase({});
+
+      const found = await context.container
+        .resolve('unitOfWork')
+        .run(async () => {
+          await repository.create(location);
+          return repository.findOwnedByIds([location.id], location.userId);
+        });
+
+      expect(found.map(({ id }) => id)).toEqual([location.id]);
+    });
+
     it('returns an empty list for no ids', async () => {
       await expect(
         repository.findOwnedByIds([], randomUserId())

@@ -251,11 +251,21 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 - Attempting to relocate an immovable bed (`in_ground`, `raised_bed`, or unclassified/fixed) is rejected with HTTP 409 Conflict (`conflictType: immovableBedType`).
 - Canvas placement (`position`, `rotation`) is preserved in the destination canvas unless explicitly unplaced (`position: null`). A collision with an existing placed bed in the destination is rejected with HTTP 409 (`conflictType: bedOverlap`).
 - Crossing greenhouse walls in destination triggers HTTP 409 (`conflictType: structureBoundary`). A bed leaving a greenhouse canvas resets its environment to `outdoor`.
-- A bed never changes owner. A destination of another person that the user can open is rejected with HTTP 409 (`conflictType: differentOwner`) before the version is checked; one that the user cannot open is a `404`.
+- A bed never changes owner. To give a container or a seedbed to the garden of another person, use the handover below. A destination of another person that the user can open is rejected with HTTP 409 (`conflictType: differentOwner`) before the version is checked; one that the user cannot open is a `404`.
 - Contained crops (`PlantInstance`) remain unchanged inside the bed, keeping their relative coordinates.
 - The layout version / ETag of both the origin and destination locations advance atomically upon relocation.
 - A relocation leaves no trace of its own: it updates the date and the author of the last change of the bed, the previous location is not kept, and it creates no entry in the cultivation log.
 - Greenhouses are location-scoped structures and cannot be relocated between locations.
+
+### Handover to Another Owner ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden))
+
+`POST /api/v1/beds/{id}/handover` gives a `container` or a `seedbed` to a garden of another person that its owner can edit ([location-sharing.md §3.1](location-sharing.md)). It requires `If-Match`.
+
+- **New bed**: `Bed.handOverTo` creates it with a new id, for the owner of the garden, with the same name, shape, size, depth and type. It arrives **without a place** in the plan, and the request accepts no position. `greenhouse` becomes `outdoor`.
+- **Old bed**: it is deleted as `DELETE /api/v1/beds/{id}` does, and announces `bed.deleted`. Its log stays with the giver. As with any deleted bed, the crop history does not list its stays: they stay stored and in the personal data export.
+- **Crops**: the growing ones pass, each as a new crop, and the harvested and dead ones are closed ([plant-instance.md §5.3.1](plant-instance.md)). They are closed in the same transaction, so the cascade of `bed.deleted` finds none left.
+- **Refusals of its own**: `sameOwner` for a garden of the giver, and `immovableBedType` for any other type of bed (both `409`).
+- The versions of both locations are raised once.
 
 ### 7.4 Pre-computed Ecological Report Persistence & Eventual Consistency
 

@@ -68,6 +68,18 @@ describe('PlantInstance ending invariants', () => {
       'a mistake with an end day',
       removedCrop({ endReason: CropEndReason.MISTAKE, endedAt: '2026-09-15' })
     ],
+    [
+      'a handover without a day',
+      removedCrop({ endReason: CropEndReason.HANDED_OVER })
+    ],
+    [
+      'a handover of a harvested crop',
+      removedCrop({
+        endReason: CropEndReason.HANDED_OVER,
+        endedAt: '2026-09-15',
+        growthStatus: CropGrowthStatus.HARVESTED
+      })
+    ],
     ['an end day without an end reason', removedCrop({ endedAt: '2026-09-15' })]
   ])('refuses to load %s', (_case, primitives) => {
     expect(() => PlantInstance.fromPrimitives(primitives)).toThrow(

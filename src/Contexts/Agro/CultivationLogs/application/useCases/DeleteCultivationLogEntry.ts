@@ -58,8 +58,13 @@ export class DeleteCultivationLogEntry {
     );
 
     // Deleting a departure would also take the entry out of the log of a
-    // garden that the editor cannot open.
-    if (kind === 'departure' || entry.recordedBy !== username) {
+    // garden that the editor cannot open. Nobody can write a handover down
+    // again, so its author cannot take it from the owner either.
+    if (
+      kind === 'departure' ||
+      entry.type === 'handover' ||
+      entry.recordedBy !== username
+    ) {
       throw new DomainForbiddenException('You cannot delete this entry');
     }
   }

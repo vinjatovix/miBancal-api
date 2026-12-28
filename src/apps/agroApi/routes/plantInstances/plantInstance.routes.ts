@@ -6,6 +6,7 @@ import {
   batchUpdatePlantInstancesRequest,
   deletePlantInstanceRequest,
   getPlantInstanceByIdRequest,
+  handOverPlantInstancesRequest,
   listCropHistoryRequest,
   listPlantInstancesRequest,
   placePlantInstanceRequest,
@@ -64,6 +65,13 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(transplantPlantInstancesRequest),
     plantInstanceApiInvoker('transplantPlantInstances')
+  );
+
+  router.post(
+    `${prefix}/handover`,
+    auth,
+    validateRequest(handOverPlantInstancesRequest),
+    plantInstanceApiInvoker('handOverPlantInstances')
   );
 
   router.get(

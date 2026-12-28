@@ -183,6 +183,7 @@ type SownCropRow = {
 const PLANTED_OUT_ON = '2026-04-15';
 const REMOVED_ON = '2026-05-01';
 const CYCLE_END_REASONS = new Set(['harvested', 'dead']);
+const DATED_END_REASONS = new Set([...CYCLE_END_REASONS, 'handed_over']);
 
 const bedOf = async (world: AgroWorld, name?: string): Promise<StoredBed> => {
   const bedId = name ? world.namedIds.get(name) : world.bedId;
@@ -197,10 +198,8 @@ const removalFields = (reason?: string): Record<string, unknown> =>
         instanceStatus: 'removed',
         removedAt: `${REMOVED_ON}T18:00:00.000Z`,
         endReason: reason,
-        ...(CYCLE_END_REASONS.has(reason) && {
-          endedAt: REMOVED_ON,
-          growthStatus: reason
-        })
+        ...(DATED_END_REASONS.has(reason) && { endedAt: REMOVED_ON }),
+        ...(CYCLE_END_REASONS.has(reason) && { growthStatus: reason })
       }
     : {};
 

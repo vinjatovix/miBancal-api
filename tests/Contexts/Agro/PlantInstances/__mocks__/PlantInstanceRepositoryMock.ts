@@ -53,6 +53,7 @@ const seedSourceOf = ({
 
 const outlineOf = (crop: PlantInstance): PlantInstanceOutline => {
   const plantedAt = crop.boughtSeedling?.plantedAt;
+  const arrivedAt = crop.arrival?.arrivedAt;
   const { transplantedAt } = crop;
 
   return {
@@ -68,6 +69,7 @@ const outlineOf = (crop: PlantInstance): PlantInstanceOutline => {
     ...(plantedAt !== undefined && {
       boughtSeedlingPlantedAt: plantedAt.toString()
     }),
+    ...(arrivedAt !== undefined && { arrivedAt: arrivedAt.toString() }),
     ...(transplantedAt !== undefined && {
       transplantedAt: transplantedAt.toString()
     }),
@@ -331,7 +333,9 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     this.retiredWithBedQueries.push({ bedId, userId, deletedAt });
     const wentAwayWithTheBed = (crop: PlantInstance): boolean =>
       crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE ||
-      (crop.removedAt !== undefined && crop.removedAt >= deletedAt);
+      (crop.endReason === undefined &&
+        crop.removedAt !== undefined &&
+        crop.removedAt >= deletedAt);
 
     return Promise.resolve(
       Array.from(this.storage.values())

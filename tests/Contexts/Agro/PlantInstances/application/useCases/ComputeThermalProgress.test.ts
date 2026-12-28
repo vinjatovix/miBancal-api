@@ -115,27 +115,39 @@ describe('ComputeThermalProgress', () => {
     );
   });
 
-  it('reads the planting site weather of a bought seedling from its sowing day, once per site', async () => {
-    const world = new ThermalProgressWorld();
-    const site = world.site();
-    const garden = world.bed(site);
-    const plant = world.plant(fromSowing);
-    const seedling = world.cropIn(garden, plant, {
-      sownAt: PlantInstanceMother.sownOn('2026-05-12'),
-      boughtSeedling: PlantInstanceMother.seedlingRecord('2026-06-11')
-    });
-    const ordinary = world.cropIn(garden, plant);
+  it.each([
+    [
+      'a bought seedling',
+      { boughtSeedling: PlantInstanceMother.seedlingRecord('2026-06-11') }
+    ],
+    [
+      'a crop handed over',
+      { arrival: PlantInstanceMother.arrivalRecord('2026-06-11') }
+    ]
+  ])(
+    'reads the planting site weather of %s from its sowing day, once per site',
+    async (_case, origin) => {
+      const world = new ThermalProgressWorld();
+      const site = world.site();
+      const garden = world.bed(site);
+      const plant = world.plant(fromSowing);
+      const seedling = world.cropIn(garden, plant, {
+        sownAt: PlantInstanceMother.sownOn('2026-05-12'),
+        ...origin
+      });
+      const ordinary = world.cropIn(garden, plant);
 
-    await world.computeThermalProgress().execute([ordinary, seedling]);
+      await world.computeThermalProgress().execute([ordinary, seedling]);
 
-    expect(world.siteWeatherReader.readCount).toBe(1);
-    expect(
-      world.siteWeatherReader.calls[0]?.map(({ siteId, pastFrom }) => [
-        siteId,
-        pastFrom?.toString()
-      ])
-    ).toEqual([[site.id, '2026-05-12']]);
-  });
+      expect(world.siteWeatherReader.readCount).toBe(1);
+      expect(
+        world.siteWeatherReader.calls[0]?.map(({ siteId, pastFrom }) => [
+          siteId,
+          pastFrom?.toString()
+        ])
+      ).toEqual([[site.id, '2026-05-12']]);
+    }
+  );
 
   it('reads no weather when every crop ends unavailable', async () => {
     const world = new ThermalProgressWorld();

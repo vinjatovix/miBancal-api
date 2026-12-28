@@ -96,7 +96,16 @@ const parsedQuery = async (query: Fields) => {
 
 describe('cultivation log request schemas', () => {
   describe('recording', () => {
-    it.each(CultivationLogEntryMother.KINDS)(
+    it.each(['bed', 'instance'] as const)(
+      'refuses a handover with scope %s, which nobody can record',
+      async (scope) => {
+        expect(
+          await refusedInBody(bodyOf({ type: 'handover', scope }))
+        ).toEqual(['type']);
+      }
+    );
+
+    it.each(CultivationLogEntryMother.REPORTABLE_KINDS)(
       'accepts a $type with scope $scope, with every field and with the fewest',
       async (kind) => {
         for (const level of ['full', 'minimum'] as const) {

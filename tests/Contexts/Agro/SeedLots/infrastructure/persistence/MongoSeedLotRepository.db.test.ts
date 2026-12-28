@@ -1,8 +1,9 @@
 import { asClass, asValue } from 'awilix';
-import type { Db } from 'mongodb';
+import { Collection, type Db } from 'mongodb';
 
 import { up as createSeedLotsCollection } from '../../../../../../migrations/scripts/20261212120000-create-seed-lots-collection.js';
 import { createPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
+import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import { MongoSeedLotRepository } from '../../../../../../src/Contexts/Agro/SeedLots/infrastructure/persistence/MongoSeedLotRepository.js';
 import type { MongoSeedLotDocument } from '../../../../../../src/Contexts/Agro/SeedLots/infrastructure/persistence/types/MongoSeedLotDocument.js';
 import { seedLotPersistenceMapper } from '../../../../../../src/Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
@@ -182,6 +183,53 @@ describe('MongoSeedLotRepository', () => {
       expect(await repository.findLiveOwnedByIds([], randomUserId())).toEqual(
         []
       );
+    });
+  });
+
+  describe('findVarietiesOwnedByIds', () => {
+    it('reads the variety of the lots of the owner, deleted ones included', async () => {
+      const userId = randomUserId();
+      const live = SeedLotFactory.create({ userId, variety: 'Marmande' });
+      const deleted = SeedLotFactory.deleted({ userId, variety: 'Raf' });
+      const unnamed = SeedLotFactory.create({ userId });
+      const foreign = SeedLotFactory.create({ variety: 'Cherokee' });
+      for (const seedLot of [live, deleted, unnamed, foreign]) {
+        await repository.create(seedLot);
+      }
+
+      const varieties = await repository.findVarietiesOwnedByIds(
+        [live.id, deleted.id, unnamed.id, foreign.id, randomSeedLotId()],
+        userId
+      );
+
+      expect(varieties).toEqual(
+        new Map([
+          [live.id, 'Marmande'],
+          [deleted.id, 'Raf']
+        ])
+      );
+    });
+
+    it('makes no query when no id is asked for', async () => {
+      const find = jest.spyOn(Collection.prototype, 'find');
+
+      expect(
+        await repository.findVarietiesOwnedByIds([], randomUserId())
+      ).toEqual(new Map());
+      expect(find).not.toHaveBeenCalled();
+      find.mockRestore();
+    });
+
+    it('reads the lots by their id, never COLLSCAN', async () => {
+      const lot = SeedLotFactory.create({ variety: 'Raf' });
+      await repository.create(lot);
+
+      const plan = await planOfTheOnlyFind('seed_lots', () =>
+        repository.findVarietiesOwnedByIds([lot.id], lot.userId)
+      );
+
+      expect(plan.map(({ stage }) => stage)).toContain('IXSCAN');
+      expect(plan.map(({ stage }) => stage)).not.toContain('COLLSCAN');
     });
   });
 

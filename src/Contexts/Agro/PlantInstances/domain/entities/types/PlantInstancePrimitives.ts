@@ -1,6 +1,9 @@
 import type { CoordinatesPrimitives } from '../../../../../../shared/domain/value-objects/interfaces/index.js';
 import type { MetadataPrimitives } from '../../../../../shared/domain/MetadataPrimitives.js';
-import type { BoughtSeedlingPrimitives } from '../../value-objects/index.js';
+import type {
+  ArrivalPrimitives,
+  BoughtSeedlingPrimitives
+} from '../../value-objects/index.js';
 import type { TransplantRecordPrimitives } from '../TransplantRecord.js';
 import type { CropEndReason } from './CropEndReason.js';
 import type { CropGrowthStatus } from './CropGrowthStatus.js';
@@ -16,6 +19,7 @@ export type PlantInstancePrimitives = {
   instanceStatus: PlantInstanceLifecycleStatus;
   sownAt: string;
   boughtSeedling?: BoughtSeedlingPrimitives | undefined;
+  arrival?: ArrivalPrimitives | undefined;
   seedLotId?: string | undefined;
   holeId?: string | undefined;
   germinatedAt?: string | undefined;

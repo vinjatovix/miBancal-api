@@ -59,6 +59,37 @@ describe('germinationRatioOf', () => {
     });
   });
 
+  it('keeps a sprouted seed germinated after it is handed over', () => {
+    const sprouted = SownSeedFactory.germinated();
+    const dud = SownSeedFactory.removedAs('not_germinated');
+
+    expect(
+      germinationRatioOf(
+        [{ ...sprouted, removed: true, endReason: 'handed_over' }, dud],
+        WITHOUT_HOLES
+      )
+    ).toEqual(germinationRatioOf([sprouted, dud], WITHOUT_HOLES));
+  });
+
+  it('counts a seed handed over before it sprouted as sown only', () => {
+    const ratio = germinationRatioOf(
+      [
+        SownSeedFactory.germinated(),
+        SownSeedFactory.removedAs('handed_over'),
+        SownSeedFactory.removedAs('handed_over', { seeded: false })
+      ],
+      WITHOUT_HOLES
+    );
+
+    expect(ratio).toMatchObject({
+      sown: 3,
+      germinated: 1,
+      notGerminated: 0,
+      pending: 0,
+      percentage: 100
+    });
+  });
+
   it('leaves the percentage out while no seed has an outcome', () => {
     const ratio = germinationRatioOf(
       [SownSeedFactory.pending()],

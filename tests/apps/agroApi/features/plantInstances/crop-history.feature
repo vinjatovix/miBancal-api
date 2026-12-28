@@ -82,6 +82,24 @@ Feature: Crop history of a bed
             | crop | bed   | enteredAt  | endedAt | endReason      |
             | dud  | North | 2026-03-10 |         | not_germinated |
 
+    Scenario Outline: A crop handed over to another person keeps its history <case>
+        Given a growing crop "gift" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And the crop "gift" was handed over on "2026-05-12"
+        And a planted crop "wrong" sown on "2026-03-10" grows in bed "North" at 60, 20
+        And the crop "wrong" was removed by mistake on "2026-03-11"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North><filter>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the history should hold the stays:
+            | crop | bed   | enteredAt  | endedAt    | endReason   |
+            | gift | North | 2026-03-10 | 2026-05-12 | handed_over |
+        And the history entry of "gift" should hold "\"growing\"" as "growthStatus"
+
+        Examples:
+            | case                       | filter                             |
+            | without a filter           |                                    |
+            | when its reason is asked   | &filter[endReason][eq]=handed_over |
+
     Scenario: A crop removed before end reasons existed is listed without them
         Given a planted crop "old" sown on "2026-03-10" grows in bed "North" at 20, 20
         And the crop "old" was removed on "2026-06-01" before end reasons existed

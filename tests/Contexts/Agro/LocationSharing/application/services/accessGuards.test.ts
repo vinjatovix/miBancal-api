@@ -1,4 +1,5 @@
 import {
+  ensureOthersPlace,
   ensureOwner,
   ensureSameOwner
 } from '../../../../../../src/Contexts/Agro/LocationSharing/application/services/accessGuards.js';
@@ -31,6 +32,26 @@ describe('access guards', () => {
     const ownerId = randomUserId();
 
     expect(ensureSameOwner([{ ownerId }, { ownerId }])).toBe(ownerId);
+  });
+
+  it('lets things go to other people', () => {
+    const others = [{ ownerId: randomUserId() }, { ownerId: randomUserId() }];
+
+    expect(() => ensureOthersPlace(others, randomUserId())).not.toThrow();
+  });
+
+  it.each([
+    ['every destination', []],
+    ['one of the destinations', [{ ownerId: randomUserId() }]]
+  ])('refuses a handover when the giver owns %s', (_case, others) => {
+    const giverId = randomUserId();
+    const handOver = (): void =>
+      ensureOthersPlace([...others, { ownerId: giverId }], giverId);
+
+    expect(handOver).toThrow(DomainConflictException);
+    expect(caught(handOver)).toMatchObject({
+      errors: { conflictType: 'sameOwner' }
+    });
   });
 
   it('refuses records of two owners naming only the cause', () => {

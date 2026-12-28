@@ -2,6 +2,7 @@ export * from './BoughtSeedlingChange.js';
 export * from './CropEndReason.js';
 export * from './CropEnding.js';
 export * from './CropGrowthStatus.js';
+export * from './CropHandover.js';
 export * from './CropResidence.js';
 export * from './CropSite.js';
 export * from './CropTransplant.js';

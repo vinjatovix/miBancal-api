@@ -139,6 +139,7 @@ Feature: Remove Plant Instance (Crop)
             | case                                       | query                                    | field   |
             | no reason is given                         |                                          | reason  |
             | the reason is unknown                      | ?reason=eaten                            | reason  |
+            | the reason belongs to a handover           | ?reason=handed_over                      | reason  |
             | an end day is sent with a mistake          | ?reason=mistake&endedAt=2026-09-15       | endedAt |
             | an end day is sent with not germinated     | ?reason=not_germinated&endedAt=2026-09-15 | endedAt |
             | an end day is sent with thinned            | ?reason=thinned&endedAt=2026-09-15       | endedAt |

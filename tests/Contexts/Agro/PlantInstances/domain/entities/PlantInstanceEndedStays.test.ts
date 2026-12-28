@@ -174,6 +174,28 @@ describe('PlantInstance ended stays', () => {
       }
     );
 
+    it('keeps the transplants of a crop that was handed over', () => {
+      const crop = PlantInstanceMother.withTransplants(
+        [bedA, bedB],
+        ['2026-04-01'],
+        {
+          ...sownOn('2026-03-01'),
+          ...PlantInstanceMother.ending(CropEndReason.HANDED_OVER, '2026-05-12')
+        }
+      );
+
+      expect(
+        readable(crop.endedStays()).map(({ bedId, endReason, endedAt }) => [
+          bedId,
+          endReason,
+          endedAt
+        ])
+      ).toEqual([
+        [bedA, 'transplanted', '2026-04-01'],
+        [bedB, 'handed_over', '2026-05-12']
+      ]);
+    });
+
     it('lists two stays in a bed it left and came back to', () => {
       const crop = PlantInstanceMother.withTransplants(
         [bedA, bedB, bedA],

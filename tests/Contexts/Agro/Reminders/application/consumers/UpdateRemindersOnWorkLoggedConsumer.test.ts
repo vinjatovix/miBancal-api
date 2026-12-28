@@ -181,7 +181,9 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
 
   describe('completing reminders', () => {
     it.each(
-      CultivationLogEntryMother.KINDS.filter(({ type }) => type !== 'recovery')
+      CultivationLogEntryMother.REPORTABLE_KINDS.filter(
+        ({ type }) => type !== 'recovery'
+      )
     )(
       'completes a due reminder when its $type is logged with scope $scope',
       async ({ type, scope }) => {

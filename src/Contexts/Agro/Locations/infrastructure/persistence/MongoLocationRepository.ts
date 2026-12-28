@@ -170,10 +170,13 @@ export class MongoLocationRepository
     if (ids.length === 0) return [];
 
     const documents = await this.collection()
-      .find<MongoLocationDocument>({
-        _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
-        userId: toMongoId(userId)
-      })
+      .find<MongoLocationDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(userId)
+        },
+        this.sessionOptions()
+      )
       .toArray();
 
     return documents.map((document) => this.toDomain(document));

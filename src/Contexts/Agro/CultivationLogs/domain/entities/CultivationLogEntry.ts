@@ -16,7 +16,10 @@ import {
   type CultivationLogEntryId
 } from '../CultivationLogEntryId.js';
 import { CultivationLogEntryRecorded } from '../events/index.js';
-import { ReportedWork } from '../value-objects/ReportedWork.js';
+import {
+  type HandoverReport,
+  ReportedWork
+} from '../value-objects/ReportedWork.js';
 import type {
   CropSnapshot,
   CultivationLogDetails,
@@ -63,6 +66,19 @@ export type RecordedWork = Omit<CultivationLogEntryProps, 'version'> & {
   readonly anomalyCategory?: AnomalyCategory | undefined;
 };
 
+export type RecordedHandover = Pick<
+  CultivationLogEntryProps,
+  | 'id'
+  | 'userId'
+  | 'bedId'
+  | 'recordedAt'
+  | 'bedName'
+  | 'locationId'
+  | 'locationName'
+  | 'cropsSnapshot'
+> &
+  HandoverReport & { readonly recordedBy: string };
+
 export class CultivationLogEntry
   extends AggregateRoot<CultivationLogEntryId>
   implements Serializable<CultivationLogEntryPrimitives>
@@ -94,6 +110,18 @@ export class CultivationLogEntry
     entry.announce();
 
     return entry;
+  }
+
+  static recordHandover({
+    target,
+    date,
+    direction,
+    ...props
+  }: RecordedHandover): CultivationLogEntry {
+    return new CultivationLogEntry({
+      ...props,
+      reported: ReportedWork.ofHandover({ target, date, direction })
+    });
   }
 
   static fromPrimitives(

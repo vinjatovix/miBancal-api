@@ -15,6 +15,7 @@ import type {
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../Agro/PlantInstances/domain/entities/types/index.js';
+import type { ArrivalPrimitives } from '../../../Agro/PlantInstances/domain/value-objects/Arrival.js';
 import type { BoughtSeedlingPrimitives } from '../../../Agro/PlantInstances/domain/value-objects/BoughtSeedling.js';
 import type { ReminderOrigin } from '../../../Agro/Reminders/domain/entities/types/ReminderOrigin.js';
 import type { ReminderScope } from '../../../Agro/Reminders/domain/entities/types/ReminderScope.js';
@@ -106,6 +107,7 @@ export type ExportedCrop = {
   readonly instanceStatus: PlantInstanceLifecycleStatus;
   readonly sownAt: string;
   readonly boughtSeedling?: Readonly<BoughtSeedlingPrimitives>;
+  readonly arrival?: Readonly<ArrivalPrimitives>;
   readonly transplantedAt?: string;
   readonly transplants?: readonly Readonly<TransplantRecordPrimitives>[];
   readonly removedAt?: string;

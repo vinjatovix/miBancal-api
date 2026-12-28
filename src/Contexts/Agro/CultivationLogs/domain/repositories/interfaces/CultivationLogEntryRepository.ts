@@ -12,6 +12,8 @@ import type {
 export interface CultivationLogEntryRepository {
   /** Inserts a new entry; an id already in use fails with a conflict. */
   create(entry: CultivationLogEntry): Promise<void>;
+  /** Inserts all the new entries, or none when there are none. */
+  createMany(entries: readonly CultivationLogEntry[]): Promise<void>;
   /** Whether an entry of the owner was deleted. */
   deleteOwned(id: string, userId: string): Promise<boolean>;
   findOwnedById(

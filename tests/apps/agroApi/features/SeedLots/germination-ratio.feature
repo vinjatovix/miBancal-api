@@ -62,6 +62,22 @@ Feature: Germination ratio of a seed lot
             }
             """
 
+    Scenario: The seeds handed over count as sown, and only the sprouted ones in the percentage
+        Given crops sown from the seed lot exist:
+            | bed  | sownAt     | germinatedAt | growthStatus | removed        |
+            | Tray | 2026-03-01 | 2026-03-09   | growing      | handed_over    |
+            | Tray | 2026-03-01 | 2026-03-09   | growing      | handed_over    |
+            | Tray | 2026-03-01 |              | seeded       | handed_over    |
+            | Tray | 2026-03-01 |              | seeded       | not_germinated |
+            | Tray | 2026-03-01 |              | seeded       |                |
+        When I send a GET user request to "/api/v1/seed-lots/<seedLotId>/germination-ratio"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "sown": 5, "germinated": 2, "notGerminated": 1, "pending": 1, "percentage": 66.7 }
+            """
+
     Scenario: Sowings on different days or beds are separate batches
         Given crops sown from the seed lot exist:
             | bed  | sownAt     | germinatedAt | growthStatus | removed        |

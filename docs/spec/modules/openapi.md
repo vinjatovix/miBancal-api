@@ -108,6 +108,7 @@ Future:
 - `components.responses.PreconditionFailedError` (`412`) and `PreconditionRequiredError` (`428`) on those writes; `NotModified` (`304`) and `components.parameters.IfNoneMatch` on every `GET` that sends an `ETag` (accepted framework behavior).
 - `ConflictError` (`409`) documents business-rule conflicts only.
 - `differentOwner` joins the `conflictType` values of `BedUpdateConflictError` and `SpatialConflictError`; it is answered before `412`.
+- `sameOwner` exists only in `BedHandoverConflictError` and `CropHandoverConflictError`, the `409` of the two handovers ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)); it is answered before `412`.
 - **`[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`** `PUT /api/v1/beds/:id/layout` MUST declare `IfMatch`, `412`, `428` and the `ETag` response header.
 - The acceptance contract step validates response headers as well as bodies, so a missing or malformed `ETag` fails the scenario.
 
@@ -201,6 +202,7 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 - GET /api/v1/beds/:id
 - PATCH /api/v1/beds/:id
 - DELETE /api/v1/beds/:id
+- POST /api/v1/beds/:id/handover ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)): gives a container or a seedbed with its crops to a garden of another person; `201` with the new bed and its `ETag`
 - POST /api/v1/beds/:id/layout/validate `[TARGET STATE (Pending [Iteration 66](../../roadmap.md#iteration-66-implement-stateless-layout-simulation-endpoint))]`
 - PUT /api/v1/beds/:id/layout `[TARGET STATE (Pending [Iteration 67](../../roadmap.md#iteration-67-implement-transactional-batch-save-layout-endpoint))]`
 
@@ -209,6 +211,7 @@ The external API contract in `src/apps/agroApi/openapi/openapi.yaml` reflects th
 - `Bed` (response; `name` and `depth` always present; optional `position`, `rotation`, `environment` and `bedType`, each present only when the bed holds it, never `null`)
 - `CreateBed`: `id` (UUID), `name` (`RequiredShortText`), `width`/`height`/`depth` (`BedDimension`: JSON number > 0), optional `environment` (`BedEnvironment`) and `bedType` (`BedType`), `null` rejected; `additionalProperties: false`
 - `UpdateBed`: any of `name`, `width`, `height`, `depth`, `position` (object `{ x, y }` or `null`), `rotation` (`0–359` or `null`), `environment` and `bedType` (a value sets or replaces, `null` clears, omitted keeps); `{}` is a no-op; no `plantInstances`; `additionalProperties: false`
+- `HandOverBedRequest`: `{ locationId, handedOverAt }`, `additionalProperties: false`, so a position is refused
 - `BedEnvironment`: `outdoor` | `greenhouse` | `indoor` (exact match). Absent on a bed means outdoors, not stated
 - `BedType`: `in_ground` | `raised_bed` | `container` | `seedbed` (exact match). Absent means no stated type
 - `BedId` path parameter (`format: uuid`); `GET /beds` and `GET /beds/{id}` declare `400`
@@ -278,6 +281,7 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 - PATCH /api/v1/plant-instances/{id}
 - DELETE /api/v1/plant-instances/{id}
 - POST /api/v1/plant-instances/transplant ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)): batch move of up to 1000 crops across beds and locations; `200` with the crops in request order
+- POST /api/v1/plant-instances/handover ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)): gives up to 1000 crops to beds of one other person; `201` with the new crops in request order
 
 #### Schemas
 
@@ -287,6 +291,9 @@ PlantInstances are managed as standalone aggregates associated with a specific B
 - PlantInstanceResponse
 - `CalendarDate`: `type: string`, `format: date`, `YYYY-MM-DD`, a real day ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
 - `TransplantPlantInstancesRequest` / `TransplantPlantInstanceItem`: `{ transplantedAt, items: [{ id, version, bedId, position? }] }`, 1–1000 items, `additionalProperties: false`
+- `HandOverPlantInstancesRequest` / `HandOverPlantInstanceItem`: `{ handedOverAt, items: [{ id, version, bedId, position? }] }`, 1–1000 items, `additionalProperties: false`
+- `CropArrival`: read-only `{ arrivedAt, sownAtEstimated? }`, optional in every crop response and in the export
+- `CropEndReason` is for the removal and keeps five values. `StoredCropEndReason` (export) and `CropStayEndReason` (history) add `handed_over`
 - `TransplantRecord`: read-only `{ transplantedAt, fromBedId, fromLocationId?, toBedId, toLocationId? }`
 
 Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)): placement (single and every batch item) requires `sownAt` (`CalendarDate`, future days allowed); updates (single and batch item) accept it but never `null`; `PlantInstanceResponse` requires `sownAt` and carries a read-only `transplantedAt` (the latest move) and `transplants` (the moves, oldest first, `minItems: 1`) only once the crop has been transplanted ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)); `transplants` is refused as an unknown field on every write, and a corrected `sownAt` may not be later than the first transplant. `plantedAt` no longer exists and, like `transplantedAt`, is refused as an unknown field on every write. The list sorts with `sort[sownAt]=asc|desc` (default `desc`, ties broken by crop id); `sort[plantedAt]` → `400`. `growthStatus` has no fixed default in the contract: an omitted value becomes `seeded` in a `seedbed` and `planted` elsewhere.
@@ -330,6 +337,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 - `CultivationLogEntry` response properties (`[DELIVERED (Iteration 72b)]`): entries expose immutable snapshot fields captured at recording time: `bedName` (string, the name of the bed when recorded), `locationId` (UUID string, location of the bed), and `cropsSnapshot` (array of `{ plantInstanceId: UUID, plantId: UUID }` mapping the crop and species involved). These survive bed and crop deletion so frontends can render historical context without reading deleted entities.
 - `recordedBy`: optional, the username of whoever recorded the entry or `deleted-account-holder`. `permission` (`LocationPermission`: `owner` or `editor`) is required in the items of the list and absent elsewhere ([Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts))
 - `CultivationLogTransplantEntry.details` requires at least one of `fromBedId` and `toBedId`, because an editor can see only one side. The request requires both
+- `CultivationLogHandoverEntry` ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)): the type `handover`, with `details.direction` (`departure` or `arrival`). It has no request schema, because it cannot be recorded by hand
 - `CultivationLogPage`: `data` and `pagination` (`CultivationLogPageInfo`: `limit`, and `nextCursor` only when more entries follow)
 - a `transplant` is always about one crop: its request requires `plantInstanceId` and has no `bedId`, and its entry holds the destination as `bedId`
 - `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It gains `-1` when the name of an erased author is replaced, and an entry with a hidden side has no tag. A matching `If-None-Match` on the read by id answers `304`
@@ -339,7 +347,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 - ExportedCultivationLogEntry, CultivationLogScope, CultivationLogType, CultivationLogNotes
 - `ExportedSharedCultivationLogEntry`: the entries of the user in the gardens of others, without the names of the garden
 - `ExportedCultivationLogEntry.plant` (Iteration 71): a `CatalogPlantReference`, present only on a bed entry that names a species; not required
-- CultivationLogDetails (`oneOf`, one schema per type): CultivationLogWateringDetails, CultivationLogFertilizationDetails, CultivationLogPruningDetails, CultivationLogHarvestDetails, CultivationLogTreatmentDetails, CultivationLogTransplantDetails, CultivationLogRecoveryDetails
+- CultivationLogDetails (`oneOf`, one schema per type): CultivationLogWateringDetails, CultivationLogFertilizationDetails, CultivationLogPruningDetails, CultivationLogHarvestDetails, CultivationLogTreatmentDetails, CultivationLogTransplantDetails, CultivationLogRecoveryDetails, CultivationLogHandoverDetails
   - `CultivationLogTreatmentDetails.target` specifies the biological target fought (`pest`, `fungus`, `disease`). When `anomalySlug` is provided, `target` must be compatible with the anomaly's category: `pest` allows only `pest`; `disease` allows `fungus` or `disease`; `disorder` allows any target (`pest`, `fungus`, `disease`). Incompatible targets return HTTP 400 (`details.target`).
 - LoggedProduct (`oneOf` LoggedCatalogProduct, LoggedNamedProduct), LoggedAmount, LoggedConcentration
 

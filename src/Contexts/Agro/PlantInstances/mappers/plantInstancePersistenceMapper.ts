@@ -16,6 +16,17 @@ type SeedSourceDocument = Pick<
   'seedLotId' | 'holeId' | 'germinatedAt'
 >;
 
+const entryFromDocument = ({
+  boughtSeedling,
+  arrival
+}: MongoPlantInstanceDocument): Pick<
+  PlantInstancePrimitives,
+  'boughtSeedling' | 'arrival'
+> => ({
+  ...(boughtSeedling !== undefined && { boughtSeedling }),
+  ...(arrival !== undefined && { arrival })
+});
+
 const seedSourceFromDocument = ({
   seedLotId,
   holeId,
@@ -52,9 +63,7 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
       growthStatus: document.growthStatus,
       instanceStatus: document.instanceStatus,
       sownAt: document.sownAt,
-      ...(document.boughtSeedling !== undefined && {
-        boughtSeedling: document.boughtSeedling
-      }),
+      ...entryFromDocument(document),
       ...seedSourceFromDocument(document),
       ...(document.transplantedAt !== undefined && {
         transplantedAt: document.transplantedAt
@@ -98,6 +107,10 @@ export const plantInstancePersistenceMapper: PlantInstancePersistenceMapper = {
 
     if (instance.boughtSeedling !== undefined) {
       doc.boughtSeedling = instance.boughtSeedling.toPrimitives();
+    }
+
+    if (instance.arrival !== undefined) {
+      doc.arrival = instance.arrival.toPrimitives();
     }
 
     Object.assign(doc, seedSourceToDocument(instance));

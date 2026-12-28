@@ -665,6 +665,86 @@ describe('UpdatePlantInstance', () => {
     );
   });
 
+  describe('a crop that arrived with a handover', () => {
+    const arrivedCrop = (): PlantInstance => {
+      const crop = PlantInstanceMother.arrived(
+        {
+          sownAt: '2026-03-10',
+          arrivedAt: '2026-05-12',
+          sownAtEstimated: true
+        },
+        { userId: createUserId(user.id) }
+      );
+      plantInstanceRepository.addToStorage(crop);
+
+      return crop;
+    };
+
+    it('loses the estimated mark in the write that corrects its sowing day', async () => {
+      const crop = arrivedCrop();
+
+      const updated = await useCase.execute(
+        { id: crop.id, sownAt: '2026-03-20' },
+        user,
+        [crop.version]
+      );
+
+      expect(updated.toPrimitives()).toMatchObject({ sownAt: '2026-03-20' });
+      expect(updated.toPrimitives().arrival).toStrictEqual({
+        arrivedAt: '2026-05-12'
+      });
+      expect(
+        plantInstanceRepository.getStored(crop.id)?.toPrimitives().arrival
+      ).toStrictEqual({ arrivedAt: '2026-05-12' });
+    });
+
+    it('refuses a live seed lot of the gardener and writes nothing', async () => {
+      const crop = arrivedCrop();
+      const before = crop.toPrimitives();
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: crop.plantId,
+        userId: user.id
+      });
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute({ id: crop.id, seedLotId }, user, [crop.version])
+      );
+
+      expect(Object.keys(errors)).toEqual(['seedLotId']);
+      expect(
+        plantInstanceRepository.getStored(crop.id)?.toPrimitives()
+      ).toEqual(before);
+    });
+
+    it.each([
+      ['a sowing day after the arrival', { sownAt: '2026-05-13' }, 'sownAt'],
+      [
+        'a bought seedling record',
+        { boughtSeedling: { plantedAt: '2026-05-12' } },
+        'boughtSeedling'
+      ],
+      [
+        'only the mark of a bought seedling',
+        { boughtSeedling: { sownAtEstimated: true } },
+        'boughtSeedling'
+      ]
+    ])('refuses %s and writes nothing', async (_case, change, field) => {
+      const crop = arrivedCrop();
+      const before = crop.toPrimitives();
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute({ id: crop.id, ...change }, user, [crop.version])
+      );
+
+      expect(Object.keys(errors)).toEqual([field]);
+      expect(
+        plantInstanceRepository.getStored(crop.id)?.toPrimitives()
+      ).toEqual(before);
+    });
+  });
+
   describe('the seed lot and the germination day', () => {
     const ownCropSownFromLot = (plantId = PlantFactory.random().id) => {
       const crop = PlantInstanceMother.sownFromLot({

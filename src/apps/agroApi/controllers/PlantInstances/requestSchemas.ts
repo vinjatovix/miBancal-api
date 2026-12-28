@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 import {
-  CropEndReason,
   CropGrowthStatus,
   isPresenceEnd,
+  REMOVAL_REASONS,
+  type RemovalReason,
   STAY_END_REASONS
 } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
@@ -107,7 +108,7 @@ export const getPlantInstanceByIdRequest = {
 } satisfies RequestSchemas;
 
 const cropEndingShape = {
-  reason: z.enum(CropEndReason),
+  reason: z.enum(REMOVAL_REASONS),
   endedAt: z.iso.date().exactOptional()
 };
 
@@ -117,7 +118,7 @@ const hasNoEndDayOnPresenceEnd = ({
   reason,
   endedAt
 }: {
-  reason: CropEndReason;
+  reason: RemovalReason;
   endedAt?: string;
 }): boolean => !isPresenceEnd(reason) || endedAt === undefined;
 
@@ -246,25 +247,37 @@ export const batchRemovePlantInstancesRequest = {
   body: batchRemovePlantInstancesBody
 } satisfies RequestSchemas;
 
-export const transplantPlantInstanceItemSchema = z.object({
+export const relocatedCropItemSchema = z.object({
   id: z.uuid(),
   version: z.number().int().min(0),
   bedId: z.uuid(),
   position: coordinatesSchema.exactOptional()
 });
 
+const relocatedCropItems = z
+  .array(relocatedCropItemSchema)
+  .min(1)
+  .max(MAX_CROP_BATCH_ITEMS)
+  .refine(hasUniqueIds, {
+    message: 'Duplicate item IDs within batch'
+  });
+
 export const transplantPlantInstancesBody = z.object({
   transplantedAt: z.iso.date(),
-  items: z
-    .array(transplantPlantInstanceItemSchema)
-    .min(1)
-    .max(MAX_CROP_BATCH_ITEMS)
-    .refine(hasUniqueIds, {
-      message: 'Duplicate item IDs within batch'
-    })
+  items: relocatedCropItems
 });
 
 export const transplantPlantInstancesRequest = {
   query: emptyQuery,
   body: transplantPlantInstancesBody
+} satisfies RequestSchemas;
+
+export const handOverPlantInstancesBody = z.object({
+  handedOverAt: z.iso.date(),
+  items: relocatedCropItems
+});
+
+export const handOverPlantInstancesRequest = {
+  query: emptyQuery,
+  body: handOverPlantInstancesBody
 } satisfies RequestSchemas;

@@ -1,6 +1,6 @@
 # MODULE: CULTIVATION LOGS
 
-version: 1.6.0
+version: 1.7.0
 source-spec: v1.4.0
 status: evolving
 
@@ -23,10 +23,10 @@ It is the source for:
 An entry states a fact. The log is append-only:
 
 - an entry is recorded once and never changes. No operation edits it;
-- the owner of the garden can delete it, for good, and an editor can delete the entries they recorded (§9.1). A mistake is corrected by deleting the entry and recording it again;
+- the owner of the garden can delete it, for good, and an editor can delete the entries they recorded, except those of a handover (§9.1). A mistake is corrected by deleting the entry and recording it again;
 - nothing else changes or deletes it. Moving or removing a crop, deleting a bed or a location and retiring a catalog item leave every entry as it was. Only the erasure of the account of the owner deletes the whole log. The erasure of the account of an editor replaces their name in the entries they recorded, and nothing else (§8).
 
-Recording an entry is announced with the event `cultivation-log-entry.recorded`, stored in the same transaction as the entry. Deleting one announces nothing. The event names the entry, its owner, its place, its type and its day. The owner is the owner of the garden, whoever recorded the entry. It carries no details, no notes and no username ([event-bus.md §3.2](event-bus.md)).
+Recording an entry is announced with the event `cultivation-log-entry.recorded`, stored in the same transaction as the entry. The entries of a handover (§5.3) are not announced, because no reminder reacts to them. Deleting an entry announces nothing. The event names the entry, its owner, its place, its type and its day. The owner is the owner of the garden, whoever recorded the entry. It carries no details, no notes and no username ([event-bus.md §3.2](event-bus.md)).
 
 Recording changes no bed, no crop and no reminder by itself. The reminders react to the event a moment later ([reminders.md §5](reminders.md)).
 
@@ -48,6 +48,8 @@ Iteration 72 added the endpoints of §9, the use cases `ListCultivationLogEntrie
 
 Iteration 94b shares the log of a shared location between its owner and its editors: the author of each entry, the origin of a transplant, the views of an editor (§9.1) and the filter by permission.
 
+[Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden) added the type `handover` (§5.3), which the system records in both gardens.
+
 ---
 
 ## 4. THE ENTRY
@@ -65,7 +67,7 @@ Iteration 94b shares the log of a shared location between its owner and its edit
 | `cropsSnapshot`                          | always                           | list of `{ plantInstanceId, plantId }` at recording time                   |
 | `plantInstanceId`                        | only with `instance`             | required there, refused with `bed`                                         |
 | `plantId`                                | only with `bed`, by type         | UUID of a catalog plant (§5.2); stored as a binary UUID                    |
-| `type`                                   | always                           | one of the seven types of §5                                               |
+| `type`                                   | always                           | one of the eight types of §5                                               |
 | `date`                                   | always                           | calendar day; refused when it has not started anywhere yet                 |
 | `details`                                | when the entry has any           | by type (§5); an entry with no detail has no `details`                     |
 | `notes`                                  | optional                         | trimmed, 1 to 1000 characters                                              |
@@ -102,6 +104,7 @@ The bed is stored with the entry and is not computed again.
 | `treatment`     | `bed`, `instance` | `target`, `product`                | `amount`, `concentration`, `anomalySlug` |
 | `transplant`    | `instance`        | `fromBedId`, `toBedId` (different) | none                                     |
 | `recovery`      | `bed`, `instance` | `anomalySlug`                      | none                                     |
+| `handover`      | `bed`, `instance` | `direction`                        | none; the entry has no `notes` either    |
 
 | Detail                       | Values                                                                                   |
 | ---------------------------- | ---------------------------------------------------------------------------------------- |
@@ -113,6 +116,7 @@ The bed is stored with the entry and is not computed again.
 | `kind`                       | `formation`, `maintenance`, `rejuvenation`                                               |
 | `intensity`                  | `low`, `moderate`, `high`                                                                |
 | `target`                     | `pest`, `fungus`, `disease`                                                              |
+| `direction`                  | `departure`, `arrival`                                                                   |
 
 A detail that the type does not know is refused.
 
@@ -144,6 +148,7 @@ An entry with scope `bed` names the species it was about, as its type allows. Wi
 | `treatment`     | refused        | refused          |
 | `recovery`      | refused        | refused          |
 | `transplant`    | (no bed scope) | refused          |
+| `handover`      | refused        | refused          |
 
 1. **`harvest` (required).** In a mixed bed (for example maize, beans and squash) a gardener harvests 2 kg of beans, not 2 kg of bed. With the species, yields add up across the bed without one entry per plant.
 2. **`pruning` (optional).** A gardener prunes the tomatoes of a bed and leaves the basil alone. The species lets one entry say so.
@@ -155,6 +160,16 @@ An entry with scope `bed` names the species it was about, as its type allows. Wi
 Checks, in this order after the target: the presence rule of the table, then the shape (a text, then a UUID). The use case then reads the catalog: `plantId` MUST name an active plant when the entry is recorded. Every refusal is an `InvalidArgumentException` with the field key `plantId`. The plant does not need a crop in the bed.
 
 The entry keeps its `plantId` after the plant is retired. Reading a stored entry applies the presence rule again and does not read the catalog.
+
+### 5.3 Handovers `[DELIVERED ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden))]`
+
+A handover to a shared garden ([location-sharing.md §3.1](location-sharing.md)) writes its entries in its own transaction, through the port `HandoverLog` of `PlantInstances`. Nobody can record one by hand: `POST /` refuses the type with `400`.
+
+- **Two gardens**: the log of the giver gets the `departure`, and the log of the new owner gets the `arrival`. Both have the day of the handover and the giver in `recordedBy`.
+- **One entry per thing**: scope `bed` for a container, and scope `instance` for each loose crop.
+- **Own ids only**: each entry holds the bed, the location and the crops of its own garden. Neither says where the thing went or came from.
+- **Crops of a container**: `cropsSnapshot` lists the crops that passed, with the ids of the garden of the entry. The harvested and dead ones that were closed with the container are not in it.
+- **Both in one list**: while the giver edits the garden, their list without `filter[permission]` holds the departure and the arrival. `direction` tells them apart.
 
 ---
 
@@ -232,7 +247,7 @@ A transplant has two sides, and an editor may open only one:
 - An entry that both locations match appears once.
 - A view that hides a side carries no `ETag`, because the tag names the complete entry.
 - A transplant that does not store its origin is an `arrival` for an editor.
-- An editor deletes the entries that they recorded and can see complete or as an arrival. Any other entry they see answers `403`. The owner deletes all.
+- An editor deletes the entries that they recorded and can see complete or as an arrival. Any other entry they see answers `403`, and so does every entry of a handover: it cannot be recorded again by hand, so only the owner of the log deletes it. The owner deletes all.
 - Recording again an `id` in use answers `409`, also when the entry is in a garden that the caller cannot open, and says nothing else about it.
 
 ---
@@ -255,5 +270,6 @@ A transplant has two sides, and an editor may open only one:
 - An entry MUST NOT be modified after it is recorded. The only exception is the mark that replaces the name of an erased author.
 - An entry MUST hold the bed where the work was done, and a crop only with scope `instance`.
 - An entry MUST name a species only as §5.2 allows for its scope and type.
+- An entry of type `handover` MUST come from a handover, never from a request to record an entry.
 - Recording or deleting an entry MUST NOT change a bed, a crop or a reminder in the same operation.
 - The domain of the log MUST NOT depend on the API, the storage or a framework.

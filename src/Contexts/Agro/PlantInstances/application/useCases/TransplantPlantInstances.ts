@@ -26,17 +26,13 @@ import {
   type PlantInstanceId
 } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
-import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
-import type {
-  BatchSpatialItem,
-  CropSpatialService
-} from '../../domain/services/CropSpatialService.js';
+import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
 import type {
   CropMove,
   CropMoveFollower
 } from '../interfaces/CropMoveFollower.js';
 import { assertBatchVersions } from './assertBatchVersions.js';
-import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import { checkArrivals } from './checkArrivals.js';
 import { openBatchCrops } from './openBatchCrops.js';
 
 export type TransplantPlantInstanceItemInput = {
@@ -92,22 +88,6 @@ const positionOf = (
 ): Coordinates | undefined =>
   item.position && new Coordinates(item.position.x, item.position.y);
 
-type TargetGroup = { target: Bed; moves: PlannedMove[] };
-
-const groupByTarget = (moves: PlannedMove[]): TargetGroup[] => {
-  const groups = new Map<string, TargetGroup>();
-  for (const move of moves) {
-    const group = groups.get(move.target.id) ?? {
-      target: move.target,
-      moves: []
-    };
-    group.moves.push(move);
-    groups.set(move.target.id, group);
-  }
-
-  return [...groups.values()];
-};
-
 export class TransplantPlantInstances {
   private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
@@ -162,7 +142,21 @@ export class TransplantPlantInstances {
       at,
       actingUser: user.username
     });
-    await this.checkTargetBeds(planned);
+    await checkArrivals(
+      planned.map(({ index, item, crop, target }) => ({
+        index,
+        id: crop.id,
+        plantId: crop.plantId,
+        target,
+        position: item.position
+      })),
+      new Set(planned.map(({ crop }) => crop.id)),
+      {
+        plantRepository: this.plantRepository,
+        plantInstanceRepository: this.plantInstanceRepository,
+        cropSpatialService: this.cropSpatialService
+      }
+    );
 
     // Pulled before `run` because the unit of work may retry its callback.
     const events = planned.flatMap(({ crop }) => crop.pullDomainEvents());
@@ -237,63 +231,6 @@ export class TransplantPlantInstances {
 
       return { ...move, current, target };
     });
-  }
-
-  private async checkTargetBeds(moves: PlannedMove[]): Promise<void> {
-    const positioned = groupByTarget(moves).filter((group) =>
-      group.moves.some(({ item }) => item.position !== undefined)
-    );
-    if (positioned.length === 0) return;
-
-    const vitalRadii = await this.vitalRadiiOf(
-      positioned.flatMap((group) => group.moves)
-    );
-    const excludeCropIds = new Set(moves.map(({ crop }) => crop.id));
-    const neighbours = await Promise.all(
-      positioned.map(({ target }) =>
-        loadPlacedNeighbors(
-          this.plantInstanceRepository,
-          this.plantRepository,
-          {
-            bedId: target.id,
-            userId: target.userId
-          }
-        )
-      )
-    );
-
-    positioned.forEach(({ target, moves: group }, groupIndex) => {
-      this.cropSpatialService.validateBatchMovement({
-        bed: target.outline,
-        items: group.map((move) => this.spatialItemOf(move, vitalRadii)),
-        existingCrops: neighbours[groupIndex] ?? [],
-        excludeCropIds,
-        rule: placementRuleFor(target.bedType)
-      });
-    });
-  }
-
-  private async vitalRadiiOf(
-    moves: PlannedMove[]
-  ): Promise<Map<string, number>> {
-    const plantIds = [...new Set(moves.map(({ crop }) => crop.plantId))];
-    const plants = await this.plantRepository.findByIds(plantIds);
-
-    return new Map(
-      plants.map((plant) => [plant.id, plant.traits.spacingCm.min / 2])
-    );
-  }
-
-  private spatialItemOf(
-    { index, item, crop }: PlannedMove,
-    vitalRadii: ReadonlyMap<string, number>
-  ): BatchSpatialItem {
-    return {
-      itemIndex: index,
-      id: crop.id,
-      position: item.position,
-      vitalRadiusCm: vitalRadii.get(crop.plantId) ?? 0
-    };
   }
 
   private async commit({

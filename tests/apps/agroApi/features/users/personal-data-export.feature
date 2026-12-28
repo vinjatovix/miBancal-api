@@ -492,6 +492,109 @@ Feature: Personal data export
     And the export section "sharedReminders" lists exactly ""
     And response matches OpenAPI contract
 
+  Scenario Outline: A person who gave plants and <access> the garden exports what left, and what arrived without naming the garden
+    Given today is "2026-05-20"
+    And a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "marta" has a location named "Terraza"
+    And the location "Terraza" has these beds:
+      | name   | type      |
+      | Tiesto | container |
+      | Cajon  | seedbed   |
+    And the bed "Tiesto" has these crops of the plant:
+      | name  | status  | sownAt     |
+      | menta | growing | 2026-03-01 |
+    And the bed "Cajon" has these crops of the plant:
+      | name   | status  | sownAt     |
+      | tomate | growing | 2026-03-01 |
+    And the gardener "marta" handed over the bed "Tiesto" to the location "Huerta" as "maceta" on "2026-05-11"
+    And the gardener "marta" handed over the crop "tomate" to the bed "Norte" as "llegado" on "2026-05-12"
+    And the departure entry of "marta" about "Tiesto" is called "salida1"
+    And the departure entry of "marta" about "tomate" is called "salida2"
+    And the arrival entry of "lucia" about "maceta" is called "llegada1"
+    And the arrival entry of "lucia" about "llegado" is called "llegada2"
+    And the gardener "marta" <access> the location "Huerta"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the export section "crops" lists exactly "menta, tomate"
+    And the export entry "tomate" of section "crops" should contain
+      """
+      { "bedId": "<Cajon>", "instanceStatus": "removed", "endReason": "handed_over", "endedAt": "2026-05-12", "growthStatus": "growing" }
+      """
+    And the export entry "tomate" of section "crops" should not have the field "arrival"
+    And the export section "cultivationLogEntries" lists exactly "salida1, salida2"
+    And the export entry "salida1" of section "cultivationLogEntries" should contain
+      """
+      { "type": "handover", "scope": "bed", "bedId": "<Tiesto>", "bedName": "Tiesto", "locationName": "Terraza", "details": { "direction": "departure" } }
+      """
+    And the export entry "salida1" of section "cultivationLogEntries" should not have the field "cropsSnapshot"
+    And the export section "sharedCultivationLogEntries" lists exactly "llegada1, llegada2"
+    And the fields of the export entry "llegada1" of section "sharedCultivationLogEntries" should be "id, scope, bedId, type, date, details, recordedAt"
+    And the export entry "llegada1" of section "sharedCultivationLogEntries" should contain
+      """
+      { "type": "handover", "scope": "bed", "bedId": "<maceta>", "date": "2026-05-11", "details": { "direction": "arrival" } }
+      """
+    And the fields of the export entry "llegada2" of section "sharedCultivationLogEntries" should be "id, scope, bedId, plantInstanceId, type, date, details, recordedAt"
+    And the export section "cultivationLogEntries" should contain none of the texts "lucia, Huerta, Norte"
+    And the export section "sharedCultivationLogEntries" should contain none of the texts "lucia, Huerta, Norte, Tiesto"
+    And response matches OpenAPI contract
+
+    Examples:
+      | access          |
+      | edits           |
+      | no longer edits |
+
+  Scenario: A person who received plants exports the new records with the day they arrived
+    Given today is "2026-05-20"
+    And a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "marta" has a location named "Terraza"
+    And the location "Terraza" has these beds:
+      | name  | type    |
+      | Cajon | seedbed |
+    And the gardener "marta" edits the location "Huerta"
+    And the bed "Cajon" has these crops of the plant:
+      | name     | status  | sownAt     | boughtOn   | estimated |
+      | tomate   | growing | 2026-03-01 |            |           |
+      | comprado | growing | 2026-03-01 | 2026-04-01 | yes       |
+    And the bed "Norte" has these crops of the plant:
+      | name   | status  | sownAt     |
+      | propio | growing | 2026-03-01 |
+    And the gardener "marta" handed over the crop "tomate" to the bed "Norte" as "llegado" on "2026-05-12"
+    And the gardener "marta" handed over the crop "comprado" to the bed "Norte" as "estimado" on "2026-05-13"
+    And the arrival entry of "lucia" about "llegado" is called "llegada1"
+    And the arrival entry of "lucia" about "estimado" is called "llegada2"
+    And the gardener "lucia" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And the response body should contain
+      """
+      { "formatVersion": 1 }
+      """
+    And the export section "crops" lists exactly "propio, llegado, estimado"
+    And the export entry "llegado" of section "crops" should contain
+      """
+      { "sownAt": "2026-03-01", "arrival": { "arrivedAt": "2026-05-12" } }
+      """
+    And the export entry "estimado" of section "crops" should contain
+      """
+      { "sownAt": "2026-03-01", "arrival": { "arrivedAt": "2026-05-13", "sownAtEstimated": true } }
+      """
+    And the export entry "propio" of section "crops" should not have the field "arrival"
+    And the export section "cultivationLogEntries" lists exactly "llegada1, llegada2"
+    And the export section "cultivationLogEntries" should contain none of the texts "marta, Terraza, Cajon"
+    And the export section "sharedCultivationLogEntries" lists exactly ""
+    And response matches OpenAPI contract
+
   Scenario Outline: A <what> that the owner deletes leaves the export of its author
     Given the gardener "lucia" has an activated account
     And the gardener "marta" has an activated account

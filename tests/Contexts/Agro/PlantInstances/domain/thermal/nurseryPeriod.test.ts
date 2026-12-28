@@ -32,6 +32,30 @@ describe('nurseryPeriodOf', () => {
     expect(nursery?.residence.bedId).toBe(crop.bedId);
   });
 
+  it('runs from the sowing day until the arrival of a crop handed over', () => {
+    const crop = PlantInstanceMother.arrived({
+      arrivedAt: '2026-05-12',
+      sownAt: '2026-03-25'
+    });
+
+    const elsewhere = nurseryPeriodOf(crop);
+
+    expect(elsewhere?.from.toString()).toBe('2026-03-25');
+    expect(elsewhere?.until.toString()).toBe('2026-05-12');
+    expect(elsewhere?.residence.bedId).toBe(crop.bedId);
+  });
+
+  it('has no days elsewhere for a crop sown on the day it arrived', () => {
+    expect(
+      nurseryPeriodOf(
+        PlantInstanceMother.arrived({
+          arrivedAt: '2026-05-12',
+          sownAt: '2026-05-12'
+        })
+      )
+    ).toBeUndefined();
+  });
+
   it('uses the target bed of a move on the planting day', () => {
     const tray = randomBedId();
     const garden = randomBedId();

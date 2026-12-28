@@ -460,6 +460,37 @@ describe('CropThermalProgress', () => {
       expect(progress.daysWithoutWeather).toBe(0);
     });
 
+    it('counts a crop handed over as a bought seedling, without the nursery warning', () => {
+      const arrived = trackedOf({
+        crop: PlantInstanceMother.arrived(
+          {
+            arrivedAt: PLANTED_AT,
+            sownAt: NURSERY_SOWN_AT,
+            sownAtEstimated: true
+          },
+          { bedId: garden.id }
+        ),
+        thermal: sowingAndTransplant,
+        beds: [garden],
+        weather: nurseryWeather
+      });
+      const bought = trackedOf({
+        crop: seedlingIn(garden, { sownAtEstimated: true }),
+        thermal: sowingAndTransplant,
+        beds: [garden],
+        weather: nurseryWeather
+      });
+
+      expect(arrived.milestones).toEqual(bought.milestones);
+      expect(arrived.milestones[0]).toMatchObject({
+        countsFrom: NURSERY_SOWN_AT,
+        countsFromEstimated: true,
+        accumulatedGdd: 200
+      });
+      expect(arrived.warnings).toEqual([]);
+      expect(arrived.daysWithoutWeather).toBe(0);
+    });
+
     it('counts transplant milestones as for a crop sown on the planting day', () => {
       const thermal = profileWith(
         ThermalMilestoneMother.harvestFromTransplant()

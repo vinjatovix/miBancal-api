@@ -3,9 +3,16 @@ import { requireOneOf } from '../../../../../shared/domain/utils/requireOneOf.js
 import { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
 import type { BedId } from '../../../Beds/domain/BedId.js';
 import type { PlantId } from '../../../Plants/domain/PlantId.js';
-import type { UncheckedDetails } from '../entities/types/CultivationLogDetails.js';
+import type {
+  HandoverDirection,
+  UncheckedDetails
+} from '../entities/types/CultivationLogDetails.js';
 import { CULTIVATION_LOG_SCOPES } from '../entities/types/CultivationLogScope.js';
-import { CULTIVATION_LOG_TYPES } from '../entities/types/CultivationLogType.js';
+import {
+  CULTIVATION_LOG_TYPES,
+  type CultivationLogType,
+  REPORTABLE_LOG_TYPES
+} from '../entities/types/CultivationLogType.js';
 import type { LoggedCrop } from '../LoggedCrop.js';
 import { rejectField } from './fieldChecks.js';
 import { speciesOf } from './loggedSpecies.js';
@@ -20,6 +27,12 @@ export type ReportedWorkInput = LogTargetInput & {
   date: string;
   details?: UncheckedDetails | undefined;
   notes?: string | undefined;
+};
+
+export type HandoverReport = {
+  readonly target: LogTargetInput;
+  readonly date: CalendarDate;
+  readonly direction: HandoverDirection;
 };
 
 type ReportedWorkProps = {
@@ -47,6 +60,7 @@ export class ReportedWork {
 
   static create(input: ReportedWorkInput, now: Date): ReportedWork {
     return ReportedWork.parse(input, {
+      types: REPORTABLE_LOG_TYPES,
       targetOf: (target) => LogTarget.create(target),
       checkDay: (day) => assertHasStarted(day, now)
     });
@@ -54,8 +68,17 @@ export class ReportedWork {
 
   static fromStored(stored: ReportedWorkInput): ReportedWork {
     return ReportedWork.parse(stored, {
+      types: CULTIVATION_LOG_TYPES,
       targetOf: (target) => LogTarget.fromStored(target),
       checkDay: () => undefined
+    });
+  }
+
+  static ofHandover({ target, date, direction }: HandoverReport): ReportedWork {
+    return new ReportedWork({
+      target: LogTarget.create(target),
+      date,
+      work: LoggedWork.create('handover', { direction })
     });
   }
 
@@ -64,15 +87,17 @@ export class ReportedWork {
   private static parse(
     input: ReportedWorkInput,
     {
+      types,
       targetOf,
       checkDay
     }: {
+      types: readonly CultivationLogType[];
       targetOf: (target: LogTargetInput) => LogTarget;
       checkDay: (day: CalendarDate) => void;
     }
   ): ReportedWork {
     const scope = requireOneOf(CULTIVATION_LOG_SCOPES, input.scope, 'scope');
-    const type = requireOneOf(CULTIVATION_LOG_TYPES, input.type, 'type');
+    const type = requireOneOf(types, input.type, 'type');
     const target = targetOf(input);
     assertOnlyCropsMove(type, scope);
     const plantId = speciesOf({ scope, type, plantId: input.plantId });

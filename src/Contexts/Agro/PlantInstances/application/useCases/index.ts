@@ -3,6 +3,7 @@ export * from './GetPlantInstanceById.js';
 export * from './interfaces/CropHistoryEntry.js';
 export * from './interfaces/CropRead.js';
 export * from './interfaces/LivingCrop.js';
+export * from './HandOverPlantInstances.js';
 export * from './ListCropHistory.js';
 export * from './ListLocationLivingCrops.js';
 export * from './ListPlantInstances.js';

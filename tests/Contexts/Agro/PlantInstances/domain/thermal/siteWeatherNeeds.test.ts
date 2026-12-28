@@ -52,6 +52,20 @@ describe('siteWeatherNeedsOf', () => {
     ]);
   });
 
+  it('needs the weather of the new garden from the sowing day of a crop handed over', () => {
+    const arrived = PlantInstanceMother.arrived(
+      { arrivedAt: '2026-05-12', sownAt: '2026-03-25' },
+      { bedId: bedA.id }
+    );
+
+    expect(needsOf(arrived, fromSowing)).toEqual([
+      { siteId: siteA.id, pastFrom: '2026-03-25' }
+    ]);
+    expect(needsOf(arrived, fromTransplant)).toEqual([
+      { siteId: siteA.id, pastFrom: '2026-05-12' }
+    ]);
+  });
+
   it('needs no nursery weather for a window starting on the planting day', () => {
     expect(needsOf(seedlingIn(bedA), fromTransplant)).toEqual([
       { siteId: siteA.id, pastFrom: '2026-05-10' }

@@ -1,4 +1,5 @@
 import { UpdatePlantInstanceBatch } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/UpdatePlantInstanceBatch.js';
+import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropGrowthStatus.js';
 import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
@@ -752,6 +753,98 @@ describe('UpdatePlantInstanceBatch', () => {
         ).rejects.toThrow(DomainConflictException);
       }
     );
+  });
+
+  describe('crops that arrived with a handover', () => {
+    const arrivedCrops = (): PlantInstance[] => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const crops = [1, 2].map(() =>
+        PlantInstanceMother.arrived(
+          {
+            sownAt: '2026-03-10',
+            arrivedAt: '2026-05-12',
+            sownAtEstimated: true
+          },
+          {
+            userId: createUserId(user.id),
+            bedId: bed.id,
+            plantId: plant.id
+          }
+        )
+      );
+      crops.forEach((crop) => plantInstanceRepository.addToStorage(crop));
+
+      return crops;
+    };
+
+    it('removes the estimated mark only from the crop whose sowing day changes', async () => {
+      const [corrected, noted] = arrivedCrops();
+
+      const updated = await useCase.execute(
+        {
+          items: [
+            { id: corrected!.id, version: 0, sownAt: '2026-03-20' },
+            { id: noted!.id, version: 0, notes: 'Strong stem' }
+          ]
+        },
+        user
+      );
+
+      expect(updated.map((crop) => crop.toPrimitives().arrival)).toStrictEqual([
+        { arrivedAt: '2026-05-12' },
+        { arrivedAt: '2026-05-12', sownAtEstimated: true }
+      ]);
+    });
+
+    it('blames the item that names a live seed lot of the gardener', async () => {
+      const [fine, sourced] = arrivedCrops();
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: sourced!.plantId,
+        userId: user.id
+      });
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          {
+            items: [
+              { id: fine!.id, version: 0, notes: 'fine' },
+              { id: sourced!.id, version: 0, seedLotId }
+            ]
+          },
+          user
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['items.1.seedLotId']);
+      expect(unitOfWork.runCount).toBe(0);
+    });
+
+    it.each([
+      [{ sownAt: '2026-05-13' }, 'items.1.sownAt'],
+      [{ boughtSeedling: { sownAtEstimated: true } }, 'items.1.boughtSeedling']
+    ])('blames the item that sends %j', async (change, field) => {
+      const [fine, refused] = arrivedCrops();
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          {
+            items: [
+              { id: fine!.id, version: 0, notes: 'fine' },
+              { id: refused!.id, version: 0, ...change }
+            ]
+          },
+          user
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual([field]);
+      expect(unitOfWork.runCount).toBe(0);
+    });
   });
 
   describe('the seed lot and the germination day', () => {

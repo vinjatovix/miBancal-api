@@ -138,7 +138,9 @@ const warningsOf = (
     ...(inGreenhouseNow || ledger.visitedGreenhouse
       ? [ThermalWarning.greenhouse]
       : []),
-    ...(ledger.includesNurseryDays ? [ThermalWarning.nursery] : [])
+    ...(ledger.includesNurseryDays && input.crop.boughtSeedling !== undefined
+      ? [ThermalWarning.nursery]
+      : [])
   ];
 };
 

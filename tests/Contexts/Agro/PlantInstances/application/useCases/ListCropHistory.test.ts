@@ -205,6 +205,35 @@ describe('ListCropHistory', () => {
       await expect(listedIds(query([bedId]))).resolves.toEqual([legacy.id]);
     });
 
+    it.each([undefined, [CropEndReason.HANDED_OVER]])(
+      'lists a crop handed over to another person when the reasons asked for are %p',
+      async (endReasons) => {
+        const bedId = ownedBed();
+        const given = stored(
+          PlantInstanceMother.removedWith(
+            CropEndReason.HANDED_OVER,
+            '2026-05-12',
+            { userId, bedId }
+          )
+        );
+        ended(CropEndReason.MISTAKE, bedId, '2026-03-01');
+
+        const { data } = await useCase.execute(
+          query([bedId], { ...(endReasons && { endReasons }) }),
+          userId
+        );
+
+        expect(data).toEqual([
+          expect.objectContaining({
+            plantInstanceId: given.id,
+            endedAt: '2026-05-12',
+            endReason: CropEndReason.HANDED_OVER,
+            growthStatus: given.growthStatus
+          })
+        ]);
+      }
+    );
+
     it('returns mistakes when they are asked for', async () => {
       const bedId = ownedBed();
       const mistaken = ended(CropEndReason.MISTAKE, bedId, '2026-03-01');

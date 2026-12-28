@@ -107,20 +107,64 @@ describe('milestoneStart', () => {
     );
   });
 
+  const estimatedFlagOf = (
+    fromEvent: ThermalOriginEvent,
+    crop: ReturnType<typeof sownIn>
+  ): boolean | undefined => {
+    const start = milestoneStart(fromEvent, crop, bedsById);
+    return start.state === 'started' ? start.countsFromEstimated : undefined;
+  };
+
+  describe('a crop that arrived with a handover', () => {
+    const arrivedIn = (bed: typeof garden, sownAtEstimated: boolean) =>
+      PlantInstanceMother.arrived(
+        { arrivedAt: '2026-05-12', sownAt: SOWN_AT, sownAtEstimated },
+        { bedId: bed.id }
+      );
+
+    it.each([true, false])(
+      'starts a sowing milestone on the sowing day, with the mark at %s',
+      (sownAtEstimated) => {
+        const crop = arrivedIn(garden, sownAtEstimated);
+
+        expect(startOf(ThermalOriginEvent.SOWING, crop)).toBe(SOWN_AT);
+        expect(estimatedFlagOf(ThermalOriginEvent.SOWING, crop)).toBe(
+          sownAtEstimated
+        );
+      }
+    );
+
+    it('starts a transplant milestone on the arrival, without a label', () => {
+      const crop = arrivedIn(garden, true);
+
+      expect(startOf(ThermalOriginEvent.TRANSPLANT, crop)).toBe('2026-05-12');
+      expect(estimatedFlagOf(ThermalOriginEvent.TRANSPLANT, crop)).toBe(false);
+    });
+
+    it('awaits a transplant in a seedbed until it moves out', () => {
+      expect(
+        startOf(ThermalOriginEvent.TRANSPLANT, arrivedIn(seedbed, false))
+      ).toBe('awaitingTransplant');
+
+      const moved = PlantInstanceMother.withTransplants(
+        [seedbed.id, garden.id],
+        ['2026-05-20'],
+        {
+          sownAt: PlantInstanceMother.sownOn(SOWN_AT),
+          arrival: PlantInstanceMother.arrivalRecord('2026-05-12')
+        }
+      );
+
+      expect(startOf(ThermalOriginEvent.TRANSPLANT, moved)).toBe('2026-05-20');
+    });
+  });
+
   describe('a bought seedling', () => {
     const seedling = (bed: typeof garden, sownAtEstimated: boolean) =>
       PlantInstanceMother.boughtSeedling(
         { plantedAt: '2026-05-10', sownAt: SOWN_AT, sownAtEstimated },
         { bedId: bed.id }
       );
-
-    const estimatedFlagOf = (
-      fromEvent: ThermalOriginEvent,
-      crop: ReturnType<typeof sownIn>
-    ): boolean | undefined => {
-      const start = milestoneStart(fromEvent, crop, bedsById);
-      return start.state === 'started' ? start.countsFromEstimated : undefined;
-    };
 
     it('starts a sowing milestone on the sowing day, labelled when estimated', () => {
       const crop = seedling(garden, true);

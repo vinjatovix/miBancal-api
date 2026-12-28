@@ -5,6 +5,7 @@ import {
   createBedRequest,
   deleteBedRequest,
   getBedByIdRequest,
+  handOverBedRequest,
   listBedsRequest,
   updateBedRequest
 } from '../../../../../src/apps/agroApi/controllers/Beds/requestSchemas.js';
@@ -440,6 +441,42 @@ describe('Bed requestSchemas', () => {
           expect(Object.keys(errors)).toEqual([field]);
         }
       );
+    });
+
+    describe('handOverBedRequest', () => {
+      const handover = {
+        locationId: random.uuid(),
+        handedOverAt: '2026-05-12'
+      };
+
+      it('accepts a garden and a day', async () => {
+        const parsed = await parsedOf(handOverBedRequest, {
+          params: bedParams(),
+          body: handover
+        });
+
+        expect(parsed.body).toEqual(handover);
+      });
+
+      it.each([
+        ['no garden', 'locationId', { locationId: undefined }],
+        ['a garden set to null', 'locationId', { locationId: null }],
+        ['no day', 'handedOverAt', { handedOverAt: undefined }],
+        [
+          'an instant as the day',
+          'handedOverAt',
+          { handedOverAt: '2026-05-12T10:00:00Z' }
+        ],
+        ['a position', 'position', { position: { x: 0, y: 0 } }],
+        ['a rotation', 'rotation', { rotation: 90 }]
+      ])('refuses %s', async (_label, field, change) => {
+        const errors = await errorsOf(handOverBedRequest, {
+          params: bedParams(),
+          body: { ...handover, ...change }
+        });
+
+        expect(errors).toHaveProperty([field]);
+      });
     });
 
     describe('copyBedRequest', () => {

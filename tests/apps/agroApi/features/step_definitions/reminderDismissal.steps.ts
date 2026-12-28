@@ -9,7 +9,9 @@ import { MongoCultivationLogEntryRepository } from '../../../../../src/Contexts/
 import { cultivationLogEntryPersistenceMapper } from '../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import {
   CropEndReason,
-  type CropEnding
+  type CropEnding,
+  REMOVAL_REASONS,
+  type RemovalReason
 } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { PlantInstanceTransplanted } from '../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
 import { MongoPlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
@@ -81,13 +83,13 @@ const asReminderType = (value: string): ReminderType => {
   return type;
 };
 
-const CROP_END_REASONS: readonly string[] = Object.values(CropEndReason);
+const CROP_REMOVAL_REASONS: readonly string[] = REMOVAL_REASONS;
 
-const isCropEndReason = (value: string): value is CropEndReason =>
-  CROP_END_REASONS.includes(value);
+const isRemovalReason = (value: string): value is RemovalReason =>
+  CROP_REMOVAL_REASONS.includes(value);
 
 const asCropEnding = (value: string): CropEnding => {
-  if (!isCropEndReason(value)) {
+  if (!isRemovalReason(value)) {
     assert.fail(`Unknown removal reason "${value}"`);
   }
 

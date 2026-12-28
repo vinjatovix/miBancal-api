@@ -40,6 +40,14 @@ The owner of a location can now let other people edit it. A request can therefor
 
 A reopening repeats that check inside its transaction, because it takes the reminder to the bed of its crops.
 
+## Note of 2026-12-28: things that go to another owner
+
+[Iteration 94c](../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden) lets a person hand over their own beds and crops to a garden that they edit. The owner of a record still never changes: what is handed over is a **new record** of the owner of the garden, with a new id, and the record of the giver is closed. So every query, index, event and consumer that works by the owner id stays as it was, and so do the personal data export and the account erasure.
+
+`GardenAccess` opens the origin and the destination on their own, and it opens the destination again inside the transaction.
+
+Changing the owner of the existing record was rejected. The history of the bed, the log, the rotation and the germination ratio of the giver find their records by owner, so the giver would lose them.
+
 ## Consequences
 
 - **Gained**: Repositories, indexes, events and consumers did not change. Everything created in a garden belongs to its owner.

@@ -32,7 +32,7 @@ import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
 const DAY = '2026-06-10';
 const STALE_VERSION = 7;
 const DIFFERENT_OWNER = { errors: { conflictType: 'differentOwner' } };
-const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE } as const;
 
 describe('crop use cases in a shared garden', () => {
   let garden: SharedGarden;
