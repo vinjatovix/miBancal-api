@@ -147,12 +147,22 @@ Feature: See my care agenda
     And response matches OpenAPI contract
     And the listed "scheduledDate" should be "2026-11-30,2026-12-01"
 
-  Scenario: A range that starts after it ends gives an empty page
-    Given reminders exist on the days "2026-12-01,2026-12-04"
-    When I send a GET user request to "/api/v1/reminders?filter[scheduledDate][gte]=2026-12-07&filter[scheduledDate][lte]=2026-12-01"
+  Scenario: Filter by a single due day
+    Given reminders exist on the days "2026-11-30,2026-12-01,2026-12-02"
+    When I send a GET user request to "/api/v1/reminders?filter[scheduledDate][gte]=2026-12-01&filter[scheduledDate][lte]=2026-12-01"
     Then the response status code should be 200
     And response matches OpenAPI contract
-    And the list should be empty
+    And every item should match:
+      | field         | operator | value      |
+      | scheduledDate | eq       | 2026-12-01 |
+    And the listed "scheduledDate" should be "2026-12-01"
+
+  Scenario: A range that starts after it ends is refused
+    Given reminders exist on the days "2026-12-01,2026-12-04"
+    When I send a GET user request to "/api/v1/reminders?filter[scheduledDate][gte]=2026-12-07&filter[scheduledDate][lte]=2026-12-01"
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "filter.scheduledDate"
 
   Scenario Outline: Refuse a listing query the agenda does not declare (<case>)
     When I send a GET user request to "/api/v1/reminders?<query>"

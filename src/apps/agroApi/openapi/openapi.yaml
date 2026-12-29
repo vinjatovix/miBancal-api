@@ -4559,8 +4559,8 @@ paths:
         and `filter[permission]` asks for one kind. Read from storage; nothing is computed on read. Without `sort`, reminders come by `scheduledDate` ascending.
         Reminders due on the same day keep a stable order across pages.
         `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]` bound the
-        due day, both bounds included; a start after the end returns an empty
-        page. `filter[anomaly]` (one slug with `eq`, or a list with `in`)
+        due day, both bounds included; a first day after the last → 400.
+        `filter[anomaly]` (one slug with `eq`, or a list with `in`)
         returns the reminders linked to that anomaly, matched as stored; the
         catalog is not checked, so a retired anomaly is still found.
         `filter[plantInstanceIds][has]` (one crop) or
@@ -4847,18 +4847,23 @@ paths:
         position of its cursor, whether that entry still exists or not, so
         entries recorded or deleted meanwhile never repeat or skip others. A
         cursor may be used with other filters, but only with the direction it
-        was given for. `filter[bedId]` matches the entries of the bed and those
-        of the crops that were in it; a transplant matches the `bedId` of its
-        answer, which is its destination unless an editor can only open the
-        origin.
+        was given for. The page then still starts after the position of the
+        cursor and can leave out entries of a new range of days, so a client
+        that changes the days asks for the first page without a cursor.
+        `filter[date][gte]` and `filter[date][lte]` bound the day of the work,
+        both days included; a first day after the last → 400. `filter[bedId]`
+        matches the entries of the bed and those of the crops that were in it; a
+        transplant matches the `bedId` of its answer, which is its destination
+        unless an editor can only open the origin.
       security:
         - bearerAuth: []
       parameters:
         - in: query
           name: filter
           description: >
-            Declared fields only, one operator per field. Unknown fields,
-            operators or values of the wrong type → 400.
+            Declared fields only, one operator per field except the range of
+            days, which takes `gte`, `lte` or both. Unknown fields, operators
+            or values of the wrong type → 400.
           style: deepObject
           explode: true
           schema:
@@ -11139,7 +11144,7 @@ components:
           maxProperties: 2
           description: >
             Keeps the stays that occupied the bed on at least one day of the
-            range, both bounds included.
+            range, both bounds included. A first day after the last → 400.
           properties:
             gte:
               $ref: '#/components/schemas/CalendarDate'
@@ -13667,7 +13672,9 @@ components:
           additionalProperties: false
           minProperties: 1
           maxProperties: 2
-          description: Due-day range, both bounds included. One or both bounds.
+          description: >-
+            Due-day range, both bounds included. One or both bounds. A first
+            day after the last → 400.
           properties:
             gte:
               type: string
@@ -15662,6 +15669,22 @@ components:
               format: uuid
             in:
               $ref: '#/components/schemas/FilterTextList'
+        date:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 2
+          description: >-
+            Day of the work, never the moment it was recorded. One or both
+            bounds, both days included. A first day after the last → 400.
+          properties:
+            gte:
+              $ref: '#/components/schemas/CalendarDate'
+            lte:
+              $ref: '#/components/schemas/CalendarDate'
+          example:
+            gte: '2026-12-01'
+            lte: '2026-12-07'
         permission:
           type: object
           additionalProperties: false

@@ -374,6 +374,16 @@ describe('reminder request schemas', () => {
       expect(errors).toHaveProperty([`filter.${field}.${operator}`]);
     });
 
+    it('refuses a range of due days that starts after it ends', async () => {
+      const errors = await errorsOf(listRemindersRequest, {
+        query: {
+          filter: { scheduledDate: { gte: '2026-12-07', lte: '2026-12-01' } }
+        }
+      });
+
+      expect(Object.keys(errors)).toEqual(['filter.scheduledDate']);
+    });
+
     it('refuses a crop filter item that is not a UUID', async () => {
       const errors = await errorsOf(listRemindersRequest, {
         query: { filter: { plantInstanceIds: { hasAny: `${CROP_ID},nope` } } }

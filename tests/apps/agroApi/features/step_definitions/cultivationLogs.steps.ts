@@ -393,46 +393,87 @@ const byPosition = (left: Document, right: Document): number =>
   String(left.date).localeCompare(String(right.date)) ||
   Number(left.recordedAt) - Number(right.recordedAt);
 
+type LogWalk = { order: string; limit: number; filter?: string };
+
+const followThePages = async (
+  world: AgroWorld,
+  { order, limit, filter = '' }: LogWalk
+): Promise<void> => {
+  const sort = SORT_BY_ORDER[requireOneOf(ORDERS, order, 'order')];
+  const narrowed = filter && `&${idIn(world, filter)}`;
+  const responses: NonNullable<AgroWorld['responses']> = [];
+  let next: string | undefined;
+
+  do {
+    const cursor = next ? `&pagination[cursor]=${next}` : '';
+    const response = await buildRequest({
+      method: 'get',
+      route: `${LOG_PATH}?pagination[limit]=${limit}${sort}${narrowed}${cursor}`,
+      token: tokenFor(world, 'user')
+    }).expect(200);
+    responses.push(response);
+    next = (response.body as LogPageBody).pagination.nextCursor;
+  } while (next !== undefined);
+
+  world.route = LOG_PATH;
+  world.method = 'GET';
+  world.responses = responses;
+};
+
+const assertPagesList = (
+  world: AgroWorld,
+  pageCount: number,
+  expected: readonly string[]
+): void => {
+  const pages = world.responses ?? [];
+  const listed = pages.flatMap(({ body }) =>
+    (body as LogPageBody).data.map(({ id }) => id)
+  );
+
+  assert.lengthOf(pages, pageCount);
+  assert.deepEqual(listed, expected);
+};
+
+const idsNamed = (world: AgroWorld, names: string): string[] =>
+  names.split(',').map((name) => named(world, name.trim()));
+
 When(
   'I list the cultivation log {word} day first in pages of {int} until there is no next page',
   async function (this: AgroWorld, order: string, limit: number) {
-    const sort = SORT_BY_ORDER[requireOneOf(ORDERS, order, 'order')];
-    const responses: NonNullable<AgroWorld['responses']> = [];
-    let next: string | undefined;
+    await followThePages(this, { order, limit });
+  }
+);
 
-    do {
-      const cursor = next ? `&pagination[cursor]=${next}` : '';
-      const response = await buildRequest({
-        method: 'get',
-        route: `${LOG_PATH}?pagination[limit]=${limit}${sort}${cursor}`,
-        token: tokenFor(this, 'user')
-      }).expect(200);
-      responses.push(response);
-      next = (response.body as LogPageBody).pagination.nextCursor;
-    } while (next !== undefined);
-
-    this.route = LOG_PATH;
-    this.method = 'GET';
-    this.responses = responses;
+When(
+  'I list the cultivation log with {string} {word} day first in pages of {int} until there is no next page',
+  async function (
+    this: AgroWorld,
+    filter: string,
+    order: string,
+    limit: number
+  ) {
+    await followThePages(this, { order, limit, filter });
   }
 );
 
 Then(
   'the {int} pages should list each seeded cultivation log entry exactly once, {word} day first',
   function (this: AgroWorld, pageCount: number, order: string) {
-    const pages = this.responses ?? [];
-    const listed = pages.flatMap(({ body }) =>
-      (body as LogPageBody).data.map(({ id }) => id)
-    );
     // Seeded entries come by id, and a stable sort keeps that as the tie-break.
     const seeded = [...(seededEntries.get(this) ?? [])]
       .sort(byPosition)
       .map(({ _id }) => fromMongoId(_id));
     if (requireOneOf(ORDERS, order, 'order') === 'newest') seeded.reverse();
 
-    assert.lengthOf(pages, pageCount);
     assert.isNotEmpty(seeded, 'No cultivation log entry was seeded');
-    assert.deepEqual(listed, seeded);
+    assertPagesList(this, pageCount, seeded);
+  }
+);
+
+Then(
+  'the {int} pages should list exactly the cultivation log entries {string}',
+  function (this: AgroWorld, pageCount: number, names: string) {
+    assertPagesList(this, pageCount, idsNamed(this, names));
   }
 );
 
@@ -443,7 +484,7 @@ Then(
 
     assert.deepEqual(
       data.map(({ id }) => id),
-      names.split(',').map((name) => named(this, name.trim()))
+      idsNamed(this, names)
     );
   }
 );

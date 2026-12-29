@@ -17,6 +17,7 @@ const USE_IN = "Use 'in' to match any of several values";
 const USE_HAS_ANY = "Use 'hasAny' to match any of several values";
 const ONE_OPERATOR = 'Use one operator per field';
 const DAY_RANGE = "Use 'gte', 'lte' or both";
+const DAY_RANGE_ORDER = 'The first day must not be after the last';
 
 /** Decodes one query-string entry into a typed value. */
 type ItemSchema<T> = z.ZodType<T, string>;
@@ -252,6 +253,13 @@ export const dayRangeField = (): OperatorField<{
       message: DAY_RANGE,
       when: (payload) => payload.issues.length === 0
     })
+    .refine(
+      ({ gte, lte }) => gte === undefined || lte === undefined || gte <= lte,
+      {
+        message: DAY_RANGE_ORDER,
+        when: (payload) => payload.issues.length === 0
+      }
+    )
     .exactOptional();
 
 const sortDirectionSchema = z.enum(['asc', 'desc']);

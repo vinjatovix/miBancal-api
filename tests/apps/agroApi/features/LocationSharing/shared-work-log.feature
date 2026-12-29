@@ -177,6 +177,81 @@ Feature: The work log of a shared location
         And the response body should identify none of "Privada, Secreto"
         And response matches OpenAPI contract
 
+    Scenario: An editor finds the work of the shared location by its days and nothing of the others
+        Given the cultivation log of the gardener "lucia" holds:
+            | name    | bed     | location | author | date       |
+            | antes   | Norte   | Huerta   | lucia  | 2026-04-02 |
+            | primera | Norte   | Huerta   | lucia  | 2026-04-03 |
+            | oculta  | Secreto | Privada  | lucia  | 2026-04-04 |
+            | ultima  | Norte   | Huerta   | marta  | 2026-04-05 |
+            | despues | Norte   | Huerta   | lucia  | 2026-04-06 |
+        And the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries?filter[date][gte]=2026-04-03&filter[date][lte]=2026-04-05"
+        Then the response status code should be 200
+        And every item should match:
+            | field | operator | value      |
+            | date  | gte      | 2026-04-03 |
+            | date  | lte      | 2026-04-05 |
+        And the listed cultivation log entries should be "ultima, primera"
+        And the response body should identify none of "Privada, Secreto"
+        And response matches OpenAPI contract
+
+    Scenario: An editor with a garden of their own finds the work of both by its days in one list
+        Given the gardener "marta" has a location named "Terraza"
+        And the location "Terraza" has a bed named "Maceta"
+        And the cultivation log of the gardener "marta" holds:
+            | name         | bed    | location | author | date       |
+            | mia          | Maceta | Terraza  | marta  | 2026-04-04 |
+            | mia de antes | Maceta | Terraza  | marta  | 2026-04-01 |
+        And the cultivation log of the gardener "lucia" holds:
+            | name    | bed     | location | author | date       |
+            | antes   | Norte   | Huerta   | lucia  | 2026-04-02 |
+            | primera | Norte   | Huerta   | lucia  | 2026-04-03 |
+            | oculta  | Secreto | Privada  | lucia  | 2026-04-04 |
+            | ultima  | Norte   | Huerta   | marta  | 2026-04-05 |
+            | despues | Norte   | Huerta   | lucia  | 2026-04-06 |
+        And the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries?filter[date][gte]=2026-04-03&filter[date][lte]=2026-04-05"
+        Then the response status code should be 200
+        And every item should match:
+            | field | operator | value      |
+            | date  | gte      | 2026-04-03 |
+            | date  | lte      | 2026-04-05 |
+        And the listed cultivation log entries should be "ultima, mia, primera"
+        And the response body should identify none of "Privada, Secreto"
+        And response matches OpenAPI contract
+
+    Scenario Outline: An editor narrows a range of days to the gardens where they are <permission>
+        Given the gardener "marta" has a location named "Terraza"
+        And the location "Terraza" has a bed named "Maceta"
+        And the cultivation log of the gardener "marta" holds:
+            | name         | bed    | location | author | date       |
+            | mia          | Maceta | Terraza  | marta  | 2026-04-04 |
+            | mia de antes | Maceta | Terraza  | marta  | 2026-04-01 |
+        And the cultivation log of the gardener "lucia" holds:
+            | name    | bed     | location | author | date       |
+            | antes   | Norte   | Huerta   | lucia  | 2026-04-02 |
+            | primera | Norte   | Huerta   | lucia  | 2026-04-03 |
+            | oculta  | Secreto | Privada  | lucia  | 2026-04-04 |
+            | ultima  | Norte   | Huerta   | marta  | 2026-04-05 |
+            | despues | Norte   | Huerta   | lucia  | 2026-04-06 |
+        And the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries?filter[date][gte]=2026-04-03&filter[date][lte]=2026-04-05&filter[permission][eq]=<permission>"
+        Then the response status code should be 200
+        And every item should match:
+            | field      | operator | value        |
+            | date       | gte      | 2026-04-03   |
+            | date       | lte      | 2026-04-05   |
+            | permission | eq       | <permission> |
+        And the listed cultivation log entries should be "<entries>"
+        And the response body should identify none of "Privada, Secreto"
+        And response matches OpenAPI contract
+
+        Examples:
+            | permission | entries         |
+            | owner      | mia             |
+            | editor     | ultima, primera |
+
     Scenario: An editor of two locations of one owner sees the work of both and of no other
         Given the gardener "lucia" has a location named "Balcon"
         And the location "Balcon" has a bed named "Cajon"

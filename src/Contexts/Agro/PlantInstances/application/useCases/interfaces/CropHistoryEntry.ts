@@ -1,3 +1,4 @@
+import type { DayRange } from '../../../../../../shared/domain/query/interfaces/DayRange.js';
 import type { PaginationParams } from '../../../../../../shared/domain/query/interfaces/PaginationParams.js';
 import type { CoordinatesPrimitives } from '../../../../../../shared/domain/value-objects/interfaces/index.js';
 import type {
@@ -26,7 +27,7 @@ export type CropHistoryEntry = {
 
 export type CropHistoryQuery = {
   readonly bedIds: readonly string[];
-  readonly occupiedOn?: { gte?: string | undefined; lte?: string | undefined };
+  readonly occupiedOn?: DayRange;
   readonly endReasons?: readonly StayEndReason[] | undefined;
   readonly order: 'asc' | 'desc';
   readonly pagination: PaginationParams;

@@ -327,7 +327,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 #### Query parameters
 
-- `CultivationLogFilter`: `type`, `scope`, `bedId`, `plantInstanceId`, `permission`, each with `eq` or `in`
+- `CultivationLogFilter`: `type`, `scope`, `bedId`, `plantInstanceId`, `permission`, each with `eq` or `in`, and `date` with `gte`, `lte` or both
 - `CultivationLogSort`: `date` only, `desc` by default
 - `CultivationLogCursorPagination`: `limit` (1 to 100, default 25) and `cursor`. It has no `page`, and `ListPagination` is not used
 

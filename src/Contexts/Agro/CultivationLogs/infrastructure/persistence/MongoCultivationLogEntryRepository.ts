@@ -166,7 +166,7 @@ export class MongoCultivationLogEntryRepository
   ): Promise<CultivationLogPage> {
     const [only, ...rest] = branchesOf(reach, filter).map((branch) => ({
       ...branch,
-      ...(after && startingAfter(after, direction))
+      ...(after && { $and: [startingAfter(after, direction)] })
     }));
     if (only === undefined) return { entries: [] };
 

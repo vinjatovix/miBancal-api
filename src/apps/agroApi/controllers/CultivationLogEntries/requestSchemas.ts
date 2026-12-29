@@ -9,6 +9,7 @@ import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
   cursorPaginationSchema,
+  dayRangeField,
   enumField,
   identifierField,
   listQuerySchema
@@ -89,6 +90,7 @@ const listCultivationLogEntriesQuery = listQuerySchema({
     scope: enumField(CULTIVATION_LOG_SCOPES),
     bedId: identifierField(),
     plantInstanceId: identifierField(),
+    date: dayRangeField(),
     permission: enumField(LOCATION_PERMISSIONS)
   },
   sortableKeys: ['date'],

@@ -29,6 +29,7 @@ import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.
 import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import type { DayRange } from '../../../../../../src/shared/domain/query/interfaces/index.js';
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import {
   createDbTestContext,
@@ -53,6 +54,18 @@ const MIDDLE_ID = createCultivationLogEntryId(
 const LATEST_ID = createCultivationLogEntryId(
   '00000000-0000-7000-8000-000000000003'
 );
+
+const FIRST_DAY = '2026-11-03';
+const LAST_DAY = '2026-11-05';
+
+const DAY_RANGES: [string, DayRange][] = [
+  ['both bounds', { gte: FIRST_DAY, lte: LAST_DAY }],
+  ['only a first day', { gte: FIRST_DAY }],
+  ['only a last day', { lte: LAST_DAY }]
+];
+
+const isWithin = ({ gte, lte }: DayRange, date: string): boolean =>
+  (gte === undefined || date >= gte) && (lte === undefined || date <= lte);
 
 const holdsNoEmptyValue = (value: unknown): boolean => {
   if (value === null || value === '') return false;
@@ -527,6 +540,42 @@ describe('MongoCultivationLogEntryRepository', () => {
       }
     );
 
+    it.each(DAY_RANGES)(
+      'gives each entry of a range of days once, page after page (%s)',
+      async (_label, date) => {
+        const userId = randomUserId();
+        const oldestFirst = [2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6].map(
+          (day, index) =>
+            CultivationLogEntryMother.forBed({
+              userId,
+              date: `2026-11-0${day}`,
+              recordedAt: new Date(Date.UTC(2026, 10, 20, index))
+            })
+        );
+        await storeAll(oldestFirst);
+        const expected = oldestFirst
+          .filter((entry) => isWithin(date, entry.date.toString()))
+          .map(({ id }) => id as string);
+
+        for (const limit of [1, 2]) {
+          expect(
+            await walkedIds(userId, {
+              filter: { date },
+              limit,
+              direction: 'asc'
+            })
+          ).toEqual(expected);
+          expect(
+            await walkedIds(userId, {
+              filter: { date },
+              limit,
+              direction: 'desc'
+            })
+          ).toEqual(expected.toReversed());
+        }
+      }
+    );
+
     it('leaves out the entries of another user, also after a position', async () => {
       const own = CultivationLogEntryMother.forBed({ date: '2026-12-01' });
       const foreign = CultivationLogEntryMother.forBed({ date: '2026-12-02' });
@@ -699,6 +748,101 @@ describe('MongoCultivationLogEntryRepository', () => {
           })
         ).toEqual([cropPruning.id, watering.id]);
       });
+
+      describe('and a range of days', () => {
+        const onDays = (day: string, laterDay: string) => {
+          const work = (date: string) => ({
+            watering: CultivationLogEntryMother.forBed({ userId, bedId, date }),
+            treatment: CultivationLogEntryMother.of(
+              { type: 'treatment', scope: 'instance' },
+              {
+                userId,
+                bedId: treatment.bedId,
+                plantInstanceId: crop,
+                date,
+                recordedAt: new Date('2026-12-10T18:21:00.000Z')
+              }
+            )
+          });
+
+          return { inside: work(day), outside: work(laterDay) };
+        };
+        const { inside, outside } = onDays('2026-12-20', '2026-12-23');
+        const date = { gte: '2026-12-19', lte: '2026-12-21' };
+
+        beforeEach(async () => {
+          await createAll([
+            ...Object.values(inside),
+            ...Object.values(outside)
+          ]);
+        });
+
+        it.each<[string, CultivationLogFilter, CultivationLogEntry[]]>([
+          ['a type', { type: { eq: 'treatment' } }, [inside.treatment]],
+          ['a scope', { scope: { eq: 'bed' } }, [inside.watering]],
+          ['one bed', { bedId: { eq: bedId } }, [inside.watering]],
+          [
+            'several beds',
+            { bedId: { in: [bedId, treatment.bedId] } },
+            [inside.treatment, inside.watering]
+          ],
+          ['a crop', { plantInstanceId: { eq: crop } }, [inside.treatment]]
+        ])(
+          'gives only the entries that meet both the days and %s',
+          async (_label, filter, expected) => {
+            await repository.create(
+              CultivationLogEntryMother.forCrop({ userId, date: '2026-12-20' })
+            );
+
+            expect(
+              await listedIds(userId, { filter: { ...filter, date } })
+            ).toEqual(expected.map(({ id }) => id));
+          }
+        );
+
+        it.each(['arrival', 'departure'] as const)(
+          'finds the %s of a handover by its day',
+          async (direction) => {
+            const found = CultivationLogEntryMother.handover(direction, {
+              userId,
+              date: '2026-12-20'
+            });
+            await createAll([
+              found,
+              CultivationLogEntryMother.handover(direction, {
+                userId,
+                date: '2026-12-23'
+              })
+            ]);
+
+            expect(
+              await listedIds(userId, {
+                filter: { type: { eq: 'handover' }, date }
+              })
+            ).toEqual([found.id]);
+          }
+        );
+
+        const newestFirst = [inside.treatment.id, inside.watering.id];
+
+        it.each([
+          ['desc', 'later', outside.watering, newestFirst],
+          ['desc', 'earlier', watering, []],
+          ['asc', 'earlier', watering, newestFirst.toReversed()],
+          ['asc', 'later', outside.watering, []]
+        ] as const)(
+          'stays in the range after a position outside it (%s, %s)',
+          async (direction, _place, { position }, expected) => {
+            expect(
+              await listedIds(userId, {
+                filter: { date },
+                direction,
+                after: position
+              })
+            ).toEqual(expected);
+          }
+        );
+      });
     });
 
     describe('query plans', () => {
@@ -814,6 +958,67 @@ describe('MongoCultivationLogEntryRepository', () => {
           expect(names).not.toContain('COLLSCAN');
         }
       );
+
+      describe('of one week', () => {
+        const week = { gte: '2021-05-29', lte: '2021-06-04' };
+        const inTheWeek = [...log, ...treatments].filter((entry) =>
+          isWithin(week, entry.date.toString())
+        );
+        const positionOn = (day: string): CultivationLogPosition => {
+          const entry = log.find(({ date }) => date.toString() === day);
+          if (!entry) throw new TypeError(`No entry on ${day}`);
+
+          return entry.position;
+        };
+        const insideTheWeek = {
+          desc: positionOn('2021-06-03'),
+          asc: positionOn('2021-05-30')
+        };
+
+        const choices: [string, CultivationLogFilter][] = [
+          ['no other filter', {}],
+          ['one type', { type: { eq: 'treatment' } }],
+          ['a scope', { scope: { eq: 'instance' } }],
+          ['one bed', { bedId: { eq: rare.bedId } }],
+          ['several beds', { bedId: { in: [rare.bedId, randomBedId()] } }],
+          ['one crop', { plantInstanceId: { eq: rare.crop } }]
+        ];
+
+        it.each(
+          choices.flatMap(([label, filter]) =>
+            (['desc', 'asc'] as const).flatMap((direction) =>
+              [undefined, insideTheWeek[direction]].map(
+                (after) =>
+                  [
+                    label,
+                    direction,
+                    after ? 'after a position' : 'from its start',
+                    { filter, direction, after }
+                  ] as const
+              )
+            )
+          )
+        )(
+          'reads no more than its entries with %s (%s, %s)',
+          async (_label, _direction, _start, { filter, direction, after }) => {
+            const query = {
+              filter: { ...filter, date: week },
+              direction,
+              ...(after && { after })
+            };
+
+            const { stages, totalKeysExamined, totalDocsExamined } =
+              await executionOf(query);
+            const names = stages.map(({ stage }) => stage);
+
+            expect((await pageOf(userId, query)).entries).not.toEqual([]);
+            expect(names).not.toContain('SORT');
+            expect(names).not.toContain('COLLSCAN');
+            expect(totalKeysExamined).toBeLessThanOrEqual(inTheWeek.length + 2);
+            expect(totalDocsExamined).toBeLessThanOrEqual(inTheWeek.length + 2);
+          }
+        );
+      });
     });
   });
 
@@ -928,6 +1133,30 @@ describe('MongoCultivationLogEntryRepository', () => {
       }
     );
 
+    it.each(DAY_RANGES)(
+      'gives each entry of a range that can be seen once, page after page (%s)',
+      async (_label, date) => {
+        const entries = everyRow();
+        await storeAll(entries);
+        const expected = entries
+          .filter(
+            (entry) =>
+              entry.seenFrom(reach) !== null &&
+              isWithin(date, entry.date.toString())
+          )
+          .map(({ id }) => id as string);
+
+        for (const limit of [1, 2]) {
+          expect(
+            await idsFrom(reach, { filter: { date }, limit, direction: 'asc' })
+          ).toEqual(expected);
+          expect(
+            await idsFrom(reach, { filter: { date }, limit, direction: 'desc' })
+          ).toEqual(expected.toReversed());
+        }
+      }
+    );
+
     it('gives an empty page without a query for a reach with no place', async () => {
       await storeAll(everyRow());
       const find = jest.spyOn(Collection.prototype, 'find');
@@ -984,6 +1213,20 @@ describe('MongoCultivationLogEntryRepository', () => {
         ).toEqual([departure.id]);
       });
 
+      it.each([
+        ['holds', '2026-12-09', '2026-12-10', [departure.id]],
+        ['does not hold', '2026-12-11', '2026-12-12', []]
+      ])(
+        'finds the departure by the bed it left only in a range that %s its day',
+        async (_label, gte, lte, expected) => {
+          expect(
+            await idsFrom(reach, {
+              filter: { bedId: { eq: fromBedId }, date: { gte, lte } }
+            })
+          ).toEqual(expected);
+        }
+      );
+
       it('finds it by its destination for the owner', async () => {
         expect(
           await listedIds(owner.id, { filter: { bedId: { eq: toBedId } } })
@@ -1032,6 +1275,72 @@ describe('MongoCultivationLogEntryRepository', () => {
           expect(totalDocsExamined).toBeLessThanOrEqual(60);
         }
       );
+
+      describe('of one week', () => {
+        const week = { gte: '2025-03-20', lte: '2025-03-26' };
+        const bedId = randomBedId();
+        const workInTheBed = ['2025-03-21', '2025-03-23', '2025-03-25'].map(
+          (date) => workIn(owner.id, owner.garden, { bedId, date })
+        );
+        const departure = moveBetween(owner.garden, owner.private, {
+          date: '2025-03-22'
+        });
+        const seeded = [...log, ...workInTheBed, departure];
+        const inTheWeek = seeded.filter((entry) =>
+          isWithin(week, entry.date.toString())
+        );
+        const branchCount =
+          1 + 2 * reach.shared.flatMap(({ locationIds }) => locationIds).length;
+        const inside = workInTheBed[1]?.position;
+
+        beforeEach(async () => {
+          await storeAll([
+            ...seeded,
+            workIn(owner.id, owner.private, { date: '2025-03-23' })
+          ]);
+        });
+
+        it.each<
+          [
+            string,
+            CultivationLogFilter,
+            'desc' | 'asc',
+            CultivationLogPosition | undefined
+          ]
+        >([
+          ['all the work', {}, 'desc', undefined],
+          ['all the work', {}, 'asc', undefined],
+          ['all the work', {}, 'desc', inside],
+          ['all the work', {}, 'asc', inside],
+          ['one bed', { bedId: { eq: bedId } }, 'desc', undefined],
+          ['one bed', { bedId: { eq: bedId } }, 'asc', undefined],
+          ['one bed', { bedId: { eq: bedId } }, 'desc', inside],
+          ['one bed', { bedId: { eq: bedId } }, 'asc', inside]
+        ])(
+          'reads no more than the entries that can be opened for %s (%j, %s, after %j)',
+          async (_label, filter, direction, after) => {
+            const query = {
+              filter: { ...filter, date: week },
+              limit: 25,
+              direction,
+              ...(after && { after })
+            };
+
+            const { stages, totalKeysExamined, totalDocsExamined } =
+              await executionOfTheOnlyFind('cultivation_log_entries', () =>
+                pageFrom(reach, query)
+              );
+            const names = stages.map(({ stage }) => stage);
+            const most = inTheWeek.length + 2 * branchCount;
+
+            expect((await pageFrom(reach, query)).entries).not.toEqual([]);
+            expect(names).not.toContain('SORT');
+            expect(names).not.toContain('COLLSCAN');
+            expect(totalKeysExamined).toBeLessThanOrEqual(most);
+            expect(totalDocsExamined).toBeLessThanOrEqual(most);
+          }
+        );
+      });
     });
   });
 
