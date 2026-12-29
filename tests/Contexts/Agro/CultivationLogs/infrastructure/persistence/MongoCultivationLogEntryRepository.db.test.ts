@@ -5,6 +5,7 @@ import { up as createCultivationLogEntries } from '../../../../../../migrations/
 import { up as createFilterIndexes } from '../../../../../../migrations/scripts/20261219120000-create-cultivation-log-entries-filter-indexes.js';
 import { up as backfillSnapshots } from '../../../../../../migrations/scripts/20261221120000-backfill-cultivation-log-snapshots.js';
 import { up as createSharedWorkIndexes } from '../../../../../../migrations/scripts/20261227120000-create-shared-work-indexes.js';
+import { up as createCropSetsIndex } from '../../../../../../migrations/scripts/20261229120000-create-cultivation-log-crop-sets-index.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { createCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
@@ -37,6 +38,7 @@ import {
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import {
   executionOfTheOnlyFind,
+  type FindExecution,
   planOfTheOnlyFind
 } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';
@@ -66,6 +68,60 @@ const DAY_RANGES: [string, DayRange][] = [
 
 const isWithin = ({ gte, lte }: DayRange, date: string): boolean =>
   (gte === undefined || date >= gte) && (lte === undefined || date <= lte);
+
+const CROP_INDEXES = [
+  'cultivation_log_entries_userId_plantInstanceId_date',
+  'cultivation_log_entries_userId_plantInstanceIds_date'
+];
+
+const manyCrops = (count: number): string[] =>
+  Array.from({ length: count }, () => randomPlantInstanceId());
+
+type PlannedQuery = {
+  direction: 'asc' | 'desc';
+  after?: CultivationLogPosition;
+  days?: DayRange;
+};
+
+type CropPlanCase = [label: string, cropIds: string[], query: PlannedQuery];
+
+const cropPlanCases = (
+  choices: readonly [label: string, cropIds: string[]][],
+  inside: Record<'asc' | 'desc', CultivationLogPosition>,
+  week: DayRange
+): CropPlanCase[] =>
+  choices.flatMap(([label, cropIds]) =>
+    (['desc', 'asc'] as const).flatMap((direction) =>
+      [undefined, inside[direction]].flatMap((after) =>
+        [undefined, week].map((days): CropPlanCase => [
+          `${label}, ${direction}${after ? ', after a position' : ''}${days ? ', in a week' : ''}`,
+          cropIds,
+          { direction, ...(after && { after }), ...(days && { days }) }
+        ])
+      )
+    )
+  );
+
+const expectOnlyEntriesOf = (
+  cropIds: readonly string[],
+  seeded: readonly CultivationLogEntry[],
+  { stages, totalKeysExamined, totalDocsExamined }: FindExecution,
+  branches: number
+): void => {
+  const names = stages.map(({ stage }) => stage);
+  const named = seeded
+    .map(
+      ({ namedCropIds = [] }) =>
+        namedCropIds.filter((id) => cropIds.includes(id)).length
+    )
+    .filter((count) => count > 0);
+  const keys = named.reduce((sum, count) => sum + count, 0);
+
+  expect(names).not.toContain('SORT');
+  expect(names).not.toContain('COLLSCAN');
+  expect(totalDocsExamined).toBeLessThanOrEqual(named.length + 2 * branches);
+  expect(totalKeysExamined).toBeLessThanOrEqual(keys + 2 * branches);
+};
 
 const holdsNoEmptyValue = (value: unknown): boolean => {
   if (value === null || value === '') return false;
@@ -103,6 +159,7 @@ describe('MongoCultivationLogEntryRepository', () => {
     await createCultivationLogEntries(db);
     await createFilterIndexes(db);
     await createSharedWorkIndexes(db);
+    await createCropSetsIndex(db);
     repository = context.container.resolve('cultivationLogEntryRepository');
   });
 
@@ -461,8 +518,7 @@ describe('MongoCultivationLogEntryRepository', () => {
       none: 'cultivation_log_entries_userId_date',
       scope: 'cultivation_log_entries_userId_date',
       type: 'cultivation_log_entries_userId_type_date',
-      bedId: 'cultivation_log_entries_userId_bedId_date',
-      plantInstanceId: 'cultivation_log_entries_userId_plantInstanceId_date'
+      bedId: 'cultivation_log_entries_userId_bedId_date'
     } as const;
 
     const dayAfter = (start: string, days: number): string =>
@@ -575,6 +631,66 @@ describe('MongoCultivationLogEntryRepository', () => {
         }
       }
     );
+
+    it('gives each entry of two crops in a range of days once, page after page', async () => {
+      const userId = randomUserId();
+      const [crop, other, third] = [
+        randomPlantInstanceId(),
+        randomPlantInstanceId(),
+        randomPlantInstanceId()
+      ];
+      const oldestFirst = [1, 2, 2, 3, 3, 4].flatMap((day, index) => {
+        const when = (order: number) => ({
+          userId,
+          date: `2026-11-0${day}`,
+          recordedAt: new Date(Date.UTC(2026, 10, 20, index, order))
+        });
+
+        return [
+          CultivationLogEntryMother.forCrops({
+            ...when(0),
+            plantInstanceIds: [other, crop]
+          }),
+          CultivationLogEntryMother.forCrop({
+            ...when(1),
+            plantInstanceId: crop
+          }),
+          CultivationLogEntryMother.forBed(when(2)),
+          CultivationLogEntryMother.forCrops({
+            ...when(3),
+            plantInstanceIds: [third]
+          }),
+          CultivationLogEntryMother.forCrops({
+            ...when(4),
+            plantInstanceIds: [other, third]
+          })
+        ];
+      });
+      await storeAll(oldestFirst);
+      const expected = oldestFirst
+        .filter(
+          (entry) =>
+            isWithin(
+              { gte: '2026-11-02', lte: '2026-11-03' },
+              entry.date.toString()
+            ) && entry.namedCropIds?.some((id) => id === crop || id === other)
+        )
+        .map(({ id }) => id as string);
+      const filter = {
+        plantInstanceId: { in: [crop, other] },
+        date: { gte: '2026-11-02', lte: '2026-11-03' }
+      };
+
+      expect(expected).toHaveLength(12);
+      for (const limit of [1, 2]) {
+        expect(
+          await walkedIds(userId, { filter, limit, direction: 'asc' })
+        ).toEqual(expected);
+        expect(
+          await walkedIds(userId, { filter, limit, direction: 'desc' })
+        ).toEqual(expected.toReversed());
+      }
+    });
 
     it('leaves out the entries of another user, also after a position', async () => {
       const own = CultivationLogEntryMother.forBed({ date: '2026-12-01' });
@@ -740,6 +856,104 @@ describe('MongoCultivationLogEntryRepository', () => {
         );
       });
 
+      describe('and sets of crops', () => {
+        const [other, third] = [
+          randomPlantInstanceId(),
+          randomPlantInstanceId()
+        ];
+        const setOf = (
+          plantInstanceIds: string[],
+          overrides: EntryOverrides = {}
+        ): CultivationLogEntry =>
+          CultivationLogEntryMother.forCrops({
+            userId,
+            bedId,
+            plantInstanceIds,
+            ...overrides
+          });
+        const both = setOf([other, crop], { date: '2026-12-11' });
+        const elsewhere = setOf([crop, third], {
+          date: '2026-12-13',
+          bedId: treatment.bedId
+        });
+        const withoutTheCrop = setOf([other, third], { date: '2026-12-14' });
+        const handedOver = (['arrival', 'departure'] as const).map(
+          (direction) =>
+            CultivationLogEntryMother.handover(direction, {
+              userId,
+              bedId,
+              date: '2026-12-15',
+              cropsSnapshot: [
+                { plantInstanceId: crop, plantId: randomPlantId() }
+              ]
+            })
+        );
+        const byCrop = { plantInstanceId: { eq: crop } };
+
+        beforeEach(async () => {
+          await createAll([both, elsewhere, withoutTheCrop, ...handedOver]);
+        });
+
+        it.each<[string, CultivationLogFilter, CultivationLogEntry[]]>([
+          ['one crop', byCrop, [elsewhere, both, cropPruning]],
+          [
+            'two crops that share a set',
+            { plantInstanceId: { in: [crop, other] } },
+            [withoutTheCrop, elsewhere, both, cropPruning]
+          ],
+          [
+            'another crop of the bed',
+            { plantInstanceId: { eq: randomPlantInstanceId() } },
+            []
+          ],
+          [
+            'a crop and a type',
+            { ...byCrop, type: { eq: 'pruning' } },
+            [cropPruning]
+          ],
+          [
+            'a crop and the scope of the sets',
+            { ...byCrop, scope: { eq: 'crops' } },
+            [elsewhere, both]
+          ],
+          [
+            'a crop and a bed',
+            { ...byCrop, bedId: { eq: bedId } },
+            [both, cropPruning]
+          ],
+          [
+            'a crop and a range of days',
+            { ...byCrop, date: { gte: '2026-12-02', lte: '2026-12-11' } },
+            [both, cropPruning]
+          ],
+          [
+            'a crop and everything else',
+            {
+              ...byCrop,
+              type: { in: ['watering', 'harvest'] },
+              scope: { eq: 'crops' },
+              bedId: { eq: bedId },
+              date: { gte: '2026-12-10', lte: '2026-12-13' }
+            },
+            [both]
+          ],
+          [
+            'the scope of the sets',
+            { scope: { eq: 'crops' } },
+            [withoutTheCrop, elsewhere, both]
+          ],
+          [
+            'a bed and a type',
+            { bedId: { eq: bedId }, type: { eq: 'watering' } },
+            [withoutTheCrop, both, watering]
+          ]
+        ])('gives only the entries of %s', async (_label, filter, expected) => {
+          expect(await listedIds(userId, { filter })).toEqual(
+            expected.map(({ id }) => id)
+          );
+        });
+      });
+
       it('starts after the position under the filter', async () => {
         expect(
           await listedIds(userId, {
@@ -899,13 +1113,7 @@ describe('MongoCultivationLogEntryRepository', () => {
         ['type', 'eq', { type: { eq: 'treatment' } }],
         ['type', 'in', { type: { in: ['treatment', 'recovery'] } }],
         ['bedId', 'eq', { bedId: { eq: rare.bedId } }],
-        ['bedId', 'in', { bedId: { in: [rare.bedId, randomBedId()] } }],
-        ['plantInstanceId', 'eq', { plantInstanceId: { eq: rare.crop } }],
-        [
-          'plantInstanceId',
-          'in',
-          { plantInstanceId: { in: [rare.crop, randomPlantInstanceId()] } }
-        ]
+        ['bedId', 'in', { bedId: { in: [rare.bedId, randomBedId()] } }]
       ])(
         'finds the few entries by %s %s through its own index',
         async (field, _operator, filter) => {
@@ -923,6 +1131,88 @@ describe('MongoCultivationLogEntryRepository', () => {
           expect(totalDocsExamined).toBeLessThanOrEqual(limit + 1);
         }
       );
+
+      describe('by a crop', () => {
+        const companion = randomPlantInstanceId();
+        const week = { gte: '2021-05-29', lte: '2021-06-04' };
+        const setOn = (
+          date: string,
+          plantInstanceIds: string[]
+        ): CultivationLogEntry =>
+          CultivationLogEntryMother.forCrops({
+            userId,
+            date,
+            plantInstanceIds
+          });
+        const sets = [
+          setOn('2021-01-02', [rare.crop, ...manyCrops(19)]),
+          setOn('2021-05-30', [companion, rare.crop]),
+          setOn('2021-06-02', [rare.crop, companion, ...manyCrops(998)]),
+          setOn('2021-06-03', [rare.crop])
+        ];
+        const setsOfOthers = [
+          ...Array.from({ length: 60 }, (_, index) =>
+            setOn(dayAfter('2021-05-01', index), manyCrops(20))
+          ),
+          setOn('2021-06-01', manyCrops(1000)),
+          setOn('2021-12-01', manyCrops(1000))
+        ];
+        const seeded = [...treatments, ...sets, ...setsOfOthers];
+        const byCrops = ([only = '', ...others]: string[]) => ({
+          plantInstanceId:
+            others.length === 0 ? { eq: only } : { in: [only, ...others] }
+        });
+        const inside = {
+          desc: sets[2]!.position,
+          asc: sets[1]!.position
+        };
+
+        beforeEach(async () => {
+          await storeAll([...sets, ...setsOfOthers]);
+        });
+
+        it.each(
+          cropPlanCases(
+            [
+              ['one crop', [rare.crop]],
+              ['two crops', [rare.crop, companion]]
+            ],
+            inside,
+            week
+          )
+        )(
+          'reads only its entries and its sets through their indexes (%s)',
+          async (_label, cropIds, { days, ...query }) => {
+            const filter = {
+              ...byCrops(cropIds),
+              ...(days && { date: days })
+            };
+
+            const execution = await executionOf({ filter, ...query });
+
+            expect(
+              (await pageOf(userId, { filter, ...query })).entries
+            ).not.toEqual([]);
+            expect(
+              new Set(
+                execution.stages.flatMap(({ indexName }) => indexName ?? [])
+              )
+            ).toEqual(new Set(CROP_INDEXES));
+            expectOnlyEntriesOf(cropIds, seeded, execution, 2);
+          }
+        );
+
+        it('reads next to nothing for a crop without entries', async () => {
+          const cropId = randomPlantInstanceId();
+
+          expectOnlyEntriesOf(
+            [cropId],
+            seeded,
+            await executionOf({ filter: byCrops([cropId]) }),
+            2
+          );
+        });
+      });
 
       it('reads a page by scope in order from the main index', async () => {
         const { stages } = await executionOf({
@@ -1234,6 +1524,78 @@ describe('MongoCultivationLogEntryRepository', () => {
       });
     });
 
+    describe('filtered by a crop', () => {
+      const [crop, companion] = [
+        randomPlantInstanceId(),
+        randomPlantInstanceId()
+      ];
+      const setIn = (
+        userId: string,
+        locationId: string | null,
+        day: number
+      ): CultivationLogEntry =>
+        CultivationLogEntryMother.forCrops({
+          userId,
+          locationId,
+          plantInstanceIds: [companion, crop],
+          ...onDay(day)
+        });
+      const cropIn = (locationId: string, day: number): CultivationLogEntry =>
+        CultivationLogEntryMother.forCrop({
+          userId: owner.id,
+          locationId,
+          plantInstanceId: crop,
+          ...onDay(day)
+        });
+      const moved = moveBetween(owner.garden, owner.private, {
+        plantInstanceId: crop,
+        ...onDay(6)
+      });
+      const visible = [
+        setIn(editorId, null, 1),
+        setIn(owner.id, owner.garden, 2),
+        cropIn(owner.garden, 3),
+        setIn(owner.id, owner.orchard, 4),
+        setIn(neighbour.id, neighbour.garden, 5),
+        moved
+      ];
+
+      beforeEach(async () => {
+        await storeAll([
+          ...visible,
+          setIn(owner.id, owner.private, 7),
+          cropIn(owner.private, 8),
+          setIn(randomUserId(), randomLocationId(), 9),
+          workIn(owner.id, owner.garden, onDay(10)),
+          CultivationLogEntryMother.forCrops({
+            userId: owner.id,
+            locationId: owner.garden,
+            ...onDay(11)
+          })
+        ]);
+      });
+
+      it.each([
+        ['one crop', { eq: crop }],
+        ['two crops of the sets', { in: [crop, companion] }]
+      ])(
+        'gives once the sets, the entries and the departure that can be seen of %s',
+        async (_label, plantInstanceId) => {
+          const expected = visible.map(({ id }) => id as string);
+          const filter = { plantInstanceId };
+
+          for (const limit of [1, 2]) {
+            expect(
+              await idsFrom(reach, { filter, limit, direction: 'asc' })
+            ).toEqual(expected);
+            expect(
+              await idsFrom(reach, { filter, limit, direction: 'desc' })
+            ).toEqual(expected.toReversed());
+          }
+        }
+      );
+    });
+
     describe('query plans', () => {
       const log = Array.from({ length: 900 }, (_, index) => {
         const date = CalendarDate.parse('2024-01-01', 'date')
@@ -1275,6 +1637,92 @@ describe('MongoCultivationLogEntryRepository', () => {
           expect(totalDocsExamined).toBeLessThanOrEqual(60);
         }
       );
+
+      describe('by a crop', () => {
+        const [crop, companion] = [
+          randomPlantInstanceId(),
+          randomPlantInstanceId()
+        ];
+        const week = { gte: '2025-03-20', lte: '2025-03-26' };
+        const setIn = (
+          locationId: string,
+          date: string,
+          plantInstanceIds: string[]
+        ): CultivationLogEntry =>
+          CultivationLogEntryMother.forCrops({
+            userId: owner.id,
+            locationId,
+            date,
+            plantInstanceIds
+          });
+        const sets = [
+          setIn(owner.garden, '2025-03-01', [crop, ...manyCrops(19)]),
+          setIn(owner.garden, '2025-03-21', [crop, companion]),
+          setIn(owner.orchard, '2025-03-23', [companion, crop]),
+          setIn(owner.garden, '2025-03-25', [crop, ...manyCrops(999)])
+        ];
+        const pruning = CultivationLogEntryMother.forCrop({
+          userId: owner.id,
+          locationId: owner.garden,
+          plantInstanceId: crop,
+          date: '2025-03-22'
+        });
+        const setsOfOthers = [
+          ...Array.from({ length: 60 }, (_, index) =>
+            setIn(
+              owner.garden,
+              CalendarDate.parse('2025-03-01', 'date')
+                .addDays(index)
+                .toString(),
+              manyCrops(20)
+            )
+          ),
+          setIn(owner.orchard, '2025-03-24', manyCrops(1000))
+        ];
+        const seeded = [...sets, pruning, ...setsOfOthers];
+        const editorOfTwo: GardenReach = {
+          shared: [
+            { ownerId: owner.id, locationIds: [owner.garden, owner.orchard] }
+          ]
+        };
+        // Per location: its entries of the crop, its sets and its departures.
+        const branches = 6;
+
+        beforeEach(async () => {
+          await storeAll([...log, ...seeded]);
+        });
+
+        it.each(
+          cropPlanCases(
+            [
+              ['one crop', [crop]],
+              ['two crops', [crop, companion]]
+            ],
+            { desc: sets[2]!.position, asc: sets[1]!.position },
+            week
+          )
+        )(
+          'reads only its entries and its sets in two shared locations (%s)',
+          async (_label, cropIds, { days, ...query }) => {
+            const page = {
+              filter: {
+                plantInstanceId: { in: cropIds },
+                ...(days && { date: days })
+              },
+              limit: 25,
+              ...query
+            };
+
+            const execution = await executionOfTheOnlyFind(
+              'cultivation_log_entries',
+              () => pageFrom(editorOfTwo, page)
+            );
+
+            expect((await pageFrom(editorOfTwo, page)).entries).not.toEqual([]);
+            expectOnlyEntriesOf(cropIds, seeded, execution, branches);
+          }
+        );
+      });
 
       describe('of one week', () => {
         const week = { gte: '2025-03-20', lte: '2025-03-26' };

@@ -410,6 +410,32 @@ describe('RemindersFollowCrops', () => {
       });
     });
 
+    it.each([
+      ['the bed that the crop leaves', home],
+      ['the bed where it arrives', other]
+    ])(
+      'leaves to the log entry the plans of a crop and a dead one in %s',
+      async (_place, bedOfTheDead) => {
+        const moved = movedTo(other);
+        const dead = stored(
+          PlantInstanceMother.withGrowthStatus(CropGrowthStatus.DEAD, {
+            userId: ownerId,
+            bedId: bedOfTheDead
+          })
+        );
+        const plans = [DAY, '2026-12-14'].map((day) =>
+          transplantDue([moved, dead], day)
+        );
+
+        await follow([moved]);
+
+        expect(plans.map((plan) => storedAs(plan)?.status)).toEqual([
+          'pending',
+          'pending'
+        ]);
+      }
+    );
+
     it('completes no other type of work', async () => {
       const held = [movedTo(other), movedTo(other)];
       const reminder = reminderFor(held, { scheduledDate: DAY });

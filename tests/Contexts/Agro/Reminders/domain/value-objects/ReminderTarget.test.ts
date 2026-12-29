@@ -9,9 +9,9 @@ import {
 import type { ReminderScope } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderScope.js';
 import {
   type CropView,
-  MAX_CROP_SET,
   ReminderTarget
 } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderTarget.js';
+import { MAX_CROP_SET } from '../../../../../../src/Contexts/Agro/shared/domain/cropSet.js';
 import {
   DomainConflictException,
   type DomainException,

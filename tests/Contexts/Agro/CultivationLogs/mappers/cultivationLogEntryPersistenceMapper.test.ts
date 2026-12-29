@@ -34,6 +34,36 @@ describe('cultivationLogEntryPersistenceMapper', () => {
     });
   });
 
+  it('stores the crops of a set as UUID binaries in the order sent and reads them back', () => {
+    const sent = [randomPlantInstanceId(), randomPlantInstanceId()];
+
+    for (const plantInstanceIds of [sent, sent.toReversed()]) {
+      const entry = CultivationLogEntryMother.forCrops({ plantInstanceIds });
+
+      const document = mapper.toMongoDocument(entry);
+
+      expect(document.plantInstanceIds).toEqual(
+        plantInstanceIds.map((id) => toMongoId(id))
+      );
+      expect(document).not.toHaveProperty('plantInstanceId');
+      expect(mapper.fromMongoDocument(document).toPrimitives()).toStrictEqual(
+        entry.toPrimitives()
+      );
+    }
+  });
+
+  it.each([
+    ['one crop', CultivationLogEntryMother.forCrop()],
+    ['a whole bed', CultivationLogEntryMother.forBed()]
+  ])('stores and reads back no set for an entry of %s', (_label, entry) => {
+    const document = mapper.toMongoDocument(entry);
+
+    expect(document).not.toHaveProperty('plantInstanceIds');
+    expect(mapper.fromMongoDocument(document).toPrimitives()).toStrictEqual(
+      entry.toPrimitives()
+    );
+  });
+
   it('reads back a bed harvest with the plant it names', () => {
     const plantId = randomPlantId();
     const entry = CultivationLogEntryMother.of(

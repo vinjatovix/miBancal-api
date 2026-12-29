@@ -13,6 +13,7 @@ import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.
 import type { EventBus } from '../../../../../../src/Contexts/shared/application/eventBus/index.js';
 import {
   DomainConflictException,
+  DomainException,
   DomainNotFoundException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { DomainEvent } from '../../../../../../src/Contexts/shared/domain/events/index.js';
@@ -531,6 +532,222 @@ describe('RecordCultivationLogEntry', () => {
       gardenInputRepository.assertFindActiveBySlugNotCalled();
       anomalyRepository.assertFindActiveBySlugNotCalled();
       expectNothingStored();
+    });
+  });
+
+  describe('for a set of crops', () => {
+    const THREE_DAYS_AGO = '2026-12-07';
+    const YESTERDAY = '2026-12-09';
+    const YESTERDAY_EVENING = new Date('2026-12-09T19:00:00.000Z');
+    const TYPES = CultivationLogEntryMother.REPORTABLE_KINDS.filter(
+      ({ scope }) => scope === 'crops'
+    ).map(({ type }) => type);
+
+    let garden: SharedGarden;
+    let bed: Bed;
+
+    beforeEach(() => {
+      garden = new SharedGarden();
+      bed = garden.addBed(garden.shared);
+      useCase = new RecordCultivationLogEntry({
+        cultivationLogEntryRepository,
+        bedRepository: garden.bedRepository,
+        locationRepository: garden.locationRepository,
+        gardenAccess: garden.gardenAccess,
+        plantRepository,
+        gardenInputRepository,
+        anomalyRepository,
+        eventBus,
+        unitOfWork,
+        clock: () => NOW
+      });
+    });
+
+    const onCrops = (
+      crops: readonly PlantInstance[],
+      type: CultivationLogType = 'watering',
+      overrides: Partial<RecordCultivationLogEntryInput> = {}
+    ): RecordCultivationLogEntryInput =>
+      CultivationLogEntryMother.input(
+        { type, scope: 'crops' },
+        {
+          userId: garden.owner.id,
+          bedId: bed.id,
+          plantInstanceIds: crops.map(({ id }) => id),
+          ...overrides
+        }
+      );
+
+    const tomatoes = (count: number, bedOf: Bed = bed): PlantInstance[] =>
+      Array.from({ length: count }, () =>
+        garden.addCrop(bedOf, { plantId: activePlant.id })
+      );
+
+    const refusedKeysOf = async (
+      input: RecordCultivationLogEntryInput
+    ): Promise<string[]> => {
+      const refusal: unknown = await useCase.execute(input).then(
+        () => undefined,
+        (error: unknown) => error
+      );
+      expect(refusal).toBeInstanceOf(DomainException);
+      expectNothingStored();
+
+      return Object.keys((refusal as DomainException).errors ?? {});
+    };
+
+    it.each(TYPES)(
+      'stores one %s with its bed, its place and the species of each crop, in the order sent',
+      async (type) => {
+        catalogHolds('gardenInput', 'anomaly');
+        const crops = tomatoes(3).toReversed();
+        const input = onCrops(crops, type);
+
+        const entry = await useCase.execute(input);
+
+        expect(entry.toPrimitives()).toEqual({
+          ...input,
+          bedName: bed.name.value,
+          locationId: garden.shared.id,
+          locationName: garden.shared.name,
+          originBedName: null,
+          cropsSnapshot: crops.map(({ id, plantId }) => ({
+            plantInstanceId: id,
+            plantId
+          })),
+          recordedAt: NOW
+        });
+        expect(cultivationLogEntryRepository.stored()).toEqual([entry]);
+        expect(publish).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it('keeps the species of each crop of a mixed set', async () => {
+      const crops = [...tomatoes(1), garden.addCrop(bed)];
+
+      const entry = await useCase.execute(onCrops(crops));
+
+      expect(entry.cropsSnapshot.map(({ plantId }) => plantId)).toEqual(
+        crops.map(({ plantId }) => plantId)
+      );
+    });
+
+    it.each(['active', 'deleted'] as const)(
+      'accepts past work in a bed now %s, with a crop removed since',
+      async (state) => {
+        bed =
+          state === 'deleted'
+            ? garden.addDeletedBed(garden.shared)
+            : garden.addBed(garden.shared);
+        const removed = garden.addCrop(bed, {
+          ...PlantInstanceMother.ending(CropEndReason.HARVESTED, YESTERDAY),
+          removedAt: YESTERDAY_EVENING
+        });
+
+        const entry = await useCase.execute(
+          onCrops([removed, ...tomatoes(1)], 'watering', {
+            date: THREE_DAYS_AGO
+          })
+        );
+
+        expect(entry.bedName).toBe(bed.name.value);
+      }
+    );
+
+    it('keeps no name of a bed that is no longer stored', async () => {
+      const goneBedId = randomBedId();
+      const crops = [
+        garden.addCrop(bed, { bedId: goneBedId }),
+        garden.addCrop(bed, { bedId: goneBedId })
+      ];
+
+      const entry = await useCase.execute(
+        onCrops(crops, 'watering', { bedId: goneBedId })
+      );
+
+      expect(entry.bedId).toBe(goneBedId);
+      expect(entry.bedName).toBeNull();
+      expect(entry.locationId).toBeNull();
+    });
+
+    it('belongs to the owner and names the editor who recorded it', async () => {
+      const entry = await useCase.execute(
+        onCrops(tomatoes(2), 'watering', {
+          userId: garden.editor.id,
+          recordedBy: garden.editor.username
+        })
+      );
+
+      expect(entry.userId).toBe(garden.owner.id);
+      expect(entry.recordedBy).toBe(garden.editor.username);
+      expect(entry.locationName).toBe(garden.shared.name);
+    });
+
+    it('names only the closed and missing crops when others are misplaced', async () => {
+      const crops = [
+        ...tomatoes(1, garden.addBed(garden.shared)),
+        PlantInstanceMother.create(),
+        ...tomatoes(1),
+        ...tomatoes(1, garden.addBed(garden.unshared))
+      ];
+
+      expect(
+        await refusedKeysOf(
+          onCrops(crops, 'harvest', { userId: garden.editor.id })
+        )
+      ).toEqual(['plantInstanceIds.1', 'plantInstanceIds.3']);
+    });
+
+    it('names the crops that were not in the bed before the species of a harvest', async () => {
+      const crops = [
+        ...tomatoes(1),
+        garden.addCrop(garden.addBed(garden.shared))
+      ];
+
+      expect(await refusedKeysOf(onCrops(crops, 'harvest'))).toEqual([
+        'plantInstanceIds.1'
+      ]);
+    });
+
+    it('refuses a harvest of several species before it reads the catalog', async () => {
+      expect(
+        await refusedKeysOf(
+          onCrops([...tomatoes(1), garden.addCrop(bed)], 'harvest')
+        )
+      ).toEqual(['plantInstanceIds']);
+      gardenInputRepository.assertFindActiveBySlugNotCalled();
+    });
+
+    it('refuses misplaced crops before a missing garden input, and this one before the anomaly', async () => {
+      const misplaced = tomatoes(1, garden.addBed(garden.shared));
+
+      expect(await refusedKeysOf(onCrops(misplaced, 'treatment'))).toEqual([
+        'plantInstanceIds.0'
+      ]);
+      expect(await refusedKeysOf(onCrops(tomatoes(1), 'treatment'))).toEqual([
+        GARDEN_INPUT_FIELD
+      ]);
+      catalogHolds('gardenInput');
+      expect(await refusedKeysOf(onCrops(tomatoes(1), 'treatment'))).toEqual([
+        ANOMALY_FIELD
+      ]);
+    });
+
+    it('answers for every crop when the named bed does not exist', async () => {
+      const refusal = useCase.execute(
+        onCrops(tomatoes(2), 'watering', { bedId: randomBedId() })
+      );
+
+      expect(Object.keys(await rejectedArgumentErrorsOf(refusal))).toEqual([
+        'plantInstanceIds.0',
+        'plantInstanceIds.1'
+      ]);
+      expectNothingStored();
+    });
+
+    it('refuses an invalid set before anything is read', async () => {
+      expect(await refusedKeysOf(onCrops([]))).toEqual(['plantInstanceIds']);
+      expect(garden.plantInstanceRepository.anyOwnerQueries).toEqual([]);
     });
   });
 

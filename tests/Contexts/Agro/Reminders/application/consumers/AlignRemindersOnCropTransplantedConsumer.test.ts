@@ -57,6 +57,9 @@ describe('AlignRemindersOnCropTransplantedConsumer', () => {
       claim: jest.fn().mockResolvedValue(undefined),
       has: jest.fn().mockResolvedValue(false),
       count: jest.fn().mockResolvedValue(0),
+      claimAll: jest.fn(),
+      hasAll: jest.fn(),
+      findClaimed: jest.fn(),
       claimTtlSeconds: jest.fn()
     };
     consumer = new AlignRemindersOnCropTransplantedConsumer({

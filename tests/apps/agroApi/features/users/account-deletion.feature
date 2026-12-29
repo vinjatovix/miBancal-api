@@ -142,7 +142,7 @@ Feature: Account deletion
     And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
     And the gardener owns a greenhouse and a greenhouse deleted at "2026-11-18T10:00:00.000Z"
-    And the gardener owns a cultivation log entry for a bed and another for a crop
+    And the gardener owns cultivation log entries for a bed, for a crop and for a set of crops
     And a family exists
     And a plant exists
     And the gardener grows, bookmarked and liked the plant
@@ -221,8 +221,9 @@ Feature: Account deletion
       | name  | bed   |
       | aviso | Norte |
     And the cultivation log of the gardener "lucia" holds:
-      | name  | bed   | location | author |
-      | riego | Norte | Huerta   | marta  |
+      | name     | bed   | crops  | location | author |
+      | riego    | Norte |        | Huerta   | marta  |
+      | en grupo | Norte | Tomate | Huerta   | marta  |
     And the gardener "marta" created and last changed everything in the gardens of "lucia"
     And the bed "Sur" was deleted
     And the gardener "marta" <access> the location "Huerta"
@@ -233,13 +234,13 @@ Feature: Account deletion
     Then the signed-in account should no longer be stored
     And the signed-in gardener should hold no record in any personal data collection
     And no stored garden record should name "marta"
-    And 7 stored garden records should name the mark of a deleted account
+    And 8 stored garden records should name the mark of a deleted account
     And the gardener "lucia" should still hold 1 record in "locations"
     And the gardener "lucia" should still hold 1 record in "greenhouses"
     And the gardener "lucia" should still hold 2 records in "beds"
     And the gardener "lucia" should still hold 1 record in "crops"
     And the gardener "lucia" should still hold 1 record in "reminders"
-    And the gardener "lucia" should still hold 1 record in "cultivationLogEntries"
+    And the gardener "lucia" should still hold 2 records in "cultivationLogEntries"
 
     Examples:
       | access          |

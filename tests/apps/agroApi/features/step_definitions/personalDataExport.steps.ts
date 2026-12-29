@@ -212,7 +212,8 @@ const seedCultivationLog = async (
 ): Promise<void> => {
   const entries = {
     'bed entry': CultivationLogEntryMother.forBed({ userId }),
-    'crop entry': CultivationLogEntryMother.forCrop({ userId })
+    'crop entry': CultivationLogEntryMother.forCrop({ userId }),
+    'set entry': CultivationLogEntryMother.forCrops({ userId })
   };
   await storeLogEntries(Object.values(entries));
   for (const [name, entry] of Object.entries(entries)) {
@@ -441,7 +442,7 @@ Given(
 );
 
 Given(
-  'the gardener owns a cultivation log entry for a bed and another for a crop',
+  'the gardener owns cultivation log entries for a bed, for a crop and for a set of crops',
   async function (this: AgroWorld) {
     await seedCultivationLog(this, signedInGardener(this).id);
   }
@@ -589,6 +590,7 @@ Then(
         const {
           userId: _userId,
           recordedBy: _author,
+          cropsSnapshot: _cropsSnapshot,
           plantId,
           recordedAt,
           ...fields

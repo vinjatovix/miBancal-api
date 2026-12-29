@@ -22,6 +22,7 @@ export type MongoCultivationLogEntryDocument = {
   scope: CultivationLogEntryPrimitives['scope'];
   bedId: MongoUuid;
   plantInstanceId?: MongoUuid;
+  plantInstanceIds?: MongoUuid[];
   plantId?: MongoUuid;
   type: CultivationLogEntryPrimitives['type'];
   date: string;

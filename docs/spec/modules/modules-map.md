@@ -102,7 +102,7 @@ Rules:
 Rules:
 
 - append-only: an entry is recorded once and never edited. The owner of the garden deletes it, or the editor who recorded it, except an entry of a handover, which only the owner deletes
-- every entry references a Bed; it references a PlantInstance only with scope `instance`
+- every entry references a Bed; it references a PlantInstance only with scope `instance`, and several of that bed with scope `crops`
 - no domain mutation
 
 ---
@@ -666,7 +666,7 @@ No mutation allowed
 
 - Reminders reference Beds and optional PlantInstances.
 - Deleting a Bed or soft-deleting a PlantInstance triggers automatic cascading invalidations (dismissal) of corresponding future Reminders.
-- Recording an entry in the cultivation log completes the Reminders that it covers, and a logged watering plans the next one. A `recovery` dismisses the pending treatments against its anomaly in that bed or crop. The reaction is asynchronous ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
+- Recording an entry in the cultivation log completes the Reminders that it covers, and a logged watering plans the next one. A `recovery` dismisses the pending treatments against its anomaly that it covers. The reaction is asynchronous ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
 
 ---
 

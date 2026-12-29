@@ -5,7 +5,10 @@ export interface CultivationLogEntryRecordedPayload {
   readonly cultivationLogEntryId: string;
   readonly ownerId: string;
   readonly bedId: string;
-  /** Only for work on one crop; absent, never `null`, for work on a bed. */
+  /**
+   * Only for an entry of one crop; absent, never `null`, for one of a bed or of
+   * a set of crops.
+   */
   readonly plantInstanceId?: string;
   readonly type: CultivationLogType;
   /** Day of the work (`YYYY-MM-DD`). */

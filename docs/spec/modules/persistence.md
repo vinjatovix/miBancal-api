@@ -1,6 +1,6 @@
 # MODULE: PERSISTENCE + DIFF SYSTEM CORE
 
-version: 1.4.0
+version: 1.5.0
 source-spec: v1.4.0
 status: stable
 
@@ -534,6 +534,7 @@ Migration scripts have no committed tests: once applied, a migration never chang
 | `20261219120000-create-cultivation-log-entries-filter-indexes.js` | Adds one index per listing filter of the cultivation log: `cultivation_log_entries_userId_type_date`, `cultivation_log_entries_userId_bedId_date` and `cultivation_log_entries_userId_plantInstanceId_date`. Each one ends in the order of the log, so a page needs no sort. The index by type also serves the search for later work of one type (`findLaterThan`), used by the reaction of the reminders. Idempotent; `down` drops the three.                                                                                                                                                               |
 | `20261225120000-create-user-sessions-collection.js`               | Creates `user_sessions` with `user_sessions_expiresAt_ttl`, which removes each expired session, and `user_sessions_userId` for the account erasure. Idempotent; `down` drops the two indexes and keeps the collection.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `20261227120000-create-shared-work-indexes.js`                    | Adds the five indexes of the shared work: the log by location and by origin location for editors, and the log and the reminders by author for the export and the erasure. Creates no field and changes no document. Idempotent; `down` drops the five.                                                                                                                                                                                                                                                                                                                                                       |
+| `20261229120000-create-cultivation-log-crop-sets-index.js`        | Adds `cultivation_log_entries_userId_plantInstanceIds_date`, partial, for the filter of the log by a crop that is in a set. Creates no field and changes no document. Idempotent; `down` drops the index and keeps the entries.                                                                                                                                                                                                                                                                                                                                                                              |
 
 A string index only serves a query that uses the same collation, so plant indexes repeat the collation of `MongoPlantRepository`.
 
@@ -557,6 +558,7 @@ A string index only serves a query that uses the same collation, so plant indexe
 | `cultivation_log_entries`    | `cultivation_log_entries_userId_type_date`             | `{ userId: 1, type: 1, date: 1, recordedAt: 1, _id: 1 }`                  |                                  | `20261219120000-create-cultivation-log-entries-filter-indexes` |
 | `cultivation_log_entries`    | `cultivation_log_entries_userId_bedId_date`            | `{ userId: 1, bedId: 1, date: 1, recordedAt: 1, _id: 1 }`                 |                                  | `20261219120000-create-cultivation-log-entries-filter-indexes` |
 | `cultivation_log_entries`    | `cultivation_log_entries_userId_plantInstanceId_date`  | `{ userId: 1, plantInstanceId: 1, date: 1, recordedAt: 1, _id: 1 }`       |                                  | `20261219120000-create-cultivation-log-entries-filter-indexes` |
+| `cultivation_log_entries`    | `cultivation_log_entries_userId_plantInstanceIds_date` | `{ userId: 1, plantInstanceIds: 1, date: 1, recordedAt: 1, _id: 1 }`      | partial (field exists)           | `20261229120000-create-cultivation-log-crop-sets-index`        |
 | `cultivation_log_entries`    | `cultivation_log_entries_userId_locationId_date`       | `{ userId: 1, locationId: 1, date: 1, recordedAt: 1, _id: 1 }`            |                                  | `20261227120000-create-shared-work-indexes`                    |
 | `cultivation_log_entries`    | `cultivation_log_entries_userId_originLocationId_date` | `{ userId: 1, originLocationId: 1, date: 1, recordedAt: 1, _id: 1 }`      | partial (field exists)           | `20261227120000-create-shared-work-indexes`                    |
 | `cultivation_log_entries`    | `cultivation_log_entries_recordedBy_userId`            | `{ recordedBy: 1, userId: 1 }`                                            |                                  | `20261227120000-create-shared-work-indexes`                    |
@@ -836,15 +838,16 @@ Plant domain conversion is handled via:
 - MUST use the dedicated mapper; repositories perform no inline transformation
 - ids are stored as binary UUIDs, `plantId`, `details.fromBedId` and `details.toBedId` included
 - slugs stay strings, even when one has the shape of a UUID
-- an absent `plantInstanceId`, `plantId`, `details` or `notes` leaves no field in the document
-- reading a document runs the domain checks again (`CultivationLogEntry.fromPrimitives`): scope, type, the species rule of `plantId`, details and notes. It does not read the plant catalog
+- an absent `plantInstanceId`, `plantInstanceIds`, `plantId`, `details` or `notes` leaves no field in the document
+- `plantInstanceIds` (Iteration 72d) is an array of binary UUIDs in the order given, present only with scope `crops`. Older documents do not change
+- reading a document runs the domain checks again (`CultivationLogEntry.fromPrimitives`): scope, type, the size and repeats of a set, the species rule of `plantId`, details and notes. It does not read the plant catalog
 - `plantId` (Iteration 71) needs no index and no migration: no query reads by it yet, and the collection has no validator
 
 - `recordedBy`, `originLocationId` (binary UUID), `originLocationName` and `version` are absent in older entries, and an absent `version` reads as `0`
 
 The repository only inserts, reads and deletes. It has no update, because an entry never changes. The only write on a stored entry is the mark of an erased author, which `MongoAuthorEraser` applies with the version ([auth.md §7.1](auth.md)).
 
-`findPageSeenFrom` reads one page of the listing with one `find` of `limit + 1` documents and no count. The extra document says that another page follows. The position of the cursor becomes a bound on `date` and an `$or` on `date`, `recordedAt` and `_id`; the bound lets the index scan start at that day.
+`findPageSeenFrom` reads one page of the listing with one `find` of `limit + 1` documents and no count. The extra document says that another page follows. The position of the cursor becomes a bound on `date` and an `$or` on `date`, `recordedAt` and `_id`; the bound lets the index scan start at that day. A filter by crop adds one branch for `plantInstanceId` and one for `plantInstanceIds`, each with its own index.
 
 ---
 

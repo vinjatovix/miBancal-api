@@ -426,3 +426,123 @@ Feature: The work log of a shared location
         Then the response status code should be 200
         And the listed cultivation log entries should be "trabajo"
         And response matches OpenAPI contract
+
+    Scenario Outline: <gardener> records work on a set of crops of the shared location
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 20, 20
+        And the gardener "<gardener>" is signed in
+        When I send a POST logged-in request to "/api/v1/cultivation-log-entries" with body
+            """
+            { "id": "7c000000-0000-4000-8000-000000000001", "scope": "crops", "bedId": "<Norte>", "plantInstanceIds": ["<Pepino>", "<Tomate>"], "type": "watering", "date": "2026-05-10", "notes": "Deep watering" }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "bedName": "Norte", "locationName": "Huerta", "recordedBy": "<gardener>", "plantInstanceIds": ["<Pepino>", "<Tomate>"] }
+            """
+        And the stored cultivation log entry "7c000000-0000-4000-8000-000000000001" should belong to "lucia" and name "<gardener>" as its author
+        And the gardener "lucia" should read from "/api/v1/cultivation-log-entries/7c000000-0000-4000-8000-000000000001" a body containing
+            """
+            { "recordedBy": "<gardener>", "plantInstanceIds": ["<Pepino>", "<Tomate>"], "cropsSnapshot": [{ "plantInstanceId": "<Pepino>" }, { "plantInstanceId": "<Tomate>" }] }
+            """
+        And the gardener "marta" should read from "/api/v1/cultivation-log-entries/7c000000-0000-4000-8000-000000000001" a body containing
+            """
+            { "recordedBy": "<gardener>", "plantInstanceIds": ["<Pepino>", "<Tomate>"], "cropsSnapshot": [{ "plantInstanceId": "<Pepino>" }, { "plantInstanceId": "<Tomate>" }] }
+            """
+
+        Examples:
+            | gardener |
+            | lucia    |
+            | marta    |
+
+    Scenario Outline: Another editor finds a set of the shared location once, <how>
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 20, 20
+        And the cultivation log of the gardener "lucia" holds:
+            | name    | bed     | crops          | location | author | date       |
+            | juntos  | Norte   | Tomate, Pepino | Huerta   | marta  | 2026-04-02 |
+            | cerrado | Secreto | Ajo            | Privada  | lucia  | 2026-04-03 |
+        And the gardener "pedro" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries<query>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the listed cultivation log entries should be "juntos"
+        And the response body should identify none of "Privada, Secreto"
+
+        Examples:
+            | how                      | query                                          |
+            | in the whole log         |                                                |
+            | by one of its crops      | ?filter[plantInstanceId][eq]=<Pepino>          |
+            | by two of its crops      | ?filter[plantInstanceId][in]=<Pepino>,<Tomate> |
+
+    Scenario Outline: An editor cannot record a set with <what>
+        Given the location "Huerta" has a bed named "Sur"
+        And the bed "Sur" has a crop named "Judia" of the plant at 50, 50
+        And the crop "Pimiento" of the plant stood in these beds:
+            | bed     | since      |
+            | Secreto |            |
+            | Norte   | 2026-05-10 |
+        And the gardener "marta" is signed in
+        When I send a POST logged-in request to "/api/v1/cultivation-log-entries" with body
+            """
+            { "id": "7c000000-0000-4000-8000-000000000001", "scope": "crops", "bedId": "<Norte>", "plantInstanceIds": <crops>, "type": "watering", "date": "2026-05-05" }
+            """
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+        And the response errors should be exactly:
+            """
+            { "plantInstanceIds.1": "not found" }
+            """
+        And the response body should identify none of "Privada, Secreto"
+        And no cultivation log entry should be stored with id "7c000000-0000-4000-8000-000000000001"
+
+        Examples:
+            | what                                      | crops                                                  |
+            | a crop of a closed place                  | ["<Tomate>", "<Ajo>"]                                  |
+            | a crop that does not exist                | ["<Tomate>", "7c000000-0000-4000-8000-0000000000f1"]   |
+            | a crop whose bed of that day was closed   | ["<Tomate>", "<Pimiento>"]                             |
+            | a closed crop next to one of another bed  | ["<Judia>", "<Ajo>"]                                   |
+
+    Scenario Outline: An editor narrows the sets to the gardens where they are <permission>, <how>
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 20, 20
+        And the gardener "marta" has a location named "Terraza"
+        And the location "Terraza" has a bed named "Maceta"
+        And the bed "Maceta" has a crop named "Menta" of the plant at 20, 20
+        And the cultivation log of the gardener "marta" holds:
+            | name | bed    | crops | location | author | date       |
+            | mia  | Maceta | Menta | Terraza  | marta  | 2026-04-04 |
+        And the cultivation log of the gardener "lucia" holds:
+            | name     | bed   | crops          | location | author | date       |
+            | juntos   | Norte | Tomate, Pepino | Huerta   | marta  | 2026-04-02 |
+            | separado | Norte | Pepino         | Huerta   | lucia  | 2026-04-03 |
+        And the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries?filter[permission][eq]=<permission><filter>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And every item should match:
+            | field      | operator | value        |
+            | permission | eq       | <permission> |
+            | scope      | eq       | crops        |
+        And the listed cultivation log entries should be "<entries>"
+
+        Examples:
+            | permission | how               | filter                                | entries          |
+            | owner      | all of them       |                                       | mia              |
+            | owner      | by a crop of one  | &filter[plantInstanceId][eq]=<Menta>  | mia              |
+            | editor     | all of them       |                                       | separado, juntos |
+            | editor     | by a crop of one  | &filter[plantInstanceId][eq]=<Tomate> | juntos           |
+
+    Scenario Outline: An editor gets <status> when they delete a set recorded by <author>
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 20, 20
+        And the cultivation log of the gardener "lucia" holds:
+            | name   | bed   | crops          | location | author   |
+            | juntos | Norte | Tomate, Pepino | Huerta   | <author> |
+        And the gardener "marta" is signed in
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<juntos>"
+        Then the response status code should be <status>
+        And response matches OpenAPI contract
+        And the cultivation log of "lucia" should hold <count> entries
+
+        Examples:
+            | author | status | count |
+            | marta  | 204    | 0     |
+            | lucia  | 403    | 1     |

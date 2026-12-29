@@ -16,6 +16,8 @@ export type CultivationLogEntryPrimitives = {
   scope: CultivationLogScope;
   bedId: string;
   plantInstanceId?: string;
+  /** 1 to 1000 different ids, in the order sent; only with scope `crops`. */
+  plantInstanceIds?: string[];
   plantId?: string;
   type: CultivationLogType;
   date: string;

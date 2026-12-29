@@ -2,6 +2,7 @@ import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import { createUserId, type UserId } from '../../../../Auth/domain/UserId.js';
 import type { EventBus } from '../../../../shared/application/eventBus/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
+import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
 import type { AnomalyCategory } from '../../../Anomalies/domain/entities/types/AnomalyCategory.js';
 import type { AnomalyRepository } from '../../../Anomalies/domain/repositories/interfaces/AnomalyRepository.js';
@@ -21,6 +22,7 @@ import {
 } from '../../domain/entities/CultivationLogEntry.js';
 import type { CropSnapshot } from '../../domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type { LogTargetState } from '../../domain/value-objects/LogTarget.js';
 import { ReportedWork } from '../../domain/value-objects/ReportedWork.js';
 import type { RecordCultivationLogEntryInput } from './interfaces/RecordCultivationLogEntryInput.js';
 
@@ -44,6 +46,8 @@ type WorkPlace = {
   readonly bed: Nullable<Bed>;
   readonly cropsSnapshot: readonly CropSnapshot[];
 };
+
+type CropSetState = Extract<LogTargetState, { scope: 'crops' }>;
 
 type OriginLocation = Pick<
   RecordedWork,
@@ -156,9 +160,14 @@ export class RecordCultivationLogEntry {
   private placeOf(reported: ReportedWork, userId: UserId): Promise<WorkPlace> {
     const { state } = reported.target;
 
-    return state.scope === 'bed'
-      ? this.wholeBed(state.bedId, userId)
-      : this.bedOfCrop(reported, state.plantInstanceId, userId);
+    switch (state.scope) {
+      case 'bed':
+        return this.wholeBed(state.bedId, userId);
+      case 'instance':
+        return this.bedOfCrop(reported, state.plantInstanceId, userId);
+      case 'crops':
+        return this.bedOfCrops(reported, state, userId);
+    }
   }
 
   private async wholeBed(bedId: BedId, userId: UserId): Promise<WorkPlace> {
@@ -198,6 +207,34 @@ export class RecordCultivationLogEntry {
       bedId,
       bed,
       cropsSnapshot: [{ plantInstanceId: crop.id, plantId: crop.plantId }]
+    };
+  }
+
+  // The bed is not opened by itself: work done in a bed deleted since is valid,
+  // and all the crops of a bed have its owner.
+  private async bedOfCrops(
+    reported: ReportedWork,
+    { bedId, plantInstanceIds }: CropSetState,
+    userId: UserId
+  ): Promise<WorkPlace> {
+    const crops = await this.gardenAccess.openWorkedCrops(
+      plantInstanceIds,
+      reported.date,
+      userId
+    );
+    reported.assertDoneOn(crops, bedId);
+
+    const { userId: ownerId } = ensureFound(crops[0] ?? null, 'Bed', bedId);
+    const [bed] = await this.bedRepository.findOwnedByIds([bedId], ownerId);
+
+    return {
+      ownerId,
+      bedId,
+      bed: bed ?? null,
+      cropsSnapshot: crops.map(({ id, plantId }) => ({
+        plantInstanceId: id,
+        plantId
+      }))
     };
   }
 

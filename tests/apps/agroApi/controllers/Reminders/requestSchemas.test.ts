@@ -11,7 +11,7 @@ import {
   type RequestSchemas
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { REMINDER_TYPES } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
-import { MAX_CROP_SET } from '../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderTarget.js';
+import { MAX_CROP_SET } from '../../../../../src/Contexts/Agro/shared/domain/cropSet.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import {
   buildRequest,

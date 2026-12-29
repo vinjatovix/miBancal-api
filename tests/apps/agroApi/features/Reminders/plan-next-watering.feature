@@ -255,3 +255,84 @@ Feature: Plan the next watering by itself
     Then the system should have completed the reminder "5e000000-0000-4000-8000-000000006141" for the logged work
     And the next watering after "5e000000-0000-4000-8000-000000006141" should be due on "2026-12-10" for the bed "North"
     And 1 pending reminder should exist for the bed "North"
+
+  Scenario: The watering of a set of crops plans the next one for those crops
+    Given today is "2026-12-03"
+    And a growing crop "c1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a growing crop "c2" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a growing crop "c3" of the plant "basil" sown on "2026-03-10" grows in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000006301" due on "2026-12-03" exists for the crops "c1, c2"
+    When I log this work:
+      | type     | bed   | crops  | date       |
+      | watering | North | c1, c2 | 2026-12-03 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000006301" for the logged work
+    And the next watering after "5e000000-0000-4000-8000-000000006301" should be due on "2026-12-10" for the crops "c1, c2" of the bed "North"
+    And 1 pending reminder should exist for the bed "North"
+
+  Scenario: The next watering of a set leaves out its dead plant
+    Given today is "2026-12-03"
+    And a growing crop "c1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a growing crop "c2" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a dead crop "d1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000006311" due on "2026-12-03" exists for the crops "c1, d1, c2"
+    When I log this work:
+      | type     | bed   | crops  | date       |
+      | watering | North | c1, c2 | 2026-12-03 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000006311" for the logged work
+    And the next watering after "5e000000-0000-4000-8000-000000006311" should be due on "2026-12-10" for the crops "c1, c2" of the bed "North"
+
+  Scenario: The watering of every plant of a bed plans the next one of the bed
+    Given today is "2026-12-03"
+    And a growing crop "c1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a growing crop "c2" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000006321" due on "2026-12-03" exists for the bed "North"
+    When I log this work:
+      | type     | bed   | crops  | date       |
+      | watering | North | c1, c2 | 2026-12-03 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000006321" for the logged work
+    And the next watering after "5e000000-0000-4000-8000-000000006321" should be due on "2026-12-10" for the bed "North"
+    And 1 pending reminder should exist for the bed "North"
+
+  Scenario: A later watering already planned for the same crops is enough
+    Given today is "2026-12-03"
+    And a growing crop "c1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a growing crop "c2" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000006331" due on "2026-12-03" exists for the crops "c1, c2"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000006332" due on "2026-12-20" exists for the crops "c1, c2"
+    When I log this work:
+      | type     | bed   | crops  | date       |
+      | watering | North | c1, c2 | 2026-12-03 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000006331" for the logged work
+    And the stored reminder "5e000000-0000-4000-8000-000000006332" should be unchanged since it was seeded
+    And 1 pending reminder should exist for the bed "North"
+
+  Scenario Outline: The watering of the only plant of a pot, <written>, plans the next one of the pot
+    Given today is "2026-12-03"
+    And a growing crop "lemon" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000006341" due on "2026-12-03" exists for the bed "North"
+    When I log this work:
+      | type     | bed       | crop   | crops   | date       |
+      | watering | <bedCell> | <crop> | <crops> | 2026-12-03 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000006341" for the logged work
+    And the next watering after "5e000000-0000-4000-8000-000000006341" should be due on "2026-12-10" for the bed "North"
+    And 1 pending reminder should exist for the bed "North"
+
+    Examples:
+      | written     | bedCell | crop  | crops |
+      | as one crop |         | lemon |       |
+      | as a set    | North   |       | lemon |

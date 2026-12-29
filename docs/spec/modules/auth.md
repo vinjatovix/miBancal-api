@@ -1,6 +1,6 @@
 # MODULE: AUTHENTICATION & IDENTITY (AUTH)
 
-version: 1.5.0
+version: 1.6.0
 source-spec: v1.5.0
 status: stable
 
@@ -165,6 +165,7 @@ Every account created from now on keeps which version of the terms of use its ow
   - Records keep their own `id` and the ids that link them to the user's other records (`locationId`, `bedId`, `plantInstanceIds`, transplant beds and locations); ids that no longer resolve are exported as stored.
   - Bookmarks and likes are flattened to `{ plant, bookmarkedAt }` and `{ plant, likedAt }`.
   - Each section is ordered by creation time, then id (bookmarks by `bookmarkedAt`, likes by `likedAt`, then plant id; cultivation log entries by `date`, `recordedAt`, then id), so two exports of unchanged data are equal.
+  - A cultivation log entry for a set of crops comes once, with all its crops in `plantInstanceIds`, in both sections of the log.
 - **Shared locations.** Four sections cover both sides of [location sharing](location-sharing.md):
   - `sharedLocations`, for an editor: `locationId`, `name`, `ownerUsername`, `permission` and `since`. The content of the garden and the lots of its owner are not exported.
   - `receivedInvitations`: `id`, `locationName`, `invitedBy`, `status`, `sentAt` and `expiresAt`, declined ones included and expired ones left out.
