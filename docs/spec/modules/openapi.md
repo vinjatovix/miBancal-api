@@ -1,6 +1,6 @@
 # MODULE: OPENAPI CONTRACT
 
-version: 1.5.0
+version: 1.6.0
 source-spec: v1.5.0
 status: active
 
@@ -341,12 +341,14 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 - `CultivationLogPage`: `data` and `pagination` (`CultivationLogPageInfo`: `limit`, and `nextCursor` only when more entries follow)
 - a `transplant` is always about one crop: its request requires `plantInstanceId` and has no `bedId`, and its entry holds the destination as `bedId`
 - `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It gains `-1` when the name of an erased author is replaced, and an entry with a hidden side has no tag. A matching `If-None-Match` on the read by id answers `304`
+- scope `crops` ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops)): the requests of the six types `watering`, `fertilization`, `pruning`, `harvest`, `treatment` and `recovery` accept `bedId` with `plantInstanceIds` (1 to 1000 UUIDs, `uniqueItems`), and their entries hold `plantInstanceIds` exactly with that scope. The transplant and handover entries have their own list of scopes, without `crops`. `plantInstanceId` of the filter also finds the sets that hold the crop. The refusals and their keys are in [cultivation-logs.md](cultivation-logs.md) §4.1
 
 #### Schemas shared with the personal data export `[DELIVERED (Iteration 70)]`
 
 - ExportedCultivationLogEntry, CultivationLogScope, CultivationLogType, CultivationLogNotes
 - `ExportedSharedCultivationLogEntry`: the entries of the user in the gardens of others, without the names of the garden
 - `ExportedCultivationLogEntry.plant` (Iteration 71): a `CatalogPlantReference`, present only on a bed entry that names a species; not required
+- `plantInstanceIds` in both exported entries: the crops of a set, present only with scope `crops`
 - CultivationLogDetails (`oneOf`, one schema per type): CultivationLogWateringDetails, CultivationLogFertilizationDetails, CultivationLogPruningDetails, CultivationLogHarvestDetails, CultivationLogTreatmentDetails, CultivationLogTransplantDetails, CultivationLogRecoveryDetails, CultivationLogHandoverDetails
   - `CultivationLogTreatmentDetails.target` specifies the biological target fought (`pest`, `fungus`, `disease`). When `anomalySlug` is provided, `target` must be compatible with the anomaly's category: `pest` allows only `pest`; `disease` allows `fungus` or `disease`; `disorder` allows any target (`pest`, `fungus`, `disease`). Incompatible targets return HTTP 400 (`details.target`).
 - LoggedProduct (`oneOf` LoggedCatalogProduct, LoggedNamedProduct), LoggedAmount, LoggedConcentration

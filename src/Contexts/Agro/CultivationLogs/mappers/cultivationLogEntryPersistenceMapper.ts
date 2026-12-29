@@ -92,6 +92,7 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         userId,
         bedId,
         plantInstanceId,
+        plantInstanceIds,
         plantId,
         details,
         bedName: _bedName,
@@ -112,6 +113,11 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         ...(plantInstanceId !== undefined && {
           plantInstanceId: fromMongoId(plantInstanceId)
         }),
+        ...(plantInstanceIds !== undefined && {
+          plantInstanceIds: plantInstanceIds.map((cropId) =>
+            fromMongoId(cropId)
+          )
+        }),
         ...(plantId !== undefined && { plantId: fromMongoId(plantId) }),
         ...(details !== undefined && { details: detailsFromMongo(details) })
       });
@@ -126,6 +132,7 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         userId,
         bedId,
         plantInstanceId,
+        plantInstanceIds,
         plantId,
         details,
         bedName: _bedName,
@@ -144,6 +151,9 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         ...snapshotsToMongo(primitives),
         ...(plantInstanceId !== undefined && {
           plantInstanceId: toMongoId(plantInstanceId)
+        }),
+        ...(plantInstanceIds !== undefined && {
+          plantInstanceIds: plantInstanceIds.map((cropId) => toMongoId(cropId))
         }),
         ...(plantId !== undefined && { plantId: toMongoId(plantId) }),
         ...(details !== undefined && { details: detailsToMongo(details) }),

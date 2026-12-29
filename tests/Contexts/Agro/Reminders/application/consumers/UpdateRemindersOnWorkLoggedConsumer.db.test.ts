@@ -15,7 +15,10 @@ import {
 import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import { cultivationLogEntryPersistenceMapper } from '../../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
-import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  CropGrowthStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
@@ -533,6 +536,190 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       await reminderRepository.findAllOwnedBy(reminder.userId)
     ).toHaveLength(1);
     expect(await processedEventsRepository.count()).toBe(0);
+  });
+
+  describe('work on a set of crops', () => {
+    const DUE = '2026-12-12';
+
+    const inTheSameBed = async (
+      { crop }: Garden,
+      count: number,
+      overrides: Parameters<typeof PlantInstanceMother.create>[0] = {}
+    ): Promise<PlantInstance[]> => {
+      const { userId, bedId, plantId } = crop;
+      const crops = Array.from({ length: count }, () =>
+        PlantInstanceMother.create({ userId, bedId, plantId, ...overrides })
+      );
+      await plantInstanceRepository.saveMany(crops);
+
+      return crops;
+    };
+
+    const reminderOf = async (
+      { bed }: Garden,
+      crops: readonly PlantInstance[],
+      overrides: Parameters<typeof ReminderMother.forCrops>[2] = {}
+    ): Promise<Reminder> => {
+      const reminder = ReminderMother.forCrops(
+        createBedId(bed.id),
+        crops.map(({ id }) => id),
+        { userId: bed.userId, scheduledDate: DUE, ...overrides }
+      );
+      await reminderRepository.create(reminder);
+
+      return reminder;
+    };
+
+    const recordedOn = async (
+      { bed }: Garden,
+      crops: readonly PlantInstance[],
+      type: CultivationLogType = 'watering'
+    ): Promise<CultivationLogEntry> => {
+      const entry = CultivationLogEntryMother.of(
+        { type, scope: 'crops' },
+        {
+          userId: bed.userId,
+          bedId: bed.id,
+          plantInstanceIds: crops.map(({ id }) => id),
+          date: SATURDAY,
+          recordedAt: RECORDED_AT
+        },
+        'minimum'
+      );
+      await cultivationLogEntryRepository.create(entry);
+
+      return entry;
+    };
+
+    const pendingOf = async (
+      { bed }: Garden,
+      crops: readonly PlantInstance[]
+    ): Promise<Reminder[]> =>
+      reminderRepository.findPendingForCrops(
+        bed.userId,
+        crops.map(({ id }) => id)
+      );
+
+    it('plans the next watering for its crops that still grow', async () => {
+      const garden = await storedGarden();
+      const growing = await inTheSameBed(garden, 2);
+      const dead = await inTheSameBed(garden, 1, {
+        growthStatus: CropGrowthStatus.DEAD
+      });
+      const due = await reminderOf(garden, [...growing, ...dead]);
+
+      await reactTo(await recordedOn(garden, growing));
+
+      expect(await statusOf(due)).toBe('completed');
+      const next = await pendingOf(garden, growing);
+      expect(
+        next.map(({ target, scheduledDate }) => ({
+          crops: new Set(target.plantInstanceIds),
+          day: scheduledDate.toString()
+        }))
+      ).toEqual([
+        {
+          crops: new Set(growing.map(({ id }) => id)),
+          day: WEEK_AFTER_SATURDAY
+        }
+      ]);
+    });
+
+    it('plans the next watering of the bed when it names every crop there', async () => {
+      const garden = await storedGarden();
+      const others = await inTheSameBed(garden, 2);
+      const due = await storedReminder(garden);
+
+      await reactTo(await recordedOn(garden, [garden.crop, ...others]));
+
+      expect(await statusOf(due)).toBe('completed');
+      expect(await pendingDays(garden)).toEqual([WEEK_AFTER_SATURDAY]);
+    });
+
+    it('leaves pending the reminder of the crops that remain when one was removed after the entry', async () => {
+      const garden = await storedGarden();
+      const [first, second] = (await inTheSameBed(garden, 2)) as [
+        PlantInstance,
+        PlantInstance
+      ];
+      const due = await reminderOf(garden, [first, second, garden.crop]);
+      const entry = await recordedOn(garden, [first, second]);
+      now = A_MINUTE_LATER;
+
+      await reactTo(entry);
+      await removeCrop(garden);
+
+      expect(await statusOf(due)).toBe('pending');
+      const [left] = await pendingOf(garden, [first]);
+      expect(new Set(left?.target.plantInstanceIds)).toEqual(
+        new Set([first.id, second.id])
+      );
+    });
+
+    it('covers a reminder of 1000 crops and remembers every one of them', async () => {
+      const garden = await storedGarden();
+      const crops = await inTheSameBed(garden, 1000);
+      const due = await reminderOf(garden, crops, { type: 'treatment' });
+      const next = await reminderOf(garden, crops, {
+        type: 'treatment',
+        scheduledDate: '2026-12-16'
+      });
+
+      await reactTo(await recordedOn(garden, crops, 'treatment'));
+      await reactTo(await recordedOn(garden, crops, 'treatment'));
+
+      expect(await statusOf(due)).toBe('completed');
+      expect(await statusOf(next)).toBe('pending');
+      expect(await processedEventsRepository.count()).toBe(2 * 1000 + 2);
+    });
+
+    it('completes at most one future reminder for two entries of one day that run at once, and drops neither', async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const garden = await storedGarden();
+        const crops = await inTheSameBed(garden, 3);
+        const reminders = [];
+        for (const scheduledDate of ['2026-12-14', '2026-12-16']) {
+          reminders.push(
+            await reminderOf(garden, crops, { type: 'pruning', scheduledDate })
+          );
+        }
+        const envelopes = [
+          announced(await recordedOn(garden, crops, 'pruning')),
+          announced(await recordedOn(garden, crops, 'pruning'))
+        ];
+
+        await Promise.all(
+          envelopes.map((envelope) => handled(workLogged, envelope))
+        );
+
+        expect(await Promise.all(reminders.map(statusOf))).toEqual([
+          'completed',
+          'pending'
+        ]);
+        for (const { eventId } of envelopes) {
+          expect(
+            await processedEventsRepository.has(CONSUMER_NAME, eventId)
+          ).toBe(true);
+        }
+      }
+    });
+
+    it('leaves nothing behind when the reaction fails after noting the day', async () => {
+      const garden = await storedGarden();
+      const crops = await inTheSameBed(garden, 2);
+      const due = await reminderOf(garden, crops);
+      const entry = await recordedOn(garden, crops);
+      const noted = jest.spyOn(processedEventsRepository, 'claimAll');
+      jest
+        .spyOn(reminderRepository, 'create')
+        .mockRejectedValueOnce(new ForcedFailure());
+
+      await expect(reactTo(entry)).rejects.toBeInstanceOf(ForcedFailure);
+
+      expect(noted).toHaveBeenCalledTimes(1);
+      expect(await statusOf(due)).toBe('pending');
+      expect(await processedEventsRepository.count()).toBe(0);
+    });
   });
 
   describe('work of an editor in the garden of another person', () => {

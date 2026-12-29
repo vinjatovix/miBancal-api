@@ -364,6 +364,7 @@ const toSharedLogEntryExport = (
   scope: entry.scope,
   bedId: entry.bedId,
   ...optional('plantInstanceId', entry.plantInstanceId),
+  ...optional('plantInstanceIds', entry.plantInstanceIds),
   ...optional(
     'plant',
     mapDefined(entry.plantId, (plantId) => plantReference(plantId, names))

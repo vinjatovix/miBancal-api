@@ -114,8 +114,6 @@ describe('PlantInstance that arrived with a handover', () => {
       ).toEqual([[bedId, ARRIVED]]);
       expect(crop.bedOn(day('2026-05-11'))).toBeUndefined();
       expect(crop.bedOn(day(ARRIVED))).toBe(bedId);
-      expect(crop.grewIn(bedId, day('2026-04-01'))).toBe(false);
-      expect(crop.grewIn(bedId, day(ARRIVED))).toBe(true);
     });
 
     it('ends a stay that starts on the arrival', () => {

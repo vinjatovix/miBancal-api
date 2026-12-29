@@ -48,6 +48,23 @@ const traceFieldsOf = ({
   ...(version !== undefined && { version })
 });
 
+type TargetFields = Pick<
+  CultivationLogEntryPrimitives,
+  'plantInstanceId' | 'plantInstanceIds' | 'plantId'
+>;
+
+const targetFieldsOf = ({ target, plantId }: ReportedWork): TargetFields => {
+  const { plantInstanceId, plantInstanceIds } = target;
+
+  return {
+    ...(plantInstanceId !== undefined && { plantInstanceId }),
+    ...(plantInstanceIds !== undefined && {
+      plantInstanceIds: [...plantInstanceIds]
+    }),
+    ...(plantId !== undefined && { plantId })
+  };
+};
+
 type CultivationLogEntryProps = {
   readonly id: CultivationLogEntryId;
   readonly userId: UserId;
@@ -184,6 +201,11 @@ export class CultivationLogEntry
     return this.props.reported.target.plantInstanceId;
   }
 
+  /** The crops that the entry names; `undefined` for work on a whole bed. */
+  get namedCropIds(): readonly PlantInstanceId[] | undefined {
+    return this.props.reported.target.namedCropIds;
+  }
+
   get plantId(): PlantId | undefined {
     return this.props.reported.plantId;
   }
@@ -257,15 +279,14 @@ export class CultivationLogEntry
   }
 
   toPrimitives(): CultivationLogEntryPrimitives {
-    const { plantInstanceId, plantId, details, notes } = this;
+    const { details, notes } = this;
 
     return {
       id: this.id,
       userId: this.userId,
       scope: this.scope,
       bedId: this.bedId,
-      ...(plantInstanceId !== undefined && { plantInstanceId }),
-      ...(plantId !== undefined && { plantId }),
+      ...targetFieldsOf(this.props.reported),
       type: this.type,
       date: this.date.toString(),
       ...(details !== undefined && { details }),

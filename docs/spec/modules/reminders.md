@@ -1,6 +1,6 @@
 # MODULE: REMINDERS SYSTEM
 
-version: 1.10.0
+version: 1.11.0
 source-spec: v1.5.0
 status: evolving
 
@@ -180,15 +180,31 @@ The reaction to one entry is one transaction with its `processed_events` claim. 
 
 ### 5.1 What an entry covers
 
-An entry covers a reminder when its work reached **everything** the reminder is about. A part is not enough, and entries are never added up.
+An entry covers a reminder when its work reached **every crop that the reminder needs** ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops)). A part is not enough, and entries are never added up: one for tomato 1 and another for tomato 2 do not cover a reminder of both.
 
-| Entry               | Covers a bed reminder when                            | Covers a crop reminder when                            |
-| ------------------- | ----------------------------------------------------- | ------------------------------------------------------ |
-| bed, no species     | it is the same bed                                    | every crop of the set was in that bed on the day       |
-| bed, with a species | the same, and no other species grew there on that day | the same, and every crop of the set is of that species |
-| crop                | never                                                 | the set holds that crop and no other, whatever its bed |
+**The needed crops.** A crop reminder starts from its set, and a bed reminder from the crops that stood in the bed on the day of the work. A crop _lives_ when it counts as growing and was not removed before the entry was recorded. A crop that stands in the bed `harvested` or `dead`, or that was removed as `mistake` or `not_germinated`, does not count as growing.
 
-The day is the day of the work, not the day it was written down. On the day of a move, a crop counts in the bed it moved to. A crop that stands in the bed `harvested` or `dead`, or that was removed as `mistake` or `not_germinated`, does not count as another species.
+| Does any of them live? | Needed crops                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| Yes                    | all that live                                                                        |
+| No                     | one of two groups is enough: all that count as growing, or all that were not removed |
+
+| Entry               | Covers a bed reminder when                                                              | Covers a crop reminder when                         |
+| ------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| bed, no species     | it is the same bed                                                                      | every needed crop was in that bed on the day        |
+| bed, with a species | the same, and every needed crop is of that species, or no crop there counts as growing  | the same, and every needed crop is of that species  |
+| crop, or a set      | it is the same bed, the type is not `transplant`, and the entry names every needed crop | the entry names every needed crop, whatever its bed |
+
+For example:
+
+- 6 tomatoes and 4 basils grow in a bed. Watering the tomatoes leaves the watering of the bed pending. Watering the 10 plants completes it, and so does watering the only plant of a pot.
+- One of 6 tomatoes is dead and still in the bed. Watering the other 5 is enough.
+- One of 10 lettuces is removed in the application, and then a watering of the other 9 is recorded. The watering of the bed is completed.
+- The 9 living lettuces are harvested and removed, and the tenth is dead in the bed. A harvest of the 9 completes the harvest of the bed.
+
+A bed where no crop stood on that day is covered only by a bed entry.
+
+The day is the day of the work, not the day it was written down. On the day of a move, a crop counts in the bed it moved to.
 
 The type must be the same. A treatment reminder that names an anomaly needs an entry that names the same one. A reminder that names none is completed by any treatment that covers it.
 
@@ -202,7 +218,7 @@ Among the covered reminders of one bed, or of one set of crops, the entry comple
 The second rule does not apply when other work already serves that future reminder. That other work has the same type, covers the reminder and names its anomaly if it has one. It is one of these:
 
 - work of a later day in the log;
-- work of the same day that the system already reacted to, also when its entry was deleted. So only the first work of a type on a day completes a future reminder, and correcting an entry never closes the next one.
+- work of the same day that the system already reacted to, also when its entry was deleted. So only the first work of a type on a day completes a future reminder, and correcting an entry never closes the next one. One entry must have reached all the crops that the reminder needs: an entry of A and another of B are not earlier work on A and B, but one of A, B and C is.
 
 ### 5.3 Planning the next watering
 
@@ -216,7 +232,7 @@ Only a `watering` that completes a reminder plans the next one. Every other type
 
 ### 5.4 Recoveries
 
-A `recovery` dismisses the pending `treatment` reminders that name its anomaly and that the entry covers, whatever their due day and whoever made them (`resolutionCode: 'anomalyRecovered'`, no `dismissedReason`). It reaches **only the bed or the crop that the entry names**: an anomaly gone from several beds needs one entry per bed. It plans nothing. A treatment that the gardener reopens stays pending until a new recovery is logged.
+A `recovery` dismisses the pending `treatment` reminders that name its anomaly and that the entry covers, whatever their due day and whoever made them (`resolutionCode: 'anomalyRecovered'`, no `dismissedReason`). It reaches **only the bed or the crops that the entry names**, by the rule of §5.1: the recovery of A and B leaves the treatment of A and C, and one that names every living plant of a bed dismisses the treatment of the bed. An anomaly gone from several beds needs one entry per bed. It plans nothing. A treatment that the gardener reopens stays pending until a new recovery is logged.
 
 ### 5.5 Deleted entries
 
@@ -224,13 +240,18 @@ Deleting an entry undoes nothing: the reminders that it completed, dismissed or 
 
 ### 5.6 Known limits
 
-- The log records a transplant one crop at a time, so an entry completes only the transplant reminder of one crop. The move itself completes that of several crops (§6 rule 3). That of a whole bed is always completed by hand.
+- The log records a transplant one crop at a time, so an entry completes only a transplant reminder that needs no other crop: that of one crop, or of a set whose others are dead, harvested or removed. The move itself completes that of several crops that moved together (§6 rule 3). That of a whole bed is always completed by hand.
 - A set of two crops has two transplant reminders, one due and one due within 7 days. If one crop is removed before the entries of the move are processed, each reminder is left with one crop and the second one can be completed too. The gardener reopens it.
-- The harvest of a bed names one species, so the harvest reminder of a bed where several species grow is completed by hand.
+- A harvest is of one species, for a bed and for a set, so the harvest reminder of a bed or a set where several species grow is completed by hand.
+- What counts is the order in the application. If the watering of 9 lettuces is recorded first and the tenth is removed afterwards, the watering of the bed stays pending. If the removal comes first it is completed, even if the tenth was never watered.
+- A crop that moved to another bed after the day of the work is still needed for the reminder of the bed that it left, because a move keeps its day and not its instant. An entry for the whole bed completes it.
+- If the same crops were already recorded on that day, before another one was removed, a second entry does not complete a reminder due up to 7 days later. The gardener completes it by hand.
+- The system does not know since when a crop is dead or harvested. If one that the entry does not name is removed after the recording and before the system reacts, it counts as needed and the reminder stays pending. The gardener completes the reminder by hand.
+- If crops are watered in one bed, moved to another on the same day and recorded again there, the first work also counts for the reminder of the new bed. A reminder due up to 7 days later then stays pending.
 - An entry corrected with another day, or more than 35 days after the first one, counts as the first work of its day. It can complete a reminder due up to 7 days later. The gardener reopens it.
 - The memory of the logged work grew from 14 to 35 days with [Iteration 51f](../../roadmap.md#iteration-51f-never-lose-a-domain-event-in-silence), but what was already forgotten does not come back (accepted on 2026-12-24). During the 21 days after that deployment, logging an old watering, older than another one logged 14 to 35 days before, can plan one watering too many. The gardener dismisses it.
 - Two waterings of different days sent within milliseconds (accepted on 2026-12-20): the next one can be counted from the earlier day, so it can be due some days early. The next logged watering corrects it.
-- Two copies of the worker that handle at the same instant a watering of a bed and one of a single crop of it, both of one day, with a reminder for that crop planned between the two (accepted on 2026-12-20): neither plans the next watering of that crop until the gardener plans one.
+- Two copies of the worker that handle at the same instant a watering of a bed and one of some crops of it, both of one day, with a reminder for those crops planned between the two (accepted on 2026-12-20): neither plans the next watering of those crops until the gardener plans one.
 - Entries recorded before this reaction existed announced nothing, so they change no reminder.
 
 ---
@@ -255,7 +276,7 @@ To protect data consistency and avoid ghost alerts, the system enforces automati
    - **Placement rule** (`Reminder.followCrops`). The crops of the set are grouped by the bed where each one is now, or last stood if it was removed. If any crop grows, the groups without a growing crop leave the reminder. The original stays in its bed if a group remains there; if not, it goes with the first growing crop of the set. Each other group becomes a new reminder, a **part**. If neither the bed nor the set changes, nothing is written. A bed reminder never moves.
    - **Parts.** A part has a new id and copies the day, type, notes, `notesByOther`, anomaly, origin, cause, deferral and the creation data. Its version is the next one of the original, not `0`, so it looks like a reminder that moved whole. Parts that meet again in one bed are not joined.
    - **When.** `POST /api/v1/plant-instances/transplant` applies the rule in its own transaction, through the port `CropMoveFollower` of `PlantInstances`, which `RemindersFollowCrops` implements. Reminders and crops move together or not at all. A reminder that someone changes at the same time makes the transaction repeat with the new data, and answers `409` if it never stops changing. Finished reminders are not read. A reopening applies the same rule (§3.3).
-   - **The move is the planned work.** Among the pending `transplant` reminders of the crops that moved, for sets of several crops, the move completes every one due on or before its day. If there is none, it completes the first one due 1 to 7 days later, unless every crop had already moved on that day. This is the rule of §5.2, with `resolutionCode: 'actionLogged'`. The crops that did not move keep theirs pending. A `transplant` reminder of one crop, also a part of one, is left to the log entry of the move (§5), so each reminder has one reaction.
+   - **The move is the planned work.** Among the pending `transplant` reminders of the crops that moved, for sets of several crops, the move completes every one due on or before its day. If there is none, it completes the first one due 1 to 7 days later, unless every crop had already moved on that day. This is the rule of §5.2, with `resolutionCode: 'actionLogged'`. The crops that did not move keep theirs pending. A `transplant` reminder of one crop, also a part of one, is left to the log entry of the move (§5), and so is that of a set where some crop did not move, which the entry completes when the others are not needed. So each reminder has one reaction.
    - **Repair.** The consumer `crop-transplanted-reminder-alignment` reacts to `plant-instance.transplanted`. It places the pending reminders of the crop that are in another bed, and completes none. It normally finds nothing to do.
    - **Accepted window (2026-12-27):** a reminder that is created, reopened or planned by the system in the same instant as the transplant of its crop can be left in the old bed, where an editor could see it, or not see it, by mistake. The consumer corrects it when it processes the move. If it was saved even later than that, the next move of the crop corrects it.
    - **Who signs.** `metadata.updatedBy` is `system` in a move, a division, a completion by the move and a repair. In a reopening it is the person who reopened, also in the parts.
@@ -303,7 +324,7 @@ The Reminders Engine turns the crop risks of the location's anomaly outlook ([lo
 - **Protected Environment Boundary**: crops in `indoor` beds never appear in `affectedCrops`, so they get no treatment reminder.
 - **Lifecycle & Dismissal**:
   - If the attention drops before the scheduled day, the pending reminder is dismissed with `resolutionCode: 'riskSubsided'`.
-  - Logging a `recovery` from the anomaly dismisses the pending treatment reminders of the bed or crop that the entry names, with `resolutionCode: 'anomalyRecovered'` (§5.4). Other beds keep theirs.
+  - Logging a `recovery` from the anomaly dismisses the pending treatment reminders that the entry covers, with `resolutionCode: 'anomalyRecovered'` (§5.4). Other beds keep theirs.
 
 ---
 

@@ -1,6 +1,9 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
-import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  CropGrowthStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceProps } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantInstanceProps.js';
 import {
   type LoggedWork,
@@ -8,7 +11,10 @@ import {
 } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
-import { CultivationLogEntryMother } from '../../../CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import {
+  CultivationLogEntryMother,
+  type EntryOverrides
+} from '../../../CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { ReminderRepositoryMock } from '../../__mocks__/ReminderRepositoryMock.js';
@@ -223,19 +229,29 @@ describe('LoggedWorkReader', () => {
   });
 
   describe('for work on a crop', () => {
-    it('loads that crop and covers the reminders of it alone', async () => {
+    it('reads the reminders that hold it and those of its bed, and covers the ones of it alone', async () => {
       const crop = cropHere();
       const neighbour = cropHere();
       const alone = forCrops([crop]);
       const together = forCrops([crop, neighbour]);
       forCrops([neighbour]);
-      forBed();
+      const ofTheBed = forBed();
 
       const work = await readCropWatering(crop);
 
-      expect(idsOf(work.crops)).toEqual([crop.id]);
+      expect(idsOf(work.crops)).toEqual(idsOf([crop, neighbour]));
       expect(idsOf(work.covered)).toEqual([alone.id]);
-      expect(idsOf(work.pending)).toEqual(idsOf([alone, together]));
+      expect(idsOf(work.pending)).toEqual(idsOf([alone, together, ofTheBed]));
+    });
+
+    it('covers the reminder of its bed when nothing else grows there', async () => {
+      const crop = cropHere();
+      cropHere({ growthStatus: CropGrowthStatus.DEAD });
+      const ofTheBed = forBed();
+
+      expect(idsOf((await readCropWatering(crop)).covered)).toEqual([
+        ofTheBed.id
+      ]);
     });
 
     it('covers nothing when the crop is missing or belongs to another gardener', async () => {
@@ -250,6 +266,116 @@ describe('LoggedWorkReader', () => {
         expect(work.crops).toEqual([]);
         expect(work.covered).toEqual([]);
       }
+    });
+  });
+
+  describe('for work on a set of crops', () => {
+    const readSet = (
+      crops: readonly PlantInstance[],
+      overrides: EntryOverrides = {}
+    ): Promise<LoggedWork> =>
+      reader.read(
+        CultivationLogEntryMother.forCrops({
+          userId,
+          bedId,
+          date: WORK_DAY,
+          plantInstanceIds: crops.map(({ id }) => id),
+          ...overrides
+        }),
+        userId
+      );
+
+    it('reads once each reminder that holds any of its crops, and those of the bed', async () => {
+      const [first, second, third] = [cropHere(), cropHere(), cropHere()];
+      const covered = [forCrops([first, second]), forCrops([second])];
+      const pending = [forCrops([second, third]), forBed()];
+      forCrops([third]);
+      stored(ReminderMother.forBed(otherBedId, { userId }));
+
+      const work = await readSet([first, second]);
+
+      expect(idsOf(work.covered)).toEqual(idsOf(covered));
+      expect(idsOf(work.pending)).toEqual(idsOf([...covered, ...pending]));
+    });
+
+    it('covers the reminder of the bed when it names every crop there', async () => {
+      const crops = [cropHere(), cropHere()];
+      const ofTheBed = forBed();
+
+      expect(idsOf((await readSet(crops)).covered)).toEqual([ofTheBed.id]);
+      expect((await readSet(crops.slice(1))).covered).toEqual([]);
+    });
+
+    it('reads the crops of the bed only when the bed has a pending reminder', async () => {
+      const [named, neighbour] = [cropHere(), cropHere()];
+      const inTheBed = jest.spyOn(
+        plantInstanceRepository,
+        'findActiveByBedIds'
+      );
+
+      expect(idsOf((await readSet([named])).crops)).toEqual([named.id]);
+      expect(inTheBed).not.toHaveBeenCalled();
+
+      forBed();
+      expect(idsOf((await readSet([named])).crops)).toEqual(
+        idsOf([named, neighbour])
+      );
+      expect(inTheBed).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not read the reminders of the bed for a transplant', async () => {
+      const crop = cropHere();
+      forBed({ type: 'transplant' });
+      const ofTheCrop = forCrops([crop], { type: 'transplant' });
+
+      const work = await reader.read(
+        CultivationLogEntryMother.of(
+          { type: 'transplant', scope: 'instance' },
+          { userId, bedId, plantInstanceId: crop.id, date: WORK_DAY }
+        ),
+        userId
+      );
+
+      expect(idsOf(work.pending)).toEqual([ofTheCrop.id]);
+      expect(idsOf(work.crops)).toEqual([crop.id]);
+    });
+
+    it.each(['a set', 'a bed'] as const)(
+      'reads in one query the other crops that the reminders hold, for %s',
+      async (target) => {
+        const named = cropHere();
+        const dead = [1, 2].map(() =>
+          grown(
+            PlantInstanceMother.withGrowthStatus(CropGrowthStatus.DEAD, {
+              userId,
+              bedId: otherBedId
+            })
+          )
+        );
+        const reminders = dead.map((crop) => forCrops([named, crop]));
+        const reads = jest.spyOn(plantInstanceRepository, 'findOwnedByIds');
+
+        const work = await (target === 'a set'
+          ? readSet([named])
+          : readBedWatering());
+
+        expect(idsOf(work.crops)).toEqual(idsOf([named, ...dead]));
+        expect(idsOf(work.covered)).toEqual(idsOf(reminders));
+        expect(
+          reads.mock.calls.filter(([ids]) => !ids.includes(named.id))
+        ).toHaveLength(1);
+      }
+    );
+
+    it('covers nothing when its crops are missing or belong to another gardener', async () => {
+      const missing = PlantInstanceMother.create({ userId, bedId });
+      const foreign = grown(PlantInstanceMother.create({ bedId }));
+      forCrops([missing, foreign]);
+      forBed();
+
+      const work = await readSet([missing, foreign]);
+
+      expect(work).toMatchObject({ crops: [], pending: [], covered: [] });
     });
   });
 });

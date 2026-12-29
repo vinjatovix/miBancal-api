@@ -10,6 +10,7 @@ import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro
 import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type {
   CropSnapshot,
+  CultivationLogType,
   TransplantDetails
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import {
@@ -24,6 +25,7 @@ import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.
 import { AggregateRoot } from '../../../../../../src/Contexts/shared/domain/entities/AggregateRoot.js';
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import { domainErrorFields } from '../../../../../shared/domain/errors/domainErrorFields.js';
+import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import {
   CultivationLogEntryMother,
   type EntryKind
@@ -122,11 +124,56 @@ describe('CultivationLogEntry', () => {
         },
         'scope'
       ],
+      [
+        'a transplant of a set of crops',
+        {
+          ...CultivationLogEntryMother.primitives({
+            type: 'watering',
+            scope: 'crops'
+          }),
+          type: 'transplant',
+          details: CultivationLogEntryMother.detailsOf('transplant')
+        },
+        'scope'
+      ],
       ['blank notes', { ...bedEntry, notes: '  ' }, 'notes']
     ])('refuses %s', (_label, stored, field) => {
       expect(
         domainErrorFields(() => CultivationLogEntry.fromPrimitives(stored))
       ).toEqual([field]);
+    });
+  });
+
+  describe('the crops that an entry names', () => {
+    it('are the set, its one crop, or none for a whole bed', () => {
+      const set = CultivationLogEntryMother.forCrops();
+      const single = CultivationLogEntryMother.forCrop();
+
+      expect(set.namedCropIds).toEqual(set.toPrimitives().plantInstanceIds);
+      expect(set.namedCropIds).toHaveLength(2);
+      expect(single.namedCropIds).toEqual([single.plantInstanceId]);
+      expect(CultivationLogEntryMother.forBed().namedCropIds).toBeUndefined();
+    });
+
+    it('stay as they were when the list handed out is changed', () => {
+      const plantInstanceIds = [
+        randomPlantInstanceId(),
+        randomPlantInstanceId()
+      ];
+      const entry = CultivationLogEntryMother.forCrops({ plantInstanceIds });
+
+      entry.toPrimitives().plantInstanceIds?.pop();
+
+      expect(entry.namedCropIds).toEqual(plantInstanceIds);
+    });
+
+    it('are kept as a list only for a set', () => {
+      expect(
+        CultivationLogEntryMother.forCrop().toPrimitives()
+      ).not.toHaveProperty('plantInstanceIds');
+      expect(
+        CultivationLogEntryMother.forCrops().toPrimitives()
+      ).not.toHaveProperty('plantInstanceId');
     });
   });
 
@@ -194,6 +241,15 @@ describe('CultivationLogEntry', () => {
       expect(
         entry.seenFrom(editorOf(entry.userId, elsewhere, locationId))
       ).toStrictEqual({ kind: 'complete', fields: entry.toPrimitives() });
+    });
+
+    it('shows the whole set of crops to an editor of its location', () => {
+      const entry = CultivationLogEntryMother.forCrops({ locationId });
+
+      expect(entry.seenFrom(editorOf(entry.userId, locationId))).toStrictEqual({
+        kind: 'complete',
+        fields: entry.toPrimitives()
+      });
     });
 
     it('shows everything of a transplant to an editor of both locations', () => {
@@ -705,6 +761,18 @@ describe('CultivationLogEntry', () => {
       });
     });
 
+    it('names the bed and no crop when the work was done on a set', () => {
+      const entry = recorded({ type: 'watering', scope: 'crops' });
+
+      expect(entry.pullDomainEvents()[0]?.payload).toStrictEqual({
+        cultivationLogEntryId: entry.id,
+        ownerId: entry.userId,
+        bedId: entry.bedId,
+        type: 'watering',
+        date: entry.date.toString()
+      });
+    });
+
     it.each(CultivationLogEntryMother.REPORTABLE_KINDS)(
       'leaves the notes, the details, the species and the anomaly of a $type with scope $scope out of the announcement',
       (kind) => {
@@ -904,7 +972,7 @@ describe('CultivationLogEntry', () => {
     const kindsThatRefuseASpecies =
       CultivationLogEntryMother.REPORTABLE_KINDS.filter(
         ({ scope, type }) =>
-          scope === 'instance' || !['harvest', 'pruning'].includes(type)
+          scope !== 'bed' || !['harvest', 'pruning'].includes(type)
       );
     const record = (
       kind: (typeof kindsThatRefuseASpecies)[number],
@@ -1005,6 +1073,114 @@ describe('CultivationLogEntry', () => {
       expect(
         domainErrorFields(() => reported.bedIn(LoggedCropMother.create()))
       ).toEqual(['date']);
+    });
+  });
+
+  describe('checking the crops of a set', () => {
+    const bedId = randomBedId();
+    const tomatoes = randomPlantId();
+    const MOVE_DAY = '2026-12-01';
+
+    const reportedOn = (
+      type: CultivationLogType,
+      date = CultivationLogEntryMother.DEFAULT_DAY
+    ): ReportedWork =>
+      ReportedWork.create(
+        CultivationLogEntryMother.input(
+          { type, scope: 'crops' },
+          { bedId, date }
+        ),
+        NOW
+      );
+    const here = (plantId = tomatoes) =>
+      LoggedCropMother.create({ plantId, bedOn: () => bedId });
+    const elsewhere = () => LoggedCropMother.create();
+
+    it('refuses together the crops that were in another bed or in none', () => {
+      expect(
+        domainErrorFields(() =>
+          reportedOn('watering').assertDoneOn(
+            [here(), elsewhere(), here(), LoggedCropMother.inNoBed()],
+            bedId
+          )
+        )
+      ).toEqual(['plantInstanceIds.1', 'plantInstanceIds.3']);
+    });
+
+    it.each([
+      ['2026-11-30', ['plantInstanceIds.0']],
+      [MOVE_DAY, []],
+      ['2026-12-02', []]
+    ])(
+      'counts a crop in the bed where it arrives from the day of its move: on %s',
+      (date, refused) => {
+        const moved = PlantInstanceMother.withTransplants(
+          [randomBedId(), bedId],
+          [MOVE_DAY]
+        );
+        const check = (): void =>
+          reportedOn('watering', date).assertDoneOn([moved], bedId);
+
+        if (refused.length === 0) expect(check).not.toThrow();
+        else expect(domainErrorFields(check)).toEqual(refused);
+      }
+    );
+
+    it('refuses a harvest of several species', () => {
+      expect(
+        domainErrorFields(() =>
+          reportedOn('harvest').assertDoneOn(
+            [here(), here(randomPlantId())],
+            bedId
+          )
+        )
+      ).toEqual(['plantInstanceIds']);
+    });
+
+    it('accepts a harvest of one species', () => {
+      expect(() =>
+        reportedOn('harvest').assertDoneOn([here(), here()], bedId)
+      ).not.toThrow();
+    });
+
+    it('looks at the bed before the species of a harvest', () => {
+      expect(
+        domainErrorFields(() =>
+          reportedOn('harvest').assertDoneOn([here(), elsewhere()], bedId)
+        )
+      ).toEqual(['plantInstanceIds.1']);
+    });
+
+    it.each([
+      'watering',
+      'fertilization',
+      'pruning',
+      'treatment',
+      'recovery'
+    ] as const)('accepts a %s of several species', (type) => {
+      expect(() =>
+        reportedOn(type).assertDoneOn([here(), here(randomPlantId())], bedId)
+      ).not.toThrow();
+    });
+
+    it('refuses a transplant, whatever the number of crops', () => {
+      for (const ids of [1, 2]) {
+        expect(
+          domainErrorFields(() =>
+            ReportedWork.create(
+              CultivationLogEntryMother.input(CROP_TRANSPLANT, {
+                scope: 'crops',
+                bedId,
+                plantInstanceId: undefined,
+                plantInstanceIds: Array.from({ length: ids }, () =>
+                  randomPlantInstanceId()
+                )
+              }),
+              NOW
+            )
+          )
+        ).toEqual(['scope']);
+      }
     });
   });
 

@@ -1,6 +1,6 @@
 # MODULE: QUERY DSL CONTRACT
 
-version: 1.5.0
+version: 1.6.0
 source-spec: v1.5.0
 status: formalized (derived from feature tests + QueryOptions implementation)
 
@@ -226,6 +226,7 @@ pagination: { limit: number; nextCursor?: string }  // response: no page, no tot
 - `400` at `pagination.cursor` for a malformed cursor and for a cursor of the other direction. `pagination[page]` → `400`.
 - The cursor is not signed. One edited by hand that stays well formed is accepted, because every page is limited to the entries of the caller.
 - A cursor can be used with other filters: the page starts after its position under the new filters. With another range of days it can therefore be empty or leave out entries of the new range, so a client that changes the days asks for the first page without a cursor.
+- `filter[plantInstanceId]` (`eq` or `in`) matches two stored fields: the crop of an entry and the crops of a set ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops)). A set that holds several of the asked crops comes once.
 
 #### Other listings `[TARGET STATE]`
 

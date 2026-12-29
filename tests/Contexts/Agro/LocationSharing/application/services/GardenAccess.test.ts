@@ -1,3 +1,4 @@
+import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type {
   Opened,
@@ -325,6 +326,33 @@ describe('GardenAccess', () => {
         'findByEditorAndLocation'
       ]);
     });
+
+    it.each([
+      ['owner', 2, 0, []],
+      ['owner', 50, 0, []],
+      ['editor', 2, 1, ['findAllByEditor']],
+      ['editor', 50, 1, ['findAllByEditor']]
+    ] as const)(
+      'is fixed when the %s records work on %i crops',
+      async (role, count, bedQueries, accessQueries) => {
+        const crops = Array.from({ length: count }, () =>
+          garden.addMovedCrop(
+            [garden.addBed(garden.shared), garden.addBed(garden.shared)],
+            ['2026-05-01']
+          )
+        );
+
+        await garden.gardenAccess.openWorkedCrops(
+          crops.map(({ id }) => id),
+          CalendarDate.parse('2026-04-01', 'date'),
+          garden[role].id
+        );
+
+        expect(garden.plantInstanceRepository.anyOwnerQueries).toHaveLength(1);
+        garden.bedRepository.assertAnyOwnerQueriesCount(bedQueries);
+        expect(garden.locationAccessRepository.calls).toEqual(accessQueries);
+      }
+    );
 
     it('reads each collection once for a set of crops of an editor', async () => {
       const crops = [garden.shared, garden.shared, garden.unshared].map(
@@ -675,6 +703,133 @@ describe('GardenAccess', () => {
           garden.editor.id
         )
       ).resolves.toMatchObject({ bedId: now.id });
+    });
+  });
+
+  describe('work on a set of crops', () => {
+    const MOVE_DAY = '2026-05-01';
+    const BEFORE_THE_MOVE = '2026-04-01';
+    const AFTER_THE_MOVE = '2026-06-01';
+    const BEFORE_SOWING = '2026-01-01';
+
+    const openOn = (
+      crops: readonly PlantInstance[],
+      user: UserSessionInfo,
+      day = AFTER_THE_MOVE
+    ): Promise<PlantInstance[]> =>
+      garden.gardenAccess.openWorkedCrops(
+        crops.map(({ id }) => id),
+        CalendarDate.parse(day, 'date'),
+        user.id
+      );
+
+    const idsOf = (crops: readonly PlantInstance[]): string[] =>
+      crops.map(({ id }) => id);
+
+    const refusedIndexes = async (
+      opening: Promise<unknown>
+    ): Promise<string[]> => {
+      const refusal: unknown = await opening.then(
+        () => undefined,
+        (error: unknown) => error
+      );
+      expect(refusal).toBeInstanceOf(DomainNotFoundException);
+
+      return Object.keys((refusal as DomainNotFoundException).errors ?? {});
+    };
+
+    it('opens crops in any status and in a deleted bed, in the order sent', async () => {
+      const removed = garden.addCrop(
+        garden.addBed(garden.shared),
+        PlantInstanceMother.ending(CropEndReason.HARVESTED)
+      );
+      const inDeletedBed = garden.addCrop(garden.addDeletedBed(garden.shared));
+      const growing = garden.addCrop(garden.addBed(garden.shared));
+      const crops = [growing, removed, inDeletedBed];
+
+      for (const user of [garden.owner, garden.editor]) {
+        expect(idsOf(await openOn(crops, user))).toEqual(idsOf(crops));
+        expect(idsOf(await openOn(crops.toReversed(), user))).toEqual(
+          idsOf(crops.toReversed())
+        );
+      }
+    });
+
+    it('opens for its owner the crops of a bed without location and of one no longer stored', async () => {
+      const crops = [
+        garden.addCrop(garden.addBed(garden.shared, { locationId: null })),
+        garden.addCrop(garden.addBed(garden.shared), { bedId: randomBedId() })
+      ];
+
+      expect(idsOf(await openOn(crops, garden.owner))).toEqual(idsOf(crops));
+      expect(await refusedIndexes(openOn(crops, garden.editor))).toEqual([
+        'plantInstanceIds.0',
+        'plantInstanceIds.1'
+      ]);
+    });
+
+    it('names together the missing crops, the closed ones and those whose bed that day is closed', async () => {
+      const [open, closed] = [
+        garden.addBed(garden.shared),
+        garden.addBed(garden.unshared)
+      ];
+      const crops = [
+        garden.addCrop(open),
+        PlantInstanceMother.create(),
+        garden.addCrop(closed),
+        garden.addMovedCrop([closed, open], [MOVE_DAY]),
+        garden.addMovedCrop([open, closed], [MOVE_DAY]),
+        garden.addCrop(open)
+      ];
+
+      expect(
+        await refusedIndexes(openOn(crops, garden.editor, BEFORE_THE_MOVE))
+      ).toEqual([
+        'plantInstanceIds.1',
+        'plantInstanceIds.2',
+        'plantInstanceIds.3',
+        'plantInstanceIds.4'
+      ]);
+      expect(
+        await refusedIndexes(openOn(crops, garden.owner, BEFORE_THE_MOVE))
+      ).toEqual(['plantInstanceIds.1']);
+    });
+
+    it('tells a closed crop and a missing one in the same words', async () => {
+      const closed = garden.addCrop(garden.addBed(garden.unshared));
+      const missing = PlantInstanceMother.create();
+      const reasonFor = async (crop: PlantInstance): Promise<unknown> => {
+        const refusal: unknown = await openOn([crop], garden.editor).catch(
+          (error: unknown) => error
+        );
+        const { message, errors } = refusal as DomainNotFoundException;
+
+        return { message: message.replace(crop.id, 'id'), errors };
+      };
+
+      expect(await reasonFor(closed)).toEqual(await reasonFor(missing));
+    });
+
+    it('opens nothing for a stranger or for a former editor', async () => {
+      const crops = [garden.addCrop(garden.addBed(garden.shared))];
+
+      expect(await refusedIndexes(openOn(crops, garden.stranger))).toEqual([
+        'plantInstanceIds.0'
+      ]);
+      await garden.endAccess();
+      expect(await refusedIndexes(openOn(crops, garden.editor))).toEqual([
+        'plantInstanceIds.0'
+      ]);
+    });
+
+    it('does not refuse an open crop for a day when it was in no bed', async () => {
+      const crops = [garden.addCrop(garden.addBed(garden.shared))];
+
+      for (const user of [garden.owner, garden.editor]) {
+        expect(idsOf(await openOn(crops, user, BEFORE_SOWING))).toEqual(
+          idsOf(crops)
+        );
+      }
     });
   });
 });

@@ -4855,6 +4855,10 @@ paths:
         matches the entries of the bed and those of the crops that were in it; a
         transplant matches the `bedId` of its answer, which is its destination
         unless an editor can only open the origin.
+        `filter[plantInstanceId]` matches the entries of the crop and those of
+        the sets that hold it, each one once, but not those of a whole bed nor
+        those of a handed-over container.
+        An entry of a set of crops comes once, with all its crops.
       security:
         - bearerAuth: []
       parameters:
@@ -4864,6 +4868,7 @@ paths:
             Declared fields only, one operator per field except the range of
             days, which takes `gte`, `lte` or both. Unknown fields, operators
             or values of the wrong type → 400.
+            `plantInstanceId` also finds the sets of crops that hold it.
           style: deepObject
           explode: true
           schema:
@@ -4915,14 +4920,26 @@ paths:
         deleting it and recording it again. With scope `bed`, `bedId` is
         required and names an active bed that the user can open. With scope
         `instance`, `plantInstanceId` is required, `bedId` is refused and the
-        bed is the one the crop was in on `date`. `plantId` is required for the
-        harvest of a bed, optional for the pruning of a bed and refused
-        otherwise. A day that has not started, a day the crop was in no bed, a
+        bed is the one the crop was in on `date`. With scope `crops`, `bedId`
+        and `plantInstanceIds` are required: 1 to 1000 different crops that
+        were in that bed on `date`, also when the bed or some crops were removed
+        since. Every type but `transplant` accepts a set, of one or several
+        species, except a `harvest`, whose crops are of one species. Its
+        litres, weight and amounts are those of the whole set. `plantId` is
+        required for the harvest of a bed, optional for the pruning of a bed
+        and refused otherwise. A day that has not started, a day the crop was in no bed, a
         plant, garden input or anomaly that is not active, or a treatment target
         incompatible with the anomaly's category (e.g. `pest` target for a
         `disease` anomaly) → 400. A bed or a crop that is missing or that
         the user cannot open → 404; for an editor, also a crop on a day when it
         stood in a location not shared with them. An id in use → 409.
+        A set is refused whole. `errors` names each crop at fault by its place
+        in the set, from 0, as `plantInstanceIds.<index>`: a repeated crop or
+        one that was not in the bed that day → 400; one that is missing or
+        that the user cannot open → 404. A set that is missing, empty or over
+        1000 crops, and a harvest of several species, are named by
+        `plantInstanceIds`; a transplant of a set, by `scope`. One answer names
+        one kind of fault, and closed crops come before misplaced ones.
       security:
         - bearerAuth: []
       requestBody:
@@ -4931,6 +4948,20 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/RecordCultivationLogEntryRequest'
+            examples:
+              harvestOfASet:
+                summary: One weight for the tomatoes of a bed
+                value:
+                  id: 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e01
+                  scope: crops
+                  bedId: 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e02
+                  plantInstanceIds:
+                    - 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e03
+                    - 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e04
+                  type: harvest
+                  date: '2026-12-29'
+                  details:
+                    yieldGrams: 2400
       responses:
         '201':
           description: Entry recorded. The tag names the instant of recording.
@@ -14617,8 +14648,8 @@ components:
     ExportedCultivationLogEntry:
       type: object
       description: >-
-        `plant` is present only on a bed entry that names a species; a crop
-        entry gets its species from the crop.
+        `plant` is present only on a bed entry that names a species; an
+        entry of one crop or of a set gets the species from the crops.
       additionalProperties: false
       required:
         - id
@@ -14636,7 +14667,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14662,6 +14693,8 @@ components:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plant:
           $ref: '#/components/schemas/CatalogPlantReference'
         type:
@@ -14682,8 +14715,8 @@ components:
       type: object
       description: >-
         Work of the user in the garden of another person, without the names of
-        the garden and its beds. `plant` is present only on a bed entry that names a species; a crop
-        entry gets its species from the crop.
+        the garden and its beds. `plant` is present only on a bed entry that names a species; an
+        entry of one crop or of a set gets the species from the crops.
       additionalProperties: false
       required:
         - id
@@ -14701,11 +14734,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plant:
           $ref: '#/components/schemas/CatalogPlantReference'
         type:
@@ -14723,7 +14758,9 @@ components:
           format: date-time
           description: When the entry was recorded (UTC).
     CultivationLogEntry:
-      description: Work done on one day, on a whole bed or on one crop.
+      description: >-
+        Work done on one day, on a whole bed, on one crop or on a set of crops
+        of one bed.
       oneOf:
         - $ref: '#/components/schemas/CultivationLogWateringEntry'
         - $ref: '#/components/schemas/CultivationLogFertilizationEntry'
@@ -14782,7 +14819,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14800,13 +14837,16 @@ components:
           type: array
           description: >-
             Snapshot of crops involved in the entry at recording time. Empty for
-            work on a whole bed.
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14849,7 +14889,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14867,13 +14907,16 @@ components:
           type: array
           description: >-
             Snapshot of crops involved in the entry at recording time. Empty for
-            work on a whole bed.
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14915,7 +14958,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14933,13 +14976,16 @@ components:
           type: array
           description: >-
             Snapshot of crops involved in the entry at recording time. Empty for
-            work on a whole bed.
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plantId:
           type: string
           format: uuid
@@ -14985,7 +15031,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -15003,13 +15049,16 @@ components:
           type: array
           description: >-
             Snapshot of crops involved in the entry at recording time. Empty for
-            work on a whole bed.
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plantId:
           type: string
           format: uuid
@@ -15056,7 +15105,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -15074,13 +15123,16 @@ components:
           type: array
           description: >-
             Snapshot of crops involved in the entry at recording time. Empty for
-            work on a whole bed.
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -15195,7 +15247,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -15213,13 +15265,16 @@ components:
           type: array
           description: >-
             Snapshot of crops involved in the entry at recording time. Empty for
-            work on a whole bed.
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -15275,11 +15330,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -15310,11 +15367,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -15344,15 +15403,17 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plantId:
           type: string
           format: uuid
-          description: Species pruned; optional with scope `bed`, refused with `instance`.
+          description: Species pruned; optional with scope `bed`, refused otherwise.
         type:
           type: string
           enum:
@@ -15382,17 +15443,19 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plantId:
           type: string
           format: uuid
           description: >-
-            Species harvested; required with scope `bed`, refused with
-            `instance`.
+            Species harvested; required with scope `bed`, refused
+            otherwise.
         type:
           type: string
           enum:
@@ -15423,11 +15486,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -15492,11 +15557,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -15536,7 +15603,10 @@ components:
           type: string
           format: uuid
         scope:
-          $ref: '#/components/schemas/CultivationLogScope'
+          type: string
+          enum:
+            - bed
+            - instance
         bedId:
           type: string
           format: uuid
@@ -15663,6 +15733,10 @@ components:
           additionalProperties: false
           minProperties: 1
           maxProperties: 1
+          description: >-
+            Entries of the crop and entries of the sets that hold it, each one
+            once. Neither those of a whole bed nor those of a handed-over
+            container match.
           properties:
             eq:
               type: string
@@ -15720,9 +15794,25 @@ components:
           description: The `nextCursor` of a previous page.
     CultivationLogScope:
       type: string
+      description: >-
+        What the work was done on: a whole bed (`bed`), one crop (`instance`)
+        or a set of crops of one bed (`crops`).
       enum:
         - bed
         - instance
+        - crops
+    CultivationLogCropSet:
+      type: array
+      description: >-
+        The crops of a set, in the order sent. With scope `crops` it is
+        required and always answered; with the other scopes it is refused and
+        never answered.
+      minItems: 1
+      maxItems: 1000
+      uniqueItems: true
+      items:
+        type: string
+        format: uuid
     CultivationLogType:
       type: string
       description: >-
@@ -15768,9 +15858,14 @@ components:
           type: number
           exclusiveMinimum: true
           minimum: 0
-          description: Litres of water.
+          description: >-
+            Litres of water for the whole target, also when it is a set of
+            crops; never for each crop.
     CultivationLogFertilizationDetails:
       type: object
+      description: >-
+        `amount` is that of the whole target, also when it is a set of crops;
+        never of each crop.
       additionalProperties: false
       required:
         - product
@@ -15814,9 +15909,14 @@ components:
           type: number
           exclusiveMinimum: true
           minimum: 0
-          description: Grams harvested.
+          description: >-
+            Grams harvested from the whole target, also when it is a set of
+            crops; never from each crop.
     CultivationLogTreatmentDetails:
       type: object
+      description: >-
+        `amount` is that of the whole target, also when it is a set of crops;
+        never of each crop.
       additionalProperties: false
       required:
         - target

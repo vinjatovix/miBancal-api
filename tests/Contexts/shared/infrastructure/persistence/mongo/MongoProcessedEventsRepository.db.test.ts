@@ -10,6 +10,7 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { executionOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 
 class RollbackError extends Error {}
 
@@ -125,6 +126,136 @@ describe('MongoProcessedEventsRepository (integration)', () => {
       const exists = await repository.has('consumer-b', eventId);
 
       expect(exists).toBe(false);
+    });
+  });
+
+  describe('claimAll', () => {
+    it('records every event id once', async () => {
+      const eventIds = [uuidv7(), uuidv7(), uuidv7()];
+
+      await repository.claimAll(CONSUMER, eventIds);
+
+      for (const eventId of eventIds) {
+        expect(await repository.has(CONSUMER, eventId)).toBe(true);
+      }
+      expect(await repository.count()).toBe(3);
+      const [claim] = await db.collection('processed_events').find().toArray();
+      expect(claim).toMatchObject({
+        consumer: CONSUMER,
+        processedAt: expect.any(Date) as Date
+      });
+    });
+
+    it('names the event id that was already claimed', async () => {
+      const [first, taken, last] = [uuidv7(), uuidv7(), uuidv7()] as const;
+      await repository.claim(CONSUMER, taken);
+
+      const lost: unknown = await repository
+        .claimAll(CONSUMER, [first, taken, last])
+        .catch((error: unknown) => error);
+
+      expect(lost).toBeInstanceOf(EventAlreadyClaimedException);
+      expect(lost).toMatchObject({ consumer: CONSUMER, eventId: taken });
+    });
+
+    it('records nothing when there is nothing to claim', async () => {
+      await repository.claimAll(CONSUMER, []);
+
+      expect(await repository.count()).toBe(0);
+    });
+
+    it('takes part in the unit of work', async () => {
+      await expect(
+        unitOfWork.run(async () => {
+          await repository.claimAll(CONSUMER, [uuidv7(), uuidv7()]);
+          throw new RollbackError('aborted transaction');
+        })
+      ).rejects.toBeInstanceOf(RollbackError);
+
+      expect(await repository.count()).toBe(0);
+    });
+  });
+
+  describe('hasAll', () => {
+    it('is true only when the consumer claimed every event id', async () => {
+      const [first, second] = [uuidv7(), uuidv7()] as const;
+      await repository.claimAll(CONSUMER, [first, second]);
+      await repository.claim('consumer-b', first);
+
+      expect(await repository.hasAll(CONSUMER, [first, second])).toBe(true);
+      expect(await repository.hasAll(CONSUMER, [first, first])).toBe(true);
+      expect(await repository.hasAll(CONSUMER, [])).toBe(true);
+      expect(await repository.hasAll(CONSUMER, [first, uuidv7()])).toBe(false);
+      expect(await repository.hasAll('consumer-b', [first, second])).toBe(
+        false
+      );
+    });
+  });
+
+  describe('findClaimed', () => {
+    it('gives the event ids of the consumer that start with the prefix', async () => {
+      await repository.claimAll(CONSUMER, [
+        'watering@crops:a@1',
+        'watering@crops:a@2',
+        'watering@crops:ab@1',
+        'watering@crops:b@1'
+      ]);
+      await repository.claim('consumer-b', 'watering@crops:a@3');
+
+      expect(
+        await repository.findClaimed(CONSUMER, 'watering@crops:a@')
+      ).toEqual(['watering@crops:a@1', 'watering@crops:a@2']);
+      expect(
+        await repository.findClaimed(CONSUMER, 'watering@crops:c@')
+      ).toEqual([]);
+    });
+
+    it('takes the characters of the prefix literally', async () => {
+      await repository.claimAll(CONSUMER, ['a.c@1', 'abc@1']);
+
+      expect(await repository.findClaimed(CONSUMER, 'a.c')).toEqual(['a.c@1']);
+      expect(await repository.findClaimed(CONSUMER, '.*')).toEqual([]);
+    });
+  });
+
+  it('finds the claims of its own unit of work before they are committed', async () => {
+    const eventIds = ['one@1', 'one@2'];
+
+    const [areClaimed, found] = await unitOfWork.run(async () => {
+      await repository.claimAll(CONSUMER, eventIds);
+
+      return [
+        await repository.hasAll(CONSUMER, eventIds),
+        await repository.findClaimed(CONSUMER, 'one@')
+      ] as const;
+    });
+
+    expect(areClaimed).toBe(true);
+    expect(found).toEqual(eventIds);
+  });
+
+  describe('query plans', () => {
+    it.each([
+      [
+        'several event ids',
+        () => repository.hasAll(CONSUMER, ['one@1', 'two@1'])
+      ],
+      ['a prefix', () => repository.findClaimed(CONSUMER, 'one@')]
+    ])('looks up %s in the index of the key', async (_label, read) => {
+      await repository.claimAll(CONSUMER, ['one@1', 'one@2', 'two@1']);
+      await repository.claimAll(
+        'consumer-b',
+        Array.from({ length: 20 }, () => uuidv7())
+      );
+
+      const { stages, totalKeysExamined } = await executionOfTheOnlyFind(
+        'processed_events',
+        read
+      );
+
+      expect(stages).toContainEqual({ stage: 'IXSCAN', indexName: '_id_' });
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(totalKeysExamined).toBeLessThanOrEqual(4);
     });
   });
 

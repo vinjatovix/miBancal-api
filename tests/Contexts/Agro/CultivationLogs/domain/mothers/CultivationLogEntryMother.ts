@@ -4,6 +4,7 @@ import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro
 import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import {
   CULTIVATION_LOG_TYPES,
+  type CropSnapshot,
   type CultivationLogDetailsByType,
   type CultivationLogEntryPrimitives,
   type CultivationLogScope,
@@ -25,6 +26,7 @@ export type EntryOverrides = Partial<
     | 'userId'
     | 'bedId'
     | 'plantInstanceId'
+    | 'plantInstanceIds'
     | 'plantId'
     | 'date'
     | 'details'
@@ -89,8 +91,50 @@ const fullDetails = (): DetailsOfEveryType => ({
   }
 });
 
-const scopesOf = (type: CultivationLogType): CultivationLogScope[] =>
-  type === 'transplant' ? ['instance'] : ['bed', 'instance'];
+const scopesOf = (type: CultivationLogType): CultivationLogScope[] => {
+  switch (type) {
+    case 'transplant':
+      return ['instance'];
+    case 'handover':
+      return ['bed', 'instance'];
+    default:
+      return ['bed', 'instance', 'crops'];
+  }
+};
+
+const cropsOfOneSpecies = (
+  plantInstanceIds: readonly string[]
+): CropSnapshot[] => {
+  const plantId = randomPlantId();
+
+  return plantInstanceIds.map((plantInstanceId) => ({
+    plantInstanceId,
+    plantId
+  }));
+};
+
+const cropFieldsOf = (
+  scope: CultivationLogScope,
+  plantInstanceIds: string[] = [
+    randomPlantInstanceId(),
+    randomPlantInstanceId()
+  ]
+): Pick<
+  CultivationLogEntryPrimitives,
+  'plantInstanceId' | 'plantInstanceIds' | 'cropsSnapshot'
+> => {
+  switch (scope) {
+    case 'bed':
+      return {};
+    case 'instance':
+      return { plantInstanceId: randomPlantInstanceId() };
+    case 'crops':
+      return {
+        plantInstanceIds,
+        cropsSnapshot: cropsOfOneSpecies(plantInstanceIds)
+      };
+  }
+};
 
 const namesASpecies = (
   { type, scope }: EntryKind,
@@ -150,7 +194,7 @@ export class CultivationLogEntryMother {
       userId: randomUserId(),
       scope,
       bedId: 'toBedId' in details ? details.toBedId : randomBedId(),
-      ...(scope === 'instance' && { plantInstanceId: randomPlantInstanceId() }),
+      ...cropFieldsOf(scope, overrides.plantInstanceIds),
       ...(namesASpecies(kind, level) && { plantId: randomPlantId() }),
       type,
       date: CultivationLogEntryMother.DEFAULT_DAY,
@@ -181,6 +225,7 @@ export class CultivationLogEntryMother {
   ): RecordCultivationLogEntryInput {
     const {
       recordedAt: _recordedAt,
+      cropsSnapshot: _cropsSnapshot,
       bedId,
       ...given
     } = CultivationLogEntryMother.primitives(kind, {}, level);
@@ -188,7 +233,7 @@ export class CultivationLogEntryMother {
     return {
       ...given,
       recordedBy: CultivationLogEntryMother.AUTHOR,
-      ...(kind.scope === 'bed' && { bedId }),
+      ...(kind.scope !== 'instance' && { bedId }),
       ...overrides
     };
   }
@@ -221,6 +266,13 @@ export class CultivationLogEntryMother {
   static forCrop(overrides: EntryOverrides = {}): CultivationLogEntry {
     return CultivationLogEntryMother.of(
       { type: 'pruning', scope: 'instance' },
+      overrides
+    );
+  }
+
+  static forCrops(overrides: EntryOverrides = {}): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'watering', scope: 'crops' },
       overrides
     );
   }

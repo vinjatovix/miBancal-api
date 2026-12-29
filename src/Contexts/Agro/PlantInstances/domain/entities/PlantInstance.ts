@@ -425,12 +425,17 @@ export class PlantInstance
     return this.residences().findLast(({ from }) => !day.isBefore(from))?.bedId;
   }
 
-  grewIn(bedId: BedId, day: CalendarDate): boolean {
+  /** Unlike `isLiving`, it holds for a crop that grew and was removed. */
+  countsAsGrowing(): boolean {
     return (
-      this.bedOn(day) === bedId &&
-      !this.standsFinished() &&
-      !endsCropThatNeverGrew(this.props.endReason)
+      !this.standsFinished() && !endsCropThatNeverGrew(this.props.endReason)
     );
+  }
+
+  wasRemovedBefore(instant: Date): boolean {
+    const { removedAt } = this.props;
+
+    return removedAt !== undefined && removedAt < instant;
   }
 
   hasMoved({

@@ -32,6 +32,7 @@ type RequestParts = Parameters<typeof buildRequest>[0];
 type Fields = Record<string, unknown>;
 
 const BED_WATERING = { type: 'watering', scope: 'bed' } as const;
+const SET_WATERING = { type: 'watering', scope: 'crops' } as const;
 const BED_HARVEST = { type: 'harvest', scope: 'bed' } as const;
 
 const validate = async (
@@ -149,6 +150,61 @@ describe('cultivation log request schemas', () => {
       }
     );
 
+    const oneKindPerType = CultivationLogEntryMother.REPORTABLE_KINDS.filter(
+      ({ scope }) => scope === 'instance'
+    );
+
+    it.each(oneKindPerType)(
+      'takes the crops of a $type in the order sent',
+      async ({ type }) => {
+        const plantInstanceIds = [
+          randomPlantInstanceId(),
+          randomPlantInstanceId(),
+          randomPlantInstanceId()
+        ].reverse();
+        const { res } = buildResponse();
+
+        await expect(
+          runWithValidation(
+            recordCultivationLogEntryRequest,
+            buildRequest({
+              body: {
+                ...without(
+                  bodyOf({ type, scope: 'instance' }),
+                  'plantInstanceId'
+                ),
+                scope: 'crops',
+                bedId: randomBedId(),
+                plantInstanceIds
+              }
+            }),
+            res
+          )
+        ).resolves.toBeUndefined();
+
+        expect(
+          getValidatedRequest(res, recordCultivationLogEntryRequest).body
+        ).toMatchObject({ plantInstanceIds });
+      }
+    );
+
+    it.each([
+      ['a text', randomPlantInstanceId(), 'plantInstanceIds'],
+      ['null', null, 'plantInstanceIds'],
+      [
+        'a list with an item that is not a UUID',
+        [randomPlantInstanceId(), 'nope'],
+        'plantInstanceIds.1'
+      ]
+    ])(
+      'refuses %s as the crops of a set',
+      async (_label, plantInstanceIds, key) => {
+        expect(
+          await refusedInBody(bodyOf(SET_WATERING, { plantInstanceIds }))
+        ).toEqual([key]);
+      }
+    );
+
     it('refuses a detail that belongs to another type', async () => {
       const body = withDetails(BED_WATERING, { yieldGrams: 3 });
 
@@ -212,6 +268,21 @@ describe('cultivation log request schemas', () => {
       [
         'a bed entry that also names a crop',
         bodyOf(BED_WATERING, { plantInstanceId: randomPlantInstanceId() })
+      ],
+      ['a set without crops', bodyOf(SET_WATERING, { plantInstanceIds: [] })],
+      [
+        'a set of 1001 crops',
+        bodyOf(SET_WATERING, {
+          plantInstanceIds: Array.from({ length: 1001 }, () =>
+            randomPlantInstanceId()
+          )
+        })
+      ],
+      [
+        'a set that repeats a crop',
+        bodyOf(SET_WATERING, {
+          plantInstanceIds: new Array<string>(2).fill(randomPlantInstanceId())
+        })
       ]
     ])('leaves %s to the domain', async (_label, body) => {
       await expect(
@@ -323,6 +394,14 @@ describe('cultivation log request schemas', () => {
         plantInstanceId: { in: [crop, otherCrop] },
         permission: { in: ['owner', 'editor'] }
       });
+    });
+
+    it('accepts the entries for a set of crops as a scope', async () => {
+      const { filter } = await parsedQuery({
+        filter: { scope: { eq: 'crops' } }
+      });
+
+      expect(filter).toEqual({ scope: { eq: 'crops' } });
     });
 
     it.each([

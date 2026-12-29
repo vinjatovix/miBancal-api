@@ -481,6 +481,7 @@ describe('NextWateringPlanner', () => {
 
     it('does not count for the bed when it was done on only one of its crops', async () => {
       const crop = cropWatered('weekly');
+      cropWatered('weekly');
       forBed();
 
       await wateredBed([

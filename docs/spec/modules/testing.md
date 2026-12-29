@@ -259,7 +259,7 @@ Code-smell and bug detection is shifted left into the local pass (`npm run lint`
 for everything that needs a full build, coverage report, or cross-file analysis.
 
 - The lint reads `src/`, `tests/`, `scripts/` and the TypeScript files of the root.
-- It also applies 56 rules of `eslint-plugin-unicorn` that SonarCloud has and SonarJS does not, and the 38 that SonarCloud takes from `typescript-eslint`, ESLint and the import plugin, with the options that SonarJS sets (`prefer-optional-chain` is `S6582`, `prefer-string-starts-ends-with` is `S6557`).
+- It also applies 56 rules of `eslint-plugin-unicorn` that SonarCloud has and SonarJS does not, and the 39 that SonarCloud takes from `typescript-eslint`, ESLint and the import plugin, with the options that SonarJS sets (`prefer-optional-chain` is `S6582`, `prefer-string-starts-ends-with` is `S6557`).
 - The version of `eslint-plugin-unicorn` is pinned, because a new one can change what those rules report. Update it on purpose, in its own change.
 - Six rules of that plugin are left out, with the reason of each one in `eslint.config.cjs`: this is a choice of rules agreed by the owner, not a suppression in `src/`. SonarCloud keeps watching five of them.
 

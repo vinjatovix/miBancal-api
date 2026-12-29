@@ -1,3 +1,4 @@
+import { randomLocationId } from '../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import { CropEndReason } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { randomPlantId } from '../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomReminderId } from '../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
@@ -384,6 +385,7 @@ describe('ExportPersonalData', () => {
         const {
           userId: _userId,
           recordedBy: _author,
+          cropsSnapshot: _cropsSnapshot,
           plantId,
           ...fields
         } = entry.toPrimitives();
@@ -586,6 +588,36 @@ describe('ExportPersonalData', () => {
           field
         );
       }
+    });
+
+    it('exports a set of crops that an editor recorded, with its crops and without the names of the garden', async () => {
+      const { userId, username } = editorWithName();
+      const entry = CultivationLogEntryMother.forCrops({
+        recordedBy: username,
+        bedName: 'Bancal 3',
+        locationId: randomLocationId(),
+        locationName: 'Huerta'
+      });
+      const { type, scope, date, details, notes, plantInstanceIds } =
+        entry.toPrimitives();
+      cultivationLogEntryRepository.addToStorage(entry);
+
+      const document = await exportFor(userId);
+
+      expect(document.cultivationLogEntries).toEqual([]);
+      expect(document.sharedCultivationLogEntries).toStrictEqual([
+        {
+          id: entry.id,
+          type,
+          scope,
+          bedId: entry.bedId,
+          plantInstanceIds,
+          date,
+          details,
+          notes,
+          recordedAt: entry.recordedAt.toISOString()
+        }
+      ]);
     });
 
     it('exports both sides of a handover without the names of the other garden nor the crops', async () => {

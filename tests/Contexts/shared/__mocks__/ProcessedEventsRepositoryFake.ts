@@ -21,6 +21,35 @@ export class ProcessedEventsRepositoryFake implements ProcessedEventsRepository 
     return Promise.resolve();
   }
 
+  claimAll(consumer: string, eventIds: readonly string[]): Promise<void> {
+    const keys = eventIds.map((eventId) => `${consumer}#${eventId}`);
+    const taken = eventIds.find((_id, index) =>
+      this.claims.has(keys[index] ?? '')
+    );
+    if (taken !== undefined) {
+      return Promise.reject(new EventAlreadyClaimedException(consumer, taken));
+    }
+
+    keys.forEach((key) => this.claims.add(key));
+    return Promise.resolve();
+  }
+
+  hasAll(consumer: string, eventIds: readonly string[]): Promise<boolean> {
+    return Promise.resolve(
+      eventIds.every((eventId) => this.claims.has(`${consumer}#${eventId}`))
+    );
+  }
+
+  findClaimed(consumer: string, prefix: string): Promise<string[]> {
+    const start = `${consumer}#`;
+
+    return Promise.resolve(
+      this.claimed()
+        .filter((key) => key.startsWith(`${start}${prefix}`))
+        .map((key) => key.slice(start.length))
+    );
+  }
+
   has(consumer: string, eventId: string): Promise<boolean> {
     return Promise.resolve(this.claims.has(`${consumer}#${eventId}`));
   }

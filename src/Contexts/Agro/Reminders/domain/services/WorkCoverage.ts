@@ -5,6 +5,10 @@ import type { PlantId } from '../../../Plants/domain/PlantId.js';
 import type { LoggedAction, WorkedCrop, WorkPlace } from '../LoggedAction.js';
 import type { ReminderTarget } from '../value-objects/ReminderTarget.js';
 
+type CropGroup = readonly PlantInstanceId[];
+
+type WorkMoment = Pick<LoggedAction, 'date' | 'recordedAt'>;
+
 const onlyOneOf = <T>(values: readonly T[]): T | undefined => {
   const [first, ...others] = new Set(values);
 
@@ -21,6 +25,25 @@ const placesInBed = (
     : [{ scope: 'bed', bedId, plantId } satisfies WorkPlace])
 ];
 
+const placesNaming = (group: CropGroup): WorkPlace[] => {
+  const [first, ...others] = group;
+
+  return [
+    ...(first === undefined || others.length > 0
+      ? []
+      : [{ scope: 'instance', plantInstanceId: first } satisfies WorkPlace]),
+    { scope: 'crops', plantInstanceIds: group }
+  ];
+};
+
+const withoutRepeats = (places: readonly WorkPlace[]): WorkPlace[] => [
+  ...new Map(places.map((place) => [JSON.stringify(place), place])).values()
+];
+
+/**
+ * Tells which work serves a reminder. Its needed crops come in one group, or in
+ * two when none lives any more; to reach one of them whole is enough.
+ */
 export class WorkCoverage {
   private readonly crops: ReadonlyMap<PlantInstanceId, WorkedCrop>;
 
@@ -29,84 +52,143 @@ export class WorkCoverage {
   }
 
   covers(action: LoggedAction, target: ReminderTarget): boolean {
-    const { plantInstanceIds } = target;
+    const { namedCropIds } = action;
 
-    if (action.scope === 'instance') {
-      return (
-        plantInstanceIds?.length === 1 &&
-        plantInstanceIds[0] === action.plantInstanceId
-      );
+    if (namedCropIds !== undefined) {
+      return this.coversByName(action, new Set(namedCropIds), target);
     }
 
-    return plantInstanceIds === undefined
-      ? this.coversBed(action, target.bedId)
-      : this.coversSet(action, plantInstanceIds);
+    return target.scope === 'bed'
+      ? this.coversBed(action, target)
+      : this.coversSet(action, target);
   }
 
-  placesCovering(target: ReminderTarget, day: CalendarDate): WorkPlace[] {
-    const { plantInstanceIds, bedId } = target;
+  /** Where other work of the same day and type would have covered the target. */
+  placesCovering(
+    target: ReminderTarget,
+    action: Pick<LoggedAction, 'type' | 'date' | 'recordedAt'>
+  ): WorkPlace[] {
+    const groups = this.neededCrops(target, action);
 
-    return plantInstanceIds === undefined
-      ? this.placesCoveringBed(bedId, day)
-      : this.placesCoveringSet(plantInstanceIds, day);
+    if (target.scope === 'crops') {
+      return withoutRepeats([
+        ...groups.flatMap((group) => this.placesHolding(group, action.date)),
+        ...groups.flatMap(placesNaming)
+      ]);
+    }
+
+    return withoutRepeats([
+      ...this.placesCoveringBed(target.bedId, groups, action.date),
+      ...(action.type === 'transplant' ? [] : groups.flatMap(placesNaming))
+    ]);
   }
 
-  private coversBed(
-    { bedId, plantId, date }: LoggedAction,
-    target: BedId
+  // The bed of a transplant is where the crop arrived, not the bed it left.
+  private coversByName(
+    action: LoggedAction,
+    named: ReadonlySet<PlantInstanceId>,
+    target: ReminderTarget
   ): boolean {
-    if (bedId !== target) return false;
-    if (plantId === undefined) return true;
+    const isElsewhere =
+      target.scope === 'bed' &&
+      (action.type === 'transplant' || action.bedId !== target.bedId);
 
-    return this.speciesIn(bedId, date).every((species) => species === plantId);
+    return (
+      !isElsewhere &&
+      this.neededCrops(target, action).some((group) =>
+        group.every((id) => named.has(id))
+      )
+    );
   }
 
-  private coversSet(
-    { bedId, plantId, date }: LoggedAction,
-    ids: readonly PlantInstanceId[]
-  ): boolean {
-    return ids.every((id) => {
-      const crop = this.crops.get(id);
+  private coversBed(action: LoggedAction, target: ReminderTarget): boolean {
+    const { bedId, plantId, date } = action;
+    if (bedId !== target.bedId) return false;
+    if (plantId === undefined || !this.hadGrowth(bedId, date)) return true;
 
-      return (
-        crop?.bedOn(date) === bedId &&
-        (plantId === undefined || crop.plantId === plantId)
-      );
-    });
+    return this.neededCrops(target, action).some((group) =>
+      group.every((id) => this.crops.get(id)?.plantId === plantId)
+    );
   }
 
-  private speciesIn(bedId: BedId, day: CalendarDate): PlantId[] {
+  private coversSet(action: LoggedAction, target: ReminderTarget): boolean {
+    const { bedId, plantId, date } = action;
+
+    return this.neededCrops(target, action).some((group) =>
+      group.every((id) => {
+        const crop = this.crops.get(id);
+
+        return (
+          crop?.bedOn(date) === bedId &&
+          (plantId === undefined || crop.plantId === plantId)
+        );
+      })
+    );
+  }
+
+  private neededCrops(
+    { plantInstanceIds, bedId }: ReminderTarget,
+    moment: WorkMoment
+  ): CropGroup[] {
+    return this.needed(
+      plantInstanceIds ?? this.cropsIn(bedId, moment.date),
+      moment
+    );
+  }
+
+  private needed(crops: CropGroup, { recordedAt }: WorkMoment): CropGroup[] {
+    const grew = crops.filter((id) => this.grew(id));
+    const remaining = crops.filter((id) => this.remains(id, recordedAt));
+    const living = grew.filter((id) => this.remains(id, recordedAt));
+    if (living.length > 0) return [living];
+
+    const groups = [grew, remaining].filter(({ length }) => length > 0);
+    if (groups.length > 0) return groups;
+
+    return crops.length === 0 ? [] : [crops];
+  }
+
+  // A crop that is no longer stored tells nothing, so it is still needed.
+  private grew(id: PlantInstanceId): boolean {
+    return this.crops.get(id)?.countsAsGrowing() ?? true;
+  }
+
+  private remains(id: PlantInstanceId, recordedAt: Date): boolean {
+    return this.crops.get(id)?.wasRemovedBefore(recordedAt) !== true;
+  }
+
+  private cropsIn(bedId: BedId, day: CalendarDate): CropGroup {
     return [...this.crops.values()]
-      .filter((crop) => crop.grewIn(bedId, day))
-      .map((crop) => crop.plantId);
+      .filter((crop) => crop.bedOn(day) === bedId)
+      .map(({ id }) => id);
+  }
+
+  private hadGrowth(bedId: BedId, day: CalendarDate): boolean {
+    return this.cropsIn(bedId, day).some((id) => this.grew(id));
+  }
+
+  private speciesOf(group: CropGroup): PlantId | undefined {
+    return onlyOneOf(group.map((id) => this.crops.get(id)?.plantId));
   }
 
   // Where nothing grew, work on any species covers the bed, also on one that
   // no crop of the bed has.
-  private placesCoveringBed(bedId: BedId, day: CalendarDate): WorkPlace[] {
-    const species = this.speciesIn(bedId, day);
-
-    return species.length === 0
-      ? [
-          { scope: 'bed', bedId },
-          { scope: 'anySpeciesOfBed', bedId }
-        ]
-      : placesInBed(bedId, onlyOneOf(species));
-  }
-
-  private placesCoveringSet(
-    ids: readonly PlantInstanceId[],
+  private placesCoveringBed(
+    bedId: BedId,
+    groups: readonly CropGroup[],
     day: CalendarDate
   ): WorkPlace[] {
-    const bedId = onlyOneOf(ids.map((id) => this.crops.get(id)?.bedOn(day)));
-    const species = onlyOneOf(ids.map((id) => this.crops.get(id)?.plantId));
-    const [first, ...others] = ids;
+    return this.hadGrowth(bedId, day)
+      ? groups.flatMap((group) => placesInBed(bedId, this.speciesOf(group)))
+      : [
+          { scope: 'bed', bedId },
+          { scope: 'anySpeciesOfBed', bedId }
+        ];
+  }
 
-    return [
-      ...(bedId === undefined ? [] : placesInBed(bedId, species)),
-      ...(first === undefined || others.length > 0
-        ? []
-        : [{ scope: 'instance', plantInstanceId: first } satisfies WorkPlace])
-    ];
+  private placesHolding(group: CropGroup, day: CalendarDate): WorkPlace[] {
+    const bedId = onlyOneOf(group.map((id) => this.crops.get(id)?.bedOn(day)));
+
+    return bedId === undefined ? [] : placesInBed(bedId, this.speciesOf(group));
   }
 }

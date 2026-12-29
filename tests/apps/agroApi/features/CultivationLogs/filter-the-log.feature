@@ -47,6 +47,112 @@ Feature: Find the work done on one bed, on one crop or of one kind
       | plantInstanceId | eq       | <T1>  |
     And the listed cultivation log entries should be "tomato cure,tomato pruning"
 
+  Scenario Outline: Filter by <what> finds the sets that hold them, each one once
+    Given the cultivation log of the user holds:
+      | name         | type     | scope | date       | bed   | crops      |
+      | tomato soak  | watering | crops | 2026-12-07 | North | T1, T2     |
+      | tomato crop  | harvest  | crops | 2026-12-08 | North | T2, T1, T3 |
+      | pepper soak  | watering | crops | 2026-12-09 | South | P1, P2     |
+    When I send a GET user request to "/api/v1/cultivation-log-entries?filter[plantInstanceId][<operator>]=<crops>"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the listed cultivation log entries should be "<entries>"
+
+    Examples:
+      | what                                    | operator | crops     | entries                                            |
+      | the crop of a set, with entries alone   | eq       | <T1>      | tomato crop,tomato soak,tomato cure,tomato pruning |
+      | the first crop of a set                 | eq       | <T2>      | tomato crop,tomato soak                            |
+      | the last crop of a set                  | eq       | <T3>      | tomato crop                                        |
+      | two crops of the same sets              | in       | <T2>,<T3> | tomato crop,tomato soak                            |
+      | crops of sets in two beds               | in       | <T3>,<P2> | pepper soak,tomato crop                            |
+
+  Scenario: The filter by crop finds neither the work on its bed, the sets of its neighbours nor the container handed over with it
+    Given the cultivation log of the user holds:
+      | name        | type     | scope | date       | bed   | crops  | held |
+      | whole bed   | watering | bed   | 2026-12-07 | North |        |      |
+      | tomato soak | watering | crops | 2026-12-08 | North | T1, T2 |      |
+      | handed over | handover | bed   | 2026-12-09 | North |        | T9   |
+    When I send a GET user request to "/api/v1/cultivation-log-entries?filter[plantInstanceId][eq]=<T9>"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the list should be empty
+
+  Scenario: Filter by the scope of the sets
+    Given the cultivation log of the user holds:
+      | name        | type     | scope | date       | bed   | crops  |
+      | tomato soak | watering | crops | 2026-12-07 | North | T1, T2 |
+      | pepper soak | watering | crops | 2026-12-09 | South | P1     |
+    When I send a GET user request to "/api/v1/cultivation-log-entries?filter[scope][eq]=crops"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And every item should match:
+      | field | operator | value |
+      | scope | eq       | crops |
+    And the listed cultivation log entries should be "pepper soak,tomato soak"
+
+  Scenario Outline: Filter by a crop of a set and by <what>
+    Given the cultivation log of the user holds:
+      | name          | type     | scope | date       | bed   | crops  |
+      | first soak    | watering | crops | 2026-12-07 | North | T1, T2 |
+      | tomato crop   | harvest  | crops | 2026-12-08 | North | T1, T2 |
+      | south soak    | watering | crops | 2026-12-08 | South | T1, T2 |
+      | later soak    | watering | crops | 2026-12-10 | North | T1, T2 |
+      | another soak  | watering | crops | 2026-12-08 | North | T2     |
+    When I send a GET user request to "/api/v1/cultivation-log-entries?filter[plantInstanceId][eq]=<T1>&<filter>"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And every item should match:
+      | field   | operator   | value   |
+      | <field> | <operator> | <value> |
+    And the listed cultivation log entries should be "<entries>"
+
+    Examples:
+      | what         | filter                            | field      | operator | value      | entries                                           |
+      | a type       | filter[type][eq]=watering         | type       | eq       | watering   | later soak,south soak,first soak                  |
+      | the scope    | filter[scope][eq]=crops           | scope      | eq       | crops      | later soak,south soak,tomato crop,first soak      |
+      | the bed      | filter[bedId][eq]=<South>         | bedId      | eq       | <South>    | south soak                                        |
+      | a first day  | filter[date][gte]=2026-12-08      | date       | gte      | 2026-12-08 | later soak,south soak,tomato crop                 |
+      | a last day   | filter[date][lte]=2026-12-07      | date       | lte      | 2026-12-07 | first soak,tomato cure,tomato pruning             |
+      | a permission | filter[permission][eq]=owner      | permission | eq       | owner      | later soak,south soak,tomato crop,first soak,tomato cure,tomato pruning |
+
+  Scenario: Filter by a crop of a set and by everything else together
+    Given the cultivation log of the user holds:
+      | name         | type     | scope | date       | bed   | crops  |
+      | wanted       | watering | crops | 2026-12-08 | North | T1, T2 |
+      | other type   | harvest  | crops | 2026-12-08 | North | T1, T2 |
+      | other bed    | watering | crops | 2026-12-08 | South | T1, T2 |
+      | other day    | watering | crops | 2026-12-10 | North | T1, T2 |
+      | other crop   | watering | crops | 2026-12-08 | North | T2     |
+    When I send a GET user request to "/api/v1/cultivation-log-entries?filter[plantInstanceId][eq]=<T1>&filter[type][eq]=watering&filter[scope][eq]=crops&filter[bedId][eq]=<North>&filter[date][gte]=2026-12-07&filter[date][lte]=2026-12-09&filter[permission][eq]=owner"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And every item should match:
+      | field      | operator | value      |
+      | type       | eq       | watering   |
+      | scope      | eq       | crops      |
+      | bedId      | eq       | <North>    |
+      | date       | gte      | 2026-12-07 |
+      | date       | lte      | 2026-12-09 |
+      | permission | eq       | owner      |
+    And the listed cultivation log entries should be "wanted"
+
+  Scenario Outline: Following the pages of a crop in a range of days gives its work once, <order> day first
+    Given the cultivation log of the user holds:
+      | name    | type     | scope | date       | recordedAt               | bed   | crops  |
+      | early   | watering | crops | 2026-12-02 | 2026-12-20T08:00:00.000Z | North | T1, T2 |
+      | morning | watering | crops | 2026-12-04 | 2026-12-20T09:00:00.000Z | North | T2, T1 |
+      | others  | watering | crops | 2026-12-04 | 2026-12-20T10:00:00.000Z | North | T2     |
+      | evening | harvest  | crops | 2026-12-05 | 2026-12-20T19:00:00.000Z | North | T1     |
+      | late    | watering | crops | 2026-12-09 | 2026-12-20T20:00:00.000Z | North | T1, T2 |
+    When I list the cultivation log with "filter[plantInstanceId][eq]=<T1>&filter[date][gte]=2026-12-03&filter[date][lte]=2026-12-06" <order> day first in pages of 2 until there is no next page
+    Then response matches OpenAPI contract
+    And the 2 pages should list exactly the cultivation log entries "<entries>"
+
+    Examples:
+      | order  | entries                                    |
+      | newest | evening,morning,tomato cure,tomato pruning |
+      | oldest | tomato pruning,tomato cure,morning,evening |
+
   Scenario: Filter by a first and a last day, both included
     When I send a GET user request to "/api/v1/cultivation-log-entries?filter[date][gte]=2026-12-02&filter[date][lte]=2026-12-05"
     Then the response status code should be 200

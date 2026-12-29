@@ -3,7 +3,10 @@ import { v7 as uuidv7 } from 'uuid';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
-import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  CropGrowthStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
@@ -204,6 +207,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
           { type, scope },
           {
             ...(scope === 'instance' && { plantInstanceId: crop.id }),
+            ...(scope === 'crops' && { plantInstanceIds: [crop.id] }),
             ...(type === 'harvest' &&
               scope === 'bed' && { plantId: crop.plantId })
           }
@@ -393,6 +397,262 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
       await consumer.handle(announced(treatmentAgainst(ANOMALY_SLUG)));
 
       expect(statusOf(next)).toBe('completed');
+    });
+  });
+
+  describe('work on a set of crops', () => {
+    const BEFORE_RECORDING = new Date(RECORDED_AT.getTime() - 60_000);
+    const AFTER_RECORDING = new Date(RECORDED_AT.getTime() + 1000);
+    const EARLIER_DAY = '2026-12-08';
+
+    const threeCrops = (): [PlantInstance, PlantInstance, PlantInstance] => [
+      grownCrop(),
+      grownCrop(),
+      grownCrop()
+    ];
+
+    const nowRemoved = (
+      { id, plantId }: PlantInstance,
+      removedAt: Date
+    ): void => {
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.removedWith(CropEndReason.HARVESTED, TODAY, {
+          id,
+          plantId,
+          userId: ownerId,
+          bedId,
+          removedAt
+        })
+      );
+    };
+
+    const nowDead = ({ id, plantId }: PlantInstance): void => {
+      plantInstanceRepository.addToStorage(
+        PlantInstanceMother.withGrowthStatus(CropGrowthStatus.DEAD, {
+          id,
+          plantId,
+          userId: ownerId,
+          bedId
+        })
+      );
+    };
+
+    const forCrops = (
+      crops: readonly PlantInstance[],
+      overrides: ReminderOverrides = {}
+    ): Reminder =>
+      stored(
+        ReminderMother.forCrops(
+          bedId,
+          crops.map(({ id }) => id),
+          { userId: ownerId, scheduledDate: TODAY, ...overrides }
+        )
+      );
+
+    const loggedOn = (
+      crops: readonly PlantInstance[],
+      overrides: EntryOverrides = {},
+      type: EntryKind['type'] = 'watering'
+    ): CultivationLogEntry =>
+      logged(
+        { type, scope: 'crops' },
+        { plantInstanceIds: crops.map(({ id }) => id), ...overrides }
+      );
+
+    const reactTo = (entry: CultivationLogEntry): Promise<void> =>
+      consumer.handle(announced(entry));
+
+    it('is never added up from entries of the same day', async () => {
+      const [a, b] = threeCrops();
+      const due = forCrops([a, b]);
+
+      await reactTo(loggedOn([a]));
+      await reactTo(loggedOn([b]));
+
+      expectUnchanged(due);
+    });
+
+    it.each([
+      ['before', 'completed', BEFORE_RECORDING],
+      ['after', 'pending', AFTER_RECORDING]
+    ])(
+      'leaves out a crop removed %s it was recorded: the reminder that still holds it is then %s',
+      async (_when, expected, removedAt) => {
+        const [a, b, c] = threeCrops();
+        const due = forCrops([a, b, c]);
+        nowRemoved(c, removedAt);
+
+        await reactTo(loggedOn([a, b]));
+
+        expect(statusOf(due)).toBe(expected);
+      }
+    );
+
+    it.each([
+      ['before', 'completed', BEFORE_RECORDING],
+      ['after', 'pending', AFTER_RECORDING]
+    ])(
+      'of an earlier day, when a crop of then was removed %s it was recorded, leaves the reminder of the bed %s',
+      async (_when, expected, removedAt) => {
+        const [a, b, c] = threeCrops();
+        const due = forBed({ scheduledDate: EARLIER_DAY });
+        nowRemoved(c, removedAt);
+
+        await reactTo(loggedOn([a, b], { date: EARLIER_DAY }));
+
+        expect(statusOf(due)).toBe(expected);
+      }
+    );
+
+    it('completes the harvest of a bed with crops already removed when the one left is dead', async () => {
+      const [a, b, c] = threeCrops();
+      const due = forBed({ type: 'harvest' });
+      nowRemoved(a, BEFORE_RECORDING);
+      nowRemoved(b, BEFORE_RECORDING);
+      nowDead(c);
+
+      await reactTo(loggedOn([a, b], {}, 'harvest'));
+
+      expect(statusOf(due)).toBe('completed');
+    });
+
+    it.each([
+      ['that is due', 'completed', TODAY],
+      ['due in three days', 'pending', IN_THREE_DAYS]
+    ])(
+      'recorded again once another crop was removed leaves a reminder of the bed %s %s',
+      async (_case, expected, scheduledDate) => {
+        const [a, b, c] = threeCrops();
+        const ofTheBed = forBed({ scheduledDate });
+        await reactTo(loggedOn([a, b]));
+        expectUnchanged(ofTheBed);
+        nowRemoved(c, AFTER_RECORDING);
+
+        await reactTo(
+          loggedOn([a, b], {
+            recordedAt: new Date(AFTER_RECORDING.getTime() + 1000)
+          })
+        );
+
+        expect(statusOf(ofTheBed)).toBe(expected);
+      }
+    );
+
+    it.each([
+      ['every crop of the reminder and one more', 'pending', 3],
+      ['only one of them', 'completed', 1]
+    ])(
+      'of a later day on %s leaves a future reminder %s',
+      async (_case, expected, count) => {
+        const crops = threeCrops();
+        const [a, b] = crops;
+        const next = forCrops([a, b], { scheduledDate: IN_FIVE_DAYS });
+        loggedOn(crops.slice(0, count), { date: IN_THREE_DAYS });
+
+        await reactTo(loggedOn([a, b]));
+
+        expect(statusOf(next)).toBe(expected);
+      }
+    );
+
+    it('completes no future reminder when it corrects a deleted entry of more crops', async () => {
+      const [a, b, c] = threeCrops();
+      const wrong = loggedOn([a, b, c]);
+      await reactTo(wrong);
+      await cultivationLogEntryRepository.deleteOwned(wrong.id, ownerId);
+      const next = forCrops([a, b], { scheduledDate: IN_THREE_DAYS });
+
+      await reactTo(loggedOn([a, b]));
+
+      expectUnchanged(next);
+    });
+
+    it('completes a future reminder although each crop had its own entry that day', async () => {
+      const [a, b] = threeCrops();
+      const next = forCrops([a, b], { scheduledDate: IN_THREE_DAYS });
+      await reactTo(loggedOn([a]));
+      await reactTo(loggedOn([b]));
+      expectUnchanged(next);
+
+      await reactTo(loggedOn([a, b]));
+
+      expect(statusOf(next)).toBe('completed');
+    });
+
+    describe.each(['instance', 'crops'] as const)(
+      'of one crop, with scope %s',
+      (scope) => {
+        const reactToWorkOn = (crop: PlantInstance): Promise<void> =>
+          reactTo(
+            scope === 'crops'
+              ? loggedOn([crop])
+              : logged(
+                  { type: 'watering', scope },
+                  { plantInstanceId: crop.id }
+                )
+          );
+
+        it('completes the reminder of that crop and the one of its bed when nothing else grows there', async () => {
+          const crop = grownCrop();
+          const reminders = [forCrops([crop]), forBed()];
+
+          await reactToWorkOn(crop);
+
+          expect(reminders.map(statusOf)).toEqual(['completed', 'completed']);
+        });
+
+        it('completes the reminder that it shares with a dead crop, not with one that grows', async () => {
+          const [crop, dead, growing] = threeCrops();
+          nowDead(dead);
+          const [withTheDead, withTheGrowing] = [
+            forCrops([crop, dead]),
+            forCrops([crop, growing])
+          ];
+
+          await reactToWorkOn(crop);
+
+          expect(statusOf(withTheDead)).toBe('completed');
+          expectUnchanged(withTheGrowing);
+        });
+      }
+    );
+
+    describe('that recovered', () => {
+      const against = {
+        type: 'treatment',
+        anomalySlug: ANOMALY_SLUG
+      } as const;
+
+      it('dismisses the treatments of its crops, not the one that holds another', async () => {
+        const [a, b, c] = threeCrops();
+        const [ofBoth, ofOne] = [
+          forCrops([a, b], against),
+          forCrops([b], against)
+        ];
+        const [withAnother, ofTheBed] = [
+          forCrops([a, c], against),
+          forBed(against)
+        ];
+
+        await reactTo(loggedOn([a, b], {}, 'recovery'));
+
+        expect([ofBoth, ofOne].map(statusOf)).toEqual([
+          'dismissed',
+          'dismissed'
+        ]);
+        expectUnchanged(withAnother);
+        expectUnchanged(ofTheBed);
+      });
+
+      it('dismisses the treatment of the bed when it names every growing crop', async () => {
+        const [a, b, c] = threeCrops();
+        nowDead(c);
+        const ofTheBed = forBed(against);
+
+        await reactTo(loggedOn([a, b], {}, 'recovery'));
+
+        expect(statusOf(ofTheBed)).toBe('dismissed');
+      });
     });
   });
 

@@ -1,8 +1,15 @@
 import { boundedText } from '../../../../../shared/domain/utils/boundedText.js';
 import { requireOneOf } from '../../../../../shared/domain/utils/requireOneOf.js';
 import { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
+import { InvalidArgumentException } from '../../../../shared/domain/errors/index.js';
 import type { BedId } from '../../../Beds/domain/BedId.js';
 import type { PlantId } from '../../../Plants/domain/PlantId.js';
+import {
+  idsAt,
+  indexesWhere,
+  keyedByIndex,
+  rejectCropSet
+} from '../../../shared/domain/cropSet.js';
 import type {
   HandoverDirection,
   UncheckedDetails
@@ -52,6 +59,27 @@ const assertOnlyCropsMove = (type: string, scope: string): void => {
 const assertHasStarted = (day: CalendarDate, now: Date): void => {
   if (CalendarDate.latestDayOnEarth(now).isBefore(day)) {
     rejectField('date', 'must not be in the future');
+  }
+};
+
+const assertAllStoodIn = (
+  bedId: BedId,
+  day: CalendarDate,
+  crops: readonly LoggedCrop[]
+): void => {
+  const elsewhere = indexesWhere(crops, (crop) => crop.bedOn(day) !== bedId);
+  if (elsewhere.length === 0) return;
+
+  const ids = crops.map(({ id }) => id);
+  throw new InvalidArgumentException(
+    `Crops were not in that bed on that day: ${idsAt(ids, elsewhere)}`,
+    keyedByIndex(elsewhere, 'must have been in that bed on that day')
+  );
+};
+
+const assertOneSpecies = (crops: readonly LoggedCrop[]): void => {
+  if (new Set(crops.map(({ plantId }) => plantId)).size > 1) {
+    rejectCropSet('must be of one species when the type is harvest');
   }
 };
 
@@ -134,6 +162,13 @@ export class ReportedWork {
 
   get notes(): string | undefined {
     return this.props.notes;
+  }
+
+  assertDoneOn(crops: readonly LoggedCrop[], bedId: BedId): void {
+    const { date, work } = this.props;
+
+    assertAllStoodIn(bedId, date, crops);
+    if (work.type === 'harvest') assertOneSpecies(crops);
   }
 
   bedIn(crop: LoggedCrop): BedId {

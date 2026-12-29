@@ -7,6 +7,7 @@ import {
   listedCultivationLogEntryResponseSchema
 } from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/responseSchemas.js';
 import { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { throughJson } from '../../../../shared/utils/throughJson.js';
 
@@ -52,11 +53,48 @@ describe('toCultivationLogEntryResponse', () => {
       expect(Object.keys(body as object).includes('plantInstanceId')).toBe(
         kind.scope === 'instance'
       );
+      expect(Object.keys(body as object).includes('plantInstanceIds')).toBe(
+        kind.scope === 'crops'
+      );
       expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
         true
       );
     }
   );
+
+  it.each(['transplant', 'handover'] as const)(
+    'has no answer for a %s of a set of crops',
+    (type) => {
+      const body = {
+        ...(asJson(
+          CultivationLogEntryMother.of({ type, scope: 'instance' })
+        ) as object),
+        scope: 'crops'
+      };
+
+      expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
+        false
+      );
+    }
+  );
+
+  it.each([
+    [0, false],
+    [1, true],
+    [1000, true],
+    [1001, false]
+  ])('has an answer for a set of %i crops: %s', (count, expected) => {
+    const body = {
+      ...(asJson(CultivationLogEntryMother.forCrops()) as object),
+      plantInstanceIds: Array.from({ length: count }, () =>
+        randomPlantInstanceId()
+      )
+    };
+
+    expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
+      expected
+    );
+  });
 
   it('names the author and hides the version and the location that a crop left', () => {
     const body = asJson(

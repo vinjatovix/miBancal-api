@@ -51,13 +51,25 @@ const underTheBedItLeft = (
   return { ...rest, ...(bedId && { 'details.fromBedId': bedId }) };
 };
 
+// An entry names one crop or a set, never both. Each field has its own index,
+// and an `$or` of the two inside one branch would read the log day by day.
+const matchesOf = (filter: CultivationLogFilter): Record<string, unknown>[] => {
+  const { plantInstanceId, ...rest } = filter;
+
+  return (
+    plantInstanceId === undefined
+      ? [filter]
+      : [filter, { ...rest, plantInstanceIds: plantInstanceId }]
+  ).map((named) => MongoQueryTranslator.toMongo(named));
+};
+
 // The branches are disjoint, so no entry comes twice. Each location has its own
 // ones, because with several in one `$in` MongoDB sorts everything they match.
 const branchesOf = (
   { ownerId, shared }: GardenReach,
   filter: CultivationLogFilter = {}
 ): Record<string, unknown>[] => {
-  const matches = MongoQueryTranslator.toMongo(filter);
+  const matches = matchesOf(filter);
   const departureMatches = MongoQueryTranslator.toMongo(
     underTheBedItLeft(filter)
   );
@@ -65,13 +77,13 @@ const branchesOf = (
   return [
     ...(ownerId === undefined
       ? []
-      : [{ ...matches, userId: toMongoId(ownerId) }]),
+      : matches.map((match) => ({ ...match, userId: toMongoId(ownerId) }))),
     ...shared.flatMap((place) => {
       const userId = toMongoId(place.ownerId);
       const locationIds = place.locationIds.map((id) => toMongoId(id));
 
       return locationIds.flatMap((locationId) => [
-        { ...matches, userId, locationId },
+        ...matches.map((match) => ({ ...match, userId, locationId })),
         {
           ...departureMatches,
           userId,

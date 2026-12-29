@@ -171,6 +171,7 @@ const TYPESCRIPT_RULES = [
 ];
 
 const CORE_RULES = [
+  'getter-return',
   'no-caller',
   'no-constructor-return',
   'no-extend-native',

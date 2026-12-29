@@ -17,6 +17,7 @@ import type { GardenInputRepository } from '../../../../../../src/Contexts/Agro/
 import { MongoGardenInputRepository } from '../../../../../../src/Contexts/Agro/GardenInputs/infrastructure/persistence/MongoGardenInputRepository.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import type { PlantRepository } from '../../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
@@ -171,6 +172,22 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
       { plantInstanceId, userId, ...overrides }
     );
 
+  const onCrops = (
+    { id: bedId, userId }: Bed,
+    crops: readonly PlantInstance[],
+    type: CultivationLogType,
+    overrides: Partial<RecordCultivationLogEntryInput> = {}
+  ): RecordCultivationLogEntryInput =>
+    CultivationLogEntryMother.input(
+      { type, scope: 'crops' },
+      {
+        bedId,
+        userId,
+        plantInstanceIds: crops.map(({ id }) => id),
+        ...overrides
+      }
+    );
+
   it.each(CultivationLogEntryMother.REPORTABLE_KINDS)(
     'records a $type with scope $scope and reads back every field',
     async ({ type, scope }) => {
@@ -186,10 +203,23 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
         type === 'transplant'
           ? { fromBedId, toBedId: bed.id }
           : CultivationLogEntryMother.detailsOf(type);
-      const input =
-        scope === 'bed'
-          ? onBed(bed, type, { details })
-          : onCrop(crop, type, { details });
+      const neighbour = await storedCrop(
+        PlantInstanceMother.create({
+          bedId: bed.id,
+          userId: bed.userId,
+          plantId: crop.plantId
+        })
+      );
+      const input = {
+        bed: () => onBed(bed, type, { details }),
+        instance: () => onCrop(crop, type, { details }),
+        crops: () => onCrops(bed, [neighbour, crop], type, { details })
+      }[scope]();
+      const workedCrops = {
+        bed: [],
+        instance: [crop],
+        crops: [neighbour, crop]
+      }[scope];
 
       await useCase.execute(input);
 
@@ -199,16 +229,20 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
           bedId: bed.id,
           bedName: bed.name.value,
           locationId: bed.locationId,
-          cropsSnapshot:
-            scope === 'instance'
-              ? [{ plantInstanceId: crop.id, plantId: crop.plantId }]
-              : [],
+          cropsSnapshot: workedCrops.map(({ id, plantId }) => ({
+            plantInstanceId: id,
+            plantId
+          })),
           recordedAt: NOW
         }
       ]);
-      expect(
-        Object.hasOwn((await documents())[0] ?? {}, 'plantInstanceId')
-      ).toBe(scope === 'instance');
+      const [document = {}] = await documents();
+      expect(Object.hasOwn(document, 'plantInstanceId')).toBe(
+        scope === 'instance'
+      );
+      expect(Object.hasOwn(document, 'plantInstanceIds')).toBe(
+        scope === 'crops'
+      );
     }
   );
 
@@ -247,6 +281,45 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
       _id: toMongoId(id),
       recordedBy: CultivationLogEntryMother.AUTHOR,
       originLocationId: toMongoId(origin.locationId ?? '')
+    });
+  });
+
+  describe('a set of crops', () => {
+    it('of 1000 is stored whole, announced once and read back equal', async () => {
+      const bed = await storedBed();
+      const crops = Array.from({ length: 1000 }, () =>
+        PlantInstanceMother.create({ bedId: bed.id, userId: bed.userId })
+      );
+      await context.container
+        .resolve<PlantInstanceRepository>('plantInstanceRepository')
+        .saveMany(crops);
+
+      const entry = await useCase.execute(onCrops(bed, crops, 'watering'));
+
+      expect(entry.namedCropIds).toEqual(crops.map(({ id }) => id));
+      const [stored, ...others] = await entriesOf(bed.userId);
+      expect(others).toEqual([]);
+      expect(stored?.plantInstanceIds).toEqual(entry.namedCropIds);
+      expect(stored?.cropsSnapshot).toEqual(entry.cropsSnapshot);
+      expect(await stagedEvents()).toHaveLength(1);
+    });
+
+    it('with a misplaced crop stores and announces nothing', async () => {
+      const bed = await storedBed();
+      const crops = [
+        await storedCrop(
+          PlantInstanceMother.create({ bedId: bed.id, userId: bed.userId })
+        ),
+        await storedCrop(PlantInstanceMother.create({ userId: bed.userId }))
+      ];
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(onCrops(bed, crops, 'watering'))
+      );
+
+      expect(Object.keys(errors)).toEqual(['plantInstanceIds.1']);
+      expect(await documents()).toEqual([]);
+      expect(await stagedEvents()).toEqual([]);
     });
   });
 

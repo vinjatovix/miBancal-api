@@ -1,6 +1,6 @@
 # APPLICATION CONTRACT (API SURFACE)
 
-version: 1.5.0
+version: 1.6.0
 source-spec: v1.5.0
 status: evolving
 
@@ -211,7 +211,7 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 
 ### 5.4 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
 
-The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'instance'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited ([cultivation-logs.md](cultivation-logs.md)).
+The journal of the work done on a bed, on a crop or on a set of crops of one bed, as its `scope: 'bed' | 'instance' | 'crops'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited ([cultivation-logs.md](cultivation-logs.md)).
 
 - **One controller per operation**, in `controllers/CultivationLogEntries/`.
 - **`DELETE` takes no `If-Match`**: an entry is never edited, so there is no concurrent edit to protect from. An editor gets `403` for an entry that they may not delete, and always for one of a handover.
@@ -220,7 +220,7 @@ The journal of the work done on a bed or on a crop, as its `scope: 'bed' | 'inst
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
-The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and forbids `plantInstanceId`. With `scope === 'instance'` it requires `plantInstanceId` and forbids `bedId`, because the crop gives the bed.
+The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and forbids the crops. With `scope === 'instance'` it requires `plantInstanceId` and forbids `bedId`, because the crop gives the bed. With `scope === 'crops'` ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops)) it requires `bedId` and `plantInstanceIds`, 1 to 1000 crops without repeats. Zod checks only that the ids are UUIDs: the size, the repeats and the bed of each crop on the day are rules of the domain and of the use case, with their keys in [cultivation-logs.md](cultivation-logs.md) §4.1.
 
 The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints carry it since Iteration 72. The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
 
@@ -228,7 +228,8 @@ The presence of `plantId` (UUID of a catalog plant) depends on the scope and the
 - **`harvest`** with `scope === 'bed'`: `plantId` is **required**, to name the harvested species.
 - **`pruning`** with `scope === 'bed'`: `plantId` is **optional**, to name one species of a mixed bed.
 - **`watering`, `fertilization`, `treatment`, `recovery`** with `scope === 'bed'`: `plantId` is **forbidden**, because the work applies to the whole bed.
-- **Any type** with `scope === 'instance'`: `plantId` is **forbidden**, because the crop gives the species.
+- **Any type** with `scope === 'instance'` or `'crops'`: `plantId` is **forbidden**, because the crops give the species. A `harvest` of a set holds one species.
+- **`transplant`** does not accept `scope === 'crops'`.
 
 The Zod schema checks only that `plantId`, when present, is a UUID string. The presence rule and the check against the catalog (an active plant) are business rules and stay in the domain and the use case. A refusal answers `400` with `errors.plantId`.
 

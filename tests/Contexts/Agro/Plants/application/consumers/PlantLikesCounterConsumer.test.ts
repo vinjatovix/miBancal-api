@@ -53,6 +53,9 @@ describe('PlantLikesCounterConsumer', () => {
       claim,
       has,
       count,
+      claimAll: jest.fn(),
+      hasAll: jest.fn(),
+      findClaimed: jest.fn(),
       claimTtlSeconds: jest.fn()
     };
 

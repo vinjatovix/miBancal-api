@@ -110,3 +110,33 @@ Feature: The work of an editor updates the shared reminders
         Then the response status code should be 200
         And 0 pending reminders should exist for the bed "Norte"
         And response matches OpenAPI contract
+
+    Scenario: The watering that an editor logs for every plant of a set completes its reminder and plans the next one for both
+        Given a growing crop "c2" of the plant "tomato" sown on "2026-03-10" grows in bed "Norte"
+        And a growing crop "c3" of the plant "tomato" sown on "2026-03-10" grows in bed "Norte"
+        And the gardener "lucia" has these reminders:
+            | name  | bed   | crop   | day        | creator |
+            | riego | Norte | c1, c2 | 2026-12-10 | lucia   |
+        And the gardener "marta" is signed in
+        When I send a POST logged-in request to "/api/v1/cultivation-log-entries" with body
+            """
+            { "id": "7c000000-0000-4000-8000-000000000001", "scope": "crops", "bedId": "<Norte>", "plantInstanceIds": ["<c1>", "<c2>"], "type": "watering", "date": "2026-12-10" }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the next watering after "riego" should be due on "2026-12-17" for the crops "c1, c2" of the bed "Norte"
+        And the gardener "lucia" should read from "/api/v1/reminders?filter[bedId][eq]=<Norte>" a body containing
+            """
+            { "data": [
+                { "id": "<riego>", "status": "completed", "resolutionCode": "actionLogged" },
+                { "status": "pending", "origin": "system", "scheduledDate": "2026-12-17", "plantInstanceIds": ["<c1>", "<c2>"] }
+            ] }
+            """
+        And the gardener "marta" should read from "/api/v1/reminders?filter[bedId][eq]=<Norte>" a body containing
+            """
+            { "data": [
+                { "id": "<riego>", "status": "completed", "resolutionCode": "actionLogged" },
+                { "status": "pending", "origin": "system", "scheduledDate": "2026-12-17", "plantInstanceIds": ["<c1>", "<c2>"] }
+            ] }
+            """

@@ -196,3 +196,46 @@ Feature: A transplant completes the transplant that I had planned
             | status  | eq       | pending |
             | version | eq       | 1       |
         And the reminder "bed" should be stored as it was seeded
+
+    Scenario Outline: The move of a plant completes one of the plans that it shares with a dead one in <deadIn>
+        Given the bed "North" has a crop named "moves" of the plant at 20, 20
+        And the bed "<deadIn>" has 1 dead crop of the plant called "dead"
+        And the gardener "lucia" has these reminders:
+            | name  | bed   | crop        | type       | day        |
+            | due   | North | moves, dead | transplant | 2026-12-10 |
+            | later | North | moves, dead | transplant | 2026-12-14 |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops | bed   |
+            | moves | South |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the stored reminder "due" should match:
+            | field          | operator | value        |
+            | bedId          | eq       | <South>      |
+            | status         | eq       | completed    |
+            | resolutionCode | eq       | actionLogged |
+        And the stored reminder "later" should match:
+            | field  | operator | value   |
+            | bedId  | eq       | <South> |
+            | status | eq       | pending |
+
+        Examples:
+            | deadIn |
+            | North  |
+            | South  |
+
+    Scenario: The move of the only plant of a bed leaves the transplants planned for both beds
+        Given the bed "North" has a crop named "alone" of the plant at 20, 20
+        And the gardener "lucia" has these reminders:
+            | name    | bed   | type       | day        |
+            | left    | North | transplant | 2026-12-10 |
+            | arrived | South | transplant | 2026-12-10 |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops | bed   |
+            | alone | South |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the reminder "left" should be stored as it was seeded
+        And the reminder "arrived" should be stored as it was seeded

@@ -185,6 +185,7 @@ export type ExportedCultivationLogEntry = {
   readonly originLocationId?: string;
   readonly originLocationName?: string;
   readonly plantInstanceId?: string;
+  readonly plantInstanceIds?: readonly string[];
   readonly plant?: CatalogPlantReference;
   readonly type: CultivationLogType;
   readonly date: string;

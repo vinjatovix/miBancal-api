@@ -37,6 +37,7 @@ const reportedFields = {
   scope: z.enum(CULTIVATION_LOG_SCOPES),
   bedId: z.uuid().exactOptional(),
   plantInstanceId: z.uuid().exactOptional(),
+  plantInstanceIds: z.array(z.uuid()).exactOptional(),
   plantId: z.uuid().exactOptional(),
   date: z.iso.date(),
   notes: z.string().exactOptional()

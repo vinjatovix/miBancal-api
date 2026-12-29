@@ -1,5 +1,7 @@
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
+import type { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
 import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
+import { DomainNotFoundException } from '../../../../shared/domain/errors/index.js';
 import type { BedId } from '../../../Beds/domain/BedId.js';
 import type { Bed } from '../../../Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
@@ -9,6 +11,11 @@ import type { PlantInstance } from '../../../PlantInstances/domain/entities/Plan
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { SeedLot } from '../../../SeedLots/domain/entities/SeedLot.js';
 import type { SeedLotRepository } from '../../../SeedLots/domain/repositories/interfaces/SeedLotRepository.js';
+import {
+  idsAt,
+  indexesWhere,
+  keyedByIndex
+} from '../../../shared/domain/cropSet.js';
 import {
   LOCATION_PERMISSIONS,
   type LocationPermission
@@ -81,6 +88,34 @@ const opened = <TRecord extends OwnedRecord>(
   record: TRecord,
   permission: LocationPermission
 ): Opened<TRecord> => ({ record, ownerId: record.userId, permission });
+
+const isOpenBed = (bed: Bed, userId: string, reach: GardenReach): boolean =>
+  bed.userId === userId || sharesLocation(reach, bed.userId, bed.locationId);
+
+const bedsOfWork = (crop: PlantInstance, day: CalendarDate): BedId[] => {
+  const bedOfThatDay = crop.bedOn(day);
+
+  return bedOfThatDay === undefined ? [crop.bedId] : [crop.bedId, bedOfThatDay];
+};
+
+const everyFound = (
+  requested: readonly string[],
+  found: readonly PlantInstance[]
+): PlantInstance[] => {
+  const byId = new Map<string, PlantInstance>(
+    found.map((crop) => [crop.id, crop])
+  );
+  const missing = indexesWhere(requested, (id) => !byId.has(id));
+
+  if (missing.length > 0) {
+    throw new DomainNotFoundException(
+      `Crops not found: ${idsAt(requested, missing)}`,
+      keyedByIndex(missing, 'not found')
+    );
+  }
+
+  return requested.flatMap((id) => byId.get(id) ?? []);
+};
 
 /**
  * The one rule that decides who can open a garden record. An owner id it
@@ -250,6 +285,33 @@ export class GardenAccess {
   }
 
   /**
+   * Opens a set of crops by the rule of `openWorkedCrop`, in the order asked
+   * for. A crop that was in no bed that day is not refused here: only what is
+   * missing or closed is, all of it at once.
+   */
+  async openWorkedCrops(
+    cropIds: readonly string[],
+    day: CalendarDate,
+    userId: string
+  ): Promise<PlantInstance[]> {
+    const stored = await this.crops.findOfAnyOwnerByIds(cropIds);
+    const foreign = stored.filter((crop) => crop.userId !== userId);
+    const openBedIds =
+      foreign.length === 0
+        ? new Set<string>()
+        : await this.openBedIdsOfWork(foreign, day, userId);
+
+    return everyFound(
+      cropIds,
+      stored.filter(
+        (crop) =>
+          crop.userId === userId ||
+          bedsOfWork(crop, day).every((bedId) => openBedIds.has(bedId))
+      )
+    );
+  }
+
+  /**
    * The location where each bed is now, deleted ones included; a bed without
    * location is left out. Only for beds of items that the user can already see.
    */
@@ -311,6 +373,21 @@ export class GardenAccess {
     );
   }
 
+  private async openBedIdsOfWork(
+    crops: readonly PlantInstance[],
+    day: CalendarDate,
+    userId: string
+  ): Promise<ReadonlySet<string>> {
+    const reach = await this.reachOf(userId);
+    const beds = await this.beds.findOfAnyOwnerByIds([
+      ...new Set(crops.flatMap((crop) => bedsOfWork(crop, day)))
+    ]);
+
+    return new Set<string>(
+      beds.filter((bed) => isOpenBed(bed, userId, reach)).map(({ id }) => id)
+    );
+  }
+
   private async openOwnWorkedCrop(
     { bedOf }: WorkOnCrop,
     crop: PlantInstance
@@ -333,11 +410,9 @@ export class GardenAccess {
       crop.bedId,
       ...namedBedIds
     ]);
-    const isOpen = (bed: Bed): boolean =>
-      bed.userId === userId ||
-      sharesLocation(reach, bed.userId, bed.locationId);
     const openBedAmong = (beds: readonly Bed[], id: string): Nullable<Bed> =>
-      beds.find((bed) => bed.id === id && isOpen(bed)) ?? null;
+      beds.find((bed) => bed.id === id && isOpenBed(bed, userId, reach)) ??
+      null;
 
     ensureFound(openBedAmong(known, crop.bedId), 'PlantInstance', crop.id);
     for (const id of namedBedIds) {

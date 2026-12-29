@@ -12,7 +12,7 @@ Feature: Personal data export
     And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
     And the gardener owns a greenhouse and a greenhouse deleted at "2026-11-18T10:00:00.000Z"
-    And the gardener owns a cultivation log entry for a bed and another for a crop
+    And the gardener owns cultivation log entries for a bed, for a crop and for a set of crops
     And a family exists
     And a plant exists
     And the gardener grows, bookmarked and liked the plant
@@ -25,7 +25,7 @@ Feature: Personal data export
     And the export section "crops" lists exactly "growing crop, harvested crop, plant crop"
     And the export section "seedLots" lists exactly "live seed lot, deleted seed lot"
     And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
-    And the export section "cultivationLogEntries" lists exactly "bed entry, crop entry"
+    And the export section "cultivationLogEntries" lists exactly "bed entry, crop entry, set entry"
     And the export section "greenhouses" lists exactly "active greenhouse, deleted greenhouse"
     And the export section "bookmarks" names exactly the plant
     And the export section "plantLikes" names exactly the plant
@@ -120,7 +120,7 @@ Feature: Personal data export
 
   Scenario: Cultivation log entries appear with the work, its day and when it was recorded
     Given I am signed in as a gardener
-    And the gardener owns a cultivation log entry for a bed and another for a crop
+    And the gardener owns cultivation log entries for a bed, for a crop and for a set of crops
     When I send a GET logged-in request to "/api/v1/users/me/export"
     Then the response status code should be 200
     And the export entry "bed entry" of section "cultivationLogEntries" should contain
@@ -661,3 +661,38 @@ Feature: Personal data export
     Then the response status code should be 400
     And the response errors should include "unknown"
     And response matches OpenAPI contract
+
+  Scenario Outline: <gardener> exports a set of crops once, with all its crops in order, as "<section>"
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the bed "Norte" has a crop named "Pepino" of the plant at 50, 50
+    And the bed "Norte" has a crop named "Judia" of the plant at 80, 80
+    And the cultivation log of the gardener "lucia" holds:
+      | name   | type     | bed   | crops                 | location | author | date       | recordedAt               | notes      |
+      | juntos | watering | Norte | Pepino, Judia, Tomate | Huerta   | marta  | 2026-05-03 | 2026-05-04T10:00:00.000Z | Rain water |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "<gardener>" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the export section "<section>" lists exactly "juntos"
+    And the export section "<otherSection>" lists exactly ""
+    And the export entry "juntos" of section "<section>" should contain
+      """
+      {
+        "id": "<juntos>", "scope": "crops", "bedId": "<Norte>", "plantInstanceIds": ["<Pepino>", "<Judia>", "<Tomate>"],
+        "type": "watering", "date": "2026-05-03", "notes": "Rain water", "recordedAt": "2026-05-04T10:00:00.000Z"
+      }
+      """
+    And the fields of the export entry "juntos" of section "<section>" should be "<fields>"
+    And the export section "<section>" should contain none of the texts "<hidden>"
+
+    Examples:
+      | gardener | section                     | otherSection                | fields                                                                                             | hidden               |
+      | lucia    | cultivationLogEntries       | sharedCultivationLogEntries | id, scope, bedId, plantInstanceIds, type, date, notes, recordedAt, bedName, locationId, locationName | marta                |
+      | marta    | sharedCultivationLogEntries | cultivationLogEntries       | id, scope, bedId, plantInstanceIds, type, date, notes, recordedAt                         | lucia, Huerta, Norte |
