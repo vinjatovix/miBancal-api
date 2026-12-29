@@ -420,12 +420,32 @@ describe('listQuerySchema', () => {
       expect(filter).toEqual({ due: range });
     });
 
-    it('should accept a start after the end', async () => {
-      const filter = await filterOf({
-        due: { gte: '2026-12-07', lte: '2026-12-01' }
-      });
+    it('should accept the same day in both bounds', async () => {
+      const oneDay = { gte: '2026-12-01', lte: '2026-12-01' };
 
-      expect(filter).toEqual({ due: { gte: '2026-12-07', lte: '2026-12-01' } });
+      expect(await filterOf({ due: oneDay })).toEqual({ due: oneDay });
+    });
+
+    it.each([
+      [
+        'the range when it starts after it ends',
+        { gte: '2026-12-07', lte: '2026-12-01' },
+        'filter.due'
+      ],
+      [
+        'only the bound that is no calendar day in a swapped range',
+        { gte: '2026-12-32', lte: '2026-12-01' },
+        'filter.due.gte'
+      ],
+      [
+        'only the unknown operator in a swapped range',
+        { gte: '2026-12-07', lte: '2026-12-01', eq: '2026-12-03' },
+        'filter.due.eq'
+      ]
+    ])('should name %s', async (_label, range, path) => {
+      const errors = await errorsOf({ filter: { due: range } });
+
+      expect(Object.keys(errors)).toEqual([path]);
     });
 
     it.each(['gte', 'lte'])(

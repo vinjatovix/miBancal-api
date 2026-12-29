@@ -122,6 +122,27 @@ Feature: Transplants in and out of a shared location
         And the response body should not echo "To the hideout"
         And response matches OpenAPI contract
 
+    Scenario: An editor finds the departure of a crop by its day, and nothing of where it went
+        Given the cultivation log of the gardener "lucia" holds:
+            | name        | type       | crop   | from  | origin | bed     | location | author | date       | notes          |
+            | salida      | transplant | Tomate | Norte | Huerta | Secreto | Privada  | lucia  | 2026-05-03 | To the hideout |
+            | otra salida | transplant | Tomate | Norte | Huerta | Secreto | Privada  | lucia  | 2026-05-08 | To the hideout |
+        And the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries?filter[date][gte]=2026-05-01&filter[date][lte]=2026-05-07"
+        Then the response status code should be 200
+        And every item should match:
+            | field | operator | value      |
+            | date  | gte      | 2026-05-01 |
+            | date  | lte      | 2026-05-07 |
+        And the listed cultivation log entries should be "salida"
+        And the listed "details" of the cultivation log should be:
+            """
+            [{ "fromBedId": "<Norte>" }]
+            """
+        And the response body should identify none of "Privada, Secreto"
+        And the response body should not echo "To the hideout"
+        And response matches OpenAPI contract
+
     Scenario Outline: <gardener> who lists the log by the <kind> <name> finds "<entries>"
         Given the cultivation log of the gardener "lucia" holds:
             | name   | type       | crop   | from  | origin | bed     | location | author |

@@ -579,6 +579,16 @@ describe('plant instance request schemas', () => {
         'filter.occupiedOn.gte'
       ],
       [
+        'a range that starts after it ends',
+        {
+          filter: {
+            bedId: { eq: CROP_ID },
+            occupiedOn: { gte: '2026-12-31', lte: '2026-01-01' }
+          }
+        },
+        'filter.occupiedOn'
+      ],
+      [
         'an unknown end reason',
         { filter: { bedId: { eq: CROP_ID }, endReason: { eq: 'eaten' } } },
         'filter.endReason.eq'

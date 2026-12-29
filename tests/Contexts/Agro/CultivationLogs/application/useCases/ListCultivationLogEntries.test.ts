@@ -47,7 +47,8 @@ describe('ListCultivationLogEntries', () => {
         type: { in: ['watering', 'pruning'] },
         scope: { eq: 'instance' },
         bedId: { eq: randomBedId() },
-        plantInstanceId: { eq: randomPlantInstanceId() }
+        plantInstanceId: { eq: randomPlantInstanceId() },
+        date: { gte: '2026-12-01', lte: '2026-12-07' }
       },
       direction: 'asc',
       limit: 10,

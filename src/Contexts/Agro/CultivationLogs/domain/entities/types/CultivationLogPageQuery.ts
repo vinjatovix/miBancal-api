@@ -1,3 +1,4 @@
+import type { DayRange } from '../../../../../../shared/domain/query/interfaces/DayRange.js';
 import type { ExactFilter } from '../../../../../../shared/domain/query/interfaces/ExactFilter.js';
 import type { CultivationLogScope } from './CultivationLogScope.js';
 import type { CultivationLogType } from './CultivationLogType.js';
@@ -18,6 +19,7 @@ export type CultivationLogFilter = {
   scope?: ExactFilter<CultivationLogScope> | undefined;
   bedId?: ExactFilter<string> | undefined;
   plantInstanceId?: ExactFilter<string> | undefined;
+  date?: DayRange | undefined;
 };
 
 export type CultivationLogPageQuery = {

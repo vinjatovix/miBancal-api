@@ -326,6 +326,16 @@ describe('cultivation log request schemas', () => {
     });
 
     it.each([
+      { gte: '2026-12-01' },
+      { lte: '2026-12-07' },
+      { gte: '2026-12-01', lte: '2026-12-07' }
+    ])('accepts the days of the work %j', async (date) => {
+      expect((await parsedQuery({ filter: { date } })).filter).toEqual({
+        date
+      });
+    });
+
+    it.each([
       ['an unknown type', 'type', { eq: 'sowing' }, 'filter.type.eq'],
       ['an unknown scope', 'scope', { eq: 'garden' }, 'filter.scope.eq'],
       [
@@ -335,12 +345,51 @@ describe('cultivation log request schemas', () => {
         'filter.permission.eq'
       ],
       ['a bed that is not a UUID', 'bedId', { eq: 'nope' }, 'filter.bedId.eq'],
-      ['an undeclared field', 'date', { gte: '2026-12-01' }, 'filter.date'],
+      [
+        'an undeclared field',
+        'recordedAt',
+        { gte: '2026-12-01' },
+        'filter.recordedAt'
+      ],
       [
         'an undeclared operator',
         'type',
         { contains: 'water' },
         'filter.type.contains'
+      ],
+      [
+        'a day that is not in the calendar',
+        'date',
+        { gte: '2026-02-30' },
+        'filter.date.gte'
+      ],
+      ['an empty day', 'date', { gte: '' }, 'filter.date.gte'],
+      [
+        'a first day in another format',
+        'date',
+        { gte: '01/12/2026' },
+        'filter.date.gte'
+      ],
+      [
+        'a last day in another format',
+        'date',
+        { lte: '01/12/2026' },
+        'filter.date.lte'
+      ],
+      [
+        'an operator that is no bound of days',
+        'date',
+        { eq: '2026-12-01' },
+        'filter.date.eq'
+      ],
+      ['a day without operator', 'date', '2026-12-01', 'filter.date'],
+      ['an empty value without operator', 'date', '', 'filter.date'],
+      ['no bound of days', 'date', {}, 'filter.date'],
+      [
+        'days in the wrong order',
+        'date',
+        { gte: '2026-12-07', lte: '2026-12-01' },
+        'filter.date'
       ]
     ])('refuses a filter by %s', async (_label, field, operators, key) => {
       expect(await refusedInQuery({ filter: { [field]: operators } })).toEqual([

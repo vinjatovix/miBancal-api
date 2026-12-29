@@ -26,7 +26,12 @@ export const operators = {
     typeof a === 'string' && typeof b === 'string' && a.startsWith(b),
 
   endsWith: (a, b) =>
-    typeof a === 'string' && typeof b === 'string' && a.endsWith(b)
+    typeof a === 'string' && typeof b === 'string' && a.endsWith(b),
+
+  // Text order, which is the order of the days written as `YYYY-MM-DD`.
+  gte: (a, b) => typeof a === 'string' && typeof b === 'string' && a >= b,
+
+  lte: (a, b) => typeof a === 'string' && typeof b === 'string' && a <= b
 } satisfies Record<string, Operator>;
 
 export type MatchRow = {

@@ -195,6 +195,8 @@ Collection `cultivation_log_entries`, one document per entry. Seven indexes serv
 | `cultivation_log_entries_userId_originLocationId_date` | the crops that left a shared location, for an editor (partial) |
 | `cultivation_log_entries_recordedBy_userId`            | the export and the erasure, by author                          |
 
+A filter by days and the position of a cursor both bound `date`. The query keeps them as two conditions of each branch, and MongoDB reads only the days that meet both. Every index of the listing ends in the order of §6, so the range needs no index of its own: the page reads at most the entries of those days that the reader can open. With several values of a type, a bed or a crop, MongoDB may choose the index by day instead of the one of the filter.
+
 The indexes by type, bed and crop come from the migration `20261219120000-create-cultivation-log-entries-filter-indexes`, and the last three of the table from `20261227120000-create-shared-work-indexes`. The mapping and the indexes are described in [persistence.md](persistence.md) (§6.4 and the index table).
 
 ---
@@ -215,17 +217,18 @@ The log belongs to the owner of the garden, whoever recorded each entry:
 
 Path `/api/v1/cultivation-log-entries`. Every operation needs a signed-in gardener. It acts on their entries and on those of the locations they edit (§9.1). Any other entry answers `404`, as an unknown id does.
 
-| Operation            | Answer                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `POST /`             | `201` with the entry; `400` for a broken rule, `404` for the bed or the crop, `409` for an id in use   |
-| `GET /`              | `200` with a page of the log, filtered by `type`, `scope`, `bedId`, `plantInstanceId` and `permission` |
-| `GET /{id}`          | `200` with the entry                                                                                   |
-| `DELETE /{id}`       | `204`; the entry is gone for good. `403` for an editor who may not delete it (§9.1)                    |
-| `PATCH`, `PUT /{id}` | no route: `404`, and the entry does not change                                                         |
+| Operation            | Answer                                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `POST /`             | `201` with the entry; `400` for a broken rule, `404` for the bed or the crop, `409` for an id in use           |
+| `GET /`              | `200` with a page of the log, filtered by `type`, `scope`, `bedId`, `plantInstanceId`, `date` and `permission` |
+| `GET /{id}`          | `200` with the entry                                                                                           |
+| `DELETE /{id}`       | `204`; the entry is gone for good. `403` for an editor who may not delete it (§9.1)                            |
+| `PATCH`, `PUT /{id}` | no route: `404`, and the entry does not change                                                                 |
 
 - A response holds `recordedBy` when the entry has it. It never holds `userId`, the origin location, `version` nor `null`. An absent value has no field.
 - The listing is paged by cursor, without totals ([query-dsl-contract.md](query-dsl-contract.md) §6.2).
 - A filter by `bedId` matches the bed that the entry holds, so it finds bed entries and crop entries. For the owner, a transplant matches its destination, not the bed the crop left. For an editor, it matches the bed of the view (§9.1).
+- `filter[date][gte]`, `filter[date][lte]` or both keep the entries of a range of days, both days included: `?filter[date][gte]=2026-12-01&filter[date][lte]=2026-12-07`. It is the day of the work, never `recordedAt`. A first day after the last answers `400` at `filter.date`, and a day that is not in the calendar at its own bound ([query-dsl-contract.md](query-dsl-contract.md) §4.4). A client that changes the days asks for the first page without a cursor.
 - The items of the list hold `permission` (`owner` or `editor`), and `filter[permission]` keeps one kind. Without it the list mixes both.
 - `GET /{id}` and `POST` answer the tag `"<recordedAt in ms>"`, and `"<recordedAt in ms>-1"` once the mark replaced the author.
 - The request schema checks only the shape. The rules of §4 and §5 stay in the domain.
