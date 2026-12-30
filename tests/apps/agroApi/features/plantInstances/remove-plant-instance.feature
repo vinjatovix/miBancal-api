@@ -73,20 +73,25 @@ Feature: Remove Plant Instance (Crop)
         And the bed stored version should be 1
         And the crop should be removed with reason "mistake", no end day and growth status "growing"
 
-    Scenario Outline: A sown seed removed as <reason> keeps its growth status and records no end day
+    Scenario: A sown seed removed as not_germinated keeps its growth status and records no end day
         Given a family exists
         And a plant exists
         And a bed exists
         And a seeded crop exists in the bed
         And I use If-Match '"0"'
-        When I send a DELETE user request to "/api/v1/plant-instances/<cropId>?reason=<reason>"
+        When I send a DELETE user request to "/api/v1/plant-instances/<cropId>?reason=not_germinated"
         Then the response status code should be 204
-        And the crop should be removed with reason "<reason>", no end day and growth status "seeded"
+        And the crop should be removed with reason "not_germinated", no end day and growth status "seeded"
 
-        Examples:
-            | reason         |
-            | not_germinated |
-            | thinned        |
+    Scenario: A sown seed removed as thinned keeps its growth status and records an end day
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a seeded crop exists in the bed
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/plant-instances/<cropId>?reason=thinned"
+        Then the response status code should be 204
+        And the crop should be removed with reason "thinned", end day today and growth status "seeded"
 
     Scenario: A seed that sprouted cannot end as not germinated
         Given a family exists
@@ -142,7 +147,6 @@ Feature: Remove Plant Instance (Crop)
             | the reason belongs to a handover           | ?reason=handed_over                      | reason  |
             | an end day is sent with a mistake          | ?reason=mistake&endedAt=2026-09-15       | endedAt |
             | an end day is sent with not germinated     | ?reason=not_germinated&endedAt=2026-09-15 | endedAt |
-            | an end day is sent with thinned            | ?reason=thinned&endedAt=2026-09-15       | endedAt |
             | the end day is before the sowing           | ?reason=harvested&endedAt=2026-03-09     | endedAt |
             | the end day has not started anywhere yet   | ?reason=harvested&endedAt=2999-01-01     | endedAt |
 

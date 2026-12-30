@@ -602,6 +602,13 @@ Then(
 );
 
 Then(
+  'exactly {int} reminder(s) should be stored',
+  async function (count: number) {
+    assert.strictEqual(await reminders().countDocuments(), count);
+  }
+);
+
+Then(
   'no reminder should be stored with id {string}',
   async function (this: AgroWorld, id: string) {
     const document = await reminders().findOne({

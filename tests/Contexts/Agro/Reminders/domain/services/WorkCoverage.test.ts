@@ -495,6 +495,22 @@ describe('WorkCoverage', () => {
       expect(coverage.covers(move, wholeBed(otherBedId))).toBe(false);
       expect(coverage.covers(move, setOf([arrived]))).toBe(true);
     });
+
+    it('never covers a bed with the pricking out of its crops, but covers the one of the crops', () => {
+      const arrived = PlantInstanceMother.withTransplants(
+        [otherBedId, bedId],
+        [WORK_DAY]
+      );
+      const coverage = new WorkCoverage([arrived]);
+      const move = CultivationLogEntryMother.of(
+        { type: 'prickingOut', scope: 'crops' },
+        { bedId, plantInstanceIds: [arrived.id], date: WORK_DAY }
+      );
+
+      expect(coverage.covers(move, wholeBed())).toBe(false);
+      expect(coverage.covers(move, wholeBed(otherBedId))).toBe(false);
+      expect(coverage.covers(move, setOf([arrived]))).toBe(true);
+    });
   });
 
   describe('work on a whole bed whose crops ended', () => {
@@ -718,6 +734,13 @@ describe('WorkCoverage', () => {
         wholeBed(),
         [ofBed, ofTomatoes],
         'transplant'
+      ],
+      [
+        'the pricking out of a bed: no crops',
+        [first],
+        wholeBed(),
+        [ofBed, ofTomatoes],
+        'prickingOut'
       ],
       [
         'a growing crop and a harvested one of another species: the growing one decides',

@@ -313,10 +313,10 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 
 ---
 
-### 6.6 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries))]`
+### 6.6 Cultivation log & Agenda (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries), [Iteration 72f](../../roadmap.md#iteration-72f-more-work-types))]`
 
 - record, read, list and delete the entries of [cultivation-logs.md](cultivation-logs.md)
-- an entry is never edited: there is no `PATCH` and no `PUT`, and both answer `404`
+- an entry is not edited through HTTP endpoints: there is no `PATCH` and no `PUT`, and both answer `404`. Sowings follow the crop and are updated exclusively by the application
 
 #### Endpoints
 
@@ -324,32 +324,34 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 - GET /api/v1/cultivation-log-entries
 - GET /api/v1/cultivation-log-entries/:id
 - DELETE /api/v1/cultivation-log-entries/:id (no `If-Match`)
+- Reminders endpoints (`/api/v1/reminders`): POST, GET, GET /:id, PATCH /:id, DELETE /:id, POST /:id/resolve
 
 #### Query parameters
 
-- `CultivationLogFilter`: `type`, `scope`, `bedId`, `plantInstanceId`, `permission`, each with `eq` or `in`, and `date` with `gte`, `lte` or both
+- `CultivationLogFilter`: `type`, `scope`, `bedId`, `plantInstanceId`, `permission`, each with `eq` or `in`, and `date` with `gte`, `lte` or both. `plantInstanceId` also finds the crop sets of sowings, thinnings and prickings out
 - `CultivationLogSort`: `date` only, `desc` by default
 - `CultivationLogCursorPagination`: `limit` (1 to 100, default 25) and `cursor`. It has no `page`, and `ListPagination` is not used
 
 #### Request and response schemas
 
-- `RecordCultivationLogEntryRequest` and `CultivationLogEntry`: `oneOf` with one schema per type and `type` as discriminator (`RecordCultivationLogWateringRequest`…, `CultivationLogWateringEntry`…). Each one fixes the value of `type` and the form of `details`, and only `harvest` and `pruning` know `plantId`
-- `CultivationLogEntry` response properties (`[DELIVERED (Iteration 72b)]`): entries expose immutable snapshot fields captured at recording time: `bedName` (string, the name of the bed when recorded), `locationId` (UUID string, location of the bed), and `cropsSnapshot` (array of `{ plantInstanceId: UUID, plantId: UUID }` mapping the crop and species involved). These survive bed and crop deletion so frontends can render historical context without reading deleted entities.
+- `RecordCultivationLogEntryRequest` and `CultivationLogEntry`: `oneOf` with one schema per type and `type` as discriminator (`RecordCultivationLogWateringRequest`…, `CultivationLogWateringEntry`…). Manual request schemas include watering, fertilization, pruning, harvest, treatment, recovery, cleaning, direct_sowing, weeding, mulching, staking, soilPreparation. Each one fixes the value of `type` and the form of `details`. Only `harvest`, `pruning` and `staking` know `plantId`
+- `CultivationLogEntry` response properties (`[DELIVERED (Iteration 72b, 72f)]`): entries expose immutable snapshot fields captured at recording time: `bedName` (string, the name of the bed when recorded), `locationId` (UUID string, location of the bed), and `cropsSnapshot` (array of `{ plantInstanceId: UUID, plantId: UUID }` mapping the crop and species involved, populated for sowings). These survive bed and crop deletion so frontends can render historical context without reading deleted entities.
 - `recordedBy`: optional, the username of whoever recorded the entry or `deleted-account-holder`. `permission` (`LocationPermission`: `owner` or `editor`) is required in the items of the list and absent elsewhere ([Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts))
-- `CultivationLogTransplantEntry.details` requires at least one of `fromBedId` and `toBedId`, because an editor can see only one side. The request requires both
-- `CultivationLogHandoverEntry` ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)): the type `handover`, with `details.direction` (`departure` or `arrival`). It has no request schema, because it cannot be recorded by hand
+- `CultivationLogTransplantEntry.details` and `CultivationLogPrickingOutEntry.details` require at least one of `fromBedId` and `toBedId`, because an editor can see only one side. The transplant request requires both
+- Automatic entries: `CultivationLogHandoverEntry`, `CultivationLogSowingEntry`, `CultivationLogThinningEntry`, `CultivationLogPrickingOutEntry`. They have no request schemas under `POST /api/v1/cultivation-log-entries`, as they cannot be recorded by hand (refused `400` with `errors.type`)
 - `CultivationLogPage`: `data` and `pagination` (`CultivationLogPageInfo`: `limit`, and `nextCursor` only when more entries follow)
 - a `transplant` is always about one crop: its request requires `plantInstanceId` and has no `bedId`, and its entry holds the destination as `bedId`
-- `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It gains `-1` when the name of an erased author is replaced, and an entry with a hidden side has no tag. A matching `If-None-Match` on the read by id answers `304`
-- scope `crops` ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops)): the requests of the six types `watering`, `fertilization`, `pruning`, `harvest`, `treatment` and `recovery` accept `bedId` with `plantInstanceIds` (1 to 1000 UUIDs, `uniqueItems`), and their entries hold `plantInstanceIds` exactly with that scope. The transplant and handover entries have their own list of scopes, without `crops`. `plantInstanceId` of the filter also finds the sets that hold the crop. The refusals and their keys are in [cultivation-logs.md](cultivation-logs.md) §4.1
+- `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It gains `-<version>` when updated (such as a sowing whose crops changed or author erasure), and an entry with a hidden side has no tag. A matching `If-None-Match` on the read by id answers `304`
+- scope `crops` ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops), [Iteration 72f](../../roadmap.md#iteration-72f-more-work-types)): the requests of manual types accept `bedId` with `plantInstanceIds` (1 to 1000 UUIDs, `uniqueItems`), and their entries hold `plantInstanceIds` exactly with that scope. The automatic types `sowing`, `thinning` and `prickingOut` also use `plantInstanceIds` when multiple crops are involved. The transplant and handover entries have their own list of scopes, without `crops`. `plantInstanceId` of the filter also finds the sets that hold the crop. The refusals and their keys are in [cultivation-logs.md](cultivation-logs.md) §4.1
+- **Agenda / Reminders schemas**: `ReminderType` includes 15 types (7 new: `weeding`, `mulching`, `staking`, `soilPreparation`, `thinning`, `prickingOut`, `sowing`). For `sowing`, only bed scope is allowed (crops forbidden). For `thinning`, bed, instance or crops scopes are allowed, and a reminder can stay pending when emptied by thinnings.
 
-#### Schemas shared with the personal data export `[DELIVERED (Iteration 70)]`
+#### Schemas shared with the personal data export `[DELIVERED (Iteration 70, 72f)]`
 
 - ExportedCultivationLogEntry, CultivationLogScope, CultivationLogType, CultivationLogNotes
 - `ExportedSharedCultivationLogEntry`: the entries of the user in the gardens of others, without the names of the garden
 - `ExportedCultivationLogEntry.plant` (Iteration 71): a `CatalogPlantReference`, present only on a bed entry that names a species; not required
-- `plantInstanceIds` in both exported entries: the crops of a set, present only with scope `crops`
-- CultivationLogDetails (`oneOf`, one schema per type): CultivationLogWateringDetails, CultivationLogFertilizationDetails, CultivationLogPruningDetails, CultivationLogHarvestDetails, CultivationLogTreatmentDetails, CultivationLogTransplantDetails, CultivationLogRecoveryDetails, CultivationLogHandoverDetails
+- `plantInstanceIds` in both exported entries: the crops of a set, present only with scope `crops` or automatic multi-crop entries
+- CultivationLogDetails (`oneOf`, one schema per type): includes new details schemas (`CultivationLogWeedingDetails`, `CultivationLogMulchingDetails`, `CultivationLogStakingDetails`, `CultivationLogSoilPreparationDetails`, `CultivationLogPrickingOutDetails`, `CultivationLogThinningDetails`, `CultivationLogSowingDetails`)
   - `CultivationLogTreatmentDetails.target` specifies the biological target fought (`pest`, `fungus`, `disease`). When `anomalySlug` is provided, `target` must be compatible with the anomaly's category: `pest` allows only `pest`; `disease` allows `fungus` or `disease`; `disorder` allows any target (`pest`, `fungus`, `disease`). Incompatible targets return HTTP 400 (`details.target`).
 - LoggedProduct (`oneOf` LoggedCatalogProduct, LoggedNamedProduct), LoggedAmount, LoggedConcentration
 

@@ -101,10 +101,15 @@ Feature: The pending work of what was handed over
             | reverse order  | in reverse order  |
 
     Scenario: The work of a container is dismissed with it and the finished one stays with its giver
-        Given the gardener "marta" has these reminders:
+        Given the bed "Tiesto" has these crops of the plant:
+            | name  | status  | sownAt     | x  | y  |
+            | ralea | growing | 2026-03-01 | 20 | 10 |
+        And the crop "ralea" was removed as thinned on "2026-03-25"
+        And the gardener "marta" has these reminders:
             | name   | bed    | crop  | type     | day        | status    |
             | riego  | Tiesto |       | watering | 2026-12-15 |           |
             | poda   | Tiesto | menta | pruning  | 2026-12-16 |           |
+            | raleo  | Tiesto | ralea | thinning | 2026-12-17 |           |
             | hecho  | Tiesto |       | watering | 2026-12-01 | completed |
             | podado | Tiesto | menta | pruning  | 2026-12-01 | completed |
         And I use If-Match '"0"'
@@ -128,6 +133,12 @@ Feature: The pending work of what was handed over
             | status             | eq       | dismissed       |
             | resolutionCode     | eq       | instanceRemoved |
             | metadata.updatedBy | eq       | system          |
+        And the stored reminder "raleo" should match:
+            | field              | operator | value      |
+            | userId             | eq       | <marta>    |
+            | status             | eq       | dismissed  |
+            | resolutionCode     | eq       | bedRemoved |
+            | metadata.updatedBy | eq       | system     |
         And the reminders "hecho, podado" should be stored as they were seeded
         And the gardener "lucia" should find an empty list in "/api/v1/reminders"
         And the gardener "nora" should find an empty list in "/api/v1/reminders"
@@ -135,6 +146,7 @@ Feature: The pending work of what was handed over
         And the gardener "lucia" should get a 404 from "/api/v1/reminders/<hecho>"
         And the gardener "nora" should get a 404 from "/api/v1/reminders/<poda>"
         And the gardener "nora" should get a 404 from "/api/v1/reminders/<podado>"
+        And the gardener "nora" should get a 404 from "/api/v1/reminders/<raleo>"
 
     Scenario Outline: A pending <type> of a bed left empty <outcome>
         Given the location "Terraza" has these beds:

@@ -25,6 +25,7 @@ import {
   buildRequest,
   buildResponse
 } from '../../../../apps/agroApi/shared/fixtures/httpFakes.js';
+import { UnitOfWorkMock } from '../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../shared/fixtures/random.js';
 import { AnomalyRepositoryMock } from '../../Anomalies/__mocks__/AnomalyRepositoryMock.js';
 import { CultivationLogEntryRepositoryMock } from '../../CultivationLogs/__mocks__/CultivationLogEntryRepositoryMock.js';
@@ -234,7 +235,11 @@ describe('what sharing a location logs', () => {
     ) =>
       new DeleteCultivationLogEntry({
         cultivationLogEntryRepository: entries,
-        gardenAccess: desk.garden.gardenAccess
+        gardenAccess: desk.garden.gardenAccess,
+        bedRepository: desk.garden.bedRepository,
+        plantInstanceRepository: desk.garden.plantInstanceRepository,
+        unitOfWork: new UnitOfWorkMock(),
+        clock: () => new Date()
       }).execute({ id, userId, username });
 
     const deleteReminderAs = (

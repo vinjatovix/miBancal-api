@@ -312,3 +312,98 @@ Feature: Mark a care task as done or dismiss it
     And no reminder should be stored with id "5e000000-0000-4000-8000-000000000232"
     When I send a GET user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000232"
     Then the response status code should be 404
+
+  Scenario: A kept thinning reminder whose crops were removed can still be read
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a pending thinning reminder with id "5e000000-0000-4000-8000-000000000240" exists for the crops "c1,c2"
+    When I remove the crops "c1,c2" as thinned in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    And I send a GET user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000240"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "scope": "crops", "status": "pending", "type": "thinning" }
+      """
+    And the response reminder should hold the crops "c1,c2" in order
+
+  Scenario: A kept thinning reminder whose crops were removed can be edited
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a pending thinning reminder with id "5e000000-0000-4000-8000-000000000241" exists for the crops "c1,c2"
+    When I remove the crops "c1,c2" as thinned in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    And I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000241" with body
+      """
+      { "notes": "Thinning already finished" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response should have ETag '"1"'
+    And the stored reminder "5e000000-0000-4000-8000-000000000241" should match:
+      | field   | operator | value                     |
+      | status  | eq       | pending                   |
+      | notes   | eq       | Thinning already finished |
+      | version | eq       | 1                         |
+
+  Scenario: A kept thinning reminder whose crops were removed can still be completed
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a pending thinning reminder with id "5e000000-0000-4000-8000-000000000242" exists for the crops "c1,c2"
+    When I remove the crops "c1,c2" as thinned in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    And I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000242" with body
+      """
+      { "status": "completed" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored reminder "5e000000-0000-4000-8000-000000000242" should match:
+      | field      | operator | value                    |
+      | status     | eq       | completed                |
+      | resolvedAt | eq       | 2026-12-02T12:00:00.000Z |
+      | version    | eq       | 1                        |
+
+  Scenario: A kept thinning reminder whose crops were removed can still be dismissed
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a pending thinning reminder with id "5e000000-0000-4000-8000-000000000243" exists for the crops "c1,c2"
+    When I remove the crops "c1,c2" as thinned in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    And I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000243" with body
+      """
+      { "status": "dismissed", "dismissedReason": "Thinning done manually" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored reminder "5e000000-0000-4000-8000-000000000243" should match:
+      | field           | operator | value                    |
+      | status          | eq       | dismissed                |
+      | dismissedReason | eq       | Thinning done manually   |
+      | resolvedAt      | eq       | 2026-12-02T12:00:00.000Z |
+      | version         | eq       | 1                        |
+

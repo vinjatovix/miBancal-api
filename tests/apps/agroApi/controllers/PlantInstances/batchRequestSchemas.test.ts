@@ -525,6 +525,12 @@ describe('batchRequestSchemas', () => {
               version: 1,
               reason: 'harvested',
               endedAt: '2026-09-15'
+            },
+            {
+              id: '1c2d3e4f-0000-4000-8000-000000000003',
+              version: 0,
+              reason: 'thinned',
+              endedAt: '2026-09-15'
             }
           ]
         }
@@ -582,18 +588,20 @@ describe('batchRequestSchemas', () => {
       }
     );
 
-    it.each(['not_germinated', 'thinned'])(
-      'refuses an end day on an item removed as %s',
-      async (reason) => {
-        const errors = await errorsOf(batchRemovePlantInstancesRequest, {
-          items: [
-            { id: validCropId1, version: 0, reason, endedAt: '2026-09-15' }
-          ]
-        });
+    it('refuses an end day on an item removed as not_germinated', async () => {
+      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+        items: [
+          {
+            id: validCropId1,
+            version: 0,
+            reason: 'not_germinated',
+            endedAt: '2026-09-15'
+          }
+        ]
+      });
 
-        expect(Object.keys(errors)).toEqual(['items.0.endedAt']);
-      }
-    );
+      expect(Object.keys(errors)).toEqual(['items.0.endedAt']);
+    });
 
     it('refuses an end day on an item removed by mistake', async () => {
       const errors = await errorsOf(batchRemovePlantInstancesRequest, {
@@ -716,6 +724,61 @@ describe('batchRequestSchemas', () => {
         runWithValidation(batchPlacePlantInstancesRequest, req, res)
       ).resolves.toBeUndefined();
     });
+
+    it.each([
+      [
+        'sown items',
+        batchPlacePlantInstancesRequest,
+        { bedId: validBedId },
+        { plantId: validPlantId, sownAt }
+      ],
+      ['update items', batchUpdatePlantInstancesRequest, {}, { version: 0 }]
+    ])(
+      'takes the confirmation of the sowing as an optional boolean on %s',
+      async (_case, request, top, item) => {
+        const body = {
+          ...top,
+          items: [
+            { id: validCropId1, ...item, sownHere: true },
+            { id: validCropId2, ...item, sownHere: false }
+          ]
+        };
+        const { res } = buildResponse();
+
+        const validation = runWithValidation(
+          request,
+          buildRequest({ body }),
+          res
+        );
+
+        await expect(validation).resolves.toBeUndefined();
+      }
+    );
+
+    it.each([
+      [
+        'sown items',
+        batchPlacePlantInstancesRequest,
+        { bedId: validBedId },
+        { plantId: validPlantId, sownAt }
+      ],
+      ['update items', batchUpdatePlantInstancesRequest, {}, { version: 0 }]
+    ])(
+      'rejects null as the confirmation of the sowing on %s',
+      async (_case, request, top, item) => {
+        const body = {
+          ...top,
+          items: [
+            { id: validCropId1, ...item, sownHere: true },
+            { id: validCropId2, ...item, sownHere: null }
+          ]
+        };
+
+        const errors = await errorsOf(request, body);
+
+        expect(Object.keys(errors)).toEqual(['items.1.sownHere']);
+      }
+    );
 
     it('accepts a corrected lot, a cleared lot and a germination day on update items', async () => {
       const req = buildRequest({

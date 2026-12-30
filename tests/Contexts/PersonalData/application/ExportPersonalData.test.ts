@@ -259,6 +259,22 @@ describe('ExportPersonalData', () => {
       });
     });
 
+    it('exports the confirmed sowing of a crop, and nothing without it', async () => {
+      const { id } = account();
+      const userId = createUserId(id);
+      const confirmed = PlantInstanceMother.sownHere({ userId });
+      const other = PlantInstanceMother.create({ userId });
+      plantInstanceRepository.addToStorage(confirmed);
+      plantInstanceRepository.addToStorage(other);
+
+      const { crops } = await exportFor(id);
+      const exported = (cropId: string) =>
+        crops.find((crop) => crop.id === cropId);
+
+      expect(exported(confirmed.id)?.sownHere).toBe(true);
+      expect(exported(other.id)).not.toHaveProperty('sownHere');
+    });
+
     it('exports the lot, hole and germination day of a crop sown from a lot', async () => {
       const { id: userId } = account();
       const sown = PlantInstanceMother.sownFromLot({

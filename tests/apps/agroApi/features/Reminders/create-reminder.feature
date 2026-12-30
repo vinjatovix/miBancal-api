@@ -495,3 +495,112 @@ Feature: Plan a care reminder
       """
     And the response errors should not include "plantInstanceIds.1"
     And no reminder should be stored with id "5e000000-0000-4000-8000-000000000115"
+
+  Scenario Outline: Plan the <type> of <target>
+    Given a crop exists in the bed
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      { "id": "5e000000-0000-4000-8000-000000000121", <on>, "type": "<type>", "scheduledDate": "2026-12-20" }
+      """
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { <on>, "type": "<type>", "status": "pending" }
+      """
+    And the stored reminder "5e000000-0000-4000-8000-000000000121" should hold no null
+
+    Examples:
+      | type            | target            | on                                                                     |
+      | weeding         | a whole bed       | "scope": "bed", "bedId": "<bedId>"                                     |
+      | weeding         | one crop as a set | "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>"] |
+      | mulching        | a whole bed       | "scope": "bed", "bedId": "<bedId>"                                     |
+      | mulching        | one crop as a set | "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>"] |
+      | staking         | a whole bed       | "scope": "bed", "bedId": "<bedId>"                                     |
+      | staking         | one crop as a set | "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>"] |
+      | soilPreparation | a whole bed       | "scope": "bed", "bedId": "<bedId>"                                     |
+      | soilPreparation | one crop as a set | "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>"] |
+      | thinning        | a whole bed       | "scope": "bed", "bedId": "<bedId>"                                     |
+      | thinning        | one crop as a set | "scope": "crops", "bedId": "<bedId>", "plantInstanceIds": ["<cropId>"] |
+
+  Scenario: Plan a thinning for several crops
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And 2 growing crops "carrots" sown on "2026-03-10" grow in bed "North"
+    When I plan a thinning reminder with id "5e000000-0000-4000-8000-000000000125" on "2026-12-20" for the crops "carrots" of bed "North"
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    And the response reminder should hold the crops "carrots" in order
+
+  Scenario: Plan a sowing for a bed without crops
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      {
+        "id": "5e000000-0000-4000-8000-000000000122",
+        "scope": "bed",
+        "bedId": "<bedId>",
+        "type": "sowing",
+        "scheduledDate": "2026-12-20"
+      }
+      """
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      {
+        "scope": "bed",
+        "bedId": "<bedId>",
+        "type": "sowing",
+        "status": "pending"
+      }
+      """
+    And the stored reminder "5e000000-0000-4000-8000-000000000122" should hold no null
+
+  Scenario: Plan a sowing for a bed with crops
+    Given a crop exists in the bed
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      {
+        "id": "5e000000-0000-4000-8000-000000000123",
+        "scope": "bed",
+        "bedId": "<bedId>",
+        "type": "sowing",
+        "scheduledDate": "2026-12-20"
+      }
+      """
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      {
+        "scope": "bed",
+        "bedId": "<bedId>",
+        "type": "sowing",
+        "status": "pending"
+      }
+      """
+    And the stored reminder "5e000000-0000-4000-8000-000000000123" should hold no null
+
+  Scenario: Refuse planning a sowing for crops
+    Given a crop exists in the bed
+    When I send a POST user request to "/api/v1/reminders" with body
+      """
+      {
+        "id": "5e000000-0000-4000-8000-000000000124",
+        "scope": "crops",
+        "bedId": "<bedId>",
+        "plantInstanceIds": ["<cropId>"],
+        "type": "sowing",
+        "scheduledDate": "2026-12-20"
+      }
+      """
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "errors": { "scope": "does not fit: a sowing needs the scope bed" } }
+      """
+    And no reminder should be stored with id "5e000000-0000-4000-8000-000000000124"
+

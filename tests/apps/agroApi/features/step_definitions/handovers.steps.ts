@@ -112,6 +112,7 @@ const cropIn = (world: AgroWorld, row: Row): SeededCrop => ({
   ...whenGiven(row.boughtOn, (boughtOn) => ({ boughtOn })),
   ...whenGiven(row.arrivedOn, (arrivedOn) => ({ arrivedOn })),
   ...whenGiven(row.version, (version) => ({ version: Number(version) })),
+  ...(row.sownHere === 'yes' && { sownHere: true }),
   isSowingEstimated: row.estimated === 'yes'
 });
 

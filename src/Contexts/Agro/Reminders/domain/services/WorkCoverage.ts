@@ -2,7 +2,12 @@ import type { CalendarDate } from '../../../../../shared/domain/value-objects/Ca
 import type { BedId } from '../../../Beds/domain/BedId.js';
 import type { PlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
 import type { PlantId } from '../../../Plants/domain/PlantId.js';
-import type { LoggedAction, WorkedCrop, WorkPlace } from '../LoggedAction.js';
+import {
+  isMove,
+  type LoggedAction,
+  type WorkedCrop,
+  type WorkPlace
+} from '../LoggedAction.js';
 import type { ReminderTarget } from '../value-objects/ReminderTarget.js';
 
 type CropGroup = readonly PlantInstanceId[];
@@ -79,7 +84,7 @@ export class WorkCoverage {
 
     return withoutRepeats([
       ...this.placesCoveringBed(target.bedId, groups, action.date),
-      ...(action.type === 'transplant' ? [] : groups.flatMap(placesNaming))
+      ...(isMove(action.type) ? [] : groups.flatMap(placesNaming))
     ]);
   }
 
@@ -91,7 +96,7 @@ export class WorkCoverage {
   ): boolean {
     const isElsewhere =
       target.scope === 'bed' &&
-      (action.type === 'transplant' || action.bedId !== target.bedId);
+      (isMove(action.type) || action.bedId !== target.bedId);
 
     return (
       !isElsewhere &&

@@ -1,4 +1,5 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderPrimitives } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
 import type { PlannedReminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderProps.js';
@@ -83,6 +84,86 @@ describe('Reminder', () => {
       );
 
       expect(reminder.notes).toBe('deep soak');
+    });
+  });
+
+  describe('the kinds of work and their targets', () => {
+    const newTypes = [
+      'weeding',
+      'mulching',
+      'staking',
+      'soilPreparation',
+      'thinning',
+      'prickingOut',
+      'sowing'
+    ] as const;
+    const planFor = (type: ReminderType, target: ReminderTarget): Reminder =>
+      Reminder.plan(
+        {
+          id: randomReminderId(),
+          userId: randomUserId(),
+          target,
+          type,
+          scheduledDate: day('2026-12-10')
+        },
+        ACTOR,
+        AT
+      );
+    const someCrops = (): ReminderTarget =>
+      ReminderTarget.fromPrimitives({
+        scope: 'crops',
+        bedId: randomBedId(),
+        plantInstanceIds: [randomPlantInstanceId(), randomPlantInstanceId()]
+      });
+
+    it.each(newTypes)('should plan a %s of a whole bed', (type) => {
+      const reminder = planFor(type, ReminderTarget.bed(randomBedId()));
+
+      expect(reminder.type).toBe(type);
+      expect(reminder.target.scope).toBe('bed');
+    });
+
+    it.each(newTypes.filter((type) => type !== 'sowing'))(
+      'should plan a %s of a set of crops',
+      (type) => {
+        const reminder = planFor(type, someCrops());
+
+        expect(reminder.type).toBe(type);
+        expect(reminder.target.scope).toBe('crops');
+      }
+    );
+
+    it('should refuse a sowing of a set of crops', () => {
+      expect(
+        invalidArgumentErrorsOf(() => planFor('sowing', someCrops()))
+      ).toHaveProperty('scope');
+    });
+
+    it('should refuse a stored sowing that names crops', () => {
+      expect(
+        invalidArgumentErrorsOf(() =>
+          ReminderMother.pendingForCrop({ type: 'sowing' })
+        )
+      ).toHaveProperty('scope');
+    });
+
+    it('should refuse the change of a reminder with crops into a sowing', () => {
+      const reminder = ReminderMother.pendingForCrop({ type: 'thinning' });
+
+      expect(
+        Object.keys(
+          invalidArgumentErrorsOf(() => reminder.retype('sowing', ACTOR, AT))
+        )
+      ).toEqual(['type']);
+      expect(reminder.type).toBe('thinning');
+    });
+
+    it('should change a reminder of a whole bed into a sowing', () => {
+      const reminder = ReminderMother.ofType('soilPreparation');
+
+      reminder.retype('sowing', ACTOR, AT);
+
+      expect(reminder.type).toBe('sowing');
     });
   });
 
@@ -643,7 +724,14 @@ describe('Reminder', () => {
       ['harvest', true],
       ['fertilization', false],
       ['rotation', false],
-      ['transplant', false]
+      ['transplant', false],
+      ['weeding', false],
+      ['mulching', false],
+      ['staking', true],
+      ['soilPreparation', false],
+      ['thinning', true],
+      ['prickingOut', false],
+      ['sowing', false]
     ] as const)(
       'says whether %s needs a crop in the bed',
       (type, needsCrop) => {

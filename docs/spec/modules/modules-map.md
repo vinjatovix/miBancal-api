@@ -101,7 +101,7 @@ Rules:
 
 Rules:
 
-- append-only: an entry is recorded once and never edited. The owner of the garden deletes it, or the editor who recorded it, except an entry of a handover, which only the owner deletes
+- append-only: an entry is recorded once and never edited through user endpoints; only the application modifies a sowing entry when its crops follow the crop or an author name is erased. The owner of the garden deletes it, or the editor who recorded it, except an entry of a handover, which only the owner deletes
 - every entry references a Bed; it references a PlantInstance only with scope `instance`, and several of that bed with scope `crops`
 - no domain mutation
 

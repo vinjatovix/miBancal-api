@@ -24,4 +24,6 @@ export type MongoBedDocument = {
   deleted: boolean;
   deletedAt?: string;
   version: number;
+  /** Only serialises the changes of the sowings of the bed; never answered. */
+  sowingsRevision?: number;
 };

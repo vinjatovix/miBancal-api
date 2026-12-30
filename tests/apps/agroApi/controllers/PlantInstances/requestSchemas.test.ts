@@ -180,6 +180,56 @@ describe('plant instance request schemas', () => {
       ).resolves.toBeUndefined();
     });
 
+    it.each([
+      [
+        'a placement with true',
+        placePlantInstanceRequest,
+        { body: sowing },
+        true
+      ],
+      [
+        'a placement with false',
+        placePlantInstanceRequest,
+        { body: sowing },
+        false
+      ],
+      [
+        'an update with true',
+        updatePlantInstanceRequest,
+        { params, body: {} },
+        true
+      ],
+      [
+        'an update with false',
+        updatePlantInstanceRequest,
+        { params, body: {} },
+        false
+      ]
+    ])('accepts sownHere in %s', async (_desc, request, valid, sownHere) => {
+      await expect(
+        validate(request, { ...valid, body: { ...valid.body, sownHere } })
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['a placement', placePlantInstanceRequest, { body: sowing }, null],
+      ['a placement', placePlantInstanceRequest, { body: sowing }, 'true'],
+      ['a placement', placePlantInstanceRequest, { body: sowing }, 1],
+      ['an update', updatePlantInstanceRequest, { params, body: {} }, null],
+      ['an update', updatePlantInstanceRequest, { params, body: {} }, 'true'],
+      ['an update', updatePlantInstanceRequest, { params, body: {} }, 1]
+    ])(
+      'refuses sownHere as %p in %s',
+      async (_case, request, valid, sownHere) => {
+        const errors = await errorsOf(request, {
+          ...valid,
+          body: { ...valid.body, sownHere }
+        });
+
+        expect(Object.keys(errors)).toEqual(['sownHere']);
+      }
+    );
+
     it.each(['seedLotId', 'holeId'])(
       'refuses a %s that is not a UUID when sowing',
       async (field) => {
@@ -425,7 +475,8 @@ describe('plant instance request schemas', () => {
       [{ reason: 'dead' }],
       [{ reason: 'mistake' }],
       [{ reason: 'not_germinated' }],
-      [{ reason: 'thinned' }]
+      [{ reason: 'thinned' }],
+      [{ reason: 'thinned', endedAt: '2026-09-15' }]
     ])('accepts %p', async (query) => {
       await expect(
         parsedQuery(deletePlantInstanceRequest, removal(query))
@@ -459,7 +510,7 @@ describe('plant instance request schemas', () => {
       expect(Object.keys(errors)).toEqual(['endedAt']);
     });
 
-    it.each(['mistake', 'not_germinated', 'thinned'])(
+    it.each(['mistake', 'not_germinated'])(
       'refuses an end day with the reason %s',
       async (reason) => {
         const errors = await errorsOf(

@@ -126,6 +126,16 @@ Feature: Crop history of a bed
             | crop | bed   | enteredAt  | endedAt | endReason      |
             | dud  | North | 2026-03-10 |         | not_germinated |
 
+    Scenario: A stored thinning without an end day is read as before
+        Given a growing crop "extra" sown on "2026-03-10" grows in bed "North" at 40, 20
+        And the crop "extra" was removed as thinned on "2026-03-25"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North>&filter[endReason][eq]=thinned"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the history should hold the stays:
+            | crop  | bed   | enteredAt  | endedAt | endReason |
+            | extra | North | 2026-03-10 |         | thinned   |
+
     Scenario Outline: A crop handed over to another person keeps its history <case>
         Given a growing crop "gift" sown on "2026-03-10" grows in bed "North" at 20, 20
         And the crop "gift" was handed over on "2026-05-12"

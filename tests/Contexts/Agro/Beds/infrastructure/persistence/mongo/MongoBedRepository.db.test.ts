@@ -1,5 +1,5 @@
 import { asClass } from 'awilix';
-import { Collection, type MongoClient } from 'mongodb';
+import { type ClientSession, Collection, type MongoClient } from 'mongodb';
 import { up as createBedLocationIdIndex } from '../../../../../../../migrations/scripts/20261105120000-bed-location-id-index.js';
 import { up as createBedsSoftDeletedIndex } from '../../../../../../../migrations/scripts/20261117120000-create-beds-soft-deleted-index.js';
 import { randomBedId } from '../../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
@@ -1079,6 +1079,88 @@ describe('MongoBedRepository', () => {
       ).rejects.toMatchObject({
         errors: { conflictType: 'concurrentModification', bedId: stale.id }
       });
+    });
+  });
+
+  describe('raiseSowingsRevision', () => {
+    const stored = (id: string) =>
+      client
+        .db()
+        .collection<MongoBedDocument>('beds')
+        .findOne({ _id: toMongoId(id) });
+
+    it('adds one to the beds of the owner, deleted ones included, and to no other', async () => {
+      const userId = randomUserId();
+      const [active, other] = [
+        BedFactory.create({ userId, version: 3 }),
+        BedFactory.create({ userId })
+      ];
+      const deleted = BedFactory.create({ userId });
+      deleted.markAsDeleted('gardener');
+      const foreign = BedFactory.create();
+      await repository.saveMany([active, other, deleted, foreign]);
+
+      await repository.raiseSowingsRevision(
+        [active.id, deleted.id, foreign.id],
+        userId
+      );
+      await repository.raiseSowingsRevision([active.id], userId);
+
+      expect(await stored(active.id)).toMatchObject({
+        sowingsRevision: 2,
+        version: 3
+      });
+      expect((await stored(deleted.id))?.sowingsRevision).toBe(1);
+      expect(await stored(other.id)).not.toHaveProperty('sowingsRevision');
+      expect(await stored(foreign.id)).not.toHaveProperty('sowingsRevision');
+    });
+
+    it('is kept by a later update and stays out of the bed that is read', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+      await repository.raiseSowingsRevision([bed.id], bed.userId);
+      const read = await findExisting(bed.id);
+      const current = bedDomainMapper.toPrimitives(read);
+
+      expect(current).toEqual(bedDomainMapper.toPrimitives(bed));
+
+      await repository.updateWithDiff(current, {
+        ...current,
+        name: 'North bed'
+      });
+
+      expect((await stored(bed.id))?.sowingsRevision).toBe(1);
+    });
+
+    it('lets only one of two open transactions add to a bed', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+      const [one, other] = [client.startSession(), client.startSession()];
+      const addIn = (session: ClientSession) =>
+        client
+          .db()
+          .collection<MongoBedDocument>('beds')
+          .updateOne(
+            { _id: toMongoId(bed.id) },
+            { $inc: { sowingsRevision: 1 } },
+            { session }
+          );
+
+      try {
+        one.startTransaction();
+        other.startTransaction();
+        await addIn(one);
+
+        await expect(addIn(other)).rejects.toMatchObject({
+          codeName: 'WriteConflict'
+        });
+        await one.commitTransaction();
+      } finally {
+        await one.endSession();
+        await other.endSession();
+      }
+
+      expect((await stored(bed.id))?.sowingsRevision).toBe(1);
     });
   });
 

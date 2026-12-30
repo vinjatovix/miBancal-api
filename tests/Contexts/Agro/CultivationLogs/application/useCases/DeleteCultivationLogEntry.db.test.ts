@@ -1,11 +1,9 @@
-import { asClass } from 'awilix';
-
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
-import { DeleteCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
+import type { DeleteCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
-import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import {
+  DomainConcurrentModificationException,
   DomainForbiddenException,
   DomainNotFoundException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
@@ -14,9 +12,14 @@ import {
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
-import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
+import { ForcedFailure } from '../../../LocationSharing/fixtures/StoredHandoverGarden.js';
 import { storedSharedGarden } from '../../../LocationSharing/fixtures/storedSharedGarden.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
+import {
+  pauseNext,
+  sowingComponents,
+  StoredSowingGarden
+} from '../../fixtures/StoredSowingGarden.js';
 
 describe('DeleteCultivationLogEntry with stored entries', () => {
   let context: DbTestContext;
@@ -42,18 +45,16 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
     context.db.collection('cultivation_log_entries').find().toArray();
 
   beforeAll(async () => {
-    context = await createDbTestContext({
-      ...gardenAccessComponents(),
-      cultivationLogEntryRepository: asClass(
-        MongoCultivationLogEntryRepository
-      ).singleton(),
-      deleteCultivationLogEntry: asClass(DeleteCultivationLogEntry)
-    });
+    context = await createDbTestContext(sowingComponents());
     useCase = context.container.resolve('deleteCultivationLogEntry');
   });
 
   beforeEach(async () => {
     await context.reset();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -140,5 +141,85 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
     await deleteAs(entry.userId, entry.id);
 
     expect(await documents()).toEqual([]);
+  });
+
+  describe('of a sowing', () => {
+    const CONFIRMED = { sownHere: true } as const;
+
+    const sownGarden = async () => {
+      const garden = await StoredSowingGarden.in(context);
+      const bed = await garden.addBed();
+      const [sown] = await garden.place(bed, garden.sownItems(1, '2026-06-10'));
+      const other = await garden.addCrop(bed, {
+        ...(sown && { sownAt: sown.sownAt })
+      });
+      const [entry] = await garden.sowings();
+      if (sown === undefined || entry === undefined) {
+        throw new TypeError('The garden has no sowing');
+      }
+
+      return { garden, sown, other, entry };
+    };
+
+    const confirmedIn = async (garden: StoredSowingGarden) =>
+      (await garden.activeCrops()).flatMap(({ id, sownHere }) =>
+        sownHere ? [id] : []
+      );
+
+    it('takes back also a crop that joined it while it was being deleted', async () => {
+      const { garden, other, entry } = await sownGarden();
+      const pause = pauseNext(context.container.resolve('unitOfWork'), 'run');
+      const deletion = garden.delete(entry);
+      await pause.reached;
+
+      await garden.change(other.id, CONFIRMED);
+      expect(await garden.sowings()).toHaveLength(1);
+      expect(await confirmedIn(garden)).toHaveLength(2);
+      pause.resume();
+      await deletion;
+
+      expect(await garden.sowings()).toEqual([]);
+      expect(await confirmedIn(garden)).toEqual([]);
+    });
+
+    it('refuses a confirmation until it ends, which then has a sowing of its own', async () => {
+      const { garden, other, entry } = await sownGarden();
+      const pause = pauseNext(
+        context.container.resolve('plantInstanceRepository'),
+        'takeBackSowings'
+      );
+      const deletion = garden.delete(entry);
+      await pause.reached;
+
+      await expect(garden.change(other.id, CONFIRMED)).rejects.toBeInstanceOf(
+        DomainConcurrentModificationException
+      );
+      pause.resume();
+      await deletion;
+      expect(await confirmedIn(garden)).toEqual([]);
+      await garden.change(other.id, CONFIRMED);
+
+      expect(
+        (await garden.sowings()).map(({ namedCropIds }) => namedCropIds)
+      ).toEqual([[other.id]]);
+      expect(await confirmedIn(garden)).toEqual([other.id]);
+    });
+
+    it('keeps the entry and the confirmations when it fails', async () => {
+      const { garden, entry } = await sownGarden();
+      const before = await garden.everythingStored();
+      const crops = context.container.resolve('plantInstanceRepository');
+      const takeBack = crops.takeBackSowings.bind(crops);
+      jest
+        .spyOn(crops, 'takeBackSowings')
+        .mockImplementation(async (...args) => {
+          await takeBack(...args);
+          throw new ForcedFailure();
+        });
+
+      await expect(garden.delete(entry)).rejects.toBeInstanceOf(ForcedFailure);
+
+      expect(await garden.everythingStored()).toEqual(before);
+    });
   });
 });

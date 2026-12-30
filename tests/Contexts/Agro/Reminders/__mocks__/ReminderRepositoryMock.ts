@@ -20,6 +20,7 @@ export class ReminderRepositoryMock
   private readonly listWithinMock = jest.fn();
   private readonly deleteMock = jest.fn();
   private readonly findPendingForBedMock = jest.fn();
+  private readonly findPendingWithCropsForBedMock = jest.fn();
   private readonly findPendingForCropsMock = jest.fn();
   private deleteOutcome: boolean | undefined;
 
@@ -98,6 +99,21 @@ export class ReminderRepositoryMock
       this.pendingOf(
         userId,
         (primitives) => primitives.scope === 'bed' && primitives.bedId === bedId
+      )
+    );
+  }
+
+  findPendingWithCropsForBed(
+    userId: string,
+    bedId: string
+  ): Promise<Reminder[]> {
+    this.findPendingWithCropsForBedMock(userId, bedId);
+
+    return Promise.resolve(
+      this.pendingOf(
+        userId,
+        (primitives) =>
+          primitives.scope === 'crops' && primitives.bedId === bedId
       )
     );
   }
@@ -187,6 +203,20 @@ export class ReminderRepositoryMock
 
   assertFindPendingForBedNotCalled(): void {
     expect(this.findPendingForBedMock).not.toHaveBeenCalled();
+  }
+
+  assertFindPendingWithCropsForBedHasBeenCalledWith(
+    userId: string,
+    bedId: string
+  ): void {
+    expect(this.findPendingWithCropsForBedMock).toHaveBeenCalledWith(
+      userId,
+      bedId
+    );
+  }
+
+  assertFindPendingWithCropsForBedNotCalled(): void {
+    expect(this.findPendingWithCropsForBedMock).not.toHaveBeenCalled();
   }
 
   assertFindPendingForCropsHasBeenCalledWith(

@@ -12,13 +12,16 @@ import type { PlantRepository } from '../../../Plants/domain/repositories/interf
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type {
   CropGrowthStatus,
+  CropSowing,
   PlantInstancePrimitives
 } from '../../domain/entities/types/index.js';
 import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import type { SowingLog } from '../interfaces/SowingLog.js';
 import type { SeedLotLookup } from '../queries/index.js';
+import { sowingChangesOf } from '../services/sowingChangesOf.js';
 import { checkSeedLots } from './assertSeedLotsMatch.js';
 import { atBatchItem } from './atBatchItem.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
@@ -40,6 +43,7 @@ export type UpdatePlantInstanceBatchItemInput = SeedingChangesInput & {
   growthStatus?: CropGrowthStatus | undefined;
   sownAt?: string | undefined;
   boughtSeedling?: BoughtSeedlingChangeInput;
+  sownHere?: boolean | undefined;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -78,6 +82,8 @@ export type UpdatePlantInstanceBatchDependencies = {
   cropSpatialService: CropSpatialService;
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
+  sowingLog: SowingLog;
+  clock: () => Date;
 };
 
 export class UpdatePlantInstanceBatch {
@@ -88,6 +94,8 @@ export class UpdatePlantInstanceBatch {
   private readonly cropSpatialService: CropSpatialService;
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
+  private readonly sowingLog: SowingLog;
+  private readonly clock: () => Date;
 
   constructor({
     gardenAccess,
@@ -96,7 +104,9 @@ export class UpdatePlantInstanceBatch {
     plantInstanceRepository,
     cropSpatialService,
     seedLotLookup,
-    unitOfWork
+    unitOfWork,
+    sowingLog,
+    clock
   }: UpdatePlantInstanceBatchDependencies) {
     this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
@@ -105,6 +115,8 @@ export class UpdatePlantInstanceBatch {
     this.cropSpatialService = cropSpatialService;
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
+    this.sowingLog = sowingLog;
+    this.clock = clock;
   }
 
   async execute(
@@ -183,16 +195,18 @@ export class UpdatePlantInstanceBatch {
       });
     }
 
-    const at = new Date();
+    const at = this.clock();
     const beforeAndAfter: Array<{
       current: PlantInstancePrimitives;
       updated: PlantInstancePrimitives;
       crop: PlantInstance;
+      sowingBefore: CropSowing | undefined;
     }> = [];
 
     for (const [index, item] of input.items.entries()) {
       const crop = cropsMap.get(createPlantInstanceId(item.id))!;
       const currentPrimitives = crop.toPrimitives();
+      const sowingBefore = crop.sowing;
 
       if (item.position !== undefined) {
         crop.moveTo(
@@ -210,6 +224,7 @@ export class UpdatePlantInstanceBatch {
             notes: item.notes,
             sownAt: sowingDays[index],
             boughtSeedling: seedlingChanges[index],
+            sownHere: item.sownHere,
             ...seedingChanges[index]
           },
           user.username,
@@ -221,12 +236,14 @@ export class UpdatePlantInstanceBatch {
       beforeAndAfter.push({
         current: currentPrimitives,
         updated: updatedPrimitives,
-        crop
+        crop,
+        sowingBefore
       });
     }
 
-    const outcomes: WriteOutcome[] = [];
-    await this.unitOfWork.run(async () => {
+    const sowings = sowingChangesOf(beforeAndAfter);
+    const outcomes = await this.unitOfWork.run(async () => {
+      const written: WriteOutcome[] = [];
       await this.bedRepository.conditionalIncrementVersion(bed.id, bed.version);
       // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
       for (const { current, updated } of beforeAndAfter) {
@@ -234,8 +251,18 @@ export class UpdatePlantInstanceBatch {
           current,
           updated
         );
-        outcomes.push(outcome);
+        written.push(outcome);
       }
+      if (sowings.length > 0) {
+        await this.sowingLog.follow({
+          ownerId,
+          actor: user.username,
+          at,
+          crops: sowings
+        });
+      }
+
+      return written;
     });
 
     beforeAndAfter.forEach(({ crop }, index) => {

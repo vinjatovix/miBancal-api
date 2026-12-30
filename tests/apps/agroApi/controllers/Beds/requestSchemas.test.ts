@@ -503,6 +503,24 @@ describe('Bed requestSchemas', () => {
         }
       );
 
+      it.each([true, false])('accepts sownHere as %s', async (sownHere) => {
+        const { body } = await parsedOf(copyBedRequest, {
+          params: bedParams(),
+          body: { includeCrops: true, sownHere, copies: buildCopies(1) }
+        });
+
+        expect(body).toMatchObject({ sownHere });
+      });
+
+      it.each([null, 'true'])('rejects sownHere as %p', async (sownHere) => {
+        const errors = await errorsOf(copyBedRequest, {
+          params: bedParams(),
+          body: { includeCrops: true, sownHere, copies: buildCopies(1) }
+        });
+
+        expect(Object.keys(errors)).toEqual(['sownHere']);
+      });
+
       it.each([0, 21])('rejects %i copies', async (count) => {
         const errors = await errorsOf(copyBedRequest, {
           params: bedParams(),

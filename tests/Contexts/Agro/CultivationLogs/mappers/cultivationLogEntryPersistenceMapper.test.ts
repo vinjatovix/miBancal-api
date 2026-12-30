@@ -87,19 +87,34 @@ describe('cultivationLogEntryPersistenceMapper', () => {
     expect(mapper.toMongoDocument(entry).plantId).toEqual(toMongoId(plantId));
   });
 
-  it('stores the two beds of a transplant as UUID binaries', () => {
+  it.each([
+    { type: 'transplant', scope: 'instance' },
+    { type: 'prickingOut', scope: 'crops' }
+  ] as const)('stores the two beds of a $type as UUID binaries', (kind) => {
     const fromBedId = randomBedId();
     const toBedId = randomBedId();
-    const entry = CultivationLogEntryMother.of(
-      { type: 'transplant', scope: 'instance' },
-      { details: { fromBedId, toBedId } }
-    );
+    const entry = CultivationLogEntryMother.of(kind, {
+      details: { fromBedId, toBedId }
+    });
 
     expect(mapper.toMongoDocument(entry).details).toEqual({
       fromBedId: toMongoId(fromBedId),
       toBedId: toMongoId(toBedId)
     });
   });
+
+  it.each(CultivationLogEntryMother.KINDS)(
+    'stores no null in a $type with scope $scope',
+    (kind) => {
+      for (const level of ['minimum', 'full'] as const) {
+        const document = mapper.toMongoDocument(
+          CultivationLogEntryMother.of(kind, {}, level)
+        );
+
+        expect(JSON.stringify(document)).not.toContain('null');
+      }
+    }
+  );
 
   it('stores the location that a crop left as a UUID binary and reads it back', () => {
     const entry = CultivationLogEntryMother.betweenLocations({ version: 1 });
@@ -168,5 +183,48 @@ describe('cultivationLogEntryPersistenceMapper', () => {
     expect(document).not.toHaveProperty('plantId');
     expect(document).not.toHaveProperty('details');
     expect(document).not.toHaveProperty('notes');
+  });
+
+  it.each([
+    'watering',
+    'fertilization',
+    'pruning',
+    'harvest',
+    'treatment',
+    'transplant',
+    'recovery',
+    'handover'
+  ] as const)(
+    'reads an earlier stored %s entry with the same content and writing nothing',
+    (type) => {
+      const entry = CultivationLogEntryMother.of(
+        { type, scope: type === 'transplant' ? 'instance' : 'bed' },
+        {},
+        'minimum'
+      );
+      const document = mapper.toMongoDocument(entry);
+
+      const restored = mapper.fromMongoDocument(document);
+
+      expect(restored.toPrimitives()).toStrictEqual(entry.toPrimitives());
+      expect(mapper.toMongoDocument(restored)).toStrictEqual(document);
+    }
+  );
+
+  it('reads an earlier stored transplant to a seedbed as a transplant with the same content and writing nothing', () => {
+    const fromBedId = randomBedId();
+    const toSeedbedId = randomBedId();
+    const entry = CultivationLogEntryMother.of(
+      { type: 'transplant', scope: 'instance' },
+      { details: { fromBedId, toBedId: toSeedbedId } },
+      'minimum'
+    );
+    const document = mapper.toMongoDocument(entry);
+
+    const restored = mapper.fromMongoDocument(document);
+
+    expect(restored.type).toBe('transplant');
+    expect(restored.toPrimitives()).toStrictEqual(entry.toPrimitives());
+    expect(mapper.toMongoDocument(restored)).toStrictEqual(document);
   });
 });

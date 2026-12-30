@@ -202,7 +202,10 @@ const buildReminderConsumers = (): DomainEventConsumer[] => {
   const loggedWorkLedger = new LoggedWorkLedger(shared);
 
   return [
-    new DismissRemindersOnCropRemovedConsumer(shared),
+    new DismissRemindersOnCropRemovedConsumer({
+      ...shared,
+      plantInstanceRepository: plantInstanceRepository()
+    }),
     new DismissRemindersOnBedDeletedConsumer({
       ...shared,
       plantInstanceRepository: plantInstanceRepository()
@@ -685,7 +688,8 @@ Given(
           fromBedId: named(this, fromBed),
           toBedId: named(this, toBed),
           transplantedAt,
-          transplantedBy: 'gardener'
+          transplantedBy: 'gardener',
+          toSeedbed: false
         },
         suite().clock.now()
       )

@@ -360,6 +360,63 @@ Feature: Account deletion
       | cultivation-log-entries |
       | users/me/export         |
 
+  Scenario Outline: The erasure of an editor takes their name from <kind> and leaves the entry
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the location "Huerta" has a bed named "Sur"
+    And a family exists
+    And a plant with min spacing 10 exists
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the cultivation log of the gardener "lucia" holds:
+      | name    | type   | bed   | crops  | location | author | from   |
+      | trabajo | <type> | Norte | Tomate | Huerta   | marta  | <from> |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "marta" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    And the gardener "lucia" is signed in
+    When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<trabajo>"
+    Then the response status code should be 200
+    And the response body should contain
+      """
+      { "type": "<type>", "recordedBy": "deleted-account-holder" }
+      """
+    And response matches OpenAPI contract
+
+    Examples:
+      | kind         | type        | from |
+      | sowing       | sowing      |      |
+      | thinning     | thinning    |      |
+      | pricking out | prickingOut | Sur  |
+
+  Scenario: The erasure of an owner deletes the automatic entries recorded by an editor
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the location "Huerta" has a bed named "Sur"
+    And a family exists
+    And a plant with min spacing 10 exists
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the cultivation log of the gardener "lucia" holds:
+      | name    | type        | bed   | crops  | location | author | from |
+      | siembra | sowing      | Norte | Tomate | Huerta   | marta  |      |
+      | raleo   | thinning    | Norte | Tomate | Huerta   | marta  |      |
+      | repique | prickingOut | Norte | Tomate | Huerta   | marta  | Sur  |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/cultivation-log-entries"
+    Then the response status code should be 200
+    And the response body should identify none of "Huerta, Norte, siembra, raleo, repique"
+    And response matches OpenAPI contract
+
   Scenario: Stored change events expire after 90 days, the erasure deadline
     When the indexes of the migrated "outbox" collection are read
     Then the index "outbox_createdAt_ttl" should expire documents after 90 days, the erasure deadline

@@ -153,6 +153,7 @@ const copyItemSchema = z
 const copyBedBody = z
   .object({
     includeCrops: z.boolean(),
+    sownHere: z.boolean().exactOptional(),
     copies: z
       .array(copyItemSchema)
       .min(1)

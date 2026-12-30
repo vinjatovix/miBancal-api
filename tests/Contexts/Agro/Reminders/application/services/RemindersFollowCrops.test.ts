@@ -80,10 +80,21 @@ describe('RemindersFollowCrops', () => {
     return reminder;
   };
 
-  const follow = (moved: readonly PlantInstance[]): Promise<void> =>
+  type FollowTarget =
+    | PlantInstance
+    | { readonly crop: PlantInstance; readonly toSeedbed: boolean };
+
+  const follow = (
+    moved: readonly FollowTarget[],
+    defaultToSeedbed: boolean = false
+  ): Promise<void> =>
     service.follow({
       ownerId,
-      cropIds: moved.map(({ id }) => id),
+      crops: moved.map((item) =>
+        'crop' in item
+          ? { id: item.crop.id, toSeedbed: item.toSeedbed }
+          : { id: item.id, toSeedbed: defaultToSeedbed }
+      ),
       on: CalendarDate.parse(DAY, 'day'),
       at: AT
     });
@@ -443,6 +454,55 @@ describe('RemindersFollowCrops', () => {
       await follow(held);
 
       expect(storedAs(reminder)).toMatchObject(PENDING);
+    });
+
+    it('leaves pending in the new bed a transplant reminder when its crops moved to a seedbed', async () => {
+      const held = [movedTo(other), movedTo(other)];
+      const reminder = transplantDue(held, DAY);
+
+      await follow(held, true);
+
+      expect(storedAs(reminder)).toMatchObject({
+        bedId: other,
+        status: 'pending'
+      });
+    });
+
+    it('completes only the part that went to a garden bed when some went to a seedbed', async () => {
+      const toGarden = [movedTo(other), movedTo(other)];
+      const toSeedbed = [movedTo(third), movedTo(third)];
+      const reminder = transplantDue([...toGarden, ...toSeedbed], DAY);
+
+      await follow([
+        ...toGarden.map((crop) => ({ crop, toSeedbed: false })),
+        ...toSeedbed.map((crop) => ({ crop, toSeedbed: true }))
+      ]);
+
+      expect((await all()).map(({ bedId, status }) => [bedId, status])).toEqual(
+        [
+          [other, 'completed'],
+          [third, 'pending']
+        ]
+      );
+      expect(storedAs(reminder)).toMatchObject({
+        bedId: other,
+        status: 'completed'
+      });
+    });
+
+    it('never completes a reminder to prick out, even when due and moved to a seedbed', async () => {
+      const held = [movedTo(other), movedTo(other)];
+      const reminder = reminderFor(held, {
+        type: 'prickingOut',
+        scheduledDate: DAY
+      });
+
+      await follow(held, true);
+
+      expect(storedAs(reminder)).toMatchObject({
+        bedId: other,
+        status: 'pending'
+      });
     });
   });
 

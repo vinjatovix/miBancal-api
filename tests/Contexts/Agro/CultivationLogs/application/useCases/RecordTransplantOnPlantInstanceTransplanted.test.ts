@@ -23,6 +23,7 @@ describe('RecordTransplantOnPlantInstanceTransplanted', () => {
       ownerId: '01a29fc8-f176-7689-9023-4c0d0b4af870',
       fromBedId: '01a29fc8-f176-7689-9023-5dd1db0c5536',
       toBedId: '01a29fc8-f176-7689-9023-517d214ebdf3',
+      toSeedbed: false,
       transplantedAt: '2026-11-01',
       transplantedBy: 'test-user'
     });
@@ -44,5 +45,21 @@ describe('RecordTransplantOnPlantInstanceTransplanted', () => {
         }
       })
     );
+  });
+
+  it('writes nothing when the move is to a seedbed', async () => {
+    const event = new PlantInstanceTransplanted({
+      plantInstanceId: '01a29fc8-f180-7554-bf58-6dd2dba8da5c',
+      ownerId: '01a29fc8-f176-7689-9023-4c0d0b4af870',
+      fromBedId: '01a29fc8-f176-7689-9023-5dd1db0c5536',
+      toBedId: '01a29fc8-f176-7689-9023-517d214ebdf3',
+      toSeedbed: true,
+      transplantedAt: '2026-11-01',
+      transplantedBy: 'test-user'
+    });
+
+    await useCase.execute(event);
+
+    expect(executeMock).not.toHaveBeenCalled();
   });
 });

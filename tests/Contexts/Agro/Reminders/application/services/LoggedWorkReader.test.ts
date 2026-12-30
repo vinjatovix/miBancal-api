@@ -323,22 +323,36 @@ describe('LoggedWorkReader', () => {
       expect(inTheBed).toHaveBeenCalledTimes(1);
     });
 
-    it('does not read the reminders of the bed for a transplant', async () => {
-      const crop = cropHere();
-      forBed({ type: 'transplant' });
-      const ofTheCrop = forCrops([crop], { type: 'transplant' });
+    it.each([
+      [
+        'transplant',
+        (crop: PlantInstance) =>
+          CultivationLogEntryMother.of(
+            { type: 'transplant', scope: 'instance' },
+            { userId, bedId, plantInstanceId: crop.id, date: WORK_DAY }
+          )
+      ],
+      [
+        'prickingOut',
+        (crop: PlantInstance) =>
+          CultivationLogEntryMother.of(
+            { type: 'prickingOut', scope: 'crops' },
+            { userId, bedId, plantInstanceIds: [crop.id], date: WORK_DAY }
+          )
+      ]
+    ] as const)(
+      'does not read the reminders of the bed for a %s',
+      async (type, entryFor) => {
+        const crop = cropHere();
+        forBed({ type });
+        const ofTheCrop = forCrops([crop], { type });
 
-      const work = await reader.read(
-        CultivationLogEntryMother.of(
-          { type: 'transplant', scope: 'instance' },
-          { userId, bedId, plantInstanceId: crop.id, date: WORK_DAY }
-        ),
-        userId
-      );
+        const work = await reader.read(entryFor(crop), userId);
 
-      expect(idsOf(work.pending)).toEqual([ofTheCrop.id]);
-      expect(idsOf(work.crops)).toEqual([crop.id]);
-    });
+        expect(idsOf(work.pending)).toEqual([ofTheCrop.id]);
+        expect(idsOf(work.crops)).toEqual([crop.id]);
+      }
+    );
 
     it.each(['a set', 'a bed'] as const)(
       'reads in one query the other crops that the reminders hold, for %s',

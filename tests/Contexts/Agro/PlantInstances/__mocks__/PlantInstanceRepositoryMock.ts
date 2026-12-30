@@ -1,5 +1,6 @@
 import type { PlantInstance } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
+  CropEndReason,
   isPresenceEnd,
   PlantInstanceLifecycleStatus,
   type PlantInstancePrimitives
@@ -109,6 +110,32 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
       })
     );
     return Promise.resolve('written');
+  }
+
+  takeBackSowings(
+    ids: readonly string[],
+    userId: string,
+    { by, at }: { by: string; at: Date }
+  ): Promise<void> {
+    for (const crop of this.storage.values()) {
+      const { sownHere, ...primitives } = crop.toPrimitives();
+      if (
+        sownHere &&
+        ids.includes(crop.id) &&
+        crop.userId === userId &&
+        crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+      ) {
+        this.storage.set(
+          crop.id,
+          plantInstanceDomainMapper.fromPrimitives({
+            ...primitives,
+            metadata: { ...primitives.metadata, updatedAt: at, updatedBy: by },
+            version: primitives.version + 1
+          })
+        );
+      }
+    }
+    return Promise.resolve();
   }
 
   readonly anyOwnerQueries: string[][] = [];
@@ -257,6 +284,24 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
             c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
         )
         .map(detached)
+    );
+  }
+
+  hasCropRemovedAsThinnedSince(
+    bedId: string,
+    userId: string,
+    since: Date
+  ): Promise<boolean> {
+    const sinceIso = since.toISOString();
+    return Promise.resolve(
+      Array.from(this.storage.values()).some(
+        (crop) =>
+          crop.userId === userId &&
+          crop.bedId === bedId &&
+          crop.endReason === CropEndReason.THINNED &&
+          crop.removedAt !== undefined &&
+          crop.removedAt.toISOString() >= sinceIso
+      )
     );
   }
 

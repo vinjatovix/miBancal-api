@@ -1,6 +1,7 @@
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedType } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
 import type { CropMove } from '../../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/CropMoveFollower.js';
+import type { PrickingOutReport } from '../../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/PrickingOutLog.js';
 import {
   TransplantPlantInstances,
   type TransplantPlantInstanceItemInput
@@ -33,6 +34,7 @@ import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
+import { PrickingOutLogMock } from '../../__mocks__/PrickingOutLogMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 const DAY = '2026-04-15';
@@ -43,6 +45,7 @@ describe('TransplantPlantInstances', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
+  let prickingOutLog: PrickingOutLogMock;
   let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
   let follow: jest.Mock<Promise<void>, [CropMove]>;
   let useCase: TransplantPlantInstances;
@@ -114,6 +117,8 @@ describe('TransplantPlantInstances', () => {
     plant = PlantFactory.withMinSpacing(20);
     plantRepository.addToStorage(plant);
 
+    prickingOutLog = new PrickingOutLogMock();
+
     useCase = new TransplantPlantInstances({
       gardenAccess: gardenAccessOver({
         bedRepository,
@@ -124,6 +129,7 @@ describe('TransplantPlantInstances', () => {
       plantInstanceRepository,
       cropSpatialService: spatialService,
       cropMoveFollower: { follow },
+      prickingOutLog,
       unitOfWork,
       eventBus
     });
@@ -451,7 +457,10 @@ describe('TransplantPlantInstances', () => {
       const [move] = follow.mock.calls[0]!;
       expect(move).toMatchObject({
         ownerId: user.id,
-        cropIds: crops.map(({ id }) => id)
+        crops: [
+          { id: crops[0]!.id, toSeedbed: targetA.isSeedbed() },
+          { id: crops[1]!.id, toSeedbed: targetB.isSeedbed() }
+        ]
       });
       expect(move.on.toString()).toBe(DAY);
       const [events] = publish.mock.calls[0]!;
@@ -470,6 +479,62 @@ describe('TransplantPlantInstances', () => {
         transplant([itemFor(crop, bed(), { x: 500, y: 50 })])
       ).rejects.toThrow(DomainConflictException);
       expect(follow).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('recording prickings out', () => {
+    it('gives the port only the moves to a seedbed, once, inside the unit of work', async () => {
+      const origin = bed();
+      const gardenBed = bed('raised_bed');
+      const seedbed = bed('seedbed');
+      const toGarden = cropIn(origin, 10, 10);
+      const toSeedbed = cropIn(origin, 60, 60);
+
+      const record = jest
+        .fn<Promise<void>, [PrickingOutReport]>()
+        .mockResolvedValue();
+      const tracedRecord = unitOfWork.trace('prickingOut', record);
+      prickingOutLog.record = tracedRecord;
+
+      await transplant([
+        itemFor(toGarden, gardenBed),
+        itemFor(toSeedbed, seedbed)
+      ]);
+
+      expect(record).toHaveBeenCalledTimes(1);
+      const [report] = record.mock.calls[0]!;
+      expect(report).toMatchObject({
+        ownerId: user.id,
+        actor: user.username,
+        crops: [
+          {
+            id: toSeedbed.id,
+            plantId: toSeedbed.plantId,
+            fromBedId: origin.id,
+            toBedId: seedbed.id
+          }
+        ]
+      });
+      expect(report.on.toString()).toBe(DAY);
+      expect(
+        unitOfWork.tracedCalls.find(({ name }) => name === 'prickingOut')
+          ?.insideUnit
+      ).toBe(true);
+    });
+
+    it('moves nothing when the port fails', async () => {
+      const origin = bed();
+      const seedbed = bed('seedbed');
+      const crop = cropIn(origin, 10, 10);
+
+      prickingOutLog.record = jest
+        .fn()
+        .mockRejectedValue(new Error('Log write failed'));
+
+      await expect(transplant([itemFor(crop, seedbed)])).rejects.toThrow(
+        'Log write failed'
+      );
+      expect(plantInstanceRepository.getStored(crop.id)?.bedId).toBe(origin.id);
     });
   });
 

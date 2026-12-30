@@ -93,6 +93,13 @@ export class PlantInstanceMother {
       endReason: reason
     };
 
+    if (reason === CropEndReason.THINNED) {
+      return {
+        ...removal,
+        endedAt: CalendarDate.parse(endedAt, 'endedAt')
+      };
+    }
+
     if (isPresenceEnd(reason)) return removal;
 
     return {
@@ -123,6 +130,10 @@ export class PlantInstanceMother {
       holeId: createHoleId(random.uuid()),
       ...overrides
     });
+  }
+
+  static sownHere(overrides: Partial<PlantInstanceProps> = {}): PlantInstance {
+    return this.create({ sownHere: true, ...overrides });
   }
 
   static germinatedOn(day: string): CalendarDate {

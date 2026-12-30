@@ -69,6 +69,12 @@ export interface BedRepository {
    * environment is set when present and never removed.
    */
   updateCanvasStates(beds: readonly Bed[]): Promise<void>;
+  /**
+   * Adds 1 to a counter of each bed of the owner, deleted ones included, so
+   * that two units of work over the sowings of one bed cannot both commit. The
+   * version of the bed does not change.
+   */
+  raiseSowingsRevision(ids: readonly string[], userId: string): Promise<void>;
   /** Inserts multiple beds using the unit of work session; a duplicate key throws a domain conflict like save. */
   saveMany(beds: Bed[]): Promise<void>;
   /** Returns the subset of `ids` that already exist in storage, belonging to any user and deleted ones included. */

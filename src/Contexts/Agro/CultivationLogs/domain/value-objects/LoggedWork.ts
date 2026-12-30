@@ -8,8 +8,11 @@ import {
   FERTILIZATION_METHODS,
   type FertilizationDetails,
   HANDOVER_DIRECTIONS,
+  MULCH_MATERIALS,
+  type NoDetails,
   PRUNING_INTENSITIES,
   PRUNING_KINDS,
+  SOIL_PREPARATION_METHODS,
   type TransplantDetails,
   TREATMENT_TARGETS,
   type TreatmentTarget,
@@ -56,7 +59,7 @@ const doseOf = (
   ...optionalDetail(given, 'concentration', concentrationOf)
 });
 
-const transplantOf = (given: UncheckedDetails): TransplantDetails => {
+const bedChangeOf = (given: UncheckedDetails): TransplantDetails => {
   const fromBedId = identifierAt(
     createBedId,
     given.fromBedId,
@@ -67,6 +70,16 @@ const transplantOf = (given: UncheckedDetails): TransplantDetails => {
   return fromBedId === toBedId
     ? rejectField(pathOf('toBedId'), 'must differ from fromBedId')
     : { fromBedId, toBedId };
+};
+
+const WITHOUT_DETAILS: DetailsSpec<NoDetails> = {
+  keys: [],
+  parse: () => ({})
+};
+
+const BED_CHANGE: DetailsSpec<TransplantDetails> = {
+  keys: ['fromBedId', 'toBedId'],
+  parse: bedChangeOf
 };
 
 const DETAILS_BY_TYPE: {
@@ -110,10 +123,7 @@ const DETAILS_BY_TYPE: {
       ...optionalDetail(given, 'anomalySlug', slugAt)
     })
   },
-  transplant: {
-    keys: ['fromBedId', 'toBedId'],
-    parse: transplantOf
-  },
+  transplant: BED_CHANGE,
   recovery: {
     keys: ['anomalySlug'],
     parse: (given) => ({
@@ -129,7 +139,26 @@ const DETAILS_BY_TYPE: {
         pathOf('direction')
       )
     })
-  }
+  },
+  weeding: WITHOUT_DETAILS,
+  mulching: {
+    keys: ['material'],
+    parse: (given) =>
+      optionalDetail(given, 'material', (value, path) =>
+        choiceAt(MULCH_MATERIALS, value, path)
+      )
+  },
+  staking: WITHOUT_DETAILS,
+  soilPreparation: {
+    keys: ['method'],
+    parse: (given) =>
+      optionalDetail(given, 'method', (value, path) =>
+        choiceAt(SOIL_PREPARATION_METHODS, value, path)
+      )
+  },
+  thinning: WITHOUT_DETAILS,
+  prickingOut: BED_CHANGE,
+  sowing: WITHOUT_DETAILS
 };
 
 // No target describes a disorder, so a treatment against one keeps whichever

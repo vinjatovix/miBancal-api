@@ -199,10 +199,11 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
           userId: bed.userId
         })
       );
-      const details =
+      const given =
         type === 'transplant'
           ? { fromBedId, toBedId: bed.id }
           : CultivationLogEntryMother.detailsOf(type);
+      const details = Object.keys(given).length > 0 && { details: given };
       const neighbour = await storedCrop(
         PlantInstanceMother.create({
           bedId: bed.id,
@@ -211,9 +212,9 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
         })
       );
       const input = {
-        bed: () => onBed(bed, type, { details }),
-        instance: () => onCrop(crop, type, { details }),
-        crops: () => onCrops(bed, [neighbour, crop], type, { details })
+        bed: () => onBed(bed, type, { ...details }),
+        instance: () => onCrop(crop, type, { ...details }),
+        crops: () => onCrops(bed, [neighbour, crop], type, { ...details })
       }[scope]();
       const workedCrops = {
         bed: [],

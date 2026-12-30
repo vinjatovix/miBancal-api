@@ -11,7 +11,7 @@ This document serves as the absolute technical baseline and source of truth for 
 1.  **Botanical Knowledge Catalog:** A taxonomical and cultural reference library of plants (`plants`) and families (`families`) describing optimal requirements (soil pH, sunlight exposure, root depths, watering) and seasonality calendars.
 2.  **Spatial Distribution Validator:** A pure computational geometry engine that evaluates plant placement coordinate-by-coordinate in real-time. It computes spacing constraints and boundary collisions in an advisory, non-blocking manner (generating warnings), except for impossible $0\text{cm}$ physical overlaps which are strictly blocked.
 3.  **Standalone Crop Instance Manager:** A temporal tracker of living crops (`plantInstance`) sown in physical spaces, tracking their growth phenology, their sowing and transplant days, and dynamic warning lists.
-4.  **Chronological Journal & Suggested Care Engine:** An append-only historical log of cultivation events (watering, pruning, harvests) that passively drives stateful, cached care reminders, dynamically adaptive to local weather forecasts (precipitation rain-silencing).
+4.  **Chronological Journal & Suggested Care Engine:** A historical log of cultivation events (watering, pruning, harvests, sowings; append-only except sowings that follow their crops) that passively drives stateful, cached care reminders, dynamically adaptive to local weather forecasts (precipitation rain-silencing).
 5.  **Ecological Remedy & Garden Inputs Knowledge Catalog:** A peer-reviewed, empirically verified encyclopedia of natural defenses, fertilizers, biostimulants, and soil amendments (`gardenInputs`), complete with structured multi-step recipes, precise volumetric dosages, safety thresholds, and academic citations (EU Basic Substances, EPA 25(b), university cooperative extensions).
 
 ---
@@ -207,6 +207,7 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `height`: Number (Positive).
 - `depth`: Number (Positive).
 - `version`: Number (OCC).
+- `sowingsRevision`: Number (Optional, incremented when sowings of the bed change).
 - `deleted`: Boolean (Logical deletion flag).
 - `deletedAt`: ISODate (Optional).
 - `metadata`: Audit object.
@@ -221,9 +222,12 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `growthStatus`: String (Enum: `seed`, `germinated`, `seedling`, `vegetative`, `flowering`, `fruiting`, `harvested`, `dormant`, `dead`).
 - `instanceStatus`: String (Enum: `active`, `removed`).
 - `sownAt`: String `YYYY-MM-DD` (calendar day, required; for a bought seedling, the day it was sown at the nursery).
+- `sownHere`: Boolean (Optional, true when crop sowing in this bed is confirmed; omitted when false).
 - `boughtSeedling`: Object (Optional, only on a crop started as a bought seedling) `{ plantedAt: 'YYYY-MM-DD', sownAtEstimated?: true }`; `sownAt` ≤ `plantedAt` ≤ first transplant. Never stored as `null`, the flag never as `false`.
 - `transplantedAt`: String `YYYY-MM-DD` (Optional; copy of the latest `transplants` day, never earlier than `sownAt`).
 - `transplants`: Array (Optional, omitted when empty) of `{ transplantedAt: 'YYYY-MM-DD', fromBedId: UUID, fromLocationId?: UUID, toBedId: UUID, toLocationId?: UUID }`, oldest first.
+- `endReason`: String (Optional; Enum: `harvested`, `dead`, `handed_over`, `thinned`).
+- `endedAt`: String `YYYY-MM-DD` (Optional, for harvested, dead, handed_over, or thinned crops).
 - `removedAt`: ISODate (Optional).
 - `variety`: String (Optional).
 - `notes`: String (Optional).
@@ -303,6 +307,25 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `userId`: Binary (UUID) - Foreign Key.
 - `plantId`: Binary (UUID) - Foreign Key.
 - `bookmarkedAt`: ISODate.
+
+### Collection: `cultivation_log_entries`
+
+- `_id`: Binary (UUID) - Primary Key (UUIDv7).
+- `userId`: Binary (UUID) - Foreign Key (owner of the bed).
+- `scope`: String (Enum: `bed`, `plant`).
+- `bedId`: Binary (UUID) - Foreign Key.
+- `plantInstanceId`: Binary (UUID) - Foreign Key (Optional, for single-plant scope).
+- `plantInstanceIds`: Array of Binary (UUID) (Optional, for multi-crop automatic kinds: `sowing`, `thinning`, `prickingOut`).
+- `plantId`: Binary (UUID) - Foreign Key (Optional, required for `sowing`).
+- `type`: String (Enum: 15 kinds — `watering`, `pruning`, `harvest`, `fertilization`, `treatment`, `cleaning`, `transplant`, `direct_sowing`, `weeding`, `mulching`, `staking`, `soilPreparation`, `thinning`, `prickingOut`, `sowing`).
+- `date`: String `YYYY-MM-DD`.
+- `details`: Object (Optional; kind-specific details).
+- `notes`: String (Optional).
+- `recordedAt`: ISODate.
+- `recordedBy`: String (Optional; author name or omitted for owner/erased).
+- `originLocationId`: Binary (UUID) (Optional, for `prickingOut` or `transplant`).
+- `cropsSnapshot`: Array of `{ plantInstanceId: UUID, plantId: UUID }` (Optional, for `sowing`).
+- `version`: Number (Optional; integer >= 0, incremented when a sowing changes crops or author is erased).
 
 ---
 

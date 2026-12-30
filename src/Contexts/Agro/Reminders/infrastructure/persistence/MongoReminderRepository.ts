@@ -207,6 +207,17 @@ export class MongoReminderRepository
     });
   }
 
+  async findPendingWithCropsForBed(
+    userId: string,
+    bedId: string
+  ): Promise<Reminder[]> {
+    return this.findAllPending({
+      userId: toMongoId(userId),
+      bedId: toMongoId(bedId),
+      scope: 'crops'
+    });
+  }
+
   async findPendingForCrops(
     userId: string,
     plantInstanceIds: string[]

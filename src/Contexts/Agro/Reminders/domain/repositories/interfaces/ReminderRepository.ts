@@ -31,6 +31,13 @@ export interface ReminderRepository {
    */
   findAllPlannedForOthersBy(author: GardenAuthor): Promise<Reminder[]>;
   findPendingForBed(userId: string, bedId: string): Promise<Reminder[]>;
+  /**
+   * Pending reminders of the owner scoped to crops that belong to this bed.
+   */
+  findPendingWithCropsForBed(
+    userId: string,
+    bedId: string
+  ): Promise<Reminder[]>;
   findPendingForCrops(
     userId: string,
     plantInstanceIds: string[]

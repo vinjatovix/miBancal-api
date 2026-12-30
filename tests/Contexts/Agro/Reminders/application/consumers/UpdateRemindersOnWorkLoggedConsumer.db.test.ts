@@ -720,6 +720,56 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       expect(await statusOf(due)).toBe('pending');
       expect(await processedEventsRepository.count()).toBe(0);
     });
+
+    it('completes a pricking out reminder once when its event is delivered twice', async () => {
+      const garden = await storedGarden();
+      const crops = await inTheSameBed(garden, 2);
+      const reminder = await reminderOf(garden, crops, {
+        type: 'prickingOut'
+      });
+      const entry = CultivationLogEntryMother.prickingOut({
+        userId: garden.bed.userId,
+        bedId: garden.bed.id,
+        date: SATURDAY,
+        plantInstanceIds: crops.map(({ id }) => id),
+        recordedAt: RECORDED_AT
+      });
+      await cultivationLogEntryRepository.create(entry);
+      const envelope = announced(entry);
+
+      await handled(workLogged, envelope);
+      await handled(workLogged, envelope);
+
+      expect(await statusOf(reminder)).toBe('completed');
+      const stored = await reminderRepository.findOfAnyOwnerById(reminder.id);
+      expect(stored?.version).toBe(1);
+    });
+
+    it('completes only the due reminder when another is scheduled within seven days', async () => {
+      const garden = await storedGarden();
+      const crops = await inTheSameBed(garden, 2);
+      const due = await reminderOf(garden, crops, {
+        type: 'prickingOut',
+        scheduledDate: SATURDAY
+      });
+      const upcoming = await reminderOf(garden, crops, {
+        type: 'prickingOut',
+        scheduledDate: '2026-12-16'
+      });
+      const entry = CultivationLogEntryMother.prickingOut({
+        userId: garden.bed.userId,
+        bedId: garden.bed.id,
+        date: SATURDAY,
+        plantInstanceIds: crops.map(({ id }) => id),
+        recordedAt: RECORDED_AT
+      });
+      await cultivationLogEntryRepository.create(entry);
+
+      await reactTo(entry);
+
+      expect(await statusOf(due)).toBe('completed');
+      expect(await statusOf(upcoming)).toBe('pending');
+    });
   });
 
   describe('work of an editor in the garden of another person', () => {

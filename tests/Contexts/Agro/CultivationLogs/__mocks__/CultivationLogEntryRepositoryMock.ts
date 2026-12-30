@@ -4,7 +4,11 @@ import type {
   CultivationLogPageQuery,
   CultivationLogType
 } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
-import type { CultivationLogEntryRepository } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type {
+  CultivationLogEntryRepository,
+  SowingsQuery,
+  SowingWrites
+} from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { GardenReach } from '../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import type { GardenAuthor } from '../../../../../src/Contexts/Agro/shared/domain/GardenAuthor.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
@@ -98,6 +102,31 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
           day.isBefore(entry.date)
       )
     );
+  }
+
+  readonly sowingsQueries: SowingsQuery[] = [];
+
+  findSowings(query: SowingsQuery): Promise<CultivationLogEntry[]> {
+    this.sowingsQueries.push(query);
+
+    return Promise.resolve(
+      this.stored().filter(
+        (entry) =>
+          entry.type === 'sowing' &&
+          entry.userId === query.userId &&
+          query.bedIds.includes(entry.bedId) &&
+          query.days.includes(entry.date.toString())
+      )
+    );
+  }
+
+  readonly sowingWrites: SowingWrites[] = [];
+
+  async writeSowings(writes: SowingWrites): Promise<void> {
+    this.sowingWrites.push(writes);
+    await this.createMany(writes.created);
+    for (const entry of writes.changed) this.storage.set(entry.id, entry);
+    for (const { id } of writes.deleted) this.storage.delete(id);
   }
 
   addToStorage(entry: CultivationLogEntry): void {

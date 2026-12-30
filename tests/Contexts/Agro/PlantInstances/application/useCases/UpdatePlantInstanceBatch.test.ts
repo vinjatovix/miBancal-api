@@ -23,6 +23,7 @@ import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMo
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
+import { SowingLogMock } from '../../__mocks__/SowingLogMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 describe('UpdatePlantInstanceBatch', () => {
@@ -32,6 +33,7 @@ describe('UpdatePlantInstanceBatch', () => {
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
   let seedLotLookup: SeedLotLookupMock;
+  let sowingLog: SowingLogMock;
   let useCase: UpdatePlantInstanceBatch;
 
   const user: UserSessionInfo = {
@@ -48,6 +50,7 @@ describe('UpdatePlantInstanceBatch', () => {
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
     seedLotLookup = new SeedLotLookupMock();
+    sowingLog = new SowingLogMock();
 
     useCase = new UpdatePlantInstanceBatch({
       gardenAccess: gardenAccessOver({
@@ -59,7 +62,9 @@ describe('UpdatePlantInstanceBatch', () => {
       plantInstanceRepository,
       cropSpatialService: spatialService,
       seedLotLookup,
-      unitOfWork
+      unitOfWork,
+      sowingLog,
+      clock: () => new Date()
     });
   });
 
@@ -956,6 +961,80 @@ describe('UpdatePlantInstanceBatch', () => {
       );
 
       expect(Object.keys(errors)).toEqual(['items.1.germinatedAt']);
+    });
+  });
+
+  describe('of confirmed sowings', () => {
+    const storedCrops = () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+
+      return [true, false, true].map((confirmed) => {
+        const crop = PlantInstanceMother.create({
+          userId: createUserId(user.id),
+          bedId: bed.id,
+          ...(confirmed && { sownHere: true })
+        });
+        plantInstanceRepository.addToStorage(crop);
+
+        return crop;
+      });
+    };
+
+    it('follows only those that change, in one call inside the unit of work', async () => {
+      const [withdrawn, confirmed, noted] = storedCrops();
+      const follow = unitOfWork.trace(
+        'follow',
+        sowingLog.follow.bind(sowingLog)
+      );
+      jest.spyOn(sowingLog, 'follow').mockImplementation(follow);
+
+      const updated = await useCase.execute(
+        {
+          items: [
+            { id: withdrawn!.id, version: 0, sownHere: false },
+            { id: confirmed!.id, version: 0, sownHere: true },
+            { id: noted!.id, version: 0, notes: 'Two rows' }
+          ]
+        },
+        user
+      );
+
+      expect(updated.map(({ version }) => version)).toEqual([1, 1, 1]);
+      expect(unitOfWork.tracedCalls).toMatchObject([{ insideUnit: true }]);
+      expect(sowingLog.reports.map(({ crops }) => crops)).toMatchObject([
+        [
+          {
+            cropId: withdrawn!.id,
+            before: { sownAt: withdrawn!.sownAt },
+            after: undefined
+          },
+          {
+            cropId: confirmed!.id,
+            before: undefined,
+            after: { sownAt: confirmed!.sownAt }
+          }
+        ]
+      ]);
+    });
+
+    it('answers the stored versions when the unit of work repeats', async () => {
+      const [, crop] = storedCrops();
+      unitOfWork.retryWorkOnce();
+      jest
+        .spyOn(plantInstanceRepository, 'updateWithDiff')
+        .mockResolvedValue('written');
+      jest
+        .spyOn(bedRepository, 'conditionalIncrementVersion')
+        .mockResolvedValue();
+
+      const updated = await useCase.execute(
+        { items: [{ id: crop!.id, version: 0, sownHere: true }] },
+        user
+      );
+
+      expect(updated.map(({ version }) => version)).toEqual([1]);
+      expect(sowingLog.reports).toHaveLength(2);
     });
   });
 });

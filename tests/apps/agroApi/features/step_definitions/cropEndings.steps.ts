@@ -272,6 +272,23 @@ Then(
 );
 
 Then(
+  'the stored crop {string} should be removed with reason {string}, end day today and growth status {string}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    reason: string,
+    growthStatus: string
+  ) {
+    await assertRemovedWith(
+      named(this, cropName),
+      reason,
+      todayUtc(),
+      growthStatus
+    );
+  }
+);
+
+Then(
   'the stored crop {string} should be removed with reason {string}, no end day and growth status {string}',
   async function (
     this: AgroWorld,

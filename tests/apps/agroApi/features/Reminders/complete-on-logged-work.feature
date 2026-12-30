@@ -518,3 +518,51 @@ Feature: Complete the reminders of the work I log
     When the reminders consumer processes staged events
     Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004401" for the logged work
     And the stored reminder "5e000000-0000-4000-8000-000000004402" should be unchanged since it was seeded
+
+  Scenario Outline: The <type> of <done on> completes its reminder
+    Given a pending <type> reminder with id "5e000000-0000-4000-8000-000000004401" due on "2026-12-10" exists for the <planned for>
+    When I log this work:
+      | type   | bed   | crop   | crops   | date       |
+      | <type> | North | <crop> | <crops> | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004401" for the logged work
+    And exactly 1 reminder should be stored
+
+    Examples:
+      | type            | done on  | planned for    | crop | crops  |
+      | weeding         | a bed    | bed "North"    |      |        |
+      | weeding         | one crop | crops "c1"     | c1   |        |
+      | weeding         | a set    | crops "c1, c2" |      | c1, c2 |
+      | mulching        | a bed    | bed "North"    |      |        |
+      | mulching        | one crop | crops "c1"     | c1   |        |
+      | mulching        | a set    | crops "c1, c2" |      | c1, c2 |
+      | staking         | a bed    | bed "North"    |      |        |
+      | staking         | one crop | crops "c1"     | c1   |        |
+      | staking         | a set    | crops "c1, c2" |      | c1, c2 |
+      | soilPreparation | a bed    | bed "North"    |      |        |
+      | soilPreparation | one crop | crops "c1"     | c1   |        |
+      | soilPreparation | a set    | crops "c1, c2" |      | c1, c2 |
+
+  Scenario: Staking every tomato of a bed with a lettuce completes the reminder of the tomatoes
+    Given a pending staking reminder with id "5e000000-0000-4000-8000-000000004411" due on "2026-12-10" exists for the crops "c1, c2"
+    And a pending staking reminder with id "5e000000-0000-4000-8000-000000004412" due on "2026-12-10" exists for the bed "North"
+    When I log this work:
+      | type    | bed   | crops  | date       |
+      | staking | North | c1, c2 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004411" for the logged work
+    And the stored reminder "5e000000-0000-4000-8000-000000004412" should be unchanged since it was seeded
+
+  Scenario: Preparing the soil of a bed without crops completes the preparation that was due
+    Given a pending soilPreparation reminder with id "5e000000-0000-4000-8000-000000004421" due on "2026-12-08" exists for the bed "South"
+    When I log this work:
+      | type            | bed   | date       |
+      | soilPreparation | South | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004421" for the logged work

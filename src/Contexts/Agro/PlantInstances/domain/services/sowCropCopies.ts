@@ -10,13 +10,14 @@ type CropCopyBatch = {
   bedType?: BedType | undefined;
   liveSeedLotIds: ReadonlySet<SeedLotId>;
   sownAt: CalendarDate;
+  sownHere?: boolean | undefined;
   actor: string;
   at: Date;
 };
 
 export const sowCropCopies = (
   crops: readonly PlantInstance[],
-  { bedId, bedType, liveSeedLotIds, sownAt, actor, at }: CropCopyBatch
+  { bedId, bedType, liveSeedLotIds, sownAt, sownHere, actor, at }: CropCopyBatch
 ): PlantInstance[] => {
   const newHoles = new Map<HoleId, HoleId>();
   const newHoleFor = (original: HoleId): HoleId => {
@@ -31,6 +32,7 @@ export const sowCropCopies = (
         id: randomPlantInstanceId(),
         bedId,
         bedType,
+        sownHere,
         ...(crop.seedLotId !== undefined &&
           liveSeedLotIds.has(crop.seedLotId) && { seedLotId: crop.seedLotId }),
         ...(crop.holeId !== undefined && { holeId: newHoleFor(crop.holeId) })

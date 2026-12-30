@@ -17,7 +17,14 @@ const SPECIES_RULE_BY_TYPE: {
   treatment: 'refused',
   transplant: 'refused',
   recovery: 'refused',
-  handover: 'refused'
+  handover: 'refused',
+  weeding: 'refused',
+  mulching: 'refused',
+  staking: 'refused',
+  soilPreparation: 'refused',
+  thinning: 'refused',
+  prickingOut: 'refused',
+  sowing: 'refused'
 };
 
 const ruleFor = (

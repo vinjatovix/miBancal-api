@@ -1,11 +1,25 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
-import { CULTIVATION_LOG_TYPES } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import {
+  CULTIVATION_LOG_TYPES,
+  type CultivationLogType,
+  MULCH_MATERIALS,
+  SOIL_PREPARATION_METHODS
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { LoggedWork } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/value-objects/LoggedWork.js';
 import { domainErrorFields } from '../../../../../shared/domain/errors/domainErrorFields.js';
 import { CultivationLogEntryMother } from '../mothers/CultivationLogEntryMother.js';
 
+const TYPES_WITHOUT_DETAILS: ReadonlySet<CultivationLogType> = new Set([
+  'weeding',
+  'staking',
+  'thinning',
+  'sowing'
+]);
+
 describe('LoggedWork', () => {
-  it.each(CULTIVATION_LOG_TYPES)('keeps the full details of %s', (type) => {
+  it.each(
+    CULTIVATION_LOG_TYPES.filter((type) => !TYPES_WITHOUT_DETAILS.has(type))
+  )('keeps the full details of %s', (type) => {
     const details = CultivationLogEntryMother.detailsOf(type);
 
     expect(LoggedWork.create(type, details).details).toStrictEqual(details);
@@ -16,20 +30,28 @@ describe('LoggedWork', () => {
     'treatment',
     'transplant',
     'recovery',
-    'handover'
+    'handover',
+    'prickingOut'
   ] as const)('keeps the minimum details of %s and adds no other', (type) => {
     const details = CultivationLogEntryMother.detailsOf(type, 'minimum');
 
     expect(LoggedWork.create(type, details).details).toStrictEqual(details);
   });
 
-  it.each(['watering', 'pruning', 'harvest'] as const)(
-    'holds no details for a %s that gives none',
-    (type) => {
-      expect(LoggedWork.create(type).details).toBeUndefined();
-      expect(LoggedWork.create(type, {}).details).toBeUndefined();
-    }
-  );
+  it.each([
+    'watering',
+    'pruning',
+    'harvest',
+    'weeding',
+    'mulching',
+    'staking',
+    'soilPreparation',
+    'thinning',
+    'sowing'
+  ] as const)('holds no details for a %s that gives none', (type) => {
+    expect(LoggedWork.create(type).details).toBeUndefined();
+    expect(LoggedWork.create(type, {}).details).toBeUndefined();
+  });
 
   it.each([
     ['fertilization', 'product'],
@@ -38,6 +60,8 @@ describe('LoggedWork', () => {
     ['treatment', 'product'],
     ['transplant', 'fromBedId'],
     ['transplant', 'toBedId'],
+    ['prickingOut', 'fromBedId'],
+    ['prickingOut', 'toBedId'],
     ['recovery', 'anomalySlug'],
     ['handover', 'direction']
   ] as const)('refuses a %s without its %s', (type, missing) => {
@@ -58,6 +82,9 @@ describe('LoggedWork', () => {
     ['treatment', 'target', 'weeds'],
     ['treatment', 'anomalySlug', ' '],
     ['transplant', 'toBedId', 'north'],
+    ['prickingOut', 'toBedId', 'north'],
+    ['mulching', 'material', 'gravel'],
+    ['soilPreparation', 'method', 'sweeping'],
     ['recovery', 'anomalySlug', ' '],
     ['handover', 'direction', 'sideways']
   ] as const)(
@@ -83,6 +110,39 @@ describe('LoggedWork', () => {
       };
 
       expect(LoggedWork.create(type, details).details).toStrictEqual(details);
+    }
+  );
+
+  it('names what a mulch is made of and how the soil is prepared', () => {
+    expect(MULCH_MATERIALS).toEqual([
+      'straw',
+      'leaves',
+      'grassClippings',
+      'woodChips',
+      'compost',
+      'cardboard',
+      'film',
+      'other'
+    ]);
+    expect(SOIL_PREPARATION_METHODS).toEqual([
+      'digging',
+      'ploughing',
+      'tilling',
+      'loosening',
+      'raking',
+      'other'
+    ]);
+  });
+
+  it.each(['transplant', 'prickingOut'] as const)(
+    'tells the change of bed of a %s',
+    (type) => {
+      const fromBedId = randomBedId();
+      const toBedId = randomBedId();
+
+      expect(
+        LoggedWork.create(type, { fromBedId, toBedId }).bedChange
+      ).toStrictEqual({ fromBedId, toBedId });
     }
   );
 
@@ -135,18 +195,21 @@ describe('LoggedWork', () => {
     }
   );
 
-  it('refuses a transplant to the bed the crop was already in', () => {
-    const bedId = randomBedId();
+  it.each(['transplant', 'prickingOut'] as const)(
+    'refuses a %s to the bed the crop was already in',
+    (type) => {
+      const bedId = randomBedId();
 
-    expect(
-      domainErrorFields(() =>
-        LoggedWork.create('transplant', { fromBedId: bedId, toBedId: bedId })
-      )
-    ).toEqual(['details.toBedId']);
-  });
+      expect(
+        domainErrorFields(() =>
+          LoggedWork.create(type, { fromBedId: bedId, toBedId: bedId })
+        )
+      ).toEqual(['details.toBedId']);
+    }
+  );
 
   it('refuses an unknown type', () => {
-    expect(domainErrorFields(() => LoggedWork.create('sowing'))).toEqual([
+    expect(domainErrorFields(() => LoggedWork.create('grafting'))).toEqual([
       'type'
     ]);
   });

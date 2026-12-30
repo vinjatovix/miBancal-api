@@ -228,6 +228,55 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
       }
     );
 
+    it.each(['weeding', 'mulching', 'staking', 'soilPreparation'] as const)(
+      'plans no next reminder after a %s',
+      async (type) => {
+        const due = forBed({ type });
+        const { eventId, eventName, aggregateId, ...event } = announced(
+          loggedOnBed(type)
+        );
+
+        await consumer.handle({ eventId, eventName, aggregateId, ...event });
+
+        expect(statusOf(due)).toBe('completed');
+        expect(logger.info).toHaveBeenCalledWith('Domain event applied', {
+          completedReminders: 1,
+          eventId,
+          eventName,
+          aggregateId
+        });
+      }
+    );
+
+    it.each([
+      ['weeding', 'mulching'],
+      ['mulching', 'weeding'],
+      ['soilPreparation', 'weeding']
+    ] as const)(
+      'leaves the %s pending when only a %s is logged',
+      async (planned, done) => {
+        const reminder = forBed({ type: planned });
+
+        await consumer.handle(announced(loggedOnBed(done)));
+
+        expectUnchanged(reminder);
+      }
+    );
+
+    it.each(['weeding', 'mulching', 'staking', 'soilPreparation'] as const)(
+      'leaves the future %s after a second entry of the same day',
+      async (type) => {
+        const due = forBed({ type });
+        const next = forBed({ type, scheduledDate: IN_FIVE_DAYS });
+
+        await consumer.handle(announced(loggedOnBed(type)));
+        await consumer.handle(announced(loggedOnBed(type)));
+
+        expect(statusOf(due)).toBe('completed');
+        expectUnchanged(next);
+      }
+    );
+
     it('writes inside the claim unit and reports how many it completed', async () => {
       forBed();
       forBed({ scheduledDate: '2026-12-01' });

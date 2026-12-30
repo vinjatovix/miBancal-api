@@ -10,6 +10,8 @@ export type PlantInstanceDetailChanges = {
   notes?: string | null | undefined;
   sownAt?: CalendarDate | undefined;
   boughtSeedling?: BoughtSeedlingChange;
+  /** `false` takes the confirmation back. */
+  sownHere?: boolean | undefined;
   seedLotId?: SeedLotId | null | undefined;
   germinatedAt?: CalendarDate | null | undefined;
 };

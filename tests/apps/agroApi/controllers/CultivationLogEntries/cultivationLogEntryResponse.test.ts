@@ -78,6 +78,26 @@ describe('toCultivationLogEntryResponse', () => {
     }
   );
 
+  describe.each(CultivationLogEntryMother.AUTOMATIC_KINDS)(
+    'for automatic kind $type',
+    (kind) => {
+      it.each([
+        ['bed scope', { scope: 'bed' }],
+        ['instance scope', { scope: 'instance' }],
+        ['notes', { notes: 'Under the leaves' }]
+      ])('rejects response having %s', (_changeName, change) => {
+        const body = asJson(CultivationLogEntryMother.of(kind)) as object;
+
+        const result = cultivationLogEntryResponseSchema.safeParse({
+          ...body,
+          ...change
+        });
+
+        expect(result.success).toBe(false);
+      });
+    }
+  );
+
   it.each([
     [0, false],
     [1, true],
@@ -113,10 +133,14 @@ describe('toCultivationLogEntryResponse', () => {
     );
   });
 
-  it.each(['arrival', 'departure'] as const)(
-    'answers a transplant of which only the %s can be seen without the other side',
-    (kind) => {
-      const entry = CultivationLogEntryMother.betweenLocations();
+  it.each([
+    ['transplant', 'arrival', CultivationLogEntryMother.betweenLocations()],
+    ['transplant', 'departure', CultivationLogEntryMother.betweenLocations()],
+    ['pricking out', 'arrival', CultivationLogEntryMother.prickingOut()],
+    ['pricking out', 'departure', CultivationLogEntryMother.prickingOut()]
+  ] as const)(
+    'answers a %s of which only the %s can be seen without the other side',
+    (_type, kind, entry) => {
       const locationId =
         kind === 'arrival' ? entry.locationId : entry.originLocationId;
       const view = entry.seenFrom({

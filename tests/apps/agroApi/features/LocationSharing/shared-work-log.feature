@@ -546,3 +546,128 @@ Feature: The work log of a shared location
             | author | status | count |
             | marta  | 204    | 0     |
             | lucia  | 403    | 1     |
+
+    Scenario Outline: An entry of automatic work recorded by an editor is deleted by <gardener> with <status>
+        Given the location "Huerta" has these beds:
+            | name     | type    |
+            | Bandeja  | seedbed |
+            | Almacigo | seedbed |
+        And the gardener "marta" is signed in
+        When the signed-in gardener places in the bed "Norte":
+            | name      | count | sownAt     | sownHere |
+            | zanahoria | 2     | 2026-06-01 | yes      |
+        Then the response status code should be 201
+        When the signed-in gardener removes in one batch:
+            | crops      | reason  |
+            | zanahoria1 | thinned |
+        Then the response status code should be 204
+        When the signed-in gardener places in the bed "Bandeja":
+            | name    | count | sownAt     |
+            | lechuga | 2     | 2026-06-01 |
+        Then the response status code should be 201
+        When the signed-in gardener transplants on "2026-06-10":
+            | crops   | bed      |
+            | lechuga | Almacigo |
+        Then the response status code should be 200
+        And the sowing of the crop "zanahoria2" is called "siembra"
+        And the thinning of the crop "zanahoria1" is called "raleo"
+        And the pricking out of the crop "lechuga1" is called "repique"
+        And the stored cultivation log entry "<<entry>>" should belong to "lucia" and name "marta" as its author
+        Given the gardener "<gardener>" is signed in
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<<entry>>"
+        Then the response status code should be <status>
+        And response matches OpenAPI contract
+
+        Examples:
+            | entry   | gardener | status |
+            | siembra | marta    | 204    |
+            | siembra | lucia    | 204    |
+            | siembra | pedro    | 403    |
+            | raleo   | marta    | 204    |
+            | raleo   | lucia    | 204    |
+            | raleo   | pedro    | 403    |
+            | repique | marta    | 204    |
+            | repique | lucia    | 204    |
+            | repique | pedro    | 403    |
+
+    Scenario: An editor corrects the day of a carrot that the owner confirmed
+        Given the gardener "lucia" confirmed these sowings:
+            | name      | bed   | sownAt     |
+            | zanahoria | Norte | 2026-05-01 |
+        And the gardener "marta" is signed in
+        When the signed-in gardener changes in one batch:
+            | crops     | changes                    |
+            | zanahoria | { "sownAt": "2026-05-03" } |
+        Then the response status code should be 200
+        And the sowing of the crop "zanahoria" is called "siembra"
+        And the log of "lucia" should hold these sowing entries:
+            | bed   | date       | crops     |
+            | Norte | 2026-05-03 | zanahoria |
+        And the stored cultivation log entry "<siembra>" should belong to "lucia" and name "lucia" as its author
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<siembra>"
+        Then the response status code should be 403
+        And response matches OpenAPI contract
+        When the signed-in gardener changes in one batch:
+            | crops     | changes               |
+            | zanahoria | { "sownHere": false } |
+        Then the response status code should be 200
+        And the crops "zanahoria" should not be stored as sown in the garden
+        And the log of "lucia" should hold no sowing entry
+
+    Scenario: Two people who confirm carrots of one bed and day have two sowings
+        Given the gardener "lucia" confirmed these sowings:
+            | name | bed   | sownAt     |
+            | c1   | Norte | 2026-05-01 |
+        And the sowing of the crop "c1" is called "siembraLucia"
+        And the gardener "marta" is signed in
+        When the signed-in gardener places in the bed "Norte":
+            | name | sownAt     | sownHere | y  |
+            | c2   | 2026-05-01 | yes      | 20 |
+        Then the response status code should be 201
+        And the sowing of the crop "c2" is called "siembraMarta"
+        And the stored cultivation log entry "<siembraLucia>" should belong to "lucia" and name "lucia" as its author
+        And the stored cultivation log entry "<siembraMarta>" should belong to "lucia" and name "marta" as its author
+        And the log of "lucia" should hold these sowing entries:
+            | bed   | date       | author | crops |
+            | Norte | 2026-05-01 | lucia  | c1    |
+            | Norte | 2026-05-01 | marta  | c2    |
+
+    Scenario: An editor who deletes their own sowing takes back the mark in a crop that moved to a closed place
+        Given the gardener "marta" is signed in
+        When the signed-in gardener places in the bed "Norte":
+            | name      | count | sownAt     | sownHere |
+            | zanahoria | 2     | 2026-06-01 | yes      |
+        Then the response status code should be 201
+        And the sowing of the crop "zanahoria1" is called "siembra"
+        Given the gardener "lucia" is signed in
+        When I send a POST logged-in request to "/api/v1/plant-instances/transplant" with body
+            """
+            {
+              "transplantedAt": "2026-06-05",
+              "items": [
+                { "id": "<zanahoria1>", "version": 0, "bedId": "<Secreto>", "position": { "x": 10, "y": 10 } }
+              ]
+            }
+            """
+        Then the response status code should be 200
+        Given the gardener "marta" is signed in
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<siembra>"
+        Then the response status code should be 204
+        And response matches OpenAPI contract
+        And the crops "zanahoria1, zanahoria2" should not be stored as sown in the garden
+        And the log of "lucia" should hold no sowing entry
+
+    Scenario: A sowing in a closed bed is written and the editor does not see it
+        Given the gardener "lucia" confirmed these sowings:
+            | name    | bed     | sownAt     |
+            | secreto | Secreto | 2026-05-01 |
+        And the sowing of the crop "secreto" is called "siembraSecreto"
+        And the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<siembraSecreto>"
+        Then the response status code should be 404
+        And response matches OpenAPI contract
+        And the response body should identify none of "Privada, Secreto"
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries"
+        Then the response status code should be 200
+        And the list should be empty
+        And response matches OpenAPI contract

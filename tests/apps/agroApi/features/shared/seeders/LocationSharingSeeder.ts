@@ -75,6 +75,7 @@ export type SeededCrop = {
   boughtOn?: string;
   arrivedOn?: string;
   isSowingEstimated?: boolean;
+  sownHere?: true;
   position?: Point;
   version?: number;
 };
@@ -142,6 +143,7 @@ const cropFieldsOf = (crop: SeededCrop): Partial<PlantInstanceProps> => ({
   position: crop.position && new Coordinates(crop.position.x, crop.position.y),
   variety: crop.variety,
   notes: crop.notes,
+  ...(crop.sownHere && { sownHere: crop.sownHere }),
   ...(crop.growthStatus && { growthStatus: crop.growthStatus }),
   ...(crop.sownAt && { sownAt: PlantInstanceMother.sownOn(crop.sownAt) }),
   ...(crop.germinatedAt && {

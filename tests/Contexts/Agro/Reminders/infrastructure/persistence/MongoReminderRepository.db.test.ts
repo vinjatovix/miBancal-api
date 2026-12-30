@@ -905,6 +905,136 @@ describe('MongoReminderRepository', () => {
     });
   });
 
+  describe('findPendingWithCropsForBed', () => {
+    it('should return every pending crop-scoped reminder of the bed, of any type, and none resolved nor of bed scope', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const cropA = randomPlantInstanceId();
+      const cropB = randomPlantInstanceId();
+      const pending = [
+        ReminderMother.forCrop(bedId, cropA, { userId }),
+        ReminderMother.forCrops(bedId, [cropA, cropB], {
+          userId,
+          type: 'fertilization'
+        })
+      ];
+      await createAll([
+        ...pending,
+        ReminderMother.forBed(bedId, { userId }),
+        ReminderMother.forCrop(bedId, cropA, {
+          userId,
+          status: 'completed',
+          resolvedAt: ReminderMother.RESOLVED_AT
+        }),
+        ReminderMother.forCrop(bedId, cropB, {
+          userId,
+          status: 'dismissed',
+          resolvedAt: ReminderMother.RESOLVED_AT
+        })
+      ]);
+
+      const found = await repository.findPendingWithCropsForBed(userId, bedId);
+
+      expect(idsOf(found)).toEqual(idsOf(pending));
+      expect(
+        found.every(
+          (reminder) =>
+            reminder.isPending() && reminder.target.scope === 'crops'
+        )
+      ).toBe(true);
+    });
+
+    it('should leave out reminders of other beds and of other gardeners', async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const own = ReminderMother.forCrop(bedId, randomPlantInstanceId(), {
+        userId
+      });
+      await createAll([
+        own,
+        ReminderMother.forCrop(randomBedId(), randomPlantInstanceId(), {
+          userId
+        }),
+        ReminderMother.forCrop(bedId, randomPlantInstanceId(), {
+          userId: randomUserId()
+        })
+      ]);
+
+      const found = await repository.findPendingWithCropsForBed(userId, bedId);
+
+      expect(idsOf(found)).toEqual([own.id]);
+    });
+
+    it("should read only the bed's pending crop reminders from the bed index", async () => {
+      const userId = randomUserId();
+      const bedId = randomBedId();
+      const otherBeds = Array.from({ length: 3000 }, (_, index) =>
+        reminderPersistenceMapper.toMongoDocument(
+          ReminderMother.pendingForCrop({
+            userId,
+            scheduledDate: CalendarDate.parse('2026-01-01', 'day')
+              .addDays(index % 365)
+              .toString()
+          })
+        )
+      );
+      const ofTheBed = [
+        ReminderMother.forCrop(bedId, randomPlantInstanceId(), { userId }),
+        ReminderMother.forCrop(bedId, randomPlantInstanceId(), {
+          userId,
+          type: 'pruning'
+        })
+      ];
+      const otherReminders = [
+        ...Array.from({ length: 50 }, () =>
+          reminderPersistenceMapper.toMongoDocument(
+            ReminderMother.pendingForCrop({
+              userId: randomUserId(),
+              bedId,
+              scheduledDate: '2026-06-01'
+            })
+          )
+        ),
+        reminderPersistenceMapper.toMongoDocument(
+          ReminderMother.forBed(bedId, { userId })
+        ),
+        reminderPersistenceMapper.toMongoDocument(
+          ReminderMother.forCrop(bedId, randomPlantInstanceId(), {
+            userId,
+            status: 'completed',
+            resolvedAt: ReminderMother.RESOLVED_AT
+          })
+        ),
+        reminderPersistenceMapper.toMongoDocument(
+          ReminderMother.forCrop(bedId, randomPlantInstanceId(), {
+            userId,
+            status: 'dismissed',
+            resolvedAt: ReminderMother.RESOLVED_AT
+          })
+        )
+      ];
+      await reminders().insertMany([
+        ...otherBeds,
+        ...otherReminders,
+        ...ofTheBed.map((reminder) =>
+          reminderPersistenceMapper.toMongoDocument(reminder)
+        )
+      ]);
+
+      const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
+        'reminders',
+        () => repository.findPendingWithCropsForBed(userId, bedId)
+      );
+
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'reminders_userId_bedId_status_scheduledDate'
+      });
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(totalDocsExamined).toBeLessThanOrEqual(ofTheBed.length + 1);
+    });
+  });
+
   describe('findPendingForCrops', () => {
     it('should return every pending reminder of the crop and none already resolved', async () => {
       const userId = randomUserId();
