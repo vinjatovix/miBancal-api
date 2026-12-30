@@ -1881,8 +1881,8 @@ paths:
             A copy overlaps a placed bed of the location (the original included)
             or another copy of the request (`bedOverlap`); a copy id is already
             used by a bed (no `conflictType`); or the original or its location
-            changed at the same time, or two requests changed the sowings of one
-            bed (`concurrentModification`). Nothing is created.
+            changed at the same time (`concurrentModification`). Nothing is
+            created.
           content:
             application/json:
               schema:
@@ -3095,8 +3095,10 @@ paths:
         positions (among the items and against occupying crops). Every active
         crop of the bed occupies its space, harvested and dead ones included.
         The items with `sownHere: true` are written in the cultivation log in
-        the same request, those sown on one day in one entry. When the answer is
-        `413`, split the batch into smaller requests.
+        the same request: each one joins the sowing of that bed, day and person
+        that already names its species, and the rest share one new entry for
+        each day. When the answer is `413`, split the batch into smaller
+        requests.
       operationId: batchPlacePlantInstances
       security:
         - bearerAuth: []
@@ -3211,8 +3213,8 @@ paths:
         Removes up to 1000 crops atomically with OCC, each with its own `reason`
         and, for `harvested`, `dead` and `thinned`, its end day (`endedAt`);
         harvested and dead crops keep that status as their final growth status.
-        A removal as `thinned` also records a thinning in the cultivation log
-        for each bed and day. All the crops must be in the same bed (`400`
+        The crops removed as `thinned` are also recorded in the cultivation log,
+        in one thinning for each day. All the crops must be in the same bed (`400`
         otherwise); send one request per bed. Any invalid item refuses the whole
         batch with `400` naming it (`errors["items.<i>.reason"]`,
         `errors["items.<i>.endedAt"]`). The reason `mistake` also takes the
@@ -3282,10 +3284,11 @@ paths:
         records a corresponding `transplant` entry per crop in the cultivation
         log. The pending reminders of the moved crops go with them in the same
         operation. When only some crops of a reminder move, it is divided, and
-        each bed gets its own. The `transplant` and `prickingOut` reminders that
-        the move fulfils are completed: at once those for several crops, and
-        shortly after those for one crop. When the answer is `413`, split the batch
-        into smaller requests.
+        each bed gets its own. The reminders for named crops that the move
+        fulfils are completed: `transplant` ones when the destination is not a
+        `seedbed`, at once those for several crops and shortly after those for
+        one crop; `prickingOut` ones when it is a `seedbed`, always shortly
+        after. When the answer is `413`, split the batch into smaller requests.
       operationId: transplantPlantInstances
       security:
         - bearerAuth: []
@@ -3603,8 +3606,8 @@ paths:
         but not removed still takes its space. Removed crops leave the crop
         reads and are listed by `GET /api/v1/plant-instances/history`; a crop
         already removed is not found (`404`) and keeps its reason and day. A
-        removal as `thinned` also records a thinning in the cultivation log for
-        each bed and day. The reason `mistake` also takes a confirmed crop out
+        removal as `thinned` also records a thinning in the cultivation log. The
+        reason `mistake` also takes a confirmed crop out
         of its sowing in the cultivation log; then, simultaneous requests for
         the sowings of one bed can answer 409 with `errors.conflictType:
         concurrentModification`, and the request can be repeated. `400`
@@ -4880,12 +4883,12 @@ paths:
         `filter[date][gte]` and `filter[date][lte]` bound the day of the work,
         both days included; a first day after the last → 400. `filter[bedId]`
         matches the entries of the bed and those of the crops that were in it; a
-        transplant or a pricking out matches the `bedId` of its answer, which is its destination
-        unless an editor can only open the origin.
+        transplant or a pricking out matches the `bedId` of its answer, which is
+        its destination unless an editor can only open the origin.
         `filter[plantInstanceId]` matches the entries of the crop and those of
-        the sets that hold it (and also finds a pricking out from its origin bed),
-        each one once, but not those of a whole bed nor
-        those of a handed-over container.
+        the sets that hold it, each one once, but not those of a whole bed nor
+        those of a handed-over container. An editor who can open only the origin
+        of a pricking out finds it too.
         An entry of a set of crops comes once, with all its crops.
       security:
         - bearerAuth: []
@@ -4896,8 +4899,7 @@ paths:
             Declared fields only, one operator per field except the range of
             days, which takes `gte`, `lte` or both. Unknown fields, operators
             or values of the wrong type → 400.
-            `plantInstanceId` also finds the sets of crops that hold it and a
-            pricking out from its origin bed.
+            `plantInstanceId` also finds the sets of crops that hold it.
           style: deepObject
           explode: true
           schema:
@@ -5092,8 +5094,8 @@ paths:
         owner of the log that holds it; any editor who sees it, its author
         included, gets 403. Nobody can edit an entry, so no `If-Match` is
         needed. The deletion of a sowing can answer 409 when another request
-        changes the sowings of the bed at the same time; nothing is deleted, and
-        the request can be repeated.
+        changes its crops or the sowings of the bed at the same time; nothing is
+        deleted, and the request can be repeated.
         No query, no body.
       security:
         - bearerAuth: []
@@ -5112,8 +5114,9 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '409':
           description: >-
-            Only for a sowing: another request changed the sowings of the bed at
-            the same time. Nothing was deleted and the request can be repeated.
+            Only for a sowing: another request changed its crops or the sowings
+            of the bed at the same time. Nothing was deleted and the request can
+            be repeated.
           content:
             application/json:
               schema:
@@ -10016,8 +10019,8 @@ components:
       description: >
         Calendar day the cycle ended (`YYYY-MM-DD`). Only with `harvested`,
         `dead` or `thinned` (refused with any other reason); defaults to the
-        current UTC day, or the day of entry when that one is later and has
-        started. Not earlier than the day the crop entered its current bed
+        current UTC day or, only with `thinned`, to the day of entry when that
+        one is later and has started. Not earlier than the day the crop entered its current bed
         (latest transplant day, else the day it arrived with a handover, else a
         bought seedling's planting day, else `sownAt`),
         which the location layout lists as each crop's `enteredAt`, and not a

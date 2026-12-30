@@ -76,22 +76,6 @@ describe('PlantInstance ending invariants', () => {
       })
     ],
     [
-      'a thinned crop with harvested growth status',
-      removedCrop({
-        endReason: CropEndReason.THINNED,
-        endedAt: '2026-09-15',
-        growthStatus: CropGrowthStatus.HARVESTED
-      })
-    ],
-    [
-      'a thinned crop with dead growth status',
-      removedCrop({
-        endReason: CropEndReason.THINNED,
-        endedAt: '2026-09-15',
-        growthStatus: CropGrowthStatus.DEAD
-      })
-    ],
-    [
       'a handover without a day',
       removedCrop({ endReason: CropEndReason.HANDED_OVER })
     ],
@@ -155,6 +139,23 @@ describe('PlantInstance ending invariants', () => {
     expect(crop.endedAt?.toString()).toBe('2026-09-15');
     expect(crop.growthStatus).toBe(CropGrowthStatus.GROWING);
   });
+
+  it.each([CropGrowthStatus.HARVESTED, CropGrowthStatus.DEAD])(
+    'loads again a crop that was already %s when it was thinned',
+    (growthStatus) => {
+      const crop = PlantInstanceMother.withGrowthStatus(growthStatus);
+      crop.markAsRemoved(
+        { reason: CropEndReason.THINNED },
+        'test-user',
+        new Date('2026-09-15T08:00:00.000Z')
+      );
+
+      const loaded = PlantInstance.fromPrimitives(crop.toPrimitives());
+
+      expect(loaded.endReason).toBe(CropEndReason.THINNED);
+      expect(loaded.growthStatus).toBe(growthStatus);
+    }
+  );
 
   it('loads a harvested crop with its end day', () => {
     const crop = PlantInstance.fromPrimitives(

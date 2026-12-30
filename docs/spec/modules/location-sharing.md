@@ -33,7 +33,7 @@ It does not hold gardens, beds or crops. The handover of a bed or of crops to an
 - An editor reads and edits the location, its layout, greenhouses, beds and crops, batches included. They link the owner's seed lots to crops and read those lots.
 - The owner and the editors share the cultivation log ([cultivation-logs.md §9.1](cultivation-logs.md)), the reminders ([reminders.md §3.8](reminders.md)), the anomaly outlook and the alert summary ([location.md](location.md)) of the location, since [Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts).
 - An editor deletes the log entries and the reminders that they created there, and gets `403` for the others:
-  - An editor who sows, thins, or pricks out creates entries that belong to the owner and name the editor. Each of those entries can be deleted by its author and by the owner, and is refused with `403` to another editor.
+  - An editor who confirms a sowing, thins or pricks out creates entries that belong to the owner and name the editor. Each of those entries can be deleted by its author and by the owner, and is refused with `403` to another editor.
   - An editor who deletes their own sowing entry takes back the `sownHere` mark also in crops that are now in a closed location/bed.
   - An editor who corrects the day of a crop confirmed by the owner causes the sowing log to follow it, but the author remains the owner. The editor cannot delete that sowing (`403`), but can take back the confirmation mark in the crop.
   - Two gardeners who confirm crops of the same bed and day have two separate sowings.

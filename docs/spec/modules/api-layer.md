@@ -160,7 +160,7 @@ The PlantInstance properties include a `warnings` field (an array of strings), r
 
 > **For exposed HTTP endpoints, routing, payloads, and REST semantics, refer strictly to Module: OpenAPI Contract (openapi.md).**
 
-**Crop dates, sowings and seedbeds** ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates), [Iteration 72f](../../roadmap.md#iteration-72f-more-work-types)): every placement carries a required `sownAt` calendar day (`YYYY-MM-DD`, future days allowed); updates may correct it but never clear it, and not past the first transplant; `transplantedAt` and `transplants` are read-only (Iteration 75). Placements and crop updates support `sownHere: true` (optional boolean, omitted when false), which marks confirmed sowing in the bed and automatically maintains sowing entries in the cultivation log. Crop removals (`DELETE /plant-instances/{id}`, `DELETE /plant-instances/batch`) accept an optional body with `endedAt` (calendar day) when the removal reason is `thinned`. Zod (`z.iso.date()`) checks the shape and the `CalendarDate` value object repeats the rule in the domain. In a `seedbed`, placements and moves check only the bed's edges and one crop per position (`409` on equal coordinates); crops placed there without `growthStatus` start as `seeded`. The location layout's bed summaries carry `bedType` when the bed has one.
+**Crop dates, sowings and seedbeds** ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates), [Iteration 72f](../../roadmap.md#iteration-72f-more-kinds-of-work)): every placement carries a required `sownAt` calendar day (`YYYY-MM-DD`, future days allowed); updates may correct it but never clear it, and not past the first transplant; `transplantedAt` and `transplants` are read-only (Iteration 75). Placements and crop updates, single or batch, accept `sownHere` (optional boolean): `true` confirms that the crop was sown in the garden, in the bed where it started, and `false` in an update takes that back. The answer holds `sownHere: true` or no field. The application keeps the sowing entries of the cultivation log in step. Crop removals accept `endedAt` (calendar day) with the reason `thinned`, as with `harvested` and `dead`: in the query of `DELETE /plant-instances/{id}`, and in each item of `DELETE /plant-instances/batch`. Zod (`z.iso.date()`) checks the shape and the `CalendarDate` value object repeats the rule in the domain. In a `seedbed`, placements and moves check only the bed's edges and one crop per position (`409` on equal coordinates); crops placed there without `growthStatus` start as `seeded`. The location layout's bed summaries carry `bedType` when the bed has one.
 
 _Note on Deletion:_ Removing a plant instance MUST execute a soft delete by changing its status to `'removed'` and setting `deletedAt` (ISODate) to preserve event history integrity. This soft delete immediately liberates the spatial occupancy of the instance, allowing new plant instances to be placed in that same location without collision alerts. Removing as `thinned` records an automatic thinning entry in the cultivation log.
 
@@ -209,7 +209,7 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 
 ---
 
-### 5.4 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries), [Iteration 72f](../../roadmap.md#iteration-72f-more-work-types))]`
+### 5.4 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries), [Iteration 72f](../../roadmap.md#iteration-72f-more-kinds-of-work))]`
 
 The journal of the work done on a bed, on a crop or on a set of crops of one bed, as its `scope: 'bed' | 'instance' | 'crops'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited by users ([cultivation-logs.md](cultivation-logs.md)). Sowings follow the crop and are updated exclusively by the application.
 
@@ -222,15 +222,15 @@ The journal of the work done on a bed, on a crop or on a set of crops of one bed
 
 The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and forbids the crops. With `scope === 'instance'` it requires `plantInstanceId` and forbids `bedId`, because the crop gives the bed. With `scope === 'crops'` ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops)) it requires `bedId` and `plantInstanceIds`, 1 to 1000 crops without repeats. Zod checks only that the ids are UUIDs: the size, the repeats and the bed of each crop on the day are rules of the domain and of the use case, with their keys in [cultivation-logs.md](cultivation-logs.md) §4.1.
 
-The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints carry it since Iteration 72 and 72f. The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
+The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints carry it since Iteration 72. The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
 
 - **`handover`, `sowing`, `thinning`, `prickingOut`** have no request schemas: only the application writes them; `POST` refuses these automatic types with `400` (`errors.type`).
 - **`harvest`** with `scope === 'bed'`: `plantId` is **required**, to name the harvested species.
-- **`pruning`, `staking`** with `scope === 'bed'`: `plantId` is **optional**, to name one species of a mixed bed.
-- **`watering`, `fertilization`, `treatment`, `recovery`, `weeding`, `mulching`, `soilPreparation`** with `scope === 'bed'`: `plantId` is **forbidden**, because the work applies to the whole bed.
+- **`pruning`** with `scope === 'bed'`: `plantId` is **optional**, to name one species of a mixed bed.
+- **`watering`, `fertilization`, `treatment`, `recovery`, `weeding`, `mulching`, `staking`, `soilPreparation`** with `scope === 'bed'`: `plantId` is **forbidden**, because the work applies to the whole bed.
 - **Any type** with `scope === 'instance'` or `'crops'`: `plantId` is **forbidden**, because the crops give the species. A `harvest` of a set holds one species.
 - **`transplant`** does not accept `scope === 'crops'`.
-- Optional details for manual kinds: `weeding` accepts `details.method` (`manual`, `tool`, `flame`, `solarization`, `other`); `mulching` accepts `details.material` and `details.thicknessCm`; `staking` accepts `details.technique`; `soilPreparation` accepts `details.amendment` and `details.depthCm`.
+- **Details of the new manual types**: `mulching` accepts `details.material` and `soilPreparation` accepts `details.method`, both optional, with the values of [cultivation-logs.md](cultivation-logs.md) §5. `weeding` and `staking` refuse `details`.
 
 The Zod schema checks only that `plantId`, when present, is a UUID string. The presence rule and the check against the catalog (an active plant) are business rules and stay in the domain and the use case. A refusal answers `400` with `errors.plantId`.
 

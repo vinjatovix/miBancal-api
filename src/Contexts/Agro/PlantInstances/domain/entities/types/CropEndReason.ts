@@ -13,8 +13,8 @@ export enum CropEndReason {
 export type CycleEndReason = CropEndReason.HARVESTED | CropEndReason.DEAD;
 
 /**
- * Ends only the crop's presence in its bed: no end day, growth status kept,
- * never counted for rotation.
+ * Ends only the crop's presence in its bed: growth status kept, never counted
+ * for rotation. Only `thinned` has an end day, absent in the oldest ones.
  */
 export type PresenceEndReason =
   CropEndReason.MISTAKE | CropEndReason.NOT_GERMINATED | CropEndReason.THINNED;
