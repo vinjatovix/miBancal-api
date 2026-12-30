@@ -26,6 +26,7 @@ export type PlantInstanceProps = {
   sownAt: CalendarDate;
   boughtSeedling?: BoughtSeedling | undefined;
   arrival?: Arrival | undefined;
+  sownHere?: true | undefined;
   seedLotId?: SeedLotId | undefined;
   holeId?: HoleId | undefined;
   germinatedAt?: CalendarDate | undefined;

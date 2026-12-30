@@ -8,6 +8,7 @@ describe('PlantInstanceTransplanted', () => {
     ownerId: randomUUID(),
     fromBedId: randomUUID(),
     toBedId: randomUUID(),
+    toSeedbed: true,
     transplantedAt: '2026-04-15',
     transplantedBy: 'gardener'
   };

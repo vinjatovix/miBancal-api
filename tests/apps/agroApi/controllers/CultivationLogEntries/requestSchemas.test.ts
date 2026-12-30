@@ -14,6 +14,7 @@ import {
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { randomBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { randomCultivationLogEntryId } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import { CULTIVATION_LOG_TYPES } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { LOG_NOTES_MAX_LENGTH } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/value-objects/ReportedWork.js';
 import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
@@ -103,6 +104,55 @@ describe('cultivation log request schemas', () => {
         expect(
           await refusedInBody(bodyOf({ type: 'handover', scope }))
         ).toEqual(['type']);
+      }
+    );
+
+    it.each(CultivationLogEntryMother.AUTOMATIC_KINDS)(
+      'refuses a $type, which only the application writes',
+      async (kind) => {
+        expect(await refusedInBody(bodyOf(kind))).toEqual(['type']);
+      }
+    );
+
+    it.each([
+      ['mulching', 'material'],
+      ['soilPreparation', 'method']
+    ] as const)(
+      'refuses a %s whose %s is out of the list',
+      async (type, key) => {
+        const body = withDetails({ type, scope: 'bed' }, { [key]: 'gravel' });
+
+        expect(await refusedInBody(body)).toEqual([`details.${key}`]);
+      }
+    );
+
+    it.each(['mulching', 'soilPreparation'] as const)(
+      'refuses a detail that %s does not define',
+      async (type) => {
+        const body = withDetails({ type, scope: 'bed' }, { depthCm: 5 });
+
+        expect(await refusedInBody(body)).toEqual(['details.depthCm']);
+      }
+    );
+
+    it.each(['mulching', 'soilPreparation'] as const)(
+      'refuses the empty details of a %s',
+      async (type) => {
+        const body = bodyOf({ type, scope: 'bed' }, { details: {} });
+
+        expect(await refusedInBody(body)).toEqual(['details']);
+      }
+    );
+
+    it.each(['weeding', 'staking'] as const)(
+      'refuses any details of a %s',
+      async (type) => {
+        const body = bodyOf(
+          { type, scope: 'bed' },
+          { details: { material: 'straw' } }
+        );
+
+        expect(await refusedInBody(body)).toEqual(['details']);
       }
     );
 
@@ -370,6 +420,17 @@ describe('cultivation log request schemas', () => {
       }
     );
 
+    it.each([...CULTIVATION_LOG_TYPES])(
+      'accepts %s as a type to look for',
+      async (type) => {
+        const query = await parsedQuery({
+          filter: { type: { in: `${type},watering` } }
+        });
+
+        expect(query).toHaveProperty(['filter', 'type']);
+      }
+    );
+
     it('accepts one or several values for each declared filter', async () => {
       const [bedId, crop, otherCrop] = [
         randomBedId(),
@@ -415,7 +476,7 @@ describe('cultivation log request schemas', () => {
     });
 
     it.each([
-      ['an unknown type', 'type', { eq: 'sowing' }, 'filter.type.eq'],
+      ['an unknown type', 'type', { eq: 'grafting' }, 'filter.type.eq'],
       ['an unknown scope', 'scope', { eq: 'garden' }, 'filter.scope.eq'],
       [
         'an unknown permission',

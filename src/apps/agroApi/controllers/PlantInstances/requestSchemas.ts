@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import {
+  CropEndReason,
   CropGrowthStatus,
-  isPresenceEnd,
   REMOVAL_REASONS,
   type RemovalReason,
   STAY_END_REASONS
@@ -55,11 +55,13 @@ const holeIdFixedAfterSowing = z
   .exactOptional();
 
 const seedSourceOnSowing = {
+  sownHere: z.boolean().exactOptional(),
   seedLotId: z.uuid().exactOptional(),
   holeId: z.uuid().exactOptional()
 };
 
 const seedingChanges = {
+  sownHere: z.boolean().exactOptional(),
   seedLotId: z.uuid().nullable().exactOptional(),
   holeId: holeIdFixedAfterSowing,
   germinatedAt: z.iso.date().nullable().exactOptional()
@@ -120,10 +122,14 @@ const hasNoEndDayOnPresenceEnd = ({
 }: {
   reason: RemovalReason;
   endedAt?: string;
-}): boolean => !isPresenceEnd(reason) || endedAt === undefined;
+}): boolean =>
+  reason === CropEndReason.HARVESTED ||
+  reason === CropEndReason.DEAD ||
+  reason === CropEndReason.THINNED ||
+  endedAt === undefined;
 
 const NO_END_DAY_ON_PRESENCE_END = {
-  message: 'must only be sent with the reason harvested or dead',
+  message: 'must only be sent with the reason harvested, dead or thinned',
   path: ['endedAt']
 };
 

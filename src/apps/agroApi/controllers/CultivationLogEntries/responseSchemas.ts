@@ -8,9 +8,11 @@ import {
   fertilizationDetailsSchema,
   handoverDetailsSchema,
   harvestDetailsSchema,
+  mulchingDetailsSchema,
   pruningDetailsSchema,
   recoveryDetailsSchema,
   shownTransplantDetailsSchema,
+  soilPreparationDetailsSchema,
   treatmentDetailsSchema,
   wateringDetailsSchema
 } from './detailSchemas.js';
@@ -37,12 +39,26 @@ const entryFields = {
   recordedBy: z.string().min(1).exactOptional()
 };
 
-const setFields = {
-  plantInstanceIds: z.array(z.uuid()).min(1).max(MAX_CROP_SET).exactOptional()
-};
+const cropSetSchema = z.array(z.uuid()).min(1).max(MAX_CROP_SET);
 
-const entrySchemaWith = <TFields extends typeof entryFields>(fields: TFields) =>
-  z.discriminatedUnion('type', [
+const setFields = { plantInstanceIds: cropSetSchema.exactOptional() };
+
+const entrySchemaWith = <TFields extends typeof entryFields>(
+  fields: TFields
+) => {
+  const {
+    notes: _notes,
+    plantInstanceId: _plantInstanceId,
+    plantId: _plantId,
+    ...automaticFields
+  } = fields;
+  const automaticSetFields = {
+    ...automaticFields,
+    scope: z.literal('crops'),
+    plantInstanceIds: cropSetSchema
+  };
+
+  return z.discriminatedUnion('type', [
     z.strictObject({
       ...fields,
       ...setFields,
@@ -90,8 +106,44 @@ const entrySchemaWith = <TFields extends typeof entryFields>(fields: TFields) =>
       scope: z.enum(['bed', 'instance']),
       type: z.literal('handover'),
       details: handoverDetailsSchema
+    }),
+    z.strictObject({
+      ...fields,
+      ...setFields,
+      type: z.literal('weeding')
+    }),
+    z.strictObject({
+      ...fields,
+      ...setFields,
+      type: z.literal('mulching'),
+      details: mulchingDetailsSchema.exactOptional()
+    }),
+    z.strictObject({
+      ...fields,
+      ...setFields,
+      type: z.literal('staking')
+    }),
+    z.strictObject({
+      ...fields,
+      ...setFields,
+      type: z.literal('soilPreparation'),
+      details: soilPreparationDetailsSchema.exactOptional()
+    }),
+    z.strictObject({
+      ...automaticSetFields,
+      type: z.literal('thinning')
+    }),
+    z.strictObject({
+      ...automaticSetFields,
+      type: z.literal('prickingOut'),
+      details: shownTransplantDetailsSchema
+    }),
+    z.strictObject({
+      ...automaticSetFields,
+      type: z.literal('sowing')
     })
   ]);
+};
 
 export const cultivationLogEntryResponseSchema = entrySchemaWith(entryFields);
 

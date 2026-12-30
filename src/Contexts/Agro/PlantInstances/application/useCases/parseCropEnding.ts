@@ -1,5 +1,6 @@
 import { CalendarDate } from '../../../../../shared/domain/value-objects/index.js';
 import {
+  CropEndReason,
   type CropEnding,
   isPresenceEnd,
   type RemovalReason
@@ -14,7 +15,7 @@ export const parseCropEnding = ({
   reason,
   endedAt
 }: CropEndingInput): CropEnding =>
-  isPresenceEnd(reason)
+  isPresenceEnd(reason) && reason !== CropEndReason.THINNED
     ? { reason }
     : {
         reason,

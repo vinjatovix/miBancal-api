@@ -2,6 +2,11 @@ import { asClass } from 'awilix';
 import type { Binary, Db, Document } from 'mongodb';
 
 import { HandOverBed } from '../../../../src/Contexts/Agro/Beds/application/useCases/HandOverBed.js';
+import { randomCultivationLogEntryId } from '../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import { CultivationLogEntry } from '../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type { CultivationLogEntryRepository } from '../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type { MongoCultivationLogEntryDocument } from '../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
+import { UpdatePlantInstance } from '../../../../src/Contexts/Agro/PlantInstances/application/useCases/UpdatePlantInstance.js';
 import { CropGrowthStatus } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { MongoPlantLikesCounterRepository } from '../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import type { UserSessionInfo } from '../../../../src/Contexts/Auth/application/index.js';
@@ -22,6 +27,7 @@ import {
 import type { UnitOfWork } from '../../../../src/Contexts/shared/application/interfaces/index.js';
 import { toMongoId } from '../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { CalendarDate } from '../../../../src/shared/domain/value-objects/CalendarDate.js';
 import {
   createDbTestContext,
   type DbTestContext
@@ -108,7 +114,8 @@ describe('EraseDueAccounts on MongoDB', () => {
   beforeAll(async () => {
     context = await createDbTestContext({
       ...handoverComponents(),
-      handOverBed: asClass(HandOverBed)
+      handOverBed: asClass(HandOverBed),
+      updatePlantInstance: asClass(UpdatePlantInstance).scoped()
     });
     db = context.db;
     authRepository = new MongoAuthRepository({ db });
@@ -419,6 +426,60 @@ describe('EraseDueAccounts on MongoDB', () => {
       expect(await authRepository.searchById(garden.receiver.id)).toBeNull();
       expect(await storedOf(garden.receiver)).toEqual([[], [], []]);
       expect(await storedOf(garden.giver)).toEqual(before);
+    });
+
+    it('leaves one sowing when a crop is corrected after the erasure of the person who confirmed it', async () => {
+      const bed = await garden.addBed(garden.destination);
+      const crop = await garden.addCrop(bed, {
+        growthStatus: CropGrowthStatus.GROWING,
+        sownHere: true,
+        sownAt: CalendarDate.parse('2026-05-01', 'sownAt')
+      });
+      const entry = CultivationLogEntry.recordAutomatic({
+        id: randomCultivationLogEntryId(),
+        userId: createUserId(garden.receiver.id),
+        type: 'sowing',
+        bedId: bed.id,
+        date: CalendarDate.parse('2026-05-01', 'date'),
+        crops: [{ plantInstanceId: crop.id, plantId: crop.plantId }],
+        recordedAt: new Date('2026-05-01T10:00:00.000Z'),
+        recordedBy: garden.giver.username,
+        locationId: garden.destination.id,
+        locationName: garden.destination.name,
+        bedName: bed.name.value
+      });
+      await context.container
+        .resolve<CultivationLogEntryRepository>('cultivationLogEntryRepository')
+        .create(entry);
+      await storeAccountOf(garden.giver, LONG_AGO);
+      await storeAccountOf(garden.receiver);
+
+      await eraseCompletely();
+
+      expect(await authRepository.searchById(garden.giver.id)).toBeNull();
+      const storedEntry = await db
+        .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')
+        .findOne({ _id: toMongoId(entry.id) });
+      expect(storedEntry).toMatchObject({
+        recordedBy: ERASED_AUTHOR_MARK,
+        version: 1
+      });
+
+      await context.container
+        .resolve<UpdatePlantInstance>('updatePlantInstance')
+        .execute({ id: crop.id, sownAt: '2026-05-02' }, garden.receiver, [
+          crop.version
+        ]);
+
+      const sowings = await db
+        .collection('cultivation_log_entries')
+        .find({ userId: toMongoId(garden.receiver.id), type: 'sowing' })
+        .toArray();
+      expect(sowings).toHaveLength(1);
+      expect(sowings[0]).toMatchObject({
+        date: '2026-05-02',
+        recordedBy: ERASED_AUTHOR_MARK
+      });
     });
   });
 });

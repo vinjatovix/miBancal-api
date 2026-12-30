@@ -6,21 +6,30 @@ import {
   DomainForbiddenException,
   DomainNotFoundException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { CultivationLogEntryRepositoryMock } from '../../__mocks__/CultivationLogEntryRepositoryMock.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
 
+const DELETED_AT = new Date('2026-12-12T12:00:00.000Z');
+
 describe('DeleteCultivationLogEntry', () => {
   let garden: SharedGarden;
   let repository: CultivationLogEntryRepositoryMock;
+  let unitOfWork: UnitOfWorkMock;
   let useCase: DeleteCultivationLogEntry;
 
   beforeEach(() => {
     garden = new SharedGarden();
     repository = new CultivationLogEntryRepositoryMock();
+    unitOfWork = new UnitOfWorkMock();
     useCase = new DeleteCultivationLogEntry({
       cultivationLogEntryRepository: repository,
-      gardenAccess: garden.gardenAccess
+      gardenAccess: garden.gardenAccess,
+      bedRepository: garden.bedRepository,
+      plantInstanceRepository: garden.plantInstanceRepository,
+      unitOfWork,
+      clock: () => DELETED_AT
     });
   });
 
@@ -169,5 +178,120 @@ describe('DeleteCultivationLogEntry', () => {
     await expect(deleteAs(garden.owner, entry.id)).rejects.toBeInstanceOf(
       DomainNotFoundException
     );
+  });
+
+  describe('of a sowing', () => {
+    const sownCrops = (recordedBy = garden.owner.username) => {
+      const bed = garden.addBed(garden.shared);
+      const crops = [
+        garden.addCrop(bed, { sownHere: true }),
+        garden.addCrop(bed, { sownHere: true })
+      ];
+      const entry = stored(
+        CultivationLogEntryMother.sowing({
+          userId: garden.owner.id,
+          bedId: bed.id,
+          locationId: garden.shared.id,
+          recordedBy,
+          cropsSnapshot: crops.map(({ id, plantId }) => ({
+            plantInstanceId: id,
+            plantId
+          }))
+        })
+      );
+
+      return { bed, crops, entry };
+    };
+
+    const current = ({ id }: { id: string }) =>
+      garden.plantInstanceRepository.getStored(id);
+
+    it('takes the confirmation back from its crops, all in one unit of work', async () => {
+      const { bed, crops, entry } = sownCrops();
+      const deletion = unitOfWork.trace(
+        'delete',
+        repository.deleteOwned.bind(repository)
+      );
+      const calls = jest
+        .spyOn(repository, 'deleteOwned')
+        .mockImplementation(deletion);
+      const marks = unitOfWork.trace(
+        'takeBack',
+        garden.plantInstanceRepository.takeBackSowings.bind(
+          garden.plantInstanceRepository
+        )
+      );
+      const takeBack = jest
+        .spyOn(garden.plantInstanceRepository, 'takeBackSowings')
+        .mockImplementation(marks);
+      const readAgain = jest.spyOn(repository, 'findOwnedById');
+      const raise = jest.spyOn(garden.bedRepository, 'raiseSowingsRevision');
+
+      await deleteAs(garden.owner, entry.id);
+
+      expect(repository.stored()).toEqual([]);
+      expect(garden.bedRepository.raisedSowingsRevisions).toEqual([
+        { ids: [bed.id], userId: garden.owner.id }
+      ]);
+      for (const crop of crops) {
+        expect(current(crop)).toMatchObject({
+          version: 1,
+          metadata: {
+            updatedAt: DELETED_AT,
+            updatedBy: garden.owner.username
+          }
+        });
+        expect(current(crop)?.sownHere).toBeUndefined();
+      }
+      expect(unitOfWork.tracedCalls).toMatchObject([
+        { name: 'delete', insideUnit: true, unit: 1 },
+        { name: 'takeBack', insideUnit: true, unit: 1 }
+      ]);
+      const order = [raise, readAgain, calls, takeBack].map(
+        (spy) => spy.mock.invocationCallOrder.at(-1) ?? 0
+      );
+      expect(order).toEqual(order.toSorted((one, other) => one - other));
+    });
+
+    it('is not found when it is gone on the new read, and changes no crop', async () => {
+      const { crops, entry } = sownCrops();
+      jest.spyOn(repository, 'findOwnedById').mockResolvedValue(null);
+
+      await expect(deleteAs(garden.owner, entry.id)).rejects.toBeInstanceOf(
+        DomainNotFoundException
+      );
+      expect(crops.map((crop) => current(crop)?.sownHere)).toEqual([
+        true,
+        true
+      ]);
+    });
+
+    it('is allowed to an editor only when they recorded it', async () => {
+      const own = sownCrops(garden.editor.username);
+      const ofTheOwner = sownCrops();
+
+      await deleteAs(garden.editor, own.entry.id);
+      await expect(
+        deleteAs(garden.editor, ofTheOwner.entry.id)
+      ).rejects.toBeInstanceOf(DomainForbiddenException);
+
+      expect(repository.stored()).toEqual([ofTheOwner.entry]);
+      expect(ofTheOwner.crops.map((crop) => current(crop)?.sownHere)).toEqual([
+        true,
+        true
+      ]);
+    });
+
+    it('is the only deletion that opens a unit of work or touches a crop', async () => {
+      const takeBack = jest.spyOn(
+        garden.plantInstanceRepository,
+        'takeBackSowings'
+      );
+
+      await deleteAs(garden.owner, sharedWorkBy(garden.owner.username).id);
+
+      expect(unitOfWork.runCount).toBe(0);
+      expect(takeBack).not.toHaveBeenCalled();
+    });
   });
 });

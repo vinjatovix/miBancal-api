@@ -205,3 +205,41 @@ Feature: The log entries of a handover
             | entry    |
             | llegada1 |
             | llegada2 |
+
+    Scenario: A confirmed sowing stays in the log of who sowed, and the crop that arrives is not confirmed
+        Given the gardener "marta" confirmed these sowings:
+            | name | count | bed     | sownAt     |
+            | haba | 2     | Bandeja | 2026-05-01 |
+        And the gardener "marta" is signed in
+        When I send a POST logged-in request to "/api/v1/plant-instances/handover" with body
+            """
+            {
+              "handedOverAt": "2026-05-20",
+              "items": [
+                { "id": "<haba1>", "version": 0, "bedId": "<Norte>", "position": { "x": 50, "y": 50 } },
+                { "id": "<haba2>", "version": 0, "bedId": "<Norte>", "position": { "x": 70, "y": 50 } }
+              ]
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And the crops of the response are called "nueva1, nueva2"
+        And the crops "nueva1, nueva2" should not be stored as sown in the garden
+        And the log of "lucia" should hold no sowing entry
+        And the log of "lucia" should hold no thinning entry
+        And the log of "marta" should hold no thinning entry
+        And the log of "marta" should hold these sowing entries:
+            | bed     | date       | crops |
+            | Bandeja | 2026-05-01 | haba  |
+
+    Scenario: A crop that arrived cannot be confirmed as sown
+        Given the gardener "lucia" is signed in
+        And I use If-Match '"0"'
+        When I send a PATCH logged-in request to "/api/v1/plant-instances/<tomate2>" with body
+            """
+            { "sownHere": true }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should have exactly the keys "sownHere"
+        And the log of "lucia" should hold no sowing entry

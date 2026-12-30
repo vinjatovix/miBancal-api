@@ -9,7 +9,14 @@ describe('ReminderType', () => {
       ['harvest', true],
       ['fertilization', false],
       ['rotation', false],
-      ['transplant', false]
+      ['transplant', false],
+      ['weeding', false],
+      ['mulching', false],
+      ['staking', true],
+      ['soilPreparation', false],
+      ['thinning', true],
+      ['prickingOut', false],
+      ['sowing', false]
     ] as const)(
       'evaluates whether %s needs a crop in the bed (%s)',
       (type, expected) => {

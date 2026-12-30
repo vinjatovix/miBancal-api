@@ -155,6 +155,33 @@ describe('PlantInstance.sowCopyIn', () => {
     expect(copy.holeId).toBeUndefined();
   });
 
+  it.each([
+    [
+      'is confirmed when both the copy asks for it and the original is',
+      true,
+      true,
+      true
+    ],
+    [
+      'is not confirmed when the copy does not ask for it',
+      true,
+      false,
+      undefined
+    ],
+    ['is not confirmed when the original is not', false, true, undefined]
+  ] as const)('%s', (_case, original, asked, expected) => {
+    const copy = PlantInstanceMother.create({
+      ...(original && { sownHere: true })
+    }).sowCopyIn(
+      { id: randomPlantInstanceId(), bedId: randomBedId(), sownHere: asked },
+      today,
+      actor,
+      now
+    );
+
+    expect(copy.sownHere).toBe(expected);
+  });
+
   it('does not inherit variety, notes, boughtSeedling, germinatedAt, transplants, or removal data', () => {
     const original = PlantInstanceMother.create({
       variety: 'Cherry',

@@ -20,7 +20,9 @@ import type {
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import type { SowingLog, SowingReport } from '../interfaces/SowingLog.js';
 import type { SeedLotLookup } from '../queries/index.js';
+import { sowingChangesOf } from '../services/sowingChangesOf.js';
 import { checkSeedLots } from './assertSeedLotsMatch.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import {
@@ -39,6 +41,7 @@ export type UpdatePlantInstanceInput = SeedingChangesInput & {
   growthStatus?: CropGrowthStatus | undefined;
   sownAt?: string | undefined;
   boughtSeedling?: BoughtSeedlingChangeInput;
+  sownHere?: boolean | undefined;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -51,6 +54,8 @@ export type UpdatePlantInstanceDependencies = {
   cropSpatialService: CropSpatialService;
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
+  sowingLog: SowingLog;
+  clock: () => Date;
 };
 
 function extractDetailChanges(
@@ -65,6 +70,7 @@ function extractDetailChanges(
         ? undefined
         : CalendarDate.parse(input.sownAt, 'sownAt'),
     boughtSeedling: parseBoughtSeedlingChange(input.boughtSeedling, ''),
+    sownHere: input.sownHere,
     ...parseSeedingChanges(input, '')
   };
 }
@@ -77,6 +83,8 @@ export class UpdatePlantInstance {
   private readonly cropSpatialService: CropSpatialService;
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
+  private readonly sowingLog: SowingLog;
+  private readonly clock: () => Date;
 
   constructor({
     gardenAccess,
@@ -85,7 +93,9 @@ export class UpdatePlantInstance {
     plantInstanceRepository,
     cropSpatialService,
     seedLotLookup,
-    unitOfWork
+    unitOfWork,
+    sowingLog,
+    clock
   }: UpdatePlantInstanceDependencies) {
     this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
@@ -94,6 +104,8 @@ export class UpdatePlantInstance {
     this.cropSpatialService = cropSpatialService;
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
+    this.sowingLog = sowingLog;
+    this.clock = clock;
   }
 
   async execute(
@@ -114,7 +126,8 @@ export class UpdatePlantInstance {
     );
 
     const currentPrimitives = crop.toPrimitives();
-    const at = new Date();
+    const sowingBefore = crop.sowing;
+    const at = this.clock();
 
     const movedInBed =
       input.position !== undefined
@@ -128,7 +141,13 @@ export class UpdatePlantInstance {
     const outcome = await this.persist(
       currentPrimitives,
       updatedPrimitives,
-      movedInBed
+      movedInBed,
+      {
+        ownerId,
+        actor: user.username,
+        at,
+        crops: sowingChangesOf([{ crop, sowingBefore }])
+      }
     );
 
     // Outside the unit: `work` may be retried, and syncing inside it would
@@ -141,24 +160,35 @@ export class UpdatePlantInstance {
   /**
    * Every rule has passed. A move raises the bed version and writes the crop
    * together or not at all, so a rejected request never invalidates the bed
-   * ETag; a details-only edit touches the crop alone and needs no unit.
+   * ETag. A change of the sowing writes the log in the same unit and leaves the
+   * bed version alone; any other edit of the details touches the crop alone and
+   * needs no unit.
    */
   private async persist(
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives,
-    movedInBed: Bed | undefined
+    movedInBed: Bed | undefined,
+    sowingReport: SowingReport
   ): Promise<WriteOutcome> {
-    if (movedInBed === undefined) {
+    const changesSowing = sowingReport.crops.length > 0;
+    if (movedInBed === undefined && !changesSowing) {
       return this.plantInstanceRepository.updateWithDiff(current, updated);
     }
 
     return this.unitOfWork.run(async () => {
-      await this.bedRepository.conditionalIncrementVersion(
-        movedInBed.id,
-        movedInBed.version
+      if (movedInBed !== undefined) {
+        await this.bedRepository.conditionalIncrementVersion(
+          movedInBed.id,
+          movedInBed.version
+        );
+      }
+      const outcome = await this.plantInstanceRepository.updateWithDiff(
+        current,
+        updated
       );
+      if (changesSowing) await this.sowingLog.follow(sowingReport);
 
-      return this.plantInstanceRepository.updateWithDiff(current, updated);
+      return outcome;
     });
   }
 

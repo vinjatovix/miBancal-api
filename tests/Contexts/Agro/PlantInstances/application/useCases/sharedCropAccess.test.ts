@@ -27,7 +27,10 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
+import { PrickingOutLogMock } from '../../__mocks__/PrickingOutLogMock.js';
 import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
+import { SowingLogMock } from '../../__mocks__/SowingLogMock.js';
+import { ThinningLogMock } from '../../__mocks__/ThinningLogMock.js';
 
 const DAY = '2026-06-10';
 const STALE_VERSION = 7;
@@ -49,6 +52,10 @@ describe('crop use cases in a shared garden', () => {
     seedLotLookup,
     cropSpatialService: new CropSpatialService(),
     cropMoveFollower: { follow },
+    sowingLog: new SowingLogMock(),
+    thinningLog: new ThinningLogMock(),
+    prickingOutLog: new PrickingOutLogMock(),
+    clock: () => new Date(),
     unitOfWork: new UnitOfWorkMock(),
     eventBus: { publish, subscribe: jest.fn() }
   });
@@ -240,7 +247,7 @@ describe('crop use cases in a shared garden', () => {
     expect(follow).toHaveBeenCalledWith(
       expect.objectContaining({
         ownerId: garden.owner.id,
-        cropIds: [third.id]
+        crops: [{ id: third.id, toSeedbed: false }]
       })
     );
 

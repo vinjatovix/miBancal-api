@@ -9,5 +9,7 @@ export type CopyBedRequestedCopy = {
 export type CopyBedInput = {
   bedId: string;
   includeCrops: boolean;
+  /** Confirms the copies whose original is confirmed, on the day of the copy. */
+  sownHere?: boolean | undefined;
   copies: CopyBedRequestedCopy[];
 };

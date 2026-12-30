@@ -9,6 +9,7 @@ describe('plantInstanceTransplantedPayloadSchema', () => {
       ownerId: random.uuid(),
       fromBedId: random.uuid(),
       toBedId: random.uuid(),
+      toSeedbed: false,
       transplantedAt: '2026-04-15',
       transplantedBy: 'gardener'
     }).payload
@@ -38,6 +39,9 @@ describe('plantInstanceTransplantedPayloadSchema', () => {
     ['without the bed the crop went to', { toBedId: undefined }],
     ['without the move day', { transplantedAt: undefined }],
     ['without the user who moved the crop', { transplantedBy: undefined }],
+    ['without toSeedbed', { toSeedbed: undefined }],
+    ['with toSeedbed: true', { toSeedbed: true }],
+    ['with toSeedbed: false', { toSeedbed: false }],
     ['with fields it does not know', { reason: 'more sun' }]
   ])(
     'keeps reading a payload %s, a field it does not read',

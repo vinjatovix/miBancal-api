@@ -7,6 +7,9 @@ import type { ReminderType } from './entities/types/ReminderType.js';
 export type LoggedActionType =
   Exclude<ReminderType, 'rotation'> | 'recovery' | 'handover';
 
+export const isMove = (type: LoggedActionType): boolean =>
+  type === 'transplant' || type === 'prickingOut';
+
 /** What a reminder needs to know of work that the gardener wrote down. */
 export type LoggedAction = {
   readonly scope: 'bed' | 'instance' | 'crops';

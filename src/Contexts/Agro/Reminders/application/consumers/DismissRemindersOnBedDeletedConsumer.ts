@@ -9,6 +9,7 @@ import type { ProcessedEventsRepository } from '../../../../shared/domain/events
 import type { AppLogger } from '../../../../shared/plugins/index.js';
 import { bedDeletedPayloadSchema } from '../../../Beds/application/events/index.js';
 import { BedDeleted } from '../../../Beds/domain/events/index.js';
+import { CropEndReason } from '../../../PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { Reminder } from '../../domain/entities/Reminder.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
@@ -92,8 +93,56 @@ export class DismissRemindersOnBedDeletedConsumer extends IdempotentDomainEventC
       this.reminderRepository
     );
 
+    const pendingWithCrops =
+      await this.reminderRepository.findPendingWithCropsForBed(
+        bed.ownerId,
+        bed.bedId
+      );
+    const cropIdsToQuery = [
+      ...new Set(
+        pendingWithCrops.flatMap((r) => r.target.plantInstanceIds ?? [])
+      )
+    ];
+
+    let dismissedKeptReminders = 0;
+    if (cropIdsToQuery.length > 0) {
+      const storedCrops = await this.plantInstanceRepository.findOwnedByIds(
+        cropIdsToQuery,
+        bed.ownerId
+      );
+      const cropsById = new Map(storedCrops.map((c) => [c.id, c]));
+
+      const keptToDismiss: Reminder[] = [];
+      for (const reminder of pendingWithCrops) {
+        const cropIds = reminder.target.plantInstanceIds ?? [];
+        if (cropIds.length === 0) continue;
+
+        const crops = cropIds.map((id) => cropsById.get(id));
+        const allRemovedBefore =
+          crops.length === cropIds.length &&
+          crops.every(
+            (c) =>
+              c !== undefined &&
+              c.wasRemovedBefore(bed.deletedAt) &&
+              c.endReason === CropEndReason.THINNED
+          );
+
+        if (allRemovedBefore) {
+          keptToDismiss.push(reminder);
+        }
+      }
+
+      dismissedKeptReminders = await dismissAllBySystem(
+        keptToDismiss,
+        'bedRemoved',
+        at,
+        this.reminderRepository
+      );
+    }
+
     return {
-      dismissedReminders: dismissedBedReminders + released.dismissed,
+      dismissedReminders:
+        dismissedBedReminders + released.dismissed + dismissedKeptReminders,
       shrunkReminders: released.shrunk,
       retiredCrops: retiredCrops.length
     };

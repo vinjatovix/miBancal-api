@@ -143,4 +143,27 @@ describe('reminderPersistenceMapper', () => {
 
     expect(roundTripped.toPrimitives()).toEqual(reminder.toPrimitives());
   });
+
+  it.each([
+    'watering',
+    'fertilization',
+    'pruning',
+    'treatment',
+    'rotation',
+    'harvest',
+    'transplant'
+  ] as const)(
+    'reads an earlier stored %s reminder with the same content and writing nothing',
+    (type) => {
+      const reminder = ReminderMother.pendingForBed({ type });
+      const document = reminderPersistenceMapper.toMongoDocument(reminder);
+
+      const restored = reminderPersistenceMapper.fromMongoDocument(document);
+
+      expect(restored.toPrimitives()).toStrictEqual(reminder.toPrimitives());
+      expect(reminderPersistenceMapper.toMongoDocument(restored)).toStrictEqual(
+        document
+      );
+    }
+  );
 });

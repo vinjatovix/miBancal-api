@@ -13,7 +13,7 @@ import type { PlantInstancePersistenceMapper } from './interfaces/PlantInstanceP
 
 type SeedSourceDocument = Pick<
   MongoPlantInstanceDocument,
-  'seedLotId' | 'holeId' | 'germinatedAt'
+  'sownHere' | 'seedLotId' | 'holeId' | 'germinatedAt'
 >;
 
 const entryFromDocument = ({
@@ -28,23 +28,27 @@ const entryFromDocument = ({
 });
 
 const seedSourceFromDocument = ({
+  sownHere,
   seedLotId,
   holeId,
   germinatedAt
 }: MongoPlantInstanceDocument): Pick<
   PlantInstancePrimitives,
-  'seedLotId' | 'holeId' | 'germinatedAt'
+  'sownHere' | 'seedLotId' | 'holeId' | 'germinatedAt'
 > => ({
+  ...(sownHere !== undefined && { sownHere }),
   ...(seedLotId !== undefined && { seedLotId: fromMongoId(seedLotId) }),
   ...(holeId !== undefined && { holeId }),
   ...(germinatedAt !== undefined && { germinatedAt })
 });
 
 const seedSourceToDocument = ({
+  sownHere,
   seedLotId,
   holeId,
   germinatedAt
 }: PlantInstance): SeedSourceDocument => ({
+  ...(sownHere !== undefined && { sownHere }),
   ...(seedLotId !== undefined && { seedLotId: toMongoId(seedLotId) }),
   ...(holeId !== undefined && { holeId }),
   ...(germinatedAt !== undefined && { germinatedAt: germinatedAt.toString() })

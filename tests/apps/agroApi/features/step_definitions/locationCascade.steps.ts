@@ -202,6 +202,7 @@ const buildConsumers = (): DomainEventConsumer[] => {
     new DismissRemindersOnCropRemovedConsumer({
       processedEventsRepository,
       reminderRepository,
+      plantInstanceRepository,
       unitOfWork,
       logger,
       clock

@@ -34,6 +34,7 @@ export class CopyBedController extends HttpController {
         {
           bedId: params.id,
           includeCrops: body.includeCrops,
+          sownHere: body.sownHere,
           copies: body.copies
         },
         user

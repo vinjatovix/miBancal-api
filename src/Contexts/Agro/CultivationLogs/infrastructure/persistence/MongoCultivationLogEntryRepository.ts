@@ -1,7 +1,8 @@
-import type { Db } from 'mongodb';
+import type { AnyBulkWriteOperation, Binary, Db, Document } from 'mongodb';
 
 import type { Nullable } from '../../../../../shared/domain/types/Nullable.js';
 import type { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
+import { DomainConcurrentModificationException } from '../../../../shared/domain/errors/index.js';
 import { toMongoId } from '../../../../shared/infrastructure/persistence/mongo/MongoId.js';
 import { MongoQueryTranslator } from '../../../../shared/infrastructure/persistence/mongo/MongoQueryTranslator.js';
 import { MongoRepository } from '../../../../shared/infrastructure/persistence/mongo/MongoRepository.js';
@@ -16,7 +17,11 @@ import type {
   CultivationLogPosition,
   CultivationLogType
 } from '../../domain/entities/types/index.js';
-import type { CultivationLogEntryRepository } from '../../domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type {
+  CultivationLogEntryRepository,
+  SowingsQuery,
+  SowingWrites
+} from '../../domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { CultivationLogEntryPersistenceMapper } from '../../mappers/interfaces/CultivationLogEntryPersistenceMapper.js';
 import type { MongoCultivationLogEntryDocument } from './types/MongoCultivationLogEntryDocument.js';
 
@@ -53,7 +58,9 @@ const underTheBedItLeft = (
 
 // An entry names one crop or a set, never both. Each field has its own index,
 // and an `$or` of the two inside one branch would read the log day by day.
-const matchesOf = (filter: CultivationLogFilter): Record<string, unknown>[] => {
+const matchesOf = (
+  filter: Record<string, unknown>
+): Record<string, unknown>[] => {
   const { plantInstanceId, ...rest } = filter;
 
   return (
@@ -70,9 +77,7 @@ const branchesOf = (
   filter: CultivationLogFilter = {}
 ): Record<string, unknown>[] => {
   const matches = matchesOf(filter);
-  const departureMatches = MongoQueryTranslator.toMongo(
-    underTheBedItLeft(filter)
-  );
+  const departures = matchesOf(underTheBedItLeft(filter));
 
   return [
     ...(ownerId === undefined
@@ -84,16 +89,21 @@ const branchesOf = (
 
       return locationIds.flatMap((locationId) => [
         ...matches.map((match) => ({ ...match, userId, locationId })),
-        {
-          ...departureMatches,
+        ...departures.map((departure) => ({
+          ...departure,
           userId,
           originLocationId: locationId,
           locationId: { $nin: locationIds }
-        }
+        }))
       ]);
     })
   ];
 };
+
+// An entry that never changed is stored without its version.
+const versionOf = (version: number): Record<string, unknown> => ({
+  version: version === 0 ? { $in: [0, null] } : version
+});
 
 export class MongoCultivationLogEntryRepository
   extends MongoRepository
@@ -241,6 +251,74 @@ export class MongoCultivationLogEntryRepository
       .toArray();
 
     return documents.map((document) => this.toEntry(document));
+  }
+
+  async findSowings({
+    userId,
+    bedIds,
+    days
+  }: SowingsQuery): Promise<CultivationLogEntry[]> {
+    const documents = await this.collection()
+      .find<MongoCultivationLogEntryDocument>(
+        {
+          userId: toMongoId(userId),
+          type: 'sowing' satisfies CultivationLogType,
+          bedId: { $in: bedIds.map((id) => toMongoId(id)) },
+          date: { $in: [...new Set(days)] }
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toEntry(document));
+  }
+
+  async writeSowings({
+    created,
+    changed,
+    deleted
+  }: SowingWrites): Promise<void> {
+    await this.createMany(created);
+    const operations: AnyBulkWriteOperation<
+      Document & { _id: string | Binary }
+    >[] = [
+      ...changed.map((entry) => ({
+        replaceOne: {
+          filter: this.asRead(entry, entry.version - 1),
+          replacement: this.replacementOf(entry)
+        }
+      })),
+      ...deleted.map((entry) => ({
+        deleteOne: { filter: this.asRead(entry, entry.version) }
+      }))
+    ];
+    if (operations.length === 0) return;
+
+    const { matchedCount, deletedCount } = await this.handleMongoError(() =>
+      this.collection().bulkWrite(operations, this.sessionOptions())
+    );
+
+    if (matchedCount + deletedCount !== operations.length) {
+      throw new DomainConcurrentModificationException();
+    }
+  }
+
+  private asRead(
+    { id, userId }: CultivationLogEntry,
+    version: number
+  ): Record<string, unknown> {
+    return {
+      _id: toMongoId(id),
+      userId: toMongoId(userId),
+      ...versionOf(version)
+    };
+  }
+
+  private replacementOf(entry: CultivationLogEntry): Document {
+    const { _id, ...replacement } =
+      this.cultivationLogEntryPersistenceMapper.toMongoDocument(entry);
+
+    return replacement;
   }
 
   private toEntry(

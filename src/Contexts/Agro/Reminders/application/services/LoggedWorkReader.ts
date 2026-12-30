@@ -2,7 +2,11 @@ import type { PlantInstance } from '../../../PlantInstances/domain/entities/Plan
 import { PRESENCE_END_REASONS } from '../../../PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { Reminder } from '../../domain/entities/Reminder.js';
-import type { LoggedAction, WorkedCrop } from '../../domain/LoggedAction.js';
+import {
+  isMove,
+  type LoggedAction,
+  type WorkedCrop
+} from '../../domain/LoggedAction.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
 import { WorkCoverage } from '../../domain/services/WorkCoverage.js';
 
@@ -87,10 +91,9 @@ export class LoggedWorkReader {
       ownerId,
       named.map(({ id }) => id)
     );
-    const bedReminders =
-      type === 'transplant'
-        ? []
-        : await this.reminderRepository.findPendingForBed(ownerId, bedId);
+    const bedReminders = isMove(type)
+      ? []
+      : await this.reminderRepository.findPendingForBed(ownerId, bedId);
     const neighbours =
       bedReminders.length === 0 ? [] : await this.cropsEverIn(bedId, ownerId);
 

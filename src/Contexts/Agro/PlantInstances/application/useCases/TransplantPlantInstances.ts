@@ -31,6 +31,7 @@ import type {
   CropMove,
   CropMoveFollower
 } from '../interfaces/CropMoveFollower.js';
+import type { PrickingOutLog } from '../interfaces/PrickingOutLog.js';
 import { assertBatchVersions } from './assertBatchVersions.js';
 import { checkArrivals } from './checkArrivals.js';
 import { openBatchCrops } from './openBatchCrops.js';
@@ -54,6 +55,7 @@ export type TransplantPlantInstancesDependencies = {
   plantInstanceRepository: PlantInstanceRepository;
   cropSpatialService: CropSpatialService;
   cropMoveFollower: CropMoveFollower;
+  prickingOutLog: PrickingOutLog;
   unitOfWork: UnitOfWork;
   eventBus: EventBus;
 };
@@ -71,7 +73,8 @@ type PlannedMove = RequestedMove & {
 
 type MoveSignature = Pick<CropMove, 'on' | 'at'> & { actingUser: string };
 
-type CommittedMoves = Omit<CropMove, 'cropIds'> & {
+type CommittedMoves = Omit<CropMove, 'crops'> & {
+  actor: string;
   moves: PlannedMove[];
   touchedBeds: Bed[];
   events: DomainEvent[];
@@ -95,6 +98,7 @@ export class TransplantPlantInstances {
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly cropSpatialService: CropSpatialService;
   private readonly cropMoveFollower: CropMoveFollower;
+  private readonly prickingOutLog: PrickingOutLog;
   private readonly unitOfWork: UnitOfWork;
   private readonly eventBus: EventBus;
 
@@ -105,6 +109,7 @@ export class TransplantPlantInstances {
     plantInstanceRepository,
     cropSpatialService,
     cropMoveFollower,
+    prickingOutLog,
     unitOfWork,
     eventBus
   }: TransplantPlantInstancesDependencies) {
@@ -114,6 +119,7 @@ export class TransplantPlantInstances {
     this.plantInstanceRepository = plantInstanceRepository;
     this.cropSpatialService = cropSpatialService;
     this.cropMoveFollower = cropMoveFollower;
+    this.prickingOutLog = prickingOutLog;
     this.unitOfWork = unitOfWork;
     this.eventBus = eventBus;
   }
@@ -161,6 +167,7 @@ export class TransplantPlantInstances {
     // Pulled before `run` because the unit of work may retry its callback.
     const events = planned.flatMap(({ crop }) => crop.pullDomainEvents());
     const outcomes = await this.commit({
+      actor: user.username,
       moves: planned,
       touchedBeds: [...beds.values()],
       events,
@@ -234,6 +241,7 @@ export class TransplantPlantInstances {
   }
 
   private async commit({
+    actor,
     moves,
     touchedBeds,
     events,
@@ -243,6 +251,21 @@ export class TransplantPlantInstances {
   }: CommittedMoves): Promise<WriteOutcome[]> {
     return this.unitOfWork.run(async () => {
       const outcomes: WriteOutcome[] = [];
+      const prickedOutMoves = moves.filter(({ target }) => target.isSeedbed());
+      if (prickedOutMoves.length > 0) {
+        await this.prickingOutLog.record({
+          ownerId,
+          actor,
+          at,
+          on,
+          crops: prickedOutMoves.map(({ crop, current, target }) => ({
+            id: crop.id,
+            plantId: crop.plantId,
+            fromBedId: current.bedId,
+            toBedId: target.id
+          }))
+        });
+      }
       // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
       for (const bed of touchedBeds) {
         await this.bedRepository.conditionalIncrementVersion(
@@ -260,7 +283,10 @@ export class TransplantPlantInstances {
       }
       await this.cropMoveFollower.follow({
         ownerId,
-        cropIds: moves.map(({ crop }) => crop.id),
+        crops: moves.map(({ crop, target }) => ({
+          id: crop.id,
+          toSeedbed: target.isSeedbed()
+        })),
         on,
         at
       });

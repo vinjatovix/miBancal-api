@@ -13,6 +13,8 @@ import type {
   CultivationLogFilter,
   CultivationLogPageQuery,
   CultivationLogPosition,
+  CultivationLogScope,
+  CultivationLogType,
   TransplantDetails
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
@@ -59,6 +61,12 @@ const LATEST_ID = createCultivationLogEntryId(
 
 const FIRST_DAY = '2026-11-03';
 const LAST_DAY = '2026-11-05';
+
+const scopeForType = (type: CultivationLogType): CultivationLogScope => {
+  if (type === 'transplant') return 'instance';
+  if (type === 'prickingOut' || type === 'thinning') return 'crops';
+  return 'bed';
+};
 
 const DAY_RANGES: [string, DayRange][] = [
   ['both bounds', { gte: FIRST_DAY, lte: LAST_DAY }],
@@ -782,6 +790,34 @@ describe('MongoCultivationLogEntryRepository', () => {
       expect(keptForTheWholeWalk.filter((id) => !seenOnce.has(id))).toEqual([]);
     });
 
+    it('neither skips nor repeats a sowing that loses a crop between pages', async () => {
+      const userId = randomUserId();
+      const sowings = Array.from({ length: 5 }, () =>
+        CultivationLogEntryMother.sowing({ userId })
+      );
+      await createAll(sowings);
+      const { entries: firstPage, next } = await pageOf(userId, { limit: 2 });
+
+      await repository.writeSowings({
+        created: [],
+        changed: sowings.map((entry) =>
+          entry.sowingOf(entry.cropsSnapshot.slice(1))
+        ),
+        deleted: []
+      });
+      const { entries: rest } = await pageOf(userId, {
+        ...(next && { after: next })
+      });
+
+      expect(
+        [...firstPage, ...rest]
+          .map(({ id }) => id)
+          .toSorted((a, b) => a.localeCompare(b))
+      ).toEqual(
+        sowings.map(({ id }) => id).toSorted((a, b) => a.localeCompare(b))
+      );
+    });
+
     describe('with filters', () => {
       const userId = randomUserId();
       const bedId = randomBedId();
@@ -1350,6 +1386,27 @@ describe('MongoCultivationLogEntryRepository', () => {
       });
     };
 
+    const prickingBetween = (
+      from: LocationId | undefined,
+      to: LocationId | undefined,
+      overrides: EntryOverrides = {}
+    ): CultivationLogEntry => {
+      const {
+        locationId: _locationId,
+        originLocationId: _originLocationId,
+        ...stored
+      } = CultivationLogEntryMother.prickingOut({
+        userId: owner.id,
+        ...overrides
+      }).toPrimitives();
+
+      return CultivationLogEntry.fromPrimitives({
+        ...stored,
+        ...(to && { locationId: to }),
+        ...(from && { originLocationId: from })
+      });
+    };
+
     const onDay = (day: number): { date: string; recordedAt: Date } => ({
       date: `2026-11-${String(Math.ceil(day / 3)).padStart(2, '0')}`,
       recordedAt: new Date(Date.UTC(2026, 10, 20, day))
@@ -1547,9 +1604,17 @@ describe('MongoCultivationLogEntryRepository', () => {
           plantInstanceId: crop,
           ...onDay(day)
         });
+      const prickedOut = prickingBetween(owner.garden, owner.private, {
+        plantInstanceIds: [companion, crop],
+        ...onDay(6)
+      });
       const moved = moveBetween(owner.garden, owner.private, {
         plantInstanceId: crop,
-        ...onDay(6)
+        ...onDay(7)
+      });
+      const closedPricking = prickingBetween(owner.private, owner.private, {
+        plantInstanceIds: [companion, crop],
+        ...onDay(10)
       });
       const visible = [
         setIn(editorId, null, 1),
@@ -1557,32 +1622,53 @@ describe('MongoCultivationLogEntryRepository', () => {
         cropIn(owner.garden, 3),
         setIn(owner.id, owner.orchard, 4),
         setIn(neighbour.id, neighbour.garden, 5),
+        prickedOut,
         moved
       ];
 
       beforeEach(async () => {
         await storeAll([
           ...visible,
-          setIn(owner.id, owner.private, 7),
-          cropIn(owner.private, 8),
-          setIn(randomUserId(), randomLocationId(), 9),
-          workIn(owner.id, owner.garden, onDay(10)),
+          setIn(owner.id, owner.private, 8),
+          cropIn(owner.private, 9),
+          closedPricking,
+          setIn(randomUserId(), randomLocationId(), 11),
+          workIn(owner.id, owner.garden, onDay(12)),
           CultivationLogEntryMother.forCrops({
             userId: owner.id,
             locationId: owner.garden,
-            ...onDay(11)
+            ...onDay(13)
           })
         ]);
       });
 
       it.each([
-        ['one crop', { eq: crop }],
-        ['two crops of the sets', { in: [crop, companion] }]
+        ['one crop', { eq: crop }, () => visible.map(({ id }) => id as string)],
+        [
+          'the other crop of the pricking out',
+          { eq: companion },
+          () =>
+            [
+              visible[0]!,
+              visible[1]!,
+              visible[3]!,
+              visible[4]!,
+              prickedOut
+            ].map(({ id }) => id as string)
+        ],
+        [
+          'two crops of the sets',
+          { in: [crop, companion] },
+          () => visible.map(({ id }) => id as string)
+        ]
       ])(
         'gives once the sets, the entries and the departure that can be seen of %s',
-        async (_label, plantInstanceId) => {
-          const expected = visible.map(({ id }) => id as string);
-          const filter = { plantInstanceId };
+        async (_label, plantInstanceId, expectedIds) => {
+          const expected = expectedIds();
+          const filter = {
+            plantInstanceId,
+            date: { gte: '2026-11-01', lte: '2026-11-03' }
+          };
 
           for (const limit of [1, 2]) {
             expect(
@@ -1594,6 +1680,17 @@ describe('MongoCultivationLogEntryRepository', () => {
           }
         }
       );
+
+      it('finds nothing for a range outside the days of the crops', async () => {
+        expect(
+          await idsFrom(reach, {
+            filter: {
+              plantInstanceId: { eq: crop },
+              date: { gte: '2026-11-04', lte: '2026-11-05' }
+            }
+          })
+        ).toEqual([]);
+      });
     });
 
     describe('query plans', () => {
@@ -1722,6 +1819,44 @@ describe('MongoCultivationLogEntryRepository', () => {
             expectOnlyEntriesOf(cropIds, seeded, execution, branches);
           }
         );
+
+        it('reads departures by crop of a set through indexes alone when seeing only origin location', async () => {
+          const departingCrop = randomPlantInstanceId();
+          const departureSet = CultivationLogEntry.fromPrimitives({
+            ...CultivationLogEntryMother.prickingOut({
+              userId: owner.id,
+              originLocationId: owner.garden,
+              locationId: owner.private,
+              plantInstanceIds: [departingCrop, ...manyCrops(5)],
+              date: '2025-03-24'
+            }).toPrimitives()
+          });
+          await storeAll([departureSet]);
+
+          const editorOfOrigin: GardenReach = {
+            shared: [{ ownerId: owner.id, locationIds: [owner.garden] }]
+          };
+          const page = {
+            filter: { plantInstanceId: { in: [departingCrop] } },
+            limit: 25,
+            direction: 'desc' as const
+          };
+
+          const execution = await executionOfTheOnlyFind(
+            'cultivation_log_entries',
+            () => pageFrom(editorOfOrigin, page)
+          );
+
+          const found = await pageFrom(editorOfOrigin, page);
+          expect(found.entries.map(({ id }) => id)).toContain(departureSet.id);
+          expect(execution.stages.map(({ stage }) => stage)).not.toContain(
+            'COLLSCAN'
+          );
+          expect(execution.stages.map(({ stage }) => stage)).not.toContain(
+            'SORT'
+          );
+          expectOnlyEntriesOf([departingCrop], [departureSet], execution, 4);
+        });
       });
 
       describe('of one week', () => {
@@ -1830,6 +1965,163 @@ describe('MongoCultivationLogEntryRepository', () => {
       expect(await repository.deleteOwned(LATEST_ID, randomUserId())).toBe(
         false
       );
+    });
+  });
+
+  describe('sowings', () => {
+    const userId = randomUserId();
+    const [bedId, otherBedId] = [randomBedId(), randomBedId()];
+    const sowing = (overrides: EntryOverrides = {}): CultivationLogEntry =>
+      CultivationLogEntryMother.sowing({
+        userId,
+        bedId,
+        date: FIRST_DAY,
+        ...overrides
+      });
+
+    it('reads in one query those of the owner in the beds and on the days', async () => {
+      const wanted = [
+        sowing(),
+        sowing({ date: LAST_DAY }),
+        sowing({ bedId: otherBedId })
+      ];
+      await createAll([
+        ...wanted,
+        sowing({ date: '2026-11-04' }),
+        sowing({ bedId: randomBedId() }),
+        sowing({ userId: randomUserId() }),
+        CultivationLogEntryMother.forCrops({ userId, bedId, date: FIRST_DAY })
+      ]);
+      const find = jest.spyOn(Collection.prototype, 'find');
+
+      try {
+        const found = await repository.findSowings({
+          userId,
+          bedIds: [bedId, otherBedId],
+          days: [FIRST_DAY, LAST_DAY]
+        });
+
+        expect(find).toHaveBeenCalledTimes(1);
+        expect(
+          found.map(({ id }) => id).toSorted((a, b) => a.localeCompare(b))
+        ).toEqual(
+          wanted.map(({ id }) => id).toSorted((a, b) => a.localeCompare(b))
+        );
+      } finally {
+        find.mockRestore();
+      }
+    });
+
+    it('reads through an index, never COLLSCAN, bounded by the requested beds and days', async () => {
+      const wanted = [
+        sowing(),
+        sowing({ date: LAST_DAY }),
+        sowing({ bedId: otherBedId })
+      ];
+      const otherBeds = Array.from({ length: 20 }, () => randomBedId());
+      const otherKinds: CultivationLogType[] = [
+        'watering',
+        'fertilization',
+        'pruning',
+        'harvest',
+        'treatment',
+        'transplant',
+        'weeding',
+        'mulching',
+        'staking',
+        'soilPreparation',
+        'thinning',
+        'prickingOut'
+      ];
+      const seededOthers = [
+        ...Array.from({ length: 50 }, () =>
+          CultivationLogEntryMother.sowing({
+            userId: randomUserId(),
+            bedId,
+            date: FIRST_DAY
+          })
+        ),
+        ...otherBeds.map((otherId) => sowing({ bedId: otherId })),
+        sowing({ date: '2026-11-01' }),
+        sowing({ date: '2026-11-04' }),
+        sowing({ date: '2026-11-06' }),
+        ...otherKinds.map((type) => {
+          const scope = scopeForType(type);
+          return CultivationLogEntryMother.of(
+            { type, scope },
+            { userId, bedId, date: FIRST_DAY }
+          );
+        })
+      ];
+      await createAll([...wanted, ...seededOthers]);
+
+      const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
+        'cultivation_log_entries',
+        () =>
+          repository.findSowings({
+            userId,
+            bedIds: [bedId, otherBedId],
+            days: [FIRST_DAY, LAST_DAY]
+          })
+      );
+      const names = stages.map(({ stage }) => stage);
+
+      expect(names).toContain('IXSCAN');
+      expect(names).not.toContain('COLLSCAN');
+      expect(totalDocsExamined).toBeLessThanOrEqual(
+        wanted.length + otherKinds.length + 5
+      );
+    });
+
+    it('creates, changes and deletes, and stores the new version', async () => {
+      const [first, second, created] = [
+        sowing(),
+        sowing({ version: 4 }),
+        sowing()
+      ];
+      const deleted = sowing();
+      await createAll([first, second, deleted]);
+      const changed = [first, second].map((entry) =>
+        entry.sowingOf(entry.cropsSnapshot.slice(1))
+      );
+
+      await repository.writeSowings({
+        created: [created],
+        changed,
+        deleted: [deleted]
+      });
+
+      const stored = await repository.findAllOwnedBy(userId);
+      const byId = (entries: readonly CultivationLogEntry[]) =>
+        new Map(entries.map((entry) => [entry.id, entry.toPrimitives()]));
+      expect(byId(stored)).toEqual(byId([created, ...changed]));
+      expect(changed.map(({ version }) => version)).toEqual([1, 5]);
+    });
+
+    it.each(['changed', 'deleted'] as const)(
+      'fails when an entry to be %s is no longer the one that was read',
+      async (operation) => {
+        const read = sowing();
+        const newer = read.sowingOf(read.cropsSnapshot.slice(1));
+        await repository.create(newer);
+
+        await expect(
+          repository.writeSowings({
+            created: [],
+            changed: [],
+            deleted: [],
+            [operation]: [operation === 'changed' ? newer : read]
+          })
+        ).rejects.toBeInstanceOf(DomainConflictException);
+
+        expect((await repository.findAllOwnedBy(userId))[0]?.version).toBe(1);
+      }
+    );
+
+    it('writes nothing without changes', async () => {
+      await repository.writeSowings({ created: [], changed: [], deleted: [] });
+
+      expect(await repository.findAllOwnedBy(userId)).toEqual([]);
     });
   });
 

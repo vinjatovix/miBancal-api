@@ -19,6 +19,8 @@ export class RecordTransplantOnPlantInstanceTransplanted {
   async execute(
     event: DomainEvent<PlantInstanceTransplantedPayload>
   ): Promise<void> {
+    if (event.payload.toSeedbed === true) return;
+
     const {
       plantInstanceId,
       ownerId,

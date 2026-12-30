@@ -6,6 +6,7 @@ import type { Arrival, BoughtSeedling } from './value-objects/index.js';
 export type SeedSource = {
   seedLotId?: SeedLotId | undefined;
   holeId?: HoleId | undefined;
+  sownHere?: true | undefined;
   boughtSeedling?: BoughtSeedling | undefined;
   arrival?: Arrival | undefined;
 };
@@ -21,22 +22,29 @@ export const refuseSourceOfArrivedCrop = (field: keyof SeedSource): never => {
 };
 
 const assertArrivedCropHasNoSource = (source: SeedSource): void => {
-  const given = (['boughtSeedling', 'seedLotId', 'holeId'] as const).find(
-    (field) => source[field] !== undefined
-  );
+  const given = (
+    ['sownHere', 'boughtSeedling', 'seedLotId', 'holeId'] as const
+  ).find((field) => source[field] !== undefined);
 
   if (given !== undefined) refuseSourceOfArrivedCrop(given);
 };
 
 /**
- * A seed lot and a sowing hole describe seeds the gardener sowed; a bought
- * seedling was sown by the nursery, so it carries neither. A crop that arrived
- * was sown by its former owner, so it carries none of the three.
+ * A seed lot, a sowing hole and a confirmed sowing describe seeds the gardener
+ * sowed; a bought seedling was sown by the nursery, so it carries none of them.
+ * A crop that arrived was sown by its former owner, so it carries none either.
  */
 export const assertSeedSourceFits = (source: SeedSource): void => {
-  const { seedLotId, holeId, boughtSeedling, arrival } = source;
+  const { sownHere, seedLotId, holeId, boughtSeedling, arrival } = source;
   if (arrival !== undefined) assertArrivedCropHasNoSource(source);
   if (boughtSeedling === undefined) return;
+
+  if (sownHere !== undefined) {
+    throw new InvalidArgumentException(
+      'A bought seedling was not sown in the garden',
+      { sownHere: 'must not be confirmed with boughtSeedling' }
+    );
+  }
 
   if (seedLotId !== undefined) {
     throw new InvalidArgumentException(

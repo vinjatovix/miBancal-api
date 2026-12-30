@@ -25,6 +25,7 @@ import { LocationFactory } from '../../../Locations/domain/mothers/LocationFacto
 import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { SeedLotLookupMock } from '../../../PlantInstances/__mocks__/SeedLotLookupMock.js';
+import { SowingLogMock } from '../../../PlantInstances/__mocks__/SowingLogMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../domain/mothers/BedFactory.js';
@@ -36,6 +37,7 @@ describe('CopyBed', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let seedLotLookup: SeedLotLookupMock;
   let unitOfWork: UnitOfWorkMock;
+  let sowingLog: SowingLogMock;
   let useCase: CopyBed;
 
   const FIXED_DATE = new Date('2026-12-12T12:00:00.000Z');
@@ -53,6 +55,7 @@ describe('CopyBed', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     seedLotLookup = new SeedLotLookupMock();
     unitOfWork = new UnitOfWorkMock();
+    sowingLog = new SowingLogMock();
     useCase = new CopyBed({
       gardenAccess: gardenAccessOver({ bedRepository, locationRepository }),
       bedRepository,
@@ -61,6 +64,7 @@ describe('CopyBed', () => {
       seedLotLookup,
       greenhouseRepository: new GreenhouseRepositoryMock(),
       unitOfWork,
+      sowingLog,
       clock: () => FIXED_DATE
     });
   });
@@ -689,5 +693,102 @@ describe('CopyBed', () => {
     });
     expect(unitOfWork.runCount).toBe(0);
     expect(bedRepository.saveManyCalls).toHaveLength(0);
+  });
+
+  describe('with confirmed sowings', () => {
+    const originalWith = (...confirmed: boolean[]) => {
+      const location = LocationFactory.domainBase({
+        userId: createUserId(USER_ID)
+      });
+      const bed = BedFactory.create({
+        userId: createUserId(USER_ID),
+        locationId: location.id
+      });
+      locationRepository.addToStorage(location);
+      bedRepository.addToStorage(bed);
+      for (const isConfirmed of confirmed) {
+        plantInstanceRepository.addToStorage(
+          PlantInstanceMother.create({
+            userId: createUserId(USER_ID),
+            bedId: createBedId(bed.id),
+            ...(isConfirmed && { sownHere: true })
+          })
+        );
+      }
+
+      return CopyBedInputMother.create({
+        bedId: bed.id,
+        includeCrops: true,
+        copies: [500, 1000].map((x) => ({
+          id: random.uuid(),
+          position: { x, y: 500 }
+        }))
+      });
+    };
+
+    it('confirms the copies of confirmed crops on the day of the copy, in one call to the log', async () => {
+      const follow = unitOfWork.trace(
+        'follow',
+        sowingLog.follow.bind(sowingLog)
+      );
+      const storedBeds: unknown[] = [];
+      jest.spyOn(sowingLog, 'follow').mockImplementation((report) => {
+        storedBeds.push(bedRepository.saveManyCalls.length);
+        return follow(report);
+      });
+
+      const { copies } = await useCase.execute(
+        { ...originalWith(true, false), sownHere: true },
+        user
+      );
+
+      const confirmed = copies
+        .flatMap(({ cropIds }) => cropIds)
+        .map((id) => plantInstanceRepository.getStored(id))
+        .filter((crop) => crop?.sownHere);
+      expect(confirmed).toHaveLength(2);
+      expect(storedBeds).toEqual([1]);
+      expect(unitOfWork.tracedCalls).toMatchObject([{ insideUnit: true }]);
+      expect(sowingLog.reports).toMatchObject([
+        {
+          ownerId: USER_ID,
+          actor: 'gardener',
+          at: FIXED_DATE,
+          crops: confirmed.map((crop) => ({
+            cropId: crop?.id,
+            after: {
+              bedId: crop?.bedId,
+              sownAt: CalendarDate.parse('2026-12-12', 'sownAt')
+            }
+          }))
+        }
+      ]);
+    });
+
+    it.each([
+      ['no original is confirmed', [false], { sownHere: true }],
+      ['the copy does not ask for it', [true], {}],
+      [
+        'the crops are left out',
+        [true],
+        { sownHere: true, includeCrops: false }
+      ]
+    ])('confirms nothing when %s', async (_case, originals, request) => {
+      await useCase.execute(
+        { ...originalWith(...originals), ...request },
+        user
+      );
+
+      expect(sowingLog.reports).toEqual([]);
+    });
+
+    it('fails with the log', async () => {
+      const failure = new DomainConflictException('busy');
+      jest.spyOn(sowingLog, 'follow').mockRejectedValue(failure);
+
+      await expect(
+        useCase.execute({ ...originalWith(true), sownHere: true }, user)
+      ).rejects.toBe(failure);
+    });
   });
 });

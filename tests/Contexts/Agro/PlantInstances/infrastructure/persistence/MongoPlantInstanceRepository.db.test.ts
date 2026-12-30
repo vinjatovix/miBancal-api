@@ -33,7 +33,10 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
-import { planOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
+import {
+  executionOfTheOnlyFind,
+  planOfTheOnlyFind
+} from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 let context: DbTestContext;
@@ -1627,6 +1630,62 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  describe('confirmed sowings', () => {
+    it('removes the field when the confirmation is taken back', async () => {
+      const crop = PlantInstanceMother.sownHere();
+      await repository.save(crop);
+      expect(await storedRecord(crop)).toHaveProperty('sownHere', true);
+
+      expect(await writeChange(crop, { sownHere: false })).not.toHaveProperty(
+        'sownHere'
+      );
+    });
+
+    it('takes back in one write only those of the active crops of the list and owner', async () => {
+      const userId = randomUserId();
+      const confirmed = [
+        PlantInstanceMother.sownHere({ userId, version: 2 }),
+        PlantInstanceMother.sownHere({ userId })
+      ];
+      const untouched = [
+        PlantInstanceMother.sownHere({ userId }),
+        PlantInstanceMother.create({ userId }),
+        PlantInstanceMother.removedWith(CropEndReason.HARVESTED, undefined, {
+          userId,
+          sownHere: true
+        }),
+        PlantInstanceMother.sownHere()
+      ];
+      await repository.saveMany([...confirmed, ...untouched]);
+      const recordsOf = (crops: PlantInstance[]) =>
+        Promise.all(crops.map((crop) => storedRecord(crop)));
+      const before = await recordsOf(untouched);
+      const updateMany = jest.spyOn(Collection.prototype, 'updateMany');
+
+      try {
+        await repository.takeBackSowings(
+          [...confirmed, ...untouched.slice(1)].map(({ id }) => id),
+          userId,
+          { by: 'editor', at: EDITED_AT }
+        );
+        expect(updateMany).toHaveBeenCalledTimes(1);
+      } finally {
+        updateMany.mockRestore();
+      }
+
+      const taken = await recordsOf(confirmed);
+      expect(taken.map(({ version }) => version)).toEqual([3, 1]);
+      for (const record of taken) {
+        expect(record).not.toHaveProperty('sownHere');
+        expect(record.metadata).toMatchObject({
+          updatedAt: EDITED_AT,
+          updatedBy: 'editor'
+        });
+      }
+      expect(await recordsOf(untouched)).toEqual(before);
+    });
+  });
+
   describe('crops of any owner', () => {
     it('finds the one of another owner and not a deleted one', async () => {
       const foreign = PlantInstanceMother.create();
@@ -1674,6 +1733,216 @@ describe('MongoPlantInstanceRepository (integration)', () => {
         });
 
       expect(found?.id).toBe(crop.id);
+    });
+  });
+
+  describe('hasCropRemovedAsThinnedSince', () => {
+    const userId = randomUserId();
+    const bedId = randomBedId();
+    const targetInstant = new Date('2026-12-08T10:15:30.000Z');
+
+    it('returns true when a crop of the bed was removed as thinned at the exact instant', async () => {
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId,
+          removedAt: targetInstant
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('returns true when a crop of the bed was removed as thinned after the instant', async () => {
+      const later = new Date(targetInstant.getTime() + 1000);
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId,
+          removedAt: later
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('returns false when a crop was removed as thinned before the instant', async () => {
+      const earlier = new Date(targetInstant.getTime() - 1000);
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId,
+          removedAt: earlier
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(false);
+    });
+
+    it.each([
+      CropEndReason.HARVESTED,
+      CropEndReason.DEAD,
+      CropEndReason.MISTAKE,
+      CropEndReason.NOT_GERMINATED
+    ])(
+      'returns false when a crop was removed as %s at the instant',
+      async (reason) => {
+        const crop = PlantInstanceMother.removedWith(reason, '2026-12-08', {
+          userId,
+          bedId,
+          removedAt: targetInstant
+        });
+        await repository.save(crop);
+
+        const result = await repository.hasCropRemovedAsThinnedSince(
+          bedId,
+          userId,
+          targetInstant
+        );
+
+        expect(result).toBe(false);
+      }
+    );
+
+    it('returns false when a crop was removed as thinned for a different bed', async () => {
+      const otherBedId = randomBedId();
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId: otherBedId,
+          removedAt: targetInstant
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(false);
+    });
+
+    it('returns false when a crop was removed as thinned for a different owner', async () => {
+      const otherOwnerId = randomUserId();
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId: otherOwnerId,
+          bedId,
+          removedAt: targetInstant
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(false);
+    });
+
+    it('reads through the bed index, never COLLSCAN, bounded by the crops of that bed', async () => {
+      const otherBeds = Array.from({ length: 50 }, () => randomBedId());
+      const otherReasons = [
+        CropEndReason.HARVESTED,
+        CropEndReason.DEAD,
+        CropEndReason.MISTAKE,
+        CropEndReason.NOT_GERMINATED
+      ];
+      const otherOwnerBedsCrops = otherBeds.map((otherBedId) =>
+        PlantInstanceMother.removedWith(CropEndReason.THINNED, '2026-12-08', {
+          userId,
+          bedId: otherBedId,
+          removedAt: targetInstant
+        })
+      );
+      const otherOwnersCrops = Array.from({ length: 50 }, () =>
+        PlantInstanceMother.removedWith(CropEndReason.THINNED, '2026-12-08', {
+          userId: randomUserId(),
+          bedId,
+          removedAt: targetInstant
+        })
+      );
+      const otherDaysCrop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-07',
+        {
+          userId,
+          bedId,
+          removedAt: new Date(targetInstant.getTime() - 86400000)
+        }
+      );
+      const otherEndReasonsCrops = otherReasons.map((reason) =>
+        PlantInstanceMother.removedWith(reason, '2026-12-08', {
+          userId,
+          bedId,
+          removedAt: targetInstant
+        })
+      );
+      const matchingCrop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId,
+          removedAt: targetInstant
+        }
+      );
+
+      await repository.saveMany([
+        ...otherOwnerBedsCrops,
+        ...otherOwnersCrops,
+        otherDaysCrop,
+        ...otherEndReasonsCrops,
+        matchingCrop
+      ]);
+
+      const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
+        'plant_instances',
+        () =>
+          repository.hasCropRemovedAsThinnedSince(bedId, userId, targetInstant)
+      );
+
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'plant_instances_user_bed_idx'
+      });
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(totalDocsExamined).toBeLessThanOrEqual(otherReasons.length + 2);
     });
   });
 });

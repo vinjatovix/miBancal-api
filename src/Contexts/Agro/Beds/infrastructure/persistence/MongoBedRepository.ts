@@ -273,6 +273,24 @@ export class MongoBedRepository
     };
   }
 
+  async raiseSowingsRevision(
+    ids: readonly string[],
+    userId: string
+  ): Promise<void> {
+    if (ids.length === 0) return;
+
+    await this.handleMongoError(() =>
+      this.collection().updateMany(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(userId)
+        },
+        { $inc: { sowingsRevision: 1 } },
+        this.sessionOptions()
+      )
+    );
+  }
+
   async saveMany(beds: Bed[]): Promise<void> {
     if (beds.length === 0) return;
 

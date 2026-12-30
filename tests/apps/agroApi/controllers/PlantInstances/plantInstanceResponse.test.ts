@@ -19,6 +19,15 @@ describe('toPlantInstanceResponse', () => {
     );
   });
 
+  it('answers a confirmed sowing as true and leaves it out of the others', () => {
+    const confirmed = plantInstanceResponseSchema.parse(
+      toPlantInstanceResponse({ crop: PlantInstanceMother.sownHere() })
+    );
+
+    expect(confirmed.sownHere).toBe(true);
+    expect(toPlantInstanceResponse({ crop })).not.toHaveProperty('sownHere');
+  });
+
   it('adds only the progress, rounded and with calendar days', () => {
     const response = toPlantInstanceResponse({
       crop,

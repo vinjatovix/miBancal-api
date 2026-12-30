@@ -102,6 +102,12 @@ describe('reminder request schemas', () => {
       ).resolves.toBeUndefined();
     });
 
+    it.each(REMINDER_TYPES)('accepts a %s of a whole bed', async (type) => {
+      await expect(
+        validate(createReminderRequest, { body: { ...bedReminder, type } })
+      ).resolves.toBeUndefined();
+    });
+
     it('refuses a crop reminder without its crops', async () => {
       const { plantInstanceIds: _omitted, ...body } = cropReminder;
 
@@ -333,6 +339,7 @@ describe('reminder request schemas', () => {
     it.each([
       ['status', { eq: 'pending' }],
       ['type', { in: 'watering,pruning' }],
+      ['type', { in: 'sowing,thinning,prickingOut,soilPreparation' }],
       ['bedId', { eq: BED_ID }],
       ['plantInstanceIds', { has: CROP_ID }],
       ['plantInstanceIds', { hasAny: `${CROP_ID},${OTHER_CROP_ID}` }],
@@ -462,6 +469,7 @@ describe('reminder request schemas', () => {
       ],
       ['a reschedule', { scheduledDate: '2026-12-09' }],
       ['a new type', { type: 'pruning' }],
+      ['a change into a sowing', { type: 'sowing' }],
       ['new notes', { notes: 'Use rain water' }],
       ['cleared notes', { notes: null }]
     ])('accepts %s', async (_label, body) => {

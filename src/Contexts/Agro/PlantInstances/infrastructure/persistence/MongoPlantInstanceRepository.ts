@@ -12,6 +12,7 @@ import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mo
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type { TransplantRecordPrimitives } from '../../domain/entities/TransplantRecord.js';
 import {
+  CropEndReason,
   PlantInstanceLifecycleStatus,
   type PlantInstancePrimitives,
   PRESENCE_END_REASONS
@@ -174,6 +175,27 @@ export class MongoPlantInstanceRepository
     );
   }
 
+  async takeBackSowings(
+    ids: readonly string[],
+    userId: string,
+    { by, at }: { by: string; at: Date }
+  ): Promise<void> {
+    await this.collection().updateMany(
+      {
+        _id: { $in: ids.map((id) => toMongoId(id)) },
+        userId: toMongoId(userId),
+        instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
+        sownHere: true
+      },
+      {
+        $unset: { sownHere: '' },
+        $set: { 'metadata.updatedAt': at, 'metadata.updatedBy': by },
+        $inc: { version: 1 }
+      },
+      this.sessionOptions()
+    );
+  }
+
   async findActiveOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>> {
     return this.findActiveById(id);
   }
@@ -306,6 +328,30 @@ export class MongoPlantInstanceRepository
     userId: string
   ): Promise<PlantInstance[]> {
     return this.findActiveByBedIds([bedId], userId);
+  }
+
+  async hasCropRemovedAsThinnedSince(
+    bedId: string,
+    userId: string,
+    since: Date
+  ): Promise<boolean> {
+    const documents = await this.collection()
+      .find(
+        {
+          userId: toMongoId(userId),
+          bedId: toMongoId(bedId),
+          endReason: CropEndReason.THINNED,
+          removedAt: { $gte: since.toISOString() }
+        },
+        {
+          projection: { _id: 1 },
+          limit: 1,
+          ...this.sessionOptions()
+        }
+      )
+      .toArray();
+
+    return documents.length > 0;
   }
 
   async findEndedStaySources({

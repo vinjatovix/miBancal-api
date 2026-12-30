@@ -1,11 +1,14 @@
-import { asClass } from 'awilix';
+import { asClass, asValue } from 'awilix';
 import type { Document } from 'mongodb';
 
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
+import { cultivationLogEntryPersistenceMapper } from '../../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import { TransplantPlantInstances } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/index.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { PlantQueryMapper } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/mappers/PlantQueryMapper.js';
 import { MongoPlantRepository } from '../../../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
@@ -45,6 +48,12 @@ describe('a stored transplant and the reminders of its crop', () => {
       plantQueryMapper: asClass(PlantQueryMapper).singleton(),
       plantRepository: asClass(MongoPlantRepository).singleton(),
       reminderRepository: asClass(MongoReminderRepository).singleton(),
+      cultivationLogEntryRepository: asClass(
+        MongoCultivationLogEntryRepository
+      ).singleton(),
+      cultivationLogEntryPersistenceMapper: asValue(
+        cultivationLogEntryPersistenceMapper
+      ),
       transplantPlantInstances: asClass(TransplantPlantInstances)
     });
     reminderRepository = context.container.resolve('reminderRepository');
@@ -196,5 +205,57 @@ describe('a stored transplant and the reminders of its crop', () => {
     expect([cropsAfter, bedsAfter, outboxAfter]).toEqual([crops, beds, outbox]);
     const stored = await reminderRepository.findOfAnyOwnerById(reminder.id);
     expect(stored?.target.bedId).toBe(reminder.target.bedId);
+  });
+
+  it('records one pricking out entry and one outbox event when 1000 crops move to a seedbed', async () => {
+    const seedbed = BedFactory.create({
+      userId: createUserId(ownerId),
+      bedType: 'seedbed'
+    });
+    await context.container
+      .resolve<BedRepository>('bedRepository')
+      .save(seedbed);
+    const crops = Array.from({ length: 1000 }, () =>
+      PlantInstanceMother.create({
+        userId: crop.userId,
+        bedId: crop.bedId,
+        growthStatus: CropGrowthStatus.GROWING
+      })
+    );
+    await context.container
+      .resolve<PlantInstanceRepository>('plantInstanceRepository')
+      .saveMany(crops);
+    const items = crops.map((instance) => ({
+      id: instance.id,
+      version: instance.version,
+      bedId: seedbed.id
+    }));
+
+    await context.container.resolve('transplantPlantInstances').execute(
+      {
+        transplantedAt: MOVE_DAY,
+        items
+      },
+      {
+        id: ownerId,
+        username: 'garden-owner',
+        email: 'garden-owner@example.com',
+        roles: ['user']
+      }
+    );
+
+    const entries = await context.db
+      .collection('cultivation_log_entries')
+      .find({ type: 'prickingOut' })
+      .toArray();
+    const events = await context.db
+      .collection('outbox')
+      .find({ eventName: 'cultivation-log-entry.recorded' })
+      .toArray();
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.plantInstanceIds).toHaveLength(1000);
+    expect(entries[0]?.cropsSnapshot).toHaveLength(1000);
+    expect(events).toHaveLength(1);
   });
 });

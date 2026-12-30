@@ -12,12 +12,15 @@ import {
 } from '../../../shared/domain/cropSet.js';
 import type {
   HandoverDirection,
+  TransplantDetails,
   UncheckedDetails
 } from '../entities/types/CultivationLogDetails.js';
 import { CULTIVATION_LOG_SCOPES } from '../entities/types/CultivationLogScope.js';
 import {
+  type AutomaticCropSetLogType,
   CULTIVATION_LOG_TYPES,
   type CultivationLogType,
+  isAutomaticCropSetType,
   REPORTABLE_LOG_TYPES
 } from '../entities/types/CultivationLogType.js';
 import type { LoggedCrop } from '../LoggedCrop.js';
@@ -42,6 +45,14 @@ export type HandoverReport = {
   readonly direction: HandoverDirection;
 };
 
+export type AutomaticReport = {
+  readonly type: AutomaticCropSetLogType;
+  readonly bedId: BedId;
+  readonly plantInstanceIds: readonly string[];
+  readonly date: CalendarDate;
+  readonly bedChange?: TransplantDetails | undefined;
+};
+
 type ReportedWorkProps = {
   readonly target: LogTarget;
   readonly plantId?: PlantId;
@@ -53,6 +64,12 @@ type ReportedWorkProps = {
 const assertOnlyCropsMove = (type: string, scope: string): void => {
   if (type === 'transplant' && scope !== 'instance') {
     rejectField('scope', 'must be instance when the type is transplant');
+  }
+};
+
+const assertNamesASet = (type: CultivationLogType, scope: string): void => {
+  if (isAutomaticCropSetType(type) && scope !== 'crops') {
+    rejectField('scope', `must be crops when the type is ${type}`);
   }
 };
 
@@ -110,6 +127,20 @@ export class ReportedWork {
     });
   }
 
+  static ofCropSet({
+    type,
+    bedId,
+    plantInstanceIds,
+    date,
+    bedChange
+  }: AutomaticReport): ReportedWork {
+    return new ReportedWork({
+      target: LogTarget.create({ scope: 'crops', bedId, plantInstanceIds }),
+      date,
+      work: LoggedWork.create(type, bedChange)
+    });
+  }
+
   // The order of the checks is part of the contract: the first one that fails
   // is the one reported.
   private static parse(
@@ -128,6 +159,7 @@ export class ReportedWork {
     const type = requireOneOf(types, input.type, 'type');
     const target = targetOf(input);
     assertOnlyCropsMove(type, scope);
+    assertNamesASet(type, scope);
     const plantId = speciesOf({ scope, type, plantId: input.plantId });
 
     const date = CalendarDate.parse(input.date, 'date');

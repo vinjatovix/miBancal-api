@@ -65,14 +65,15 @@ const cropsHeldBy = (
  */
 const isTransplantOfTheMove = (
   { type, target }: Reminder,
-  movedIds: ReadonlySet<string>
+  movedIds: ReadonlySet<string>,
+  toSeedbeds: ReadonlyMap<string, boolean>
 ): boolean => {
   const { plantInstanceIds = [] } = target;
 
   return (
     type === 'transplant' &&
     plantInstanceIds.length > 1 &&
-    plantInstanceIds.every((id) => movedIds.has(id))
+    plantInstanceIds.every((id) => movedIds.has(id) && !toSeedbeds.get(id))
   );
 };
 
@@ -98,7 +99,13 @@ export class RemindersFollowCrops implements CropMoveFollower {
     this.crops = plantInstanceRepository;
   }
 
-  async follow({ ownerId, cropIds, on, at }: CropMove): Promise<void> {
+  async follow({
+    ownerId,
+    crops: movedCrops,
+    on,
+    at
+  }: CropMove): Promise<void> {
+    const cropIds = movedCrops.map(({ id }) => id);
     const pending = await this.reminders.findPendingForCrops(ownerId, [
       ...cropIds
     ]);
@@ -107,9 +114,14 @@ export class RemindersFollowCrops implements CropMoveFollower {
     const crops = await this.cropsOf(pending, ownerId);
     const moved = pending.map((reminder) => followed(reminder, crops, at));
     const movedIds = new Set(cropIds);
+    const toSeedbeds = new Map(
+      movedCrops.map(({ id, toSeedbed }) => [id, toSeedbed])
+    );
     const plannedMoves = moved
       .flatMap(({ reminder, parts }) => [reminder, ...parts])
-      .filter((reminder) => isTransplantOfTheMove(reminder, movedIds));
+      .filter((reminder) =>
+        isTransplantOfTheMove(reminder, movedIds, toSeedbeds)
+      );
     const done = remindersCompletedBy(on, plannedMoves, (reminder) =>
       hadAlreadyMovedOn(on, reminder, crops)
     );

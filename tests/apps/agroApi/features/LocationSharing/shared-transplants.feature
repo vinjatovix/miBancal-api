@@ -240,3 +240,32 @@ Feature: Transplants in and out of a shared location
             | nora     | DELETE |
             | olga     | GET    |
             | olga     | DELETE |
+
+    Scenario: An editor reads a pricking out with a closed side and gets 403 when deleting a departure
+        Given the cultivation log of the gardener "lucia" holds:
+            | name    | type        | crops  | from    | origin  | bed     | location | author |
+            | llegada | prickingOut | Tomate | Secreto | Privada | Norte   | Huerta   | lucia  |
+            | salida  | prickingOut | Tomate | Norte   | Huerta  | Secreto | Privada  | lucia  |
+        And the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<llegada>"
+        Then the response status code should be 200
+        And the response body should contain
+            """
+            { "bedId": "<Norte>", "bedName": "Norte", "locationId": "<Huerta>", "locationName": "Huerta", "recordedBy": "lucia", "details": { "toBedId": "<Norte>" } }
+            """
+        And the response body should identify none of "Privada, Secreto"
+        And the response should not have an ETag
+        And response matches OpenAPI contract
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<salida>"
+        Then the response status code should be 200
+        And the response body should contain
+            """
+            { "bedId": "<Norte>", "bedName": "Norte", "locationId": "<Huerta>", "locationName": "Huerta", "recordedBy": "lucia", "details": { "fromBedId": "<Norte>" } }
+            """
+        And the response body should identify none of "Privada, Secreto"
+        And the response should not have an ETag
+        And response matches OpenAPI contract
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<salida>"
+        Then the response status code should be 403
+        And the response body should identify none of "Privada, Secreto"
+        And response matches OpenAPI contract

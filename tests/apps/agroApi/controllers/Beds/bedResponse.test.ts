@@ -80,6 +80,17 @@ describe('toBedResponse', () => {
       expect(response.location).toEqual(LOCATION);
     });
 
+    it('tells which of the included crops have a confirmed sowing', () => {
+      const { plantInstances } = toBedResponse({
+        bed: BedFactory.create(),
+        cropIds: [],
+        crops: [PlantInstanceMother.sownHere(), PlantInstanceMother.create()]
+      });
+
+      expect(plantInstances).toMatchObject([{ sownHere: true }, {}]);
+      expect(plantInstances[1]).not.toHaveProperty('sownHere');
+    });
+
     it('keeps the body of a bed holding neither, with its shape', () => {
       const response = toBedResponse({ bed: BedFactory.create(), cropIds: [] });
 

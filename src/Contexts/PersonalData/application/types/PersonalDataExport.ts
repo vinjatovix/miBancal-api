@@ -113,6 +113,7 @@ export type ExportedCrop = {
   readonly removedAt?: string;
   readonly endReason?: CropEndReason;
   readonly endedAt?: string;
+  readonly sownHere?: true;
   readonly seedLotId?: string;
   readonly holeId?: string;
   readonly germinatedAt?: string;

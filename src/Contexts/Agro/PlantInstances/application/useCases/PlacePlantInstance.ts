@@ -22,7 +22,9 @@ import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import type { SowingLog } from '../interfaces/SowingLog.js';
 import type { SeedLotLookup } from '../queries/index.js';
+import { sowingChangesOf } from '../services/sowingChangesOf.js';
 import { checkSeedLots } from './assertSeedLotsMatch.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import {
@@ -41,6 +43,7 @@ export type PlacePlantInstanceInput = {
   boughtSeedling?: BoughtSeedlingPlacementInput | undefined;
   seedLotId?: string | undefined;
   holeId?: string | undefined;
+  sownHere?: boolean | undefined;
   variety?: string | undefined;
   notes?: string | undefined;
 };
@@ -53,6 +56,8 @@ export type PlacePlantInstanceDependencies = {
   cropSpatialService: CropSpatialService;
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
+  sowingLog: SowingLog;
+  clock: () => Date;
 };
 
 export class PlacePlantInstance {
@@ -63,6 +68,8 @@ export class PlacePlantInstance {
   private readonly cropSpatialService: CropSpatialService;
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
+  private readonly sowingLog: SowingLog;
+  private readonly clock: () => Date;
 
   constructor({
     gardenAccess,
@@ -71,7 +78,9 @@ export class PlacePlantInstance {
     plantInstanceRepository,
     cropSpatialService,
     seedLotLookup,
-    unitOfWork
+    unitOfWork,
+    sowingLog,
+    clock
   }: PlacePlantInstanceDependencies) {
     this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
@@ -80,6 +89,8 @@ export class PlacePlantInstance {
     this.cropSpatialService = cropSpatialService;
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
+    this.sowingLog = sowingLog;
+    this.clock = clock;
   }
 
   async execute(
@@ -135,7 +146,8 @@ export class PlacePlantInstance {
       });
     }
 
-    const metadata = Metadata.create(user.username);
+    const at = this.clock();
+    const metadata = Metadata.create(user.username, at);
 
     const instance = PlantInstance.create({
       id: createPlantInstanceId(input.id),
@@ -152,11 +164,14 @@ export class PlacePlantInstance {
       sownAt,
       ...(boughtSeedling !== undefined && { boughtSeedling }),
       ...seedSource,
+      ...(input.sownHere && { sownHere: true }),
       ...(input.variety !== undefined && { variety: input.variety }),
       ...(input.notes !== undefined && { notes: input.notes }),
       metadata,
       version: 0
     });
+    instance.assertConfirmedSowingStarted(at);
+    const sowings = sowingChangesOf([{ crop: instance }]);
 
     // Every rule is checked before the unit opens. Inside it, the bed version
     // raise and the insert commit together: a taken id rolls the raise back,
@@ -164,6 +179,14 @@ export class PlacePlantInstance {
     await this.unitOfWork.run(async () => {
       await this.bedRepository.conditionalIncrementVersion(bed.id, bed.version);
       await this.plantInstanceRepository.save(instance);
+      if (sowings.length > 0) {
+        await this.sowingLog.follow({
+          ownerId,
+          actor: user.username,
+          at,
+          crops: sowings
+        });
+      }
     });
 
     return instance;

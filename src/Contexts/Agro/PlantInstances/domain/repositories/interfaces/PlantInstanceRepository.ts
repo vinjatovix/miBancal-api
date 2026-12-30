@@ -79,6 +79,15 @@ export interface PlantInstanceRepository {
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives
   ): Promise<WriteOutcome>;
+  /**
+   * Takes back the confirmed sowing of the active crops among `ids`. Each one
+   * that changes gets a new version; the removed ones keep theirs.
+   */
+  takeBackSowings(
+    ids: readonly string[],
+    userId: string,
+    change: { by: string; at: Date }
+  ): Promise<void>;
   /** Not scoped to an owner: only the access rule may call it, before anything is shown. */
   findActiveOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>>;
   /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; missing or deleted crops are left out. */
@@ -115,6 +124,12 @@ export interface PlantInstanceRepository {
     userId: string
   ): Promise<PlantInstanceOutline[]>;
   findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]>;
+  /** Whether a crop of the bed was removed as thinned at or after `since`. */
+  hasCropRemovedAsThinnedSince(
+    bedId: string,
+    userId: string,
+    since: Date
+  ): Promise<boolean>;
   /** The user's crops removed from the beds or transplanted out of them. */
   findEndedStaySources(params: EndedStaySourceParams): Promise<PlantInstance[]>;
   /**

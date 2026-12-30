@@ -197,10 +197,33 @@ describe('PlantInstance transplantTo', () => {
         ownerId: crop.userId,
         fromBedId: move.from.bedId,
         toBedId: move.to.bedId,
+        toSeedbed: false,
         transplantedAt: '2026-04-15',
         transplantedBy: 'mover'
       });
     });
+
+    it.each<[BedType | undefined, boolean]>([
+      ['seedbed', true],
+      ['container', false],
+      ['raised_bed', false],
+      ['in_ground', false],
+      [undefined, false]
+    ])(
+      'records toSeedbed: %s when moving to a %s',
+      (targetType, expectedToSeedbed) => {
+        const crop = PlantInstanceMother.create();
+        const move = moveOf(crop, { to: targetSite(targetType) });
+
+        crop.transplantTo(move, 'mover', AT);
+
+        const [event] = crop.pullDomainEvents();
+        expect(event).toBeInstanceOf(PlantInstanceTransplanted);
+        expect((event as PlantInstanceTransplanted).payload.toSeedbed).toBe(
+          expectedToSeedbed
+        );
+      }
+    );
   });
 
   describe('a refused move', () => {

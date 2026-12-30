@@ -10,7 +10,10 @@ export type CycleEnding = {
   on?: CalendarDate | undefined;
 };
 
-export type PresenceEnding = { reason: PresenceEndReason };
+export type PresenceEnding = {
+  reason: PresenceEndReason;
+  on?: CalendarDate | undefined;
+};
 
 export type CropEnding = CycleEnding | PresenceEnding;
 

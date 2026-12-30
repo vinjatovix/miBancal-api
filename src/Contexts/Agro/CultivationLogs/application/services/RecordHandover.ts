@@ -15,13 +15,16 @@ import type {
   HandoverDirection
 } from '../../domain/entities/types/index.js';
 import type { CultivationLogEntryRepository } from '../../domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import {
+  type LocationNames,
+  logPlaceOf,
+  readLocationNames
+} from './logPlaces.js';
 
 export type RecordHandoverDependencies = {
   cultivationLogEntryRepository: CultivationLogEntryRepository;
   locationRepository: LocationRepository;
 };
-
-type LocationNames = ReadonlyMap<string, string>;
 
 type HandoverSide = {
   readonly direction: HandoverDirection;
@@ -57,23 +60,6 @@ const snapshotOf = (
     plantId: crop.plantId
   }));
 
-const placeOf = (
-  { name, locationId }: HandoverBed,
-  names: LocationNames
-): Pick<
-  Parameters<typeof CultivationLogEntry.recordHandover>[0],
-  'bedName' | 'locationId' | 'locationName'
-> => {
-  if (locationId === null) return { bedName: name };
-  const locationName = names.get(locationId);
-
-  return {
-    bedName: name,
-    locationId,
-    ...(locationName !== undefined && { locationName })
-  };
-};
-
 export class RecordHandover implements HandoverLog {
   private readonly cultivationLogEntryRepository: CultivationLogEntryRepository;
   private readonly locationRepository: LocationRepository;
@@ -89,7 +75,11 @@ export class RecordHandover implements HandoverLog {
   async record(handover: Handover): Promise<void> {
     const entries: CultivationLogEntry[] = [];
     for (const side of sidesOf(handover)) {
-      const names = await this.locationNamesOf(handover, side);
+      const names = await readLocationNames(
+        this.locationRepository,
+        handover.items.map((item) => side.bedOf(item)),
+        side.ownerId
+      );
       entries.push(
         ...handover.items.map((item) =>
           this.entryOf({ handover, item, side, names })
@@ -126,20 +116,7 @@ export class RecordHandover implements HandoverLog {
       recordedAt: handover.at,
       recordedBy: handover.giverName,
       cropsSnapshot: snapshotOf(item, side),
-      ...placeOf(bed, names)
+      ...logPlaceOf(bed, names)
     });
-  }
-
-  private async locationNamesOf(
-    { items }: Handover,
-    { bedOf, ownerId }: HandoverSide
-  ): Promise<LocationNames> {
-    const ids = new Set(items.flatMap((item) => bedOf(item).locationId ?? []));
-    const locations =
-      ids.size === 0
-        ? []
-        : await this.locationRepository.findOwnedByIds([...ids], ownerId);
-
-    return new Map(locations.map(({ id, name }) => [id, name]));
   }
 }

@@ -44,6 +44,13 @@ export class BedRepositoryMock
     return Promise.resolve(existing);
   }
 
+  readonly raisedSowingsRevisions: { ids: string[]; userId: string }[] = [];
+
+  raiseSowingsRevision(ids: readonly string[], userId: string): Promise<void> {
+    this.raisedSowingsRevisions.push({ ids: [...ids], userId });
+    return Promise.resolve();
+  }
+
   confirmVersion(id: string, version: number): Promise<void> {
     const bed = this.storage.get(id);
     if (

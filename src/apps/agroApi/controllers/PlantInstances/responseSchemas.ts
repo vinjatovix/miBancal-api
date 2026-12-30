@@ -39,6 +39,7 @@ export const plantInstanceResponseSchema = z.object({
       sownAtEstimated: z.literal(true).exactOptional()
     })
     .exactOptional(),
+  sownHere: z.literal(true).exactOptional(),
   seedLotId: z.uuid().exactOptional(),
   holeId: z.uuid().exactOptional(),
   germinatedAt: z.iso.date().exactOptional(),

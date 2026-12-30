@@ -12,6 +12,7 @@ import {
   plantInstanceRemovedFromBedPayloadSchema,
   plantInstanceTransplantedPayloadSchema
 } from '../../../PlantInstances/application/events/index.js';
+import { CropEndReason } from '../../../PlantInstances/domain/entities/types/index.js';
 import {
   PlantInstanceRemoved,
   PlantInstanceTransplanted
@@ -33,6 +34,7 @@ export type DismissRemindersOnBedEmptiedConsumerDependencies = {
 type LeftBed = {
   ownerId: string;
   bedId: string;
+  reason?: string | undefined;
 };
 
 export class DismissRemindersOnBedEmptiedConsumer extends IdempotentDomainEventConsumer<LeftBed> {
@@ -80,7 +82,7 @@ export class DismissRemindersOnBedEmptiedConsumer extends IdempotentDomainEventC
   }
 
   protected async apply(
-    { ownerId, bedId }: LeftBed,
+    { ownerId, bedId, reason }: LeftBed,
     { occurredAt }: KafkaDomainEventEnvelope
   ): Promise<AppliedLogContext> {
     const bed = await this.bedRepository.findOwnedActiveById(bedId, ownerId);
@@ -90,15 +92,31 @@ export class DismissRemindersOnBedEmptiedConsumer extends IdempotentDomainEventC
       return { skipped: 'bedHoldsCrops' };
     }
 
+    const eventInstant = new Date(occurredAt);
     const pending = await this.reminderRepository.findPendingForBed(
       ownerId,
       bedId
     );
+    const candidateReminders = pending.filter(
+      (reminder) =>
+        reminder.dependsOnCrops() && reminder.wasPlannedBefore(eventInstant)
+    );
+
+    const hasThinning = candidateReminders.some(
+      (reminder) => reminder.type === 'thinning'
+    );
+    const keepThinning =
+      hasThinning &&
+      (reason === CropEndReason.THINNED ||
+        (await this.plantInstanceRepository.hasCropRemovedAsThinnedSince(
+          bedId,
+          ownerId,
+          eventInstant
+        )));
+
     const dismissedReminders = await dismissAllBySystem(
-      pending.filter(
-        (reminder) =>
-          reminder.dependsOnCrops() &&
-          reminder.wasPlannedBefore(new Date(occurredAt))
+      candidateReminders.filter(
+        (reminder) => reminder.type !== 'thinning' || !keepThinning
       ),
       'bedEmptied',
       this.clock(),

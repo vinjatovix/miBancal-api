@@ -162,17 +162,34 @@ describe('PlantInstance ended stays', () => {
       expect(stayIn(bedA, stays)[0]?.endedAt).toBe('2026-04-15');
     });
 
-    it.each([CropEndReason.NOT_GERMINATED, CropEndReason.THINNED])(
-      'marks every stay of a crop removed as %s with that reason',
-      (reason) => {
-        const crop = movedFromAToB(PlantInstanceMother.ending(reason));
+    it('marks every stay of a crop removed as not_germinated with that reason', () => {
+      const crop = movedFromAToB(
+        PlantInstanceMother.ending(CropEndReason.NOT_GERMINATED)
+      );
 
-        const stays = readable(crop.endedStays());
+      const stays = readable(crop.endedStays());
 
-        expect(stays.map((stay) => stay.endReason)).toEqual([reason, reason]);
-        expect(stayIn(bedB, stays)[0]).not.toHaveProperty('endedAt');
-      }
-    );
+      expect(stays.map((stay) => stay.endReason)).toEqual([
+        CropEndReason.NOT_GERMINATED,
+        CropEndReason.NOT_GERMINATED
+      ]);
+      expect(stayIn(bedB, stays)[0]).not.toHaveProperty('endedAt');
+    });
+
+    it('marks every stay of a crop removed as thinned with that reason and end day', () => {
+      const crop = movedFromAToB(
+        PlantInstanceMother.ending(CropEndReason.THINNED, '2026-05-10')
+      );
+
+      const stays = readable(crop.endedStays());
+
+      expect(stays.map((stay) => stay.endReason)).toEqual([
+        CropEndReason.THINNED,
+        CropEndReason.THINNED
+      ]);
+      expect(stayIn(bedB, stays)[0]?.endedAt).toBe('2026-05-10');
+      expect(stayIn(bedB, stays)[0]?.lastDay).toBe('2026-05-10');
+    });
 
     it('keeps the transplants of a crop that was handed over', () => {
       const crop = PlantInstanceMother.withTransplants(

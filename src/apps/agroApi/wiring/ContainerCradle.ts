@@ -101,6 +101,9 @@ import type { MongoInvitedEmailRepository } from '../../../Contexts/Agro/Locatio
 import type { MongoLocationAccessRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoLocationAccessRepository.js';
 import type { CropMoveFollower } from '../../../Contexts/Agro/PlantInstances/application/interfaces/CropMoveFollower.js';
 import type { HandoverLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/HandoverLog.js';
+import type { PrickingOutLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/PrickingOutLog.js';
+import type { SowingLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/SowingLog.js';
+import type { ThinningLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/ThinningLog.js';
 import type {
   PlantAnomalyListReader,
   PlantRotationTraitsReader,
@@ -414,6 +417,9 @@ export type ContainerCradle = {
   companionEvaluationService: CompanionEvaluationService;
   cropMoveFollower: CropMoveFollower;
   handoverLog: HandoverLog;
+  prickingOutLog: PrickingOutLog;
+  sowingLog: SowingLog;
+  thinningLog: ThinningLog;
   unitOfWork: UnitOfWork;
   affectedPlantsReader: AffectedPlantsReader;
   familySummaryReader: FamilySummaryReader & PlantRelationFamilySummaryReader;

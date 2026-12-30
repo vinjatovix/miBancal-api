@@ -18,8 +18,10 @@ import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
 import {
   fertilizationDetailsSchema,
   harvestDetailsSchema,
+  mulchingDetailsSchema,
   pruningDetailsSchema,
   recoveryDetailsSchema,
+  soilPreparationDetailsSchema,
   transplantDetailsSchema,
   treatmentDetailsSchema,
   wateringDetailsSchema
@@ -78,6 +80,24 @@ const recordCultivationLogEntryBody = z.discriminatedUnion('type', [
     ...reportedFields,
     type: z.literal('recovery'),
     details: recoveryDetailsSchema
+  }),
+  z.strictObject({
+    ...reportedFields,
+    type: z.literal('weeding')
+  }),
+  z.strictObject({
+    ...reportedFields,
+    type: z.literal('mulching'),
+    details: mulchingDetailsSchema.exactOptional()
+  }),
+  z.strictObject({
+    ...reportedFields,
+    type: z.literal('staking')
+  }),
+  z.strictObject({
+    ...reportedFields,
+    type: z.literal('soilPreparation'),
+    details: soilPreparationDetailsSchema.exactOptional()
   })
 ]);
 

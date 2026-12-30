@@ -32,7 +32,10 @@ export type CultivationLogEntryPrimitives = {
   recordedBy?: string;
   originLocationId?: string;
   originLocationName?: string;
-  /** Only the erasure of the author changes an entry; absent is `0`. */
+  /**
+   * Only the erasure of the author and the crops of a sowing change an entry;
+   * absent is `0`.
+   */
   version?: number;
 };
 

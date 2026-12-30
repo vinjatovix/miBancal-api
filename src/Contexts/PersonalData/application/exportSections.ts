@@ -241,6 +241,7 @@ const toCropExport = (
   ...optional('removedAt', crop.removedAt),
   ...optional('endReason', crop.endReason),
   ...optional('endedAt', crop.endedAt),
+  ...optional('sownHere', crop.sownHere),
   ...optional('seedLotId', crop.seedLotId),
   ...optional('holeId', crop.holeId),
   ...optional('germinatedAt', crop.germinatedAt),
@@ -348,7 +349,14 @@ const LOG_DETAILS_EXPORTS: {
   }),
   transplant: ({ fromBedId, toBedId }) => ({ fromBedId, toBedId }),
   recovery: ({ anomalySlug }) => ({ anomalySlug }),
-  handover: ({ direction }) => ({ direction })
+  handover: ({ direction }) => ({ direction }),
+  weeding: () => ({}),
+  mulching: ({ material }) => optional('material', material),
+  staking: () => ({}),
+  soilPreparation: ({ method }) => optional('method', method),
+  thinning: () => ({}),
+  prickingOut: ({ fromBedId, toBedId }) => ({ fromBedId, toBedId }),
+  sowing: () => ({})
 };
 
 const toLogDetailsExport = <T extends CultivationLogType>(

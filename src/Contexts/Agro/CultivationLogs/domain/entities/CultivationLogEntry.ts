@@ -17,6 +17,7 @@ import {
 } from '../CultivationLogEntryId.js';
 import { CultivationLogEntryRecorded } from '../events/index.js';
 import {
+  type AutomaticReport,
   type HandoverReport,
   ReportedWork
 } from '../value-objects/ReportedWork.js';
@@ -96,6 +97,26 @@ export type RecordedHandover = Pick<
 > &
   HandoverReport & { readonly recordedBy: string };
 
+export type AutomaticWork = Pick<
+  CultivationLogEntryProps,
+  | 'id'
+  | 'userId'
+  | 'recordedAt'
+  | 'bedName'
+  | 'locationId'
+  | 'locationName'
+  | 'originBedName'
+  | 'originLocationId'
+  | 'originLocationName'
+> &
+  Omit<AutomaticReport, 'plantInstanceIds'> & {
+    readonly recordedBy: string;
+    readonly crops: readonly CropSnapshot[];
+  };
+
+const idsOf = (crops: readonly CropSnapshot[]): string[] =>
+  crops.map(({ plantInstanceId }) => plantInstanceId);
+
 export class CultivationLogEntry
   extends AggregateRoot<CultivationLogEntryId>
   implements Serializable<CultivationLogEntryPrimitives>
@@ -139,6 +160,30 @@ export class CultivationLogEntry
       ...props,
       reported: ReportedWork.ofHandover({ target, date, direction })
     });
+  }
+
+  /** Written from another action: nobody reported it, so nothing is checked. */
+  static recordAutomatic({
+    type,
+    date,
+    bedChange,
+    crops,
+    ...props
+  }: AutomaticWork): CultivationLogEntry {
+    const entry = new CultivationLogEntry({
+      ...props,
+      reported: ReportedWork.ofCropSet({
+        type,
+        bedId: props.bedId,
+        plantInstanceIds: idsOf(crops),
+        date,
+        bedChange
+      }),
+      cropsSnapshot: crops
+    });
+    if (type === 'prickingOut') entry.announce();
+
+    return entry;
   }
 
   static fromPrimitives(
@@ -276,6 +321,21 @@ export class CultivationLogEntry
     }
 
     return isOriginShared ? complete : (this.arrival() ?? complete);
+  }
+
+  /** The same sowing with other crops, as when one of them is corrected. */
+  sowingOf(crops: readonly CropSnapshot[]): CultivationLogEntry {
+    return new CultivationLogEntry({
+      ...this.props,
+      reported: ReportedWork.ofCropSet({
+        type: 'sowing',
+        bedId: this.bedId,
+        plantInstanceIds: idsOf(crops),
+        date: this.date
+      }),
+      cropsSnapshot: crops,
+      version: this.version + 1
+    });
   }
 
   toPrimitives(): CultivationLogEntryPrimitives {

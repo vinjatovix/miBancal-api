@@ -250,6 +250,7 @@ describe('PlantInstance given to another gardener', () => {
         germinatedAt: PlantInstanceMother.germinatedOn('2026-03-20'),
         seedLotId: randomSeedLotId(),
         holeId: createHoleId(random.uuid()),
+        sownHere: true,
         variety: 'Cherokee Purple',
         notes: 'By the kitchen door',
         position: new Coordinates(20, 30),

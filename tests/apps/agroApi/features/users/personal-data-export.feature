@@ -232,7 +232,7 @@ Feature: Personal data export
     And the exported account should list the sign-in methods "local, google"
     And the export section "beds" lists exactly "active bed, deleted bed"
     And the export section "reminders" lists exactly "pending reminder, completed reminder, dismissed reminder"
-    And no key named "password, emailTokens, providerUserId, version, userId, createdBy, updatedBy, recordedBy, notesByOther" should appear anywhere in the export besides the version of the accepted terms
+    And no key named "password, emailTokens, providerUserId, version, userId, createdBy, updatedBy, recordedBy, notesByOther, sowingsRevision" should appear anywhere in the export besides the version of the accepted terms
     And response matches OpenAPI contract
 
   Scenario: Crops, bookmarks and likes name their plant and nothing else from the catalog
@@ -696,3 +696,85 @@ Feature: Personal data export
       | gardener | section                     | otherSection                | fields                                                                                             | hidden               |
       | lucia    | cultivationLogEntries       | sharedCultivationLogEntries | id, scope, bedId, plantInstanceIds, type, date, notes, recordedAt, bedName, locationId, locationName | marta                |
       | marta    | sharedCultivationLogEntries | cultivationLogEntries       | id, scope, bedId, plantInstanceIds, type, date, notes, recordedAt                         | lucia, Huerta, Norte |
+
+  Scenario: The owner finds the new entries and reminders in their sections, and the mark of each crop
+    Given the gardener "lucia" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the location "Huerta" has a bed named "Sur"
+    And a family exists
+    And a plant with min spacing 10 exists
+    And the bed "Norte" has these crops of the plant:
+      | name      | sownHere |
+      | zanahoria | yes      |
+      | tomate    | no       |
+    And the cultivation log of the gardener "lucia" holds:
+      | name      | type            | bed   | crops     | location | from |
+      | escarda   | weeding         | Norte |           | Huerta   |      |
+      | acolchado | mulching        | Norte |           | Huerta   |      |
+      | tutorado  | staking         | Norte |           | Huerta   |      |
+      | preparo   | soilPreparation | Norte |           | Huerta   |      |
+      | siembra   | sowing          | Norte | zanahoria | Huerta   |      |
+      | raleo     | thinning        | Norte | zanahoria | Huerta   |      |
+      | repique   | prickingOut     | Norte | zanahoria | Huerta   | Sur  |
+    And the gardener "lucia" has these reminders:
+      | name      | type            | bed   |
+      | r-escarda | weeding         | Norte |
+      | r-acolch  | mulching        | Norte |
+      | r-tutor   | staking         | Norte |
+      | r-prepar  | soilPreparation | Norte |
+      | r-raleo   | thinning        | Norte |
+      | r-repique | prickingOut     | Norte |
+    And the gardener "lucia" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the export section "crops" lists exactly "zanahoria, tomate"
+    And the export entry "zanahoria" of section "crops" should contain
+      """
+      { "sownHere": true }
+      """
+    And the export entry "tomate" of section "crops" should not have the field "sownHere"
+    And the export section "cultivationLogEntries" lists exactly "escarda, acolchado, tutorado, preparo, siembra, raleo, repique"
+    And the export section "reminders" lists exactly "r-escarda, r-acolch, r-tutor, r-prepar, r-raleo, r-repique"
+    And no key named "password, emailTokens, providerUserId, version, userId, createdBy, updatedBy, recordedBy, notesByOther, sowingsRevision" should appear anywhere in the export besides the version of the accepted terms
+
+  Scenario: An editor finds the new entries and reminders they recorded in their shared export
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the location "Huerta" has a bed named "Sur"
+    And a family exists
+    And a plant with min spacing 10 exists
+    And the bed "Norte" has these crops of the plant:
+      | name      | sownHere |
+      | zanahoria | yes      |
+    And the cultivation log of the gardener "lucia" holds:
+      | name      | type            | bed   | crops     | location | author | from |
+      | escarda   | weeding         | Norte |           | Huerta   | marta  |      |
+      | acolchado | mulching        | Norte |           | Huerta   | marta  |      |
+      | tutorado  | staking         | Norte |           | Huerta   | marta  |      |
+      | preparo   | soilPreparation | Norte |           | Huerta   | marta  |      |
+      | siembra   | sowing          | Norte | zanahoria | Huerta   | marta  |      |
+      | raleo     | thinning        | Norte | zanahoria | Huerta   | marta  |      |
+      | repique   | prickingOut     | Norte | zanahoria | Huerta   | marta  | Sur  |
+    And the gardener "lucia" has these reminders:
+      | name      | type            | bed   | creator |
+      | r-escarda | weeding         | Norte | marta   |
+      | r-acolch  | mulching        | Norte | marta   |
+      | r-tutor   | staking         | Norte | marta   |
+      | r-prepar  | soilPreparation | Norte | marta   |
+      | r-raleo   | thinning        | Norte | marta   |
+      | r-repique | prickingOut     | Norte | marta   |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the export section "crops" lists exactly ""
+    And the export section "sharedCultivationLogEntries" lists exactly "escarda, acolchado, tutorado, preparo, siembra, raleo, repique"
+    And the export section "sharedReminders" lists exactly "r-escarda, r-acolch, r-tutor, r-prepar, r-raleo, r-repique"
+    And the export section "cultivationLogEntries" lists exactly ""
+    And the export section "reminders" lists exactly ""
+    And no key named "password, emailTokens, providerUserId, version, userId, createdBy, updatedBy, recordedBy, notesByOther, sowingsRevision" should appear anywhere in the export besides the version of the accepted terms

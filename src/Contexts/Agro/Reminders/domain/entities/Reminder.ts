@@ -40,7 +40,11 @@ import type {
   SystemPlannedReminder
 } from './types/ReminderProps.js';
 import type { ReminderStatus } from './types/ReminderStatus.js';
-import { isCropDependent, type ReminderType } from './types/ReminderType.js';
+import {
+  isCropDependent,
+  isOnlyForWholeBed,
+  type ReminderType
+} from './types/ReminderType.js';
 import {
   type DismissalCode,
   fitsStatus,
@@ -53,6 +57,13 @@ export type CropReleaseCode = Extract<
 >;
 
 export type CropReleaseOutcome = 'dismissed' | 'shrunk' | 'untouched';
+
+export type StoredCrop = {
+  id: string;
+  removedAt?: Date | string | undefined;
+  endReason?: string | undefined;
+  reason?: string | undefined;
+};
 
 export type CropFollowOutcome =
   { kind: 'unchanged' } | { kind: 'moved'; parts: Reminder[] };
@@ -348,6 +359,7 @@ export class Reminder extends AggregateRoot<ReminderId> {
     this.assertPending('type');
     if (type === this.props.type) return;
     this.assertTypeUnlocked();
+    Reminder.assertTypeFitsTarget(type, this.props.target, 'type');
 
     this.commit({ type }, actor, at);
   }
@@ -431,6 +443,72 @@ export class Reminder extends AggregateRoot<ReminderId> {
         this.commit({ target: release.target }, SYSTEM_ACTOR, at);
         return 'shrunk';
     }
+  }
+
+  settleCrops(crops: readonly StoredCrop[], at: Date): CropReleaseOutcome {
+    this.assertPendingForSystem();
+
+    const targetIds = this.target.plantInstanceIds;
+    if (targetIds === undefined || targetIds.length === 0) {
+      return 'untouched';
+    }
+
+    const cropMap = new Map<string, StoredCrop>();
+    for (const crop of crops) {
+      cropMap.set(crop.id, crop);
+    }
+
+    const relevantCrops = targetIds
+      .map((id) => cropMap.get(id))
+      .filter((crop): crop is StoredCrop => crop !== undefined);
+
+    const activeCrops = relevantCrops.filter(
+      (crop) => crop.removedAt === undefined
+    );
+
+    if (activeCrops.length > 0) {
+      const keepSet = new Set(activeCrops.map((c) => c.id));
+      const releasedIds = targetIds.filter((id) => !keepSet.has(id));
+      const release = this.props.target.release(releasedIds);
+
+      if (release.kind === 'shrunk') {
+        this.commit({ target: release.target }, SYSTEM_ACTOR, at);
+        return 'shrunk';
+      }
+
+      return 'untouched';
+    }
+
+    if (this.type === 'thinning' && relevantCrops.length > 0) {
+      const toTime = (d: Date | string): number =>
+        d instanceof Date ? d.getTime() : new Date(d).getTime();
+
+      const times = relevantCrops.map((c) => toTime(c.removedAt!));
+      const latestTime = Math.max(...times);
+      const lastGroup = relevantCrops.filter(
+        (c) => toTime(c.removedAt!) === latestTime
+      );
+
+      const hasThinned = lastGroup.some(
+        (c) => (c.endReason ?? c.reason) === 'thinned'
+      );
+
+      if (hasThinned) {
+        const keepSet = new Set(lastGroup.map((c) => c.id));
+        const releasedIds = targetIds.filter((id) => !keepSet.has(id));
+        const release = this.props.target.release(releasedIds);
+
+        if (release.kind === 'shrunk') {
+          this.commit({ target: release.target }, SYSTEM_ACTOR, at);
+          return 'shrunk';
+        }
+
+        return 'untouched';
+      }
+    }
+
+    this.dismissBySystem('instanceRemoved', at);
+    return 'dismissed';
   }
 
   /**
@@ -556,10 +634,24 @@ export class Reminder extends AggregateRoot<ReminderId> {
   }
 
   private static assertInvariants(props: ReminderProps): void {
+    Reminder.assertTypeFitsTarget(props.type, props.target, 'scope');
     Reminder.assertResolution(props);
     Reminder.assertDismissalReason(props);
     Reminder.assertAnomalySlugOnTreatment(props);
     Reminder.assertResolutionCodeFitsStatus(props);
+  }
+
+  private static assertTypeFitsTarget(
+    type: ReminderType,
+    { scope }: ReminderTarget,
+    field: 'type' | 'scope'
+  ): void {
+    if (isOnlyForWholeBed(type) && scope !== 'bed') {
+      throw new InvalidArgumentException(
+        `A ${type} is planned for a whole bed`,
+        { [field]: `does not fit: a ${type} needs the scope bed` }
+      );
+    }
   }
 
   private static assertResolution(props: ReminderProps): void {

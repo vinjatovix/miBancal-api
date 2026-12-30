@@ -29,6 +29,33 @@ Feature: Find the work done on one bed, on one crop or of one kind
       | several types | filter[type][in]=watering,fertilization | type  | in       | watering,fertilization | north feeding,north watering   |
       | scope         | filter[scope][eq]=bed                  | scope | eq       | bed                    | south treatment,north feeding,north watering |
 
+  Scenario Outline: Filter by new work kinds (<what>)
+    Given the cultivation log of the user holds:
+      | name            | type            | scope    | date       | bed   | crop | crops  |
+      | bed weeding     | weeding         | bed      | 2026-12-07 | North |      |        |
+      | bed mulching    | mulching        | bed      | 2026-12-08 | North |      |        |
+      | tomato staking  | staking         | instance | 2026-12-09 | North | T1   |        |
+      | soil prep       | soilPreparation | bed      | 2026-12-10 | North |      |        |
+      | tomato thinning | thinning        | crops    | 2026-12-11 | North |      | T1, T2 |
+      | tomato pricking | prickingOut     | crops    | 2026-12-12 | North |      | T1, T2 |
+      | tomato sowing   | sowing          | crops    | 2026-12-13 | North |      | T1, T2 |
+    When I send a GET user request to "/api/v1/cultivation-log-entries?<filter>"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the listed cultivation log entries should be "<entries>"
+
+    Examples:
+      | what                  | filter                                                                               | entries                                                                                         |
+      | weeding alone         | filter[type][eq]=weeding                                                             | bed weeding                                                                                     |
+      | mulching alone        | filter[type][eq]=mulching                                                            | bed mulching                                                                                    |
+      | staking alone         | filter[type][eq]=staking                                                             | tomato staking                                                                                  |
+      | soilPreparation alone | filter[type][eq]=soilPreparation                                                     | soil prep                                                                                       |
+      | thinning alone        | filter[type][eq]=thinning                                                            | tomato thinning                                                                                 |
+      | prickingOut alone     | filter[type][eq]=prickingOut                                                         | tomato pricking                                                                                 |
+      | sowing alone          | filter[type][eq]=sowing                                                              | tomato sowing                                                                                   |
+      | new kinds together    | filter[type][in]=weeding,mulching,staking,soilPreparation,thinning,prickingOut,sowing | tomato sowing,tomato pricking,tomato thinning,soil prep,tomato staking,bed mulching,bed weeding |
+      | old and new together  | filter[type][in]=watering,weeding,sowing                                             | tomato sowing,bed weeding,north watering                                                        |
+
   Scenario: Filter by bed gives the work on the bed and on its crops
     When I send a GET user request to "/api/v1/cultivation-log-entries?filter[bedId][eq]=<North>"
     Then the response status code should be 200

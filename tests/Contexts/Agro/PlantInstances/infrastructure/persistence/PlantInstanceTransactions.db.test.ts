@@ -4,6 +4,7 @@ import type { Db } from 'mongodb';
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import {
   PlacePlantInstance,
   RemovePlantInstance,
@@ -106,6 +107,9 @@ describe('Crop transactions (integration)', () => {
   beforeAll(async () => {
     context = await createDbTestContext({
       ...gardenAccessComponents(),
+      cultivationLogEntryRepository: asClass(
+        MongoCultivationLogEntryRepository
+      ).singleton(),
       plantQueryMapper: asClass(PlantQueryMapper).singleton(),
       plantRepository: asClass(MongoPlantRepository).singleton(),
       seedLotLookup: asClass(MongoSeedLotRepository).singleton(),

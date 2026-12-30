@@ -3,6 +3,7 @@ import type { RecordCultivationLogEntryInput } from '../../../../../../src/Conte
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import {
+  AUTOMATIC_CROP_SET_LOG_TYPES,
   CULTIVATION_LOG_TYPES,
   type CropSnapshot,
   type CultivationLogDetailsByType,
@@ -10,7 +11,10 @@ import {
   type CultivationLogScope,
   type CultivationLogType,
   type HandoverDirection,
-  REPORTABLE_LOG_TYPES
+  isAutomaticCropSetType,
+  MULCH_MATERIALS,
+  REPORTABLE_LOG_TYPES,
+  SOIL_PREPARATION_METHODS
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { randomLocationId } from '../../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
@@ -64,6 +68,13 @@ const minimumDetails = (): DetailsOfEveryType => ({
   treatment: { target: 'fungus', product: { name: 'Horsetail tea' } },
   transplant: { fromBedId: randomBedId(), toBedId: randomBedId() },
   recovery: { anomalySlug: CultivationLogEntryMother.ANOMALY_SLUG },
+  weeding: {},
+  mulching: {},
+  staking: {},
+  soilPreparation: {},
+  thinning: {},
+  prickingOut: { fromBedId: randomBedId(), toBedId: randomBedId() },
+  sowing: {},
   handover: { direction: 'arrival' }
 });
 
@@ -80,6 +91,8 @@ const fullDetails = (): DetailsOfEveryType => ({
   },
   pruning: { kind: 'maintenance', intensity: 'low' },
   harvest: { yieldGrams: 1250.5 },
+  mulching: { material: 'straw' },
+  soilPreparation: { method: 'loosening' },
   treatment: {
     target: 'pest',
     product: {
@@ -92,6 +105,8 @@ const fullDetails = (): DetailsOfEveryType => ({
 });
 
 const scopesOf = (type: CultivationLogType): CultivationLogScope[] => {
+  if (isAutomaticCropSetType(type)) return ['crops'];
+
   switch (type) {
     case 'transplant':
       return ['instance'];
@@ -143,6 +158,9 @@ const namesASpecies = (
   scope === 'bed' &&
   (type === 'harvest' || (type === 'pruning' && level === 'full'));
 
+const holdsNotes = (type: CultivationLogType): boolean =>
+  type !== 'handover' && !isAutomaticCropSetType(type);
+
 const kindsOf = <T extends CultivationLogType>(
   types: readonly T[]
 ): { type: T; scope: CultivationLogScope }[] =>
@@ -157,6 +175,7 @@ export class CultivationLogEntryMother {
 
   static readonly KINDS: readonly EntryKind[] = kindsOf(CULTIVATION_LOG_TYPES);
   static readonly REPORTABLE_KINDS = kindsOf(REPORTABLE_LOG_TYPES);
+  static readonly AUTOMATIC_KINDS = kindsOf(AUTOMATIC_CROP_SET_LOG_TYPES);
 
   static readonly DETAIL_CHOICES = [
     { type: 'fertilization', key: 'method', value: 'soil' },
@@ -170,7 +189,13 @@ export class CultivationLogEntryMother {
     { type: 'pruning', key: 'intensity', value: 'high' },
     { type: 'treatment', key: 'target', value: 'pest' },
     { type: 'treatment', key: 'target', value: 'fungus' },
-    { type: 'treatment', key: 'target', value: 'disease' }
+    { type: 'treatment', key: 'target', value: 'disease' },
+    ...MULCH_MATERIALS.map(
+      (value) => ({ type: 'mulching', key: 'material', value }) as const
+    ),
+    ...SOIL_PREPARATION_METHODS.map(
+      (value) => ({ type: 'soilPreparation', key: 'method', value }) as const
+    )
   ] as const;
 
   static detailsOf<T extends CultivationLogType>(
@@ -199,7 +224,7 @@ export class CultivationLogEntryMother {
       type,
       date: CultivationLogEntryMother.DEFAULT_DAY,
       ...(level === 'full' && {
-        ...(type !== 'handover' && { notes: 'Under the leaves' }),
+        ...(holdsNotes(type) && { notes: 'Under the leaves' }),
         recordedBy: CultivationLogEntryMother.AUTHOR
       }),
       recordedAt: CultivationLogEntryMother.RECORDED_AT,
@@ -285,6 +310,35 @@ export class CultivationLogEntryMother {
         locationId: randomLocationId(),
         locationName: 'Huerta de destino',
         originBedName: 'Semillero',
+        originLocationId: randomLocationId(),
+        originLocationName: 'Huerta de origen',
+        ...overrides
+      }
+    );
+  }
+
+  static sowing(overrides: EntryOverrides = {}): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'sowing', scope: 'crops' },
+      {
+        ...(overrides.cropsSnapshot && {
+          plantInstanceIds: overrides.cropsSnapshot.map(
+            ({ plantInstanceId }) => plantInstanceId
+          )
+        }),
+        ...overrides
+      }
+    );
+  }
+
+  static prickingOut(overrides: EntryOverrides = {}): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'prickingOut', scope: 'crops' },
+      {
+        bedName: 'Bandeja 2',
+        locationId: randomLocationId(),
+        locationName: 'Huerta de destino',
+        originBedName: 'Bandeja 1',
         originLocationId: randomLocationId(),
         originLocationName: 'Huerta de origen',
         ...overrides

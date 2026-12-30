@@ -34,6 +34,7 @@ import { LoggedCropMother } from '../mothers/LoggedCropMother.js';
 
 const NOW = new Date('2026-12-10T18:20:00.000Z');
 const BED_WATERING = { type: 'watering', scope: 'bed' } as const;
+const CROPS_WATERING = { type: 'watering', scope: 'crops' } as const;
 const CROP_WATERING = { type: 'watering', scope: 'instance' } as const;
 const BED_TREATMENT = { type: 'treatment', scope: 'bed' } as const;
 const CROP_TRANSPLANT = { type: 'transplant', scope: 'instance' } as const;
@@ -107,7 +108,7 @@ describe('CultivationLogEntry', () => {
       });
 
     it.each([
-      ['an unknown type', { ...bedEntry, type: 'sowing' }, 'type'],
+      ['an unknown type', { ...bedEntry, type: 'grafting' }, 'type'],
       ['an unknown scope', { ...bedEntry, scope: 'garden' }, 'scope'],
       [
         'a bed entry that names a crop',
@@ -142,6 +143,42 @@ describe('CultivationLogEntry', () => {
         domainErrorFields(() => CultivationLogEntry.fromPrimitives(stored))
       ).toEqual([field]);
     });
+  });
+
+  describe('the work that only the application writes', () => {
+    const scopesOfOtherWork = CultivationLogEntryMother.AUTOMATIC_KINDS.flatMap(
+      ({ type }) =>
+        (['bed', 'instance'] as const).map((scope) => ({ type, scope }))
+    );
+
+    it.each(scopesOfOtherWork)(
+      'refuses a stored $type with scope $scope',
+      ({ type, scope }) => {
+        const stored = {
+          ...CultivationLogEntryMother.primitives({ type: 'watering', scope }),
+          type,
+          details: CultivationLogEntryMother.detailsOf(type)
+        };
+
+        expect(
+          domainErrorFields(() => CultivationLogEntry.fromPrimitives(stored))
+        ).toEqual(['scope']);
+      }
+    );
+
+    it.each(CultivationLogEntryMother.AUTOMATIC_KINDS)(
+      'refuses a $type that a person reports',
+      ({ type }) => {
+        const input = CultivationLogEntryMother.input(CROPS_WATERING, {
+          type,
+          details: CultivationLogEntryMother.detailsOf(type)
+        });
+
+        expect(
+          domainErrorFields(() => ReportedWork.create(input, NOW))
+        ).toEqual(['type']);
+      }
+    );
   });
 
   describe('the crops that an entry names', () => {
@@ -312,6 +349,35 @@ describe('CultivationLogEntry', () => {
       ).toBe('departure');
     });
 
+    it('shows a pricking out complete, as an arrival or as a departure', () => {
+      const pricking = CultivationLogEntryMother.prickingOut();
+      const { userId, namedCropIds } = pricking;
+      const origin = pricking.originLocationId ?? '';
+      const { fromBedId, toBedId } = pricking.details as TransplantDetails;
+
+      expect(
+        pricking.seenFrom(editorOf(userId, origin, pricking.locationId))
+      ).toStrictEqual({ kind: 'complete', fields: pricking.toPrimitives() });
+      expect(
+        pricking.seenFrom(editorOf(userId, pricking.locationId))
+      ).toMatchObject({
+        kind: 'arrival',
+        fields: {
+          bedId: toBedId,
+          plantInstanceIds: namedCropIds,
+          details: { toBedId }
+        }
+      });
+      expect(pricking.seenFrom(editorOf(userId, origin))).toMatchObject({
+        kind: 'departure',
+        fields: {
+          bedId: fromBedId,
+          plantInstanceIds: namedCropIds,
+          details: { fromBedId }
+        }
+      });
+    });
+
     it.each<[string, () => GardenReach]>([
       ['someone with no access', () => editorOf(move.userId, elsewhere)],
       [
@@ -407,7 +473,7 @@ describe('CultivationLogEntry', () => {
       ],
       [
         'the type before the target',
-        { type: 'sowing', bedId: undefined },
+        { type: 'grafting', bedId: undefined },
         'type'
       ],
       [

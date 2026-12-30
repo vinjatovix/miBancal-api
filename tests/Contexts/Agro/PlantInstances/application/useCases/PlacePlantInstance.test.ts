@@ -21,6 +21,7 @@ import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMo
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
+import { SowingLogMock } from '../../__mocks__/SowingLogMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 describe('PlacePlantInstance', () => {
@@ -31,6 +32,7 @@ describe('PlacePlantInstance', () => {
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
   let seedLotLookup: SeedLotLookupMock;
+  let sowingLog: SowingLogMock;
   let useCase: PlacePlantInstance;
 
   const user: UserSessionInfo = {
@@ -47,6 +49,7 @@ describe('PlacePlantInstance', () => {
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
     seedLotLookup = new SeedLotLookupMock();
+    sowingLog = new SowingLogMock();
 
     useCase = new PlacePlantInstance({
       gardenAccess: gardenAccessOver({
@@ -58,7 +61,9 @@ describe('PlacePlantInstance', () => {
       plantInstanceRepository,
       cropSpatialService: spatialService,
       seedLotLookup,
-      unitOfWork
+      unitOfWork,
+      sowingLog,
+      clock: () => new Date()
     });
   });
 
@@ -702,6 +707,93 @@ describe('PlacePlantInstance', () => {
       );
 
       expect(Object.keys(errors)).toEqual(['seedLotId']);
+    });
+  });
+
+  describe('with a confirmed sowing', () => {
+    const inputFor = (sownHere?: boolean, sownAt = SOWN_AT) => {
+      const bed = BedFactory.fromUser(user);
+      const plant = PlantFactory.random();
+      bedRepository.addToStorage(bed);
+      plantRepository.addToStorage(plant);
+
+      return {
+        id: random.uuid(),
+        bedId: bed.id,
+        plantId: plant.id,
+        sownAt,
+        ...(sownHere !== undefined && { sownHere })
+      };
+    };
+
+    it('follows it in the log, inside the unit of work and after the crop is stored', async () => {
+      const input = inputFor(true);
+      const stored: unknown[] = [];
+      const follow = unitOfWork.trace(
+        'follow',
+        sowingLog.follow.bind(sowingLog)
+      );
+      jest.spyOn(sowingLog, 'follow').mockImplementation((report) => {
+        stored.push(plantInstanceRepository.getStored(input.id)?.id);
+        return follow(report);
+      });
+
+      const crop = await useCase.execute(input, user);
+
+      expect(crop.sownHere).toBe(true);
+      expect(stored).toEqual([crop.id]);
+      expect(unitOfWork.tracedCalls).toMatchObject([{ insideUnit: true }]);
+      expect(sowingLog.reports).toEqual([
+        {
+          ownerId: user.id,
+          actor: user.username,
+          at: crop.metadata.createdAt,
+          crops: [
+            {
+              cropId: crop.id,
+              plantId: crop.plantId,
+              before: undefined,
+              after: { bedId: input.bedId, sownAt: crop.sownAt }
+            }
+          ]
+        }
+      ]);
+    });
+
+    it.each([false, undefined])(
+      'writes no sowing when the confirmation is %p',
+      async (sownHere) => {
+        const crop = await useCase.execute(inputFor(sownHere), user);
+
+        expect(crop.toPrimitives()).not.toHaveProperty('sownHere');
+        expect(sowingLog.reports).toEqual([]);
+      }
+    );
+
+    it.each([
+      [
+        'a bought seedling',
+        () => ({
+          ...inputFor(true),
+          boughtSeedling: { plantedAt: SOWN_AT }
+        })
+      ],
+      ['a day that has not started', () => inputFor(true, '2999-01-01')]
+    ])('is refused for %s', async (_case, getInput) => {
+      const input = getInput();
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(input, user)
+      );
+
+      expect(Object.keys(errors)).toEqual(['sownHere']);
+      expect(plantInstanceRepository.getStored(input.id)).toBeUndefined();
+    });
+
+    it('fails with the log', async () => {
+      const failure = new DomainConflictException('busy');
+      jest.spyOn(sowingLog, 'follow').mockRejectedValue(failure);
+
+      await expect(useCase.execute(inputFor(true), user)).rejects.toBe(failure);
     });
   });
 });

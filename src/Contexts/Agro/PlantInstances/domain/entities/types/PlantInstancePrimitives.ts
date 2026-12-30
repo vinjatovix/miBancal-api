@@ -20,6 +20,7 @@ export type PlantInstancePrimitives = {
   sownAt: string;
   boughtSeedling?: BoughtSeedlingPrimitives | undefined;
   arrival?: ArrivalPrimitives | undefined;
+  sownHere?: true | undefined;
   seedLotId?: string | undefined;
   holeId?: string | undefined;
   germinatedAt?: string | undefined;

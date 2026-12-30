@@ -111,7 +111,8 @@ describe('AlignRemindersOnCropTransplantedConsumer', () => {
         fromBedId: oldBed,
         toBedId: newBed,
         transplantedAt: DAY,
-        transplantedBy: 'gardener'
+        transplantedBy: 'gardener',
+        toSeedbed: false
       },
       new Date('2026-12-10T10:15:30.000Z')
     );

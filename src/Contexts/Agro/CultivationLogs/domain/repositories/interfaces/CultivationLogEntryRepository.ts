@@ -9,6 +9,19 @@ import type {
   CultivationLogType
 } from '../../entities/types/index.js';
 
+export type SowingsQuery = {
+  readonly userId: string;
+  readonly bedIds: readonly string[];
+  readonly days: readonly string[];
+};
+
+export type SowingWrites = {
+  readonly created: readonly CultivationLogEntry[];
+  /** Each one with the version after the change. */
+  readonly changed: readonly CultivationLogEntry[];
+  readonly deleted: readonly CultivationLogEntry[];
+};
+
 export interface CultivationLogEntryRepository {
   /** Inserts a new entry; an id already in use fails with a conflict. */
   create(entry: CultivationLogEntry): Promise<void>;
@@ -42,4 +55,11 @@ export interface CultivationLogEntryRepository {
     type: CultivationLogType,
     day: CalendarDate
   ): Promise<CultivationLogEntry[]>;
+  /** The sowings of the owner in any of the beds on any of the days. */
+  findSowings(query: SowingsQuery): Promise<CultivationLogEntry[]>;
+  /**
+   * Fails with `concurrentModification` when an entry to change or to delete is
+   * no longer the one that was read.
+   */
+  writeSowings(writes: SowingWrites): Promise<void>;
 }

@@ -239,3 +239,75 @@ Feature: A transplant completes the transplant that I had planned
         When the reminders consumer processes staged events
         Then the reminder "left" should be stored as it was seeded
         And the reminder "arrived" should be stored as it was seeded
+
+    Scenario: Moves to a seedbed and to a garden bed complete their due plans and leave the others
+        Given the location "Garden" has these beds:
+            | name  | type    | x   | y   | width | height |
+            | Tray1 | seedbed | 0   | 200 | 200   | 200    |
+            | Tray2 | seedbed | 300 | 200 | 200   | 200    |
+            | Tray3 | seedbed | 600 | 200 | 200   | 200    |
+        And the bed "Tray1" has a crop named "pSolo" of the plant at 20, 20
+        And the bed "Tray1" has a crop named "pSet1" of the plant at 50, 20
+        And the bed "Tray1" has a crop named "pSet2" of the plant at 80, 20
+        And the bed "Tray2" has a crop named "tSolo" of the plant at 20, 20
+        And the bed "Tray2" has a crop named "tSet1" of the plant at 50, 20
+        And the bed "Tray2" has a crop named "tSet2" of the plant at 80, 20
+        And the gardener "lucia" has these reminders:
+            | name          | bed   | crop         | type        | day        |
+            | prickSolo     | Tray1 | pSolo        | prickingOut | 2026-12-10 |
+            | prickLater    | Tray1 | pSolo        | prickingOut | 2026-12-14 |
+            | prickSet      | Tray1 | pSet1, pSet2 | prickingOut | 2026-12-10 |
+            | prickSetLater | Tray1 | pSet1, pSet2 | prickingOut | 2026-12-14 |
+            | prickTray     | Tray1 |              | prickingOut | 2026-12-10 |
+            | transSolo     | Tray2 | tSolo        | transplant  | 2026-12-10 |
+            | transLater    | Tray2 | tSolo        | transplant  | 2026-12-14 |
+            | transSet      | Tray2 | tSet1, tSet2 | transplant  | 2026-12-10 |
+            | transSetLater | Tray2 | tSet1, tSet2 | transplant  | 2026-12-14 |
+            | transTray     | Tray2 |              | transplant  | 2026-12-10 |
+        When the signed-in gardener transplants on "2026-12-10":
+            | crops        | bed   |
+            | pSolo        | Tray3 |
+            | pSet1, pSet2 | Tray3 |
+            | tSolo        | South |
+            | tSet1, tSet2 | South |
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        When the reminders consumer processes staged events
+        Then the stored reminder "prickSolo" should match:
+            | field          | operator | value        |
+            | bedId          | eq       | <Tray3>      |
+            | status         | eq       | completed    |
+            | resolutionCode | eq       | actionLogged |
+        And the stored reminder "prickLater" should match:
+            | field   | operator | value   |
+            | bedId   | eq       | <Tray3> |
+            | status  | eq       | pending |
+        And the stored reminder "prickSet" should match:
+            | field          | operator | value        |
+            | bedId          | eq       | <Tray3>      |
+            | status         | eq       | completed    |
+            | resolutionCode | eq       | actionLogged |
+        And the stored reminder "prickSetLater" should match:
+            | field   | operator | value   |
+            | bedId   | eq       | <Tray3> |
+            | status  | eq       | pending |
+        And the reminder "prickTray" should be stored as it was seeded
+        And the stored reminder "transSolo" should match:
+            | field          | operator | value        |
+            | bedId          | eq       | <South>      |
+            | status         | eq       | completed    |
+            | resolutionCode | eq       | actionLogged |
+        And the stored reminder "transLater" should match:
+            | field   | operator | value   |
+            | bedId   | eq       | <South> |
+            | status  | eq       | pending |
+        And the stored reminder "transSet" should match:
+            | field          | operator | value        |
+            | bedId          | eq       | <South>      |
+            | status         | eq       | completed    |
+            | resolutionCode | eq       | actionLogged |
+        And the stored reminder "transSetLater" should match:
+            | field   | operator | value   |
+            | bedId   | eq       | <South> |
+            | status  | eq       | pending |
+        And the reminder "transTray" should be stored as it was seeded
