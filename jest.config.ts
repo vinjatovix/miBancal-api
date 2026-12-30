@@ -105,6 +105,7 @@ const config: Config = {
     '!src/apps/recovery/run.ts',
     '!src/apps/weatherWorker/index.ts',
     '!src/apps/weatherWorker/runOnce.ts',
+    '!scripts/quietCheck.ts',
     '!scripts/uploadGrafanaCloud.ts',
 
     '!src/**/interfaces/**',

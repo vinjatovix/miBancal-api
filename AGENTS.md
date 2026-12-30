@@ -61,16 +61,15 @@ Before its quota runs out, Claude writes `specs/handoff.md` from `specs/handoff-
 
 ## Before Closing / Preparing a PR
 
-1. Run `npm run format`, `npm run lint` and `npm run typecheck` (type-checks `src/` and `tests/`; `build` only covers `src/`).
-2. Run `npm run build` (validates routes and compiles TypeScript).
-3. Run `npm run check-circular` to verify there are no circular dependencies.
-4. Run all tests with `npm test`.
-5. Review the git diff and verify no unrelated files were modified.
+1. Run `npm run format`.
+2. Run `npm run check:quiet`: formatting, lint, `typecheck` (covers `src/` and `tests/`; `build` only covers `src/`), build, circular dependencies and all tests.
+3. Review the git diff and verify no unrelated files were modified.
 
 ## Context Cleanliness & Script Execution
 
-- **Always Use Subagents for Running Scripts:** To prevent the main context window from being cluttered with voluminous logs (such as test runs, coverage, linters, or builds), you MUST delegate all script executions (e.g., `npm test`, `npm run build`, `npm run lint`) to a specialized subagent (e.g., `generalist`).
-- **Do Not Run Heavy Commands Inline:** Running test suites, full linter passes, or build processes directly in the main session generates excessive token overhead that slows down future turns. Delegate these tasks, and let the subagent return a concise summary.
+- **Run scripts through `check:quiet`, not through a subagent.** `npm run check:quiet` runs every closing check and prints one line for each, plus the first errors of those that fail. `npm run check:quiet -- lint "test:unit:nodb <file>"` runs only the scripts that you name. A subagent started only to run a script costs more than its output.
+- **Do not read a whole log.** A failure prints the path of its log; search it with `grep`.
+- **Run the narrowest check while you work** (the affected tests) and all of them once, before closing. The full run can take more than 10 minutes: start it in the background.
 
 ## Code Navigation: graphify vs CodeGraph
 

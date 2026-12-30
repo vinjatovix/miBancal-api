@@ -242,6 +242,7 @@ npm run test
 
 ```bash
 npm run check        # lint, typecheck, DI wiring and formatting, without tests
+npm run check:quiet  # every closing check, tests included, with short output
 npm run full-check   # format, lint, typecheck, build, circular dependencies and every test: run it before opening a PR
 ```
 
