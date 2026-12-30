@@ -40,6 +40,19 @@ Contract-driven REST API for agricultural asset management.
   - in `docs/roadmap.md`: an entry without one status in the form `✅ Delivered`, `🟡 Partial` or `⬜ Pending`, a table of phases or a "Next up" that disagrees with the statuses, and a link to a section or file that does not exist. A new file linked from the roadmap must be in the git index (`git add`), because the check reads what git tracks.
 - **Stays to review:** no persisted `null`, comments that say why and not what, `Given` steps that build state without calling the API, factories instead of inline test objects, no business rules in request validation, PATCH semantics, and exact error strings in test assertions.
 
+## Limits for Agents Other Than Claude
+
+These rules apply to Gemini CLI, Antigravity and any other agent that is not Claude. They prevail over the rest of this file and over the skills.
+
+- **Work only on a task from `specs/handoff.md`.** Without that file, or when all its tasks are done, change nothing: answer questions and stop. Do not write specs, plans or tasks.
+- **Touch only the files that the task names.** If the task needs another file, does not fit the code or leaves a decision open, stop, write it under "Dudas y bloqueos" in `specs/handoff.md` and wait. Do not choose for the user.
+- **Tests check the results that the task lists.** Never change, delete or weaken an existing assertion to make it pass, and never give a fixture a field or a value that the OpenAPI contract does not have. If a listed result looks wrong, stop and write it down.
+- **Do not touch** `docs/`, `openapi.yaml`, migrations, `package.json`, versions, changelogs, CI, the messages for the front end or these rules, unless the task names that file.
+- **Stay on the branch of the task.** Never merge, open or approve a pull request, push to `develop` or `main`, or publish a release. The branch waits for the review of Claude.
+- **State only what you checked.** Write the command and its result in `specs/handoff.md`; say what you did not run.
+
+Before its quota runs out, Claude writes `specs/handoff.md` from `specs/handoff-template.md`. When it comes back, it reviews each branch against the code and the contract, not against the report, before anything is merged.
+
 ## Before Modifying Code
 
 1. Read the affected endpoint and its associated files.
