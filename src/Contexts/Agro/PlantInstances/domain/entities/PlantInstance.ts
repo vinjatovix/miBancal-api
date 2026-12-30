@@ -1237,14 +1237,7 @@ export class PlantInstance
       );
     }
 
-    if (endReason === CropEndReason.THINNED) {
-      if (isTerminalGrowthStatus(growthStatus)) {
-        throw new InvalidArgumentException(
-          'Invalid PlantInstance: a thinned crop cannot have a terminal growth status'
-        );
-      }
-      return;
-    }
+    if (endReason === CropEndReason.THINNED) return;
 
     if (endReason === undefined || isPresenceEnd(endReason)) {
       this.assertNoEndDay(endedAt);
@@ -1280,7 +1273,7 @@ export class PlantInstance
   private assertNoEndDay(endedAt: CalendarDate | undefined): void {
     if (endedAt !== undefined) {
       throw new InvalidArgumentException(
-        'Invalid PlantInstance: endedAt only allowed for a harvested, dead or handed over crop'
+        'Invalid PlantInstance: endedAt only allowed for a harvested, dead, thinned or handed over crop'
       );
     }
   }

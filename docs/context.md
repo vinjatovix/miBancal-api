@@ -222,12 +222,12 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `growthStatus`: String (Enum: `seed`, `germinated`, `seedling`, `vegetative`, `flowering`, `fruiting`, `harvested`, `dormant`, `dead`).
 - `instanceStatus`: String (Enum: `active`, `removed`).
 - `sownAt`: String `YYYY-MM-DD` (calendar day, required; for a bought seedling, the day it was sown at the nursery).
-- `sownHere`: Boolean (Optional, true when crop sowing in this bed is confirmed; omitted when false).
+- `sownHere`: Boolean (Optional; `true` when the gardener confirms that they sowed the crop, in the bed where it started; never stored as `false`).
 - `boughtSeedling`: Object (Optional, only on a crop started as a bought seedling) `{ plantedAt: 'YYYY-MM-DD', sownAtEstimated?: true }`; `sownAt` ≤ `plantedAt` ≤ first transplant. Never stored as `null`, the flag never as `false`.
 - `transplantedAt`: String `YYYY-MM-DD` (Optional; copy of the latest `transplants` day, never earlier than `sownAt`).
 - `transplants`: Array (Optional, omitted when empty) of `{ transplantedAt: 'YYYY-MM-DD', fromBedId: UUID, fromLocationId?: UUID, toBedId: UUID, toLocationId?: UUID }`, oldest first.
-- `endReason`: String (Optional; Enum: `harvested`, `dead`, `handed_over`, `thinned`).
-- `endedAt`: String `YYYY-MM-DD` (Optional, for harvested, dead, handed_over, or thinned crops).
+- `endReason`: String (Optional; Enum: `harvested`, `dead`, `mistake`, `not_germinated`, `thinned`, `handed_over`).
+- `endedAt`: String `YYYY-MM-DD` (Optional, for harvested, dead, handed_over or thinned crops; absent in crops thinned before Iteration 72f).
 - `removedAt`: ISODate (Optional).
 - `variety`: String (Optional).
 - `notes`: String (Optional).
@@ -310,22 +310,23 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 
 ### Collection: `cultivation_log_entries`
 
-- `_id`: Binary (UUID) - Primary Key (UUIDv7).
-- `userId`: Binary (UUID) - Foreign Key (owner of the bed).
-- `scope`: String (Enum: `bed`, `plant`).
-- `bedId`: Binary (UUID) - Foreign Key.
-- `plantInstanceId`: Binary (UUID) - Foreign Key (Optional, for single-plant scope).
-- `plantInstanceIds`: Array of Binary (UUID) (Optional, for multi-crop automatic kinds: `sowing`, `thinning`, `prickingOut`).
-- `plantId`: Binary (UUID) - Foreign Key (Optional, required for `sowing`).
-- `type`: String (Enum: 15 kinds — `watering`, `pruning`, `harvest`, `fertilization`, `treatment`, `cleaning`, `transplant`, `direct_sowing`, `weeding`, `mulching`, `staking`, `soilPreparation`, `thinning`, `prickingOut`, `sowing`).
-- `date`: String `YYYY-MM-DD`.
-- `details`: Object (Optional; kind-specific details).
+- `_id`: Binary (UUID) - Primary Key.
+- `userId`: Binary (UUID) - Foreign Key (owner of the garden, also when an editor records).
+- `scope`: String (Enum: `bed`, `instance`, `crops`).
+- `bedId`: Binary (UUID) - Foreign Key (the bed where the work was done; the destination of a `transplant` or a `prickingOut`).
+- `plantInstanceId`: Binary (UUID) - Foreign Key (only with scope `instance`).
+- `plantInstanceIds`: Array of Binary (UUID) (only with scope `crops`, 1 to 1000, whatever the type).
+- `plantId`: Binary (UUID) - Foreign Key (only with scope `bed`: required for `harvest`, optional for `pruning`, refused for the others).
+- `type`: String (Enum: 15 kinds — `watering`, `fertilization`, `pruning`, `harvest`, `treatment`, `transplant`, `recovery`, `weeding`, `mulching`, `staking`, `soilPreparation`, `handover`, `thinning`, `prickingOut`, `sowing`). The application alone writes the last four.
+- `date`: String `YYYY-MM-DD` (day of the work).
+- `details`: Object (Optional; by type, with `fromBedId` and `toBedId` as Binary UUID).
 - `notes`: String (Optional).
 - `recordedAt`: ISODate.
-- `recordedBy`: String (Optional; author name or omitted for owner/erased).
-- `originLocationId`: Binary (UUID) (Optional, for `prickingOut` or `transplant`).
-- `cropsSnapshot`: Array of `{ plantInstanceId: UUID, plantId: UUID }` (Optional, for `sowing`).
-- `version`: Number (Optional; integer >= 0, incremented when a sowing changes crops or author is erased).
+- `recordedBy`: String (username of the author, the owner included; `deleted-account-holder` once the account of an editor is erased; absent only in entries recorded before Iteration 94b).
+- `bedName`: String, `locationId`: Binary (UUID), `locationName`: String (Optional; the bed and its location at recording time).
+- `originBedName`: String, `originLocationId`: Binary (UUID), `originLocationName`: String (Optional; the bed that the crops left and its location, for a `transplant` or a `prickingOut`).
+- `cropsSnapshot`: Array of `{ plantInstanceId: UUID, plantId: UUID }` (the crops of the entry and their species, for any type; empty for work on a whole bed, and the crops that passed for the handover of a container).
+- `version`: Number (Optional; absent is `0`; grows when the crops of a sowing change or its author is erased).
 
 ---
 

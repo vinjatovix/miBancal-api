@@ -126,6 +126,16 @@ Feature: Remove Plant Instance (Crop)
         Then the response status code should be 204
         And the crop should be removed with reason "dead", end day "2026-09-15" and growth status "dead"
 
+    Scenario: A crop already marked harvested can end as thinned
+        Given a family exists
+        And a plant exists
+        And a bed exists
+        And a harvested crop exists in the bed
+        And I use If-Match '"0"'
+        When I send a DELETE user request to "/api/v1/plant-instances/<cropId>?reason=thinned&endedAt=2026-09-15"
+        Then the response status code should be 204
+        And the crop should be removed with reason "thinned", end day "2026-09-15" and growth status "harvested"
+
     Scenario Outline: A removal is refused when <case>
         Given a family exists
         And a plant exists

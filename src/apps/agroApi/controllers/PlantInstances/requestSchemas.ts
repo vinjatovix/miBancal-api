@@ -114,8 +114,8 @@ const cropEndingShape = {
   endedAt: z.iso.date().exactOptional()
 };
 
-// Only a harvest or a death closes the growth cycle on a day; the other
-// reasons end the crop's presence and carry no end day.
+// A crop placed by mistake or that never sprouted did not grow, so no day ends
+// it.
 const hasNoEndDayOnPresenceEnd = ({
   reason,
   endedAt

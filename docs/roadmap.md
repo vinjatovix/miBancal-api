@@ -2747,7 +2747,7 @@ Before charging for the application: the free plan of Open-Meteo is only for non
 - **Value delivered**: The gardener plans and records all the usual work of a garden, not only the part that has a type today.
 - **Why**: Weeding, thinning or preparing the soil can be neither planned nor recorded. A reminder has seven types and a log entry has eight, and they are not the same ones.
 - **Four exceptions**:
-  - Reminders completed by hand: transplant of a whole bed, weeding, mulching, staking, soilPreparation and thinning are completed by hand, not automatically.
+  - Reminders completed by hand: those of a sowing or a thinning, and those of a transplant or a pricking out of a whole bed. Logging the work completes those of weeding, mulching, staking and soil preparation, as with the types of before.
   - Target of a sowing: a sowing reminder is scoped only to a bed; crop scope is forbidden.
   - Day of a thinning: removing crops as thinned accepts an explicit calendar day (between entry into the bed and the latest day started on Earth).
   - Entries that follow the crop: sowings are updated by the application when confirmed crops change, and deleting a sowing unsets `sownHere` on its active crops.

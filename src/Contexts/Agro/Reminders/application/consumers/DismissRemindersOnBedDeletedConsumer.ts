@@ -104,41 +104,32 @@ export class DismissRemindersOnBedDeletedConsumer extends IdempotentDomainEventC
       )
     ];
 
-    let dismissedKeptReminders = 0;
-    if (cropIdsToQuery.length > 0) {
-      const storedCrops = await this.plantInstanceRepository.findOwnedByIds(
-        cropIdsToQuery,
-        bed.ownerId
-      );
-      const cropsById = new Map(storedCrops.map((c) => [c.id, c]));
+    const storedCrops = await this.plantInstanceRepository.findOwnedByIds(
+      cropIdsToQuery,
+      bed.ownerId
+    );
+    const removedCrops = new Map(
+      storedCrops
+        .filter((crop) => crop.wasRemovedBefore(bed.deletedAt))
+        .map((crop) => [crop.id, crop])
+    );
+    // Without a thinned crop, the reminder is not a kept one: the event of the
+    // removal is late, and it says why the reminder is dismissed.
+    const dismissedKeptReminders = await dismissAllBySystem(
+      pendingWithCrops.filter(({ target: { plantInstanceIds = [] } }) => {
+        const removed = plantInstanceIds.flatMap(
+          (id) => removedCrops.get(id) ?? []
+        );
 
-      const keptToDismiss: Reminder[] = [];
-      for (const reminder of pendingWithCrops) {
-        const cropIds = reminder.target.plantInstanceIds ?? [];
-        if (cropIds.length === 0) continue;
-
-        const crops = cropIds.map((id) => cropsById.get(id));
-        const allRemovedBefore =
-          crops.length === cropIds.length &&
-          crops.every(
-            (c) =>
-              c !== undefined &&
-              c.wasRemovedBefore(bed.deletedAt) &&
-              c.endReason === CropEndReason.THINNED
-          );
-
-        if (allRemovedBefore) {
-          keptToDismiss.push(reminder);
-        }
-      }
-
-      dismissedKeptReminders = await dismissAllBySystem(
-        keptToDismiss,
-        'bedRemoved',
-        at,
-        this.reminderRepository
-      );
-    }
+        return (
+          removed.length === plantInstanceIds.length &&
+          removed.some(({ endReason }) => endReason === CropEndReason.THINNED)
+        );
+      }),
+      'bedRemoved',
+      at,
+      this.reminderRepository
+    );
 
     return {
       dismissedReminders:

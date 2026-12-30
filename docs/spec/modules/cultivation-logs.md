@@ -20,18 +20,18 @@ It is the source for:
 
 ## 2. CORE CONCEPT
 
-An entry states a fact. The log is not append-only without exception:
+An entry states a fact. The log is append-only, except for the sowings:
 
 - an entry of another kind is recorded once and never changes. No user operation edits it;
-- a `sowing` entry follows the crop: when a crop is confirmed, corrected, or untagged as sown, the application changes which crops the sowing names (`cropsSnapshot`, `plantInstanceIds`), without changing its position (`date`, `recordedAt`, `id`). When all its crops are removed or unconfirmed, the sowing entry is deleted;
-- the owner of the garden can delete it, for good, and an editor can delete the entries they recorded, except those of a handover (§9.1). A mistake is corrected by deleting the entry and recording it again. Deleting a sowing takes back the confirmation mark (`sownHere`) from its crops;
-- nothing else changes or deletes it. Moving or removing a crop, deleting a bed or a location and retiring a catalog item leave every entry as it was (with the exception of sowings following crops). Only the erasure of the account of the owner deletes the whole log. The erasure of the account of an editor replaces their name in the entries they recorded, and nothing else (§8).
+- a `sowing` entry follows the crop: when the sowing of a crop is confirmed (`sownHere`), gets another day or is taken back, the application changes which crops the sowing names (`cropsSnapshot`, `plantInstanceIds`), without changing its position (`date`, `recordedAt`, `id`). A crop leaves its sowing when the gardener takes back the confirmation, says that it was a bought seedling, corrects its sowing day or removes it as `mistake`. A sowing left without crops is deleted;
+- the owner of the garden can delete it, for good, and an editor can delete the entries they recorded, except those of a handover (§9.1). A mistake is corrected by deleting the entry and recording it again. Deleting a sowing takes back the confirmation mark (`sownHere`) from its active crops;
+- nothing else changes or deletes it. Moving a crop, removing it for any reason but `mistake`, deleting a bed or a location and retiring a catalog item leave every entry as it was. Only the erasure of the account of the owner deletes the whole log. The erasure of the account of an editor replaces their name in the entries they recorded, and nothing else (§8).
 
-Recording a manual entry is announced with the event `cultivation-log-entry.recorded`, stored in the same transaction as the entry. The entries of a handover (§5.3) and the automatic entries recorded by the application for `sowing` and `thinning` are not announced, because no reminder reacts to them. In contrast, automatic `prickingOut` entries are announced with `cultivation-log-entry.recorded` to complete pending pricking out reminders. Deleting an entry announces nothing. The event names the entry, its owner, its place, its type and its day. The owner is the owner of the garden, whoever recorded the entry. It carries no details, no notes and no username ([event-bus.md §3.2](event-bus.md)).
+Recording an entry is announced with the event `cultivation-log-entry.recorded`, stored in the same transaction as the entry. The entries of a handover (§5.3) and the automatic entries recorded by the application for `sowing` and `thinning` are not announced, because no reminder reacts to them. The entries that the application writes for a `transplant` or a `prickingOut` are announced, and complete reminders of their type. Deleting an entry announces nothing. The event names the entry, its owner, its place, its type and its day. The owner is the owner of the garden, whoever recorded the entry. It carries no details, no notes and no username ([event-bus.md §3.2](event-bus.md)).
 
-Recording changes no bed, no crop and no reminder by itself (except deleting a sowing, which unsets `sownHere` on its crops). The reminders react to the event a moment later ([reminders.md §5](reminders.md)).
+Recording changes no bed, no crop and no reminder by itself. Deleting a sowing does change its active crops: they lose `sownHere`, and their `version` grows. The reminders react to the event a moment later ([reminders.md §5](reminders.md)).
 
-The entry of a transplant completes a `transplant` reminder of its crop when no other crop of that reminder is needed ([reminders.md §5.1](reminders.md#51-what-an-entry-covers)). The transplant itself completes those whose several crops moved together, in its own transaction ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations), [reminders.md §6](reminders.md#6-cascading-invalidation-rules)). A transplant reminder of a whole bed is completed by hand. A transplant by hand of a move to a seedbed is still accepted.
+The entry of a transplant completes a `transplant` reminder of its crop when no other crop of that reminder is needed ([reminders.md §5.1](reminders.md#51-what-an-entry-covers)). The transplant itself completes those whose several crops moved together to a bed that is not a seedbed, in its own transaction ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations), [reminders.md §6](reminders.md#6-cascading-invalidation-rules)). The entry of a pricking out completes the `prickingOut` reminders that name its crops, by the same rule, and no `transplant` reminder. A transplant or pricking out reminder of a whole bed is completed by hand. The application writes a move to a seedbed only as a `prickingOut`, but a person can still record it by hand as a `transplant`.
 
 ---
 
@@ -53,7 +53,7 @@ Iteration 94b shares the log of a shared location between its owner and its edit
 
 [Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops) added the scope `crops`: one entry for a set of crops of one bed (§4.1).
 
-[Iteration 72f](../../roadmap.md#iteration-72f-more-work-types) added seven work types: four manual (`weeding`, `mulching`, `staking`, `soilPreparation`) and three automatic (`thinning`, `prickingOut`, `sowing`), and allowed sowings to join and follow the crop.
+[Iteration 72f](../../roadmap.md#iteration-72f-more-kinds-of-work) added seven work types: four manual (`weeding`, `mulching`, `staking`, `soilPreparation`) and three automatic (`thinning`, `prickingOut`, `sowing`), and allowed sowings to join and follow the crop.
 
 ---
 
@@ -89,7 +89,7 @@ An entry has no audit metadata. The API never answers its `version`: a stored en
 
 A set of one crop is valid, and does to the reminders what an entry of that crop does. **Known limit.** A list gives every crop of a set. A page of 25 entries of 1000 crops each would weigh about 3.7 MB before compression (an estimate).
 
-The entries recorded before this scope existed were not converted, and entries of one crop each are never joined into a set, except for `sowing` entries where active confirmed crops of the same bed, day, and author do join into a single sowing entry.
+The entries recorded before this scope existed were not converted, and entries of one crop each are never joined into a set, except in a `sowing`. A crop whose sowing is confirmed joins the sowing of the same bed, day and author that already names a crop of its species. The crops of one action that find none share a new entry for each bed, day and author, also when they are of several species. An entry holds up to 1000 crops, and the rest go to another.
 
 A refused set stores nothing. The error names the crops at fault by their place in the set, from 0 (`plantInstanceIds.<index>`):
 
@@ -117,42 +117,42 @@ With scope `crops`, the caller names the bed, and `bedOn` must give that same be
 
 The bed is stored with the entry and is not computed again.
 
-**Known limit.** The last day of a removed crop is its `endedAt`. When a crop is removed as harvested or dead and the client sends no `endedAt`, the server stores the UTC day. For a gardener ahead of UTC that can be the day before their own, and an entry for their own day is then refused. The client should send the gardener's local day as `endedAt`.
+**Known limit.** The last day of a removed crop is its `endedAt`. When a crop is removed as harvested, dead or thinned and the client sends no `endedAt`, the server stores the UTC day. For a gardener ahead of UTC that can be the day before their own, and an entry for their own day is then refused. The client should send the gardener's local day as `endedAt`.
 
 ---
 
 ## 5. TYPES AND DETAILS
 
-| `type`            | Scopes                     | Required details                   | Optional details                         | Written by       |
-| ----------------- | -------------------------- | ---------------------------------- | ---------------------------------------- | ---------------- |
-| `watering`        | `bed`, `instance`, `crops` | none                               | `amountLiters`                           | gardener         |
-| `fertilization`   | `bed`, `instance`, `crops` | `product`, `method`                | `amount`, `concentration`                | gardener         |
-| `pruning`         | `bed`, `instance`, `crops` | none                               | `kind`, `intensity`                      | gardener         |
-| `harvest`         | `bed`, `instance`, `crops` | none                               | `yieldGrams`                             | gardener         |
-| `treatment`       | `bed`, `instance`, `crops` | `target`, `product`                | `amount`, `concentration`, `anomalySlug` | gardener         |
-| `transplant`      | `instance`                 | `fromBedId`, `toBedId` (different) | none                                     | gardener         |
-| `recovery`        | `bed`, `instance`, `crops` | `anomalySlug`                      | none                                     | gardener         |
-| `handover`        | `bed`, `instance`          | `direction`                        | none; the entry has no `notes` either    | application only |
-| `weeding`         | `bed`, `instance`, `crops` | none                               | none                                     | gardener         |
-| `mulching`        | `bed`, `instance`, `crops` | none                               | `material`                               | gardener         |
-| `staking`         | `bed`, `instance`, `crops` | none                               | `method`                                 | gardener         |
-| `soilPreparation` | `bed`, `instance`, `crops` | none                               | `method`                                 | gardener         |
-| `thinning`        | `crops`                    | none                               | none                                     | application only |
-| `prickingOut`     | `crops`                    | `fromBedId`, `toBedId` (different) | none                                     | application only |
-| `sowing`          | `crops`                    | none                               | none                                     | application only |
+| `type`            | Scopes                     | Required details                   | Optional details                         | Written by               |
+| ----------------- | -------------------------- | ---------------------------------- | ---------------------------------------- | ------------------------ |
+| `watering`        | `bed`, `instance`, `crops` | none                               | `amountLiters`                           | gardener                 |
+| `fertilization`   | `bed`, `instance`, `crops` | `product`, `method`                | `amount`, `concentration`                | gardener                 |
+| `pruning`         | `bed`, `instance`, `crops` | none                               | `kind`, `intensity`                      | gardener                 |
+| `harvest`         | `bed`, `instance`, `crops` | none                               | `yieldGrams`                             | gardener                 |
+| `treatment`       | `bed`, `instance`, `crops` | `target`, `product`                | `amount`, `concentration`, `anomalySlug` | gardener                 |
+| `transplant`      | `instance`                 | `fromBedId`, `toBedId` (different) | none                                     | gardener and application |
+| `recovery`        | `bed`, `instance`, `crops` | `anomalySlug`                      | none                                     | gardener                 |
+| `handover`        | `bed`, `instance`          | `direction`                        | none; the entry has no `notes` either    | application only         |
+| `weeding`         | `bed`, `instance`, `crops` | none                               | none                                     | gardener                 |
+| `mulching`        | `bed`, `instance`, `crops` | none                               | `material`                               | gardener                 |
+| `staking`         | `bed`, `instance`, `crops` | none                               | none                                     | gardener                 |
+| `soilPreparation` | `bed`, `instance`, `crops` | none                               | `method`                                 | gardener                 |
+| `thinning`        | `crops`                    | none                               | none                                     | application only         |
+| `prickingOut`     | `crops`                    | `fromBedId`, `toBedId` (different) | none                                     | application only         |
+| `sowing`          | `crops`                    | none                               | none                                     | application only         |
 
-| Detail                       | Values                                                                                                                                                                                             |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `amountLiters`, `yieldGrams` | number greater than 0                                                                                                                                                                              |
-| `amount`                     | `{ value, unit }`, with `unit` one of `g`, `kg`, `ml`, `l`                                                                                                                                         |
-| `concentration`              | `{ value, unit }`, with `unit` one of `ml/l`, `g/l`                                                                                                                                                |
-| `product`                    | `{ gardenInputSlug }` for a catalog item, or `{ name }` (1 to 120 characters) for others                                                                                                           |
-| `method`                     | for `fertilization`: `soil`, `foliar`, `fertigation`<br>for `staking`: `stake`, `cage`, `trellis`, `string`, `tripod`<br>for `soilPreparation`: `till`, `noTill`, `broadfork`, `doubleDig`, `rake` |
-| `material`                   | `organic`, `inorganic`, `living`                                                                                                                                                                   |
-| `kind`                       | `formation`, `maintenance`, `rejuvenation`                                                                                                                                                         |
-| `intensity`                  | `low`, `moderate`, `high`                                                                                                                                                                          |
-| `target`                     | `pest`, `fungus`, `disease`                                                                                                                                                                        |
-| `direction`                  | `departure`, `arrival`                                                                                                                                                                             |
+| Detail                       | Values                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `amountLiters`, `yieldGrams` | number greater than 0                                                                                                                            |
+| `amount`                     | `{ value, unit }`, with `unit` one of `g`, `kg`, `ml`, `l`                                                                                       |
+| `concentration`              | `{ value, unit }`, with `unit` one of `ml/l`, `g/l`                                                                                              |
+| `product`                    | `{ gardenInputSlug }` for a catalog item, or `{ name }` (1 to 120 characters) for others                                                         |
+| `method`                     | for `fertilization`: `soil`, `foliar`, `fertigation`<br>for `soilPreparation`: `digging`, `ploughing`, `tilling`, `loosening`, `raking`, `other` |
+| `material`                   | `straw`, `leaves`, `grassClippings`, `woodChips`, `compost`, `cardboard`, `film`, `other`                                                        |
+| `kind`                       | `formation`, `maintenance`, `rejuvenation`                                                                                                       |
+| `intensity`                  | `low`, `moderate`, `high`                                                                                                                        |
+| `target`                     | `pest`, `fungus`, `disease`                                                                                                                      |
+| `direction`                  | `departure`, `arrival`                                                                                                                           |
 
 A detail that the type does not know is refused.
 
@@ -181,13 +181,13 @@ An entry with scope `bed` names the species it was about, as its type allows. Wi
 | ----------------- | -------------- | ----------------------------- |
 | `harvest`         | required       | refused                       |
 | `pruning`         | optional       | refused                       |
-| `staking`         | optional       | refused                       |
 | `watering`        | refused        | refused                       |
 | `fertilization`   | refused        | refused                       |
 | `treatment`       | refused        | refused                       |
 | `recovery`        | refused        | refused                       |
 | `weeding`         | refused        | refused                       |
 | `mulching`        | refused        | refused                       |
+| `staking`         | refused        | refused                       |
 | `soilPreparation` | refused        | refused                       |
 | `transplant`      | (no bed scope) | refused                       |
 | `thinning`        | (no bed scope) | refused                       |
@@ -197,13 +197,12 @@ An entry with scope `bed` names the species it was about, as its type allows. Wi
 
 1. **`harvest` (required).** In a mixed bed (for example maize, beans and squash) a gardener harvests 2 kg of beans, not 2 kg of bed. With the species, yields add up across the bed without one entry per plant.
 2. **`pruning` (optional).** A gardener prunes the tomatoes of a bed and leaves the basil alone. The species lets one entry say so.
-3. **`staking` (optional).** A gardener stakes the tomatoes of a bed and leaves other plants alone.
-4. **`watering` (refused).** Water soaks into the soil that the whole bed shares. Watering some plants is an entry with scope `instance` or `crops`.
-5. **`fertilization` (refused).** It amends the soil that every species of the bed shares. A spray on some plants is an entry with scope `instance` or `crops`.
-6. **`treatment` (refused).** A treatment at bed level covers all the plants of the bed, to keep the problem from spreading. A local treatment is an entry with scope `instance` or `crops`.
-7. **`recovery` (refused).** The anomaly is over for the bed, whatever species it hit. Crops that recover are an entry with scope `instance` or `crops`.
-8. **`weeding`, `mulching`, `soilPreparation` (refused).** They prepare or cover the soil of the bed as a whole.
-9. **Automatic kinds (`thinning`, `prickingOut`, `sowing`) (refused).** They only accept scope `crops`.
+3. **`watering` (refused).** Water soaks into the soil that the whole bed shares. Watering some plants is an entry with scope `instance` or `crops`.
+4. **`fertilization` (refused).** It amends the soil that every species of the bed shares. A spray on some plants is an entry with scope `instance` or `crops`.
+5. **`treatment` (refused).** A treatment at bed level covers all the plants of the bed, to keep the problem from spreading. A local treatment is an entry with scope `instance` or `crops`.
+6. **`recovery` (refused).** The anomaly is over for the bed, whatever species it hit. Crops that recover are an entry with scope `instance` or `crops`.
+7. **`weeding`, `mulching`, `staking`, `soilPreparation` (refused).** Without crops, the work is of the whole bed. Work for one species, such as staking the tomatoes, is an entry with scope `crops` that names its plants.
+8. **Automatic kinds (`thinning`, `prickingOut`, `sowing`) (refused).** They only accept scope `crops`.
 
 A `harvest` with scope `crops` holds crops of one species, because one weight cannot be told apart between two. Any other type accepts a set of several species.
 
@@ -248,7 +247,7 @@ Collection `cultivation_log_entries`, one document per entry. Eight indexes serv
 
 A filter by days and the position of a cursor both bound `date`. The query keeps them as two conditions of each branch, and MongoDB reads only the days that meet both. Every index of the listing ends in the order of §6, so the range needs no index of its own: the page reads at most the entries of those days that the reader can open. With several values of a type, a bed or a crop, MongoDB may choose the index by day instead of the one of the filter.
 
-`findSowings` searches sowings by bed and day or range of days to support the joining rule and sowing updates. Departures for crops crossing locations in `prickingOut` use the origin location index alongside `transplant`.
+`findSowings` reads the sowings of some beds on some days, so that crops can join them or leave them. Departures for crops crossing locations in `prickingOut` use the origin location index alongside `transplant`.
 
 The indexes by type, bed and crop come from the migration `20261219120000-create-cultivation-log-entries-filter-indexes`, the one by the crops of a set from `20261229120000-create-cultivation-log-crop-sets-index`, and the last three of the table from `20261227120000-create-shared-work-indexes`. The filter by crop is an `$or` of two branches, one for each field. Each one has its own index in the order of §6, so MongoDB merges them without a sort. The mapping and the indexes are described in [persistence.md](persistence.md) (§6.4 and the index table).
 
@@ -279,7 +278,7 @@ Path `/api/v1/cultivation-log-entries`. Every operation needs a signed-in garden
 | `PATCH`, `PUT /{id}` | no route: `404`, and the entry does not change                                                                    |
 
 - `POST /` refuses automatic kinds (`sowing`, `thinning`, `prickingOut`) and `handover` with `400`.
-- Deleting a `sowing` entry takes back the `sownHere` mark from its crops. A deleted `thinning` or `prickingOut` cannot be recovered.
+- Deleting a `sowing` entry takes back the `sownHere` mark from its active crops. A deleted `thinning` or `prickingOut` cannot be recovered.
 - A response holds `recordedBy` when the entry has it. It never holds `userId`, the origin location, `version` nor `null`. An absent value has no field.
 - The listing is paged by cursor, without totals ([query-dsl-contract.md](query-dsl-contract.md) §6.2).
 - A filter by `bedId` matches the bed that the entry holds, so it finds the entries of the bed, of its crops and of its sets. For the owner, a transplant matches its destination, not the bed the crop left. For an editor, it matches the bed of the view (§9.1).
@@ -347,10 +346,10 @@ A `transplant` and a `prickingOut` have two sides, and an editor may open only o
 
 - An entry MUST NOT be modified after it is recorded. The only exceptions are:
   1. the mark that replaces the name of an erased author (`deleted-account-holder`),
-  2. a `sowing` entry, whose `cropsSnapshot` and `plantInstanceIds` are updated by the application when confirmed crops are added, corrected, or removed.
+  2. a `sowing` entry, whose `cropsSnapshot` and `plantInstanceIds` are updated by the application when a crop joins or leaves it (§2).
 - An entry MUST hold the bed where the work was done, a crop (`plantInstanceId`) only with scope `instance`, and a set (`plantInstanceIds`) only with scope `crops`.
 - An entry for a set MUST name crops that were all in its bed on its day.
 - An entry MUST name a species only as §5.2 allows for its scope and type.
 - Entries of type `handover`, `thinning`, `prickingOut`, and `sowing` MUST come from the application, never from a request to record an entry.
-- Recording or deleting an entry MUST NOT change a bed, a crop or a reminder in the same operation (except deleting a sowing, which takes back `sownHere` from its crops).
+- Recording or deleting an entry MUST NOT change a bed, a crop or a reminder in the same operation (except deleting a sowing, which takes back `sownHere` from its active crops).
 - The domain of the log MUST NOT depend on the API, the storage or a framework.
