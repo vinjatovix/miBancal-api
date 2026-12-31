@@ -1,7 +1,4 @@
-import {
-  CalendarDate,
-  Coordinates
-} from '../../../../../shared/domain/value-objects/index.js';
+import { Coordinates } from '../../../../../shared/domain/value-objects/index.js';
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { EventBus } from '../../../../shared/application/eventBus/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
@@ -27,11 +24,12 @@ import {
 } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import { parseStartedDay } from '../../domain/startedDay.js';
 import type {
   CropMove,
   CropMoveFollower
 } from '../interfaces/CropMoveFollower.js';
-import type { PrickingOutLog } from '../interfaces/PrickingOutLog.js';
+import type { CropMoveLog } from '../interfaces/CropMoveLog.js';
 import { assertBatchVersions } from './assertBatchVersions.js';
 import { checkArrivals } from './checkArrivals.js';
 import { openBatchCrops } from './openBatchCrops.js';
@@ -55,7 +53,7 @@ export type TransplantPlantInstancesDependencies = {
   plantInstanceRepository: PlantInstanceRepository;
   cropSpatialService: CropSpatialService;
   cropMoveFollower: CropMoveFollower;
-  prickingOutLog: PrickingOutLog;
+  cropMoveLog: CropMoveLog;
   unitOfWork: UnitOfWork;
   eventBus: EventBus;
 };
@@ -98,7 +96,7 @@ export class TransplantPlantInstances {
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly cropSpatialService: CropSpatialService;
   private readonly cropMoveFollower: CropMoveFollower;
-  private readonly prickingOutLog: PrickingOutLog;
+  private readonly cropMoveLog: CropMoveLog;
   private readonly unitOfWork: UnitOfWork;
   private readonly eventBus: EventBus;
 
@@ -109,7 +107,7 @@ export class TransplantPlantInstances {
     plantInstanceRepository,
     cropSpatialService,
     cropMoveFollower,
-    prickingOutLog,
+    cropMoveLog,
     unitOfWork,
     eventBus
   }: TransplantPlantInstancesDependencies) {
@@ -119,7 +117,7 @@ export class TransplantPlantInstances {
     this.plantInstanceRepository = plantInstanceRepository;
     this.cropSpatialService = cropSpatialService;
     this.cropMoveFollower = cropMoveFollower;
-    this.prickingOutLog = prickingOutLog;
+    this.cropMoveLog = cropMoveLog;
     this.unitOfWork = unitOfWork;
     this.eventBus = eventBus;
   }
@@ -128,7 +126,8 @@ export class TransplantPlantInstances {
     input: TransplantPlantInstancesInput,
     user: UserSessionInfo
   ): Promise<PlantInstance[]> {
-    const on = CalendarDate.parse(input.transplantedAt, 'transplantedAt');
+    const at = new Date();
+    const on = parseStartedDay(input.transplantedAt, 'transplantedAt', at);
     const { openedCrops, cropsMap } = await openBatchCrops({
       items: input.items,
       userId: user.id,
@@ -137,7 +136,6 @@ export class TransplantPlantInstances {
     const requested = this.requestedMoves(input.items, cropsMap);
     const openedBeds = await this.openBeds(requested, user.id);
     const ownerId = ensureSameOwner([...openedCrops, ...openedBeds]);
-    const at = new Date();
     const beds = new Map<string, Bed>(
       openedBeds.map(({ record }) => [record.id, record])
     );
@@ -251,21 +249,19 @@ export class TransplantPlantInstances {
   }: CommittedMoves): Promise<WriteOutcome[]> {
     return this.unitOfWork.run(async () => {
       const outcomes: WriteOutcome[] = [];
-      const prickedOutMoves = moves.filter(({ target }) => target.isSeedbed());
-      if (prickedOutMoves.length > 0) {
-        await this.prickingOutLog.record({
-          ownerId,
-          actor,
-          at,
-          on,
-          crops: prickedOutMoves.map(({ crop, current, target }) => ({
-            id: crop.id,
-            plantId: crop.plantId,
-            fromBedId: current.bedId,
-            toBedId: target.id
-          }))
-        });
-      }
+      await this.cropMoveLog.record({
+        ownerId,
+        actor,
+        at,
+        on,
+        crops: moves.map(({ crop, current, target }) => ({
+          id: crop.id,
+          plantId: crop.plantId,
+          fromBedId: current.bedId,
+          toBedId: target.id,
+          toSeedbed: target.isSeedbed()
+        }))
+      });
       // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
       for (const bed of touchedBeds) {
         await this.bedRepository.conditionalIncrementVersion(

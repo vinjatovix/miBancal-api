@@ -15,7 +15,10 @@ import type {
   TransplantDetails,
   UncheckedDetails
 } from '../entities/types/CultivationLogDetails.js';
-import { CULTIVATION_LOG_SCOPES } from '../entities/types/CultivationLogScope.js';
+import {
+  CULTIVATION_LOG_SCOPES,
+  type CultivationLogScope
+} from '../entities/types/CultivationLogScope.js';
 import {
   type AutomaticCropSetLogType,
   CULTIVATION_LOG_TYPES,
@@ -46,7 +49,7 @@ export type HandoverReport = {
 };
 
 export type AutomaticReport = {
-  readonly type: AutomaticCropSetLogType;
+  readonly type: AutomaticCropSetLogType | 'transplant';
   readonly bedId: BedId;
   readonly plantInstanceIds: readonly string[];
   readonly date: CalendarDate;
@@ -61,9 +64,19 @@ type ReportedWorkProps = {
   readonly notes?: string;
 };
 
-const assertOnlyCropsMove = (type: string, scope: string): void => {
-  if (type === 'transplant' && scope !== 'instance') {
-    rejectField('scope', 'must be instance when the type is transplant');
+const REPORTED_TRANSPLANT_SCOPES = ['instance'] as const;
+const STORED_TRANSPLANT_SCOPES = ['instance', 'crops'] as const;
+
+const assertOnlyCropsMove = (
+  type: CultivationLogType,
+  scope: CultivationLogScope,
+  transplantScopes: readonly CultivationLogScope[]
+): void => {
+  if (type === 'transplant' && !transplantScopes.includes(scope)) {
+    rejectField(
+      'scope',
+      `must be ${transplantScopes.join(' or ')} when the type is transplant`
+    );
   }
 };
 
@@ -106,6 +119,7 @@ export class ReportedWork {
   static create(input: ReportedWorkInput, now: Date): ReportedWork {
     return ReportedWork.parse(input, {
       types: REPORTABLE_LOG_TYPES,
+      transplantScopes: REPORTED_TRANSPLANT_SCOPES,
       targetOf: (target) => LogTarget.create(target),
       checkDay: (day) => assertHasStarted(day, now)
     });
@@ -114,6 +128,7 @@ export class ReportedWork {
   static fromStored(stored: ReportedWorkInput): ReportedWork {
     return ReportedWork.parse(stored, {
       types: CULTIVATION_LOG_TYPES,
+      transplantScopes: STORED_TRANSPLANT_SCOPES,
       targetOf: (target) => LogTarget.fromStored(target),
       checkDay: () => undefined
     });
@@ -127,15 +142,22 @@ export class ReportedWork {
     });
   }
 
-  static ofCropSet({
+  static ofAutomatic({
     type,
     bedId,
     plantInstanceIds,
     date,
     bedChange
   }: AutomaticReport): ReportedWork {
+    const [plantInstanceId, ...others] = plantInstanceIds;
+    const movesOneCrop = type === 'transplant' && others.length === 0;
+
     return new ReportedWork({
-      target: LogTarget.create({ scope: 'crops', bedId, plantInstanceIds }),
+      target: LogTarget.create(
+        movesOneCrop
+          ? { scope: 'instance', plantInstanceId }
+          : { scope: 'crops', bedId, plantInstanceIds }
+      ),
       date,
       work: LoggedWork.create(type, bedChange)
     });
@@ -147,10 +169,12 @@ export class ReportedWork {
     input: ReportedWorkInput,
     {
       types,
+      transplantScopes,
       targetOf,
       checkDay
     }: {
       types: readonly CultivationLogType[];
+      transplantScopes: readonly CultivationLogScope[];
       targetOf: (target: LogTargetInput) => LogTarget;
       checkDay: (day: CalendarDate) => void;
     }
@@ -158,7 +182,7 @@ export class ReportedWork {
     const scope = requireOneOf(CULTIVATION_LOG_SCOPES, input.scope, 'scope');
     const type = requireOneOf(types, input.type, 'type');
     const target = targetOf(input);
-    assertOnlyCropsMove(type, scope);
+    assertOnlyCropsMove(type, scope, transplantScopes);
     assertNamesASet(type, scope);
     const plantId = speciesOf({ scope, type, plantId: input.plantId });
 

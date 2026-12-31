@@ -23,7 +23,12 @@ describe('registerEventSubscribers', () => {
       }
     }) as unknown as AppContainer;
 
-  it.each(['bed.deleted', 'plant.liked', 'plant.unliked'])(
+  it.each([
+    'bed.deleted',
+    'plant.liked',
+    'plant.unliked',
+    'plant-instance.transplanted'
+  ])(
     'runs no in-process reactor for %s, which only the consumer worker handles',
     async (eventName) => {
       const bus = new InMemoryEventBusAdapter();

@@ -269,3 +269,93 @@ Feature: Transplants in and out of a shared location
         Then the response status code should be 403
         And the response body should identify none of "Privada, Secreto"
         And response matches OpenAPI contract
+
+    Scenario Outline: <gardener> reads the crops that moved together from <from> to <to>, and only the sides they can open
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 100, 100
+        And the gardener "marta" <access> the location "Privada"
+        And the cultivation log of the gardener "lucia" holds:
+            | name     | type       | crops          | from   | origin   | bed  | location   | author |
+            | traslado | transplant | Tomate, Pepino | <from> | <origin> | <to> | <location> | lucia  |
+        And the gardener "<gardener>" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<traslado>"
+        Then the response status code should be 200
+        And the response body should hold exactly the fields "id,scope,bedId,bedName,locationId,locationName,cropsSnapshot,plantInstanceIds,type,date,details,recordedAt,recordedBy<more>"
+        And the response body should contain
+            """
+            { "scope": "crops", "bedId": "<<seenBed>>", "plantInstanceIds": ["<Tomate>", "<Pepino>"], "details": <details> }
+            """
+        And the response body should identify none of "<hidden>"
+        And the response <etag>
+        And response matches OpenAPI contract
+
+        Examples:
+            | gardener | access          | from    | origin  | to      | location | seenBed | details                                            | more           | hidden           | etag                               |
+            | marta    | no longer edits | Secreto | Privada | Norte   | Huerta   | Norte   | { "toBedId": "<Norte>" }                           |                | Privada, Secreto | should not have an ETag            |
+            | marta    | no longer edits | Norte   | Huerta  | Secreto | Privada  | Norte   | { "fromBedId": "<Norte>" }                         |                | Privada, Secreto | should not have an ETag            |
+            | marta    | edits           | Norte   | Huerta  | Secreto | Privada  | Secreto | { "fromBedId": "<Norte>", "toBedId": "<Secreto>" } | ,originBedName | Sur              | should have ETag '"1796926800000"' |
+            | lucia    | no longer edits | Norte   | Huerta  | Secreto | Privada  | Secreto | { "fromBedId": "<Norte>", "toBedId": "<Secreto>" } | ,originBedName | Sur              | should have ETag '"1796926800000"' |
+
+    Scenario Outline: Whoever opens neither garden <request> no move of several crops between them
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 100, 100
+        And the cultivation log of the gardener "lucia" holds:
+            | name     | type       | crops          | from  | origin | bed     | location | author |
+            | traslado | transplant | Tomate, Pepino | Norte | Huerta | Secreto | Privada  | lucia  |
+        And the gardener "nora" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries<path>"
+        Then the response status code should be <status>
+        And the response body should identify none of "Huerta, Norte, Privada, Secreto"
+        And response matches OpenAPI contract
+
+        Examples:
+            | request | path                                  | status |
+            | reads   | /<traslado>                           | 404    |
+            | lists   |                                       | 200    |
+            | filters | ?filter[plantInstanceId][eq]=<Tomate> | 200    |
+
+    Scenario Outline: <gardener> cannot delete the move of several crops from <from> to <to> that <author> recorded
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 100, 100
+        And the cultivation log of the gardener "lucia" holds:
+            | name     | type       | crops          | from   | origin   | bed  | location   | author   |
+            | traslado | transplant | Tomate, Pepino | <from> | <origin> | <to> | <location> | <author> |
+        And the gardener "<gardener>" is signed in
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<traslado>"
+        Then the response status code should be 403
+        And the response body should identify none of "Privada, Secreto"
+        And the cultivation log should be unchanged since it was seeded
+        And response matches OpenAPI contract
+
+        Examples:
+            | gardener | from    | origin  | to      | location | author |
+            | marta    | Norte   | Huerta  | Secreto | Privada  | marta  |
+            | marta    | Norte   | Huerta  | Secreto | Privada  | lucia  |
+            | marta    | Secreto | Privada | Norte   | Huerta   | lucia  |
+
+    Scenario Outline: <gardener> deletes the move of several crops that marta recorded, for all of them
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 100, 100
+        And the cultivation log of the gardener "lucia" holds:
+            | name     | type       | crop   | crops          | from    | origin  | bed   | location | author |
+            | traslado | transplant |        | Tomate, Pepino | Secreto | Privada | Norte | Huerta   | marta  |
+            | antiguo  | transplant | Tomate |                | Secreto | Privada | Norte | Huerta   | marta  |
+        And the gardener "<gardener>" is signed in
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<traslado>"
+        Then the response status code should be 204
+        And only the entry "traslado" should be gone from the cultivation log
+        And the stored crops "Tomate, Pepino" should still be in bed "Norte" at version 0
+        And response matches OpenAPI contract
+
+        Examples:
+            | gardener |
+            | marta    |
+            | lucia    |
+
+    Scenario: The owner deletes an old entry of one crop, and the entry of the set stays
+        Given the bed "Norte" has a crop named "Pepino" of the plant at 100, 100
+        And the cultivation log of the gardener "lucia" holds:
+            | name     | type       | crop   | crops          | from    | origin  | bed   | location | author |
+            | traslado | transplant |        | Tomate, Pepino | Secreto | Privada | Norte | Huerta   | lucia  |
+            | antiguo  | transplant | Tomate |                | Secreto | Privada | Norte | Huerta   | lucia  |
+        And the gardener "lucia" is signed in
+        When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<antiguo>"
+        Then the response status code should be 204
+        And only the entry "antiguo" should be gone from the cultivation log
+        And response matches OpenAPI contract

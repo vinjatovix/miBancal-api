@@ -172,7 +172,7 @@ export class CultivationLogEntry
   }: AutomaticWork): CultivationLogEntry {
     const entry = new CultivationLogEntry({
       ...props,
-      reported: ReportedWork.ofCropSet({
+      reported: ReportedWork.ofAutomatic({
         type,
         bedId: props.bedId,
         plantInstanceIds: idsOf(crops),
@@ -181,7 +181,7 @@ export class CultivationLogEntry
       }),
       cropsSnapshot: crops
     });
-    if (type === 'prickingOut') entry.announce();
+    if (bedChange !== undefined) entry.announce();
 
     return entry;
   }
@@ -327,7 +327,7 @@ export class CultivationLogEntry
   sowingOf(crops: readonly CropSnapshot[]): CultivationLogEntry {
     return new CultivationLogEntry({
       ...this.props,
-      reported: ReportedWork.ofCropSet({
+      reported: ReportedWork.ofAutomatic({
         type: 'sowing',
         bedId: this.bedId,
         plantInstanceIds: idsOf(crops),

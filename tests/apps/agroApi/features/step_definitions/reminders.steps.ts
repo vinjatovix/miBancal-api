@@ -591,6 +591,19 @@ Then(
 );
 
 Then(
+  'the reminders {string} should all be stored as {word}',
+  async function (this: AgroWorld, names: string, status: string) {
+    const ids = names.split(',').map((name) => idOf(this, name.trim()));
+    const reminders = await Promise.all(ids.map((id) => storedReminder(id)));
+
+    assert.deepEqual(
+      reminders.map((reminder) => reminder.status as string),
+      ids.map(() => status)
+    );
+  }
+);
+
+Then(
   'the stored reminder {string} should hold no null',
   async function (this: AgroWorld, id: string) {
     const document = await reminders().findOne({

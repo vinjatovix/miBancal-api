@@ -88,20 +88,23 @@ export class WorkCoverage {
     ]);
   }
 
-  // The bed of a transplant is where the crop arrived, not the bed it left.
+  // The bed of a move is where the crop arrived, not the bed it left. The move
+  // itself completes the reminders of several crops, so its entry must not.
   private coversByName(
     action: LoggedAction,
     named: ReadonlySet<PlantInstanceId>,
     target: ReminderTarget
   ): boolean {
+    const isMoveEntry = isMove(action.type);
     const isElsewhere =
-      target.scope === 'bed' &&
-      (isMove(action.type) || action.bedId !== target.bedId);
+      target.scope === 'bed' && (isMoveEntry || action.bedId !== target.bedId);
 
     return (
       !isElsewhere &&
-      this.neededCrops(target, action).some((group) =>
-        group.every((id) => named.has(id))
+      this.neededCrops(target, action).some(
+        (group) =>
+          (!isMoveEntry || group.length === 1) &&
+          group.every((id) => named.has(id))
       )
     );
   }

@@ -3278,17 +3278,21 @@ paths:
         of the request that leave a bed do not occupy it. All or nothing: any
         failed check refuses the whole request, and every bed that gains or
         loses a crop raises its version once. One `plant-instance.transplanted`
-        event is published per moved crop, only if the move is committed. Moving
-        to a `seedbed` automatically records a `prickingOut` entry grouped by
-        origin and destination bed, while moving to any other bed automatically
-        records a corresponding `transplant` entry per crop in the cultivation
-        log. The pending reminders of the moved crops go with them in the same
+        event is published per moved crop, only if the move is committed. The
+        move and its entries of the cultivation log are stored together: one
+        entry for each different combination of origin bed, destination bed and
+        species in the request. It is a `prickingOut` when the destination is a
+        `seedbed`, always with scope `crops`, and a `transplant` otherwise, with
+        scope `crops` for several crops and `instance` for only one. The pending
+        reminders of the moved crops go with them in the same
         operation. When only some crops of a reminder move, it is divided, and
         each bed gets its own. The reminders for named crops that the move
         fulfils are completed: `transplant` ones when the destination is not a
-        `seedbed`, at once those for several crops and shortly after those for
-        one crop; `prickingOut` ones when it is a `seedbed`, always shortly
-        after. When the answer is `413`, split the batch into smaller requests.
+        `seedbed`, and `prickingOut` ones when it is. Those for several crops
+        are completed at once, also when the crops are of several species, and
+        those for one crop shortly after. A `transplantedAt` that has not
+        started anywhere on Earth → 400, whatever the destination. When the
+        answer is `413`, split the batch into smaller requests.
       operationId: transplantPlantInstances
       security:
         - bearerAuth: []
@@ -4888,7 +4892,7 @@ paths:
         `filter[plantInstanceId]` matches the entries of the crop and those of
         the sets that hold it, each one once, but not those of a whole bed nor
         those of a handed-over container. An editor who can open only the origin
-        of a pricking out finds it too.
+        of a transplant or a pricking out finds it too.
         An entry of a set of crops comes once, with all its crops.
       security:
         - bearerAuth: []
@@ -11155,7 +11159,8 @@ components:
         transplantedAt:
           description: >-
             Day of the transplant, as the gardener's local calendar day.
-            Required; the server never fills it in. Not before any item's
+            Required; the server never fills it in. A day that has not started
+            anywhere on Earth is refused. Not before any item's
             `sownAt`, or its `boughtSeedling.plantedAt` for a bought seedling, or
             its `arrival.arrivedAt` for a crop that arrived with a handover, nor
             before its latest transplant (same day allowed).
@@ -15315,12 +15320,15 @@ components:
           $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogTransplantEntry:
       type: object
+      description: >-
+        Crops that were moved into a bed that is not a seedbed. The API writes
+        one for the crops of one species that leave one bed for another in the
+        same request. A person can record only the one of a single crop.
       additionalProperties: false
       required:
         - id
         - scope
         - bedId
-        - plantInstanceId
         - type
         - date
         - details
@@ -15337,12 +15345,13 @@ components:
           type: string
           enum:
             - instance
+            - crops
         bedId:
           type: string
           format: uuid
           description: >
-            Bed the crop was moved into, the same as `details.toBedId`. When
-            the answer has no `details.toBedId`, the bed it left.
+            Bed the crops were moved into, the same as `details.toBedId`. When
+            the answer has no `details.toBedId`, the bed they left.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -15359,14 +15368,16 @@ components:
         cropsSnapshot:
           type: array
           description: >-
-            Snapshot of crops involved in the entry at recording time. Empty for
-            work on a whole bed.
+            Snapshot of crops involved in the entry at recording time. For a
+            set, one item per crop, in the order of `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
-          description: Crop that was moved.
+          description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -16307,7 +16318,8 @@ components:
     CultivationLogPrickingOutEntry:
       type: object
       description: >-
-        Crops that were moved into a seedbed. Only the API writes it.
+        Crops of one species that were moved into a seedbed, from one bed and in
+        the same request. Only the API writes it.
       additionalProperties: false
       required:
         - id

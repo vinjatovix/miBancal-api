@@ -7,6 +7,7 @@ import type { PlantInstance } from '../../../PlantInstances/domain/entities/Plan
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { Reminder } from '../../domain/entities/Reminder.js';
 import type { ReminderPrimitives } from '../../domain/entities/types/ReminderPrimitives.js';
+import type { ReminderType } from '../../domain/entities/types/ReminderType.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
 import { remindersCompletedBy } from '../../domain/services/remindersCompletedBy.js';
 import { SYSTEM_ACTOR } from '../../domain/systemActor.js';
@@ -59,21 +60,27 @@ const cropsHeldBy = (
 ): (PlantInstance | undefined)[] =>
   (target.plantInstanceIds ?? []).map((id) => crops.get(id));
 
+const goesToSeedbed = (type: ReminderType): boolean | undefined => {
+  if (type === 'prickingOut') return true;
+
+  return type === 'transplant' ? false : undefined;
+};
+
 /**
  * The reminder of one crop is left out: the log entry of the move completes
  * it, and two reactions to one move could complete two reminders.
  */
-const isTransplantOfTheMove = (
+const isWorkOfTheMove = (
   { type, target }: Reminder,
-  movedIds: ReadonlySet<string>,
   toSeedbeds: ReadonlyMap<string, boolean>
 ): boolean => {
   const { plantInstanceIds = [] } = target;
+  const plannedToSeedbed = goesToSeedbed(type);
 
   return (
-    type === 'transplant' &&
+    plannedToSeedbed !== undefined &&
     plantInstanceIds.length > 1 &&
-    plantInstanceIds.every((id) => movedIds.has(id) && !toSeedbeds.get(id))
+    plantInstanceIds.every((id) => toSeedbeds.get(id) === plannedToSeedbed)
   );
 };
 
@@ -113,15 +120,12 @@ export class RemindersFollowCrops implements CropMoveFollower {
 
     const crops = await this.cropsOf(pending, ownerId);
     const moved = pending.map((reminder) => followed(reminder, crops, at));
-    const movedIds = new Set(cropIds);
     const toSeedbeds = new Map(
       movedCrops.map(({ id, toSeedbed }) => [id, toSeedbed])
     );
     const plannedMoves = moved
       .flatMap(({ reminder, parts }) => [reminder, ...parts])
-      .filter((reminder) =>
-        isTransplantOfTheMove(reminder, movedIds, toSeedbeds)
-      );
+      .filter((reminder) => isWorkOfTheMove(reminder, toSeedbeds));
     const done = remindersCompletedBy(on, plannedMoves, (reminder) =>
       hadAlreadyMovedOn(on, reminder, crops)
     );

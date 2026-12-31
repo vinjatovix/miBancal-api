@@ -180,6 +180,19 @@ Feature: Transplant crops between beds and locations
         And response matches OpenAPI contract
         And the stored crops "c1" should still be in bed "Tray" at version 0
 
+    Scenario Outline: A move to <target> on a day that has not started is refused
+        Given a planted crop "c1" sown on "2026-03-01" grows in bed "<origin>" at 5, 5
+        When I transplant the crops "c1" on "2099-01-01" to bed "<target>" in a row from 20, 20 every 10 cm
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response body matches "must not be in the future" for field "errors.transplantedAt"
+        And the stored crops "c1" should still be in bed "<origin>" at version 0
+
+        Examples:
+            | origin | target |
+            | Tray   | Raised |
+            | Raised | Tray   |
+
     Scenario: A move on the sowing day is accepted
         Given a seeded crop "c1" sown on "2026-04-15" grows in bed "Tray" at 5, 5
         When I transplant the crops "c1" on "2026-04-15" to bed "Raised" in a row from 50, 50 every 10 cm

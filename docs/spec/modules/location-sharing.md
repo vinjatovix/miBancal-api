@@ -37,7 +37,7 @@ It does not hold gardens, beds or crops. The handover of a bed or of crops to an
   - An editor who deletes their own sowing entry takes back the `sownHere` mark also in crops that are now in a closed location/bed.
   - An editor who corrects the day of a crop confirmed by the owner causes the sowing log to follow it, but the author remains the owner. The editor cannot delete that sowing (`403`), but can take back the confirmation mark in the crop.
   - Two gardeners who confirm crops of the same bed and day have two separate sowings.
-  - A pricking out with a closed side shows the other side without `ETag`; an editor who sees only the origin gets `403` when attempting to delete it. A sowing in a closed bed is written by the application, but the editor does not see it.
+  - A transplant or a pricking out with a closed side shows the other side without `ETag`; an editor who sees only the origin gets `403` when attempting to delete it. A sowing in a closed bed is written by the application, but the editor does not see it.
   - An entry of a handover is the exception: only the owner of the garden deletes it, also when the editor recorded it.
 - The bed decides who reads a reminder. A pending crop reminder follows its crops, so it leaves or arrives with them. A completed or dismissed one stays in its bed, and an editor changes or deletes it only when they can open the place of every crop of its set, otherwise `403` ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations), [reminders.md §3.8](reminders.md)).
 - Only the owner deletes the location, invites, withdraws, lists or revokes. Only the owner changes a seed lot or reads its germination ratio. An editor gets `403`.

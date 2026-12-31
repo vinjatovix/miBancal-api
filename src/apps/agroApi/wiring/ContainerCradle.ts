@@ -38,8 +38,7 @@ import type {
   DeleteCultivationLogEntry,
   GetCultivationLogEntryById,
   ListCultivationLogEntries,
-  RecordCultivationLogEntry,
-  RecordTransplantOnPlantInstanceTransplanted
+  RecordCultivationLogEntry
 } from '../../../Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { MongoCultivationLogEntryRepository } from '../../../Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import type { CultivationLogEntryPersistenceMapper } from '../../../Contexts/Agro/CultivationLogs/mappers/interfaces/CultivationLogEntryPersistenceMapper.js';
@@ -100,8 +99,8 @@ import type { MongoInvitationQuotaRepository } from '../../../Contexts/Agro/Loca
 import type { MongoInvitedEmailRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoInvitedEmailRepository.js';
 import type { MongoLocationAccessRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoLocationAccessRepository.js';
 import type { CropMoveFollower } from '../../../Contexts/Agro/PlantInstances/application/interfaces/CropMoveFollower.js';
+import type { CropMoveLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/CropMoveLog.js';
 import type { HandoverLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/HandoverLog.js';
-import type { PrickingOutLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/PrickingOutLog.js';
 import type { SowingLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/SowingLog.js';
 import type { ThinningLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/ThinningLog.js';
 import type {
@@ -416,8 +415,8 @@ export type ContainerCradle = {
   cropSpatialService: CropSpatialService;
   companionEvaluationService: CompanionEvaluationService;
   cropMoveFollower: CropMoveFollower;
+  cropMoveLog: CropMoveLog;
   handoverLog: HandoverLog;
-  prickingOutLog: PrickingOutLog;
   sowingLog: SowingLog;
   thinningLog: ThinningLog;
   unitOfWork: UnitOfWork;
@@ -548,7 +547,6 @@ export type ContainerCradle = {
   deleteLocation: DeleteLocation;
   createReminder: CreateReminder;
   recordCultivationLogEntry: RecordCultivationLogEntry;
-  recordTransplantOnPlantInstanceTransplanted: RecordTransplantOnPlantInstanceTransplanted;
   deleteCultivationLogEntry: DeleteCultivationLogEntry;
   getCultivationLogEntryById: GetCultivationLogEntryById;
   listCultivationLogEntries: ListCultivationLogEntries;

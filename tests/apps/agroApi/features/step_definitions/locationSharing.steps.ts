@@ -224,7 +224,36 @@ const GROWTH_STATUSES: readonly string[] = Object.values(CropGrowthStatus);
 const isGrowthStatus = (value: string): value is CropGrowthStatus =>
   GROWTH_STATUSES.includes(value);
 
+type CropGroup = {
+  bed: string;
+  plantId: string;
+  count: number;
+  growthStatus: string;
+  group: string;
+};
+
 /** Each crop is `<group>.<n>`, and the name of the group stands for all. */
+const seedCropGroup = async (
+  world: AgroWorld,
+  { bed, plantId, count, growthStatus, group }: CropGroup
+): Promise<void> => {
+  if (!isGrowthStatus(growthStatus)) {
+    assert.fail(`Unknown growth status "${growthStatus}"`);
+  }
+  const ids = await seeder().crops(
+    idOf(world, bed),
+    plantId,
+    growthStatus,
+    count
+  );
+  const names = ids.map((_id, index) => `${group}.${index + 1}`);
+
+  names.forEach((name, index) => {
+    world.namedIds.set(name, ids[index] ?? '');
+  });
+  registerCropGroup(world, group, names);
+};
+
 Given(
   'the bed {string} has {int} {word} crop(s) of the plant called {string}',
   async function (
@@ -234,21 +263,23 @@ Given(
     growthStatus: string,
     group: string
   ) {
-    if (!isGrowthStatus(growthStatus)) {
-      assert.fail(`Unknown growth status "${growthStatus}"`);
-    }
-    const ids = await seeder().crops(
-      idOf(this, bed),
-      currentPlantId(this),
-      growthStatus,
-      count
-    );
-    const names = ids.map((_id, index) => `${group}.${index + 1}`);
+    const plantId = currentPlantId(this);
+    await seedCropGroup(this, { bed, plantId, count, growthStatus, group });
+  }
+);
 
-    names.forEach((name, index) => {
-      this.namedIds.set(name, ids[index] ?? '');
-    });
-    registerCropGroup(this, group, names);
+Given(
+  'the bed {string} has {int} {word} crop(s) of the plant {string} called {string}',
+  async function (
+    this: AgroWorld,
+    bed: string,
+    count: number,
+    growthStatus: string,
+    plant: string,
+    group: string
+  ) {
+    const plantId = idOf(this, plant);
+    await seedCropGroup(this, { bed, plantId, count, growthStatus, group });
   }
 );
 

@@ -59,7 +59,10 @@ import {
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
 import { UserMother } from '../../../../Auth/domain/mothers/UserMother.js';
 import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
-import { CultivationLogEntryMother } from '../../../CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import {
+  CultivationLogEntryMother,
+  type EntryOverrides
+} from '../../../CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { gardenAccessComponents } from '../../../LocationSharing/fixtures/gardenAccessComponents.js';
 import { storedSharedGarden } from '../../../LocationSharing/fixtures/storedSharedGarden.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
@@ -721,54 +724,148 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       expect(await processedEventsRepository.count()).toBe(0);
     });
 
-    it('completes a pricking out reminder once when its event is delivered twice', async () => {
-      const garden = await storedGarden();
-      const crops = await inTheSameBed(garden, 2);
-      const reminder = await reminderOf(garden, crops, {
-        type: 'prickingOut'
-      });
-      const entry = CultivationLogEntryMother.prickingOut({
-        userId: garden.bed.userId,
-        bedId: garden.bed.id,
-        date: SATURDAY,
-        plantInstanceIds: crops.map(({ id }) => id),
-        recordedAt: RECORDED_AT
-      });
-      await cultivationLogEntryRepository.create(entry);
-      const envelope = announced(entry);
+    describe('that were pricked out together', () => {
+      const prickedOut = async (
+        { bed }: Garden,
+        crops: readonly PlantInstance[]
+      ): Promise<CultivationLogEntry> => {
+        const entry = CultivationLogEntryMother.prickingOut({
+          userId: bed.userId,
+          bedId: bed.id,
+          date: SATURDAY,
+          plantInstanceIds: crops.map(({ id }) => id),
+          recordedAt: RECORDED_AT
+        });
+        await cultivationLogEntryRepository.create(entry);
 
-      await handled(workLogged, envelope);
-      await handled(workLogged, envelope);
+        return entry;
+      };
 
-      expect(await statusOf(reminder)).toBe('completed');
-      const stored = await reminderRepository.findOfAnyOwnerById(reminder.id);
-      expect(stored?.version).toBe(1);
+      const plansOfEach = (
+        garden: Garden,
+        crops: readonly PlantInstance[]
+      ): Promise<Reminder[]> =>
+        Promise.all(
+          crops.map((crop) =>
+            reminderOf(garden, [crop], {
+              type: 'prickingOut',
+              scheduledDate: SATURDAY
+            })
+          )
+        );
+
+      it('completes the reminder of each crop once when the event is delivered twice', async () => {
+        const garden = await storedGarden();
+        const crops = await inTheSameBed(garden, 2);
+        const plans = await plansOfEach(garden, crops);
+        const envelope = announced(await prickedOut(garden, crops));
+
+        await handled(workLogged, envelope);
+        await handled(workLogged, envelope);
+
+        const stored = await Promise.all(
+          plans.map(({ id }) => reminderRepository.findOfAnyOwnerById(id))
+        );
+        expect(
+          stored.map((plan) => [plan?.status, plan?.version])
+        ).toStrictEqual([
+          ['completed', 1],
+          ['completed', 1]
+        ]);
+      });
+
+      it('completes only the due reminder of a crop when another is scheduled within seven days', async () => {
+        const garden = await storedGarden();
+        const crops = await inTheSameBed(garden, 2);
+        const due = await plansOfEach(garden, crops);
+        const upcoming = await reminderOf(garden, crops.slice(0, 1), {
+          type: 'prickingOut',
+          scheduledDate: '2026-12-16'
+        });
+
+        await reactTo(await prickedOut(garden, crops));
+
+        expect(await Promise.all(due.map(statusOf))).toEqual([
+          'completed',
+          'completed'
+        ]);
+        expect(await statusOf(upcoming)).toBe('pending');
+      });
+
+      it('leaves the reminder of both crops, which the move completes', async () => {
+        const garden = await storedGarden();
+        const crops = await inTheSameBed(garden, 2);
+        const together = await reminderOf(garden, crops, {
+          type: 'prickingOut',
+          scheduledDate: SATURDAY
+        });
+
+        await reactTo(await prickedOut(garden, crops));
+
+        expect(await statusOf(together)).toBe('pending');
+      });
     });
 
-    it('completes only the due reminder when another is scheduled within seven days', async () => {
-      const garden = await storedGarden();
-      const crops = await inTheSameBed(garden, 2);
-      const due = await reminderOf(garden, crops, {
-        type: 'prickingOut',
-        scheduledDate: SATURDAY
-      });
-      const upcoming = await reminderOf(garden, crops, {
-        type: 'prickingOut',
-        scheduledDate: '2026-12-16'
-      });
-      const entry = CultivationLogEntryMother.prickingOut({
-        userId: garden.bed.userId,
-        bedId: garden.bed.id,
-        date: SATURDAY,
-        plantInstanceIds: crops.map(({ id }) => id),
-        recordedAt: RECORDED_AT
-      });
-      await cultivationLogEntryRepository.create(entry);
+    describe('that were transplanted together', () => {
+      const transplanted = async (
+        { bed }: Garden,
+        overrides: EntryOverrides
+      ): Promise<CultivationLogEntry> => {
+        const entry = CultivationLogEntryMother.betweenLocations({
+          userId: bed.userId,
+          bedId: bed.id,
+          date: SATURDAY,
+          recordedAt: RECORDED_AT,
+          ...overrides
+        });
+        await cultivationLogEntryRepository.create(entry);
 
-      await reactTo(entry);
+        return entry;
+      };
 
-      expect(await statusOf(due)).toBe('completed');
-      expect(await statusOf(upcoming)).toBe('pending');
+      const planOf = (
+        garden: Garden,
+        crops: readonly PlantInstance[]
+      ): Promise<Reminder> =>
+        reminderOf(garden, crops, {
+          type: 'transplant',
+          scheduledDate: SATURDAY
+        });
+
+      it('completes the reminder of each crop and leaves the one of both, which the move completes', async () => {
+        const garden = await storedGarden();
+        const crops = await inTheSameBed(garden, 2);
+        const plans = await Promise.all(
+          crops.map((crop) => planOf(garden, [crop]))
+        );
+        const together = await planOf(garden, crops);
+
+        await reactTo(
+          await transplanted(garden, {
+            plantInstanceIds: crops.map(({ id }) => id)
+          })
+        );
+
+        expect(await Promise.all(plans.map(statusOf))).toEqual([
+          'completed',
+          'completed'
+        ]);
+        expect(await statusOf(together)).toBe('pending');
+      });
+
+      it('completes the reminder of a crop that moved alone', async () => {
+        const garden = await storedGarden();
+        const [moved, stays] = await inTheSameBed(garden, 2);
+        const due = await planOf(garden, [moved!]);
+        const other = await planOf(garden, [stays!]);
+
+        await reactTo(
+          await transplanted(garden, { plantInstanceId: moved!.id })
+        );
+
+        expect(await statusOf(due)).toBe('completed');
+        expect(await statusOf(other)).toBe('pending');
+      });
     });
   });
 

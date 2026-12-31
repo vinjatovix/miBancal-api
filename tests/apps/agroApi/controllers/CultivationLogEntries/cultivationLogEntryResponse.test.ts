@@ -14,6 +14,11 @@ import { throughJson } from '../../../../shared/utils/throughJson.js';
 const asJson = (entry: CultivationLogEntry): unknown =>
   throughJson(toCultivationLogEntryResponse(entry.toPrimitives()));
 
+const movedTogether = (): CultivationLogEntry =>
+  CultivationLogEntryMother.betweenLocations({
+    plantInstanceIds: [randomPlantInstanceId(), randomPlantInstanceId()]
+  });
+
 const holdsNull = (value: unknown): boolean => {
   if (value === null) return true;
   if (typeof value !== 'object') return false;
@@ -62,21 +67,21 @@ describe('toCultivationLogEntryResponse', () => {
     }
   );
 
-  it.each(['transplant', 'handover'] as const)(
-    'has no answer for a %s of a set of crops',
-    (type) => {
-      const body = {
-        ...(asJson(
-          CultivationLogEntryMother.of({ type, scope: 'instance' })
-        ) as object),
-        scope: 'crops'
-      };
+  it.each([
+    ['handover', 'crops'],
+    ['transplant', 'bed']
+  ] as const)('has no answer for a %s with scope %s', (type, scope) => {
+    const body = {
+      ...(asJson(
+        CultivationLogEntryMother.of({ type, scope: 'instance' })
+      ) as object),
+      scope
+    };
 
-      expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
-        false
-      );
-    }
-  );
+    expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
+      false
+    );
+  });
 
   describe.each(CultivationLogEntryMother.AUTOMATIC_KINDS)(
     'for automatic kind $type',
@@ -136,6 +141,8 @@ describe('toCultivationLogEntryResponse', () => {
   it.each([
     ['transplant', 'arrival', CultivationLogEntryMother.betweenLocations()],
     ['transplant', 'departure', CultivationLogEntryMother.betweenLocations()],
+    ['transplant of a set', 'arrival', movedTogether()],
+    ['transplant of a set', 'departure', movedTogether()],
     ['pricking out', 'arrival', CultivationLogEntryMother.prickingOut()],
     ['pricking out', 'departure', CultivationLogEntryMother.prickingOut()]
   ] as const)(

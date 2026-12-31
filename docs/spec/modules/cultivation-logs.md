@@ -31,7 +31,7 @@ Recording an entry is announced with the event `cultivation-log-entry.recorded`,
 
 Recording changes no bed, no crop and no reminder by itself. Deleting a sowing does change its active crops: they lose `sownHere`, and their `version` grows. The reminders react to the event a moment later ([reminders.md §5](reminders.md)).
 
-The entry of a transplant completes a `transplant` reminder of its crop when no other crop of that reminder is needed ([reminders.md §5.1](reminders.md#51-what-an-entry-covers)). The transplant itself completes those whose several crops moved together to a bed that is not a seedbed, in its own transaction ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations), [reminders.md §6](reminders.md#6-cascading-invalidation-rules)). The entry of a pricking out completes the `prickingOut` reminders that name its crops, by the same rule, and no `transplant` reminder. A transplant or pricking out reminder of a whole bed is completed by hand. The application writes a move to a seedbed only as a `prickingOut`, but a person can still record it by hand as a `transplant`.
+The entry of a transplant completes a `transplant` reminder of its crop when no other crop of that reminder is needed ([reminders.md §5.1](reminders.md#51-what-an-entry-covers)). The move itself completes the `transplant` and `prickingOut` reminders whose several crops moved together, in its own transaction, so the entry leaves them alone ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations), [reminders.md §6](reminders.md#6-cascading-invalidation-rules)). An entry of several crops does what one entry of each crop would do. The entry of a pricking out completes the `prickingOut` reminders by the same rule, and no `transplant` reminder. A transplant or pricking out reminder of a whole bed is completed by hand. The application writes the entries of a move ([Iteration 72i](../../roadmap.md#iteration-72i-one-log-entry-for-the-plants-transplanted-together)) in the transaction of the move, one for each different combination of origin, destination and species (§5). It writes a move to a seedbed only as a `prickingOut`, but a person can still record it by hand as a `transplant`.
 
 ---
 
@@ -98,7 +98,7 @@ A refused set stores nothing. The error names the crops at fault by their place 
 | no `bedId`                                                  | `400`  | `bedId`                    |
 | no set, an empty one or more than 1000 crops                | `400`  | `plantInstanceIds`         |
 | a repeated crop, each one after the first                   | `400`  | `plantInstanceIds.<index>` |
-| a `transplant`                                              | `400`  | `scope`                    |
+| a `transplant`, also of one crop                            | `400`  | `scope`                    |
 | a `plantId`                                                 | `400`  | `plantId`                  |
 | crops that do not exist or that the caller cannot open      | `404`  | `plantInstanceIds.<index>` |
 | crops that were not in that bed on that day, or no such bed | `400`  | `plantInstanceIds.<index>` |
@@ -113,7 +113,7 @@ With scope `instance`, the caller names the crop, never its bed. `PlantInstance`
 - **Any type but `transplant`**: the bed the crop was in on `date` (`bedOn`). On the day of a move that is the destination, and the last one when several moves share a day. A day before the crop entered its first bed, or after its last day, is refused.
 - **`transplant`**: the destination of the move. The crop must have a recorded move with that day and both beds (`hasMoved`).
 
-With scope `crops`, the caller names the bed, and `bedOn` must give that same bed for every crop. `transplant` does not accept the scope: each move has its own beds.
+With scope `crops`, the caller names the bed, and `bedOn` must give that same bed for every crop. A person cannot record a `transplant` with this scope. Only the application writes it, from a move.
 
 The bed is stored with the entry and is not computed again.
 
@@ -130,7 +130,7 @@ The bed is stored with the entry and is not computed again.
 | `pruning`         | `bed`, `instance`, `crops` | none                               | `kind`, `intensity`                      | gardener                 |
 | `harvest`         | `bed`, `instance`, `crops` | none                               | `yieldGrams`                             | gardener                 |
 | `treatment`       | `bed`, `instance`, `crops` | `target`, `product`                | `amount`, `concentration`, `anomalySlug` | gardener                 |
-| `transplant`      | `instance`                 | `fromBedId`, `toBedId` (different) | none                                     | gardener and application |
+| `transplant`      | `instance`, `crops`        | `fromBedId`, `toBedId` (different) | none                                     | gardener and application |
 | `recovery`        | `bed`, `instance`, `crops` | `anomalySlug`                      | none                                     | gardener                 |
 | `handover`        | `bed`, `instance`          | `direction`                        | none; the entry has no `notes` either    | application only         |
 | `weeding`         | `bed`, `instance`, `crops` | none                               | none                                     | gardener                 |
@@ -140,6 +140,16 @@ The bed is stored with the entry and is not computed again.
 | `thinning`        | `crops`                    | none                               | none                                     | application only         |
 | `prickingOut`     | `crops`                    | `fromBedId`, `toBedId` (different) | none                                     | application only         |
 | `sowing`          | `crops`                    | none                               | none                                     | application only         |
+
+The application writes the entries of a move by origin, destination and species ([Iteration 72i](../../roadmap.md#iteration-72i-one-log-entry-for-the-plants-transplanted-together)). Each plant of the request is in exactly one of them, in the order of the request:
+
+| Move                             | Plants of the species | Entry                                       |
+| -------------------------------- | --------------------- | ------------------------------------------- |
+| to a bed that is not a `seedbed` | one                   | `transplant` with scope `instance`          |
+| to a bed that is not a `seedbed` | several               | `transplant` with scope `crops`             |
+| to a `seedbed`                   | one or several        | `prickingOut` with scope `crops`, as always |
+
+A `transplant` recorded by hand accepts only `instance`. Two requests write separate entries, also on the same day and between the same beds. The entries of one plant from earlier versions stay as they are.
 
 | Detail                       | Values                                                                                                                                           |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -202,7 +212,7 @@ An entry with scope `bed` names the species it was about, as its type allows. Wi
 5. **`treatment` (refused).** A treatment at bed level covers all the plants of the bed, to keep the problem from spreading. A local treatment is an entry with scope `instance` or `crops`.
 6. **`recovery` (refused).** The anomaly is over for the bed, whatever species it hit. Crops that recover are an entry with scope `instance` or `crops`.
 7. **`weeding`, `mulching`, `staking`, `soilPreparation` (refused).** Without crops, the work is of the whole bed. Work for one species, such as staking the tomatoes, is an entry with scope `crops` that names its plants.
-8. **Automatic kinds (`thinning`, `prickingOut`, `sowing`) (refused).** They only accept scope `crops`.
+8. **Automatic kinds (`thinning`, `prickingOut`, `sowing`) (refused).** They only accept scope `crops`. The crops of a `prickingOut`, and those of a `transplant` of several plants, are of one species. A `thinning` and a `sowing` can mix them.
 
 A `harvest` with scope `crops` holds crops of one species, because one weight cannot be told apart between two. Any other type accepts a set of several species.
 
@@ -324,7 +334,7 @@ A `transplant` and a `prickingOut` have two sides, and an editor may open only o
 - An entry that both locations match appears once.
 - A view that hides a side carries no `ETag`, because the tag names the complete entry.
 - A transplant or pricking out that does not store its origin is an `arrival` for an editor.
-- An editor deletes the entries that they recorded and can see complete or as an arrival. Any other entry they see answers `403`, and so does every entry of a handover: it cannot be recorded again by hand, so only the owner of the log deletes it. An editor seeing only the origin side of a pricking out gets `403` when attempting to delete it. The owner deletes all.
+- An editor deletes the entries that they recorded and can see complete or as an arrival. Any other entry they see answers `403`, and so does every entry of a handover: it cannot be recorded again by hand, so only the owner of the log deletes it. An editor who sees only the origin side of a transplant or a pricking out gets `403` when attempting to delete it. Deleting an entry of several crops deletes it for all of them, and moves none. The owner deletes all.
 - Recording again an `id` in use answers `409`, also when the entry is in a garden that the caller cannot open, and says nothing else about it.
 
 ---

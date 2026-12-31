@@ -5,6 +5,10 @@ import {
   CropEndReason,
   CropGrowthStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  randomPlantId,
+  type PlantId
+} from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { RemindersFollowCrops } from '../../../../../../src/Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderPrimitives } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
@@ -56,13 +60,14 @@ describe('RemindersFollowCrops', () => {
 
   const movedTo = (
     bedId: BedId,
-    days: readonly string[] = [DAY]
+    days: readonly string[] = [DAY],
+    plantId: PlantId = randomPlantId()
   ): PlantInstance =>
     stored(
       PlantInstanceMother.withTransplants(
         [home, ...days.slice(1).map(() => third), bedId],
         days,
-        { userId: ownerId, growthStatus: CropGrowthStatus.GROWING }
+        { userId: ownerId, plantId, growthStatus: CropGrowthStatus.GROWING }
       )
     );
 
@@ -490,19 +495,98 @@ describe('RemindersFollowCrops', () => {
       });
     });
 
-    it('never completes a reminder to prick out, even when due and moved to a seedbed', async () => {
-      const held = [movedTo(other), movedTo(other)];
-      const reminder = reminderFor(held, {
-        type: 'prickingOut',
-        scheduledDate: DAY
-      });
+    const prickingOutDue = (
+      held: readonly PlantInstance[],
+      scheduledDate: string
+    ): Reminder => reminderFor(held, { type: 'prickingOut', scheduledDate });
 
-      await follow(held, true);
+    it.each<[string, () => PlantInstance[]]>([
+      [
+        'one species',
+        () => {
+          const plantId = randomPlantId();
+          return [
+            movedTo(other, [DAY], plantId),
+            movedTo(other, [DAY], plantId)
+          ];
+        }
+      ],
+      [
+        'two species',
+        () => [
+          movedTo(other, [DAY], randomPlantId()),
+          movedTo(other, [DAY], randomPlantId())
+        ]
+      ]
+    ])(
+      'completes the due plan to prick out crops of %s and leaves the one due later',
+      async (_case, cropsOf) => {
+        const held = cropsOf();
+        const later = prickingOutDue(held, '2026-12-15');
+        const due = prickingOutDue(held, DAY);
+
+        await follow(held, true);
+
+        expect(storedAs(due)).toMatchObject(COMPLETED);
+        expect(storedAs(later)).toMatchObject(PENDING);
+      }
+    );
+
+    it('leaves pending the plans to prick out crops that moved to a garden bed', async () => {
+      const held = [movedTo(other), movedTo(other)];
+      const plans = [
+        prickingOutDue(held, DAY),
+        prickingOutDue(held, '2026-12-15')
+      ];
+
+      await follow(held);
+
+      for (const plan of plans) {
+        expect(storedAs(plan)).toMatchObject(PENDING);
+      }
+    });
+
+    it('completes no plan to prick out two crops when one of them stays', async () => {
+      const [moved, stays] = [movedTo(other), staying()];
+      const reminder = prickingOutDue([moved, stays], DAY);
+
+      await follow([moved], true);
 
       expect(storedAs(reminder)).toMatchObject({
-        bedId: other,
+        bedId: home,
+        plantInstanceIds: [stays.id],
         status: 'pending'
       });
+      expect(await partsOf(reminder)).toEqual([
+        expect.objectContaining({
+          ...PENDING,
+          plantInstanceIds: [moved.id]
+        })
+      ]);
+    });
+
+    it.each<[string, string, string]>([
+      ['due that day', DAY, 'completed'],
+      ['due later that week', '2026-12-15', 'pending']
+    ])(
+      'leaves a plan to prick out %s as the second move of the day finds it',
+      async (_case, day, status) => {
+        const held = [movedTo(other, [DAY, DAY]), movedTo(other, [DAY, DAY])];
+        const reminder = prickingOutDue(held, day);
+
+        await follow(held, true);
+
+        expect(storedAs(reminder)?.status).toBe(status);
+      }
+    );
+
+    it('leaves the plan to prick out one crop to the log entry of the move', async () => {
+      const crop = movedTo(other);
+      const reminder = prickingOutDue([crop], DAY);
+
+      await follow([crop], true);
+
+      expect(storedAs(reminder)).toMatchObject(PENDING);
     });
   });
 

@@ -8,6 +8,7 @@ import type { CultivationLogEntryRepository } from '../../../../src/Contexts/Agr
 import type { MongoCultivationLogEntryDocument } from '../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
 import { UpdatePlantInstance } from '../../../../src/Contexts/Agro/PlantInstances/application/useCases/UpdatePlantInstance.js';
 import { CropGrowthStatus } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { randomPlantInstanceId } from '../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { MongoPlantLikesCounterRepository } from '../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import type { UserSessionInfo } from '../../../../src/Contexts/Auth/application/index.js';
 import type { User } from '../../../../src/Contexts/Auth/domain/entities/User.js';
@@ -32,6 +33,7 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { CultivationLogEntryMother } from '../../Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import {
   handoverComponents,
   StoredHandoverGarden
@@ -143,6 +145,28 @@ describe('EraseDueAccounts on MongoDB', () => {
     expect(await recordsLeft(user.id)).toEqual(
       ERASABLE_RECORD_KINDS.map(() => 1)
     );
+  });
+
+  it('erases the transplants of several crops of a due account and leaves those of others', async () => {
+    const due = await storeAccount(LONG_AGO);
+    const other = await storeAccount();
+    const moveOf = ({ id: userId }: User): CultivationLogEntry =>
+      CultivationLogEntryMother.betweenLocations({
+        userId,
+        plantInstanceIds: [randomPlantInstanceId(), randomPlantInstanceId()]
+      });
+    const kept = moveOf(other);
+    const repository = context.container.resolve<CultivationLogEntryRepository>(
+      'cultivationLogEntryRepository'
+    );
+    await repository.createMany([moveOf(due), moveOf(due), kept]);
+
+    await eraseDueAccounts.execute();
+
+    expect(await repository.findAllOwnedBy(due.id)).toEqual([]);
+    expect(
+      (await repository.findAllOwnedBy(other.id)).map(({ id }) => id)
+    ).toEqual([kept.id]);
   });
 
   it('erases every record of a due account and, once its editors have had time to finish, the account, leaving other accounts untouched', async () => {
