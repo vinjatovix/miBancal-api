@@ -1,13 +1,14 @@
 @cultivation-log
-Feature: A pricking out records itself in the log
+Feature: A move of crops records itself in the log
   As a gardener
-  I want a move of crops to a seedbed to write itself as a pricking out
-  So that I do not write it by hand and my log gives it its true name
+  I want a move of crops to write itself as a pricking out or as a transplant
+  So that I do not write it by hand and one line holds the crops of a species
 
   Background:
     Given today is "2026-06-10"
     And a family exists
     And a plant named "Lechuga" with min spacing 1 exists
+    And a plant named "Tomate" with min spacing 1 exists
     And the gardener "lucia" has an activated account
     And the gardener "lucia" has a location named "Huerta"
     And the location "Huerta" has these beds:
@@ -45,9 +46,8 @@ Feature: A pricking out records itself in the log
     Then the response status code should be 200
     And response matches OpenAPI contract
     And the log of "lucia" should hold these transplant entries:
-      | bed   | date       | crops    |
-      | <bed> | 2026-06-10 | lechuga1 |
-      | <bed> | 2026-06-10 | lechuga2 |
+      | bed   | date       | crops   |
+      | <bed> | 2026-06-10 | lechuga |
     And the log of "lucia" should hold no prickingOut entry
 
     Examples:
@@ -71,9 +71,8 @@ Feature: A pricking out records itself in the log
       | bed      | date       | crops   |
       | Bandeja2 | 2026-06-10 | bandeja |
     And the log of "lucia" should hold these transplant entries:
-      | bed   | date       | crops       |
-      | Norte | 2026-06-10 | trasplante1 |
-      | Norte | 2026-06-10 | trasplante2 |
+      | bed   | date       | crops      |
+      | Norte | 2026-06-10 | trasplante |
 
   Scenario: Destination of a pricking out later stops being a seedbed
     When the signed-in gardener places in the bed "Bandeja1":
@@ -113,6 +112,11 @@ Feature: A pricking out records itself in the log
       | lechuga | Bandeja2 |
     Then the response status code should be 200
     And response matches OpenAPI contract
+    And the stored reminder "plan" should match:
+      | field          | operator | value        |
+      | bedId          | eq       | <Bandeja2>   |
+      | status         | eq       | completed    |
+      | resolutionCode | eq       | actionLogged |
     When the reminders consumer processes staged events
     Then the stored reminder "plan" should match:
       | field          | operator | value        |
@@ -178,10 +182,66 @@ Feature: A pricking out records itself in the log
       | Bandeja3 | 2026-06-10 | p2    |
     And the log of "lucia" should hold these transplant entries:
       | bed   | date       | crops |
-      | Norte | 2026-06-10 | t11   |
-      | Norte | 2026-06-10 | t12   |
-      | Norte | 2026-06-10 | t21   |
-      | Norte | 2026-06-10 | t22   |
+      | Norte | 2026-06-10 | t1    |
+      | Norte | 2026-06-10 | t2    |
+
+  Scenario Outline: 12 lettuces and <count> tomatoes that move together to <bed> leave two lines
+    Given the bed "Bandeja1" has 12 growing crops of the plant "Lechuga" called "lechuga"
+    And the bed "Bandeja1" has <count> growing crops of the plant "Tomate" called "tomate"
+    When the signed-in gardener transplants on "2026-06-10":
+      | crops           | bed   |
+      | lechuga, tomate | <bed> |
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the log of "lucia" should hold these <type> entries:
+      | scope   | bed   | date       | crops   |
+      | crops   | <bed> | 2026-06-10 | lechuga |
+      | <scope> | <bed> | 2026-06-10 | tomate  |
+    And the log of "lucia" should hold no <other> entry
+    When I send a GET logged-in request to "/api/v1/cultivation-log-entries"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+
+    Examples:
+      | count | bed      | type        | scope    | other       |
+      | 6     | Norte    | transplant  | crops    | prickingOut |
+      | 1     | Norte    | transplant  | instance | prickingOut |
+      | 1     | Bandeja2 | prickingOut | crops    | transplant  |
+
+  Scenario: A move that does not fit for one of its crops moves none and leaves the log empty
+    Given the bed "Bandeja1" has 3 growing crops of the plant "Lechuga" called "lechuga"
+    When I send a POST logged-in request to "/api/v1/plant-instances/transplant" with body
+      """
+      {
+        "transplantedAt": "2026-06-10",
+        "items": [
+          { "id": "<lechuga.1>", "version": 0, "bedId": "<Norte>", "position": { "x": 20, "y": 20 } },
+          { "id": "<lechuga.2>", "version": 0, "bedId": "<Norte>", "position": { "x": 60, "y": 20 } },
+          { "id": "<lechuga.3>", "version": 0, "bedId": "<Norte>", "position": { "x": 500, "y": 20 } }
+        ]
+      }
+      """
+    Then the response status code should be 409
+    And response matches OpenAPI contract
+    And the stored crops "lechuga.1, lechuga.2, lechuga.3" should still be in bed "Bandeja1" at version 0
+    And the log of "lucia" should hold no transplant entry
+
+  Scenario Outline: The log filtered by <crop> gives <entries>
+    Given the bed "Norte" has 3 growing crops of the plant "Lechuga" called "lechuga"
+    And the bed "Norte" has 1 growing crop of the plant "Lechuga" called "otra"
+    And the cultivation log of the gardener "lucia" holds:
+      | name     | type       | crops                           | from     | bed   | author |
+      | traslado | transplant | lechuga.1, lechuga.2, lechuga.3 | Bandeja1 | Norte | lucia  |
+    When I send a GET logged-in request to "/api/v1/cultivation-log-entries?filter[plantInstanceId][eq]=<<crop>>"
+    Then the response status code should be 200
+    And the listed ids should be exactly those of "<entries>"
+    And response matches OpenAPI contract
+
+    Examples:
+      | crop      | entries  |
+      | lechuga.1 | traslado |
+      | lechuga.3 | traslado |
+      | otra.1    |          |
 
   Scenario: A transplant recorded by hand for a move to a seedbed is accepted
     When the signed-in gardener places in the bed "Bandeja1":

@@ -1681,6 +1681,30 @@ describe('MongoCultivationLogEntryRepository', () => {
         }
       );
 
+      it('gives once a transplant of a set by any of its crops, to its owner and as a departure', async () => {
+        const plantInstanceIds = Array.from({ length: 3 }, () =>
+          randomPlantInstanceId()
+        );
+        const movedTogether = moveBetween(owner.garden, owner.private, {
+          plantInstanceIds,
+          ...onDay(7)
+        });
+        await storeAll([movedTogether]);
+
+        for (const eq of plantInstanceIds) {
+          for (const seenFrom of [reach, { ownerId: owner.id, shared: [] }]) {
+            expect(
+              await idsFrom(seenFrom, { filter: { plantInstanceId: { eq } } })
+            ).toEqual([movedTogether.id]);
+          }
+        }
+        expect(
+          await idsFrom(reach, {
+            filter: { plantInstanceId: { eq: randomPlantInstanceId() } }
+          })
+        ).toEqual([]);
+      });
+
       it('finds nothing for a range outside the days of the crops', async () => {
         expect(
           await idsFrom(reach, {

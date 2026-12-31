@@ -513,6 +513,78 @@ describe('WorkCoverage', () => {
     });
   });
 
+  describe('a pricking out of several crops', () => {
+    const moved = (): PlantInstance =>
+      PlantInstanceMother.withTransplants([otherBedId, bedId], [WORK_DAY]);
+
+    const prickingOut = (crops: readonly PlantInstance[]): LoggedAction =>
+      CultivationLogEntryMother.of(
+        { type: 'prickingOut', scope: 'crops' },
+        {
+          bedId,
+          plantInstanceIds: crops.map(({ id }) => id),
+          date: WORK_DAY,
+          recordedAt: RECORDED_AT
+        }
+      );
+
+    it('covers the reminder of each crop and not the one of them together', () => {
+      const [first, second] = [moved(), moved()];
+      const coverage = new WorkCoverage([first, second]);
+      const entry = prickingOut([first, second]);
+
+      expect(coverage.covers(entry, setOf([first]))).toBe(true);
+      expect(coverage.covers(entry, setOf([second]))).toBe(true);
+      expect(coverage.covers(entry, setOf([first, second]))).toBe(false);
+    });
+
+    it.each<[string, CropGrowthStatus, boolean]>([
+      ['is dead', CropGrowthStatus.DEAD, true],
+      ['lives', CropGrowthStatus.GROWING, false]
+    ])(
+      'looks at whether the crop that shares the reminder %s',
+      (_case, growthStatus, covered) => {
+        const [first, second] = [moved(), moved()];
+        const sharing = PlantInstanceMother.withGrowthStatus(growthStatus, {
+          bedId
+        });
+
+        expect(
+          new WorkCoverage([first, second, sharing]).covers(
+            prickingOut([first, second]),
+            setOf([first, sharing])
+          )
+        ).toBe(covered);
+      }
+    );
+
+    it('never covers a whole bed', () => {
+      const [first, second] = [moved(), moved()];
+      const coverage = new WorkCoverage([first, second]);
+      const entry = prickingOut([first, second]);
+
+      expect(coverage.covers(entry, wholeBed())).toBe(false);
+      expect(coverage.covers(entry, wholeBed(otherBedId))).toBe(false);
+    });
+
+    it('does not change that a watering of several crops covers their reminder', () => {
+      const [first, second] = [moved(), moved()];
+      const watering = CultivationLogEntryMother.forCrops({
+        bedId,
+        date: WORK_DAY,
+        recordedAt: RECORDED_AT,
+        plantInstanceIds: [first.id, second.id]
+      });
+
+      expect(
+        new WorkCoverage([first, second]).covers(
+          watering,
+          setOf([first, second])
+        )
+      ).toBe(true);
+    });
+  });
+
   describe('work on a whole bed whose crops ended', () => {
     const removedTomato = (removedAt: Date): PlantInstance =>
       PlantInstanceMother.removedWith(CropEndReason.HARVESTED, undefined, {

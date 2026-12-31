@@ -173,7 +173,10 @@ export class CultivationLogEntryMother {
   static readonly ANOMALY_SLUG = 'aphids';
   static readonly AUTHOR = 'logging-gardener';
 
-  static readonly KINDS: readonly EntryKind[] = kindsOf(CULTIVATION_LOG_TYPES);
+  static readonly KINDS: readonly EntryKind[] = [
+    ...kindsOf(CULTIVATION_LOG_TYPES),
+    { type: 'transplant', scope: 'crops' }
+  ];
   static readonly REPORTABLE_KINDS = kindsOf(REPORTABLE_LOG_TYPES);
   static readonly AUTOMATIC_KINDS = kindsOf(AUTOMATIC_CROP_SET_LOG_TYPES);
 
@@ -304,7 +307,10 @@ export class CultivationLogEntryMother {
 
   static betweenLocations(overrides: EntryOverrides = {}): CultivationLogEntry {
     return CultivationLogEntryMother.of(
-      { type: 'transplant', scope: 'instance' },
+      {
+        type: 'transplant',
+        scope: overrides.plantInstanceIds ? 'crops' : 'instance'
+      },
       {
         bedName: 'Bancal de destino',
         locationId: randomLocationId(),

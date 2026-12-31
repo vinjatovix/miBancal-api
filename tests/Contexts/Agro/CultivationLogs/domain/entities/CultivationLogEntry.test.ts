@@ -7,7 +7,10 @@ import {
   randomBedId
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
-import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import {
+  type AutomaticWork,
+  CultivationLogEntry
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type {
   CropSnapshot,
   CultivationLogType,
@@ -120,18 +123,6 @@ describe('CultivationLogEntry', () => {
         'a transplant of a whole bed',
         {
           ...bedEntry,
-          type: 'transplant',
-          details: CultivationLogEntryMother.detailsOf('transplant')
-        },
-        'scope'
-      ],
-      [
-        'a transplant of a set of crops',
-        {
-          ...CultivationLogEntryMother.primitives({
-            type: 'watering',
-            scope: 'crops'
-          }),
           type: 'transplant',
           details: CultivationLogEntryMother.detailsOf('transplant')
         },
@@ -349,34 +340,44 @@ describe('CultivationLogEntry', () => {
       ).toBe('departure');
     });
 
-    it('shows a pricking out complete, as an arrival or as a departure', () => {
-      const pricking = CultivationLogEntryMother.prickingOut();
-      const { userId, namedCropIds } = pricking;
-      const origin = pricking.originLocationId ?? '';
-      const { fromBedId, toBedId } = pricking.details as TransplantDetails;
+    it.each([
+      ['a pricking out', CultivationLogEntryMother.prickingOut()],
+      [
+        'a transplant of a set of crops',
+        CultivationLogEntryMother.betweenLocations({
+          plantInstanceIds: [randomPlantInstanceId(), randomPlantInstanceId()]
+        })
+      ]
+    ])(
+      'shows %s complete, as an arrival or as a departure',
+      (_label, entry) => {
+        const { userId, namedCropIds } = entry;
+        const origin = entry.originLocationId ?? '';
+        const { fromBedId, toBedId } = entry.details as TransplantDetails;
 
-      expect(
-        pricking.seenFrom(editorOf(userId, origin, pricking.locationId))
-      ).toStrictEqual({ kind: 'complete', fields: pricking.toPrimitives() });
-      expect(
-        pricking.seenFrom(editorOf(userId, pricking.locationId))
-      ).toMatchObject({
-        kind: 'arrival',
-        fields: {
-          bedId: toBedId,
-          plantInstanceIds: namedCropIds,
-          details: { toBedId }
-        }
-      });
-      expect(pricking.seenFrom(editorOf(userId, origin))).toMatchObject({
-        kind: 'departure',
-        fields: {
-          bedId: fromBedId,
-          plantInstanceIds: namedCropIds,
-          details: { fromBedId }
-        }
-      });
-    });
+        expect(
+          entry.seenFrom(editorOf(userId, origin, entry.locationId))
+        ).toStrictEqual({ kind: 'complete', fields: entry.toPrimitives() });
+        expect(
+          entry.seenFrom(editorOf(userId, entry.locationId))
+        ).toMatchObject({
+          kind: 'arrival',
+          fields: {
+            bedId: toBedId,
+            plantInstanceIds: namedCropIds,
+            details: { toBedId }
+          }
+        });
+        expect(entry.seenFrom(editorOf(userId, origin))).toMatchObject({
+          kind: 'departure',
+          fields: {
+            bedId: fromBedId,
+            plantInstanceIds: namedCropIds,
+            details: { fromBedId }
+          }
+        });
+      }
+    );
 
     it.each<[string, () => GardenReach]>([
       ['someone with no access', () => editorOf(move.userId, elsewhere)],
@@ -771,6 +772,85 @@ describe('CultivationLogEntry', () => {
         const entry = CultivationLogEntry.fromPrimitives(stored);
 
         expect(entry.toPrimitives()[field]).toBeNull();
+      }
+    );
+  });
+
+  describe('the work that another action writes', () => {
+    const written = (
+      type: AutomaticWork['type'],
+      count: number
+    ): CultivationLogEntry => {
+      const plantId = randomPlantId();
+      const bedChange = { fromBedId: randomBedId(), toBedId: randomBedId() };
+
+      return CultivationLogEntry.recordAutomatic({
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        type,
+        bedId: createBedId(bedChange.toBedId),
+        date: CalendarDate.parse(CultivationLogEntryMother.DEFAULT_DAY, 'date'),
+        ...((type === 'transplant' || type === 'prickingOut') && { bedChange }),
+        crops: Array.from({ length: count }, () => ({
+          plantInstanceId: randomPlantInstanceId(),
+          plantId
+        })),
+        recordedAt: NOW,
+        recordedBy: CultivationLogEntryMother.AUTHOR
+      });
+    };
+
+    const idsIn = (entry: CultivationLogEntry): string[] =>
+      (entry.toPrimitives().cropsSnapshot ?? []).map(
+        ({ plantInstanceId }) => plantInstanceId
+      );
+
+    it('names the only crop of a transplant', () => {
+      const entry = written('transplant', 1);
+      const fields = entry.toPrimitives();
+
+      expect(fields).toMatchObject({
+        scope: 'instance',
+        plantInstanceId: idsIn(entry)[0]
+      });
+      expect(fields).not.toHaveProperty('plantInstanceIds');
+    });
+
+    it.each([
+      ['transplant', 3],
+      ['prickingOut', 1]
+    ] as const)('names as a set the crops of a %s of %i', (type, count) => {
+      const entry = written(type, count);
+      const fields = entry.toPrimitives();
+
+      expect(idsIn(entry)).toHaveLength(count);
+      expect(fields).toMatchObject({
+        scope: 'crops',
+        plantInstanceIds: idsIn(entry)
+      });
+      expect(fields).not.toHaveProperty('plantInstanceId');
+    });
+
+    it.each([
+      ['transplant', 1],
+      ['transplant', 3],
+      ['prickingOut', 1]
+    ] as const)('announces once a %s of %i crops', (type, count) => {
+      const entry = written(type, count);
+
+      expect(entry.pullDomainEvents()).toMatchObject([
+        {
+          eventName: 'cultivation-log-entry.recorded',
+          aggregateId: entry.id,
+          payload: { type, bedId: entry.bedId }
+        }
+      ]);
+    });
+
+    it.each(['sowing', 'thinning'] as const)(
+      'announces nothing for a %s',
+      (type) => {
+        expect(written(type, 2).pullDomainEvents()).toEqual([]);
       }
     );
   });

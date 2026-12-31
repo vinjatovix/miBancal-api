@@ -383,6 +383,7 @@ const entriesOf = async (
     .toArray();
 
 type EntrySummary = {
+  scope?: string;
   bed: string;
   bedName: Nullable<string> | undefined;
   date: string;
@@ -390,12 +391,13 @@ type EntrySummary = {
   crops: string[];
 };
 
-const summaryOf = (document: Document): EntrySummary => {
+const summaryOf = (document: Document, withScope = false): EntrySummary => {
   const entry = cultivationLogEntryPersistenceMapper.fromMongoDocument(
     document as unknown as MongoCultivationLogEntryDocument
   );
 
   return {
+    ...(withScope && { scope: entry.scope }),
     bed: entry.bedId,
     bedName: entry.bedName,
     date: entry.date.toString(),
@@ -406,7 +408,10 @@ const summaryOf = (document: Document): EntrySummary => {
   };
 };
 
-/** Exact: no other entry of the type is in the log of that gardener. */
+/**
+ * Exact: no other entry of the type is in the log of that gardener. The column
+ * `scope` is optional.
+ */
 Then(
   'the log of {string} should hold these {word} entries:',
   async function (
@@ -415,9 +420,11 @@ Then(
     type: string,
     table: DataTable
   ) {
+    const withScope = table.raw()[0]?.includes('scope') ?? false;
     const expected = table
       .hashes()
-      .map(({ bed = '', date = '', author = owner, crops = '' }) => ({
+      .map(({ scope, bed = '', date = '', author = owner, crops = '' }) => ({
+        ...(withScope && { scope }),
         bed: idBehind(this, bed),
         bedName: bed,
         date,
@@ -428,7 +435,9 @@ Then(
       }));
 
     assert.sameDeepMembers(
-      (await entriesOf(this, type, owner)).map((entry) => summaryOf(entry)),
+      (await entriesOf(this, type, owner)).map((entry) =>
+        summaryOf(entry, withScope)
+      ),
       expected
     );
   }

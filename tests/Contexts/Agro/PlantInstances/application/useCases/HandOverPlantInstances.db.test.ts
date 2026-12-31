@@ -137,7 +137,7 @@ describe('a stored handover of crops', () => {
     });
 
     const changes: ReadonlyArray<
-      [string, () => Promise<unknown>, () => object]
+      [string, () => Promise<unknown>, () => object, string[]]
     > = [
       [
         'a transplant',
@@ -153,7 +153,8 @@ describe('a stored handover of crops', () => {
             garden.giver
           );
         },
-        changedBed
+        changedBed,
+        ['transplant']
       ],
       [
         'an edit',
@@ -163,7 +164,8 @@ describe('a stored handover of crops', () => {
             .execute({ id: crop.id, notes: 'Leggy' }, garden.giver, [
               crop.version
             ]),
-        staleCrop
+        staleCrop,
+        []
       ],
       [
         'a removal',
@@ -173,7 +175,8 @@ describe('a stored handover of crops', () => {
             .execute(crop.id, garden.giver, [crop.version], {
               reason: CropEndReason.DEAD
             }),
-        changedBed
+        changedBed,
+        []
       ]
     ];
 
@@ -191,18 +194,18 @@ describe('a stored handover of crops', () => {
 
     it.each(changes)(
       'keeps %s that was saved after the checks',
-      async (_label, change, refusal) => {
+      async (_label, change, refusal, loggedTypes) => {
         garden.afterTheChecks(change);
 
         await expect(handOver()).rejects.toMatchObject(refusal());
 
         expect((await storedCrop(crop.id))?.version).toBe(crop.version + 1);
         expect(await garden.activeCropsOf(garden.receiver)).toEqual([]);
-        expect(
-          await context.db
-            .collection('cultivation_log_entries')
-            .countDocuments()
-        ).toBe(0);
+        const entries = await context.db
+          .collection('cultivation_log_entries')
+          .find()
+          .toArray();
+        expect(entries.map(({ type }) => type as string)).toEqual(loggedTypes);
       }
     );
   });

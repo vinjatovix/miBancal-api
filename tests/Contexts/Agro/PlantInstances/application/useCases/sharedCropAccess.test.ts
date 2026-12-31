@@ -27,7 +27,7 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
-import { PrickingOutLogMock } from '../../__mocks__/PrickingOutLogMock.js';
+import { CropMoveLogMock } from '../../__mocks__/CropMoveLogMock.js';
 import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
 import { SowingLogMock } from '../../__mocks__/SowingLogMock.js';
 import { ThinningLogMock } from '../../__mocks__/ThinningLogMock.js';
@@ -54,7 +54,7 @@ describe('crop use cases in a shared garden', () => {
     cropMoveFollower: { follow },
     sowingLog: new SowingLogMock(),
     thinningLog: new ThinningLogMock(),
-    prickingOutLog: new PrickingOutLogMock(),
+    cropMoveLog: new CropMoveLogMock(),
     clock: () => new Date(),
     unitOfWork: new UnitOfWorkMock(),
     eventBus: { publish, subscribe: jest.fn() }

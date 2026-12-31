@@ -91,7 +91,8 @@ const entrySchemaWith = <TFields extends typeof entryFields>(
     }),
     z.strictObject({
       ...fields,
-      scope: z.literal('instance'),
+      ...setFields,
+      scope: z.enum(['instance', 'crops']),
       type: z.literal('transplant'),
       details: shownTransplantDetailsSchema
     }),

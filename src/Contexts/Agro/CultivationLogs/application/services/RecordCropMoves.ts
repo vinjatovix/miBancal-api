@@ -1,4 +1,3 @@
-import type { CalendarDate } from '../../../../../shared/domain/value-objects/CalendarDate.js';
 import { createUserId } from '../../../../Auth/domain/UserId.js';
 import type { EventBus } from '../../../../shared/application/eventBus/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
@@ -6,16 +5,16 @@ import { createBedId } from '../../../Beds/domain/BedId.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
 import type {
-  PrickedOutCrop,
-  PrickingOutLog,
-  PrickingOutReport
-} from '../../../PlantInstances/application/interfaces/PrickingOutLog.js';
+  CropMoveLog,
+  CropMoveReport,
+  LoggedCropMove
+} from '../../../PlantInstances/application/interfaces/CropMoveLog.js';
 import { randomCultivationLogEntryId } from '../../domain/CultivationLogEntryId.js';
 import { CultivationLogEntry } from '../../domain/entities/CultivationLogEntry.js';
 import type { CultivationLogEntryRepository } from '../../domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import { type LogPlace, readLogPlaces } from './logPlaces.js';
 
-export type RecordPrickingsOutDependencies = {
+export type RecordCropMovesDependencies = {
   bedRepository: BedRepository;
   cultivationLogEntryRepository: CultivationLogEntryRepository;
   locationRepository: LocationRepository;
@@ -23,21 +22,19 @@ export type RecordPrickingsOutDependencies = {
   unitOfWork: UnitOfWork;
 };
 
-type PrickingOutGroup = {
-  readonly fromBedId: string;
-  readonly toBedId: string;
-  readonly date: CalendarDate;
-  readonly crops: PrickedOutCrop[];
+type CropMoveGroup = Pick<
+  LoggedCropMove,
+  'fromBedId' | 'toBedId' | 'toSeedbed'
+> & {
+  readonly crops: LoggedCropMove[];
 };
 
-function groupPrickingsOut(
-  crops: readonly PrickedOutCrop[],
-  fallbackDate: CalendarDate
-): Map<string, PrickingOutGroup> {
-  const groups = new Map<string, PrickingOutGroup>();
+function groupCropMoves(
+  crops: readonly LoggedCropMove[]
+): Map<string, CropMoveGroup> {
+  const groups = new Map<string, CropMoveGroup>();
   for (const crop of crops) {
-    const cropDate = crop.on ?? fallbackDate;
-    const key = `${crop.fromBedId}:${crop.toBedId}:${cropDate.toString()}`;
+    const key = `${crop.fromBedId}:${crop.toBedId}:${crop.plantId}`;
     const group = groups.get(key);
     if (group) {
       group.crops.push(crop);
@@ -45,7 +42,7 @@ function groupPrickingsOut(
       groups.set(key, {
         fromBedId: crop.fromBedId,
         toBedId: crop.toBedId,
-        date: cropDate,
+        toSeedbed: crop.toSeedbed,
         crops: [crop]
       });
     }
@@ -89,23 +86,21 @@ function originPlaceFields(place?: LogPlace): OriginPlaceFields {
   };
 }
 
-function buildPrickingOutEntry(
-  group: PrickingOutGroup,
-  ownerId: string,
-  actor: string,
-  at: Date,
+function buildCropMoveEntry(
+  group: CropMoveGroup,
+  { ownerId, actor, at, on }: CropMoveReport,
   places: ReadonlyMap<string, LogPlace>
 ): CultivationLogEntry {
   return CultivationLogEntry.recordAutomatic({
     id: randomCultivationLogEntryId(),
     userId: createUserId(ownerId),
-    type: 'prickingOut',
+    type: group.toSeedbed ? 'prickingOut' : 'transplant',
     bedId: createBedId(group.toBedId),
     bedChange: {
       fromBedId: group.fromBedId,
       toBedId: group.toBedId
     },
-    date: group.date,
+    date: on,
     crops: group.crops.map((c) => ({
       plantInstanceId: c.id,
       plantId: c.plantId
@@ -117,7 +112,7 @@ function buildPrickingOutEntry(
   });
 }
 
-export class RecordPrickingsOut implements PrickingOutLog {
+export class RecordCropMoves implements CropMoveLog {
   private readonly bedRepository: BedRepository;
   private readonly cultivationLogEntryRepository: CultivationLogEntryRepository;
   private readonly locationRepository: LocationRepository;
@@ -130,7 +125,7 @@ export class RecordPrickingsOut implements PrickingOutLog {
     locationRepository,
     eventBus,
     unitOfWork
-  }: RecordPrickingsOutDependencies) {
+  }: RecordCropMovesDependencies) {
     this.bedRepository = bedRepository;
     this.cultivationLogEntryRepository = cultivationLogEntryRepository;
     this.locationRepository = locationRepository;
@@ -138,11 +133,10 @@ export class RecordPrickingsOut implements PrickingOutLog {
     this.unitOfWork = unitOfWork;
   }
 
-  async record(report: PrickingOutReport): Promise<void> {
+  async record(report: CropMoveReport): Promise<void> {
     if (report.crops.length === 0) return;
 
-    const { ownerId, actor, at, on } = report;
-    const groups = groupPrickingsOut(report.crops, on);
+    const groups = groupCropMoves(report.crops);
     const bedIds = [
       ...new Set([...groups.values()].flatMap((g) => [g.fromBedId, g.toBedId]))
     ];
@@ -152,11 +146,11 @@ export class RecordPrickingsOut implements PrickingOutLog {
         locationRepository: this.locationRepository
       },
       bedIds,
-      ownerId
+      report.ownerId
     );
 
     const entries = [...groups.values()].map((group) =>
-      buildPrickingOutEntry(group, ownerId, actor, at, places)
+      buildCropMoveEntry(group, report, places)
     );
     const events = entries.flatMap((entry) => entry.pullDomainEvents());
 
