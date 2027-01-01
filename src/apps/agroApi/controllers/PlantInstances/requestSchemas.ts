@@ -7,6 +7,7 @@ import {
   type RemovalReason,
   STAY_END_REASONS
 } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { NURSERY_NAME_MAX_LENGTH } from '../../../../Contexts/Agro/PlantInstances/domain/value-objects/index.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
   dayRangeField,
@@ -37,15 +38,19 @@ const coordinatesSchema = z.object({
 
 const cropGrowthStatusSchema = z.enum(CropGrowthStatus);
 
+const nurserySchema = z.string().trim().min(1).max(NURSERY_NAME_MAX_LENGTH);
+
 const boughtSeedlingPlacementSchema = z.object({
   plantedAt: z.iso.date(),
-  sownAtEstimated: z.boolean().exactOptional()
+  sownAtEstimated: z.boolean().exactOptional(),
+  nursery: nurserySchema.exactOptional()
 });
 
 const boughtSeedlingChangeSchema = z
   .object({
     plantedAt: z.iso.date().exactOptional(),
-    sownAtEstimated: z.boolean().exactOptional()
+    sownAtEstimated: z.boolean().exactOptional(),
+    nursery: nurserySchema.nullable().exactOptional()
   })
   .nullable();
 

@@ -2,6 +2,7 @@ import { deepFreeze } from '../../../../../shared/domain/utils/deepFreeze.js';
 import { requireOneOf } from '../../../../../shared/domain/utils/requireOneOf.js';
 import type { AnomalyCategory } from '../../../Anomalies/domain/entities/types/AnomalyCategory.js';
 import { type BedId, createBedId } from '../../../Beds/domain/BedId.js';
+import { nurseryName } from '../../../PlantInstances/domain/value-objects/index.js';
 import {
   type CultivationLogDetails,
   type CultivationLogDetailsByType,
@@ -27,7 +28,8 @@ import {
   identifierAt,
   rejectField,
   rejectUnknownKeys,
-  slugAt
+  slugAt,
+  textAt
 } from './fieldChecks.js';
 import { productOf } from './loggedProduct.js';
 import { amountOf, concentrationOf, positiveQuantity } from './quantities.js';
@@ -158,7 +160,14 @@ const DETAILS_BY_TYPE: {
   },
   thinning: WITHOUT_DETAILS,
   prickingOut: BED_CHANGE,
-  sowing: WITHOUT_DETAILS
+  sowing: WITHOUT_DETAILS,
+  seedlingPlanting: {
+    keys: ['nursery'],
+    parse: (given) =>
+      optionalDetail(given, 'nursery', (value, path) =>
+        nurseryName(textAt(value, path), path)
+      )
+  }
 };
 
 // No target describes a disorder, so a treatment against one keeps whichever
@@ -203,6 +212,12 @@ export class LoggedWork {
     const details = this.parsedDetails;
 
     return 'anomalySlug' in details ? details.anomalySlug : undefined;
+  }
+
+  get nursery(): string | undefined {
+    const details = this.parsedDetails;
+
+    return 'nursery' in details ? details.nursery : undefined;
   }
 
   get bedChange(): { fromBedId: BedId; toBedId: BedId } | undefined {

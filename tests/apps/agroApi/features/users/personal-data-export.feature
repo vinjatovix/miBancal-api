@@ -384,6 +384,87 @@ Feature: Personal data export
       | edits           |
       | no longer edits |
 
+  Scenario: The owner exports the nursery of a bought seedling in the crop and in its planting
+    Given today is "2026-06-10"
+    And a family exists
+    And a plant with min spacing 1 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" planted these bought seedlings:
+      | name  | bed   | plantedAt  | nursery           |
+      | fresa | Norte | 2026-06-08 | Vivero del barrio |
+    And the planting of the crop "fresa" is called "plantacion"
+    And the gardener "lucia" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the export entry "fresa" of section "crops" should contain
+      """
+      { "boughtSeedling": { "plantedAt": "2026-06-08", "nursery": "Vivero del barrio" } }
+      """
+    And the export entry "plantacion" of section "cultivationLogEntries" should contain
+      """
+      { "scope": "crops", "type": "seedlingPlanting", "date": "2026-06-08", "details": { "nursery": "Vivero del barrio" }, "plantInstanceIds": ["<fresa>"] }
+      """
+
+  Scenario: An editor exports the planting they recorded, with its nursery
+    Given today is "2026-06-10"
+    And a family exists
+    And a plant with min spacing 1 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "marta" planted these bought seedlings:
+      | name  | bed   | plantedAt  | nursery           |
+      | fresa | Norte | 2026-06-08 | Vivero del barrio |
+    And the gardener "lucia" planted these bought seedlings:
+      | name | bed   | plantedAt  | nursery |
+      | otra | Norte | 2026-06-08 | Mercado |
+    And the planting of the crop "fresa" is called "plantacion"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the export section "sharedCultivationLogEntries" should list in order "plantacion"
+    And the export entry "plantacion" of section "sharedCultivationLogEntries" should contain
+      """
+      { "type": "seedlingPlanting", "date": "2026-06-08", "details": { "nursery": "Vivero del barrio" } }
+      """
+    And the export section "sharedCultivationLogEntries" should contain none of the texts "Mercado"
+
+  Scenario Outline: A person who <access> a garden exports the nursery that the owner wrote later in their planting
+    Given today is "2026-06-10"
+    And a family exists
+    And a plant with min spacing 1 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "marta" planted these bought seedlings:
+      | name  | count | bed   | plantedAt  |
+      | fresa | 6     | Norte | 2026-06-08 |
+    And the gardener "lucia" later named "Vivero del barrio" as the nursery of the crops "fresa"
+    And the planting of the crop "fresa1" is called "plantacion"
+    And the gardener "marta" <access> the location "Huerta"
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/users/me/export"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the export section "sharedCultivationLogEntries" should list in order "plantacion"
+    And the export entry "plantacion" of section "sharedCultivationLogEntries" should contain
+      """
+      { "type": "seedlingPlanting", "date": "2026-06-08", "details": { "nursery": "Vivero del barrio" } }
+      """
+    And the export section "sharedCultivationLogEntries" should contain none of the texts "lucia, Huerta, Norte"
+
+    Examples:
+      | access          |
+      | edits           |
+      | no longer edits |
+
   Scenario: What an editor planned for crops that left the shared garden is still theirs, with the bed and the crops of now
     Given a family exists
     And a plant with min spacing 10 exists

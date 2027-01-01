@@ -113,6 +113,10 @@ export type SoilPreparationDetails = {
   method?: SoilPreparationMethod;
 };
 
+export type SeedlingPlantingDetails = {
+  nursery?: string;
+};
+
 export type NoDetails = Record<string, never>;
 
 export type CultivationLogDetailsByType = {
@@ -131,6 +135,7 @@ export type CultivationLogDetailsByType = {
   thinning: NoDetails;
   prickingOut: TransplantDetails;
   sowing: NoDetails;
+  seedlingPlanting: SeedlingPlantingDetails;
 };
 
 export type CultivationLogDetails =

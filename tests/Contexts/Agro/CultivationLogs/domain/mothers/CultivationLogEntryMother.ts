@@ -75,6 +75,7 @@ const minimumDetails = (): DetailsOfEveryType => ({
   thinning: {},
   prickingOut: { fromBedId: randomBedId(), toBedId: randomBedId() },
   sowing: {},
+  seedlingPlanting: {},
   handover: { direction: 'arrival' }
 });
 
@@ -93,6 +94,7 @@ const fullDetails = (): DetailsOfEveryType => ({
   harvest: { yieldGrams: 1250.5 },
   mulching: { material: 'straw' },
   soilPreparation: { method: 'loosening' },
+  seedlingPlanting: { nursery: CultivationLogEntryMother.NURSERY },
   treatment: {
     target: 'pest',
     product: {
@@ -151,6 +153,15 @@ const cropFieldsOf = (
   }
 };
 
+const namingItsCrops = (overrides: EntryOverrides): EntryOverrides => ({
+  ...(overrides.cropsSnapshot && {
+    plantInstanceIds: overrides.cropsSnapshot.map(
+      ({ plantInstanceId }) => plantInstanceId
+    )
+  }),
+  ...overrides
+});
+
 const namesASpecies = (
   { type, scope }: EntryKind,
   level: DetailLevel
@@ -171,6 +182,7 @@ export class CultivationLogEntryMother {
   static readonly RECORDED_AT = new Date('2026-12-10T18:20:00.000Z');
   static readonly GARDEN_INPUT_SLUG = 'neem-oil';
   static readonly ANOMALY_SLUG = 'aphids';
+  static readonly NURSERY = 'Vivero del barrio';
   static readonly AUTHOR = 'logging-gardener';
 
   static readonly KINDS: readonly EntryKind[] = [
@@ -326,14 +338,21 @@ export class CultivationLogEntryMother {
   static sowing(overrides: EntryOverrides = {}): CultivationLogEntry {
     return CultivationLogEntryMother.of(
       { type: 'sowing', scope: 'crops' },
+      namingItsCrops(overrides)
+    );
+  }
+
+  static seedlingPlanting({
+    nursery,
+    ...overrides
+  }: EntryOverrides & { nursery?: string } = {}): CultivationLogEntry {
+    return CultivationLogEntryMother.of(
+      { type: 'seedlingPlanting', scope: 'crops' },
       {
-        ...(overrides.cropsSnapshot && {
-          plantInstanceIds: overrides.cropsSnapshot.map(
-            ({ plantInstanceId }) => plantInstanceId
-          )
-        }),
-        ...overrides
-      }
+        ...(nursery !== undefined && { details: { nursery } }),
+        ...namingItsCrops(overrides)
+      },
+      'minimum'
     );
   }
 

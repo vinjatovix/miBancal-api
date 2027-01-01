@@ -18,11 +18,11 @@ import {
 } from '../../../Locations/domain/services/canvasRules.js';
 import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type {
-  SowingLog,
-  SowingReport
-} from '../../../PlantInstances/application/interfaces/SowingLog.js';
+  CropStartLog,
+  CropStartReport
+} from '../../../PlantInstances/application/interfaces/CropStartLog.js';
 import type { SeedLotLookup } from '../../../PlantInstances/application/queries/index.js';
-import { sowingChangesOf } from '../../../PlantInstances/application/services/sowingChangesOf.js';
+import { cropStartChangesOf } from '../../../PlantInstances/application/services/cropStartChangesOf.js';
 import type { PlantInstance } from '../../../PlantInstances/domain/entities/PlantInstance.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { sowCropCopies } from '../../../PlantInstances/domain/services/sowCropCopies.js';
@@ -47,7 +47,7 @@ export type CopyBedDependencies = {
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
   clock: () => Date;
-  sowingLog: SowingLog;
+  cropStartLog: CropStartLog;
 };
 
 export type CopyBedResult = {
@@ -72,7 +72,7 @@ export class CopyBed {
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
   private readonly clock: () => Date;
-  private readonly sowingLog: SowingLog;
+  private readonly cropStartLog: CropStartLog;
 
   constructor({
     gardenAccess,
@@ -83,7 +83,7 @@ export class CopyBed {
     seedLotLookup,
     unitOfWork,
     clock,
-    sowingLog
+    cropStartLog
   }: CopyBedDependencies) {
     this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
@@ -93,7 +93,7 @@ export class CopyBed {
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
     this.clock = clock;
-    this.sowingLog = sowingLog;
+    this.cropStartLog = cropStartLog;
   }
 
   async execute(
@@ -131,8 +131,9 @@ export class CopyBed {
       ownerId,
       actor: user.username,
       at,
-      crops: sowingChangesOf(
-        copiesWithCrops.flatMap(({ crops }) => crops.map((crop) => ({ crop })))
+      crops: cropStartChangesOf(
+        copiesWithCrops.flatMap(({ crops }) => crops.map((crop) => ({ crop }))),
+        at
       )
     });
 
@@ -353,7 +354,7 @@ export class CopyBed {
     originalBed: Bed,
     location: Location,
     copiesWithCrops: Array<{ bed: Bed; crops: PlantInstance[] }>,
-    sowingReport: SowingReport
+    startReport: CropStartReport
   ): Promise<void> {
     await this.unitOfWork.run(async () => {
       await this.bedRepository.confirmVersion(
@@ -372,8 +373,8 @@ export class CopyBed {
       if (allCrops.length > 0) {
         await this.plantInstanceRepository.saveMany(allCrops);
       }
-      if (sowingReport.crops.length > 0) {
-        await this.sowingLog.follow(sowingReport);
+      if (startReport.crops.length > 0) {
+        await this.cropStartLog.follow(startReport);
       }
     });
   }

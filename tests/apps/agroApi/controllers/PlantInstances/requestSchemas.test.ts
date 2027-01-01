@@ -40,20 +40,28 @@ const errorsOf = async (
   return (error as HttpError).errors ?? {};
 };
 
-const parsedQuery = async <S extends RequestSchemas>(
-  schemas: S,
+const validated = async (
+  schemas: RequestSchemas,
   parts: RequestParts
-): Promise<unknown> => {
+): Promise<Record<string, unknown>> => {
   const { res } = buildResponse();
 
   await expect(
     runWithValidation(schemas, buildRequest(parts), res)
   ).resolves.toBeUndefined();
 
-  const validated: Record<string, unknown> = getValidatedRequest(res, schemas);
-
-  return validated.query;
+  return getValidatedRequest(res, schemas);
 };
+
+const parsedQuery = async (
+  schemas: RequestSchemas,
+  parts: RequestParts
+): Promise<unknown> => (await validated(schemas, parts)).query;
+
+const parsedBody = async (
+  schemas: RequestSchemas,
+  parts: RequestParts
+): Promise<unknown> => (await validated(schemas, parts)).body;
 
 const UNKNOWN_FIELD = 'Unknown field';
 const CROP_ID = '0b5d1c3e-8f1a-4c2b-9d3e-7a6b5c4d3e2f';
@@ -315,11 +323,11 @@ describe('plant instance request schemas', () => {
       const errors = await errorsOf(placePlantInstanceRequest, {
         body: {
           ...sowing,
-          boughtSeedling: { plantedAt: '2026-05-10', nursery: 'Local' }
+          boughtSeedling: { plantedAt: '2026-05-10', price: '2' }
         }
       });
 
-      expect(errors).toEqual({ 'boughtSeedling.nursery': UNKNOWN_FIELD });
+      expect(errors).toEqual({ 'boughtSeedling.price': UNKNOWN_FIELD });
     });
 
     it('refuses a cleared record', async () => {
@@ -328,6 +336,66 @@ describe('plant instance request schemas', () => {
       });
 
       expect(errors).toHaveProperty(['boughtSeedling']);
+    });
+  });
+
+  describe('nursery name of a bought seedling', () => {
+    const params = { id: cropId };
+    const recordOf = (nursery: unknown) => ({
+      plantedAt: '2026-05-10',
+      nursery
+    });
+    const placing = (nursery: unknown): RequestParts => ({
+      body: {
+        ...placement,
+        sownAt: '2026-03-25',
+        boughtSeedling: recordOf(nursery)
+      }
+    });
+    const updating = (nursery: unknown): RequestParts => ({
+      params,
+      body: { boughtSeedling: recordOf(nursery) }
+    });
+
+    it('trims the name on a placement', async () => {
+      await expect(
+        parsedBody(placePlantInstanceRequest, placing('  Vivero del barrio '))
+      ).resolves.toHaveProperty('boughtSeedling.nursery', 'Vivero del barrio');
+    });
+
+    it('trims the name on an update', async () => {
+      await expect(
+        parsedBody(updatePlantInstanceRequest, updating('  Vivero del barrio '))
+      ).resolves.toHaveProperty('boughtSeedling.nursery', 'Vivero del barrio');
+    });
+
+    it.each(['v'.repeat(101), '', '   '])(
+      'refuses the name "%s" on a placement and on an update',
+      async (nursery) => {
+        const placed = await errorsOf(
+          placePlantInstanceRequest,
+          placing(nursery)
+        );
+        const updated = await errorsOf(
+          updatePlantInstanceRequest,
+          updating(nursery)
+        );
+
+        expect(Object.keys(placed)).toEqual(['boughtSeedling.nursery']);
+        expect(Object.keys(updated)).toEqual(['boughtSeedling.nursery']);
+      }
+    );
+
+    it('accepts a cleared name on an update', async () => {
+      await expect(
+        parsedBody(updatePlantInstanceRequest, updating(null))
+      ).resolves.toHaveProperty('boughtSeedling.nursery', null);
+    });
+
+    it('refuses a cleared name on a placement', async () => {
+      const errors = await errorsOf(placePlantInstanceRequest, placing(null));
+
+      expect(Object.keys(errors)).toEqual(['boughtSeedling.nursery']);
     });
   });
 
@@ -373,10 +441,10 @@ describe('plant instance request schemas', () => {
     it('refuses an unknown field inside the change', async () => {
       const errors = await errorsOf(updatePlantInstanceRequest, {
         params,
-        body: { boughtSeedling: { nursery: 'Local' } }
+        body: { boughtSeedling: { price: '2' } }
       });
 
-      expect(errors).toEqual({ 'boughtSeedling.nursery': UNKNOWN_FIELD });
+      expect(errors).toEqual({ 'boughtSeedling.price': UNKNOWN_FIELD });
     });
   });
 

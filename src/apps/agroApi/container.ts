@@ -15,8 +15,8 @@ import { anomalyPersistenceMapper } from '../../Contexts/Agro/Anomalies/mappers/
 import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { userBookmarksPersistenceMapper } from '../../Contexts/Agro/Bookmarks/mappers/userBookmarksPersistenceMapper.js';
 import { RecordCropMoves } from '../../Contexts/Agro/CultivationLogs/application/services/RecordCropMoves.js';
+import { RecordCropStarts } from '../../Contexts/Agro/CultivationLogs/application/services/RecordCropStarts.js';
 import { RecordHandover } from '../../Contexts/Agro/CultivationLogs/application/services/RecordHandover.js';
-import { RecordSowings } from '../../Contexts/Agro/CultivationLogs/application/services/RecordSowings.js';
 import { RecordThinnings } from '../../Contexts/Agro/CultivationLogs/application/services/RecordThinnings.js';
 import { cultivationLogEntryPersistenceMapper } from '../../Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import { familyPersistenceMapper } from '../../Contexts/Agro/Families/mappers/familyPersistenceMapper.js';
@@ -126,7 +126,7 @@ export function buildExplicitRegistrations({
     cropMoveFollower: asClass(RemindersFollowCrops).singleton(),
     cropMoveLog: asClass(RecordCropMoves).singleton(),
     handoverLog: asClass(RecordHandover).singleton(),
-    sowingLog: asClass(RecordSowings).singleton(),
+    cropStartLog: asClass(RecordCropStarts).singleton(),
     thinningLog: asClass(RecordThinnings).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
     affectedPlantsReader: aliasTo('plantReadRepository'),

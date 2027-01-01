@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type { PlantInstance } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
   CropEndReason,
@@ -102,6 +104,9 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives
   ): Promise<WriteOutcome> {
+    if (isDeepStrictEqual(current, updated)) {
+      return Promise.resolve('unchanged');
+    }
     this.storage.set(
       updated.id,
       plantInstanceDomainMapper.fromPrimitives({

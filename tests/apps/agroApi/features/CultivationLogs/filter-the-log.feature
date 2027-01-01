@@ -39,6 +39,8 @@ Feature: Find the work done on one bed, on one crop or of one kind
       | tomato thinning | thinning        | crops    | 2026-12-11 | North |      | T1, T2 |
       | tomato pricking | prickingOut     | crops    | 2026-12-12 | North |      | T1, T2 |
       | tomato sowing   | sowing          | crops    | 2026-12-13 | North |      | T1, T2 |
+      | tomato planting | seedlingPlanting | crops   | 2026-12-14 | North |      | T1, T2 |
+      | tomato move     | transplant      | instance | 2026-12-15 | North | T1   |        |
     When I send a GET user request to "/api/v1/cultivation-log-entries?<filter>"
     Then the response status code should be 200
     And response matches OpenAPI contract
@@ -53,6 +55,8 @@ Feature: Find the work done on one bed, on one crop or of one kind
       | thinning alone        | filter[type][eq]=thinning                                                            | tomato thinning                                                                                 |
       | prickingOut alone     | filter[type][eq]=prickingOut                                                         | tomato pricking                                                                                 |
       | sowing alone          | filter[type][eq]=sowing                                                              | tomato sowing                                                                                   |
+      | seedlings alone       | filter[type][eq]=seedlingPlanting | tomato planting |
+      | every planting out    | filter[type][in]=transplant,seedlingPlanting | tomato move,tomato planting |
       | new kinds together    | filter[type][in]=weeding,mulching,staking,soilPreparation,thinning,prickingOut,sowing | tomato sowing,tomato pricking,tomato thinning,soil prep,tomato staking,bed mulching,bed weeding |
       | old and new together  | filter[type][in]=watering,weeding,sowing                                             | tomato sowing,bed weeding,north watering                                                        |
 

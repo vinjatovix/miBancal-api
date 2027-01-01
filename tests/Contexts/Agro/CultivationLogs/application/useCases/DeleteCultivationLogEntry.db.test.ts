@@ -222,4 +222,18 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
       expect(await garden.everythingStored()).toEqual(before);
     });
   });
+
+  it('leaves the crops of a planting as they are, version included', async () => {
+    const garden = await StoredSowingGarden.in(context);
+    const bed = await garden.addBed();
+    await garden.place(bed, garden.boughtItems(2, '2026-06-10'));
+    const before = await garden.everythingStored();
+    const [planting] = await garden.plantings();
+
+    await garden.delete({ id: planting?.id ?? '' });
+
+    expect(await garden.plantings()).toEqual([]);
+    const [beds, crops] = await garden.everythingStored();
+    expect([beds, crops]).toEqual(before.slice(0, 2));
+  });
 });

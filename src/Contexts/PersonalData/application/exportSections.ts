@@ -130,10 +130,12 @@ const toArrivalExport = ({
 
 const toBoughtSeedlingExport = ({
   plantedAt,
-  sownAtEstimated
+  sownAtEstimated,
+  nursery
 }: BoughtSeedlingPrimitives): BoughtSeedlingPrimitives => ({
   plantedAt,
-  ...optional('sownAtEstimated', sownAtEstimated)
+  ...optional('sownAtEstimated', sownAtEstimated),
+  ...optional('nursery', nursery)
 });
 
 const toTransplantExport = (
@@ -356,7 +358,8 @@ const LOG_DETAILS_EXPORTS: {
   soilPreparation: ({ method }) => optional('method', method),
   thinning: () => ({}),
   prickingOut: ({ fromBedId, toBedId }) => ({ fromBedId, toBedId }),
-  sowing: () => ({})
+  sowing: () => ({}),
+  seedlingPlanting: ({ nursery }) => optional('nursery', nursery)
 };
 
 const toLogDetailsExport = <T extends CultivationLogType>(

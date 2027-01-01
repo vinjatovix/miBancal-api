@@ -10,17 +10,18 @@ import type { GardenReach } from '../../../LocationSharing/domain/GardenReach.js
 import type { GardenAuthor } from '../../../shared/domain/GardenAuthor.js';
 import type { CultivationLogEntry } from '../../domain/entities/CultivationLogEntry.js';
 import type { CultivationLogPage } from '../../domain/entities/CultivationLogPage.js';
-import type {
-  CultivationLogDirection,
-  CultivationLogFilter,
-  CultivationLogPageQuery,
-  CultivationLogPosition,
-  CultivationLogType
+import {
+  CROP_START_LOG_TYPES,
+  type CultivationLogDirection,
+  type CultivationLogFilter,
+  type CultivationLogPageQuery,
+  type CultivationLogPosition,
+  type CultivationLogType
 } from '../../domain/entities/types/index.js';
 import type {
   CultivationLogEntryRepository,
-  SowingsQuery,
-  SowingWrites
+  CropStartsQuery,
+  CropStartWrites
 } from '../../domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { CultivationLogEntryPersistenceMapper } from '../../mappers/interfaces/CultivationLogEntryPersistenceMapper.js';
 import type { MongoCultivationLogEntryDocument } from './types/MongoCultivationLogEntryDocument.js';
@@ -253,16 +254,16 @@ export class MongoCultivationLogEntryRepository
     return documents.map((document) => this.toEntry(document));
   }
 
-  async findSowings({
+  async findCropStarts({
     userId,
     bedIds,
     days
-  }: SowingsQuery): Promise<CultivationLogEntry[]> {
+  }: CropStartsQuery): Promise<CultivationLogEntry[]> {
     const documents = await this.collection()
       .find<MongoCultivationLogEntryDocument>(
         {
           userId: toMongoId(userId),
-          type: 'sowing' satisfies CultivationLogType,
+          type: { $in: [...CROP_START_LOG_TYPES] },
           bedId: { $in: bedIds.map((id) => toMongoId(id)) },
           date: { $in: [...new Set(days)] }
         },
@@ -273,11 +274,11 @@ export class MongoCultivationLogEntryRepository
     return documents.map((document) => this.toEntry(document));
   }
 
-  async writeSowings({
+  async writeCropStarts({
     created,
     changed,
     deleted
-  }: SowingWrites): Promise<void> {
+  }: CropStartWrites): Promise<void> {
     await this.createMany(created);
     const operations: AnyBulkWriteOperation<
       Document & { _id: string | Binary }

@@ -26,7 +26,7 @@ describe('boughtSeedlingAfter', () => {
     expect(boughtSeedlingAfter(null, undefined)).toBeUndefined();
   });
 
-  it.each([{}, { sownAtEstimated: true }])(
+  it.each([{}, { sownAtEstimated: true }, { nursery: 'Vivero del barrio' }])(
     'refuses to convert a crop sown in place with %o on the planting day',
     (change) => {
       expect(() => boughtSeedlingAfter(change, undefined)).toThrow(
@@ -78,6 +78,61 @@ describe('boughtSeedlingAfter', () => {
     expect(boughtSeedlingAfter({}, estimated)?.toPrimitives()).toEqual({
       plantedAt: '2026-05-10',
       sownAtEstimated: true
+    });
+  });
+
+  describe('with a nursery name', () => {
+    const named = PlantInstanceMother.seedlingRecord(
+      '2026-05-10',
+      false,
+      'Vivero del barrio'
+    );
+
+    it('keeps the name when only the planting day changes', () => {
+      expect(
+        boughtSeedlingAfter(
+          { plantedAt: day('2026-05-12') },
+          named
+        )?.toPrimitives()
+      ).toEqual({ plantedAt: '2026-05-12', nursery: 'Vivero del barrio' });
+    });
+
+    it('removes only the name when it is cleared', () => {
+      const primitives = boughtSeedlingAfter(
+        { nursery: null },
+        named
+      )?.toPrimitives();
+
+      expect(primitives).toEqual({ plantedAt: '2026-05-10' });
+      expect(primitives).not.toHaveProperty('nursery');
+    });
+
+    it('replaces the name with another one', () => {
+      expect(
+        boughtSeedlingAfter({ nursery: 'Semillas Ana' }, named)?.toPrimitives()
+      ).toEqual({ plantedAt: '2026-05-10', nursery: 'Semillas Ana' });
+    });
+
+    it('removes the name together with the record', () => {
+      expect(boughtSeedlingAfter(null, named)).toBeUndefined();
+    });
+
+    it('converts a crop sown in place with its planting day and name', () => {
+      expect(
+        boughtSeedlingAfter(
+          { plantedAt: day('2026-05-10'), nursery: 'Vivero del barrio' },
+          undefined
+        )?.toPrimitives()
+      ).toEqual({ plantedAt: '2026-05-10', nursery: 'Vivero del barrio' });
+    });
+
+    it('converts a crop sown in place without a name when it is sent cleared', () => {
+      expect(
+        boughtSeedlingAfter(
+          { plantedAt: day('2026-05-10'), nursery: null },
+          undefined
+        )?.toPrimitives()
+      ).not.toHaveProperty('nursery');
     });
   });
 });

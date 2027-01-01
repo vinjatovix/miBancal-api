@@ -798,10 +798,10 @@ describe('MongoCultivationLogEntryRepository', () => {
       await createAll(sowings);
       const { entries: firstPage, next } = await pageOf(userId, { limit: 2 });
 
-      await repository.writeSowings({
+      await repository.writeCropStarts({
         created: [],
         changed: sowings.map((entry) =>
-          entry.sowingOf(entry.cropsSnapshot.slice(1))
+          entry.withCrops(entry.cropsSnapshot.slice(1))
         ),
         deleted: []
       });
@@ -2003,8 +2003,18 @@ describe('MongoCultivationLogEntryRepository', () => {
         ...overrides
       });
 
-    it('reads in one query those of the owner in the beds and on the days', async () => {
+    const planting = (overrides: EntryOverrides = {}): CultivationLogEntry =>
+      CultivationLogEntryMother.seedlingPlanting({
+        userId,
+        bedId,
+        date: FIRST_DAY,
+        ...overrides
+      });
+
+    it('reads in one query those of the owner in the beds and on the days, with the plantings', async () => {
       const wanted = [
+        planting(),
+        planting({ bedId: otherBedId, date: LAST_DAY }),
         sowing(),
         sowing({ date: LAST_DAY }),
         sowing({ bedId: otherBedId })
@@ -2014,12 +2024,21 @@ describe('MongoCultivationLogEntryRepository', () => {
         sowing({ date: '2026-11-04' }),
         sowing({ bedId: randomBedId() }),
         sowing({ userId: randomUserId() }),
-        CultivationLogEntryMother.forCrops({ userId, bedId, date: FIRST_DAY })
+        planting({ date: '2026-11-04' }),
+        planting({ bedId: randomBedId() }),
+        planting({ userId: randomUserId() }),
+        CultivationLogEntryMother.forCrops({ userId, bedId, date: FIRST_DAY }),
+        ...(['thinning', 'transplant', 'prickingOut'] as const).map((type) =>
+          CultivationLogEntryMother.of(
+            { type, scope: 'crops' },
+            { userId, bedId, date: FIRST_DAY }
+          )
+        )
       ]);
       const find = jest.spyOn(Collection.prototype, 'find');
 
       try {
-        const found = await repository.findSowings({
+        const found = await repository.findCropStarts({
           userId,
           bedIds: [bedId, otherBedId],
           days: [FIRST_DAY, LAST_DAY]
@@ -2082,7 +2101,7 @@ describe('MongoCultivationLogEntryRepository', () => {
       const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
         'cultivation_log_entries',
         () =>
-          repository.findSowings({
+          repository.findCropStarts({
             userId,
             bedIds: [bedId, otherBedId],
             days: [FIRST_DAY, LAST_DAY]
@@ -2106,10 +2125,10 @@ describe('MongoCultivationLogEntryRepository', () => {
       const deleted = sowing();
       await createAll([first, second, deleted]);
       const changed = [first, second].map((entry) =>
-        entry.sowingOf(entry.cropsSnapshot.slice(1))
+        entry.withCrops(entry.cropsSnapshot.slice(1))
       );
 
-      await repository.writeSowings({
+      await repository.writeCropStarts({
         created: [created],
         changed,
         deleted: [deleted]
@@ -2126,11 +2145,11 @@ describe('MongoCultivationLogEntryRepository', () => {
       'fails when an entry to be %s is no longer the one that was read',
       async (operation) => {
         const read = sowing();
-        const newer = read.sowingOf(read.cropsSnapshot.slice(1));
+        const newer = read.withCrops(read.cropsSnapshot.slice(1));
         await repository.create(newer);
 
         await expect(
-          repository.writeSowings({
+          repository.writeCropStarts({
             created: [],
             changed: [],
             deleted: [],
@@ -2143,7 +2162,11 @@ describe('MongoCultivationLogEntryRepository', () => {
     );
 
     it('writes nothing without changes', async () => {
-      await repository.writeSowings({ created: [], changed: [], deleted: [] });
+      await repository.writeCropStarts({
+        created: [],
+        changed: [],
+        deleted: []
+      });
 
       expect(await repository.findAllOwnedBy(userId)).toEqual([]);
     });

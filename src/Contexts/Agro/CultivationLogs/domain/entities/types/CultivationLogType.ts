@@ -19,11 +19,18 @@ export type ReportableLogType = (typeof REPORTABLE_LOG_TYPES)[number];
 export const AUTOMATIC_CROP_SET_LOG_TYPES = [
   'thinning',
   'prickingOut',
-  'sowing'
+  'sowing',
+  'seedlingPlanting'
 ] as const;
 
 export type AutomaticCropSetLogType =
   (typeof AUTOMATIC_CROP_SET_LOG_TYPES)[number];
+
+/** They say how a crop began, and follow it when it is corrected. */
+export const CROP_START_LOG_TYPES = [
+  'sowing',
+  'seedlingPlanting'
+] as const satisfies readonly AutomaticCropSetLogType[];
 
 export const CULTIVATION_LOG_TYPES = [
   ...REPORTABLE_LOG_TYPES,

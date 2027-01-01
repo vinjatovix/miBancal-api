@@ -167,6 +167,7 @@ export class CultivationLogEntry
     type,
     date,
     bedChange,
+    nursery,
     crops,
     ...props
   }: AutomaticWork): CultivationLogEntry {
@@ -177,7 +178,8 @@ export class CultivationLogEntry
         bedId: props.bedId,
         plantInstanceIds: idsOf(crops),
         date,
-        bedChange
+        bedChange,
+        nursery
       }),
       cropsSnapshot: crops
     });
@@ -271,6 +273,10 @@ export class CultivationLogEntry
     return this.props.reported.work.anomalySlug;
   }
 
+  get nursery(): string | undefined {
+    return this.props.reported.work.nursery;
+  }
+
   get notes(): string | undefined {
     return this.props.reported.notes;
   }
@@ -323,16 +329,11 @@ export class CultivationLogEntry
     return isOriginShared ? complete : (this.arrival() ?? complete);
   }
 
-  /** The same sowing with other crops, as when one of them is corrected. */
-  sowingOf(crops: readonly CropSnapshot[]): CultivationLogEntry {
+  /** The same work on other crops, as when one of them is corrected. */
+  withCrops(crops: readonly CropSnapshot[]): CultivationLogEntry {
     return new CultivationLogEntry({
       ...this.props,
-      reported: ReportedWork.ofAutomatic({
-        type: 'sowing',
-        bedId: this.bedId,
-        plantInstanceIds: idsOf(crops),
-        date: this.date
-      }),
+      reported: this.props.reported.onCrops(this.bedId, idsOf(crops)),
       cropsSnapshot: crops,
       version: this.version + 1
     });

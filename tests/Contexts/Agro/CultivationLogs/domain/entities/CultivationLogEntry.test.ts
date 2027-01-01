@@ -777,9 +777,12 @@ describe('CultivationLogEntry', () => {
   });
 
   describe('the work that another action writes', () => {
+    const NURSERY = CultivationLogEntryMother.NURSERY;
+
     const written = (
       type: AutomaticWork['type'],
-      count: number
+      count: number,
+      nursery?: string
     ): CultivationLogEntry => {
       const plantId = randomPlantId();
       const bedChange = { fromBedId: randomBedId(), toBedId: randomBedId() };
@@ -791,6 +794,7 @@ describe('CultivationLogEntry', () => {
         bedId: createBedId(bedChange.toBedId),
         date: CalendarDate.parse(CultivationLogEntryMother.DEFAULT_DAY, 'date'),
         ...((type === 'transplant' || type === 'prickingOut') && { bedChange }),
+        nursery,
         crops: Array.from({ length: count }, () => ({
           plantInstanceId: randomPlantInstanceId(),
           plantId
@@ -847,7 +851,58 @@ describe('CultivationLogEntry', () => {
       ]);
     });
 
-    it.each(['sowing', 'thinning'] as const)(
+    it.each(['sowing', 'prickingOut'] as const)(
+      'keeps everything else of a %s when its crops change, and announces nothing',
+      (type) => {
+        const entry = written(type, 3);
+        const crops = entry.cropsSnapshot.slice(1);
+
+        const changed = entry.withCrops(crops);
+
+        expect(changed.toPrimitives()).toEqual({
+          ...entry.toPrimitives(),
+          cropsSnapshot: crops,
+          plantInstanceIds: crops.map(({ plantInstanceId }) => plantInstanceId),
+          version: 1
+        });
+        expect(changed.pullDomainEvents()).toEqual([]);
+      }
+    );
+
+    it('names as a set the only crop of a planting, with its nursery', () => {
+      const entry = written('seedlingPlanting', 1, NURSERY);
+
+      expect(entry.toPrimitives()).toMatchObject({
+        scope: 'crops',
+        plantInstanceIds: idsIn(entry),
+        details: { nursery: NURSERY }
+      });
+      expect(entry.nursery).toBe(NURSERY);
+      expect(entry.pullDomainEvents()).toEqual([]);
+    });
+
+    it('holds no details for a planting without a nursery', () => {
+      const entry = written('seedlingPlanting', 2);
+
+      expect(entry.toPrimitives()).not.toHaveProperty('details');
+      expect(entry.nursery).toBeUndefined();
+    });
+
+    it('keeps the day and the nursery of a planting when its crops change', () => {
+      const entry = written('seedlingPlanting', 3, NURSERY);
+
+      const changed = entry.withCrops(entry.cropsSnapshot.slice(1));
+
+      expect(changed.toPrimitives()).toMatchObject({
+        type: 'seedlingPlanting',
+        date: CultivationLogEntryMother.DEFAULT_DAY,
+        details: { nursery: NURSERY },
+        plantInstanceIds: idsIn(entry).slice(1),
+        version: 1
+      });
+    });
+
+    it.each(['sowing', 'thinning', 'seedlingPlanting'] as const)(
       'announces nothing for a %s',
       (type) => {
         expect(written(type, 2).pullDomainEvents()).toEqual([]);

@@ -68,6 +68,20 @@ describe('toCultivationLogEntryResponse', () => {
   );
 
   it.each([
+    ['without a name', {}],
+    ['with a supplier', { nursery: 'Vivero', supplier: 'Vivero' }]
+  ])('has no answer for a planting with details %s', (_case, details) => {
+    const body = {
+      ...(asJson(CultivationLogEntryMother.seedlingPlanting()) as object),
+      details
+    };
+
+    expect(cultivationLogEntryResponseSchema.safeParse(body).success).toBe(
+      false
+    );
+  });
+
+  it.each([
     ['handover', 'crops'],
     ['transplant', 'bed']
   ] as const)('has no answer for a %s with scope %s', (type, scope) => {

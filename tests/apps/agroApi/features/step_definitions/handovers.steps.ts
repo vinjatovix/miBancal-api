@@ -110,6 +110,7 @@ const cropIn = (world: AgroWorld, row: Row): SeededCrop => ({
   ...whenGiven(row.lot, (lot) => ({ seedLotId: idOf(world, lot) })),
   ...whenGiven(row.hole, (hole) => ({ holeId: holeCalled(world, hole) })),
   ...whenGiven(row.boughtOn, (boughtOn) => ({ boughtOn })),
+  ...whenGiven(row.nursery, (nursery) => ({ nursery })),
   ...whenGiven(row.arrivedOn, (arrivedOn) => ({ arrivedOn })),
   ...whenGiven(row.version, (version) => ({ version: Number(version) })),
   ...(row.sownHere === 'yes' && { sownHere: true }),

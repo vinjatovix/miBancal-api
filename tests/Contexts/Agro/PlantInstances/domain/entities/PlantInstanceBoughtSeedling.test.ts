@@ -1,5 +1,9 @@
+import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
-import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import {
+  CropEndReason,
+  CropGrowthStatus
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { InvalidArgumentException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { Metadata } from '../../../../../../src/Contexts/shared/domain/valueObject/Metadata.js';
 import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/index.js';
@@ -355,6 +359,111 @@ describe('PlantInstance bought seedling', () => {
       );
 
       expect(crop.growthStatus).toBe(CropGrowthStatus.SEEDED);
+    });
+
+    describe('nursery name', () => {
+      const named = (): PlantInstance =>
+        PlantInstanceMother.boughtSeedling(
+          {
+            plantedAt: '2026-05-10',
+            sownAt: '2026-03-25',
+            nursery: 'Vivero del barrio'
+          },
+          { metadata: initialMetadata() }
+        );
+
+      it('records who changed only the nursery and when', () => {
+        const crop = named();
+
+        crop.updateDetails(
+          { boughtSeedling: { nursery: 'Semillas Ana' } },
+          'editor',
+          AT
+        );
+
+        expect(crop.toPrimitives().boughtSeedling).toEqual({
+          plantedAt: '2026-05-10',
+          nursery: 'Semillas Ana'
+        });
+        expect(crop.metadata.updatedAt).toEqual(AT);
+        expect(crop.metadata.updatedBy).toBe('editor');
+      });
+
+      it('changes nothing when the same nursery is sent', () => {
+        const crop = named();
+        const before = crop.toPrimitives();
+
+        crop.updateDetails(
+          { boughtSeedling: { nursery: 'Vivero del barrio' } },
+          'editor',
+          AT
+        );
+
+        expect(crop.toPrimitives()).toEqual(before);
+      });
+    });
+  });
+
+  describe('start in the garden', () => {
+    const DATES = { plantedAt: '2026-05-10', sownAt: '2026-03-25' };
+
+    it('is the planting in its bed, with the nursery', () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        ...DATES,
+        nursery: 'Vivero del barrio'
+      });
+
+      expect(crop.start).toStrictEqual({
+        type: 'seedlingPlanting',
+        bedId: crop.bedId,
+        day: crop.boughtSeedling?.plantedAt,
+        nursery: 'Vivero del barrio'
+      });
+    });
+
+    it('stays in the first bed after a transplant and names no unknown nursery', () => {
+      const tray = randomBedId();
+      const crop = PlantInstanceMother.withTransplants(
+        [tray, randomBedId(), randomBedId()],
+        ['2026-05-20', '2026-06-01'],
+        { boughtSeedling: PlantInstanceMother.seedlingRecord(DATES.plantedAt) }
+      );
+
+      expect(crop.start).toStrictEqual({
+        type: 'seedlingPlanting',
+        bedId: tray,
+        day: crop.boughtSeedling?.plantedAt
+      });
+    });
+
+    it('ends when the crop is removed as a mistake, which keeps its record', () => {
+      const crop = PlantInstanceMother.boughtSeedling(DATES);
+
+      crop.markAsRemoved({ reason: CropEndReason.MISTAKE }, 'editor');
+
+      expect(crop.start).toBeUndefined();
+      expect(crop.boughtSeedling).toBeDefined();
+    });
+
+    it('stays when the crop is harvested', () => {
+      const crop = PlantInstanceMother.boughtSeedling(DATES);
+      const before = crop.start;
+
+      crop.markAsRemoved(
+        {
+          reason: CropEndReason.HARVESTED,
+          on: CalendarDate.parse('2026-08-01', 'endedAt')
+        },
+        'editor',
+        new Date('2026-08-02T12:00:00.000Z')
+      );
+
+      expect(before).toBeDefined();
+      expect(crop.start).toEqual(before);
+    });
+
+    it('is unknown for a crop neither bought nor confirmed as sown', () => {
+      expect(PlantInstanceMother.create().start).toBeUndefined();
     });
   });
 });

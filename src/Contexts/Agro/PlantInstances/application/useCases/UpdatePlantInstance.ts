@@ -20,9 +20,12 @@ import type {
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
-import type { SowingLog, SowingReport } from '../interfaces/SowingLog.js';
+import type {
+  CropStartLog,
+  CropStartReport
+} from '../interfaces/CropStartLog.js';
 import type { SeedLotLookup } from '../queries/index.js';
-import { sowingChangesOf } from '../services/sowingChangesOf.js';
+import { cropStartChangesOf } from '../services/cropStartChangesOf.js';
 import { checkSeedLots } from './assertSeedLotsMatch.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import {
@@ -54,7 +57,7 @@ export type UpdatePlantInstanceDependencies = {
   cropSpatialService: CropSpatialService;
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
-  sowingLog: SowingLog;
+  cropStartLog: CropStartLog;
   clock: () => Date;
 };
 
@@ -83,7 +86,7 @@ export class UpdatePlantInstance {
   private readonly cropSpatialService: CropSpatialService;
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
-  private readonly sowingLog: SowingLog;
+  private readonly cropStartLog: CropStartLog;
   private readonly clock: () => Date;
 
   constructor({
@@ -94,7 +97,7 @@ export class UpdatePlantInstance {
     cropSpatialService,
     seedLotLookup,
     unitOfWork,
-    sowingLog,
+    cropStartLog,
     clock
   }: UpdatePlantInstanceDependencies) {
     this.gardenAccess = gardenAccess;
@@ -104,7 +107,7 @@ export class UpdatePlantInstance {
     this.cropSpatialService = cropSpatialService;
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
-    this.sowingLog = sowingLog;
+    this.cropStartLog = cropStartLog;
     this.clock = clock;
   }
 
@@ -126,7 +129,7 @@ export class UpdatePlantInstance {
     );
 
     const currentPrimitives = crop.toPrimitives();
-    const sowingBefore = crop.sowing;
+    const startBefore = crop.start;
     const at = this.clock();
 
     const movedInBed =
@@ -146,7 +149,16 @@ export class UpdatePlantInstance {
         ownerId,
         actor: user.username,
         at,
-        crops: sowingChangesOf([{ crop, sowingBefore }])
+        crops: cropStartChangesOf(
+          [
+            {
+              crop,
+              startBefore,
+              savesSeedling: input.boughtSeedling !== undefined
+            }
+          ],
+          at
+        )
       }
     );
 
@@ -160,7 +172,7 @@ export class UpdatePlantInstance {
   /**
    * Every rule has passed. A move raises the bed version and writes the crop
    * together or not at all, so a rejected request never invalidates the bed
-   * ETag. A change of the sowing writes the log in the same unit and leaves the
+   * ETag. A change of the start writes the log in the same unit and leaves the
    * bed version alone; any other edit of the details touches the crop alone and
    * needs no unit.
    */
@@ -168,10 +180,10 @@ export class UpdatePlantInstance {
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives,
     movedInBed: Bed | undefined,
-    sowingReport: SowingReport
+    startReport: CropStartReport
   ): Promise<WriteOutcome> {
-    const changesSowing = sowingReport.crops.length > 0;
-    if (movedInBed === undefined && !changesSowing) {
+    const changesStart = startReport.crops.length > 0;
+    if (movedInBed === undefined && !changesStart) {
       return this.plantInstanceRepository.updateWithDiff(current, updated);
     }
 
@@ -186,7 +198,7 @@ export class UpdatePlantInstance {
         current,
         updated
       );
-      if (changesSowing) await this.sowingLog.follow(sowingReport);
+      if (changesStart) await this.cropStartLog.follow(startReport);
 
       return outcome;
     });

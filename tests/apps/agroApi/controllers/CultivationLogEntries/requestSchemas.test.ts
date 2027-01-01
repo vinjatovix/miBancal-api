@@ -297,6 +297,7 @@ describe('cultivation log request schemas', () => {
     it.each([
       ['scope', 'garden'],
       ['type', 'sowing'],
+      ['type', 'seedlingPlanting'],
       ['date', '2026-02-30'],
       ['date', '2026-12-10T08:00:00Z']
     ])('refuses %s %s', async (field, value) => {

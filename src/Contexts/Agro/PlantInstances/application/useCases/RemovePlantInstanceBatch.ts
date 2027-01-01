@@ -6,14 +6,14 @@ import type { GardenAccess } from '../../../LocationSharing/application/services
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import {
   CropEndReason,
-  type CropSowing,
+  type CropStart,
   type PlantInstancePrimitives
 } from '../../domain/entities/types/index.js';
 import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
-import type { SowingLog } from '../interfaces/SowingLog.js';
+import type { CropStartLog } from '../interfaces/CropStartLog.js';
 import type { ThinnedCrop, ThinningLog } from '../interfaces/ThinningLog.js';
-import { sowingChangesOf } from '../services/sowingChangesOf.js';
+import { cropStartChangesOf } from '../services/cropStartChangesOf.js';
 import { atBatchItem } from './atBatchItem.js';
 import { type CropEndingInput, parseCropEnding } from './parseCropEnding.js';
 import { validatePlantInstanceBatch } from './validatePlantInstanceBatch.js';
@@ -33,7 +33,7 @@ export type RemovePlantInstanceBatchDependencies = {
   plantInstanceRepository: PlantInstanceRepository;
   unitOfWork: UnitOfWork;
   eventBus: EventBus;
-  sowingLog: SowingLog;
+  cropStartLog: CropStartLog;
   thinningLog: ThinningLog;
   clock: () => Date;
 };
@@ -44,7 +44,7 @@ export class RemovePlantInstanceBatch {
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly unitOfWork: UnitOfWork;
   private readonly eventBus: EventBus;
-  private readonly sowingLog: SowingLog;
+  private readonly cropStartLog: CropStartLog;
   private readonly thinningLog: ThinningLog;
   private readonly clock: () => Date;
 
@@ -54,7 +54,7 @@ export class RemovePlantInstanceBatch {
     plantInstanceRepository,
     unitOfWork,
     eventBus,
-    sowingLog,
+    cropStartLog,
     thinningLog,
     clock
   }: RemovePlantInstanceBatchDependencies) {
@@ -63,7 +63,7 @@ export class RemovePlantInstanceBatch {
     this.plantInstanceRepository = plantInstanceRepository;
     this.unitOfWork = unitOfWork;
     this.eventBus = eventBus;
-    this.sowingLog = sowingLog;
+    this.cropStartLog = cropStartLog;
     this.thinningLog = thinningLog;
     this.clock = clock;
   }
@@ -83,24 +83,24 @@ export class RemovePlantInstanceBatch {
     const removals: Array<{
       current: PlantInstancePrimitives;
       crop: PlantInstance;
-      sowingBefore: CropSowing | undefined;
+      startBefore: CropStart | undefined;
     }> = [];
 
     for (const [index, item] of input.items.entries()) {
       const crop = cropsMap.get(createPlantInstanceId(item.id))!;
       const current = crop.toPrimitives();
-      const sowingBefore = crop.sowing;
+      const startBefore = crop.start;
       atBatchItem(index, () => {
         crop.markAsRemoved(parseCropEnding(item), user.username, at);
       });
-      removals.push({ current, crop, sowingBefore });
+      removals.push({ current, crop, startBefore });
     }
 
     const diffs = removals.map(({ current, crop }) => ({
       current,
       updated: crop.toPrimitives()
     }));
-    const sowings = sowingChangesOf(removals);
+    const startChanges = cropStartChangesOf(removals, at);
     const thinned: ThinnedCrop[] = [];
     for (const { crop } of removals) {
       if (
@@ -123,12 +123,12 @@ export class RemovePlantInstanceBatch {
       for (const { current, updated } of diffs) {
         await this.plantInstanceRepository.updateWithDiff(current, updated);
       }
-      if (sowings.length > 0) {
-        await this.sowingLog.follow({
+      if (startChanges.length > 0) {
+        await this.cropStartLog.follow({
           ownerId,
           actor: user.username,
           at,
-          crops: sowings
+          crops: startChanges
         });
       }
       if (thinned.length > 0) {

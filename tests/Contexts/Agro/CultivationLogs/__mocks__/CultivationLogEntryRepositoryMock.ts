@@ -1,13 +1,14 @@
 import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type { CultivationLogPage } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogPage.js';
-import type {
-  CultivationLogPageQuery,
-  CultivationLogType
+import {
+  CROP_START_LOG_TYPES,
+  type CultivationLogPageQuery,
+  type CultivationLogType
 } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import type {
   CultivationLogEntryRepository,
-  SowingsQuery,
-  SowingWrites
+  CropStartsQuery,
+  CropStartWrites
 } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import type { GardenReach } from '../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import type { GardenAuthor } from '../../../../../src/Contexts/Agro/shared/domain/GardenAuthor.js';
@@ -104,15 +105,16 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
     );
   }
 
-  readonly sowingsQueries: SowingsQuery[] = [];
+  readonly cropStartsQueries: CropStartsQuery[] = [];
 
-  findSowings(query: SowingsQuery): Promise<CultivationLogEntry[]> {
-    this.sowingsQueries.push(query);
+  findCropStarts(query: CropStartsQuery): Promise<CultivationLogEntry[]> {
+    this.cropStartsQueries.push(query);
+    const startTypes: readonly CultivationLogType[] = CROP_START_LOG_TYPES;
 
     return Promise.resolve(
       this.stored().filter(
         (entry) =>
-          entry.type === 'sowing' &&
+          startTypes.includes(entry.type) &&
           entry.userId === query.userId &&
           query.bedIds.includes(entry.bedId) &&
           query.days.includes(entry.date.toString())
@@ -120,10 +122,10 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
     );
   }
 
-  readonly sowingWrites: SowingWrites[] = [];
+  readonly cropStartWrites: CropStartWrites[] = [];
 
-  async writeSowings(writes: SowingWrites): Promise<void> {
-    this.sowingWrites.push(writes);
+  async writeCropStarts(writes: CropStartWrites): Promise<void> {
+    this.cropStartWrites.push(writes);
     await this.createMany(writes.created);
     for (const entry of writes.changed) this.storage.set(entry.id, entry);
     for (const { id } of writes.deleted) this.storage.delete(id);

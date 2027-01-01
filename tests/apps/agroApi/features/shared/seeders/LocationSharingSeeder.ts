@@ -73,6 +73,7 @@ export type SeededCrop = {
   seedLotId?: string;
   holeId?: string;
   boughtOn?: string;
+  nursery?: string;
   arrivedOn?: string;
   isSowingEstimated?: boolean;
   sownHere?: true;
@@ -122,6 +123,7 @@ const sourceOf = ({
   seedLotId,
   holeId,
   boughtOn,
+  nursery,
   arrivedOn,
   isSowingEstimated
 }: SeededCrop): Partial<PlantInstanceProps> => ({
@@ -130,7 +132,8 @@ const sourceOf = ({
   ...(boughtOn && {
     boughtSeedling: PlantInstanceMother.seedlingRecord(
       boughtOn,
-      isSowingEstimated
+      isSowingEstimated,
+      nursery
     )
   }),
   ...(arrivedOn && {

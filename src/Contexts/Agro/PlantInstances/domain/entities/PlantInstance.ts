@@ -57,7 +57,7 @@ import {
   type CropHandover,
   type CropResidence,
   type CropSite,
-  type CropSowing,
+  type CropStart,
   type CropTransplant,
   type EndedStay,
   endsCropThatNeverGrew,
@@ -136,6 +136,7 @@ const detailsSnapshot = ({
   sownAt: sownAt.toString(),
   plantedAt: boughtSeedling?.plantedAt.toString(),
   sownAtEstimated: boughtSeedling?.sownAtEstimated,
+  nursery: boughtSeedling?.nursery,
   sownHere,
   seedLotId,
   germinatedAt: germinatedAt?.toString()
@@ -240,11 +241,26 @@ export class PlantInstance
     return this.props.sownHere;
   }
 
-  /** `undefined` while nobody confirms that the crop was sown in the garden. */
-  get sowing(): CropSowing | undefined {
-    const { sownHere, sownAt, bedId } = this.props;
+  /** `undefined` while nobody says how the crop began in the garden. */
+  get start(): CropStart | undefined {
+    const { sownHere, sownAt, boughtSeedling, endReason } = this.props;
+    const bedId = this.firstBedId;
+    if (endReason === CropEndReason.MISTAKE) return undefined;
+    if (boughtSeedling === undefined) {
+      return sownHere && { type: 'sowing', bedId, day: sownAt };
+    }
+    const { plantedAt, nursery } = boughtSeedling;
 
-    return sownHere && { bedId: this.history()[0]?.fromBedId ?? bedId, sownAt };
+    return {
+      type: 'seedlingPlanting',
+      bedId,
+      day: plantedAt,
+      ...(nursery !== undefined && { nursery })
+    };
+  }
+
+  private get firstBedId(): BedId {
+    return this.history()[0]?.fromBedId ?? this.props.bedId;
   }
 
   get seedLotId(): SeedLotId | undefined {

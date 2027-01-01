@@ -23,9 +23,9 @@ import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/Greenho
 import { LocationRepositoryMock } from '../../../Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
+import { CropStartLogMock } from '../../../PlantInstances/__mocks__/CropStartLogMock.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { SeedLotLookupMock } from '../../../PlantInstances/__mocks__/SeedLotLookupMock.js';
-import { SowingLogMock } from '../../../PlantInstances/__mocks__/SowingLogMock.js';
 import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import { BedRepositoryMock } from '../../__mocks__/BedRepositoryMock.js';
 import { BedFactory } from '../../domain/mothers/BedFactory.js';
@@ -37,7 +37,7 @@ describe('CopyBed', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let seedLotLookup: SeedLotLookupMock;
   let unitOfWork: UnitOfWorkMock;
-  let sowingLog: SowingLogMock;
+  let cropStartLog: CropStartLogMock;
   let useCase: CopyBed;
 
   const FIXED_DATE = new Date('2026-12-12T12:00:00.000Z');
@@ -55,7 +55,7 @@ describe('CopyBed', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     seedLotLookup = new SeedLotLookupMock();
     unitOfWork = new UnitOfWorkMock();
-    sowingLog = new SowingLogMock();
+    cropStartLog = new CropStartLogMock();
     useCase = new CopyBed({
       gardenAccess: gardenAccessOver({ bedRepository, locationRepository }),
       bedRepository,
@@ -64,7 +64,7 @@ describe('CopyBed', () => {
       seedLotLookup,
       greenhouseRepository: new GreenhouseRepositoryMock(),
       unitOfWork,
-      sowingLog,
+      cropStartLog,
       clock: () => FIXED_DATE
     });
   });
@@ -729,10 +729,10 @@ describe('CopyBed', () => {
     it('confirms the copies of confirmed crops on the day of the copy, in one call to the log', async () => {
       const follow = unitOfWork.trace(
         'follow',
-        sowingLog.follow.bind(sowingLog)
+        cropStartLog.follow.bind(cropStartLog)
       );
       const storedBeds: unknown[] = [];
-      jest.spyOn(sowingLog, 'follow').mockImplementation((report) => {
+      jest.spyOn(cropStartLog, 'follow').mockImplementation((report) => {
         storedBeds.push(bedRepository.saveManyCalls.length);
         return follow(report);
       });
@@ -749,7 +749,7 @@ describe('CopyBed', () => {
       expect(confirmed).toHaveLength(2);
       expect(storedBeds).toEqual([1]);
       expect(unitOfWork.tracedCalls).toMatchObject([{ insideUnit: true }]);
-      expect(sowingLog.reports).toMatchObject([
+      expect(cropStartLog.reports).toMatchObject([
         {
           ownerId: USER_ID,
           actor: 'gardener',
@@ -757,8 +757,9 @@ describe('CopyBed', () => {
           crops: confirmed.map((crop) => ({
             cropId: crop?.id,
             after: {
+              type: 'sowing',
               bedId: crop?.bedId,
-              sownAt: CalendarDate.parse('2026-12-12', 'sownAt')
+              day: CalendarDate.parse('2026-12-12', 'sownAt')
             }
           }))
         }
@@ -779,12 +780,12 @@ describe('CopyBed', () => {
         user
       );
 
-      expect(sowingLog.reports).toEqual([]);
+      expect(cropStartLog.reports).toEqual([]);
     });
 
     it('fails with the log', async () => {
       const failure = new DomainConflictException('busy');
-      jest.spyOn(sowingLog, 'follow').mockRejectedValue(failure);
+      jest.spyOn(cropStartLog, 'follow').mockRejectedValue(failure);
 
       await expect(
         useCase.execute({ ...originalWith(true), sownHere: true }, user)

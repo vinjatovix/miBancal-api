@@ -47,7 +47,8 @@ describe('LoggedWork', () => {
     'staking',
     'soilPreparation',
     'thinning',
-    'sowing'
+    'sowing',
+    'seedlingPlanting'
   ] as const)('holds no details for a %s that gives none', (type) => {
     expect(LoggedWork.create(type).details).toBeUndefined();
     expect(LoggedWork.create(type, {}).details).toBeUndefined();
@@ -86,7 +87,11 @@ describe('LoggedWork', () => {
     ['mulching', 'material', 'gravel'],
     ['soilPreparation', 'method', 'sweeping'],
     ['recovery', 'anomalySlug', ' '],
-    ['handover', 'direction', 'sideways']
+    ['handover', 'direction', 'sideways'],
+    ['seedlingPlanting', 'nursery', 'v'.repeat(101)],
+    ['seedlingPlanting', 'nursery', ' '],
+    ['seedlingPlanting', 'nursery', 7],
+    ['seedlingPlanting', 'supplier', 'Vivero del barrio']
   ] as const)(
     'refuses a %s whose %s is not a valid value',
     (type, key, value) => {

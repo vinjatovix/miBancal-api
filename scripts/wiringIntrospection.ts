@@ -25,7 +25,7 @@ export const EXPLICIT_NAMES: ReadonlySet<string> = new Set([
   'cropMoveFollower',
   'cropMoveLog',
   'handoverLog',
-  'sowingLog',
+  'cropStartLog',
   'thinningLog',
   'unitOfWork',
   'affectedPlantsReader',

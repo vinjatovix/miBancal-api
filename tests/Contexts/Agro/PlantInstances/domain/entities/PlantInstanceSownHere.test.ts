@@ -45,11 +45,11 @@ describe('PlantInstance sown in the garden', () => {
       );
     });
 
-    it('has no field nor sowing without the confirmation', () => {
+    it('has no field nor start without the confirmation', () => {
       const crop = PlantInstanceMother.create();
 
       expect(crop.toPrimitives()).not.toHaveProperty('sownHere');
-      expect(crop.sowing).toBeUndefined();
+      expect(crop.start).toBeUndefined();
     });
 
     it('is refused on a bought seedling and on a crop that arrived', () => {
@@ -113,7 +113,11 @@ describe('PlantInstance sown in the garden', () => {
     it('is in its bed while it has not moved', () => {
       const crop = PlantInstanceMother.sownHere();
 
-      expect(crop.sowing).toEqual({ bedId: crop.bedId, sownAt: crop.sownAt });
+      expect(crop.start).toEqual({
+        type: 'sowing',
+        bedId: crop.bedId,
+        day: crop.sownAt
+      });
     });
 
     it.each([
@@ -127,7 +131,11 @@ describe('PlantInstance sown in the garden', () => {
         { sownHere: true }
       );
 
-      expect(crop.sowing).toEqual({ bedId: tray, sownAt: sownOn(SOWN) });
+      expect(crop.start).toEqual({
+        type: 'sowing',
+        bedId: tray,
+        day: sownOn(SOWN)
+      });
     });
   });
 
@@ -221,7 +229,7 @@ describe('PlantInstance sown in the garden', () => {
       });
 
       expect(crop.sownAt).toEqual(sownOn(NOT_STARTED));
-      expect(crop.sowing).toBeUndefined();
+      expect(crop.start).toBeUndefined();
     });
 
     it('does not check the day on a change of the notes', () => {
@@ -257,13 +265,13 @@ describe('PlantInstance sown in the garden', () => {
     });
 
     it('loses the confirmation when it was a mistake', () => {
-      expect(removedAs(CropEndReason.MISTAKE).sowing).toBeUndefined();
+      expect(removedAs(CropEndReason.MISTAKE).start).toBeUndefined();
     });
   });
 
   it('keeps the sowing after a transplant', () => {
     const crop = PlantInstanceMother.sownHere();
-    const { sowing } = crop;
+    const { start } = crop;
 
     crop.transplantTo(
       {
@@ -276,6 +284,6 @@ describe('PlantInstance sown in the garden', () => {
       NOON
     );
 
-    expect(crop.sowing).toEqual(sowing);
+    expect(crop.start).toEqual(start);
   });
 });

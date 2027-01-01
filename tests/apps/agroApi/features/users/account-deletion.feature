@@ -370,8 +370,8 @@ Feature: Account deletion
     And a plant with min spacing 10 exists
     And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
     And the cultivation log of the gardener "lucia" holds:
-      | name    | type   | bed   | crops  | location | author | from   |
-      | trabajo | <type> | Norte | Tomate | Huerta   | marta  | <from> |
+      | name    | type   | bed   | crops  | location | author | from   | nursery   |
+      | trabajo | <type> | Norte | Tomate | Huerta   | marta  | <from> | <nursery> |
     And the gardener "marta" edits the location "Huerta"
     And the gardener "marta" is signed in
     And the signed-in account asked to be deleted longer ago than one session lifetime
@@ -386,10 +386,11 @@ Feature: Account deletion
     And response matches OpenAPI contract
 
     Examples:
-      | kind         | type        | from |
-      | sowing       | sowing      |      |
-      | thinning     | thinning    |      |
-      | pricking out | prickingOut | Sur  |
+      | kind         | type             | from | nursery           |
+      | sowing       | sowing           |      |                   |
+      | planting     | seedlingPlanting |      | Vivero del barrio |
+      | thinning     | thinning         |      |                   |
+      | pricking out | prickingOut      | Sur  |                   |
 
   Scenario: The erasure of an owner deletes the automatic entries recorded by an editor
     Given the gardener "lucia" has an activated account
@@ -401,10 +402,11 @@ Feature: Account deletion
     And a plant with min spacing 10 exists
     And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
     And the cultivation log of the gardener "lucia" holds:
-      | name    | type        | bed   | crops  | location | author | from |
-      | siembra | sowing      | Norte | Tomate | Huerta   | marta  |      |
-      | raleo   | thinning    | Norte | Tomate | Huerta   | marta  |      |
-      | repique | prickingOut | Norte | Tomate | Huerta   | marta  | Sur  |
+      | name       | type             | bed   | crops  | location | author | from | nursery           |
+      | siembra    | sowing           | Norte | Tomate | Huerta   | marta  |      |                   |
+      | plantacion | seedlingPlanting | Norte | Tomate | Huerta   | marta  |      | Vivero del barrio |
+      | raleo      | thinning         | Norte | Tomate | Huerta   | marta  |      |                   |
+      | repique    | prickingOut      | Norte | Tomate | Huerta   | marta  | Sur  |                   |
     And the gardener "marta" edits the location "Huerta"
     And the gardener "lucia" is signed in
     And the signed-in account asked to be deleted longer ago than one session lifetime
@@ -414,8 +416,28 @@ Feature: Account deletion
     And the gardener "marta" is signed in
     When I send a GET logged-in request to "/api/v1/cultivation-log-entries"
     Then the response status code should be 200
-    And the response body should identify none of "Huerta, Norte, siembra, raleo, repique"
+    And the response body should identify none of "Huerta, Norte, siembra, plantacion, raleo, repique"
     And response matches OpenAPI contract
+
+  Scenario: The erasure of an owner leaves no bought seedling, no planting and no nursery name
+    Given a family exists
+    And a plant with min spacing 1 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" planted these bought seedlings:
+      | name  | bed   | plantedAt  | nursery           |
+      | fresa | Norte | 2026-05-01 | Vivero del barrio |
+    And the gardener "marta" planted these bought seedlings:
+      | name | bed   | plantedAt  | nursery |
+      | otra | Norte | 2026-05-01 | Mercado |
+    And the gardener "lucia" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+    And none of the crops "fresa, otra" should be stored
+    And the log of "lucia" should hold no seedlingPlanting entry
 
   Scenario: Stored change events expire after 90 days, the erasure deadline
     When the indexes of the migrated "outbox" collection are read

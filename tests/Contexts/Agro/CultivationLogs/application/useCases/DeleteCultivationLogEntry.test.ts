@@ -294,4 +294,25 @@ describe('DeleteCultivationLogEntry', () => {
       expect(takeBack).not.toHaveBeenCalled();
     });
   });
+
+  it('deletes a planting without touching its crops or the counter of the bed', async () => {
+    const takeBack = jest.spyOn(
+      garden.plantInstanceRepository,
+      'takeBackSowings'
+    );
+    const planting = stored(
+      CultivationLogEntryMother.seedlingPlanting({
+        userId: garden.owner.id,
+        bedId: garden.addBed(garden.shared).id,
+        locationId: garden.shared.id,
+        recordedBy: garden.editor.username
+      })
+    );
+
+    await deleteAs(garden.editor, planting.id);
+
+    expect(repository.stored()).toEqual([]);
+    expect(takeBack).not.toHaveBeenCalled();
+    expect(garden.bedRepository.raisedSowingsRevisions).toEqual([]);
+  });
 });

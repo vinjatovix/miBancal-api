@@ -166,7 +166,11 @@ describe('batchRequestSchemas', () => {
               id: validCropId2,
               plantId: validPlantId,
               sownAt,
-              boughtSeedling: { plantedAt: '2026-05-10', sownAtEstimated: true }
+              boughtSeedling: {
+                plantedAt: '2026-05-10',
+                sownAtEstimated: true,
+                nursery: 'Vivero del barrio'
+              }
             }
           ]
         }
@@ -194,7 +198,10 @@ describe('batchRequestSchemas', () => {
 
     it.each([
       [{ plantedAt: '2026-05-10', sownAtEstimated: null }, 'sownAtEstimated'],
-      [{ plantedAt: '2026-05-10', nursery: 'Local' }, 'nursery']
+      [{ plantedAt: '2026-05-10', price: '2' }, 'price'],
+      [{ plantedAt: '2026-05-10', nursery: null }, 'nursery'],
+      [{ plantedAt: '2026-05-10', nursery: '   ' }, 'nursery'],
+      [{ plantedAt: '2026-05-10', nursery: 'v'.repeat(101) }, 'nursery']
     ])(
       'refuses the record %o on an item naming %s',
       async (boughtSeedling, field) => {
@@ -334,7 +341,9 @@ describe('batchRequestSchemas', () => {
       null,
       {},
       { plantedAt: '2026-05-10' },
-      { sownAtEstimated: false }
+      { sownAtEstimated: false },
+      { nursery: 'Vivero del barrio' },
+      { nursery: null }
     ])('accepts the bought-seedling change %o on an item', async (change) => {
       const req = buildRequest({
         body: {
@@ -351,7 +360,9 @@ describe('batchRequestSchemas', () => {
     it.each([
       [{ plantedAt: '2026-5-10' }, 'plantedAt'],
       [{ sownAtEstimated: null }, 'sownAtEstimated'],
-      [{ nursery: 'Local' }, 'nursery']
+      [{ price: '2' }, 'price'],
+      [{ nursery: '   ' }, 'nursery'],
+      [{ nursery: 'v'.repeat(101) }, 'nursery']
     ])(
       'refuses the bought-seedling change %o on an item naming %s',
       async (change, field) => {

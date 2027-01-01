@@ -2975,10 +2975,13 @@ paths:
         version before storing the crop. In a `seedbed`, plant spacing does not
         apply: only the bed's edges and one crop per position are checked (409
         otherwise). With `sownHere: true`, the sowing is written in the
-        cultivation log in the same request. Simultaneous requests for the
-        sowings of one bed can answer 409 with `errors.conflictType:
-        concurrentModification`: nothing is written, and the request can be
-        repeated.
+        cultivation log in the same request. With `boughtSeedling`, so is the
+        planting (`seedlingPlanting`), unless `plantedAt` has not yet started
+        anywhere on Earth: the crop is then stored without an entry, and saving
+        its `boughtSeedling` again once the day has started writes it.
+        Simultaneous requests for the sowings or plantings of one bed can answer
+        409 with `errors.conflictType: concurrentModification`: nothing is
+        written, and the request can be repeated.
       security:
         - bearerAuth: []
       requestBody:
@@ -2998,6 +3001,7 @@ paths:
                   boughtSeedling:
                     plantedAt: '2026-05-10'
                     sownAtEstimated: true
+                    nursery: Vivero del barrio
       responses:
         '201':
           description: Crop placed successfully.
@@ -3097,8 +3101,11 @@ paths:
         The items with `sownHere: true` are written in the cultivation log in
         the same request: each one joins the sowing of that bed, day and person
         that already names its species, and the rest share one new entry for
-        each day. When the answer is `413`, split the batch into smaller
-        requests.
+        each day. The items with `boughtSeedling` are written there too, as
+        `seedlingPlanting`, in one entry for each species, day, nursery and
+        person; an item whose `plantedAt` has not yet started anywhere on Earth
+        is stored without an entry. When the answer is `413`, split the batch
+        into smaller requests.
       operationId: batchPlacePlantInstances
       security:
         - bearerAuth: []
@@ -3153,11 +3160,14 @@ paths:
         corrected per item. `growthStatus` may change to any status: harvested
         and dead crops are not locked, may be moved within their bed and may be
         set back to a living status. Every active crop of the bed occupies its
-        space, harvested and dead ones included. The sowings of the cultivation
-        log follow what `sownHere`, `sownAt` and `boughtSeedling` change. To
-        confirm or correct the sowings of several crops of a bed, send one batch
-        and not one request per crop in parallel. When the answer is `413`,
-        split the batch into smaller requests.
+        space, harvested and dead ones included. The sowings and plantings of
+        the cultivation log follow what `sownHere`, `sownAt` and
+        `boughtSeedling` change. An item that sends the `boughtSeedling` of a
+        bought crop, also with the same values or as `{}`, writes its planting
+        if the log lacks it and `plantedAt` has started somewhere on Earth. To
+        confirm or correct the sowings or plantings of several crops of a bed,
+        send one batch and not one request per crop in parallel. When the answer
+        is `413`, split the batch into smaller requests.
       operationId: batchUpdatePlantInstances
       security:
         - bearerAuth: []
@@ -3218,7 +3228,7 @@ paths:
         otherwise); send one request per bed. Any invalid item refuses the whole
         batch with `400` naming it (`errors["items.<i>.reason"]`,
         `errors["items.<i>.endedAt"]`). The reason `mistake` also takes the
-        confirmed crops out of their sowings in the cultivation log. A bed
+        crops out of their sowings and plantings in the cultivation log. A bed
         changed concurrently answers `409` with `errors.conflictType:
         concurrentModification` and `errors.bedId`; an outdated item `version`
         answers `412`. When the answer is `413`, split the batch into smaller
@@ -3539,12 +3549,17 @@ paths:
         Partial update for crop growth status, variety, notes, or position.
         Moving the crop triggers a spatial boundary & neighbor spacing check and
         raises the bed version. Any other change, the confirmation of the sowing
-        included, leaves the bed version unchanged. The sowings of the
-        cultivation log follow what `sownHere`, `sownAt` and `boughtSeedling`
-        change, in the same request. Simultaneous requests for the sowings of
-        one bed can answer 409 with `errors.conflictType:
-        concurrentModification`: nothing is written, and the request can be
-        repeated. Requires `If-Match`.
+        included, leaves the bed version unchanged. The sowings and plantings of
+        the cultivation log follow what `sownHere`, `sownAt` and
+        `boughtSeedling` change, in the same request. Sending the
+        `boughtSeedling` of a bought crop, also with the same values or as `{}`,
+        writes its planting if the log lacks it: that is how a planting planned
+        for a later day, or one whose entry was deleted, gets its entry. A
+        `plantedAt` that has not yet started anywhere on Earth has no entry, and
+        a crop put off to such a day leaves the one it had. Simultaneous
+        requests for the sowings or plantings of one bed can answer 409 with
+        `errors.conflictType: concurrentModification`: nothing is written, and
+        the request can be repeated. Requires `If-Match`.
       security:
         - bearerAuth: []
       parameters:
@@ -3611,9 +3626,9 @@ paths:
         reads and are listed by `GET /api/v1/plant-instances/history`; a crop
         already removed is not found (`404`) and keeps its reason and day. A
         removal as `thinned` also records a thinning in the cultivation log. The
-        reason `mistake` also takes a confirmed crop out
-        of its sowing in the cultivation log; then, simultaneous requests for
-        the sowings of one bed can answer 409 with `errors.conflictType:
+        reason `mistake` also takes a crop out of its sowing or planting in the
+        cultivation log; then, simultaneous requests for the sowings or
+        plantings of one bed can answer 409 with `errors.conflictType:
         concurrentModification`, and the request can be repeated. `400`
         for a missing or unknown `reason`, an `endedAt` sent with a reason other
         than `harvested`, `dead` or `thinned`, `not_germinated` on a crop with
@@ -4958,8 +4973,8 @@ paths:
         bed is the one the crop was in on `date`. With scope `crops`, `bedId`
         and `plantInstanceIds` are required: 1 to 1000 different crops that
         were in that bed on `date`, also when the bed or some crops were removed
-        since. `sowing`, `thinning`, `prickingOut` and `handover` are written by
-        the API and refused on `type`. Every other type but `transplant` accepts
+        since. `sowing`, `seedlingPlanting`, `thinning`, `prickingOut` and
+        `handover` are written by the API and refused on `type`. Every other type but `transplant` accepts
         a set, of one or several
         species, except a `harvest`, whose crops are of one species. Its
         litres, weight and amounts are those of the whole set. `plantId` is
@@ -5050,7 +5065,7 @@ paths:
         left, with the origin as its bed and location and without
         `details.toBedId` and `notes`. The `ETag` names the instant of
         recording, and changes only when the account of the author is erased or
-        when a sowing gains or loses crops.
+        when a sowing or a planting of bought seedlings gains or loses crops.
         An answer that leaves out a side has no `ETag`.
       security:
         - bearerAuth: []
@@ -5091,8 +5106,9 @@ paths:
         Removes the entry for good. Only the deletion of a sowing changes
         anything else: its active crops lose the confirmation (`sownHere`) and
         get a new `version`, so their `ETag` changes too. Those already removed
-        stay as they are. The owner of the
-        garden deletes any entry. An editor deletes only those they recorded;
+        stay as they are. The crops of a `seedlingPlanting` do not change, and a
+        later request that saves their `boughtSeedling` writes the entry again.
+        The owner of the garden deletes any entry. An editor deletes only those they recorded;
         any other one that they can see, or one of which they see only that the
         crop left, → 403. An entry of type `handover` is deleted only by the
         owner of the log that holds it; any editor who sees it, its author
@@ -9895,9 +9911,17 @@ components:
           type: boolean
           enum:
             - true
+        nursery:
+          description: >-
+            Name of the nursery where the seedling was bought, as the grower
+            wrote it. Absent when no name is recorded.
+          type: string
+          minLength: 1
+          maxLength: 100
       example:
         plantedAt: '2026-05-10'
         sownAtEstimated: true
+        nursery: Vivero del barrio
     CropArrival:
       description: >
         Present only on a crop that arrived with a handover from another owner.
@@ -9938,6 +9962,13 @@ components:
         sownAtEstimated:
           description: '`true` when `sownAt` is a guess. Omitted means recorded.'
           type: boolean
+        nursery:
+          description: >-
+            Name of the nursery where the seedling was bought. Spaces around it
+            are removed; a blank name is refused.
+          type: string
+          minLength: 1
+          maxLength: 100
     BoughtSeedlingChange:
       description: >
         `null` turns the crop back into a crop sown in place and keeps `sownAt`
@@ -9954,6 +9985,15 @@ components:
           $ref: '#/components/schemas/CalendarDate'
         sownAtEstimated:
           type: boolean
+        nursery:
+          description: >-
+            Name of the nursery where the seedling was bought. An omitted name
+            is kept and `null` clears it. Spaces around it are removed; a blank
+            name is refused.
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 100
     CalendarDate:
       type: string
       format: date
@@ -14378,7 +14418,9 @@ components:
           description: >
             The entries that the user recorded in the gardens of others, by
             `date`, then by `recordedAt` and then by `id`. An entry leaves this
-            list when the owner of the garden deletes it or their account.
+            list when the owner of the garden deletes it or their account. A
+            `seedlingPlanting` holds its nursery also when another person wrote
+            the name.
           items:
             $ref: '#/components/schemas/ExportedSharedCultivationLogEntry'
         sharedReminders:
@@ -14930,6 +14972,7 @@ components:
         - $ref: '#/components/schemas/CultivationLogThinningEntry'
         - $ref: '#/components/schemas/CultivationLogPrickingOutEntry'
         - $ref: '#/components/schemas/CultivationLogSowingEntry'
+        - $ref: '#/components/schemas/CultivationLogSeedlingPlantingEntry'
       discriminator:
         propertyName: type
         mapping:
@@ -14948,6 +14991,7 @@ components:
           thinning: '#/components/schemas/CultivationLogThinningEntry'
           prickingOut: '#/components/schemas/CultivationLogPrickingOutEntry'
           sowing: '#/components/schemas/CultivationLogSowingEntry'
+          seedlingPlanting: '#/components/schemas/CultivationLogSeedlingPlantingEntry'
     CultivationLogCropSnapshot:
       type: object
       additionalProperties: false
@@ -16452,6 +16496,75 @@ components:
           description: When the entry was recorded (UTC).
         recordedBy:
           $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogSeedlingPlantingEntry:
+      type: object
+      description: >-
+        Seedlings of one species, bought from a nursery, that were planted in
+        this bed. Only the API writes it, and it can gain or lose crops when
+        they are corrected. `details` is absent when no nursery is recorded.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - plantInstanceIds
+        - type
+        - date
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - crops
+        bedId:
+          type: string
+          format: uuid
+          description: First bed that the seedlings were planted in.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of the crops of the set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - seedlingPlanting
+        date:
+          type: string
+          format: date
+          description: Day of the planting.
+        details:
+          $ref: '#/components/schemas/CultivationLogSeedlingPlantingDetails'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogPage:
       type: object
       additionalProperties: false
@@ -16612,11 +16725,12 @@ components:
     CultivationLogType:
       type: string
       description: >-
-        Only the API writes four of them, and nobody can record them:
+        Only the API writes five of them, and nobody can record them:
         `handover`, when something is handed over to another person; `sowing`,
-        when crops are confirmed as sown in the garden; `thinning`, when crops
-        are removed as thinned; and `prickingOut`, when crops are moved into a
-        seedbed.
+        when crops are confirmed as sown in the garden; `seedlingPlanting`, when
+        crops are saved as seedlings bought from a nursery; `thinning`, when
+        crops are removed as thinned; and `prickingOut`, when crops are moved
+        into a seedbed.
       enum:
         - watering
         - fertilization
@@ -16633,6 +16747,7 @@ components:
         - thinning
         - prickingOut
         - sowing
+        - seedlingPlanting
     CultivationLogAuthor:
       type: string
       minLength: 1
@@ -16657,6 +16772,7 @@ components:
         - $ref: '#/components/schemas/CultivationLogHandoverDetails'
         - $ref: '#/components/schemas/CultivationLogMulchingDetails'
         - $ref: '#/components/schemas/CultivationLogSoilPreparationDetails'
+        - $ref: '#/components/schemas/CultivationLogSeedlingPlantingDetails'
     CultivationLogWateringDetails:
       type: object
       additionalProperties: false
@@ -16835,6 +16951,18 @@ components:
             - loosening
             - raking
             - other
+    CultivationLogSeedlingPlantingDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        nursery:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: >-
+            Name of the nursery where the seedlings were bought, as it is in
+            `boughtSeedling.nursery` of the crops.
     LoggedProduct:
       description: A garden input of the catalog, or the name of any other product.
       oneOf:

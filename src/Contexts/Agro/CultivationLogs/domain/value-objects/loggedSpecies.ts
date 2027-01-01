@@ -24,7 +24,8 @@ const SPECIES_RULE_BY_TYPE: {
   soilPreparation: 'refused',
   thinning: 'refused',
   prickingOut: 'refused',
-  sowing: 'refused'
+  sowing: 'refused',
+  seedlingPlanting: 'refused'
 };
 
 const ruleFor = (
