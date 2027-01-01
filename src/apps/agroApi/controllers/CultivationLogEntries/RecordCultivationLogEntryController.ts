@@ -48,14 +48,15 @@ export class RecordCultivationLogEntryController extends HttpController {
 
       const entry = await this.recordCultivationLogEntry.execute({
         ...body,
-        userId: user.id
+        userId: user.id,
+        recordedBy: user.username
       });
 
-      setVersionETag(res, entry.recordedAt.getTime());
+      setVersionETag(res, entry.recordedAt.getTime(), entry.version);
       res.status(this.status()).json(
         checkResponse(
           cultivationLogEntryResponseSchema,
-          toCultivationLogEntryResponse(entry),
+          toCultivationLogEntryResponse(entry.toPrimitives()),
           {
             resource: 'CultivationLogEntry',
             id: entry.id,

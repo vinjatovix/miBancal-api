@@ -69,14 +69,15 @@ export class BedFactory {
     });
   }
 
-  static randomDeleted(): Bed {
+  static randomDeleted(overrides: BedOverrides = {}): Bed {
     return Bed.create({
       ...baseBed(),
       ...randomSize(),
       name: randomName(),
       metadata: Metadata.create('test-user'),
       deleted: true,
-      deletedAt: new Date()
+      deletedAt: new Date(),
+      ...overrides
     });
   }
 

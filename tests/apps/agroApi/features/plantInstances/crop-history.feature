@@ -38,6 +38,50 @@ Feature: Crop history of a bed
         And response matches OpenAPI contract
         And the history should list the crops "summer, winter" in order
 
+    Scenario: The stays that occupied the bed on a single day are listed
+        Given a planted crop "last-year" sown on "2025-03-01" grows in bed "North" at 20, 20
+        And the crop "last-year" was harvested on "2025-07-30"
+        And a planted crop "winter" sown on "2025-11-01" grows in bed "North" at 40, 20
+        And the crop "winter" was dead on "2026-01-01"
+        And a planted crop "summer" sown on "2026-04-01" grows in bed "North" at 60, 20
+        And the crop "summer" was harvested on "2026-09-15"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North>&filter[occupiedOn][gte]=2025-12-01&filter[occupiedOn][lte]=2025-12-01"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And every item should match:
+            | field     | operator | value      |
+            | enteredAt | lte      | 2025-12-01 |
+            | endedAt   | gte      | 2025-12-01 |
+        And the history should list the crops "winter" in order
+
+    Scenario Outline: The stays that occupied the bed <when> are listed
+        Given a planted crop "last-year" sown on "2025-03-01" grows in bed "North" at 20, 20
+        And the crop "last-year" was harvested on "2025-07-30"
+        And a planted crop "winter" sown on "2025-11-01" grows in bed "North" at 40, 20
+        And the crop "winter" was dead on "2026-01-01"
+        And a planted crop "summer" sown on "2026-04-01" grows in bed "North" at 60, 20
+        And the crop "summer" was harvested on "2026-09-15"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North>&filter[occupiedOn][<bound>]=<day>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And every item should match:
+            | field   | operator | value |
+            | <field> | <bound>  | <day> |
+        And the history should list the crops "<crops>" in order
+
+        Examples:
+            | when             | bound | day        | field     | crops             |
+            | from a first day | gte   | 2025-12-01 | endedAt   | summer, winter    |
+            | until a last day | lte   | 2025-12-01 | enteredAt | winter, last-year |
+
+    Scenario: A range that starts after it ends is refused
+        Given a planted crop "tomato" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And the crop "tomato" was harvested on "2026-09-15"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North>&filter[occupiedOn][gte]=2026-08-01&filter[occupiedOn][lte]=2026-05-01"
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "filter.occupiedOn"
+
     Scenario: A crop removed by mistake is listed only when mistakes are asked for
         Given a planted crop "wrong" sown on "2026-03-10" grows in bed "North" at 20, 20
         And the crop "wrong" was removed by mistake on "2026-03-11"
@@ -81,6 +125,34 @@ Feature: Crop history of a bed
         And the history should hold the stays:
             | crop | bed   | enteredAt  | endedAt | endReason      |
             | dud  | North | 2026-03-10 |         | not_germinated |
+
+    Scenario: A stored thinning without an end day is read as before
+        Given a growing crop "extra" sown on "2026-03-10" grows in bed "North" at 40, 20
+        And the crop "extra" was removed as thinned on "2026-03-25"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North>&filter[endReason][eq]=thinned"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the history should hold the stays:
+            | crop  | bed   | enteredAt  | endedAt | endReason |
+            | extra | North | 2026-03-10 |         | thinned   |
+
+    Scenario Outline: A crop handed over to another person keeps its history <case>
+        Given a growing crop "gift" sown on "2026-03-10" grows in bed "North" at 20, 20
+        And the crop "gift" was handed over on "2026-05-12"
+        And a planted crop "wrong" sown on "2026-03-10" grows in bed "North" at 60, 20
+        And the crop "wrong" was removed by mistake on "2026-03-11"
+        When I send a GET user request to "/api/v1/plant-instances/history?filter[bedId][eq]=<North><filter>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the history should hold the stays:
+            | crop | bed   | enteredAt  | endedAt    | endReason   |
+            | gift | North | 2026-03-10 | 2026-05-12 | handed_over |
+        And the history entry of "gift" should hold "\"growing\"" as "growthStatus"
+
+        Examples:
+            | case                       | filter                             |
+            | without a filter           |                                    |
+            | when its reason is asked   | &filter[endReason][eq]=handed_over |
 
     Scenario: A crop removed before end reasons existed is listed without them
         Given a planted crop "old" sown on "2026-03-10" grows in bed "North" at 20, 20

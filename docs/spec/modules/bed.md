@@ -80,7 +80,7 @@ Bed is NOT:
 - Creates 1 to 20 placed copies of an existing bed in a single atomic operation.
 - **Naming**: Automatically names copies as `<original name> N`, using the lowest integer $N \ge 2$ not currently occupied by an active bed of the user or an earlier copy in the same request. Names are compared case- and accent-insensitively (`es` collation, strength 1).
 - **Inheritance**: Each copy inherits `shape`, `width`, `height`, `depth`, `bedType`, `environment`, `rotation` (0 for circles or unplaced beds), and `locationId`. Its `netOrientation` is derived from the location's `northAngle`, and its geographic snapshot is computed from the target location.
-- **Crops**: With `includeCrops: true`, every living crop of the original (active and `seeded`, `planted` or `growing`) is replicated in each copy with the same `plantId` and relative `position`; `harvested` and `dead` crops still in the bed are left out, and an original with no living crop yields copies without crops. Cloned crops are sown on the current UTC date, set to `seeded` if the bed is a `seedbed` or `planted` otherwise, start at version 0 with fresh metadata, and omit notes, variety, bought seedling, germination, transplants and reminders.
+- **Crops**: With `includeCrops: true`, every living crop of the original (active and `seeded`, `planted` or `growing`) is replicated in each copy with the same `plantId` and relative `position`; `harvested` and `dead` crops still in the bed are left out, and an original with no living crop yields copies without crops. Cloned crops are sown on the current UTC date, set to `seeded` if the bed is a `seedbed` or `planted` otherwise, start at version 0 with fresh metadata, and omit notes, variety, bought seedling, germination, transplants and reminders. `copyBedRequest` supports `sownHere: true` (optional boolean, default `false`). When `true`, only the clones of crops whose sowing is confirmed (`sownHere`) receive `sownHere: true`. Each copy with such crops gets one sowing entry in the cultivation log for all of them, whatever their species (a second one past 1000 crops), and its `sowingsRevision` rises. Without a confirmed original, or without `includeCrops`, it has no effect. When `false` or omitted, cloned crops omit `sownHere`.
 - **Seed lot and sowing hole**: a cloned crop keeps the `seedLotId` of its original, unless that lot is deleted, in which case it has none (the copy does not fail). Crops sharing a `holeId` in the original share a new `holeId` in each copy, distinct between copies and from the original; a crop without a hole gets none.
 - **Validation and Atomicity**: Validates that copy IDs are not already in use (`409` with `bedId`), and that no copy overlaps another placed bed in the location or another copy in the request (`409` with `conflictType: bedOverlap`, `bedId`, `copyIndex`). Any failure rolls back the entire operation.
 - **Concurrency & Layout ETag**: Confirms the original bed's version and advances the location's concurrency version once. The response returns HTTP `201 Created` with an `ETag` matching the location's layout tag (`"<location.version>-<digest>"`).
@@ -228,7 +228,7 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 
 - Every write that touches a bed and its crops runs as one unit of work inside a **MongoDB multi-document transaction** (persistence.md Sec. 5.9.1): all its writes are applied together or none is.
   - Placing a crop: bed version raise + crop insert. A crop id already taken (`409`) rolls the raise back, so the bed `ETag` read before the request stays valid.
-  - Moving a crop: bed version raise + crop write. An edit of growth status, variety or notes only touches the crop and opens no transaction.
+  - Moving a crop: bed version raise + crop write. An edit of growth status, variety or notes only touches the crop and opens no transaction. An edit that changes the confirmed sowing of a crop (`sownHere`, or `sownAt` or `boughtSeedling` on a confirmed crop) changes the sowing entries of the log and raises `sowingsRevision` of the bed where the crop was sown, not the bed version. It opens a multi-document transaction across collections (`beds`, `plant_instances`, `cultivation_log_entries`). An edit that names `boughtSeedling` does the same with the plantings of bought seedlings, also when it repeats the stored values, unless the planting day has not started before nor after the edit.
   - Removing a crop: bed version raise + crop marked removed.
   - Deleting a bed: bed soft delete + every active crop of the bed marked removed with the same timestamp. A failure leaves the bed active at its previous version and every crop active, so no active crop ever points to a deleted bed.
 - Every read and rule check (existence, ownership, `If-Match`, bounds, spacing, crop invariants) runs before the transaction opens, so a rejected request never opens one.
@@ -251,11 +251,21 @@ _Note: For the exact HTTP verbs, status codes, and routing parameters exposing t
 - Attempting to relocate an immovable bed (`in_ground`, `raised_bed`, or unclassified/fixed) is rejected with HTTP 409 Conflict (`conflictType: immovableBedType`).
 - Canvas placement (`position`, `rotation`) is preserved in the destination canvas unless explicitly unplaced (`position: null`). A collision with an existing placed bed in the destination is rejected with HTTP 409 (`conflictType: bedOverlap`).
 - Crossing greenhouse walls in destination triggers HTTP 409 (`conflictType: structureBoundary`). A bed leaving a greenhouse canvas resets its environment to `outdoor`.
-- A bed never changes owner. A destination of another person that the user can open is rejected with HTTP 409 (`conflictType: differentOwner`) before the version is checked; one that the user cannot open is a `404`.
+- A bed never changes owner. To give a container or a seedbed to the garden of another person, use the handover below. A destination of another person that the user can open is rejected with HTTP 409 (`conflictType: differentOwner`) before the version is checked; one that the user cannot open is a `404`.
 - Contained crops (`PlantInstance`) remain unchanged inside the bed, keeping their relative coordinates.
 - The layout version / ETag of both the origin and destination locations advance atomically upon relocation.
 - A relocation leaves no trace of its own: it updates the date and the author of the last change of the bed, the previous location is not kept, and it creates no entry in the cultivation log.
 - Greenhouses are location-scoped structures and cannot be relocated between locations.
+
+### Handover to Another Owner ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden))
+
+`POST /api/v1/beds/{id}/handover` gives a `container` or a `seedbed` to a garden of another person that its owner can edit ([location-sharing.md §3.1](location-sharing.md)). It requires `If-Match`.
+
+- **New bed**: `Bed.handOverTo` creates it with a new id, for the owner of the garden, with the same name, shape, size, depth and type. It arrives **without a place** in the plan, and the request accepts no position. `greenhouse` becomes `outdoor`.
+- **Old bed**: it is deleted as `DELETE /api/v1/beds/{id}` does, and announces `bed.deleted`. Its log stays with the giver. As with any deleted bed, the crop history does not list its stays: they stay stored and in the personal data export.
+- **Crops**: the growing ones pass, each as a new crop, and the harvested and dead ones are closed ([plant-instance.md §5.3.1](plant-instance.md)). They are closed in the same transaction, so the cascade of `bed.deleted` finds none left.
+- **Refusals of its own**: `sameOwner` for a garden of the giver, and `immovableBedType` for any other type of bed (both `409`).
+- The versions of both locations are raised once.
 
 ### 7.4 Pre-computed Ecological Report Persistence & Eventual Consistency
 

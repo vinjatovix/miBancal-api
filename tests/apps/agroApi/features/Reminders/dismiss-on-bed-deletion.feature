@@ -388,3 +388,25 @@ Feature: Dismiss the reminders of a deleted bed
     Then the response status code should be 412
     When the reminders consumer processes staged events
     Then the stored reminder "5e000000-0000-4000-8000-000000002221" should be unchanged since it was seeded
+
+  Scenario: A kept thinning whose crops were all removed before is dismissed when its bed is deleted
+    Given a pending thinning reminder with id "5e000000-0000-4000-8000-000000002231" exists for the crop "c1"
+    And I use If-Match '"0"'
+    When I send a DELETE user request to "/api/v1/plant-instances/<c1>?reason=thinned"
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000002231" should match:
+      | field   | operator | value   |
+      | status  | eq       | pending |
+      | version | eq       | 0       |
+    Given 10 minutes pass
+    When I use If-Match '"1"'
+    And I send a DELETE user request to "/api/v1/beds/<North>"
+    Then the response status code should be 204
+    When the crop cascade consumer processes staged events
+    And the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000002231" should match:
+      | field          | operator | value      |
+      | status         | eq       | dismissed  |
+      | resolutionCode | eq       | bedRemoved |
+      | version        | eq       | 1          |

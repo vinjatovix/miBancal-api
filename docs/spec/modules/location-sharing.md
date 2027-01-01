@@ -1,7 +1,7 @@
 # MODULE: LOCATION SHARING
 
-version: 1.0.0
-source-spec: specs/144-share-location
+version: 1.2.0
+source-spec: specs/144-share-location, specs/162-shared-work-log, specs/168-hand-over-to-shared-garden
 status: stable
 
 ---
@@ -17,9 +17,9 @@ Lets the owner of a location share it with other people, who edit it from their 
 - Invite an email, list the invited emails and withdraw one.
 - Accept or decline an invitation.
 - List the editors of a location, revoke one, or leave a location.
-- Answer who can open a location, a bed, a crop or a seed lot (`GardenAccess`).
+- Answer who can open a location, a bed, a crop or a seed lot, and what a list can hold (`GardenAccess`).
 
-It does not hold gardens, beds or crops, and it does not transfer anything between owners.
+It does not hold gardens, beds or crops. The handover of a bed or of crops to another owner (§3.1) is an operation of `Beds` and `PlantInstances`, which ask this module who can open each side.
 
 ---
 
@@ -31,6 +31,15 @@ It does not hold gardens, beds or crops, and it does not transfer anything betwe
 | `editor`   | The user has an access to that location   |
 
 - An editor reads and edits the location, its layout, greenhouses, beds and crops, batches included. They link the owner's seed lots to crops and read those lots.
+- The owner and the editors share the cultivation log ([cultivation-logs.md §9.1](cultivation-logs.md)), the reminders ([reminders.md §3.8](reminders.md)), the anomaly outlook and the alert summary ([location.md](location.md)) of the location, since [Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts).
+- An editor deletes the log entries and the reminders that they created there, and gets `403` for the others:
+  - An editor who confirms a sowing, thins or pricks out creates entries that belong to the owner and name the editor. Each of those entries can be deleted by its author and by the owner, and is refused with `403` to another editor.
+  - An editor who deletes their own sowing entry takes back the `sownHere` mark also in crops that are now in a closed location/bed.
+  - An editor who corrects the day of a crop confirmed by the owner causes the sowing log to follow it, but the author remains the owner. The editor cannot delete that sowing (`403`), but can take back the confirmation mark in the crop.
+  - Two gardeners who confirm crops of the same bed and day have two separate sowings.
+  - A transplant or a pricking out with a closed side shows the other side without `ETag`; an editor who sees only the origin gets `403` when attempting to delete it. A sowing in a closed bed is written by the application, but the editor does not see it.
+  - An entry of a handover is the exception: only the owner of the garden deletes it, also when the editor recorded it.
+- The bed decides who reads a reminder. A pending crop reminder follows its crops, so it leaves or arrives with them. A completed or dismissed one stays in its bed, and an editor changes or deletes it only when they can open the place of every crop of its set, otherwise `403` ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations), [reminders.md §3.8](reminders.md)).
 - Only the owner deletes the location, invites, withdraws, lists or revokes. Only the owner changes a seed lot or reads its germination ratio. An editor gets `403`.
 - Anyone else gets `404`, before any other check on the record.
 - Everything created in a location belongs to its owner. The audit data names whoever acted.
@@ -40,8 +49,31 @@ It does not hold gardens, beds or crops, and it does not transfer anything betwe
 
 - An owner id is safe only for what is reached from the opened record. Every other id of the request is opened on its own: the destination of a bed move, both beds of a transplant, every crop of a batch and every bed of a list filter.
 - The checks run in this order: request shape `400`, unknown record `404`, not allowed `403`, different owners `409`, stale version `412`, then the other rules.
-- A bed or a crop never changes owner. The refusal is `409` with `conflictType: differentOwner`, alone. Handing them over is Iteration 94c.
-- The anomaly outlook, the alert summary, the reminders and the cultivation log are still visible only to the owner, until Iteration 94b.
+- A record never changes owner. Moving a bed or transplanting a crop between owners is refused with `409` and `conflictType: differentOwner`, alone. To give a thing to another garden, its owner hands it over (§3.1).
+- A list that mixes owners matches them only through a scope of `GardenAccess`, computed on each request:
+  - `reachOf`: the own id and, per owner, the shared locations. The log and the alert summary use it.
+  - `bedReachOf`: the same with the active beds of those locations. The reminders use it.
+- `locationsOfBeds` says where the beds of the listed reminders are now. It is only for beds of items that the reader can already see.
+- `cropsInOpenPlaces` says which crops of one owner are, or last stood, in a place that the user can open. It accepts removed crops and deleted beds. The change of a finished reminder uses it.
+- `openWorkedCrop` opens the crop of a log entry in the bed where it stood that day.
+- When an access ends, the next request finds nothing of the location: not even the entries and reminders that the person created. A person who gets access again can delete them, except the entries of a handover.
+
+### 3.1 Handover (Delivered — [Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden))
+
+The owner of a container, a seedbed or some crops gives them to a garden that they edit:
+
+- `POST /api/v1/beds/{id}/handover`: a container or a seedbed, with its growing crops.
+- `POST /api/v1/plant-instances/handover`: 1 to 1000 crops, to beds of one other person.
+
+What is handed over becomes a **new record** of the owner of the garden, with a new id, and the giver as its author. The record of the giver is closed as handed over and keeps its history ([bed.md §7.3](bed.md), [plant-instance.md §5.3.1](plant-instance.md)). Everything is written in one transaction, or nothing is.
+
+- **Who**: only the owner of the thing, and only to a garden that they can edit. An editor cannot take or give the things of the owner (`403`).
+- **Order of the refusals**: shape and day `400`, unknown origin or destination `404`, not the owner of the origin `403`, a destination that already belongs to the giver `409` (`sameOwner`), stale version `412`, then the other rules.
+- **`sameOwner`** is new. Between two gardens of one person, a bed is moved and a crop is transplanted.
+- **No way back**: the giver cannot undo it. To return the thing, its new owner has to hand it over, and needs access to the other garden.
+- **What each one sees**: the giver sees "handed over" and the day, not where the thing went. The new owner gets no id and no name of a place of the giver. A container keeps its name.
+- **The access is read again inside the transaction**, so an access that ends at the same time refuses the handover.
+- **Accepted (2026-12-28)**: a garden whose owner asked to delete their account is open to its editors until the erasure runs, and it still accepts a handover. What was handed over is then erased with that account.
 
 ---
 
@@ -81,9 +113,9 @@ Deleting a location ends its accesses and its invited emails in the same transac
 
 ## 7. PERSONAL DATA
 
-The export holds both sides of every shared location ([auth.md §3.7](auth.md)). The erasure of an account ends its accesses, invitations and invited emails, and replaces its name with a neutral mark in the gardens of others ([auth.md §7.1](auth.md)).
+The export holds both sides of every shared location and what the person did in the gardens of others, without the names of those gardens ([auth.md §3.7](auth.md)). It includes the reminders that left with their crops, with the ids of their current bed and crops. The erasure of an account ends its accesses, invitations and invited emails, and replaces its name with a neutral mark in the gardens of others, the cultivation log and the reminders included ([auth.md §7.1](auth.md)).
 
-Log entries: `Location access granted`, `Location access revoked` and `Location access left`, with `locationId`, `ownerId` and `editorId`. No entry holds an email, a username or the name of a location.
+Log entries: `Location access granted`, `Location access revoked` and `Location access left`, with `locationId`, `ownerId` and `editorId`. No entry of the application log holds an email, a username or the name of a location, and the event `cultivation-log-entry.recorded` holds no username either.
 
 **Backups.** The encrypted daily copies of the database include the invited emails, also those of people without an account. For the privacy policy: _"If someone invites you to a garden, we store your email address for 7 days after the last invitation, or until the invitation is withdrawn, even if you have no account. It can remain in our encrypted backup copies for up to about 30 more days."_
 

@@ -7,17 +7,28 @@ import {
   randomBedId
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
-import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
-import type { CropSnapshot } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import {
+  type AutomaticWork,
+  CultivationLogEntry
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type {
+  CropSnapshot,
+  CultivationLogType,
+  TransplantDetails
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import {
   LOG_NOTES_MAX_LENGTH,
   ReportedWork
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/value-objects/ReportedWork.js';
+import { randomLocationId } from '../../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
+import type { GardenReach } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { AggregateRoot } from '../../../../../../src/Contexts/shared/domain/entities/AggregateRoot.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import { domainErrorFields } from '../../../../../shared/domain/errors/domainErrorFields.js';
+import { PlantInstanceMother } from '../../../PlantInstances/domain/mothers/PlantInstanceMother.js';
 import {
   CultivationLogEntryMother,
   type EntryKind
@@ -26,6 +37,7 @@ import { LoggedCropMother } from '../mothers/LoggedCropMother.js';
 
 const NOW = new Date('2026-12-10T18:20:00.000Z');
 const BED_WATERING = { type: 'watering', scope: 'bed' } as const;
+const CROPS_WATERING = { type: 'watering', scope: 'crops' } as const;
 const CROP_WATERING = { type: 'watering', scope: 'instance' } as const;
 const BED_TREATMENT = { type: 'treatment', scope: 'bed' } as const;
 const CROP_TRANSPLANT = { type: 'transplant', scope: 'instance' } as const;
@@ -99,7 +111,7 @@ describe('CultivationLogEntry', () => {
       });
 
     it.each([
-      ['an unknown type', { ...bedEntry, type: 'sowing' }, 'type'],
+      ['an unknown type', { ...bedEntry, type: 'grafting' }, 'type'],
       ['an unknown scope', { ...bedEntry, scope: 'garden' }, 'scope'],
       [
         'a bed entry that names a crop',
@@ -121,6 +133,286 @@ describe('CultivationLogEntry', () => {
       expect(
         domainErrorFields(() => CultivationLogEntry.fromPrimitives(stored))
       ).toEqual([field]);
+    });
+  });
+
+  describe('the work that only the application writes', () => {
+    const scopesOfOtherWork = CultivationLogEntryMother.AUTOMATIC_KINDS.flatMap(
+      ({ type }) =>
+        (['bed', 'instance'] as const).map((scope) => ({ type, scope }))
+    );
+
+    it.each(scopesOfOtherWork)(
+      'refuses a stored $type with scope $scope',
+      ({ type, scope }) => {
+        const stored = {
+          ...CultivationLogEntryMother.primitives({ type: 'watering', scope }),
+          type,
+          details: CultivationLogEntryMother.detailsOf(type)
+        };
+
+        expect(
+          domainErrorFields(() => CultivationLogEntry.fromPrimitives(stored))
+        ).toEqual(['scope']);
+      }
+    );
+
+    it.each(CultivationLogEntryMother.AUTOMATIC_KINDS)(
+      'refuses a $type that a person reports',
+      ({ type }) => {
+        const input = CultivationLogEntryMother.input(CROPS_WATERING, {
+          type,
+          details: CultivationLogEntryMother.detailsOf(type)
+        });
+
+        expect(
+          domainErrorFields(() => ReportedWork.create(input, NOW))
+        ).toEqual(['type']);
+      }
+    );
+  });
+
+  describe('the crops that an entry names', () => {
+    it('are the set, its one crop, or none for a whole bed', () => {
+      const set = CultivationLogEntryMother.forCrops();
+      const single = CultivationLogEntryMother.forCrop();
+
+      expect(set.namedCropIds).toEqual(set.toPrimitives().plantInstanceIds);
+      expect(set.namedCropIds).toHaveLength(2);
+      expect(single.namedCropIds).toEqual([single.plantInstanceId]);
+      expect(CultivationLogEntryMother.forBed().namedCropIds).toBeUndefined();
+    });
+
+    it('stay as they were when the list handed out is changed', () => {
+      const plantInstanceIds = [
+        randomPlantInstanceId(),
+        randomPlantInstanceId()
+      ];
+      const entry = CultivationLogEntryMother.forCrops({ plantInstanceIds });
+
+      entry.toPrimitives().plantInstanceIds?.pop();
+
+      expect(entry.namedCropIds).toEqual(plantInstanceIds);
+    });
+
+    it('are kept as a list only for a set', () => {
+      expect(
+        CultivationLogEntryMother.forCrop().toPrimitives()
+      ).not.toHaveProperty('plantInstanceIds');
+      expect(
+        CultivationLogEntryMother.forCrops().toPrimitives()
+      ).not.toHaveProperty('plantInstanceId');
+    });
+  });
+
+  describe('the trace of an entry', () => {
+    it('keeps the author, the location that a crop left and the version', () => {
+      const stored = CultivationLogEntryMother.betweenLocations({
+        recordedBy: 'deleted-account-holder',
+        version: 1
+      }).toPrimitives();
+
+      const entry = CultivationLogEntry.fromPrimitives(stored);
+
+      expect(entry.toPrimitives()).toStrictEqual(stored);
+      expect(entry.recordedBy).toBe('deleted-account-holder');
+      expect(entry.originLocationId).toBe(stored.originLocationId);
+      expect(entry.originLocationName).toBe(stored.originLocationName);
+      expect(entry.version).toBe(1);
+    });
+
+    it('names no author for an old entry and reads it as the first version', () => {
+      const entry = CultivationLogEntryMother.withoutOptionalFields();
+
+      expect(entry.recordedBy).toBeUndefined();
+      expect(entry.version).toBe(0);
+    });
+  });
+
+  describe('what a reader sees of an entry', () => {
+    const elsewhere = randomLocationId();
+    const move = CultivationLogEntryMother.betweenLocations({ version: 1 });
+    const {
+      bedName,
+      locationId = null,
+      locationName,
+      originBedName,
+      originLocationId = '',
+      originLocationName,
+      notes,
+      details,
+      version: _version,
+      ...common
+    } = move.toPrimitives();
+    const beds = details as TransplantDetails;
+
+    const editorOf = (
+      ownerId: string,
+      ...locationIds: (string | null)[]
+    ): GardenReach => ({
+      ownerId: randomUserId(),
+      shared: [{ ownerId, locationIds: locationIds.map((id) => id ?? '') }]
+    });
+
+    it('shows everything to the owner', () => {
+      expect(move.seenFrom({ ownerId: move.userId, shared: [] })).toStrictEqual(
+        {
+          kind: 'complete',
+          fields: move.toPrimitives()
+        }
+      );
+    });
+
+    it('shows everything of work that moved no crop to an editor of its location', () => {
+      const entry = CultivationLogEntryMother.forCrop({ locationId });
+
+      expect(
+        entry.seenFrom(editorOf(entry.userId, elsewhere, locationId))
+      ).toStrictEqual({ kind: 'complete', fields: entry.toPrimitives() });
+    });
+
+    it('shows the whole set of crops to an editor of its location', () => {
+      const entry = CultivationLogEntryMother.forCrops({ locationId });
+
+      expect(entry.seenFrom(editorOf(entry.userId, locationId))).toStrictEqual({
+        kind: 'complete',
+        fields: entry.toPrimitives()
+      });
+    });
+
+    it('shows everything of a transplant to an editor of both locations', () => {
+      expect(
+        move.seenFrom(editorOf(move.userId, originLocationId, locationId))
+      ).toStrictEqual({ kind: 'complete', fields: move.toPrimitives() });
+    });
+
+    it('shows only the arrival to an editor of the destination', () => {
+      expect(move.seenFrom(editorOf(move.userId, locationId))).toStrictEqual({
+        kind: 'arrival',
+        fields: {
+          ...common,
+          bedName,
+          locationId,
+          locationName,
+          notes,
+          details: { toBedId: beds.toBedId }
+        }
+      });
+    });
+
+    it('shows only the arrival when the entry states no origin', () => {
+      const old = CultivationLogEntryMother.of(
+        { type: 'transplant', scope: 'instance' },
+        { locationId }
+      );
+
+      expect(old.seenFrom(editorOf(old.userId, locationId))?.kind).toBe(
+        'arrival'
+      );
+    });
+
+    it('shows only the departure, from its origin, to an editor of the origin', () => {
+      expect(
+        move.seenFrom(editorOf(move.userId, originLocationId))
+      ).toStrictEqual({
+        kind: 'departure',
+        fields: {
+          ...common,
+          bedId: beds.fromBedId,
+          bedName: originBedName,
+          locationId: originLocationId,
+          locationName: originLocationName,
+          details: { fromBedId: beds.fromBedId }
+        }
+      });
+    });
+
+    it('shows the departure also when the destination has no location', () => {
+      const {
+        locationId: _locationId,
+        locationName: _name,
+        ...stored
+      } = move.toPrimitives();
+      const entry = CultivationLogEntry.fromPrimitives(stored);
+
+      expect(
+        entry.seenFrom(editorOf(entry.userId, originLocationId))?.kind
+      ).toBe('departure');
+    });
+
+    it.each([
+      ['a pricking out', CultivationLogEntryMother.prickingOut()],
+      [
+        'a transplant of a set of crops',
+        CultivationLogEntryMother.betweenLocations({
+          plantInstanceIds: [randomPlantInstanceId(), randomPlantInstanceId()]
+        })
+      ]
+    ])(
+      'shows %s complete, as an arrival or as a departure',
+      (_label, entry) => {
+        const { userId, namedCropIds } = entry;
+        const origin = entry.originLocationId ?? '';
+        const { fromBedId, toBedId } = entry.details as TransplantDetails;
+
+        expect(
+          entry.seenFrom(editorOf(userId, origin, entry.locationId))
+        ).toStrictEqual({ kind: 'complete', fields: entry.toPrimitives() });
+        expect(
+          entry.seenFrom(editorOf(userId, entry.locationId))
+        ).toMatchObject({
+          kind: 'arrival',
+          fields: {
+            bedId: toBedId,
+            plantInstanceIds: namedCropIds,
+            details: { toBedId }
+          }
+        });
+        expect(entry.seenFrom(editorOf(userId, origin))).toMatchObject({
+          kind: 'departure',
+          fields: {
+            bedId: fromBedId,
+            plantInstanceIds: namedCropIds,
+            details: { fromBedId }
+          }
+        });
+      }
+    );
+
+    it.each<[string, () => GardenReach]>([
+      ['someone with no access', () => editorOf(move.userId, elsewhere)],
+      [
+        'an editor whose access comes from another owner',
+        () => editorOf(randomUserId(), originLocationId, locationId)
+      ],
+      ['the owner who asks only for shared places', () => ({ shared: [] })]
+    ])('shows nothing to %s', (_label, reachOf) => {
+      expect(move.seenFrom(reachOf())).toBeNull();
+    });
+
+    it.each(['departure', 'arrival'] as const)(
+      'shows the %s of a handover complete to an editor of its location and to nobody else',
+      (direction) => {
+        const entry = CultivationLogEntryMother.handover(direction);
+        const complete = { kind: 'complete', fields: entry.toPrimitives() };
+
+        expect(
+          entry.seenFrom({ ownerId: entry.userId, shared: [] })
+        ).toStrictEqual(complete);
+        expect(
+          entry.seenFrom(editorOf(entry.userId, entry.locationId))
+        ).toStrictEqual(complete);
+        expect(entry.seenFrom(editorOf(entry.userId, elsewhere))).toBeNull();
+        expect(
+          entry.seenFrom(editorOf(randomUserId(), entry.locationId))
+        ).toBeNull();
+      }
+    );
+
+    it('shows an entry without a location only to its owner', () => {
+      const entry = CultivationLogEntryMother.forBed({ locationId: null });
+
+      expect(entry.seenFrom(editorOf(entry.userId, locationId))).toBeNull();
     });
   });
 
@@ -182,7 +474,7 @@ describe('CultivationLogEntry', () => {
       ],
       [
         'the type before the target',
-        { type: 'sowing', bedId: undefined },
+        { type: 'grafting', bedId: undefined },
         'type'
       ],
       [
@@ -218,6 +510,7 @@ describe('CultivationLogEntry', () => {
         ...given
       } = CultivationLogEntryMother.input(BED_WATERING);
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -253,6 +546,7 @@ describe('CultivationLogEntry', () => {
       ];
 
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -290,6 +584,7 @@ describe('CultivationLogEntry', () => {
       ];
 
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -319,6 +614,7 @@ describe('CultivationLogEntry', () => {
       } = CultivationLogEntryMother.input(BED_WATERING);
 
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -341,6 +637,7 @@ describe('CultivationLogEntry', () => {
       } = CultivationLogEntryMother.input(BED_WATERING);
 
       const entry = CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(given.bedId ?? ''),
@@ -479,6 +776,140 @@ describe('CultivationLogEntry', () => {
     );
   });
 
+  describe('the work that another action writes', () => {
+    const NURSERY = CultivationLogEntryMother.NURSERY;
+
+    const written = (
+      type: AutomaticWork['type'],
+      count: number,
+      nursery?: string
+    ): CultivationLogEntry => {
+      const plantId = randomPlantId();
+      const bedChange = { fromBedId: randomBedId(), toBedId: randomBedId() };
+
+      return CultivationLogEntry.recordAutomatic({
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        type,
+        bedId: createBedId(bedChange.toBedId),
+        date: CalendarDate.parse(CultivationLogEntryMother.DEFAULT_DAY, 'date'),
+        ...((type === 'transplant' || type === 'prickingOut') && { bedChange }),
+        nursery,
+        crops: Array.from({ length: count }, () => ({
+          plantInstanceId: randomPlantInstanceId(),
+          plantId
+        })),
+        recordedAt: NOW,
+        recordedBy: CultivationLogEntryMother.AUTHOR
+      });
+    };
+
+    const idsIn = (entry: CultivationLogEntry): string[] =>
+      (entry.toPrimitives().cropsSnapshot ?? []).map(
+        ({ plantInstanceId }) => plantInstanceId
+      );
+
+    it('names the only crop of a transplant', () => {
+      const entry = written('transplant', 1);
+      const fields = entry.toPrimitives();
+
+      expect(fields).toMatchObject({
+        scope: 'instance',
+        plantInstanceId: idsIn(entry)[0]
+      });
+      expect(fields).not.toHaveProperty('plantInstanceIds');
+    });
+
+    it.each([
+      ['transplant', 3],
+      ['prickingOut', 1]
+    ] as const)('names as a set the crops of a %s of %i', (type, count) => {
+      const entry = written(type, count);
+      const fields = entry.toPrimitives();
+
+      expect(idsIn(entry)).toHaveLength(count);
+      expect(fields).toMatchObject({
+        scope: 'crops',
+        plantInstanceIds: idsIn(entry)
+      });
+      expect(fields).not.toHaveProperty('plantInstanceId');
+    });
+
+    it.each([
+      ['transplant', 1],
+      ['transplant', 3],
+      ['prickingOut', 1]
+    ] as const)('announces once a %s of %i crops', (type, count) => {
+      const entry = written(type, count);
+
+      expect(entry.pullDomainEvents()).toMatchObject([
+        {
+          eventName: 'cultivation-log-entry.recorded',
+          aggregateId: entry.id,
+          payload: { type, bedId: entry.bedId }
+        }
+      ]);
+    });
+
+    it.each(['sowing', 'prickingOut'] as const)(
+      'keeps everything else of a %s when its crops change, and announces nothing',
+      (type) => {
+        const entry = written(type, 3);
+        const crops = entry.cropsSnapshot.slice(1);
+
+        const changed = entry.withCrops(crops);
+
+        expect(changed.toPrimitives()).toEqual({
+          ...entry.toPrimitives(),
+          cropsSnapshot: crops,
+          plantInstanceIds: crops.map(({ plantInstanceId }) => plantInstanceId),
+          version: 1
+        });
+        expect(changed.pullDomainEvents()).toEqual([]);
+      }
+    );
+
+    it('names as a set the only crop of a planting, with its nursery', () => {
+      const entry = written('seedlingPlanting', 1, NURSERY);
+
+      expect(entry.toPrimitives()).toMatchObject({
+        scope: 'crops',
+        plantInstanceIds: idsIn(entry),
+        details: { nursery: NURSERY }
+      });
+      expect(entry.nursery).toBe(NURSERY);
+      expect(entry.pullDomainEvents()).toEqual([]);
+    });
+
+    it('holds no details for a planting without a nursery', () => {
+      const entry = written('seedlingPlanting', 2);
+
+      expect(entry.toPrimitives()).not.toHaveProperty('details');
+      expect(entry.nursery).toBeUndefined();
+    });
+
+    it('keeps the day and the nursery of a planting when its crops change', () => {
+      const entry = written('seedlingPlanting', 3, NURSERY);
+
+      const changed = entry.withCrops(entry.cropsSnapshot.slice(1));
+
+      expect(changed.toPrimitives()).toMatchObject({
+        type: 'seedlingPlanting',
+        date: CultivationLogEntryMother.DEFAULT_DAY,
+        details: { nursery: NURSERY },
+        plantInstanceIds: idsIn(entry).slice(1),
+        version: 1
+      });
+    });
+
+    it.each(['sowing', 'thinning', 'seedlingPlanting'] as const)(
+      'announces nothing for a %s',
+      (type) => {
+        expect(written(type, 2).pullDomainEvents()).toEqual([]);
+      }
+    );
+  });
+
   describe('announcing the recorded work', () => {
     const recorded = (
       kind: EntryKind,
@@ -487,6 +918,7 @@ describe('CultivationLogEntry', () => {
       const input = CultivationLogEntryMother.input(kind);
 
       return CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: randomBedId(),
@@ -530,7 +962,19 @@ describe('CultivationLogEntry', () => {
       });
     });
 
-    it.each(CultivationLogEntryMother.KINDS)(
+    it('names the bed and no crop when the work was done on a set', () => {
+      const entry = recorded({ type: 'watering', scope: 'crops' });
+
+      expect(entry.pullDomainEvents()[0]?.payload).toStrictEqual({
+        cultivationLogEntryId: entry.id,
+        ownerId: entry.userId,
+        bedId: entry.bedId,
+        type: 'watering',
+        date: entry.date.toString()
+      });
+    });
+
+    it.each(CultivationLogEntryMother.REPORTABLE_KINDS)(
       'leaves the notes, the details, the species and the anomaly of a $type with scope $scope out of the announcement',
       (kind) => {
         const [event] = recorded(kind).pullDomainEvents();
@@ -589,6 +1033,7 @@ describe('CultivationLogEntry', () => {
       const input = CultivationLogEntryMother.input(BED_HARVEST, overrides);
 
       return CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(input.bedId ?? ''),
@@ -653,16 +1098,89 @@ describe('CultivationLogEntry', () => {
     });
   });
 
-  describe('work that takes no species', () => {
-    const kindsThatRefuseASpecies = CultivationLogEntryMother.KINDS.filter(
-      ({ scope, type }) =>
-        scope === 'instance' || !['harvest', 'pruning'].includes(type)
+  describe('a handover', () => {
+    const bedId = randomBedId();
+    const handover = {
+      id: randomCultivationLogEntryId(),
+      userId: randomUserId(),
+      bedId,
+      target: { scope: 'bed', bedId },
+      date: CalendarDate.parse('2026-05-12', 'date'),
+      direction: 'departure',
+      recordedAt: NOW,
+      recordedBy: CultivationLogEntryMother.AUTHOR,
+      bedName: 'Large pot',
+      cropsSnapshot: []
+    } as const;
+
+    it('is recorded without an announcement', () => {
+      const entry = CultivationLogEntry.recordHandover(handover);
+
+      expect(entry.toPrimitives()).toStrictEqual({
+        id: handover.id,
+        userId: handover.userId,
+        scope: 'bed',
+        bedId,
+        type: 'handover',
+        date: '2026-05-12',
+        details: { direction: 'departure' },
+        recordedAt: NOW,
+        bedName: 'Large pot',
+        cropsSnapshot: [],
+        recordedBy: CultivationLogEntryMother.AUTHOR
+      });
+      expect(entry.pullDomainEvents()).toEqual([]);
+    });
+
+    it('is recorded for one crop', () => {
+      const plantInstanceId = randomPlantInstanceId();
+
+      const entry = CultivationLogEntry.recordHandover({
+        ...handover,
+        target: { scope: 'instance', plantInstanceId }
+      });
+
+      expect(entry.plantInstanceId).toBe(plantInstanceId);
+      expect(entry.bedId).toBe(bedId);
+    });
+
+    it.each(['bed', 'instance'] as const)(
+      'cannot be reported by a person with the scope %s',
+      (scope) => {
+        const input = CultivationLogEntryMother.input({
+          type: 'handover',
+          scope
+        });
+
+        expect(
+          domainErrorFields(() => ReportedWork.create(input, NOW))
+        ).toEqual(['type']);
+      }
     );
+
+    it('is refused when it is stored with a plant', () => {
+      expect(
+        domainErrorFields(() =>
+          CultivationLogEntryMother.handover('arrival', {
+            plantId: randomPlantId()
+          })
+        )
+      ).toEqual(['plantId']);
+    });
+  });
+
+  describe('work that takes no species', () => {
+    const kindsThatRefuseASpecies =
+      CultivationLogEntryMother.REPORTABLE_KINDS.filter(
+        ({ scope, type }) =>
+          scope !== 'bed' || !['harvest', 'pruning'].includes(type)
+      );
     const record = (
       kind: (typeof kindsThatRefuseASpecies)[number],
       overrides: Parameters<typeof CultivationLogEntryMother.input>[1] = {}
     ): CultivationLogEntry =>
       CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: randomBedId(),
@@ -759,6 +1277,114 @@ describe('CultivationLogEntry', () => {
     });
   });
 
+  describe('checking the crops of a set', () => {
+    const bedId = randomBedId();
+    const tomatoes = randomPlantId();
+    const MOVE_DAY = '2026-12-01';
+
+    const reportedOn = (
+      type: CultivationLogType,
+      date = CultivationLogEntryMother.DEFAULT_DAY
+    ): ReportedWork =>
+      ReportedWork.create(
+        CultivationLogEntryMother.input(
+          { type, scope: 'crops' },
+          { bedId, date }
+        ),
+        NOW
+      );
+    const here = (plantId = tomatoes) =>
+      LoggedCropMother.create({ plantId, bedOn: () => bedId });
+    const elsewhere = () => LoggedCropMother.create();
+
+    it('refuses together the crops that were in another bed or in none', () => {
+      expect(
+        domainErrorFields(() =>
+          reportedOn('watering').assertDoneOn(
+            [here(), elsewhere(), here(), LoggedCropMother.inNoBed()],
+            bedId
+          )
+        )
+      ).toEqual(['plantInstanceIds.1', 'plantInstanceIds.3']);
+    });
+
+    it.each([
+      ['2026-11-30', ['plantInstanceIds.0']],
+      [MOVE_DAY, []],
+      ['2026-12-02', []]
+    ])(
+      'counts a crop in the bed where it arrives from the day of its move: on %s',
+      (date, refused) => {
+        const moved = PlantInstanceMother.withTransplants(
+          [randomBedId(), bedId],
+          [MOVE_DAY]
+        );
+        const check = (): void =>
+          reportedOn('watering', date).assertDoneOn([moved], bedId);
+
+        if (refused.length === 0) expect(check).not.toThrow();
+        else expect(domainErrorFields(check)).toEqual(refused);
+      }
+    );
+
+    it('refuses a harvest of several species', () => {
+      expect(
+        domainErrorFields(() =>
+          reportedOn('harvest').assertDoneOn(
+            [here(), here(randomPlantId())],
+            bedId
+          )
+        )
+      ).toEqual(['plantInstanceIds']);
+    });
+
+    it('accepts a harvest of one species', () => {
+      expect(() =>
+        reportedOn('harvest').assertDoneOn([here(), here()], bedId)
+      ).not.toThrow();
+    });
+
+    it('looks at the bed before the species of a harvest', () => {
+      expect(
+        domainErrorFields(() =>
+          reportedOn('harvest').assertDoneOn([here(), elsewhere()], bedId)
+        )
+      ).toEqual(['plantInstanceIds.1']);
+    });
+
+    it.each([
+      'watering',
+      'fertilization',
+      'pruning',
+      'treatment',
+      'recovery'
+    ] as const)('accepts a %s of several species', (type) => {
+      expect(() =>
+        reportedOn(type).assertDoneOn([here(), here(randomPlantId())], bedId)
+      ).not.toThrow();
+    });
+
+    it('refuses a transplant, whatever the number of crops', () => {
+      for (const ids of [1, 2]) {
+        expect(
+          domainErrorFields(() =>
+            ReportedWork.create(
+              CultivationLogEntryMother.input(CROP_TRANSPLANT, {
+                scope: 'crops',
+                bedId,
+                plantInstanceId: undefined,
+                plantInstanceIds: Array.from({ length: ids }, () =>
+                  randomPlantInstanceId()
+                )
+              }),
+              NOW
+            )
+          )
+        ).toEqual(['scope']);
+      }
+    });
+  });
+
   describe('recording work that names an anomaly', () => {
     const treat = (
       target: string,
@@ -775,6 +1401,7 @@ describe('CultivationLogEntry', () => {
       });
 
       return CultivationLogEntry.record({
+        recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
         bedId: createBedId(input.bedId ?? ''),
@@ -827,6 +1454,7 @@ describe('CultivationLogEntry', () => {
         });
 
         const entry = CultivationLogEntry.record({
+          recordedBy: CultivationLogEntryMother.AUTHOR,
           id: randomCultivationLogEntryId(),
           userId: randomUserId(),
           bedId: createBedId(input.bedId ?? ''),

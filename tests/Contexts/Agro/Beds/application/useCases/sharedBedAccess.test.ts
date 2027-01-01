@@ -20,6 +20,7 @@ import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { GreenhouseRepositoryMock } from '../../../Greenhouses/__mocks__/GreenhouseRepositoryMock.js';
 import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
+import { CropStartLogMock } from '../../../PlantInstances/__mocks__/CropStartLogMock.js';
 import { SeedLotLookupMock } from '../../../PlantInstances/__mocks__/SeedLotLookupMock.js';
 
 const CURRENT = [0];
@@ -38,6 +39,7 @@ describe('bed use cases in a shared garden', () => {
     unitOfWork: new UnitOfWorkMock(),
     eventBus: { publish, subscribe: jest.fn() },
     seedLotLookup,
+    cropStartLog: new CropStartLogMock(),
     clock: () => new Date()
   });
 

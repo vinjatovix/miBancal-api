@@ -30,6 +30,36 @@ describe('PlantInstance Mappers', () => {
       ).toEqual(crop.toPrimitives());
     });
 
+    it('stores the confirmed sowing as true and nothing when it is not', () => {
+      const crop = PlantInstanceMother.sownHere();
+      const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
+      const unconfirmed = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      expect(doc.sownHere).toBe(true);
+      expect(
+        plantInstancePersistenceMapper.fromMongoDocument(doc).toPrimitives()
+      ).toEqual(crop.toPrimitives());
+      expect(unconfirmed).not.toHaveProperty('sownHere');
+      expect(
+        plantInstancePersistenceMapper.fromMongoDocument(unconfirmed).sownHere
+      ).toBeUndefined();
+    });
+
+    it('reads a crop stored before confirmation marks existed with the same content and writes no sownHere', () => {
+      const crop = PlantInstanceMother.create();
+      const document = plantInstancePersistenceMapper.toMongoDocument(crop);
+
+      const restored =
+        plantInstancePersistenceMapper.fromMongoDocument(document);
+
+      expect(restored.sownHere).toBeUndefined();
+      expect(
+        plantInstancePersistenceMapper.toMongoDocument(restored)
+      ).toStrictEqual(document);
+    });
+
     it('loads a crop stored before seed lots existed without lot, hole or germination day', () => {
       const doc = plantInstancePersistenceMapper.toMongoDocument(
         PlantInstanceMother.create()
@@ -289,6 +319,21 @@ describe('PlantInstance Mappers', () => {
       expect(restored.toPrimitives()).not.toHaveProperty('endReason');
       expect(restored.toPrimitives()).not.toHaveProperty('endedAt');
     });
+
+    it('reads a thinned crop stored before endedAt existed with the same content and writes no endedAt', () => {
+      const crop = PlantInstanceMother.removedWith(CropEndReason.THINNED);
+      const document = plantInstancePersistenceMapper.toMongoDocument(crop);
+      delete document.endedAt;
+
+      const restored =
+        plantInstancePersistenceMapper.fromMongoDocument(document);
+
+      expect(restored.endReason).toBe(CropEndReason.THINNED);
+      expect(restored.endedAt).toBeUndefined();
+      expect(
+        plantInstancePersistenceMapper.toMongoDocument(restored)
+      ).toStrictEqual(document);
+    });
   });
 
   describe('bought seedlings in storage', () => {
@@ -338,6 +383,37 @@ describe('PlantInstance Mappers', () => {
 
       expect(restored.boughtSeedling).toBeUndefined();
       expect(restored.toPrimitives()).not.toHaveProperty('boughtSeedling');
+    });
+  });
+
+  describe('arrivals in storage', () => {
+    it.each([true, false])(
+      'stores the arrival and reads it back, estimated: %s',
+      (sownAtEstimated) => {
+        const crop = PlantInstanceMother.arrived({
+          sownAt: '2026-03-25',
+          arrivedAt: '2026-05-12',
+          sownAtEstimated
+        });
+
+        const doc = plantInstancePersistenceMapper.toMongoDocument(crop);
+
+        expect(doc.arrival).toStrictEqual({
+          arrivedAt: '2026-05-12',
+          ...(sownAtEstimated && { sownAtEstimated: true })
+        });
+        expect(
+          plantInstancePersistenceMapper.fromMongoDocument(doc).toPrimitives()
+        ).toEqual(crop.toPrimitives());
+      }
+    );
+
+    it('stores no arrival key for a crop that did not arrive', () => {
+      const doc = plantInstancePersistenceMapper.toMongoDocument(
+        PlantInstanceMother.create()
+      );
+
+      expect(doc).not.toHaveProperty('arrival');
     });
   });
 

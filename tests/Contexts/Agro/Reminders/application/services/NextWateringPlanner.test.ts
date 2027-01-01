@@ -156,7 +156,7 @@ describe('NextWateringPlanner', () => {
       plantInstanceRepository,
       reminderRepository
     }).read(entry, ownerId);
-    const groups = remindersCompletedBy(entry, work.covered, () => false);
+    const groups = remindersCompletedBy(entry.date, work.covered, () => false);
     await completeAllBySystem(
       groups.flatMap(({ completed }) => completed),
       NOW,
@@ -481,6 +481,7 @@ describe('NextWateringPlanner', () => {
 
     it('does not count for the bed when it was done on only one of its crops', async () => {
       const crop = cropWatered('weekly');
+      cropWatered('weekly');
       forBed();
 
       await wateredBed([

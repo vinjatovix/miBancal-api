@@ -2,7 +2,11 @@ import type { PlantInstance } from '../../../PlantInstances/domain/entities/Plan
 import { PRESENCE_END_REASONS } from '../../../PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { Reminder } from '../../domain/entities/Reminder.js';
-import type { LoggedAction, WorkedCrop } from '../../domain/LoggedAction.js';
+import {
+  isMove,
+  type LoggedAction,
+  type WorkedCrop
+} from '../../domain/LoggedAction.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
 import { WorkCoverage } from '../../domain/services/WorkCoverage.js';
 
@@ -47,10 +51,15 @@ export class LoggedWorkReader {
   }
 
   async read(action: LoggedAction, ownerId: string): Promise<LoggedWork> {
-    const { crops, pending } =
-      action.plantInstanceId === undefined
+    const { namedCropIds } = action;
+    const { crops: worked, pending } =
+      namedCropIds === undefined
         ? await this.placeOfBed(action, ownerId)
-        : await this.placeOfCrop(action.plantInstanceId, ownerId);
+        : await this.placeOfCrops(action, namedCropIds, ownerId);
+    const crops = [
+      ...worked,
+      ...(await this.otherCropsHeldBy(pending, worked, ownerId))
+    ];
     const coverage = new WorkCoverage(crops);
 
     return {
@@ -66,22 +75,49 @@ export class LoggedWorkReader {
     };
   }
 
-  private async placeOfCrop(
-    cropId: string,
+  // A transplant never covers a bed, so the bed is not read for it.
+  private async placeOfCrops(
+    { type, bedId }: LoggedAction,
+    cropIds: readonly string[],
     ownerId: string
   ): Promise<WorkedPlace> {
-    const crop = await this.plantInstanceRepository.findOwnedById(
-      cropId,
+    const named = await this.plantInstanceRepository.findOwnedByIds(
+      [...cropIds],
       ownerId
     );
-    if (crop === null) return { crops: [], pending: [] };
+    if (named.length === 0) return { crops: [], pending: [] };
+
+    const cropReminders = await this.reminderRepository.findPendingForCrops(
+      ownerId,
+      named.map(({ id }) => id)
+    );
+    const bedReminders = isMove(type)
+      ? []
+      : await this.reminderRepository.findPendingForBed(ownerId, bedId);
+    const neighbours =
+      bedReminders.length === 0 ? [] : await this.cropsEverIn(bedId, ownerId);
 
     return {
-      crops: [crop],
-      pending: await this.reminderRepository.findPendingForCrops(ownerId, [
-        cropId
-      ])
+      crops: withoutRepeats([...named, ...neighbours]),
+      pending: [...bedReminders, ...cropReminders]
     };
+  }
+
+  private async otherCropsHeldBy(
+    reminders: readonly Reminder[],
+    known: readonly WorkedCrop[],
+    ownerId: string
+  ): Promise<PlantInstance[]> {
+    const knownIds = new Set(known.map(({ id }) => id));
+    const others = new Set(
+      reminders
+        .flatMap(({ target }) => target.plantInstanceIds ?? [])
+        .filter((id) => !knownIds.has(id))
+    );
+
+    return others.size === 0
+      ? []
+      : this.plantInstanceRepository.findOwnedByIds([...others], ownerId);
   }
 
   private async placeOfBed(

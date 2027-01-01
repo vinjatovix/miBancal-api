@@ -80,3 +80,70 @@ Feature: Remove a mistaken entry
     Then the response status code should be 401
     And response matches OpenAPI contract
     And the cultivation log should be unchanged since it was seeded
+
+  Scenario: The deletion of a planting leaves its bought seedlings as they are
+    Given today is "2026-06-10"
+    And a family exists
+    And a plant with min spacing 1 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" planted these bought seedlings:
+      | name  | count | bed   | plantedAt  | nursery           |
+      | fresa | 3     | Norte | 2026-06-08 | Vivero del barrio |
+    And the planting of the crop "fresa1" is called "plantacion"
+    And the gardener "lucia" is signed in
+    When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<plantacion>"
+    Then the response status code should be 204
+    And response matches OpenAPI contract
+    And the log of "lucia" should hold no seedlingPlanting entry
+    And the crops "fresa" should be stored as bought on "2026-06-08" from "Vivero del barrio" at version 0
+
+  Scenario: The record of a bought seedling sent again writes the planting that was deleted
+    Given today is "2026-06-10"
+    And a family exists
+    And a plant with min spacing 1 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" planted these bought seedlings:
+      | name  | bed   | plantedAt  | nursery           |
+      | fresa | Norte | 2026-06-08 | Vivero del barrio |
+    And the planting of the crop "fresa" was deleted from the log
+    And the gardener "lucia" is signed in
+    And I use If-Match '"0"'
+    When I send a PATCH logged-in request to "/api/v1/plant-instances/<fresa>" with body
+      """
+      { "boughtSeedling": { "plantedAt": "2026-06-08" } }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response should have ETag '"0"'
+    And the log of "lucia" should hold these seedlingPlanting entries:
+      | bed   | date       | nursery           | crops |
+      | Norte | 2026-06-08 | Vivero del barrio | fresa |
+
+  Scenario Outline: An editor gets <status> when they delete a planting recorded by <author>
+    Given today is "2026-06-10"
+    And a family exists
+    And a plant with min spacing 1 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "<author>" planted these bought seedlings:
+      | name  | bed   | plantedAt  |
+      | fresa | Norte | 2026-06-08 |
+    And the planting of the crop "fresa" is called "plantacion"
+    And the gardener "marta" is signed in
+    When I send a DELETE logged-in request to "/api/v1/cultivation-log-entries/<plantacion>"
+    Then the response status code should be <status>
+    And response matches OpenAPI contract
+    And the cultivation log of "lucia" should hold <count> entries
+    And the crops "fresa" should be stored as bought on "2026-06-08" at version 0
+
+    Examples:
+      | author | status | count |
+      | marta  | 204    | 0     |
+      | lucia  | 403    | 1     |

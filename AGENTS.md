@@ -19,7 +19,7 @@ Contract-driven REST API for agricultural asset management.
 - **PATCH Semantics:** `undefined` fields are ignored; `null` explicitly deletes/clears fields. Domain validation must occur before persistence.
 - **Validation vs Business Logic:** Validate transport/schema shape with Zod via `validateRequest` (modules not yet migrated still use `express-validator`). Never enforce business logic or DB checks in validation.
 - **Error Handling:** Use `shared/errors/index.ts` (`createError` factory). Let errors bubble up to global `errorHandler`.
-- **Static Analysis (SonarJS):** `npm run lint` runs `eslint-plugin-sonarjs` (recommended ruleset) at `error` severity across `src/`, `tests/`, `scripts/` and the TypeScript files of the root, so JS/TS code-smell and bug findings are caught locally before they reach SonarCloud. It also applies the 56 rules of `eslint-plugin-unicorn` that SonarCloud has and SonarJS does not (version pinned: a new one can change what they report), and the 38 that SonarCloud takes from `typescript-eslint`, ESLint and the import plugin. If a SonarCloud finding escapes the local lint, enable its rule in the same change. Six rules of `eslint-plugin-unicorn` are left out, with the reason of each one in `eslint.config.cjs`: this is a choice of rules agreed by the owner, not a suppression in `src/`. Two complexity gates run together: cyclomatic `complexity` (max 10) and `sonarjs/cognitive-complexity` (max 15). SonarCloud stays authoritative for coverage, duplication (CPD), taint, and security hotspots — do not duplicate those locally. Suppress a finding **only** with a line-scoped, rule-specific directive carrying a mandatory rationale: `// eslint-disable-next-line sonarjs/<rule-id> -- <why the code must stay as written>`. Config-level `off` overrides are allowed **only** for `tests/**` (a categorically inapplicable rule or the fixture-scaffolding dir) and **never** for `src/`. Banned: blanket `eslint-disable`, suppression without a `-- <rationale>`, excluding `src/` paths to dodge findings, and silencing a finding with `@ts-ignore` or `as any`.
+- **Static Analysis (SonarJS):** `npm run lint` runs `eslint-plugin-sonarjs` (recommended ruleset) at `error` severity across `src/`, `tests/`, `scripts/` and the TypeScript files of the root, so JS/TS code-smell and bug findings are caught locally before they reach SonarCloud. It also applies the 56 rules of `eslint-plugin-unicorn` that SonarCloud has and SonarJS does not (version pinned: a new one can change what they report), and the 39 that SonarCloud takes from `typescript-eslint`, ESLint and the import plugin. If a SonarCloud finding escapes the local lint, enable its rule in the same change. Six rules of `eslint-plugin-unicorn` are left out, with the reason of each one in `eslint.config.cjs`: this is a choice of rules agreed by the owner, not a suppression in `src/`. Two complexity gates run together: cyclomatic `complexity` (max 10) and `sonarjs/cognitive-complexity` (max 15). SonarCloud stays authoritative for coverage, duplication (CPD), taint, and security hotspots — do not duplicate those locally. Suppress a finding **only** with a line-scoped, rule-specific directive carrying a mandatory rationale: `// eslint-disable-next-line sonarjs/<rule-id> -- <why the code must stay as written>`. Config-level `off` overrides are allowed **only** for `tests/**` (a categorically inapplicable rule or the fixture-scaffolding dir) and **never** for `src/`. Banned: blanket `eslint-disable`, suppression without a `-- <rationale>`, excluding `src/` paths to dodge findings, and silencing a finding with `@ts-ignore` or `as any`.
 - **Logging:** Fixed message text; put the entry's data (ids, counts, reasons) in the meta fields, never interpolated into the message, and pass the error as the error argument of `warn`/`error`, never inside the meta. Entries written while handling a request add `requestLogFields(req)`.
 - **Contract Testing:** HTTP responses must match the OpenAPI contract (`assertResponseMatchesOpenApi` / Gherkin step).
 - **Acceptance Test Setup:** In Gherkin scenarios, call the API only in the `When` step under test. Build prior state (created, updated, soft-deleted…) in `Given` steps with seeders/DB helpers (e.g. `a soft-deleted bed exists for the current user`), never with setup `PATCH`/`DELETE` requests, so scenarios don't depend on unrelated rules such as `If-Match` versions.
@@ -40,6 +40,19 @@ Contract-driven REST API for agricultural asset management.
   - in `docs/roadmap.md`: an entry without one status in the form `✅ Delivered`, `🟡 Partial` or `⬜ Pending`, a table of phases or a "Next up" that disagrees with the statuses, and a link to a section or file that does not exist. A new file linked from the roadmap must be in the git index (`git add`), because the check reads what git tracks.
 - **Stays to review:** no persisted `null`, comments that say why and not what, `Given` steps that build state without calling the API, factories instead of inline test objects, no business rules in request validation, PATCH semantics, and exact error strings in test assertions.
 
+## Limits for Agents Other Than Claude
+
+These rules apply to Gemini CLI, Antigravity and any other agent that is not Claude. They prevail over the rest of this file and over the skills.
+
+- **Work only on a task from `specs/handoff.md`.** Without that file, or when all its tasks are done, change nothing: answer questions and stop. Do not write specs, plans or tasks.
+- **Touch only the files that the task names.** If the task needs another file, does not fit the code or leaves a decision open, stop, write it under "Dudas y bloqueos" in `specs/handoff.md` and wait. Do not choose for the user.
+- **Tests check the results that the task lists.** Never change, delete or weaken an existing assertion to make it pass, and never give a fixture a field or a value that the OpenAPI contract does not have. If a listed result looks wrong, stop and write it down.
+- **Do not touch** `docs/`, `openapi.yaml`, migrations, `package.json`, versions, changelogs, CI, the messages for the front end or these rules, unless the task names that file.
+- **Stay on the branch of the task.** Never merge, open or approve a pull request, push to `develop` or `main`, or publish a release. The branch waits for the review of Claude.
+- **State only what you checked.** Write the command and its result in `specs/handoff.md`; say what you did not run.
+
+Before its quota runs out, Claude writes `specs/handoff.md` from `specs/handoff-template.md`. When it comes back, it reviews each branch against the code and the contract, not against the report, before anything is merged.
+
 ## Before Modifying Code
 
 1. Read the affected endpoint and its associated files.
@@ -48,16 +61,15 @@ Contract-driven REST API for agricultural asset management.
 
 ## Before Closing / Preparing a PR
 
-1. Run `npm run format`, `npm run lint` and `npm run typecheck` (type-checks `src/` and `tests/`; `build` only covers `src/`).
-2. Run `npm run build` (validates routes and compiles TypeScript).
-3. Run `npm run check-circular` to verify there are no circular dependencies.
-4. Run all tests with `npm test`.
-5. Review the git diff and verify no unrelated files were modified.
+1. Run `npm run format`.
+2. Run `npm run check:quiet`: formatting, lint, `typecheck` (covers `src/` and `tests/`; `build` only covers `src/`), build, circular dependencies and all tests.
+3. Review the git diff and verify no unrelated files were modified.
 
 ## Context Cleanliness & Script Execution
 
-- **Always Use Subagents for Running Scripts:** To prevent the main context window from being cluttered with voluminous logs (such as test runs, coverage, linters, or builds), you MUST delegate all script executions (e.g., `npm test`, `npm run build`, `npm run lint`) to a specialized subagent (e.g., `generalist`).
-- **Do Not Run Heavy Commands Inline:** Running test suites, full linter passes, or build processes directly in the main session generates excessive token overhead that slows down future turns. Delegate these tasks, and let the subagent return a concise summary.
+- **Run scripts through `check:quiet`, not through a subagent.** `npm run check:quiet` runs every closing check and prints one line for each, plus the first errors of those that fail. `npm run check:quiet -- lint "test:unit:nodb <file>"` runs only the scripts that you name. A subagent started only to run a script costs more than its output.
+- **Do not read a whole log.** A failure prints the path of its log; search it with `grep`.
+- **Run the narrowest check while you work** (the affected tests) and all of them once, before closing. The full run can take more than 10 minutes: start it in the background.
 
 ## Code Navigation: graphify vs CodeGraph
 

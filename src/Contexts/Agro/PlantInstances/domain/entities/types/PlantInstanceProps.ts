@@ -9,7 +9,7 @@ import type { PlantId } from '../../../../Plants/domain/PlantId.js';
 import type { SeedLotId } from '../../../../SeedLots/domain/SeedLotId.js';
 import type { HoleId } from '../../HoleId.js';
 import type { PlantInstanceId } from '../../PlantInstanceId.js';
-import type { BoughtSeedling } from '../../value-objects/index.js';
+import type { Arrival, BoughtSeedling } from '../../value-objects/index.js';
 import type { TransplantRecord } from '../TransplantRecord.js';
 import type { CropEndReason } from './CropEndReason.js';
 import type { CropGrowthStatus } from './CropGrowthStatus.js';
@@ -25,6 +25,8 @@ export type PlantInstanceProps = {
   instanceStatus: PlantInstanceLifecycleStatus;
   sownAt: CalendarDate;
   boughtSeedling?: BoughtSeedling | undefined;
+  arrival?: Arrival | undefined;
+  sownHere?: true | undefined;
   seedLotId?: SeedLotId | undefined;
   holeId?: HoleId | undefined;
   germinatedAt?: CalendarDate | undefined;

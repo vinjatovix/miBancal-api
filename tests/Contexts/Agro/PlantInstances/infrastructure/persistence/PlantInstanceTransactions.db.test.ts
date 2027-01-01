@@ -4,6 +4,7 @@ import type { Db } from 'mongodb';
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import { MongoCultivationLogEntryRepository } from '../../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import {
   PlacePlantInstance,
   RemovePlantInstance,
@@ -36,7 +37,7 @@ import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js
 
 const WRITE_BUDGET_MS = 150;
 const LATENCY_RUNS = 10;
-const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE } as const;
 const START = new Coordinates(10, 10);
 const TARGET = { x: 60, y: 60 };
 
@@ -106,6 +107,9 @@ describe('Crop transactions (integration)', () => {
   beforeAll(async () => {
     context = await createDbTestContext({
       ...gardenAccessComponents(),
+      cultivationLogEntryRepository: asClass(
+        MongoCultivationLogEntryRepository
+      ).singleton(),
       plantQueryMapper: asClass(PlantQueryMapper).singleton(),
       plantRepository: asClass(MongoPlantRepository).singleton(),
       seedLotLookup: asClass(MongoSeedLotRepository).singleton(),

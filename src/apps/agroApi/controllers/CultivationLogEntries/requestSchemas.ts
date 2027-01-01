@@ -5,9 +5,11 @@ import {
   CULTIVATION_LOG_TYPES,
   DEFAULT_LOG_DIRECTION
 } from '../../../../Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
   cursorPaginationSchema,
+  dayRangeField,
   enumField,
   identifierField,
   listQuerySchema
@@ -16,8 +18,10 @@ import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
 import {
   fertilizationDetailsSchema,
   harvestDetailsSchema,
+  mulchingDetailsSchema,
   pruningDetailsSchema,
   recoveryDetailsSchema,
+  soilPreparationDetailsSchema,
   transplantDetailsSchema,
   treatmentDetailsSchema,
   wateringDetailsSchema
@@ -35,6 +39,7 @@ const reportedFields = {
   scope: z.enum(CULTIVATION_LOG_SCOPES),
   bedId: z.uuid().exactOptional(),
   plantInstanceId: z.uuid().exactOptional(),
+  plantInstanceIds: z.array(z.uuid()).exactOptional(),
   plantId: z.uuid().exactOptional(),
   date: z.iso.date(),
   notes: z.string().exactOptional()
@@ -75,6 +80,24 @@ const recordCultivationLogEntryBody = z.discriminatedUnion('type', [
     ...reportedFields,
     type: z.literal('recovery'),
     details: recoveryDetailsSchema
+  }),
+  z.strictObject({
+    ...reportedFields,
+    type: z.literal('weeding')
+  }),
+  z.strictObject({
+    ...reportedFields,
+    type: z.literal('mulching'),
+    details: mulchingDetailsSchema.exactOptional()
+  }),
+  z.strictObject({
+    ...reportedFields,
+    type: z.literal('staking')
+  }),
+  z.strictObject({
+    ...reportedFields,
+    type: z.literal('soilPreparation'),
+    details: soilPreparationDetailsSchema.exactOptional()
   })
 ]);
 
@@ -87,7 +110,9 @@ const listCultivationLogEntriesQuery = listQuerySchema({
     type: enumField(CULTIVATION_LOG_TYPES),
     scope: enumField(CULTIVATION_LOG_SCOPES),
     bedId: identifierField(),
-    plantInstanceId: identifierField()
+    plantInstanceId: identifierField(),
+    date: dayRangeField(),
+    permission: enumField(LOCATION_PERMISSIONS)
   },
   sortableKeys: ['date'],
   pagination: cursorPaginationSchema(logCursorSchema)

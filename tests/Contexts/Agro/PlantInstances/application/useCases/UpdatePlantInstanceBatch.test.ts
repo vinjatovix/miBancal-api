@@ -1,4 +1,5 @@
 import { UpdatePlantInstanceBatch } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/UpdatePlantInstanceBatch.js';
+import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import { CropGrowthStatus } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropGrowthStatus.js';
 import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/services/CropSpatialService.js';
 import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
@@ -20,6 +21,7 @@ import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
+import { CropStartLogMock } from '../../__mocks__/CropStartLogMock.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
@@ -31,6 +33,7 @@ describe('UpdatePlantInstanceBatch', () => {
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
   let seedLotLookup: SeedLotLookupMock;
+  let cropStartLog: CropStartLogMock;
   let useCase: UpdatePlantInstanceBatch;
 
   const user: UserSessionInfo = {
@@ -47,6 +50,7 @@ describe('UpdatePlantInstanceBatch', () => {
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
     seedLotLookup = new SeedLotLookupMock();
+    cropStartLog = new CropStartLogMock();
 
     useCase = new UpdatePlantInstanceBatch({
       gardenAccess: gardenAccessOver({
@@ -58,7 +62,9 @@ describe('UpdatePlantInstanceBatch', () => {
       plantInstanceRepository,
       cropSpatialService: spatialService,
       seedLotLookup,
-      unitOfWork
+      unitOfWork,
+      cropStartLog,
+      clock: () => new Date()
     });
   });
 
@@ -613,6 +619,31 @@ describe('UpdatePlantInstanceBatch', () => {
       );
     });
 
+    it('refuses an item whose nursery name is too long, naming the item', async () => {
+      const { first, second } = seedCrops();
+
+      const rejection = useCase.execute(
+        {
+          items: [
+            { id: first.id, version: 0 },
+            {
+              id: second.id,
+              version: 0,
+              boughtSeedling: {
+                plantedAt: '2026-05-10',
+                nursery: 'v'.repeat(101)
+              }
+            }
+          ]
+        },
+        user
+      );
+
+      await expect(rejection).rejects.toHaveProperty('errors', {
+        'items.1.boughtSeedling.nursery': expect.any(String) as string
+      });
+    });
+
     it('refuses an item whose planting day is not a real day, naming the item', async () => {
       const { first, second } = seedCrops();
 
@@ -754,6 +785,98 @@ describe('UpdatePlantInstanceBatch', () => {
     );
   });
 
+  describe('crops that arrived with a handover', () => {
+    const arrivedCrops = (): PlantInstance[] => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const plant = PlantFactory.random();
+      plantRepository.addToStorage(plant);
+      const crops = [1, 2].map(() =>
+        PlantInstanceMother.arrived(
+          {
+            sownAt: '2026-03-10',
+            arrivedAt: '2026-05-12',
+            sownAtEstimated: true
+          },
+          {
+            userId: createUserId(user.id),
+            bedId: bed.id,
+            plantId: plant.id
+          }
+        )
+      );
+      crops.forEach((crop) => plantInstanceRepository.addToStorage(crop));
+
+      return crops;
+    };
+
+    it('removes the estimated mark only from the crop whose sowing day changes', async () => {
+      const [corrected, noted] = arrivedCrops();
+
+      const updated = await useCase.execute(
+        {
+          items: [
+            { id: corrected!.id, version: 0, sownAt: '2026-03-20' },
+            { id: noted!.id, version: 0, notes: 'Strong stem' }
+          ]
+        },
+        user
+      );
+
+      expect(updated.map((crop) => crop.toPrimitives().arrival)).toStrictEqual([
+        { arrivedAt: '2026-05-12' },
+        { arrivedAt: '2026-05-12', sownAtEstimated: true }
+      ]);
+    });
+
+    it('blames the item that names a live seed lot of the gardener', async () => {
+      const [fine, sourced] = arrivedCrops();
+      const seedLotId = randomSeedLotId();
+      seedLotLookup.given({
+        id: seedLotId,
+        plantId: sourced!.plantId,
+        userId: user.id
+      });
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          {
+            items: [
+              { id: fine!.id, version: 0, notes: 'fine' },
+              { id: sourced!.id, version: 0, seedLotId }
+            ]
+          },
+          user
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['items.1.seedLotId']);
+      expect(unitOfWork.runCount).toBe(0);
+    });
+
+    it.each([
+      [{ sownAt: '2026-05-13' }, 'items.1.sownAt'],
+      [{ boughtSeedling: { sownAtEstimated: true } }, 'items.1.boughtSeedling']
+    ])('blames the item that sends %j', async (change, field) => {
+      const [fine, refused] = arrivedCrops();
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(
+          {
+            items: [
+              { id: fine!.id, version: 0, notes: 'fine' },
+              { id: refused!.id, version: 0, ...change }
+            ]
+          },
+          user
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual([field]);
+      expect(unitOfWork.runCount).toBe(0);
+    });
+  });
+
   describe('the seed lot and the germination day', () => {
     it('reads the lots once for every item that moves to a new lot', async () => {
       const bed = BedFactory.fromUser(user);
@@ -863,6 +986,123 @@ describe('UpdatePlantInstanceBatch', () => {
       );
 
       expect(Object.keys(errors)).toEqual(['items.1.germinatedAt']);
+    });
+  });
+
+  describe('of confirmed sowings', () => {
+    const storedCrops = () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+
+      return [true, false, true].map((confirmed) => {
+        const crop = PlantInstanceMother.create({
+          userId: createUserId(user.id),
+          bedId: bed.id,
+          ...(confirmed && { sownHere: true })
+        });
+        plantInstanceRepository.addToStorage(crop);
+
+        return crop;
+      });
+    };
+
+    it('follows only those that change, in one call inside the unit of work', async () => {
+      const [withdrawn, confirmed, noted] = storedCrops();
+      const follow = unitOfWork.trace(
+        'follow',
+        cropStartLog.follow.bind(cropStartLog)
+      );
+      jest.spyOn(cropStartLog, 'follow').mockImplementation(follow);
+
+      const updated = await useCase.execute(
+        {
+          items: [
+            { id: withdrawn!.id, version: 0, sownHere: false },
+            { id: confirmed!.id, version: 0, sownHere: true },
+            { id: noted!.id, version: 0, notes: 'Two rows' }
+          ]
+        },
+        user
+      );
+
+      expect(updated.map(({ version }) => version)).toEqual([1, 1, 1]);
+      expect(unitOfWork.tracedCalls).toMatchObject([{ insideUnit: true }]);
+      expect(cropStartLog.reports.map(({ crops }) => crops)).toMatchObject([
+        [
+          {
+            cropId: withdrawn!.id,
+            before: { day: withdrawn!.sownAt },
+            after: undefined
+          },
+          {
+            cropId: confirmed!.id,
+            before: undefined,
+            after: { day: confirmed!.sownAt }
+          }
+        ]
+      ]);
+    });
+
+    it('tells again the plantings whose record is saved, and no other', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const [sameDay, emptyRecord, noted, resown] = Array.from(
+        { length: 4 },
+        () => {
+          const crop = PlantInstanceMother.boughtSeedling(
+            { plantedAt: '2026-05-10', sownAt: '2026-03-25' },
+            { userId: createUserId(user.id), bedId: bed.id }
+          );
+          plantInstanceRepository.addToStorage(crop);
+
+          return crop;
+        }
+      );
+
+      const updated = await useCase.execute(
+        {
+          items: [
+            {
+              id: sameDay!.id,
+              version: 0,
+              boughtSeedling: { plantedAt: '2026-05-10' }
+            },
+            { id: emptyRecord!.id, version: 0, boughtSeedling: {} },
+            { id: noted!.id, version: 0, notes: 'Two rows' },
+            { id: resown!.id, version: 0, sownAt: '2026-03-20' }
+          ]
+        },
+        user
+      );
+
+      expect(updated.map(({ version }) => version)).toEqual([0, 0, 1, 1]);
+      expect(cropStartLog.reports.map(({ crops }) => crops)).toEqual([
+        [sameDay!, emptyRecord!].map(({ id, plantId, start }) => ({
+          cropId: id,
+          plantId,
+          before: start,
+          after: start
+        }))
+      ]);
+    });
+
+    it('answers the stored versions when the unit of work repeats', async () => {
+      const [, crop] = storedCrops();
+      unitOfWork.retryWorkOnce();
+      jest
+        .spyOn(plantInstanceRepository, 'updateWithDiff')
+        .mockResolvedValue('written');
+      jest
+        .spyOn(bedRepository, 'conditionalIncrementVersion')
+        .mockResolvedValue();
+
+      const updated = await useCase.execute(
+        { items: [{ id: crop!.id, version: 0, sownHere: true }] },
+        user
+      );
+
+      expect(updated.map(({ version }) => version)).toEqual([1]);
+      expect(cropStartLog.reports).toHaveLength(2);
     });
   });
 });

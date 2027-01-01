@@ -2,6 +2,7 @@ import {
   type Db,
   type Document,
   type IndexDescriptionInfo,
+  MongoBulkWriteError,
   MongoServerError
 } from 'mongodb';
 
@@ -35,6 +36,35 @@ type ProcessedEventDocument = Document & {
 const buildKey = (consumer: string, eventId: string): string =>
   `${consumer}#${eventId}`;
 
+const LAST_CHARACTER = '\uFFFF';
+
+const claimOf = (
+  consumer: string,
+  eventId: string,
+  processedAt: Date
+): ProcessedEventDocument => ({
+  _id: buildKey(consumer, eventId),
+  consumer,
+  eventId,
+  processedAt
+});
+
+const lostEventId = (
+  error: unknown,
+  eventIds: readonly string[]
+): string | undefined => {
+  if (
+    !(error instanceof MongoServerError) ||
+    error.code !== MONGO_ERROR_CODES.DUPLICATE_KEY
+  ) {
+    return undefined;
+  }
+  const [first] =
+    error instanceof MongoBulkWriteError ? [error.writeErrors].flat() : [];
+
+  return eventIds[first?.index ?? 0];
+};
+
 export class MongoProcessedEventsRepository
   extends MongoRepository
   implements ProcessedEventsRepository
@@ -56,26 +86,27 @@ export class MongoProcessedEventsRepository
     eventId: string,
     processedAt: Date = new Date()
   ): Promise<void> {
-    const document: ProcessedEventDocument = {
-      _id: buildKey(consumer, eventId),
-      consumer,
-      eventId,
-      processedAt
-    };
+    await this.insertClaims(consumer, [eventId], () =>
+      this.collection().insertOne(
+        claimOf(consumer, eventId, processedAt),
+        this.sessionOptions()
+      )
+    );
+  }
 
-    await this.handleMongoError(async () => {
-      try {
-        await this.collection().insertOne(document, this.sessionOptions());
-      } catch (error: unknown) {
-        if (
-          error instanceof MongoServerError &&
-          error.code === MONGO_ERROR_CODES.DUPLICATE_KEY
-        ) {
-          throw new EventAlreadyClaimedException(consumer, eventId);
-        }
-        throw error;
-      }
-    });
+  public async claimAll(
+    consumer: string,
+    eventIds: readonly string[]
+  ): Promise<void> {
+    if (eventIds.length === 0) return;
+    const processedAt = new Date();
+
+    await this.insertClaims(consumer, eventIds, () =>
+      this.collection().insertMany(
+        eventIds.map((eventId) => claimOf(consumer, eventId, processedAt)),
+        this.sessionOptions()
+      )
+    );
   }
 
   public async has(consumer: string, eventId: string): Promise<boolean> {
@@ -89,6 +120,44 @@ export class MongoProcessedEventsRepository
     return count > 0;
   }
 
+  public async hasAll(
+    consumer: string,
+    eventIds: readonly string[]
+  ): Promise<boolean> {
+    const keys = [
+      ...new Set(eventIds.map((eventId) => buildKey(consumer, eventId)))
+    ];
+    if (keys.length === 0) return true;
+
+    const claimed = await this.handleMongoError(() =>
+      this.collection()
+        .find<Pick<ProcessedEventDocument, '_id'>>(
+          { _id: { $in: keys } },
+          { projection: { _id: 1 }, ...this.sessionOptions() }
+        )
+        .toArray()
+    );
+
+    return claimed.length === keys.length;
+  }
+
+  public async findClaimed(
+    consumer: string,
+    prefix: string
+  ): Promise<string[]> {
+    const start = buildKey(consumer, prefix);
+    const documents = await this.handleMongoError(() =>
+      this.collection()
+        .find<Pick<ProcessedEventDocument, 'eventId'>>(
+          { _id: { $gte: start, $lt: `${start}${LAST_CHARACTER}` } },
+          { projection: { _id: 0, eventId: 1 }, ...this.sessionOptions() }
+        )
+        .toArray()
+    );
+
+    return documents.map(({ eventId }) => eventId);
+  }
+
   public async count(): Promise<number> {
     return this.handleMongoError(() =>
       this.collection().countDocuments({}, this.sessionOptions())
@@ -99,6 +168,24 @@ export class MongoProcessedEventsRepository
     const indexes = await this.handleMongoError(() => this.claimIndexes());
 
     return indexes.find(isClaimTtlIndex)?.expireAfterSeconds;
+  }
+
+  private async insertClaims(
+    consumer: string,
+    eventIds: readonly string[],
+    insert: () => Promise<unknown>
+  ): Promise<void> {
+    await this.handleMongoError(async () => {
+      try {
+        await insert();
+      } catch (error: unknown) {
+        const lost = lostEventId(error, eventIds);
+        if (lost !== undefined) {
+          throw new EventAlreadyClaimedException(consumer, lost);
+        }
+        throw error;
+      }
+    });
   }
 
   private async claimIndexes(): Promise<IndexDescriptionInfo[]> {

@@ -15,6 +15,7 @@ import type {
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../Agro/PlantInstances/domain/entities/types/index.js';
+import type { ArrivalPrimitives } from '../../../Agro/PlantInstances/domain/value-objects/Arrival.js';
 import type { BoughtSeedlingPrimitives } from '../../../Agro/PlantInstances/domain/value-objects/BoughtSeedling.js';
 import type { ReminderOrigin } from '../../../Agro/Reminders/domain/entities/types/ReminderOrigin.js';
 import type { ReminderScope } from '../../../Agro/Reminders/domain/entities/types/ReminderScope.js';
@@ -106,11 +107,13 @@ export type ExportedCrop = {
   readonly instanceStatus: PlantInstanceLifecycleStatus;
   readonly sownAt: string;
   readonly boughtSeedling?: Readonly<BoughtSeedlingPrimitives>;
+  readonly arrival?: Readonly<ArrivalPrimitives>;
   readonly transplantedAt?: string;
   readonly transplants?: readonly Readonly<TransplantRecordPrimitives>[];
   readonly removedAt?: string;
   readonly endReason?: CropEndReason;
   readonly endedAt?: string;
+  readonly sownHere?: true;
   readonly seedLotId?: string;
   readonly holeId?: string;
   readonly germinatedAt?: string;
@@ -180,7 +183,10 @@ export type ExportedCultivationLogEntry = {
   readonly locationId?: string;
   readonly locationName?: string;
   readonly originBedName?: string;
+  readonly originLocationId?: string;
+  readonly originLocationName?: string;
   readonly plantInstanceId?: string;
+  readonly plantInstanceIds?: readonly string[];
   readonly plant?: CatalogPlantReference;
   readonly type: CultivationLogType;
   readonly date: string;
@@ -256,9 +262,26 @@ export type SharingSections = {
   readonly invitedEmails: readonly ExportedInvitedEmail[];
 };
 
+/** Work of the account in the garden of another person, which it does not name. */
+export type ExportedSharedCultivationLogEntry = Omit<
+  ExportedCultivationLogEntry,
+  | 'bedName'
+  | 'locationId'
+  | 'locationName'
+  | 'originBedName'
+  | 'originLocationId'
+  | 'originLocationName'
+>;
+
+export type SharedWorkSections = {
+  readonly sharedCultivationLogEntries: readonly ExportedSharedCultivationLogEntry[];
+  readonly sharedReminders: readonly ExportedReminder[];
+};
+
 export type PersonalDataExport = {
   readonly exportedAt: string;
   readonly formatVersion: typeof PERSONAL_DATA_EXPORT_FORMAT_VERSION;
   readonly account: ExportedAccount;
 } & PersonalDataSections &
-  SharingSections;
+  SharingSections &
+  SharedWorkSections;

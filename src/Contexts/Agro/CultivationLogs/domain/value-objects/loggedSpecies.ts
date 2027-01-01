@@ -16,7 +16,16 @@ const SPECIES_RULE_BY_TYPE: {
   harvest: 'required',
   treatment: 'refused',
   transplant: 'refused',
-  recovery: 'refused'
+  recovery: 'refused',
+  handover: 'refused',
+  weeding: 'refused',
+  mulching: 'refused',
+  staking: 'refused',
+  soilPreparation: 'refused',
+  thinning: 'refused',
+  prickingOut: 'refused',
+  sowing: 'refused',
+  seedlingPlanting: 'refused'
 };
 
 const ruleFor = (
@@ -27,10 +36,16 @@ const ruleFor = (
 const refusalOf = (
   scope: CultivationLogScope,
   type: CultivationLogType
-): string =>
-  scope === 'bed'
-    ? `must be absent when the type is ${type}`
-    : 'must be absent when the scope is instance: the crop gives it';
+): string => {
+  switch (scope) {
+    case 'bed':
+      return `must be absent when the type is ${type}`;
+    case 'instance':
+      return 'must be absent when the scope is instance: the crop gives it';
+    case 'crops':
+      return 'must be absent when the scope is crops: the crops give it';
+  }
+};
 
 export const speciesOf = ({
   scope,

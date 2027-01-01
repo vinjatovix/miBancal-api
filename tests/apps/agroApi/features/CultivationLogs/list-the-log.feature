@@ -65,6 +65,55 @@ Feature: Read the history of the garden
       | newest |
       | oldest |
 
+  Scenario: The entry for a set of crops comes once, with all its crops
+    Given the cultivation log of the user holds:
+      | name    | type     | scope    | date       | bed   | crop | crops      |
+      | bed     | watering | bed      | 2026-12-01 | North |      |            |
+      | set     | harvest  | crops    | 2026-12-02 | North |      | T2, T1, T3 |
+      | crop    | pruning  | instance | 2026-12-03 | North | T1   |            |
+      | one set | watering | crops    | 2026-12-04 | North |      | T3         |
+    When I send a GET user request to "/api/v1/cultivation-log-entries"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the listed cultivation log entries should be "one set,crop,set,bed"
+    And the response body should contain
+      """
+      {
+        "data": [
+          { "scope": "crops", "plantInstanceIds": ["<T3>"], "permission": "owner" },
+          { "scope": "instance", "plantInstanceId": "<T1>" },
+          {
+            "scope": "crops",
+            "bedId": "<North>",
+            "plantInstanceIds": ["<T2>", "<T1>", "<T3>"],
+            "cropsSnapshot": [
+              { "plantInstanceId": "<T2>" },
+              { "plantInstanceId": "<T1>" },
+              { "plantInstanceId": "<T3>" }
+            ]
+          },
+          { "scope": "bed" }
+        ]
+      }
+      """
+
+  Scenario Outline: Following the pages gives sets, single crops and beds once, <order> day first
+    Given the cultivation log of the user holds:
+      | name   | type     | scope    | date       | recordedAt               | bed   | crop | crops  |
+      | first  | watering | crops    | 2026-12-01 | 2026-12-20T08:00:00.000Z | North |      | T1, T2 |
+      | second | watering | bed      | 2026-12-02 | 2026-12-20T08:00:00.000Z | North |      |        |
+      | third  | pruning  | crops    | 2026-12-02 | 2026-12-20T09:00:00.000Z | North |      | T1, T2 |
+      | fourth | pruning  | instance | 2026-12-02 | 2026-12-20T10:00:00.000Z | North | T1   |        |
+      | fifth  | harvest  | crops    | 2026-12-03 | 2026-12-20T08:00:00.000Z | North |      | T2     |
+    When I list the cultivation log <order> day first in pages of 2 until there is no next page
+    Then response matches OpenAPI contract
+    And the 3 pages should list exactly the cultivation log entries "<entries>"
+
+    Examples:
+      | order  | entries                         |
+      | newest | fifth,fourth,third,second,first |
+      | oldest | first,second,third,fourth,fifth |
+
   Scenario: A page that others follow gives the cursor of the next one and no totals
     Given the cultivation log of the user holds 3 entries over 3 days
     When I send a GET user request to "/api/v1/cultivation-log-entries?pagination[limit]=2"
@@ -137,6 +186,8 @@ Feature: Read the history of the garden
       | treatment     | instance |
       | transplant    | instance |
       | recovery      | instance |
+      | harvest       | crops    |
+      | treatment     | crops    |
 
   Scenario: An entry already read is not sent again
     Given the cultivation log of the user holds:

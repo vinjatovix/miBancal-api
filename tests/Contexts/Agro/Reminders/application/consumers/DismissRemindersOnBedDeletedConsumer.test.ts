@@ -2,6 +2,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { BedDeleted } from '../../../../../../src/Contexts/Agro/Beds/domain/events/index.js';
+import { CropEndReason } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/CropEndReason.js';
 import {
   createPlantInstanceId,
   type PlantInstanceId,
@@ -57,6 +58,9 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
       claim,
       has,
       count: jest.fn().mockResolvedValue(0),
+      claimAll: jest.fn(),
+      hasAll: jest.fn(),
+      findClaimed: jest.fn(),
       claimTtlSeconds: jest.fn()
     };
 
@@ -95,6 +99,19 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
 
   const cropStillInTheBed = (): PlantInstanceId => {
     const crop = PlantInstanceMother.create({ userId: ownerId, bedId });
+    plantInstanceRepository.addToStorage(crop);
+
+    return createPlantInstanceId(crop.id);
+  };
+
+  const cropRemovedBefore = (
+    endReason = CropEndReason.THINNED
+  ): PlantInstanceId => {
+    const crop = PlantInstanceMother.removedWith(endReason, undefined, {
+      userId: ownerId,
+      bedId,
+      removedAt: new Date('2026-12-08T09:00:00.000Z')
+    });
     plantInstanceRepository.addToStorage(crop);
 
     return createPlantInstanceId(crop.id);
@@ -330,6 +347,83 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
     await expect(consumer.handle(bedDeletedEnvelope())).rejects.toBeInstanceOf(
       DomainConcurrentModificationException
     );
+  });
+
+  it('dismisses a kept thinning whose crops were all removed before with bedRemoved when the bed is deleted', async () => {
+    const cropA = cropRemovedBefore();
+    const cropB = cropRemovedBefore();
+    const reminder = stored(
+      ReminderMother.forCrops(bedId, [cropA, cropB], {
+        userId: ownerId,
+        type: 'thinning'
+      })
+    );
+
+    await consumer.handle(bedDeletedEnvelope());
+
+    expectDismissedAsBedRemoved(reminder);
+  });
+
+  it('dismisses a kept thinning that also names a dead crop when the bed is deleted', async () => {
+    const reminder = stored(
+      ReminderMother.forCrops(
+        bedId,
+        [cropRemovedBefore(), cropRemovedBefore(CropEndReason.DEAD)],
+        { userId: ownerId, type: 'thinning' }
+      )
+    );
+
+    await consumer.handle(bedDeletedEnvelope());
+
+    expectDismissedAsBedRemoved(reminder);
+  });
+
+  it('leaves a reminder whose crops were removed before for another reason to the event of their removal', async () => {
+    const reminder = stored(
+      ReminderMother.forCrops(
+        bedId,
+        [cropRemovedBefore(CropEndReason.HARVESTED)],
+        { userId: ownerId }
+      )
+    );
+
+    await consumer.handle(bedDeletedEnvelope());
+
+    expect(reminderRepository.getStored(reminder.id)?.status).toBe('pending');
+  });
+
+  it('dismisses a kept thinning whose kind was changed when its bed is deleted', async () => {
+    const crop = cropRemovedBefore();
+    const reminder = stored(
+      ReminderMother.forCrops(bedId, [crop], {
+        userId: ownerId,
+        type: 'weeding'
+      })
+    );
+
+    await consumer.handle(bedDeletedEnvelope());
+
+    expectDismissedAsBedRemoved(reminder);
+  });
+
+  it('leaves a reminder that still holds an active crop alone when the bed is deleted', async () => {
+    const removedCrop = cropRemovedBefore();
+    const activeCrop = PlantInstanceMother.create({
+      userId: ownerId,
+      bedId: randomBedId()
+    });
+    plantInstanceRepository.addToStorage(activeCrop);
+    const reminder = stored(
+      ReminderMother.forCrops(
+        bedId,
+        [removedCrop, createPlantInstanceId(activeCrop.id)],
+        { userId: ownerId, type: 'thinning' }
+      )
+    );
+
+    await consumer.handle(bedDeletedEnvelope());
+
+    expect(reminderRepository.getStored(reminder.id)?.status).toBe('pending');
   });
 
   it.each([

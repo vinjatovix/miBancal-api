@@ -113,14 +113,6 @@ export class LocationRepositoryMock
     );
   }
 
-  findByUserId(userId: string): Promise<Location[]> {
-    return Promise.resolve(
-      Array.from(this.storage.values()).filter(
-        (location) => location.userId === userId && this.isActive(location)
-      )
-    );
-  }
-
   readonly listedOwnedOrShared: Array<{
     userId: string;
     sharedIds: readonly string[];
@@ -148,6 +140,26 @@ export class LocationRepositoryMock
         totalItems: data.length
       }
     });
+  }
+
+  readonly foundOwnedOrShared: Array<{
+    userId: string;
+    sharedIds: readonly string[];
+  }> = [];
+
+  findAllOwnedOrShared(
+    userId: string,
+    sharedIds: readonly string[]
+  ): Promise<Location[]> {
+    this.foundOwnedOrShared.push({ userId, sharedIds });
+
+    return Promise.resolve(
+      Array.from(this.storage.values()).filter(
+        (location) =>
+          this.isActive(location) &&
+          (location.userId === userId || sharedIds.includes(location.id))
+      )
+    );
   }
 
   findAllOwnedBy(userId: string): Promise<Location[]> {

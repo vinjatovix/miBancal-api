@@ -4,7 +4,7 @@ import {
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
-  type CropEndReason,
+  CropEndReason,
   CropGrowthStatus,
   finalGrowthStatusOf,
   isPresenceEnd,
@@ -13,7 +13,10 @@ import {
 import type { PlantInstanceProps } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/PlantInstanceProps.js';
 import { createHoleId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/HoleId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
-import { BoughtSeedling } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/value-objects/index.js';
+import {
+  Arrival,
+  BoughtSeedling
+} from '../../../../../../src/Contexts/Agro/PlantInstances/domain/value-objects/index.js';
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
 import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
@@ -26,8 +29,15 @@ import {
 import { random } from '../../../../shared/fixtures/random.js';
 import { TransplantRecordMother } from './TransplantRecordMother.js';
 
-type BoughtSeedlingDays = {
+type BoughtSeedlingData = {
   plantedAt: string;
+  sownAt: string;
+  sownAtEstimated?: boolean;
+  nursery?: string;
+};
+
+type ArrivalDays = {
+  arrivedAt: string;
   sownAt: string;
   sownAtEstimated?: boolean;
 };
@@ -84,13 +94,22 @@ export class PlantInstanceMother {
       endReason: reason
     };
 
-    return isPresenceEnd(reason)
-      ? removal
-      : {
-          ...removal,
-          endedAt: CalendarDate.parse(endedAt, 'endedAt'),
-          growthStatus: finalGrowthStatusOf(reason)
-        };
+    if (reason === CropEndReason.THINNED) {
+      return {
+        ...removal,
+        endedAt: CalendarDate.parse(endedAt, 'endedAt')
+      };
+    }
+
+    if (isPresenceEnd(reason)) return removal;
+
+    return {
+      ...removal,
+      endedAt: CalendarDate.parse(endedAt, 'endedAt'),
+      ...(reason !== CropEndReason.HANDED_OVER && {
+        growthStatus: finalGrowthStatusOf(reason)
+      })
+    };
   }
 
   static removedWith(
@@ -112,6 +131,10 @@ export class PlantInstanceMother {
       holeId: createHoleId(random.uuid()),
       ...overrides
     });
+  }
+
+  static sownHere(overrides: Partial<PlantInstanceProps> = {}): PlantInstance {
+    return this.create({ sownHere: true, ...overrides });
   }
 
   static germinatedOn(day: string): CalendarDate {
@@ -150,24 +173,45 @@ export class PlantInstanceMother {
 
   static seedlingRecord(
     plantedAt: string,
-    sownAtEstimated = false
+    sownAtEstimated = false,
+    nursery?: string
   ): BoughtSeedling {
     return BoughtSeedling.create({
       plantedAt: CalendarDate.parse(plantedAt, 'boughtSeedling.plantedAt'),
-      sownAtEstimated
+      sownAtEstimated,
+      nursery
     });
   }
 
   static boughtSeedling(
-    { plantedAt, sownAt, sownAtEstimated = false }: BoughtSeedlingDays,
+    { plantedAt, sownAt, sownAtEstimated = false, nursery }: BoughtSeedlingData,
     overrides: Partial<PlantInstanceProps> = {}
   ): PlantInstance {
     return this.create({
       sownAt: PlantInstanceMother.sownOn(sownAt),
       boughtSeedling: PlantInstanceMother.seedlingRecord(
         plantedAt,
-        sownAtEstimated
+        sownAtEstimated,
+        nursery
       ),
+      ...overrides
+    });
+  }
+
+  static arrivalRecord(arrivedAt: string, sownAtEstimated = false): Arrival {
+    return Arrival.create({
+      arrivedAt: CalendarDate.parse(arrivedAt, 'arrival.arrivedAt'),
+      sownAtEstimated
+    });
+  }
+
+  static arrived(
+    { arrivedAt, sownAt, sownAtEstimated = false }: ArrivalDays,
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    return this.create({
+      sownAt: PlantInstanceMother.sownOn(sownAt),
+      arrival: PlantInstanceMother.arrivalRecord(arrivedAt, sownAtEstimated),
       ...overrides
     });
   }

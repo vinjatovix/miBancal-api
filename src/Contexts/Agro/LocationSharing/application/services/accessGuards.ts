@@ -10,13 +10,27 @@ export const ensureOwner = ({ permission }: GardenPermission): void => {
   }
 };
 
+export const ensureOthersPlace = (
+  destinations: readonly Pick<GardenPermission, 'ownerId'>[],
+  giverId: string
+): void => {
+  if (destinations.some(({ ownerId }) => ownerId === giverId)) {
+    throw new DomainConflictException(
+      'A handover goes to a garden of another person',
+      { conflictType: 'sameOwner' }
+    );
+  }
+};
+
 export const ensureSameOwner = (
   opened: readonly Pick<GardenPermission, 'ownerId'>[]
-): void => {
-  if (new Set(opened.map(({ ownerId }) => ownerId)).size > 1) {
+): string => {
+  const [ownerId, ...others] = new Set(opened.map((item) => item.ownerId));
+  if (ownerId === undefined || others.length > 0) {
     throw new DomainConflictException(
       'Beds and crops cannot change hands between owners',
       { conflictType: 'differentOwner' }
     );
   }
+  return ownerId;
 };

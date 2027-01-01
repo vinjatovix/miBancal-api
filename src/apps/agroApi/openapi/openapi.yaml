@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: MiBancal API
-  version: 2.3.1
+  version: 2.4.0
   description: API for managing plants and user authentication in the MiBancal application.
   termsOfService: http://example.com/terms/
   contact:
@@ -1470,25 +1470,28 @@ paths:
     get:
       tags:
         - Beds
-      summary: Get user beds
+      summary: List own and shared beds
       description: >
-        Returns list of beds belonging to the authenticated user. Supports
-        filtering by locationId and eager embedding of plantInstances and
-        location.
+        Without `filter[locationId]`, returns only the beds of the user. With
+        it, returns the beds of that location, which can be one of the user or
+        one shared with them: an editor gets the same beds as the owner.
+        Supports eager embedding of plantInstances and location.
       security:
         - bearerAuth: []
       parameters:
         - in: query
           name: filter[locationId]
           description: >-
-            Filter beds located at this Location UUID. Non-matching or foreign
-            UUID returns [].
+            Lists the beds of this location, own or shared with the user: an
+            editor gets the same beds as the owner. Without it, only the user's
+            own beds are listed. A location that does not exist or that the user
+            cannot open gives [].
           schema:
             type: string
             format: uuid
         - in: query
           name: filter[locationId][eq]
-          description: Canonical filter syntax for filtering beds by location UUID.
+          description: Canonical syntax of `filter[locationId]`, with the same result.
           schema:
             type: string
             format: uuid
@@ -1657,7 +1660,8 @@ paths:
             bed would cross a greenhouse wall), `immovableBedType` (only mobile
             beds like containers and seedbeds can change location),
             `differentOwner` (the destination belongs to another person; it
-            answers before a stale `If-Match` version is checked) or
+            answers before a stale `If-Match` version is checked; to give the
+            bed to that person, use `POST /api/v1/beds/{id}/handover`) or
             `concurrentModification` (the bed or its location changed at the
             same time; reload and retry). A stale `If-Match` version is a `412`,
             not a `409`.
@@ -1712,6 +1716,89 @@ paths:
           $ref: '#/components/responses/TooManyRequestsError'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/beds/{id}/handover:
+    post:
+      tags:
+        - Beds
+      summary: Hand over a container or a seedbed to a garden of another person
+      description: >-
+        Gives one of the user's `container` or `seedbed` beds, with its growing
+        crops, to a garden of another person that the user can edit. The giver
+        cannot undo it, so ask for confirmation first. The bed of the giver is
+        deleted and its crops are closed with `endReason` `handed_over`. As with
+        any deleted bed, the crop history does not list its stays; they are in
+        the personal data export. The receiver gets a new bed with a new id and
+        the same name, shape, size, depth and type, always unplaced on the
+        canvas. `environment` `greenhouse` becomes `outdoor`. Each `seeded`,
+        `planted` or `growing` crop becomes a new crop of the receiver, with its
+        own new id and the same position inside the bed; it keeps `plantId`,
+        `sownAt`, `germinatedAt`, `growthStatus` and the variety, of the crop or
+        else of its seed lot. Notes, seed lot, hole, transplants and purchase
+        data are not passed on. `arrival` says since when the crop counts in the
+        garden of the receiver. A `harvested` or `dead` crop does not pass: it
+        is closed on the day of the handover with that reason. One `handover`
+        entry of the whole bed is recorded in each cultivation log, a
+        `departure` in that of the giver and an `arrival` in that of the
+        receiver, and `cropsSnapshot` lists the crops that passed. The pending
+        reminders are not passed on. Check order: authentication, If-Match, then
+        request validation. A day that has not started anywhere on Earth answers
+        `400` with `handedOverAt`. A day before the one on which a crop entered
+        the bed answers `400` with `handedOverAt` and `cropId`, which names the
+        crop; so does a crop whose sowing is planned for a later day. A repeated
+        request answers `404`, because the bed is already deleted.
+      operationId: handOverBed
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BedId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandOverBedRequest'
+      responses:
+        '201':
+          description: >-
+            The new bed, which belongs to the receiver, with the ids of its new
+            crops.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bed'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: >-
+            The garden belongs to the giver, the bed is not a container or a
+            seedbed, or the bed or a garden changed concurrently. A stale
+            `If-Match` version is a `412`, not a `409`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BedHandoverConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/beds/{id}/copies:
     post:
       tags:
@@ -1738,7 +1825,10 @@ paths:
         each copy, different between copies and from the original; a crop
         without a hole gets none. An original with no living crop is not an
         error: its copies have no crops. There is no limit on the number of
-        crops created. No `If-Match` is required.
+        crops created. With `sownHere: true`, a copy is confirmed as sown only
+        when its original is (`sownHere`), and the log gets those sowings in the
+        same request; without a confirmed original, or without the crops, it has
+        no effect. No `If-Match` is required.
       security:
         - bearerAuth: []
       parameters:
@@ -2071,31 +2161,31 @@ paths:
         - Locations
       summary: Pest and disease outlook of a location and the crops it threatens
       description: >
-        For the location's owner. Lists every active pest whose sheet holds an
-        emergence model, with the degree days accumulated at the site since the
-        model's count-from day in the current season and, for each flight of the
-        season, its state and, for each of its thresholds, the day it was
-        reached or when it is expected. Computed on each read from the site's
-        outdoor weather (stored days, the 16-day forecast, then the site's
-        typical temperatures ±1.5 °C, up to one year). It also reads the
-        location's living crops (active, neither harvested nor dead, in beds
-        that are not deleted) and their plants' anomaly lists: each entry lists
-        the crops whose plant names that anomaly, the remedies to apply and an
-        attention level. Every modelled anomaly is listed even when it affects
-        no crop, and the attention depends on the weather only. Orientative:
-        present dates as "start watching". A location without coordinates
-        answers `unavailable`. Never carries an ETag: its content changes with
-        the weather while the location's version does not. The first read for a
-        site whose forecast is not cached takes as long as a forecast request.
-        It also lists every active disease and pest with a risk season, with
-        each day of the 7 completed days before `asOf` and of the forecast from
-        `asOf` (up to 16 days) marked in season or not; for sheets with
-        infection criteria, each day is also marked `met`, `notMet` or
-        `withoutWeather`, and the infection events are listed. Past and forecast
-        days are judged on the same measures: the daily temperatures, the hours
-        of relative humidity of at least 90 % and the daily precipitation.
-        Present `watch` as "in season: inspect", and an event as "infection
-        conditions".
+        For the owner and the editors of the location, with the same content.
+        Lists every active pest whose sheet holds an emergence model, with the
+        degree days accumulated at the site since the model's count-from day in
+        the current season and, for each flight of the season, its state and,
+        for each of its thresholds, the day it was reached or when it is
+        expected. Computed on each read from the site's outdoor weather (stored
+        days, the 16-day forecast, then the site's typical temperatures ±1.5 °C,
+        up to one year). It also reads the location's living crops (active,
+        neither harvested nor dead, in beds that are not deleted) and their
+        plants' anomaly lists: each entry lists the crops whose plant names that
+        anomaly, the remedies to apply and an attention level. Every modelled
+        anomaly is listed even when it affects no crop, and the attention
+        depends on the weather only. Orientative: present dates as "start
+        watching". A location without coordinates answers `unavailable`. Never
+        carries an ETag: its content changes with the weather while the
+        location's version does not. The first read for a site whose forecast is
+        not cached takes as long as a forecast request. It also lists every
+        active disease and pest with a risk season, with each day of the 7
+        completed days before `asOf` and of the forecast from `asOf` (up to 16
+        days) marked in season or not; for sheets with infection criteria, each
+        day is also marked `met`, `notMet` or `withoutWeather`, and the
+        infection events are listed. Past and forecast days are judged on the
+        same measures: the daily temperatures, the hours of relative humidity of
+        at least 90 % and the daily precipitation. Present `watch` as "in
+        season: inspect", and an event as "infection conditions".
       security:
         - bearerAuth: []
       parameters:
@@ -2129,34 +2219,36 @@ paths:
         How many pests and diseases threaten the user's crops now or soon, per
         location
       description: >
-        For the authenticated user. Lists every location of the user that is not
-        deleted, ordered by name (case and accents ignored), then by id,
-        including locations with nothing to report. For each location with
-        coordinates it gives how many distinct anomalies of its anomaly outlook
-        (`GET /api/v1/locations/{id}/anomaly-outlook`) have attention `now` and
-        how many `soon`, counting only outlook entries whose `affectedCrops` is
-        not empty. An anomaly that appears both as an emergence window and as a
-        weather-risk entry counts once, at the most urgent level among its
-        entries with affected crops. The counts are computed with the same rules
-        and data as the outlook read at the same moment, so they always agree;
-        the detail (which anomalies, which crops, which remedies) is in each
-        location's outlook. A location without coordinates is `unavailable` with
-        the outlook's reason and adds nothing to the totals: never present it as
-        "no risk". Clients treat an unknown `status` or `reason` as unavailable;
-        these lists may grow without a new version. This is a computed read of
-        the user's workspace, bounded by their few locations, not a listing of a
-        stored resource: it takes no `filter`, `sort` or `pagination` and
-        answers one object, not `{ data, pagination }`. Never carries an ETag:
-        its content changes with the weather. Locations in the same weather cell
-        share one weather read. The first read for a cell whose forecast is not
-        cached takes as long as a forecast request; a weather provider failure
-        does not fail the request, each location then counts with the weather
-        that is available, as its outlook would.
+        For the authenticated user. Lists every location that they own or that
+        is shared with them and is not deleted; `permission` tells which. Own
+        and shared ones come together, ordered by name (case and accents
+        ignored), then by id, including locations with nothing to report. For
+        each location with coordinates it gives how many distinct anomalies of
+        its anomaly outlook (`GET /api/v1/locations/{id}/anomaly-outlook`) have
+        attention `now` and how many `soon`, counting only outlook entries whose
+        `affectedCrops` is not empty. An anomaly that appears both as an
+        emergence window and as a weather-risk entry counts once, at the most
+        urgent level among its entries with affected crops. The counts are
+        computed with the same rules and data as the outlook read at the same
+        moment, so they always agree; the detail (which anomalies, which crops,
+        which remedies) is in each location's outlook. A location without
+        coordinates is `unavailable` with the outlook's reason and adds nothing
+        to the totals: never present it as "no risk". Clients treat an unknown
+        `status` or `reason` as unavailable; these lists may grow without a new
+        version. This is a computed read of the user's workspace, bounded by
+        their few locations, not a listing of a stored resource: it takes no
+        `filter`, `sort` or `pagination` and answers one object, not `{ data,
+        pagination }`. Never carries an ETag: its content changes with the
+        weather. Locations in the same weather cell share one weather read. The
+        first read for a cell whose forecast is not cached takes as long as a
+        forecast request; a weather provider failure does not fail the request,
+        each location then counts with the weather that is available, as its
+        outlook would.
       security:
         - bearerAuth: []
       responses:
         '200':
-          description: Alert counts of the user's locations.
+          description: Alert counts of the own and shared locations.
           content:
             application/json:
               schema:
@@ -2881,7 +2973,14 @@ paths:
         (boundaries and neighbor spacing) and conditionally increments the bed's
         version before storing the crop. In a `seedbed`, plant spacing does not
         apply: only the bed's edges and one crop per position are checked (409
-        otherwise).
+        otherwise). With `sownHere: true`, the sowing is written in the
+        cultivation log in the same request. With `boughtSeedling`, so is the
+        planting (`seedlingPlanting`), unless `plantedAt` has not yet started
+        anywhere on Earth: the crop is then stored without an entry, and saving
+        its `boughtSeedling` again once the day has started writes it.
+        Simultaneous requests for the sowings or plantings of one bed can answer
+        409 with `errors.conflictType: concurrentModification`: nothing is
+        written, and the request can be repeated.
       security:
         - bearerAuth: []
       requestBody:
@@ -2901,6 +3000,7 @@ paths:
                   boughtSeedling:
                     plantedAt: '2026-05-10'
                     sownAtEstimated: true
+                    nursery: Vivero del barrio
       responses:
         '201':
           description: Crop placed successfully.
@@ -2930,14 +3030,19 @@ paths:
     get:
       tags:
         - PlantInstances
-      summary: List user crops
+      summary: List own and shared crops
       description: >
-        Returns a paginated list of active crops owned by the user. Supports
-        filtering by bed (`filter[bedId][eq]` or `filter[bedId][in]`) and/or
-        plant (`filter[plantId][eq]` or `filter[plantId][in]`), and sorting by
-        sowing day with `sort[sownAt]` (ties broken by crop id).
-        `include=thermalProgress` adds each crop's degree-day progress. Removed
-        crops are listed by `GET /api/v1/plant-instances/history`.
+        Returns a paginated list of active crops. Without `filter[bedId]`, only
+        those of the user. With it (`filter[bedId][eq]` or `filter[bedId][in]`),
+        the crops of the named beds that are the user's or stand in a location
+        shared with them: an editor gets the same crops as the owner, and own
+        and shared beds named together give the crops of both. Beds that the
+        user cannot open give no crops. Also supports filtering by plant
+        (`filter[plantId][eq]` or `filter[plantId][in]`), which alone lists only
+        the user's crops, and sorting by sowing day with `sort[sownAt]` (ties
+        broken by crop id). `include=thermalProgress` adds each crop's
+        degree-day progress. Removed crops are listed by `GET
+        /api/v1/plant-instances/history`.
       security:
         - bearerAuth: []
       parameters:
@@ -2992,7 +3097,14 @@ paths:
         checked only against the bed's edges and against exactly repeated
         positions (among the items and against occupying crops). Every active
         crop of the bed occupies its space, harvested and dead ones included.
-        When the answer is `413`, split the batch into smaller requests.
+        The items with `sownHere: true` are written in the cultivation log in
+        the same request: each one joins the sowing of that bed, day and person
+        that already names its species, and the rest share one new entry for
+        each day. The items with `boughtSeedling` are written there too, as
+        `seedlingPlanting`, in one entry for each species, day, nursery and
+        person; an item whose `plantedAt` has not yet started anywhere on Earth
+        is stored without an entry. When the answer is `413`, split the batch
+        into smaller requests.
       operationId: batchPlacePlantInstances
       security:
         - bearerAuth: []
@@ -3047,8 +3159,14 @@ paths:
         corrected per item. `growthStatus` may change to any status: harvested
         and dead crops are not locked, may be moved within their bed and may be
         set back to a living status. Every active crop of the bed occupies its
-        space, harvested and dead ones included. When the answer is `413`, split
-        the batch into smaller requests.
+        space, harvested and dead ones included. The sowings and plantings of
+        the cultivation log follow what `sownHere`, `sownAt` and
+        `boughtSeedling` change. An item that sends the `boughtSeedling` of a
+        bought crop, also with the same values or as `{}`, writes its planting
+        if the log lacks it and `plantedAt` has started somewhere on Earth. To
+        confirm or correct the sowings or plantings of several crops of a bed,
+        send one batch and not one request per crop in parallel. When the answer
+        is `413`, split the batch into smaller requests.
       operationId: batchUpdatePlantInstances
       security:
         - bearerAuth: []
@@ -3102,11 +3220,14 @@ paths:
       summary: Batch remove plant instances
       description: >-
         Removes up to 1000 crops atomically with OCC, each with its own `reason`
-        and, for `harvested` and `dead`, its end day (`endedAt`); harvested and
-        dead crops keep that status as their final growth status. All the crops
-        must be in the same bed (`400` otherwise); send one request per bed. Any
-        invalid item refuses the whole batch with `400` naming it
-        (`errors["items.<i>.reason"]`, `errors["items.<i>.endedAt"]`). A bed
+        and, for `harvested`, `dead` and `thinned`, its end day (`endedAt`);
+        harvested and dead crops keep that status as their final growth status.
+        The crops removed as `thinned` are also recorded in the cultivation log,
+        in one thinning for each day. All the crops must be in the same bed
+        (`400` otherwise); send one request per bed. Any invalid item refuses
+        the whole batch with `400` naming it (`errors["items.<i>.reason"]`,
+        `errors["items.<i>.endedAt"]`). The reason `mistake` also takes the
+        crops out of their sowings and plantings in the cultivation log. A bed
         changed concurrently answers `409` with `errors.conflictType:
         concurrentModification` and `errors.bedId`; an outdated item `version`
         answers `412`. When the answer is `413`, split the batch into smaller
@@ -3166,10 +3287,21 @@ paths:
         of the request that leave a bed do not occupy it. All or nothing: any
         failed check refuses the whole request, and every bed that gains or
         loses a crop raises its version once. One `plant-instance.transplanted`
-        event is published per moved crop, only if the move is committed. Each
-        committed transplant automatically records a corresponding `transplant`
-        entry in the cultivation log. When the answer is `413`, split the batch
-        into smaller requests.
+        event is published per moved crop, only if the move is committed. The
+        move and its entries of the cultivation log are stored together: one
+        entry for each different combination of origin bed, destination bed and
+        species in the request. It is a `prickingOut` when the destination is a
+        `seedbed`, always with scope `crops`, and a `transplant` otherwise, with
+        scope `crops` for several crops and `instance` for only one. The pending
+        reminders of the moved crops go with them in the same operation. When
+        only some crops of a reminder move, it is divided, and each bed gets its
+        own. The reminders for named crops that the move fulfils are completed:
+        `transplant` ones when the destination is not a `seedbed`, and
+        `prickingOut` ones when it is. Those for several crops are completed at
+        once, also when the crops are of several species, and those for one crop
+        shortly after. A `transplantedAt` that has not started anywhere on Earth
+        → 400, whatever the destination. When the answer is `413`, split the
+        batch into smaller requests.
       operationId: transplantPlantInstances
       security:
         - bearerAuth: []
@@ -3199,13 +3331,88 @@ paths:
         '409':
           description: >-
             A position outside the target bed, a spacing or same-position
-            collision, a harvested or dead crop, a bed changed concurrently, or
-            crops and beds of more than one owner (`differentOwner`, checked
-            before the versions).
+            collision, a harvested or dead crop, a bed or a reminder of the
+            crops changed concurrently, or crops and beds of more than one owner
+            (`differentOwner`, checked before the versions). To give crops to
+            another person, use `POST /api/v1/plant-instances/handover`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SpatialConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/plant-instances/handover:
+    post:
+      summary: Hand over crops to beds of another person
+      description: >-
+        Gives up to 1000 of the user's crops, from any of their beds, to beds of
+        one other person in gardens that the user can edit. The giver cannot
+        undo it, so ask for confirmation first. Each crop is closed in the
+        account of the giver with `endReason` `handed_over`, and stays in their
+        history. The receiver gets a new crop with a new id, which keeps
+        `plantId`, `sownAt`, `germinatedAt` and the variety, of the crop or else
+        of its seed lot. Notes, seed lot, hole, transplants and purchase data
+        are not passed on. `arrival` says since when it counts in the garden of
+        the receiver. A `seeded` crop becomes `planted` unless the target is a
+        `seedbed`. Positions are checked as for a transplant. All or nothing:
+        any failed check refuses the whole request. Every bed that gains or
+        loses a crop raises its version once. One `handover` entry per crop is
+        recorded in each cultivation log: a `departure` in that of the giver and
+        an `arrival` in that of the receiver. The pending reminders of the crops
+        are dismissed for the giver and are not passed on. A day that has not
+        started anywhere on Earth answers `400` with `handedOverAt`. A day
+        before the one on which a crop entered its bed answers `400` with
+        `items.<i>.handedOverAt`, for the first crop at fault; so does a crop
+        whose sowing is planned for a later day. A repeated request answers
+        `404`, because the crops are already closed. When the answer is `413`,
+        split the batch into smaller requests.
+      operationId: handOverPlantInstances
+      security:
+        - bearerAuth: []
+      tags:
+        - PlantInstances
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandOverPlantInstancesRequest'
+      responses:
+        '201':
+          description: >-
+            The new crops, which belong to the receiver, in the order of
+            `items`.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlantInstanceResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: >-
+            Beds of the giver, beds of more than one person, a harvested or dead
+            crop, a position outside the target bed, no room for a crop, or a
+            bed changed concurrently.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CropHandoverConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
         '413':
@@ -3221,12 +3428,16 @@ paths:
       tags:
         - PlantInstances
       operationId: listCropHistory
-      summary: List what earlier crops occupied the user's beds
+      summary: List what earlier crops occupied own and shared beds
       description: >
         One entry per ended stay of a crop in a bed: the crop was removed from
-        that bed, or transplanted out of it. The current stay of an active crop
-        is never listed. `filter[bedId]` is required; beds the user does not own
-        or that were deleted give no entries. Crops removed as `mistake`,
+        that bed, transplanted out of it, or handed over to another person. The
+        current stay of an active crop is never listed. `filter[bedId]` is
+        required: without it the answer is `400`, also for the user's own beds.
+        It accepts the user's beds and those of a location shared with them: an
+        editor gets the same entries as the owner, and own and shared beds named
+        together give the entries of both. Beds that the user cannot open or
+        that were deleted give no entries. Crops removed as `mistake`,
         `not_germinated` or `thinned` are left out (all their stays) unless that
         reason is named in `filter[endReason]`. Crops removed before end reasons
         existed are listed without `endReason` and `endedAt`, placed in time by
@@ -3337,8 +3548,18 @@ paths:
       description: >
         Partial update for crop growth status, variety, notes, or position.
         Moving the crop triggers a spatial boundary & neighbor spacing check and
-        raises the bed version. Modifying only growth status, variety, or notes
-        leaves the bed version unchanged. Requires `If-Match`.
+        raises the bed version. Any other change, the confirmation of the sowing
+        included, leaves the bed version unchanged. The sowings and plantings of
+        the cultivation log follow what `sownHere`, `sownAt` and
+        `boughtSeedling` change, in the same request. Sending the
+        `boughtSeedling` of a bought crop, also with the same values or as `{}`,
+        writes its planting if the log lacks it: that is how a planting planned
+        for a later day, or one whose entry was deleted, gets its entry. A
+        `plantedAt` that has not yet started anywhere on Earth has no entry, and
+        a crop put off to such a day leaves the one it had. Simultaneous
+        requests for the sowings or plantings of one bed can answer 409 with
+        `errors.conflictType: concurrentModification`: nothing is written, and
+        the request can be repeated. Requires `If-Match`.
       security:
         - bearerAuth: []
       parameters:
@@ -3397,15 +3618,20 @@ paths:
       summary: Remove a crop
       description: >
         Removes a crop from its bed for good (there is no undo), recording why
-        (`reason`), the day its cycle ended (`endedAt`, for `harvested` and
-        `dead`) and the removal instant. `harvested` and `dead` become the
-        crop's final `growthStatus`. Raises the parent bed's version and
+        (`reason`), the day its cycle ended (`endedAt`, for `harvested`, `dead`
+        and `thinned`) and the removal instant. `harvested` and `dead` become
+        the crop's final `growthStatus`. Raises the parent bed's version and
         requires `If-Match`. A crop marked `harvested` or `dead` by an update
         but not removed still takes its space. Removed crops leave the crop
         reads and are listed by `GET /api/v1/plant-instances/history`; a crop
-        already removed is not found (`404`) and keeps its reason and day. `400`
-        for a missing or unknown `reason`, an `endedAt` sent with a reason other
-        than `harvested` or `dead`, `not_germinated` on a crop with
+        already removed is not found (`404`) and keeps its reason and day. A
+        removal as `thinned` also records a thinning in the cultivation log. The
+        reason `mistake` also takes a crop out of its sowing or planting in the
+        cultivation log; then, simultaneous requests for the sowings or
+        plantings of one bed can answer 409 with `errors.conflictType:
+        concurrentModification`, and the request can be repeated. `400` for a
+        missing or unknown `reason`, an `endedAt` sent with a reason other than
+        `harvested`, `dead` or `thinned`, `not_germinated` on a crop with
         `germinatedAt` or a transplant (`errors.reason`), or an end day before
         the crop entered its bed or not yet started anywhere on Earth
         (`errors.endedAt`).
@@ -3642,14 +3868,18 @@ paths:
         them (deleted gardens and beds, ended crops, reminders in every status).
         It also lists both sides of the shared locations: those of other people
         the user can edit, the invitations received, the editors of the user's
-        own locations and the emails invited to them. The content of a location
-        of another person is never included. Catalog plants appear by reference
-        (id and names). Credentials, email tokens, external provider account ids
-        and document versions are never included. Computed on each request and
-        never stored; no pagination, no ETag, and marked so that no cache keeps
-        a copy. Only ever concerns the requester: there is no way to export
-        another user's data. Not available once the account waits to be deleted:
-        its sessions are closed, so the request gets the usual 401.
+        own locations and the emails invited to them. The work that the user did
+        in the gardens of others comes apart, in `sharedCultivationLogEntries`
+        and `sharedReminders`, whether or not they still have access, and
+        without the names of the garden, its beds or any other person. Nothing
+        else of a location of another person is included. Catalog plants appear
+        by reference (id and names). Credentials, email tokens, external
+        provider account ids and document versions are never included. Computed
+        on each request and never stored; no pagination, no ETag, and marked so
+        that no cache keeps a copy. Only ever concerns the requester: there is
+        no way to export another user's data. Not available once the account
+        waits to be deleted: its sessions are closed, so the request gets the
+        usual 401.
       operationId: exportPersonalData
       security:
         - bearerAuth: []
@@ -4365,16 +4595,25 @@ paths:
     get:
       tags:
         - Reminders
-      summary: List the owner's reminders
+      summary: List the reminders of the user and of the shared locations
       description: >
-        Owner-scoped and paginated. Read from storage; nothing is computed on
-        read. Without `sort`, reminders come by `scheduledDate` ascending.
-        Reminders due on the same day keep a stable order across pages.
-        `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]` bound the
-        due day, both bounds included; a start after the end returns an empty
-        page. `filter[anomaly]` (one slug with `eq`, or a list with `in`)
-        returns the reminders linked to that anomaly, matched as stored; the
-        catalog is not checked, so a retired anomaly is still found.
+        The user's own reminders, and those of the active beds of the locations
+        that others share with them. The bed decides: a reminder follows its bed
+        to another location, and only the owner sees those of a deleted bed. A
+        pending reminder for crops follows its crops to their new bed; a
+        completed or dismissed one stays in the bed where the work was done. A
+        filter by a bed that the user cannot open returns an empty page. A
+        filter by a crop that the user cannot open returns only the completed
+        and dismissed reminders of that crop that are in a shared bed.
+        `permission` tells own (`owner`) from shared (`editor`) reminders, and
+        `filter[permission]` asks for one kind. Read from storage; nothing is
+        computed on read. Without `sort`, reminders come by `scheduledDate`
+        ascending. Reminders due on the same day keep a stable order across
+        pages. `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]`
+        bound the due day, both bounds included; a first day after the last →
+        400. `filter[anomaly]` (one slug with `eq`, or a list with `in`) returns
+        the reminders linked to that anomaly, matched as stored; the catalog is
+        not checked, so a retired anomaly is still found.
         `filter[plantInstanceIds][has]` (one crop) or
         `filter[plantInstanceIds][hasAny]` (several) returns the crop reminders
         whose set holds that crop or any of them, each reminder once.
@@ -4418,7 +4657,12 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: '#/components/schemas/Reminder'
+                      description: Marked as own or shared for the user who reads.
+                      allOf:
+                        - $ref: '#/components/schemas/Reminder'
+                        - type: object
+                          required:
+                            - permission
                   pagination:
                     $ref: '#/components/schemas/PaginationResponse'
         '400':
@@ -4438,19 +4682,20 @@ paths:
         - Reminders
       summary: Plan a reminder
       description: >
-        Owner-scoped. The bed must be one of the owner's active beds and, for a
-        crop reminder, every crop must be one of the owner's active crops,
-        living in that bed and still growing. A missing, foreign or soft-deleted
-        bed → 404, before any crop is checked. Missing, foreign or removed crops
-        → 404; crops in another bed → 400; harvested or dead crops → 409; in
-        that order, each refusal naming every crop of its kind as
-        `plantInstanceIds.<index>`. A reused id → 409. `anomalySlug` links a
-        treatment to the anomaly it fights: it is accepted only with `type:
-        treatment` and must name an active anomaly, otherwise 400 (also for a
-        blank, malformed or `null` slug). `origin`, `cause`, `deferral` and
-        `resolutionCode` are set by the server and cannot be sent (400). The
-        planned reminder has `origin: user` and no `cause`, `deferral` or
-        `resolutionCode`.
+        The bed must be an active bed of the user or of a location shared with
+        them. The reminder belongs to the owner of that bed (`userId`), and
+        `metadata.createdBy` names who planned it. For a crop reminder, every
+        crop must be an active crop that the user can open, living in that bed
+        and still growing. A missing, foreign or soft-deleted bed → 404, before
+        any crop is checked. Missing, foreign or removed crops → 404; crops in
+        another bed → 400; harvested or dead crops → 409; in that order, each
+        refusal naming every crop of its kind as `plantInstanceIds.<index>`. A
+        reused id → 409. `anomalySlug` links a treatment to the anomaly it
+        fights: it is accepted only with `type: treatment` and must name an
+        active anomaly, otherwise 400 (also for a blank, malformed or `null`
+        slug). `origin`, `cause`, `deferral` and `resolutionCode` are set by the
+        server and cannot be sent (400). The planned reminder has `origin: user`
+        and no `cause`, `deferral` or `resolutionCode`.
       security:
         - bearerAuth: []
       requestBody:
@@ -4490,6 +4735,13 @@ paths:
       tags:
         - Reminders
       summary: Get a reminder by id
+      description: >
+        Open to the owner of the garden and, while its bed is active and in a
+        location shared with them, to its editors. A pending reminder for crops
+        is in the bed where its crops are now, so an editor stops finding it
+        when its crops leave the shared locations. A completed or dismissed one
+        stays in the bed where the work was done. `userId` is the owner of the
+        garden, whoever planned the reminder. For anyone else → 404.
       security:
         - bearerAuth: []
       parameters:
@@ -4526,10 +4778,24 @@ paths:
         - Reminders
       summary: Resolve, reopen or edit a reminder
       description: >
-        Check order: authentication, If-Match, then request validation.
-        `origin`, `cause`, `anomalySlug`, `deferral` or `resolutionCode` in the
-        body → 400. A change of `type` to a different value on a reminder that
-        is system-made or carries an `anomalySlug` → 409.
+        Open to the owner and to the editors of the location where the bed is
+        now, under the same rules; `metadata.updatedBy` names who did it. A
+        completed or dismissed reminder for crops stays in the bed where the
+        work was done, also when its crops leave. An editor changes it, or
+        reopens it, only while every crop of its set is, or last stood, in a
+        location shared with them. If not → 403 and nothing changes; the body
+        does not tell which crop or place it is, and no field of the reminder
+        tells it in advance. The owner always changes it. Reopening a reminder
+        for crops takes it to the bed where its crops are now. If they are in
+        several beds, the reminder is divided: the answer is the one with this
+        id, so its `bedId` and `plantInstanceIds` can differ from the previous
+        ones, and each other bed gets a new reminder, which `GET /reminders`
+        lists. All carry the changes of the request. Check order:
+        authentication, presence of If-Match, request validation, 404, 403, 412,
+        then 409. `origin`, `cause`, `anomalySlug`, `deferral` or
+        `resolutionCode` in the body → 400. A change of `type` to a different
+        value on a reminder that is system-made or carries an `anomalySlug` →
+        409.
       security:
         - bearerAuth: []
       parameters:
@@ -4555,6 +4821,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
@@ -4576,8 +4844,13 @@ paths:
         - Reminders
       summary: Delete a reminder
       description: >
-        Removes the reminder permanently, whatever its state. Check order:
-        authentication, If-Match, then request validation. No query, no body.
+        Removes the reminder permanently, whatever its state. The owner of the
+        garden deletes any reminder. An editor deletes only those they created;
+        any other one that they can see, also one made by the system → 403. A
+        completed or dismissed reminder for crops also answers 403 to the editor
+        who created it when any of its crops is, or last stood, in a location
+        that is not shared with them. Check order: authentication, presence of
+        If-Match, request validation, 404, 403, then 412. No query, no body.
       security:
         - bearerAuth: []
       parameters:
@@ -4590,6 +4863,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '412':
@@ -4608,26 +4883,42 @@ paths:
     get:
       tags:
         - CultivationLogEntries
-      summary: List the owner's cultivation log
+      summary: List the cultivation log of the user and of the shared locations
       description: >
-        Owner-scoped. Entries come by `date`, then by `recordedAt`, then by
-        `id`, newest first unless `sort[date]=asc`; the direction applies to the
-        three. The log is paged by cursor: send `nextCursor` of a page as
-        `pagination[cursor]` to read what follows it. The last page has no
-        `nextCursor`, and no page gives totals. A page starts right after the
-        position of its cursor, whether that entry still exists or not, so
-        entries recorded or deleted meanwhile never repeat or skip others. A
-        cursor may be used with other filters, but only with the direction it
-        was given for. `filter[bedId]` matches the entries of the bed and those
-        of the crops that were in it; a transplant matches its destination.
+        The user's own entries, and those of the locations that others share
+        with them, each as `GET /cultivation-log-entries/{id}` answers it and
+        with `permission`, which tells own (`owner`) from shared (`editor`);
+        `filter[permission]` asks for one kind. Entries come by `date`, then by
+        `recordedAt`, then by `id`, newest first unless `sort[date]=asc`; the
+        direction applies to the three. The log is paged by cursor: send
+        `nextCursor` of a page as `pagination[cursor]` to read what follows it.
+        The last page has no `nextCursor`, and no page gives totals. A page
+        starts right after the position of its cursor, whether that entry still
+        exists or not, so entries recorded or deleted meanwhile never repeat or
+        skip others. A cursor may be used with other filters, but only with the
+        direction it was given for. The page then still starts after the
+        position of the cursor and can leave out entries of a new range of days,
+        so a client that changes the days asks for the first page without a
+        cursor. `filter[date][gte]` and `filter[date][lte]` bound the day of the
+        work, both days included; a first day after the last → 400.
+        `filter[bedId]` matches the entries of the bed and those of the crops
+        that were in it; a transplant or a pricking out matches the `bedId` of
+        its answer, which is its destination unless an editor can only open the
+        origin. `filter[plantInstanceId]` matches the entries of the crop and
+        those of the sets that hold it, each one once, but not those of a whole
+        bed nor those of a handed-over container. An editor who can open only
+        the origin of a transplant or a pricking out finds it too. An entry of a
+        set of crops comes once, with all its crops.
       security:
         - bearerAuth: []
       parameters:
         - in: query
           name: filter
           description: >
-            Declared fields only, one operator per field. Unknown fields,
-            operators or values of the wrong type → 400.
+            Declared fields only, one operator per field except the range of
+            days, which takes `gte`, `lte` or both. Unknown fields, operators or
+            values of the wrong type → 400. `plantInstanceId` also finds the
+            sets of crops that hold it.
           style: deepObject
           explode: true
           schema:
@@ -4673,17 +4964,34 @@ paths:
         - CultivationLogEntries
       summary: Record work done in the garden
       description: >
-        Owner-scoped. An entry is never edited: a mistake is corrected by
+        For the garden of the user, or for a location shared with them: the
+        entry belongs to the owner of the garden and names in `recordedBy` who
+        recorded it. An entry is never edited: a mistake is corrected by
         deleting it and recording it again. With scope `bed`, `bedId` is
-        required and names one of the owner's active beds. With scope
+        required and names an active bed that the user can open. With scope
         `instance`, `plantInstanceId` is required, `bedId` is refused and the
-        bed is the one the crop was in on `date`. `plantId` is required for the
+        bed is the one the crop was in on `date`. With scope `crops`, `bedId`
+        and `plantInstanceIds` are required: 1 to 1000 different crops that were
+        in that bed on `date`, also when the bed or some crops were removed
+        since. `sowing`, `seedlingPlanting`, `thinning`, `prickingOut` and
+        `handover` are written by the API and refused on `type`. Every other
+        type but `transplant` accepts a set, of one or several species, except a
+        `harvest`, whose crops are of one species. Its litres, weight and
+        amounts are those of the whole set. `plantId` is required for the
         harvest of a bed, optional for the pruning of a bed and refused
         otherwise. A day that has not started, a day the crop was in no bed, a
         plant, garden input or anomaly that is not active, or a treatment target
         incompatible with the anomaly's category (e.g. `pest` target for a
-        `disease` anomaly) → 400. A bed or a crop that is missing or not the
-        owner's → 404. An id in use → 409.
+        `disease` anomaly) → 400. A bed or a crop that is missing or that the
+        user cannot open → 404; for an editor, also a crop on a day when it
+        stood in a location not shared with them. An id in use → 409. A set is
+        refused whole. `errors` names each crop at fault by its place in the
+        set, from 0, as `plantInstanceIds.<index>`: a repeated crop or one that
+        was not in the bed that day → 400; one that is missing or that the user
+        cannot open → 404. A set that is missing, empty or over 1000 crops, and
+        a harvest of several species, are named by `plantInstanceIds`; a
+        transplant of a set, by `scope`. One answer names one kind of fault, and
+        closed crops come before misplaced ones.
       security:
         - bearerAuth: []
       requestBody:
@@ -4692,6 +5000,30 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/RecordCultivationLogEntryRequest'
+            examples:
+              harvestOfASet:
+                summary: One weight for the tomatoes of a bed
+                value:
+                  id: 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e01
+                  scope: crops
+                  bedId: 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e02
+                  plantInstanceIds:
+                    - 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e03
+                    - 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e04
+                  type: harvest
+                  date: '2026-12-29'
+                  details:
+                    yieldGrams: 2400
+              mulchingOfABed:
+                summary: Straw over a whole bed
+                value:
+                  id: 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e01
+                  scope: bed
+                  bedId: 0198f0c2-6a10-7c3e-9a55-0d6b1f0a7e02
+                  type: mulching
+                  date: '2026-12-29'
+                  details:
+                    material: straw
       responses:
         '201':
           description: Entry recorded. The tag names the instant of recording.
@@ -4724,8 +5056,16 @@ paths:
         - CultivationLogEntries
       summary: Get an entry of the cultivation log by id
       description: >
-        A missing entry or another user's entry → 404. The `ETag` names the
-        instant of recording and never changes.
+        The owner of the garden and the editors of the location that the entry
+        states can read it. A missing entry, or one that the user cannot see →
+        404. A transplant or a pricking out leaves out the side that an editor
+        cannot open: with only the destination shared, `originBedName` and
+        `details.fromBedId` are absent; with only the origin shared, the entry
+        tells that the crops left, with the origin as its bed and location and
+        without `details.toBedId` and `notes`. The `ETag` names the instant of
+        recording, and changes only when the account of the author is erased or
+        when a sowing or a planting of bought seedlings gains or loses crops. An
+        answer that leaves out a side has no `ETag`.
       security:
         - bearerAuth: []
       parameters:
@@ -4762,8 +5102,19 @@ paths:
         - CultivationLogEntries
       summary: Delete an entry of the cultivation log
       description: >
-        Removes the entry for good and changes nothing else. An entry has a
-        single version, so no `If-Match` is needed. No query, no body.
+        Removes the entry for good. Only the deletion of a sowing changes
+        anything else: its active crops lose the confirmation (`sownHere`) and
+        get a new `version`, so their `ETag` changes too. Those already removed
+        stay as they are. The crops of a `seedlingPlanting` do not change, and a
+        later request that saves their `boughtSeedling` writes the entry again.
+        The owner of the garden deletes any entry. An editor deletes only those
+        they recorded; any other one that they can see, or one of which they see
+        only that the crop left, → 403. An entry of type `handover` is deleted
+        only by the owner of the log that holds it; any editor who sees it, its
+        author included, gets 403. Nobody can edit an entry, so no `If-Match` is
+        needed. The deletion of a sowing can answer 409 when another request
+        changes its crops or the sowings of the bed at the same time; nothing is
+        deleted, and the request can be repeated. No query, no body.
       security:
         - bearerAuth: []
       parameters:
@@ -4775,8 +5126,34 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: >-
+            Only for a sowing: another request changed its crops or the sowings
+            of the bed at the same time. Nothing was deleted and the request can
+            be repeated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - errors
+                properties:
+                  message:
+                    type: string
+                  errors:
+                    type: object
+                    required:
+                      - conflictType
+                    properties:
+                      conflictType:
+                        type: string
+                        enum:
+                          - concurrentModification
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
         '415':
@@ -9319,6 +9696,26 @@ components:
           description: >-
             A value from `BedType` sets or replaces it; `null` removes it;
             omitted leaves it unchanged.
+    HandOverBedRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - locationId
+        - handedOverAt
+      properties:
+        locationId:
+          type: string
+          format: uuid
+          description: >-
+            Garden of destination: of another person, and one that the user can
+            edit.
+        handedOverAt:
+          description: >-
+            Day of the handover, as the gardener's local calendar day. Required;
+            the server never fills it in. It can be a past day, but not before
+            the one on which any crop entered the bed.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
     CopyBed:
       type: object
       additionalProperties: false
@@ -9331,6 +9728,12 @@ components:
           description: >-
             Whether each copy gets a new crop for every living crop (`seeded`,
             `planted` or `growing`) of the original.
+        sownHere:
+          type: boolean
+          description: >-
+            Confirms that the copies of confirmed crops were sown in the garden,
+            on the day of the copy. Absent is the same as `false`. A copy whose
+            original is not confirmed never is.
         copies:
           type: array
           minItems: 1
@@ -9393,6 +9796,13 @@ components:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedlingPlacement'
+        sownHere:
+          type: boolean
+          description: >-
+            Confirms that the crop was sown in this bed on `sownAt`, and writes
+            the sowing in the cultivation log. Absent is the same as `false`.
+            Refused (400 at `sownHere`) with `boughtSeedling` and with a
+            `sownAt` that has not yet started anywhere on Earth.
         seedLotId:
           type: string
           format: uuid
@@ -9433,18 +9843,32 @@ components:
           description: >-
             Corrects the sowing day; cannot be cleared (`null` is refused). Not
             later than the crop's first transplant nor than
-            `boughtSeedling.plantedAt` (same day allowed).
+            `boughtSeedling.plantedAt` or `arrival.arrivedAt` (same day
+            allowed). A change removes `arrival.sownAtEstimated`. On a confirmed
+            crop (`sownHere`), a day that has not yet started anywhere on Earth
+            is refused (400 at `sownAt`).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedlingChange'
+        sownHere:
+          type: boolean
+          description: >-
+            Confirms that the crop was sown in the garden on `sownAt`, in the
+            bed where it started, or takes that back with `false`; absent
+            changes nothing. Refused (400 at `sownHere`) on a bought seedling
+            that the request does not clear, on a crop that arrived with a
+            handover, and with a sowing day that has not yet started anywhere on
+            Earth. A `boughtSeedling` object sent alone takes the confirmation
+            back.
         seedLotId:
           type: string
           format: uuid
           nullable: true
           description: >
             Corrects the lot under the same rules as at sowing; `null` clears
-            it. Not accepted on a bought seedling.
+            it. Not accepted on a bought seedling, nor on a crop that arrived
+            with a handover (400 at `seedLotId`).
         germinatedAt:
           type: string
           format: date
@@ -9485,8 +9909,42 @@ components:
           type: boolean
           enum:
             - true
+        nursery:
+          description: >-
+            Name of the nursery where the seedling was bought, as the grower
+            wrote it. Absent when no name is recorded.
+          type: string
+          minLength: 1
+          maxLength: 100
       example:
         plantedAt: '2026-05-10'
+        sownAtEstimated: true
+        nursery: Vivero del barrio
+    CropArrival:
+      description: >
+        Present only on a crop that arrived with a handover from another owner.
+        `arrivedAt` is the day it entered the garden and never changes. `sownAt`
+        is still the day it was sown, before it arrived.
+      type: object
+      additionalProperties: false
+      required:
+        - arrivedAt
+      properties:
+        arrivedAt:
+          description: >-
+            Day of the handover. Not before `sownAt` and not after the crop's
+            first transplant (same day allowed in both cases).
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        sownAtEstimated:
+          description: >-
+            Present only when the former owner had guessed the sowing day. It
+            disappears once `sownAt` is corrected.
+          type: boolean
+          enum:
+            - true
+      example:
+        arrivedAt: '2026-05-12'
         sownAtEstimated: true
     BoughtSeedlingPlacement:
       description: >-
@@ -9502,13 +9960,21 @@ components:
         sownAtEstimated:
           description: '`true` when `sownAt` is a guess. Omitted means recorded.'
           type: boolean
+        nursery:
+          description: >-
+            Name of the nursery where the seedling was bought. Spaces around it
+            are removed; a blank name is refused.
+          type: string
+          minLength: 1
+          maxLength: 100
     BoughtSeedlingChange:
       description: >
         `null` turns the crop back into a crop sown in place and keeps `sownAt`
         unless the same update corrects it. An object turns a crop into a bought
         seedling, or corrects the record field by field; `plantedAt` is required
         when the crop is not a bought seedling yet (it is never taken from
-        `sownAt`).
+        `sownAt`). A crop that arrived with a handover refuses an object (400 at
+        `boughtSeedling`).
       type: object
       nullable: true
       additionalProperties: false
@@ -9517,6 +9983,15 @@ components:
           $ref: '#/components/schemas/CalendarDate'
         sownAtEstimated:
           type: boolean
+        nursery:
+          description: >-
+            Name of the nursery where the seedling was bought. An omitted name
+            is kept and `null` clears it. Spaces around it are removed; a blank
+            name is refused.
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 100
     CalendarDate:
       type: string
       format: date
@@ -9571,27 +10046,30 @@ components:
         Why a crop leaves its bed. `harvested` and `dead` end its cycle: they
         become its final `growthStatus` and its end day (`endedAt`) counts for
         crop rotation. The other reasons end the crop's presence only: they
-        record no end day, leave the growth status unchanged, never count for
-        rotation and are left out of the history unless explicitly requested.
-        `mistake`: placed by mistake. `not_germinated`: the seed never sprouted;
-        refused (400) when the crop has `germinatedAt` or was transplanted.
-        `thinned`: pulled out when thinning or pricking out; it counts as
-        germinated in the germination ratio. Values may be added later and never
-        reused; treat an unknown value as "not available".
+        leave the growth status unchanged, never count for rotation and are left
+        out of the history unless explicitly requested. `mistake` and
+        `not_germinated` record no end day. `thinned`: pulled out when thinning
+        or pricking out; it counts as germinated in the germination ratio,
+        records its end day, and writes a thinning in the cultivation log. A
+        handover ends a crop as `handed_over`, which a removal refuses (400).
+        Values may be added later and never reused; treat an unknown value as
+        "not available".
       example: thinned
     CropEndDay:
       type: string
       format: date
       description: >
-        Calendar day the cycle ended (`YYYY-MM-DD`). Only with `harvested` or
-        `dead` (refused with any other reason); defaults to the current UTC day.
-        Not earlier than the day the crop entered its current bed (latest
-        transplant day, else a bought seedling's planting day, else `sownAt`),
-        which the location layout lists as each crop's `enteredAt`, and not a
-        day that has not yet started anywhere on Earth. Clients should always
-        send the gardener's local day: the server does not know their time zone,
-        so the default can be the day before or after it, and the crop then
-        keeps that wrong end day for good.
+        Calendar day the cycle ended (`YYYY-MM-DD`). Only with `harvested`,
+        `dead` or `thinned` (refused with any other reason); defaults to the
+        current UTC day or, only with `thinned`, to the day of entry when that
+        one is later and has started. Not earlier than the day the crop entered
+        its current bed (latest transplant day, else the day it arrived with a
+        handover, else a bought seedling's planting day, else `sownAt`), which
+        the location layout lists as each crop's `enteredAt`, and not a day that
+        has not yet started anywhere on Earth. Clients should always send the
+        gardener's local day: the server does not know their time zone, so the
+        default can be the day before or after it, and the crop then keeps that
+        wrong end day for good.
     CropStayEndReason:
       type: string
       enum:
@@ -9600,12 +10078,29 @@ components:
         - mistake
         - not_germinated
         - thinned
+        - handed_over
         - transplanted
       description: >
-        How a stay ended: the crop's removal reason (see `CropEndReason`) on its
-        last stay, `transplanted` on a stay it left by a transplant. Every stay
-        of a crop removed as `mistake`, `not_germinated` or `thinned` carries
-        that reason. Treat an unknown value as "not available".
+        How a stay ended: the crop's removal reason (see `CropEndReason`) or
+        `handed_over` on its last stay, `transplanted` on a stay it left by a
+        transplant. `handed_over`: its owner gave it to a garden of another
+        person; it has an end day, keeps its growth status and counts for crop
+        rotation. Every stay of a crop removed as `mistake`, `not_germinated` or
+        `thinned` carries that reason. Treat an unknown value as "not
+        available".
+    StoredCropEndReason:
+      type: string
+      enum:
+        - harvested
+        - dead
+        - mistake
+        - not_germinated
+        - thinned
+        - handed_over
+      description: >
+        Why a crop left its bed: a reason that a removal accepts (see
+        `CropEndReason`), or `handed_over` when its owner gave it to a garden of
+        another person. Treat an unknown value as "not available".
     PlantInstanceResponse:
       type: object
       additionalProperties: false
@@ -9642,6 +10137,21 @@ components:
           $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedling'
+        arrival:
+          description: >-
+            How the crop came from another owner. Read-only: absent on a crop
+            that did not arrive with a handover, and refused as an unknown field
+            on every write.
+          readOnly: true
+          allOf:
+            - $ref: '#/components/schemas/CropArrival'
+        sownHere:
+          type: boolean
+          enum:
+            - true
+          description: >-
+            The gardener confirmed that the crop was sown here; absent when it
+            is not confirmed.
         seedLotId:
           type: string
           format: uuid
@@ -9997,16 +10507,24 @@ components:
         - locations
       properties:
         totals:
-          description: Sums of the counts of the available locations.
+          description: Sums of the counts of the available locations, own and shared.
           allOf:
             - $ref: '#/components/schemas/AnomalyAlertCounts'
         locations:
           type: array
           description: >
-            Every location of the user that is not deleted, ordered by name
+            Every own and shared location that is not deleted, ordered by name
             (case and accents ignored), then by id.
           items:
             $ref: '#/components/schemas/AnomalyAlertLocation'
+    LocationPermission:
+      type: string
+      description: >
+        Whether the garden of the item belongs to the user who reads (`owner`)
+        or is shared with them (`editor`).
+      enum:
+        - owner
+        - editor
     AnomalyAlertCounts:
       type: object
       additionalProperties: false
@@ -10040,6 +10558,7 @@ components:
       additionalProperties: false
       required:
         - locationId
+        - permission
         - status
         - now
         - soon
@@ -10047,6 +10566,8 @@ components:
         locationId:
           type: string
           format: uuid
+        permission:
+          $ref: '#/components/schemas/LocationPermission'
         status:
           type: string
           enum:
@@ -10068,12 +10589,15 @@ components:
       additionalProperties: false
       required:
         - locationId
+        - permission
         - status
         - reason
       properties:
         locationId:
           type: string
           format: uuid
+        permission:
+          $ref: '#/components/schemas/LocationPermission'
         status:
           type: string
           enum:
@@ -10672,9 +11196,11 @@ components:
         transplantedAt:
           description: >-
             Day of the transplant, as the gardener's local calendar day.
-            Required; the server never fills it in. Not before any item's
-            `sownAt`, or its `boughtSeedling.plantedAt` for a bought seedling,
-            nor before its latest transplant (same day allowed).
+            Required; the server never fills it in. A day that has not started
+            anywhere on Earth is refused. Not before any item's `sownAt`, or its
+            `boughtSeedling.plantedAt` for a bought seedling, or its
+            `arrival.arrivedAt` for a crop that arrived with a handover, nor
+            before its latest transplant (same day allowed).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         items:
@@ -10709,6 +11235,55 @@ components:
         position:
           description: >-
             Position in the target bed. Omit it to move the crop without a spot;
+            no spatial check is made for it.
+          allOf:
+            - $ref: '#/components/schemas/Coordinates'
+    HandOverPlantInstancesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - handedOverAt
+        - items
+      properties:
+        handedOverAt:
+          description: >-
+            Day of the handover, as the gardener's local calendar day. Required;
+            the server never fills it in. It can be a past day, but not before
+            the one on which any of the crops entered its current bed.
+          allOf:
+            - $ref: '#/components/schemas/CalendarDate'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: Crop ids must be unique within the request.
+          items:
+            $ref: '#/components/schemas/HandOverPlantInstanceItem'
+    HandOverPlantInstanceItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - version
+        - bedId
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The crop to give. The user must be its owner.
+        version:
+          type: integer
+          minimum: 0
+          description: The crop's current version; a stale one answers `412`.
+        bedId:
+          type: string
+          format: uuid
+          description: >-
+            Target bed: active, of another person, and in a garden that the user
+            can edit. All target beds belong to the same person.
+        position:
+          description: >-
+            Position in the target bed. Omit it to give the crop without a spot;
             no spatial check is made for it.
           allOf:
             - $ref: '#/components/schemas/Coordinates'
@@ -10749,7 +11324,7 @@ components:
           maxProperties: 2
           description: >
             Keeps the stays that occupied the bed on at least one day of the
-            range, both bounds included.
+            range, both bounds included. A first day after the last → 400.
           properties:
             gte:
               $ref: '#/components/schemas/CalendarDate'
@@ -10846,14 +11421,18 @@ components:
         enteredAt:
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
-          description: First day in this bed.
+          description: >-
+            First day in this bed. In the first bed of a crop that arrived with
+            a handover, the day it arrived.
         endedAt:
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
           description: >
-            Transplant day, or the removal's end day. Absent on the last stay of
-            a crop removed as `mistake`, `not_germinated` or `thinned`, and for
-            crops removed before end reasons existed.
+            Transplant day, day of the handover, or the removal's end day
+            (including thinned crops). Absent on the last stay of a crop removed
+            as `mistake` or `not_germinated`, on stored crops removed as
+            `thinned` before thinning days existed, and for crops removed before
+            end reasons existed.
         removedAt:
           type: string
           format: date-time
@@ -10926,6 +11505,13 @@ components:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedlingPlacement'
+        sownHere:
+          type: boolean
+          description: >-
+            Confirms that the crop was sown in this bed on `sownAt`, and writes
+            the sowing in the cultivation log. Absent is the same as `false`.
+            Refused (400 at `items.<n>.sownHere`) with `boughtSeedling` and with
+            a `sownAt` that has not yet started anywhere on Earth.
         seedLotId:
           type: string
           format: uuid
@@ -10985,19 +11571,33 @@ components:
         sownAt:
           description: >-
             Corrects the sowing day; cannot be cleared. Not later than the
-            crop's first transplant nor than `boughtSeedling.plantedAt` (same
-            day allowed).
+            crop's first transplant nor than `boughtSeedling.plantedAt` or
+            `arrival.arrivedAt` (same day allowed). A change removes
+            `arrival.sownAtEstimated`. On a confirmed crop (`sownHere`), a day
+            that has not yet started anywhere on Earth is refused (400 at
+            `items.<n>.sownAt`).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedlingChange'
+        sownHere:
+          type: boolean
+          description: >-
+            Confirms that the crop was sown in the garden on `sownAt`, in the
+            bed where it started, or takes that back with `false`; absent
+            changes nothing. Refused (400 at `items.<n>.sownHere`) on a bought
+            seedling that the request does not clear, on a crop that arrived
+            with a handover, and with a sowing day that has not yet started
+            anywhere on Earth. A `boughtSeedling` object sent alone takes the
+            confirmation back.
         seedLotId:
           type: string
           format: uuid
           nullable: true
           description: >
             Corrects the lot under the same rules as at sowing; `null` clears
-            it. Not accepted on a bought seedling.
+            it. Not accepted on a bought seedling, nor on a crop that arrived
+            with a handover (400 at `seedLotId`).
         germinatedAt:
           type: string
           format: date
@@ -11096,6 +11696,90 @@ components:
               type: string
               format: uuid
               description: Id of the offending item's crop.
+            bedId:
+              type: string
+              format: uuid
+              description: >-
+                With `concurrentModification`, the bed that changed; absent when
+                only its sowings or a crop did.
+            rule:
+              type: string
+              enum:
+                - onePerPosition
+              description: >-
+                Present when the collision is two crops at the same position
+                (seedbed rule). Absent on a spacing collision, which carries
+                `distance` and `minRequired` instead.
+            distance:
+              type: string
+              description: Distance between the two crops, e.g. `7.50cm`.
+            minRequired:
+              type: string
+              description: Sum of the two vital radii, e.g. `15.00cm`.
+            coordinates:
+              type: string
+              description: Position of the offending item, e.g. `(50, 50)`.
+            bedBounds:
+              type: string
+              description: With `bounds`, the bed size, e.g. `120x600`.
+          additionalProperties:
+            type: string
+          example:
+            conflictType: internal
+            itemIndex: '2'
+            collidingWithIndex: '3'
+            distance: 7.50cm
+            minRequired: 15.00cm
+    CropHandoverConflictError:
+      type: object
+      description: >-
+        Only the first conflict found is reported. Read the cause from
+        `errors.conflictType`, never from `message`.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Human-readable text; it may change without notice.
+          example: Spatial collision detected within batch
+        errors:
+          type: object
+          description: >-
+            Every value is a string, numbers included. Keys not listed here may
+            be added later and should be ignored.
+          properties:
+            conflictType:
+              type: string
+              enum:
+                - bounds
+                - internal
+                - existing
+                - concurrentModification
+                - sameOwner
+                - differentOwner
+              description: >-
+                `sameOwner`: a target bed belongs to the giver; use a
+                transplant. `differentOwner`: the target beds belong to more
+                than one person. `bounds`: the item lies outside the bed.
+                `internal`: the item collides with another item of the request.
+                `existing`: the item collides with a crop already in the bed.
+                `concurrentModification`: a bed was changed by another request
+                at the same time; reload and retry. Absent only for a harvested
+                or dead crop.
+            itemIndex:
+              type: string
+              description: Zero-based index of the offending item in `items`.
+            collidingWithIndex:
+              type: string
+              description: With `internal`, index of the other item.
+            collidingWithCropId:
+              type: string
+              format: uuid
+              description: With `existing`, id of the crop already in the bed.
+            cropId:
+              type: string
+              format: uuid
+              description: Id of the giver's crop in the offending item.
             bedId:
               type: string
               format: uuid
@@ -11218,6 +11902,61 @@ components:
             cropId: 3f6c2a1e-5b0d-4c8e-9a47-1d2e3f4a5b6c
             coordinates: (90, 50)
             bedBounds: 60x100
+    BedHandoverConflictError:
+      type: object
+      description: >-
+        Only the first conflict found is reported. Read the cause from
+        `errors.conflictType`, never from `message`.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Human-readable text; it may change without notice.
+        errors:
+          type: object
+          description: >-
+            Every value is a string. Keys not listed here may be added later and
+            should be ignored.
+          properties:
+            conflictType:
+              type: string
+              enum:
+                - sameOwner
+                - immovableBedType
+                - concurrentModification
+              description: >-
+                `sameOwner`: the garden belongs to the giver; change the
+                `locationId` of the bed instead. `immovableBedType`: only a
+                `container` or a `seedbed` can be handed over.
+                `concurrentModification`: the bed or a garden was changed by
+                another request at the same time; reload and retry.
+            bedId:
+              type: string
+              format: uuid
+              description: >-
+                With `immovableBedType`, the bed. With `concurrentModification`,
+                the bed when it was the one that changed.
+            bedType:
+              type: string
+              enum:
+                - in_ground
+                - raised_bed
+              description: >-
+                With `immovableBedType`, the type of the bed. Absent for an
+                unclassified bed.
+            locationId:
+              type: string
+              format: uuid
+              description: >-
+                With `concurrentModification`, the garden when it was the one
+                that changed.
+          additionalProperties:
+            type: string
+          example:
+            conflictType: immovableBedType
+            bedId: 3f6c2a1e-5b0d-4c8e-9a47-1d2e3f4a5b6c
+            bedType: raised_bed
     BedCopyConflictError:
       type: object
       description: >-
@@ -12138,14 +12877,15 @@ components:
         enteredAt:
           description: >
             First day of the crop's stay in this bed: its latest transplant day,
-            else a bought seedling's planting day, else its sowing day
-            (`sownAt`). Always present, including on crops created before
-            transplants or bought seedlings existed. It is the earliest end day
-            (`CropEndDay`) a `harvested` or `dead` removal accepts for this
-            crop, and the `enteredAt` the crop history reports for this stay
-            once it ends. May be later than today when the sowing day is planned
-            ahead; then only a removal without an end day (`mistake`,
-            `not_germinated` or `thinned`) is possible.
+            else the day it arrived with a handover, else a bought seedling's
+            planting day, else its sowing day (`sownAt`). Always present,
+            including on crops created before transplants or bought seedlings
+            existed. It is the earliest end day (`CropEndDay`) a `harvested`,
+            `dead` or `thinned` removal accepts for this crop, and the
+            `enteredAt` the crop history reports for this stay once it ends. May
+            be later than today when the sowing day is planned ahead; then only
+            a removal without an end day (`mistake` or `not_germinated`) is
+            possible.
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         seedLotId:
@@ -12721,6 +13461,12 @@ components:
         - crops
     ReminderType:
       type: string
+      description: >-
+        `sowing` is only for a whole bed: with crops it is refused on `scope`
+        when the reminder is created, and on `type` when one with crops changes
+        to it. The work of the log completes the reminders of its kind, except
+        `rotation`, `sowing` and `thinning`, and a `transplant` or `prickingOut`
+        of a whole bed, which are completed by hand.
       enum:
         - watering
         - fertilization
@@ -12729,6 +13475,13 @@ components:
         - rotation
         - harvest
         - transplant
+        - weeding
+        - mulching
+        - staking
+        - soilPreparation
+        - thinning
+        - prickingOut
+        - sowing
     ReminderStatus:
       type: string
       enum:
@@ -12847,10 +13600,53 @@ components:
         - riskSubsided
       description: >
         Present only when the system closed the reminder: `actionLogged` on a
-        completed one; the others on a dismissed one. Removed by any status
-        change made by the owner. Clients treat an unknown value as unavailable
-        and show the reminder as closed by the system without detail; this list
-        may grow without a new version.
+        completed one, because the work was logged or because a transplant did
+        what the reminder planned; the others on a dismissed one. Removed by any
+        status change made by the owner. Clients treat an unknown value as
+        unavailable and show the reminder as closed by the system without
+        detail; this list may grow without a new version.
+    ReminderMetadata:
+      type: object
+      required:
+        - createdAt
+        - createdBy
+        - updatedAt
+        - updatedBy
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: >
+            Who planned the reminder. With `origin: user`, the username of that
+            person, or `deleted-account-holder` once that account is erased. No
+            username can equal that mark. With `origin: system`, always
+            `system`: the application made it. New accounts cannot take that
+            name.
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          description: >
+            Who last changed the reminder: the username of that person,
+            `deleted-account-holder` once that account is erased, or `system`
+            when the application did it. The application signs when it makes a
+            reminder, completes or dismisses it, moves its day or takes removed
+            crops out of it. It also signs after a transplant, when it changes
+            the bed, divides the reminder or takes out the harvested or dead
+            crops that stay behind. So a pending reminder can also hold
+            `system`. A reopening is signed by the person who did it, also in
+            the reminders that it divides into.
+
+
+            To tell who completed or dismissed a reminder, read `resolutionCode`
+            first. While it is present, the application did, and this field
+            holds `system` unless a person has changed `dismissedReason` since.
+            Without it, a person did, also on a reminder that the application
+            made, and this field names that person, or whoever changed
+            `dismissedReason` last.
     Reminder:
       type: object
       additionalProperties: false
@@ -12866,17 +13662,36 @@ components:
         - metadata
         - version
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        locationId:
+          type: string
+          format: uuid
+          description: >
+            Location where the bed is now. Present only in the items of the
+            list, and absent when the bed has no location. For a deleted bed,
+            the last location that it had.
         id:
           type: string
           format: uuid
         userId:
           type: string
           format: uuid
+          description: |
+            Owner of the garden, whoever planned the reminder.
         scope:
           $ref: '#/components/schemas/ReminderScope'
         bedId:
           type: string
           format: uuid
+          description: >
+            The bed of the reminder. While `scope` is `crops` and `status` is
+            `pending`, the application changes it when the crops are
+            transplanted, so a client must not keep it after a transplant. A
+            completed or dismissed reminder keeps the bed where the work was
+            done until someone reopens it.
         plantInstanceIds:
           type: array
           minItems: 1
@@ -12885,10 +13700,14 @@ components:
             type: string
             format: uuid
           description: >
-            Present exactly when `scope` is `crops`: the crops of the bed the
-            reminder covers, in the order sent, less the crops removed since. A
-            single plant is a set of one. Never empty: a reminder dismissed
-            because its crops were removed keeps the last ones.
+            Present exactly when `scope` is `crops`: the crops that the reminder
+            covers, in the order sent, less those removed since and those that
+            went to another bed. When only some crops of a pending reminder
+            move, or when a finished one is reopened with its crops in several
+            beds, each bed gets its own reminder with its crops. The harvested
+            or dead crops that stay behind leave the set. A single plant is a
+            set of one. Never empty: a reminder dismissed because its crops were
+            removed keeps the last ones.
         type:
           $ref: '#/components/schemas/ReminderType'
         scheduledDate:
@@ -12927,7 +13746,7 @@ components:
         resolutionCode:
           $ref: '#/components/schemas/ReminderResolutionCode'
         metadata:
-          $ref: '#/components/schemas/Metadata'
+          $ref: '#/components/schemas/ReminderMetadata'
         version:
           type: integer
           minimum: 0
@@ -12979,7 +13798,9 @@ components:
       additionalProperties: false
       description: >
         JSON Merge Patch. An omitted field is left unchanged and `null` clears
-        an optional field. `{}` is a no-op. The scope, bed and set never change.
+        an optional field. `{}` is a no-op. The scope, bed and set cannot be
+        sent (400). Reopening a completed or dismissed reminder for crops takes
+        it to the bed where its crops are now, so its bed and set can change.
         `scheduledDate`, `type` and `notes` change only while the reminder is
         pending, or in the same request that reopens or resolves it. A string
         `dismissedReason` is accepted only with `status: dismissed` or on a
@@ -13066,7 +13887,9 @@ components:
           additionalProperties: false
           minProperties: 1
           maxProperties: 2
-          description: Due-day range, both bounds included. One or both bounds.
+          description: >-
+            Due-day range, both bounds included. One or both bounds. A first day
+            after the last → 400.
           properties:
             gte:
               type: string
@@ -13083,6 +13906,19 @@ components:
           properties:
             eq:
               $ref: '#/components/schemas/ReminderAnomalySlug'
+            in:
+              $ref: '#/components/schemas/FilterTextList'
+        permission:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          description: >-
+            Only own items (`owner`) or only those that others share with the
+            user (`editor`). Both kinds when absent.
+          properties:
+            eq:
+              $ref: '#/components/schemas/LocationPermission'
             in:
               $ref: '#/components/schemas/FilterTextList'
     ReminderListSort:
@@ -13308,9 +14144,10 @@ components:
         `germinatedAt` day or was removed as `thinned`; not germinated when
         removed as `not_germinated`; pending when it is still `seeded`, not
         removed and has no `germinatedAt`. A seed in none of these (for example
-        growing with no recorded day) counts only in `sown`. `percentage` is
-        germinated ÷ (germinated + notGerminated) on a 0.0–100.0 scale, rounded
-        to one decimal; it is absent when that denominator is 0.
+        growing with no recorded day, or handed over before it sprouted) counts
+        only in `sown`, so `sown` can be more than the sum of the others.
+        `percentage` is germinated ÷ (germinated + notGerminated) on a 0.0–100.0
+        scale, rounded to one decimal; it is absent when that denominator is 0.
       properties:
         sown:
           type: integer
@@ -13487,6 +14324,8 @@ components:
         - receivedInvitations
         - locationEditors
         - invitedEmails
+        - sharedCultivationLogEntries
+        - sharedReminders
       properties:
         exportedAt:
           type: string
@@ -13570,6 +14409,28 @@ components:
             the email has an account.
           items:
             $ref: '#/components/schemas/ExportedInvitedEmail'
+        sharedCultivationLogEntries:
+          type: array
+          description: >
+            The entries that the user recorded in the gardens of others, by
+            `date`, then by `recordedAt` and then by `id`. An entry leaves this
+            list when the owner of the garden deletes it or their account. A
+            `seedlingPlanting` holds its nursery also when another person wrote
+            the name.
+          items:
+            $ref: '#/components/schemas/ExportedSharedCultivationLogEntry'
+        sharedReminders:
+          type: array
+          description: >
+            The reminders that the user created in the gardens of others, by
+            `createdAt` and then by `id`, as they are now. They include those
+            that followed their crops to another bed and those separated from
+            them, with the ids of their current bed and crops, also when the
+            user can no longer open them. `notes` is present only while the user
+            wrote the current ones, and `dismissedReason` only if the user made
+            the last change.
+          items:
+            $ref: '#/components/schemas/ExportedReminder'
     ExportedAccount:
       type: object
       additionalProperties: false
@@ -13787,6 +14648,8 @@ components:
           $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
           $ref: '#/components/schemas/BoughtSeedling'
+        arrival:
+          $ref: '#/components/schemas/CropArrival'
         transplantedAt:
           $ref: '#/components/schemas/CalendarDate'
         transplants:
@@ -13798,9 +14661,14 @@ components:
           type: string
           format: date-time
         endReason:
-          $ref: '#/components/schemas/CropEndReason'
+          $ref: '#/components/schemas/StoredCropEndReason'
         endedAt:
           $ref: '#/components/schemas/CalendarDate'
+        sownHere:
+          type: boolean
+          enum:
+            - true
+          description: Present when the gardener confirmed the sowing.
         seedLotId:
           type: string
           format: uuid
@@ -13970,8 +14838,8 @@ components:
     ExportedCultivationLogEntry:
       type: object
       description: >-
-        `plant` is present only on a bed entry that names a species; a crop
-        entry gets its species from the crop.
+        `plant` is present only on a bed entry that names a species; an entry of
+        one crop or of a set gets the species from the crops.
       additionalProperties: false
       required:
         - id
@@ -13989,7 +14857,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14003,10 +14871,68 @@ components:
         originBedName:
           type: string
           description: Snapshot of the origin bed name at recording time.
+        originLocationId:
+          type: string
+          format: uuid
+          description: >-
+            Location that the crops left, at recording time. Only in a
+            transplant or a pricking out.
+        originLocationName:
+          type: string
+          description: Name of the location that the crop left, at recording time.
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        plant:
+          $ref: '#/components/schemas/CatalogPlantReference'
+        type:
+          $ref: '#/components/schemas/CultivationLogType'
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gave it.
+        details:
+          $ref: '#/components/schemas/CultivationLogDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+    ExportedSharedCultivationLogEntry:
+      type: object
+      description: >-
+        Work of the user in the garden of another person, without the names of
+        the garden and its beds. `plant` is present only on a bed entry that
+        names a species; an entry of one crop or of a set gets the species from
+        the crops.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop or a set, the bed where they were on `date`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plant:
           $ref: '#/components/schemas/CatalogPlantReference'
         type:
@@ -14024,7 +14950,9 @@ components:
           format: date-time
           description: When the entry was recorded (UTC).
     CultivationLogEntry:
-      description: Work done on one day, on a whole bed or on one crop.
+      description: >-
+        Work done on one day, on a whole bed, on one crop or on a set of crops
+        of one bed.
       oneOf:
         - $ref: '#/components/schemas/CultivationLogWateringEntry'
         - $ref: '#/components/schemas/CultivationLogFertilizationEntry'
@@ -14033,6 +14961,15 @@ components:
         - $ref: '#/components/schemas/CultivationLogTreatmentEntry'
         - $ref: '#/components/schemas/CultivationLogTransplantEntry'
         - $ref: '#/components/schemas/CultivationLogRecoveryEntry'
+        - $ref: '#/components/schemas/CultivationLogHandoverEntry'
+        - $ref: '#/components/schemas/CultivationLogWeedingEntry'
+        - $ref: '#/components/schemas/CultivationLogMulchingEntry'
+        - $ref: '#/components/schemas/CultivationLogStakingEntry'
+        - $ref: '#/components/schemas/CultivationLogSoilPreparationEntry'
+        - $ref: '#/components/schemas/CultivationLogThinningEntry'
+        - $ref: '#/components/schemas/CultivationLogPrickingOutEntry'
+        - $ref: '#/components/schemas/CultivationLogSowingEntry'
+        - $ref: '#/components/schemas/CultivationLogSeedlingPlantingEntry'
       discriminator:
         propertyName: type
         mapping:
@@ -14043,6 +14980,15 @@ components:
           treatment: '#/components/schemas/CultivationLogTreatmentEntry'
           transplant: '#/components/schemas/CultivationLogTransplantEntry'
           recovery: '#/components/schemas/CultivationLogRecoveryEntry'
+          handover: '#/components/schemas/CultivationLogHandoverEntry'
+          weeding: '#/components/schemas/CultivationLogWeedingEntry'
+          mulching: '#/components/schemas/CultivationLogMulchingEntry'
+          staking: '#/components/schemas/CultivationLogStakingEntry'
+          soilPreparation: '#/components/schemas/CultivationLogSoilPreparationEntry'
+          thinning: '#/components/schemas/CultivationLogThinningEntry'
+          prickingOut: '#/components/schemas/CultivationLogPrickingOutEntry'
+          sowing: '#/components/schemas/CultivationLogSowingEntry'
+          seedlingPlanting: '#/components/schemas/CultivationLogSeedlingPlantingEntry'
     CultivationLogCropSnapshot:
       type: object
       additionalProperties: false
@@ -14069,6 +15015,10 @@ components:
         - date
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14077,7 +15027,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14093,13 +15043,18 @@ components:
           description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
-          description: Snapshot of crops involved in the entry at recording time.
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14116,6 +15071,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogFertilizationEntry:
       type: object
       additionalProperties: false
@@ -14128,6 +15085,10 @@ components:
         - details
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14136,7 +15097,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14152,13 +15113,18 @@ components:
           description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
-          description: Snapshot of crops involved in the entry at recording time.
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14175,6 +15141,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogPruningEntry:
       type: object
       additionalProperties: false
@@ -14186,6 +15154,10 @@ components:
         - date
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14194,7 +15166,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14210,13 +15182,18 @@ components:
           description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
-          description: Snapshot of crops involved in the entry at recording time.
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plantId:
           type: string
           format: uuid
@@ -14237,6 +15214,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogHarvestEntry:
       type: object
       additionalProperties: false
@@ -14248,6 +15227,10 @@ components:
         - date
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14256,7 +15239,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14272,13 +15255,18 @@ components:
           description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
-          description: Snapshot of crops involved in the entry at recording time.
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plantId:
           type: string
           format: uuid
@@ -14299,6 +15287,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogTreatmentEntry:
       type: object
       additionalProperties: false
@@ -14311,6 +15301,10 @@ components:
         - details
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14319,7 +15313,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14335,13 +15329,18 @@ components:
           description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
-          description: Snapshot of crops involved in the entry at recording time.
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14358,19 +15357,28 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogTransplantEntry:
       type: object
+      description: >-
+        Crops that were moved into a bed that is not a seedbed. The API writes
+        one for the crops of one species that leave one bed for another in the
+        same request. A person can record only the one of a single crop.
       additionalProperties: false
       required:
         - id
         - scope
         - bedId
-        - plantInstanceId
         - type
         - date
         - details
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14378,10 +15386,13 @@ components:
           type: string
           enum:
             - instance
+            - crops
         bedId:
           type: string
           format: uuid
-          description: Bed the crop was moved into, the same as `details.toBedId`.
+          description: >
+            Bed the crops were moved into, the same as `details.toBedId`. When
+            the answer has no `details.toBedId`, the bed they left.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14397,13 +15408,17 @@ components:
           description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
-          description: Snapshot of crops involved in the entry at recording time.
+          description: >-
+            Snapshot of crops involved in the entry at recording time. For a
+            set, one item per crop, in the order of `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
-          description: Crop that was moved.
+          description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14413,13 +15428,15 @@ components:
           format: date
           description: Day the work was done, as the gardener gives it.
         details:
-          $ref: '#/components/schemas/CultivationLogTransplantDetails'
+          $ref: '#/components/schemas/CultivationLogShownTransplantDetails'
         notes:
           $ref: '#/components/schemas/CultivationLogNotes'
         recordedAt:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogRecoveryEntry:
       type: object
       additionalProperties: false
@@ -14432,6 +15449,10 @@ components:
         - details
         - recordedAt
       properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
         id:
           type: string
           format: uuid
@@ -14440,7 +15461,7 @@ components:
         bedId:
           type: string
           format: uuid
-          description: For a crop, the bed it was in on `date`.
+          description: For a crop or a set, the bed where they were on `date`.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -14456,13 +15477,18 @@ components:
           description: Snapshot of the origin bed name at recording time.
         cropsSnapshot:
           type: array
-          description: Snapshot of crops involved in the entry at recording time.
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
           items:
             $ref: '#/components/schemas/CultivationLogCropSnapshot'
         plantInstanceId:
           type: string
           format: uuid
           description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14479,6 +15505,8 @@ components:
           type: string
           format: date-time
           description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     RecordCultivationLogEntryRequest:
       description: Work to record. `type` decides the form of `details`.
       oneOf:
@@ -14489,6 +15517,10 @@ components:
         - $ref: '#/components/schemas/RecordCultivationLogTreatmentRequest'
         - $ref: '#/components/schemas/RecordCultivationLogTransplantRequest'
         - $ref: '#/components/schemas/RecordCultivationLogRecoveryRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogWeedingRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogMulchingRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogStakingRequest'
+        - $ref: '#/components/schemas/RecordCultivationLogSoilPreparationRequest'
       discriminator:
         propertyName: type
         mapping:
@@ -14499,6 +15531,10 @@ components:
           treatment: '#/components/schemas/RecordCultivationLogTreatmentRequest'
           transplant: '#/components/schemas/RecordCultivationLogTransplantRequest'
           recovery: '#/components/schemas/RecordCultivationLogRecoveryRequest'
+          weeding: '#/components/schemas/RecordCultivationLogWeedingRequest'
+          mulching: '#/components/schemas/RecordCultivationLogMulchingRequest'
+          staking: '#/components/schemas/RecordCultivationLogStakingRequest'
+          soilPreparation: '#/components/schemas/RecordCultivationLogSoilPreparationRequest'
     RecordCultivationLogWateringRequest:
       type: object
       additionalProperties: false
@@ -14516,11 +15552,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14551,11 +15589,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14585,15 +15625,17 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plantId:
           type: string
           format: uuid
-          description: Species pruned; optional with scope `bed`, refused with `instance`.
+          description: Species pruned; optional with scope `bed`, refused otherwise.
         type:
           type: string
           enum:
@@ -14623,17 +15665,17 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         plantId:
           type: string
           format: uuid
-          description: >-
-            Species harvested; required with scope `bed`, refused with
-            `instance`.
+          description: Species harvested; required with scope `bed`, refused otherwise.
         type:
           type: string
           enum:
@@ -14664,11 +15706,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14733,11 +15777,13 @@ components:
         bedId:
           type: string
           format: uuid
-          description: Required with scope `bed`, refused with `instance`.
+          description: Required with scope `bed` or `crops`, refused with `instance`.
         plantInstanceId:
           type: string
           format: uuid
-          description: Required with scope `instance`, refused with `bed`.
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
         type:
           type: string
           enum:
@@ -14750,6 +15796,770 @@ components:
           $ref: '#/components/schemas/CultivationLogRecoveryDetails'
         notes:
           $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogWeedingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed` or `crops`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - weeding
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogMulchingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed` or `crops`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - mulching
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogMulchingDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogStakingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed` or `crops`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - staking
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    RecordCultivationLogSoilPreparationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - type
+        - date
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: Required with scope `bed` or `crops`, refused with `instance`.
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Required with scope `instance`, refused otherwise.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - soilPreparation
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogSoilPreparationDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CultivationLogHandoverEntry:
+      type: object
+      description: >-
+        A bed or a crop that was handed over to another person. The API writes
+        two, one in the log of each person. None says which garden is on the
+        other side.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - bedName
+        - cropsSnapshot
+        - type
+        - date
+        - details
+        - recordedAt
+        - recordedBy
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - bed
+            - instance
+        bedId:
+          type: string
+          format: uuid
+          description: >-
+            In a departure, the bed that was handed over, or the one that the
+            crop left. In an arrival, the new bed, or the one where the crop is
+            now.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            The crops that were handed over, with the ids that they have in the
+            garden of this log. With the scope `bed` it is empty when the bed
+            had no growing crop.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        type:
+          type: string
+          enum:
+            - handover
+        date:
+          type: string
+          format: date
+          description: Day of the handover.
+        details:
+          $ref: '#/components/schemas/CultivationLogHandoverDetails'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the handover was recorded (UTC).
+        recordedBy:
+          description: >-
+            Username of the person who handed over, in both logs. After the
+            account is erased it is `deleted-account-holder`.
+          allOf:
+            - $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogWeedingEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop or a set, the bed where they were on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - weeding
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogMulchingEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop or a set, the bed where they were on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - mulching
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogMulchingDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogStakingEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop or a set, the bed where they were on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - staking
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogSoilPreparationEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - type
+        - date
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: '#/components/schemas/CultivationLogScope'
+        bedId:
+          type: string
+          format: uuid
+          description: For a crop or a set, the bed where they were on `date`.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of crops involved in the entry at recording time. Empty for
+            work on a whole bed. For a set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceId:
+          type: string
+          format: uuid
+          description: Present exactly when `scope` is `instance`.
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - soilPreparation
+        date:
+          type: string
+          format: date
+          description: Day the work was done, as the gardener gives it.
+        details:
+          $ref: '#/components/schemas/CultivationLogSoilPreparationDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogThinningEntry:
+      type: object
+      description: >-
+        Crops that were removed with the reason `thinned`. Only the API writes
+        it.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - plantInstanceIds
+        - type
+        - date
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - crops
+        bedId:
+          type: string
+          format: uuid
+          description: Bed that the crops were in.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of the crops of the set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - thinning
+        date:
+          type: string
+          format: date
+          description: Day of the thinning.
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogPrickingOutEntry:
+      type: object
+      description: >-
+        Crops of one species that were moved into a seedbed, from one bed and in
+        the same request. Only the API writes it.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - plantInstanceIds
+        - type
+        - date
+        - details
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - crops
+        bedId:
+          type: string
+          format: uuid
+          description: >
+            Seedbed the crops were moved into, the same as `details.toBedId`.
+            When the answer has no `details.toBedId`, the bed they left.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of the crops of the set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - prickingOut
+        date:
+          type: string
+          format: date
+          description: Day of the move.
+        details:
+          $ref: '#/components/schemas/CultivationLogShownTransplantDetails'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogSowingEntry:
+      type: object
+      description: >-
+        Crops that the gardener says they sowed in this bed. Only the API writes
+        it, and it can gain or lose crops when they are corrected.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - plantInstanceIds
+        - type
+        - date
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - crops
+        bedId:
+          type: string
+          format: uuid
+          description: Bed that the crops were sown in.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of the crops of the set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - sowing
+        date:
+          type: string
+          format: date
+          description: Day of the sowing.
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
+    CultivationLogSeedlingPlantingEntry:
+      type: object
+      description: >-
+        Seedlings of one species, bought from a nursery, that were planted in
+        this bed. Only the API writes it, and it can gain or lose crops when
+        they are corrected. `details` is absent when no nursery is recorded.
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - bedId
+        - plantInstanceIds
+        - type
+        - date
+        - recordedAt
+      properties:
+        permission:
+          description: Present only in the items of the list.
+          allOf:
+            - $ref: '#/components/schemas/LocationPermission'
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - crops
+        bedId:
+          type: string
+          format: uuid
+          description: First bed that the seedlings were planted in.
+        bedName:
+          type: string
+          description: Snapshot of the bed name at recording time.
+        locationId:
+          type: string
+          format: uuid
+          description: Snapshot of the bed location at recording time.
+        locationName:
+          type: string
+          description: Snapshot of the location name at recording time.
+        originBedName:
+          type: string
+          description: Snapshot of the origin bed name at recording time.
+        cropsSnapshot:
+          type: array
+          description: >-
+            Snapshot of the crops of the set, one item per crop, in the order of
+            `plantInstanceIds`.
+          items:
+            $ref: '#/components/schemas/CultivationLogCropSnapshot'
+        plantInstanceIds:
+          $ref: '#/components/schemas/CultivationLogCropSet'
+        type:
+          type: string
+          enum:
+            - seedlingPlanting
+        date:
+          type: string
+          format: date
+          description: Day of the planting.
+        details:
+          $ref: '#/components/schemas/CultivationLogSeedlingPlantingDetails'
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded (UTC).
+        recordedBy:
+          $ref: '#/components/schemas/CultivationLogAuthor'
     CultivationLogPage:
       type: object
       additionalProperties: false
@@ -14761,7 +16571,12 @@ components:
           type: array
           maxItems: 100
           items:
-            $ref: '#/components/schemas/CultivationLogEntry'
+            description: Marked as own or shared for the user who reads.
+            allOf:
+              - $ref: '#/components/schemas/CultivationLogEntry'
+              - type: object
+                required:
+                  - permission
         pagination:
           $ref: '#/components/schemas/CultivationLogPageInfo'
     CultivationLogPageInfo:
@@ -14822,10 +16637,43 @@ components:
           additionalProperties: false
           minProperties: 1
           maxProperties: 1
+          description: >-
+            Entries of the crop and entries of the sets that hold it, each one
+            once. Neither those of a whole bed nor those of a handed-over
+            container match.
           properties:
             eq:
               type: string
               format: uuid
+            in:
+              $ref: '#/components/schemas/FilterTextList'
+        date:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 2
+          description: >-
+            Day of the work, never the moment it was recorded. One or both
+            bounds, both days included. A first day after the last → 400.
+          properties:
+            gte:
+              $ref: '#/components/schemas/CalendarDate'
+            lte:
+              $ref: '#/components/schemas/CalendarDate'
+          example:
+            gte: '2026-12-01'
+            lte: '2026-12-07'
+        permission:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          maxProperties: 1
+          description: >-
+            Only own items (`owner`) or only those that others share with the
+            user (`editor`). Both kinds when absent.
+          properties:
+            eq:
+              $ref: '#/components/schemas/LocationPermission'
             in:
               $ref: '#/components/schemas/FilterTextList'
     CultivationLogSort:
@@ -14850,11 +16698,34 @@ components:
           description: The `nextCursor` of a previous page.
     CultivationLogScope:
       type: string
+      description: >-
+        What the work was done on: a whole bed (`bed`), one crop (`instance`) or
+        a set of crops of one bed (`crops`).
       enum:
         - bed
         - instance
+        - crops
+    CultivationLogCropSet:
+      type: array
+      description: >-
+        The crops of a set, in the order sent. With scope `crops` it is required
+        and always answered; with the other scopes it is refused and never
+        answered.
+      minItems: 1
+      maxItems: 1000
+      uniqueItems: true
+      items:
+        type: string
+        format: uuid
     CultivationLogType:
       type: string
+      description: >-
+        Only the API writes five of them, and nobody can record them:
+        `handover`, when something is handed over to another person; `sowing`,
+        when crops are confirmed as sown in the garden; `seedlingPlanting`, when
+        crops are saved as seedlings bought from a nursery; `thinning`, when
+        crops are removed as thinned; and `prickingOut`, when crops are moved
+        into a seedbed.
       enum:
         - watering
         - fertilization
@@ -14863,6 +16734,22 @@ components:
         - treatment
         - transplant
         - recovery
+        - handover
+        - weeding
+        - mulching
+        - staking
+        - soilPreparation
+        - thinning
+        - prickingOut
+        - sowing
+        - seedlingPlanting
+    CultivationLogAuthor:
+      type: string
+      minLength: 1
+      description: >
+        Username of whoever recorded the entry, as it was then. Absent in old
+        entries. After the account is erased it is `deleted-account-holder`.
+      example: garden-editor
     CultivationLogNotes:
       type: string
       minLength: 1
@@ -14877,6 +16764,10 @@ components:
         - $ref: '#/components/schemas/CultivationLogTreatmentDetails'
         - $ref: '#/components/schemas/CultivationLogTransplantDetails'
         - $ref: '#/components/schemas/CultivationLogRecoveryDetails'
+        - $ref: '#/components/schemas/CultivationLogHandoverDetails'
+        - $ref: '#/components/schemas/CultivationLogMulchingDetails'
+        - $ref: '#/components/schemas/CultivationLogSoilPreparationDetails'
+        - $ref: '#/components/schemas/CultivationLogSeedlingPlantingDetails'
     CultivationLogWateringDetails:
       type: object
       additionalProperties: false
@@ -14886,9 +16777,14 @@ components:
           type: number
           exclusiveMinimum: true
           minimum: 0
-          description: Litres of water.
+          description: >-
+            Litres of water for the whole target, also when it is a set of
+            crops; never for each crop.
     CultivationLogFertilizationDetails:
       type: object
+      description: >-
+        `amount` is that of the whole target, also when it is a set of crops;
+        never of each crop.
       additionalProperties: false
       required:
         - product
@@ -14932,9 +16828,14 @@ components:
           type: number
           exclusiveMinimum: true
           minimum: 0
-          description: Grams harvested.
+          description: >-
+            Grams harvested from the whole target, also when it is a set of
+            crops; never from each crop.
     CultivationLogTreatmentDetails:
       type: object
+      description: >-
+        `amount` is that of the whole target, also when it is a set of crops;
+        never of each crop.
       additionalProperties: false
       required:
         - target
@@ -14975,6 +16876,20 @@ components:
         toBedId:
           type: string
           format: uuid
+    CultivationLogShownTransplantDetails:
+      description: >
+        Both beds, or only the one that an editor can open. The owner of the
+        garden always gets both.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        fromBedId:
+          type: string
+          format: uuid
+        toBedId:
+          type: string
+          format: uuid
     CultivationLogRecoveryDetails:
       type: object
       additionalProperties: false
@@ -14985,6 +16900,64 @@ components:
           type: string
           minLength: 1
           description: Slug of the anomaly that is over.
+    CultivationLogHandoverDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - direction
+      properties:
+        direction:
+          type: string
+          enum:
+            - departure
+            - arrival
+          description: >-
+            `departure` in the log of the person who hands over, `arrival` in
+            the log of the person who receives.
+    CultivationLogMulchingDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        material:
+          type: string
+          description: What the soil was covered with.
+          enum:
+            - straw
+            - leaves
+            - grassClippings
+            - woodChips
+            - compost
+            - cardboard
+            - film
+            - other
+    CultivationLogSoilPreparationDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        method:
+          type: string
+          description: How the soil was prepared.
+          enum:
+            - digging
+            - ploughing
+            - tilling
+            - loosening
+            - raking
+            - other
+    CultivationLogSeedlingPlantingDetails:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        nursery:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: >-
+            Name of the nursery where the seedlings were bought, as it is in
+            `boughtSeedling.nursery` of the crops.
     LoggedProduct:
       description: A garden input of the catalog, or the name of any other product.
       oneOf:

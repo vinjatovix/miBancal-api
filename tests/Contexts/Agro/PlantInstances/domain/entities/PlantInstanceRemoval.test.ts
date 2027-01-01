@@ -86,8 +86,8 @@ describe('PlantInstance removal with a reason', () => {
   describe('the removal announcement', () => {
     it.each([
       [CropEndReason.HARVESTED, harvestedOn('2026-09-15')],
-      [CropEndReason.DEAD, { reason: CropEndReason.DEAD }],
-      [CropEndReason.MISTAKE, { reason: CropEndReason.MISTAKE }]
+      [CropEndReason.DEAD, { reason: CropEndReason.DEAD } as const],
+      [CropEndReason.MISTAKE, { reason: CropEndReason.MISTAKE } as const]
     ])(
       'records exactly one removal of the crop ended as %s',
       (reason, ending) => {
@@ -249,20 +249,93 @@ describe('PlantInstance removal with a reason', () => {
   });
 
   describe('the presence-only ends of a sown seed', () => {
-    it.each([CropEndReason.NOT_GERMINATED, CropEndReason.THINNED])(
-      'records %s without an end day and keeps the growth status',
-      (reason) => {
-        const crop = PlantInstanceMother.withGrowthStatus(
-          CropGrowthStatus.SEEDED
-        );
+    it('records not_germinated without an end day and keeps the growth status', () => {
+      const crop = PlantInstanceMother.withGrowthStatus(
+        CropGrowthStatus.SEEDED
+      );
 
-        crop.markAsRemoved({ reason }, 'gardener', AT);
+      crop.markAsRemoved(
+        { reason: CropEndReason.NOT_GERMINATED },
+        'gardener',
+        AT
+      );
 
-        expect(crop.endReason).toBe(reason);
-        expect(crop.endedAt).toBeUndefined();
-        expect(crop.growthStatus).toBe(CropGrowthStatus.SEEDED);
-      }
-    );
+      expect(crop.endReason).toBe(CropEndReason.NOT_GERMINATED);
+      expect(crop.endedAt).toBeUndefined();
+      expect(crop.growthStatus).toBe(CropGrowthStatus.SEEDED);
+    });
+
+    it('ends a thinned crop with an explicit end day and keeps its growth status', () => {
+      const crop = sownOn('2026-03-10');
+
+      crop.markAsRemoved(
+        { reason: CropEndReason.THINNED, on: day('2026-04-15') },
+        'gardener',
+        AT
+      );
+
+      expect(crop.instanceStatus).toBe(PlantInstanceLifecycleStatus.REMOVED);
+      expect(crop.endReason).toBe(CropEndReason.THINNED);
+      expect(crop.endedAt?.toString()).toBe('2026-04-15');
+      expect(crop.growthStatus).toBe(CropGrowthStatus.PLANTED);
+    });
+
+    it('ends a thinned crop on the UTC day when no day is given', () => {
+      const crop = sownOn('2026-03-10');
+
+      crop.markAsRemoved({ reason: CropEndReason.THINNED }, 'gardener', AT);
+
+      expect(crop.endReason).toBe(CropEndReason.THINNED);
+      expect(crop.endedAt?.toString()).toBe('2026-12-06');
+      expect(crop.growthStatus).toBe(CropGrowthStatus.PLANTED);
+    });
+
+    it('defaults to the bed entry day when that day is later than UTC and has started on Earth', () => {
+      const atUtc = new Date('2026-06-09T22:00:00.000Z');
+      const crop = sownOn('2026-06-10');
+
+      crop.markAsRemoved({ reason: CropEndReason.THINNED }, 'gardener', atUtc);
+
+      expect(crop.endedAt?.toString()).toBe('2026-06-10');
+    });
+
+    it('refuses to thin without a day when the crop entry day has not started on Earth', () => {
+      const crop = sownOn('2026-12-20');
+
+      const errors = invalidArgumentErrorsOf(() =>
+        crop.markAsRemoved({ reason: CropEndReason.THINNED }, 'gardener', AT)
+      );
+
+      expect(Object.keys(errors)).toEqual(['endedAt']);
+    });
+
+    it('refuses an explicit thinning end day earlier than bed entry', () => {
+      const crop = sownOn('2026-03-10');
+
+      const errors = invalidArgumentErrorsOf(() =>
+        crop.markAsRemoved(
+          { reason: CropEndReason.THINNED, on: day('2026-03-09') },
+          'gardener',
+          AT
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['endedAt']);
+    });
+
+    it('refuses an explicit thinning end day not yet started on Earth', () => {
+      const crop = sownOn('2026-03-10');
+
+      const errors = invalidArgumentErrorsOf(() =>
+        crop.markAsRemoved(
+          { reason: CropEndReason.THINNED, on: day('2026-12-08') },
+          'gardener',
+          AT
+        )
+      );
+
+      expect(Object.keys(errors)).toEqual(['endedAt']);
+    });
 
     it('keeps the germination day of a thinned seedling', () => {
       const crop = PlantInstanceMother.create({

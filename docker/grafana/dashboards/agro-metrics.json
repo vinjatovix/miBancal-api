@@ -204,7 +204,7 @@
       "id": 2,
       "type": "timeseries",
       "title": "5xx ratio by route",
-      "description": "Share of each route's requests answered with a server error. The line marks the 5 % alert threshold.",
+      "description": "Share of each route's requests answered with a server error.",
       "datasource": {
         "type": "prometheus",
         "uid": "${prometheus}"
@@ -224,9 +224,6 @@
             "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": false,
-            "thresholdsStyle": {
-              "mode": "line+area"
-            },
             "axisSoftMax": 0.1
           },
           "thresholds": {
@@ -235,10 +232,6 @@
               {
                 "color": "transparent",
                 "value": null
-              },
-              {
-                "color": "red",
-                "value": 0.05
               }
             ]
           },

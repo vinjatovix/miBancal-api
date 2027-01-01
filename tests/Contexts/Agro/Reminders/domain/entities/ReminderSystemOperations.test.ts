@@ -1,5 +1,8 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
-import { CULTIVATION_LOG_TYPES } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import {
+  CULTIVATION_LOG_TYPES,
+  isAutomaticCropSetType
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { SystemPlannedReminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderProps.js';
@@ -142,7 +145,10 @@ describe('Reminder system operations', () => {
 
         const fulfilling = CULTIVATION_LOG_TYPES.filter((logged) =>
           reminder.isFulfilledBy(
-            CultivationLogEntryMother.of({ type: logged, scope: 'instance' })
+            CultivationLogEntryMother.of({
+              type: logged,
+              scope: isAutomaticCropSetType(logged) ? 'crops' : 'instance'
+            })
           )
         );
 
@@ -296,6 +302,243 @@ describe('Reminder system operations', () => {
     });
   });
 
+  describe('settling crops', () => {
+    it('should shrink to active crops when some crops are removed for thinning', () => {
+      const [a, b, c] = [
+        randomPlantInstanceId(),
+        randomPlantInstanceId(),
+        randomPlantInstanceId()
+      ];
+      const reminder = ReminderMother.pendingForCrop({
+        type: 'thinning',
+        plantInstanceIds: [a, b, c]
+      });
+
+      const outcome = reminder.settleCrops(
+        [
+          { id: a },
+          {
+            id: b,
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'thinned'
+          },
+          {
+            id: c,
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'dead'
+          }
+        ],
+        AT
+      );
+
+      expect(outcome).toBe('shrunk');
+      expect(reminder.status).toBe('pending');
+      expect(reminder.target.plantInstanceIds).toEqual([a]);
+    });
+
+    it('should leave thinning untouched when target already matches the active crops', () => {
+      const a = randomPlantInstanceId();
+      const reminder = ReminderMother.pendingForCrop({
+        type: 'thinning',
+        plantInstanceIds: [a]
+      });
+      const before = reminder.toPrimitives();
+
+      const outcome = reminder.settleCrops([{ id: a }], AT);
+
+      expect(outcome).toBe('untouched');
+      expect(reminder.toPrimitives()).toEqual(before);
+    });
+
+    it('should keep the last removed group when all crops are removed and at least one was thinned', () => {
+      const [a, b, c] = [
+        randomPlantInstanceId(),
+        randomPlantInstanceId(),
+        randomPlantInstanceId()
+      ];
+      const reminder = ReminderMother.pendingForCrop({
+        type: 'thinning',
+        plantInstanceIds: [a, b, c]
+      });
+
+      const outcome = reminder.settleCrops(
+        [
+          {
+            id: a,
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'dead'
+          },
+          {
+            id: b,
+            removedAt: new Date('2026-12-08T11:00:00.000Z'),
+            endReason: 'thinned'
+          },
+          {
+            id: c,
+            removedAt: new Date('2026-12-08T11:00:00.000Z'),
+            endReason: 'dead'
+          }
+        ],
+        AT
+      );
+
+      expect(outcome).toBe('shrunk');
+      expect(reminder.status).toBe('pending');
+      expect(reminder.target.plantInstanceIds).toEqual([b, c]);
+    });
+
+    it('should leave thinning untouched when all crops are removed and target already matches the last thinned group', () => {
+      const [b, c] = [randomPlantInstanceId(), randomPlantInstanceId()];
+      const reminder = ReminderMother.pendingForCrop({
+        type: 'thinning',
+        plantInstanceIds: [b, c]
+      });
+      const before = reminder.toPrimitives();
+
+      const outcome = reminder.settleCrops(
+        [
+          {
+            id: b,
+            removedAt: new Date('2026-12-08T11:00:00.000Z'),
+            endReason: 'thinned'
+          },
+          {
+            id: c,
+            removedAt: new Date('2026-12-08T11:00:00.000Z'),
+            endReason: 'dead'
+          }
+        ],
+        AT
+      );
+
+      expect(outcome).toBe('untouched');
+      expect(reminder.toPrimitives()).toEqual(before);
+    });
+
+    it('should dismiss thinning with instanceRemoved when all crops are removed and none of the last group was thinned', () => {
+      const [a, b] = [randomPlantInstanceId(), randomPlantInstanceId()];
+      const reminder = ReminderMother.pendingForCrop({
+        type: 'thinning',
+        plantInstanceIds: [a, b]
+      });
+
+      const outcome = reminder.settleCrops(
+        [
+          {
+            id: a,
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'thinned'
+          },
+          {
+            id: b,
+            removedAt: new Date('2026-12-08T11:00:00.000Z'),
+            endReason: 'harvested'
+          }
+        ],
+        AT
+      );
+
+      expect(outcome).toBe('dismissed');
+      expect(reminder.status).toBe('dismissed');
+      expect(reminder.resolutionCode).toBe('instanceRemoved');
+      expect(reminder.resolvedAt).toEqual(AT);
+    });
+
+    it('should dismiss thinning with instanceRemoved when all crops died', () => {
+      const [a, b] = [randomPlantInstanceId(), randomPlantInstanceId()];
+      const reminder = ReminderMother.pendingForCrop({
+        type: 'thinning',
+        plantInstanceIds: [a, b]
+      });
+
+      const outcome = reminder.settleCrops(
+        [
+          {
+            id: a,
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'dead'
+          },
+          {
+            id: b,
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'dead'
+          }
+        ],
+        AT
+      );
+
+      expect(outcome).toBe('dismissed');
+      expect(reminder.status).toBe('dismissed');
+      expect(reminder.resolutionCode).toBe('instanceRemoved');
+    });
+
+    it('should shrink a non-thinning reminder to active crops when some crops are removed', () => {
+      const [a, b] = [randomPlantInstanceId(), randomPlantInstanceId()];
+      const reminder = ReminderMother.pendingForCrop({
+        type: 'watering',
+        plantInstanceIds: [a, b]
+      });
+
+      const outcome = reminder.settleCrops(
+        [
+          { id: a },
+          {
+            id: b,
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'thinned'
+          }
+        ],
+        AT
+      );
+
+      expect(outcome).toBe('shrunk');
+      expect(reminder.status).toBe('pending');
+      expect(reminder.target.plantInstanceIds).toEqual([a]);
+    });
+
+    it('should dismiss a non-thinning reminder with instanceRemoved when all crops are removed even if thinned', () => {
+      const a = randomPlantInstanceId();
+      const reminder = ReminderMother.pendingForCrop({
+        type: 'watering',
+        plantInstanceIds: [a]
+      });
+
+      const outcome = reminder.settleCrops(
+        [
+          {
+            id: a,
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'thinned'
+          }
+        ],
+        AT
+      );
+
+      expect(outcome).toBe('dismissed');
+      expect(reminder.status).toBe('dismissed');
+      expect(reminder.resolutionCode).toBe('instanceRemoved');
+    });
+
+    it('should leave a bed reminder untouched', () => {
+      const reminder = ReminderMother.pendingForBed({ type: 'thinning' });
+      const before = reminder.toPrimitives();
+
+      const outcome = reminder.settleCrops(
+        [
+          {
+            id: randomPlantInstanceId(),
+            removedAt: new Date('2026-12-08T10:00:00.000Z'),
+            endReason: 'thinned'
+          }
+        ],
+        AT
+      );
+
+      expect(outcome).toBe('untouched');
+      expect(reminder.toPrimitives()).toEqual(before);
+    });
+  });
+
   describe('being a treatment against an anomaly', () => {
     it.each([
       ['a treatment that names it', 'treatment', 'aphids', true],
@@ -360,7 +603,8 @@ describe('Reminder system operations', () => {
         'releasing crops',
         (reminder: Reminder) =>
           reminder.releaseCrops([randomPlantInstanceId()], 'bedRemoved', AT)
-      ]
+      ],
+      ['settling crops', (reminder: Reminder) => reminder.settleCrops([], AT)]
     ])('should refuse %s and change nothing', (_action, act) => {
       const reminder = build();
       const before = reminder.toPrimitives();

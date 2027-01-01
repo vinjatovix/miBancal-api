@@ -5,26 +5,20 @@ import helmet from 'helmet';
 import { globalLimiter } from './middlewares/rateLimiters.js';
 
 export type RequestIntakeOptions = {
-  allowedOrigins: string;
+  allowedOrigins: string[];
   jsonBodyLimit: string | number;
   formBodyLimit: string | number;
+  refuseSweeper: RequestHandler;
   limiter?: RequestHandler;
 };
 
-const buildCorsOptions = (allowedOriginsConfig: string): cors.CorsOptions => {
-  const allowedOrigins = allowedOriginsConfig
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
-  return {
-    origin: allowedOrigins,
-    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
-    // `allowedHeaders` stays unset so requested headers (incl. If-Match) are reflected.
-    exposedHeaders: ['ETag', 'Content-Disposition'],
-    credentials: true
-  };
-};
+const buildCorsOptions = (allowedOrigins: string[]): cors.CorsOptions => ({
+  origin: allowedOrigins,
+  methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
+  // `allowedHeaders` stays unset so requested headers (incl. If-Match) are reflected.
+  exposedHeaders: ['ETag', 'Content-Disposition'],
+  credentials: true
+});
 
 const mountSecurityHeaders = (app: Express): void => {
   app.use(helmet.dnsPrefetchControl());
@@ -40,12 +34,14 @@ export const mountRequestIntake = (
     allowedOrigins,
     jsonBodyLimit,
     formBodyLimit,
+    refuseSweeper,
     limiter = globalLimiter
   }: RequestIntakeOptions
 ): void => {
   app.disable('x-powered-by');
   app.use(cors(buildCorsOptions(allowedOrigins)));
   mountSecurityHeaders(app);
+  app.use(refuseSweeper);
   app.use(limiter);
   app.use(express.json({ limit: jsonBodyLimit }));
   app.use(express.urlencoded({ extended: true, limit: formBodyLimit }));

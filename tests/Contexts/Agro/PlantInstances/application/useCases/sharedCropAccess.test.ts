@@ -27,12 +27,15 @@ import { random } from '../../../../shared/fixtures/random.js';
 import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
+import { CropMoveLogMock } from '../../__mocks__/CropMoveLogMock.js';
+import { CropStartLogMock } from '../../__mocks__/CropStartLogMock.js';
 import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
+import { ThinningLogMock } from '../../__mocks__/ThinningLogMock.js';
 
 const DAY = '2026-06-10';
 const STALE_VERSION = 7;
 const DIFFERENT_OWNER = { errors: { conflictType: 'differentOwner' } };
-const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE } as const;
 
 describe('crop use cases in a shared garden', () => {
   let garden: SharedGarden;
@@ -40,6 +43,8 @@ describe('crop use cases in a shared garden', () => {
   let plantRepository: PlantRepositoryMock;
   let seedLotLookup: SeedLotLookupMock;
   let publish: jest.Mock;
+  let follow: jest.Mock;
+  let cropStartLog: CropStartLogMock;
   let bed: Bed;
 
   const dependencies = () => ({
@@ -47,6 +52,11 @@ describe('crop use cases in a shared garden', () => {
     plantRepository,
     seedLotLookup,
     cropSpatialService: new CropSpatialService(),
+    cropMoveFollower: { follow },
+    cropStartLog,
+    thinningLog: new ThinningLogMock(),
+    cropMoveLog: new CropMoveLogMock(),
+    clock: () => new Date(),
     unitOfWork: new UnitOfWorkMock(),
     eventBus: { publish, subscribe: jest.fn() }
   });
@@ -161,6 +171,8 @@ describe('crop use cases in a shared garden', () => {
     plantRepository.addToStorage(plant);
     seedLotLookup = new SeedLotLookupMock();
     publish = jest.fn().mockResolvedValue(undefined);
+    follow = jest.fn().mockResolvedValue(undefined);
+    cropStartLog = new CropStartLogMock();
     bed = bedIn();
   });
 
@@ -174,6 +186,23 @@ describe('crop use cases in a shared garden', () => {
       expect(crop.userId).toBe(garden.owner.id);
       expect(crop.metadata.createdBy).toBe(garden.editor.username);
     }
+  });
+
+  it('tells the log of the owner the plantings of an editor', async () => {
+    const boughtCrop = (x: number) => ({
+      ...newCrop(x),
+      boughtSeedling: { plantedAt: DAY }
+    });
+
+    await place(garden.editor, boughtCrop(100));
+    await placeBatch(garden.editor, [boughtCrop(160)]);
+
+    const report = {
+      ownerId: garden.owner.id,
+      actor: garden.editor.username,
+      crops: [{ after: { type: 'seedlingPlanting', bedId: bed.id } }]
+    };
+    expect(cropStartLog.reports).toMatchObject([report, report]);
   });
 
   it('refuses an editor a place that a crop of the owner takes', async () => {
@@ -234,6 +263,12 @@ describe('crop use cases in a shared garden', () => {
     await remove(garden.editor, first);
     await removeBatch(garden.editor, [itemOf(second)]);
     await transplant(garden.editor, bedIn(), [itemOf(third)]);
+    expect(follow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId: garden.owner.id,
+        crops: [{ id: third.id, toSeedbed: false }]
+      })
+    );
 
     const owners = announcedOwners();
     expect(publish).toHaveBeenCalledTimes(3);

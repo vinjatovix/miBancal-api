@@ -14,6 +14,7 @@ import {
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { randomBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { randomCultivationLogEntryId } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import { CULTIVATION_LOG_TYPES } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 import { LOG_NOTES_MAX_LENGTH } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/value-objects/ReportedWork.js';
 import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
@@ -32,6 +33,7 @@ type RequestParts = Parameters<typeof buildRequest>[0];
 type Fields = Record<string, unknown>;
 
 const BED_WATERING = { type: 'watering', scope: 'bed' } as const;
+const SET_WATERING = { type: 'watering', scope: 'crops' } as const;
 const BED_HARVEST = { type: 'harvest', scope: 'bed' } as const;
 
 const validate = async (
@@ -57,11 +59,11 @@ const bodyOf = (
   overrides: Fields = {},
   level: DetailLevel = 'full'
 ): Fields => {
-  const { userId: _owner, ...body } = CultivationLogEntryMother.input(
-    kind,
-    {},
-    level
-  );
+  const {
+    userId: _owner,
+    recordedBy: _author,
+    ...body
+  } = CultivationLogEntryMother.input(kind, {}, level);
 
   return { ...body, ...overrides };
 };
@@ -96,7 +98,65 @@ const parsedQuery = async (query: Fields) => {
 
 describe('cultivation log request schemas', () => {
   describe('recording', () => {
-    it.each(CultivationLogEntryMother.KINDS)(
+    it.each(['bed', 'instance'] as const)(
+      'refuses a handover with scope %s, which nobody can record',
+      async (scope) => {
+        expect(
+          await refusedInBody(bodyOf({ type: 'handover', scope }))
+        ).toEqual(['type']);
+      }
+    );
+
+    it.each(CultivationLogEntryMother.AUTOMATIC_KINDS)(
+      'refuses a $type, which only the application writes',
+      async (kind) => {
+        expect(await refusedInBody(bodyOf(kind))).toEqual(['type']);
+      }
+    );
+
+    it.each([
+      ['mulching', 'material'],
+      ['soilPreparation', 'method']
+    ] as const)(
+      'refuses a %s whose %s is out of the list',
+      async (type, key) => {
+        const body = withDetails({ type, scope: 'bed' }, { [key]: 'gravel' });
+
+        expect(await refusedInBody(body)).toEqual([`details.${key}`]);
+      }
+    );
+
+    it.each(['mulching', 'soilPreparation'] as const)(
+      'refuses a detail that %s does not define',
+      async (type) => {
+        const body = withDetails({ type, scope: 'bed' }, { depthCm: 5 });
+
+        expect(await refusedInBody(body)).toEqual(['details.depthCm']);
+      }
+    );
+
+    it.each(['mulching', 'soilPreparation'] as const)(
+      'refuses the empty details of a %s',
+      async (type) => {
+        const body = bodyOf({ type, scope: 'bed' }, { details: {} });
+
+        expect(await refusedInBody(body)).toEqual(['details']);
+      }
+    );
+
+    it.each(['weeding', 'staking'] as const)(
+      'refuses any details of a %s',
+      async (type) => {
+        const body = bodyOf(
+          { type, scope: 'bed' },
+          { details: { material: 'straw' } }
+        );
+
+        expect(await refusedInBody(body)).toEqual(['details']);
+      }
+    );
+
+    it.each(CultivationLogEntryMother.REPORTABLE_KINDS)(
       'accepts a $type with scope $scope, with every field and with the fewest',
       async (kind) => {
         for (const level of ['full', 'minimum'] as const) {
@@ -140,13 +200,68 @@ describe('cultivation log request schemas', () => {
       }
     );
 
+    const oneKindPerType = CultivationLogEntryMother.REPORTABLE_KINDS.filter(
+      ({ scope }) => scope === 'instance'
+    );
+
+    it.each(oneKindPerType)(
+      'takes the crops of a $type in the order sent',
+      async ({ type }) => {
+        const plantInstanceIds = [
+          randomPlantInstanceId(),
+          randomPlantInstanceId(),
+          randomPlantInstanceId()
+        ].reverse();
+        const { res } = buildResponse();
+
+        await expect(
+          runWithValidation(
+            recordCultivationLogEntryRequest,
+            buildRequest({
+              body: {
+                ...without(
+                  bodyOf({ type, scope: 'instance' }),
+                  'plantInstanceId'
+                ),
+                scope: 'crops',
+                bedId: randomBedId(),
+                plantInstanceIds
+              }
+            }),
+            res
+          )
+        ).resolves.toBeUndefined();
+
+        expect(
+          getValidatedRequest(res, recordCultivationLogEntryRequest).body
+        ).toMatchObject({ plantInstanceIds });
+      }
+    );
+
+    it.each([
+      ['a text', randomPlantInstanceId(), 'plantInstanceIds'],
+      ['null', null, 'plantInstanceIds'],
+      [
+        'a list with an item that is not a UUID',
+        [randomPlantInstanceId(), 'nope'],
+        'plantInstanceIds.1'
+      ]
+    ])(
+      'refuses %s as the crops of a set',
+      async (_label, plantInstanceIds, key) => {
+        expect(
+          await refusedInBody(bodyOf(SET_WATERING, { plantInstanceIds }))
+        ).toEqual([key]);
+      }
+    );
+
     it('refuses a detail that belongs to another type', async () => {
       const body = withDetails(BED_WATERING, { yieldGrams: 3 });
 
       expect(await refusedInBody(body)).toEqual(['details.yieldGrams']);
     });
 
-    it.each(['userId', 'recordedAt', 'color'])(
+    it.each(['userId', 'recordedBy', 'permission', 'recordedAt', 'color'])(
       'refuses the unknown field %s',
       async (field) => {
         expect(
@@ -182,6 +297,7 @@ describe('cultivation log request schemas', () => {
     it.each([
       ['scope', 'garden'],
       ['type', 'sowing'],
+      ['type', 'seedlingPlanting'],
       ['date', '2026-02-30'],
       ['date', '2026-12-10T08:00:00Z']
     ])('refuses %s %s', async (field, value) => {
@@ -203,6 +319,21 @@ describe('cultivation log request schemas', () => {
       [
         'a bed entry that also names a crop',
         bodyOf(BED_WATERING, { plantInstanceId: randomPlantInstanceId() })
+      ],
+      ['a set without crops', bodyOf(SET_WATERING, { plantInstanceIds: [] })],
+      [
+        'a set of 1001 crops',
+        bodyOf(SET_WATERING, {
+          plantInstanceIds: Array.from({ length: 1001 }, () =>
+            randomPlantInstanceId()
+          )
+        })
+      ],
+      [
+        'a set that repeats a crop',
+        bodyOf(SET_WATERING, {
+          plantInstanceIds: new Array<string>(2).fill(randomPlantInstanceId())
+        })
       ]
     ])('leaves %s to the domain', async (_label, body) => {
       await expect(
@@ -290,6 +421,17 @@ describe('cultivation log request schemas', () => {
       }
     );
 
+    it.each([...CULTIVATION_LOG_TYPES])(
+      'accepts %s as a type to look for',
+      async (type) => {
+        const query = await parsedQuery({
+          filter: { type: { in: `${type},watering` } }
+        });
+
+        expect(query).toHaveProperty(['filter', 'type']);
+      }
+    );
+
     it('accepts one or several values for each declared filter', async () => {
       const [bedId, crop, otherCrop] = [
         randomBedId(),
@@ -302,7 +444,8 @@ describe('cultivation log request schemas', () => {
           type: { in: 'watering,fertilization' },
           scope: { eq: 'bed' },
           bedId: { eq: bedId },
-          plantInstanceId: { in: `${crop},${otherCrop}` }
+          plantInstanceId: { in: `${crop},${otherCrop}` },
+          permission: { in: 'owner,editor' }
         }
       });
 
@@ -310,20 +453,84 @@ describe('cultivation log request schemas', () => {
         type: { in: ['watering', 'fertilization'] },
         scope: { eq: 'bed' },
         bedId: { eq: bedId },
-        plantInstanceId: { in: [crop, otherCrop] }
+        plantInstanceId: { in: [crop, otherCrop] },
+        permission: { in: ['owner', 'editor'] }
+      });
+    });
+
+    it('accepts the entries for a set of crops as a scope', async () => {
+      const { filter } = await parsedQuery({
+        filter: { scope: { eq: 'crops' } }
+      });
+
+      expect(filter).toEqual({ scope: { eq: 'crops' } });
+    });
+
+    it.each([
+      { gte: '2026-12-01' },
+      { lte: '2026-12-07' },
+      { gte: '2026-12-01', lte: '2026-12-07' }
+    ])('accepts the days of the work %j', async (date) => {
+      expect((await parsedQuery({ filter: { date } })).filter).toEqual({
+        date
       });
     });
 
     it.each([
-      ['an unknown type', 'type', { eq: 'sowing' }, 'filter.type.eq'],
+      ['an unknown type', 'type', { eq: 'grafting' }, 'filter.type.eq'],
       ['an unknown scope', 'scope', { eq: 'garden' }, 'filter.scope.eq'],
+      [
+        'an unknown permission',
+        'permission',
+        { eq: 'viewer' },
+        'filter.permission.eq'
+      ],
       ['a bed that is not a UUID', 'bedId', { eq: 'nope' }, 'filter.bedId.eq'],
-      ['an undeclared field', 'date', { gte: '2026-12-01' }, 'filter.date'],
+      [
+        'an undeclared field',
+        'recordedAt',
+        { gte: '2026-12-01' },
+        'filter.recordedAt'
+      ],
       [
         'an undeclared operator',
         'type',
         { contains: 'water' },
         'filter.type.contains'
+      ],
+      [
+        'a day that is not in the calendar',
+        'date',
+        { gte: '2026-02-30' },
+        'filter.date.gte'
+      ],
+      ['an empty day', 'date', { gte: '' }, 'filter.date.gte'],
+      [
+        'a first day in another format',
+        'date',
+        { gte: '01/12/2026' },
+        'filter.date.gte'
+      ],
+      [
+        'a last day in another format',
+        'date',
+        { lte: '01/12/2026' },
+        'filter.date.lte'
+      ],
+      [
+        'an operator that is no bound of days',
+        'date',
+        { eq: '2026-12-01' },
+        'filter.date.eq'
+      ],
+      ['a day without operator', 'date', '2026-12-01', 'filter.date'],
+      ['an empty value without operator', 'date', '', 'filter.date'],
+      ['no bound of days', 'date', {}, 'filter.date'],
+      [
+        'days in the wrong order',
+        'date',
+        { gte: '2026-12-07', lte: '2026-12-01' },
+        'filter.date'
       ]
     ])('refuses a filter by %s', async (_label, field, operators, key) => {
       expect(await refusedInQuery({ filter: { [field]: operators } })).toEqual([

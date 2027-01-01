@@ -5,6 +5,7 @@ export interface PlantInstanceTransplantedPayload {
   readonly ownerId: string;
   readonly fromBedId: string;
   readonly toBedId: string;
+  readonly toSeedbed: boolean;
   readonly transplantedAt: string;
   readonly transplantedBy: string;
 }

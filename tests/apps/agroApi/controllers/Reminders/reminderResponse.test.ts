@@ -1,5 +1,12 @@
-import { toReminderResponse } from '../../../../../src/apps/agroApi/controllers/Reminders/reminderResponse.js';
-import { reminderResponseSchema } from '../../../../../src/apps/agroApi/controllers/Reminders/responseSchemas.js';
+import {
+  toListedReminderResponse,
+  toReminderResponse
+} from '../../../../../src/apps/agroApi/controllers/Reminders/reminderResponse.js';
+import {
+  listedReminderResponseSchema,
+  reminderResponseSchema
+} from '../../../../../src/apps/agroApi/controllers/Reminders/responseSchemas.js';
+import { randomLocationId } from '../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { randomReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
@@ -64,6 +71,15 @@ describe('toReminderResponse', () => {
       resolvedAt: ReminderMother.RESOLVED_AT.toISOString(),
       dismissedReason: 'Rained all week'
     });
+  });
+
+  it('does not tell that someone else wrote the notes', () => {
+    const body = asJson(
+      ReminderMother.withNotes('Use rain water', { notesByOther: true })
+    );
+
+    expect(body).toMatchObject({ notes: 'Use rain water' });
+    expect(body).not.toHaveProperty('notesByOther');
   });
 
   it('nests the audit metadata as ISO instants and carries the version', () => {
@@ -150,6 +166,22 @@ describe('toReminderResponse', () => {
   it('rejects a response carrying an undeclared field', () => {
     const body = { ...asJson(ReminderMother.pendingForBed()), deletedAt: 'x' };
 
+    expect(reminderResponseSchema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe('toListedReminderResponse', () => {
+  it.each([
+    ['with the location of its bed', { locationId: randomLocationId() }],
+    ['without a location', {}]
+  ])('answers the reminder marked as own or shared, %s', (_label, place) => {
+    const reminder = ReminderMother.pendingForBed();
+    const marks = { permission: 'editor' as const, ...place };
+
+    const body = throughJson(toListedReminderResponse({ reminder, ...marks }));
+
+    expect(body).toStrictEqual({ ...asJson(reminder), ...marks });
+    expect(listedReminderResponseSchema.safeParse(body).success).toBe(true);
     expect(reminderResponseSchema.safeParse(body).success).toBe(false);
   });
 });

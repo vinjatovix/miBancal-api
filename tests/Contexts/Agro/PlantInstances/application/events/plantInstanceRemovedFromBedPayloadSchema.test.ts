@@ -23,8 +23,22 @@ describe('plantInstanceRemovedFromBedPayloadSchema', () => {
     return result.error?.issues.map((issue) => issue.path) ?? [];
   };
 
-  it('extracts the crop owner and the bed the crop left', () => {
+  it('extracts the crop owner, the bed the crop left, and the removal reason', () => {
     const payload = validPayload();
+
+    const result = plantInstanceRemovedFromBedPayloadSchema.safeParse(payload);
+
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual({
+      ownerId: payload.ownerId,
+      bedId: payload.bedId,
+      reason: payload.reason
+    });
+  });
+
+  it('accepts a payload without a reason', () => {
+    const payload = validPayload();
+    delete payload.reason;
 
     const result = plantInstanceRemovedFromBedPayloadSchema.safeParse(payload);
 

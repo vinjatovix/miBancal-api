@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from '../../../../../src/Contexts/Agro/Reminders/domain/systemActor.js';
 import {
   CONCURRENT_CHANGE_MESSAGE,
   ProviderUserResolver,
@@ -221,6 +222,19 @@ describe('ProviderUserResolver', () => {
             .map((user) => user.username.value);
           expect(first).toBe('newuser');
           expect(second).toMatch(/^newuser\d{4}$/);
+        });
+
+        it('should never give the name that the app signs with', async () => {
+          repository.setSearchResult(null);
+
+          await resolver.resolve({
+            ...request,
+            email: `${SYSTEM_ACTOR}@aa.com`
+          });
+
+          expect(
+            repository.createdUsers().map((user) => user.username.value)
+          ).toEqual([expect.stringMatching(/^system\d{4}$/)]);
         });
 
         it('should answer a conflict without creating when every username is taken', async () => {

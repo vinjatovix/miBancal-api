@@ -140,7 +140,7 @@ All dimensional comparisons rely on `PositiveNumber` value objects.
 
 ### 5.1.0 Crop Placement Rule per Bed Type — Implemented ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates))
 
-`CropSpatialService` takes a required `CropPlacementRule`, derived from the crop's bed by `placementRuleFor(bed.bedType)`. It applies on every crop write path: single and batch placement, single and batch update, and batch transplant ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)). A transplant checks each target bed with that bed's rule, against its crops and the other items going there, and excludes every crop of the request (a crop leaving a bed does not occupy it, so two crops can swap beds).
+`CropSpatialService` takes a required `CropPlacementRule`, derived from the crop's bed by `placementRuleFor(bed.bedType)`. It applies on every crop write path: single and batch placement, single and batch update, batch transplant ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)), and the handover of loose crops ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)), which checks the target beds as a transplant does. The crops of a container that is handed over keep their positions, so nothing is checked. A transplant checks each target bed with that bed's rule, against its crops and the other items going there, and excludes every crop of the request (a crop leaving a bed does not occupy it, so two crops can swap beds).
 
 | Check                                  | `spacing` (every bed that is not a seedbed) | `onePerPosition` (`bedType: 'seedbed'`)  |
 | -------------------------------------- | ------------------------------------------- | ---------------------------------------- |
@@ -161,7 +161,7 @@ All dimensional comparisons rely on `PositiveNumber` value objects.
 | `existing`               | The item collides with a crop already in the bed            | `itemIndex`, `collidingWithCropId`, `cropId`, then the rule keys                                                           |
 | `concurrentModification` | The bed or a crop was changed by another request in between | `bedId` when the bed version moved; none when the transaction hit a write conflict (any endpoint, Mongo retries exhausted) |
 
-The rule keys tell the two collisions apart: `rule: 'onePerPosition'` and `coordinates` for two crops at the same position (seedbed), `distance` and `minRequired` for a spacing breach. An outdated item `version` is a `412`, never a `409`. `conflictType` is absent only on conflicts that are not about space: an item id already in use (batch placement) or a harvested or dead crop sent to transplant.
+The rule keys tell the two collisions apart: `rule: 'onePerPosition'` and `coordinates` for two crops at the same position (seedbed), `distance` and `minRequired` for a spacing breach. An outdated item `version` is a `412`, never a `409`. `conflictType` is absent only on conflicts that are not about space: an item id already in use (batch placement) or a harvested or dead crop sent to transplant or handed over. A handover has its own schema (`CropHandoverConflictError`), with these same causes and `sameOwner`.
 
 ### 5.1.1 Geometric 2D Collision (Ground/Raised Beds) `[TARGET STATE (Pending [Iteration 56](../../roadmap.md#iteration-56-build-2d-euclidean-proximity-calculator))]`
 
@@ -222,7 +222,7 @@ To maintain soil health, prevent nitrogen depletion, and minimize pathogen accum
   ```typescript
   type HistoricalCropSummary = {
     familyId: string;
-    occupiedFrom: string; // transplantedAt ?? sownAt
+    occupiedFrom: string; // transplantedAt ?? arrival.arrivedAt ?? sownAt
     deletedAt: Date | null;
   };
   ```
@@ -230,8 +230,8 @@ To maintain soil health, prevent nitrogen depletion, and minimize pathogen accum
   - The database layer executes an optimized **MongoDB Aggregation Pipeline** that groups historical crops in the target `Bed` over the past 36 months by botanical `familyId`, summing up their active growing days:
     $$\text{activeDays} = \sum (\min(T, \text{deletedAt}) - \text{occupiedFrom})$$
     where $T$ represents the evaluation time (now) and `deletedAt` defaults to $T$ for crops that are still active/alive.
-  - **Source of the history** ([Iteration 84w](../../roadmap.md#iteration-84w-crop-removal-with-a-reason-and-ended-crop-history), delivered): every ended stay of a crop in a bed, with its family, entry day and end day, is available from `PlantInstance.endedStays()` and `GET /api/v1/plant-instances/history` ([plant-instance.md §5.4.2](./plant-instance.md)). An ended cycle (`endReason` `harvested` or `dead`) counts until its end day (`endedAt`); a stay left by a transplant counts until the transplant day; a crop removed by mistake (`endReason: mistake`) never counts; a crop removed before end reasons existed counts until the UTC day of its removal.
-  - A crop occupies its bed from `transplantedAt ?? sownAt`: a crop sown in a seedbed and transplanted later counts in its final bed only from the transplant day. `transplantedAt` is the latest move; earlier beds and days can be derived from the crop's `transplants` history (or `PlantInstance.residences()`) if a rotation rule ever needs them ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)). Crops in a seedbed are excluded from family occupancy and rotation altogether ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
+  - **Source of the history** ([Iteration 84w](../../roadmap.md#iteration-84w-crop-removal-with-a-reason-and-ended-crop-history), delivered): every ended stay of a crop in a bed, with its family, entry day and end day, is available from `PlantInstance.endedStays()` and `GET /api/v1/plant-instances/history` ([plant-instance.md §5.4.2](./plant-instance.md)). An ended cycle (`endReason` `harvested` or `dead`) counts until its end day (`endedAt`); a stay left by a transplant counts until the transplant day; a crop handed over to another person (`endReason: handed_over`) counts until the day of the handover, and for its new owner from that day; a crop removed by mistake (`endReason: mistake`) never counts; a crop removed before end reasons existed counts until the UTC day of its removal.
+  - A crop occupies its bed from `transplantedAt ?? arrival.arrivedAt ?? sownAt`: a crop sown in a seedbed and transplanted later counts in its final bed only from the transplant day. `transplantedAt` is the latest move; earlier beds and days can be derived from the crop's `transplants` history (or `PlantInstance.residences()`) if a rotation rule ever needs them ([Iteration 75](../../roadmap.md#iteration-75-transplant-between-beds-and-locations)). Crops in a seedbed are excluded from family occupancy and rotation altogether ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-explicit-sowing-dates)).
   - The `SpatialService` receives this aggregated temporal summary `[{ familyId: string, activeDays: number }]` via the context.
   - **Invariant Warning:** If any botanical family (such as Solanaceae) has occupied the bed for more than a critical threshold (e.g., more than **365 cumulative days** out of the past 36 months), the engine generates a non-blocking advisory warning suggesting restorative, nitrogen-fixing crops (like Leguminosae).
 
@@ -264,7 +264,7 @@ To ensure realistic climate and biological modeling, environmental protection by
 
 - The spatial system processes space-time coordinates. All spatial calculations (collision detection, boundary checks, and companion distance calculations) are evaluated relative to a target datetime parameter `T` (defaulting to the current execution time).
 - A plant instance is considered physically occupying space in the bed at time `T` if and only if:
-  1. It occupies the bed (`(transplantedAt ?? sownAt) <= T`)
+  1. It occupies the bed (`(transplantedAt ?? arrival.arrivedAt ?? sownAt) <= T`)
   2. It has NOT been removed (`status !== 'removed'`, or it was removed after `T`). Whatever the removal's reason ([Iteration 84w](../../roadmap.md#iteration-84w-crop-removal-with-a-reason-and-ended-crop-history)), a removed crop frees its space; the reason only decides whether its stay counts for rotation (§5.3: `harvested`/`dead` until the end day, `mistake` never).
   3. It has NOT reached a terminal biological state (`growthStatus !== 'harvested'` AND `growthStatus !== 'dead'`).
 - Any plant instance that has been removed or has reached a terminal biological state immediately liberates the physical space it occupied in the bed. Today the removal is what ends a cycle (with the reason `harvested` or `dead` and its end day); time-aware liberation of terminal crops that are not removed is still pending.

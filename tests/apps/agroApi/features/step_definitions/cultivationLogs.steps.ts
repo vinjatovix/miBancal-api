@@ -30,12 +30,15 @@ import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import {
   buildRequest,
   currentResponse,
+  gardenerNamed,
+  interpolateJson,
   interpolateRoute,
   prepareRequest,
   rawCollection,
   storedBed,
   suite,
   tokenFor,
+  whenGiven,
   type AgroWorld,
   type SuiteRole
 } from './utils/index.js';
@@ -81,6 +84,9 @@ const idCalled = (
   return id;
 };
 
+const namesIn = (list: string): string[] =>
+  list.split(',').map((name) => name.trim());
+
 const idIn = (world: AgroWorld, reference: string): string =>
   interpolateRoute(reference, world.placeholders());
 
@@ -95,13 +101,16 @@ const storedEntry = async (id: string): Promise<CultivationLogEntry> => {
   );
 };
 
-/** One row of a log: `name`, `type` and `scope`, the rest when it matters. */
+/**
+ * One row of a log: `name`, `type` and `scope`, the rest when it matters. A set
+ * names its `crops` as `c1, c2`; a handed-over container, those it `held`.
+ */
 const entryFromRow = (
   world: AgroWorld,
   owner: SuiteRole,
   row: Record<string, string>
 ): CultivationLogEntry => {
-  const { name, type, scope, id, date, recordedAt, bed, crop } = row;
+  const { name, type, scope, id, date, recordedAt, bed, crop, crops } = row;
   assert.exists(name, 'An entry of the log needs a name');
   const overrides: EntryOverrides = {
     id: idCalled(world, name, id),
@@ -109,7 +118,16 @@ const entryFromRow = (
     ...(date && { date }),
     ...(recordedAt && { recordedAt: new Date(recordedAt) }),
     ...(bed && { bedId: idCalled(world, bed) }),
-    ...(crop && { plantInstanceId: idCalled(world, crop) })
+    ...(crop && { plantInstanceId: idCalled(world, crop) }),
+    ...whenGiven(crops, (list) => ({
+      plantInstanceIds: namesIn(list).map((planted) => idCalled(world, planted))
+    })),
+    ...whenGiven(row.held, (list) => ({
+      cropsSnapshot: namesIn(list).map((planted) => ({
+        plantInstanceId: idCalled(world, planted),
+        plantId: random.uuid()
+      }))
+    }))
   };
 
   return CultivationLogEntryMother.of(
@@ -118,6 +136,79 @@ const entryFromRow = (
       scope: requireOneOf(CULTIVATION_LOG_SCOPES, scope ?? 'bed', 'scope')
     },
     overrides
+  );
+};
+
+const scopeOfRow = ({ crop, crops }: Record<string, string>) => {
+  if (crops) return 'crops';
+
+  return crop ? 'instance' : 'bed';
+};
+
+const idsNamed = (world: AgroWorld, names: string): string[] =>
+  namesIn(names).map((name) => named(world, name));
+
+const assertStoredFor = async (
+  world: AgroWorld,
+  id: string,
+  owner: string,
+  author: string
+): Promise<void> => {
+  const entry = await storedEntry(id);
+
+  assert.strictEqual(entry.userId, gardenerNamed(world, owner).id);
+  assert.strictEqual(entry.recordedBy, gardenerNamed(world, author).username);
+};
+
+/**
+ * One row of a shared log. An empty `author`, `location` or `origin` is a field
+ * that the stored entry lacks.
+ */
+const sharedEntryFromRow = (
+  world: AgroWorld,
+  owner: string,
+  row: Record<string, string>
+): CultivationLogEntry => {
+  const { name = '', type, bed = '', crop, crops } = row;
+  const bedId = named(world, bed);
+
+  return CultivationLogEntryMother.of(
+    {
+      type: requireOneOf(CULTIVATION_LOG_TYPES, type || 'watering', 'type'),
+      scope: scopeOfRow(row)
+    },
+    {
+      id: idCalled(world, name),
+      userId: gardenerNamed(world, owner).id,
+      bedId,
+      bedName: bed,
+      ...whenGiven(row.location, (location) => ({
+        locationId: named(world, location),
+        locationName: location
+      })),
+      ...whenGiven(row.from, (from) => ({
+        originBedName: from,
+        details: { fromBedId: named(world, from), toBedId: bedId }
+      })),
+      ...whenGiven(row.nursery, (nursery) => ({ details: { nursery } })),
+      ...whenGiven(row.origin, (origin) => ({
+        originLocationId: named(world, origin),
+        originLocationName: origin
+      })),
+      ...whenGiven(crop, (planted) => ({
+        plantInstanceId: named(world, planted)
+      })),
+      ...whenGiven(crops, (list) => ({
+        plantInstanceIds: idsNamed(world, list)
+      })),
+      ...whenGiven(row.author, (author) => ({
+        recordedBy: gardenerNamed(world, author).username
+      })),
+      ...whenGiven(row.date, (date) => ({ date })),
+      ...whenGiven(row.recordedAt, (at) => ({ recordedAt: new Date(at) })),
+      ...whenGiven(row.notes, (notes) => ({ notes }))
+    },
+    'minimum'
   );
 };
 
@@ -142,6 +233,16 @@ Given(
   'the cultivation log of another user holds:',
   async function (this: AgroWorld, table: DataTable) {
     await storeRows(this, 'anotherUser', table);
+  }
+);
+
+Given(
+  'the cultivation log of the gardener {string} holds:',
+  async function (this: AgroWorld, owner: string, table: DataTable) {
+    await store(
+      this,
+      table.hashes().map((row) => sharedEntryFromRow(this, owner, row))
+    );
   }
 );
 
@@ -180,7 +281,32 @@ type WorkBody = {
 } & (
   | { scope: 'bed'; bedId: string; plantId?: string }
   | { scope: 'instance'; plantInstanceId: string }
+  | { scope: 'crops'; bedId: string; plantInstanceIds: string[] }
 );
+
+type WorkTarget<T extends WorkBody = WorkBody> = T extends WorkBody
+  ? Omit<T, 'id' | 'type' | 'date' | 'details'>
+  : never;
+
+const targetFromRow = (
+  world: AgroWorld,
+  { bed = '', crop, crops, plant }: Record<string, string>
+): WorkTarget => {
+  if (crops) {
+    return {
+      scope: 'crops',
+      bedId: named(world, bed),
+      plantInstanceIds: idsNamed(world, crops)
+    };
+  }
+  if (crop) return { scope: 'instance', plantInstanceId: named(world, crop) };
+
+  return {
+    scope: 'bed',
+    bedId: named(world, bed),
+    ...(plant && { plantId: named(world, plant) })
+  };
+};
 
 const detailsFromRow = (
   world: AgroWorld,
@@ -197,7 +323,8 @@ const detailsFromRow = (
 });
 
 /**
- * One row of work: `type`, `date`, and the `bed` or the `crop` it was done on.
+ * One row of work: `type`, `date`, and the `bed`, the `crop` or the `crops` of a
+ * `bed` it was done on.
  * `plant` names a species, `anomaly` the one it fights, `from` and `to` the
  * beds of a move.
  */
@@ -205,22 +332,15 @@ const workFromRow = (
   world: AgroWorld,
   row: Record<string, string>
 ): WorkBody => {
-  const { name, type = '', date = '', bed = '', crop, plant } = row;
+  const { name, type = '', date = '' } = row;
   const details = detailsFromRow(world, row);
-  const place = crop
-    ? ({ scope: 'instance', plantInstanceId: named(world, crop) } as const)
-    : ({
-        scope: 'bed',
-        bedId: named(world, bed),
-        ...(plant && { plantId: named(world, plant) })
-      } as const);
 
   return {
     id: name ? idCalled(world, name) : random.uuid(),
     type,
     date,
     ...(Object.keys(details).length > 0 && { details }),
-    ...place
+    ...targetFromRow(world, row)
   };
 };
 
@@ -228,7 +348,7 @@ const bedOfWork = async (
   body: WorkBody,
   reported: ReportedWork
 ): Promise<string> => {
-  if (body.scope === 'bed') return body.bedId;
+  if (body.scope !== 'instance') return body.bedId;
 
   const crop = await suite()
     .container.resolve<PlantInstanceRepository>('plantInstanceRepository')
@@ -244,6 +364,7 @@ const logWithEventStaged = async (body: WorkBody): Promise<void> => {
   const entry = CultivationLogEntry.record({
     id: createCultivationLogEntryId(body.id),
     userId: createUserId(suite().ids.user),
+    recordedBy: suite().usernames.user,
     bedId: createBedId(await bedOfWork(body, reported)),
     reported,
     recordedAt
@@ -289,6 +410,25 @@ When('I log this work:', function (this: AgroWorld, table: DataTable) {
   });
 });
 
+When(
+  'I log a watering of {int} unknown crops of the bed {string}',
+  function (this: AgroWorld, count: number, bedName: string) {
+    prepareRequest(this, {
+      method: 'POST',
+      route: LOG_PATH,
+      role: 'user',
+      body: JSON.stringify({
+        id: random.uuid(),
+        scope: 'crops',
+        bedId: named(this, bedName),
+        plantInstanceIds: Array.from({ length: count }, () => random.uuid()),
+        type: 'watering',
+        date: suite().clock.now().toISOString().slice(0, 10)
+      })
+    });
+  }
+);
+
 const handMadeCursor = (
   { date, recordedAt, id }: CultivationLogPosition,
   direction: string
@@ -319,46 +459,84 @@ const byPosition = (left: Document, right: Document): number =>
   String(left.date).localeCompare(String(right.date)) ||
   Number(left.recordedAt) - Number(right.recordedAt);
 
+type LogWalk = { order: string; limit: number; filter?: string };
+
+const followThePages = async (
+  world: AgroWorld,
+  { order, limit, filter = '' }: LogWalk
+): Promise<void> => {
+  const sort = SORT_BY_ORDER[requireOneOf(ORDERS, order, 'order')];
+  const narrowed = filter && `&${idIn(world, filter)}`;
+  const responses: NonNullable<AgroWorld['responses']> = [];
+  let next: string | undefined;
+
+  do {
+    const cursor = next ? `&pagination[cursor]=${next}` : '';
+    const response = await buildRequest({
+      method: 'get',
+      route: `${LOG_PATH}?pagination[limit]=${limit}${sort}${narrowed}${cursor}`,
+      token: tokenFor(world, 'user')
+    }).expect(200);
+    responses.push(response);
+    next = (response.body as LogPageBody).pagination.nextCursor;
+  } while (next !== undefined);
+
+  world.route = LOG_PATH;
+  world.method = 'GET';
+  world.responses = responses;
+};
+
+const assertPagesList = (
+  world: AgroWorld,
+  pageCount: number,
+  expected: readonly string[]
+): void => {
+  const pages = world.responses ?? [];
+  const listed = pages.flatMap(({ body }) =>
+    (body as LogPageBody).data.map(({ id }) => id)
+  );
+
+  assert.lengthOf(pages, pageCount);
+  assert.deepEqual(listed, expected);
+};
+
 When(
   'I list the cultivation log {word} day first in pages of {int} until there is no next page',
   async function (this: AgroWorld, order: string, limit: number) {
-    const sort = SORT_BY_ORDER[requireOneOf(ORDERS, order, 'order')];
-    const responses: NonNullable<AgroWorld['responses']> = [];
-    let next: string | undefined;
+    await followThePages(this, { order, limit });
+  }
+);
 
-    do {
-      const cursor = next ? `&pagination[cursor]=${next}` : '';
-      const response = await buildRequest({
-        method: 'get',
-        route: `${LOG_PATH}?pagination[limit]=${limit}${sort}${cursor}`,
-        token: tokenFor(this, 'user')
-      }).expect(200);
-      responses.push(response);
-      next = (response.body as LogPageBody).pagination.nextCursor;
-    } while (next !== undefined);
-
-    this.route = LOG_PATH;
-    this.method = 'GET';
-    this.responses = responses;
+When(
+  'I list the cultivation log with {string} {word} day first in pages of {int} until there is no next page',
+  async function (
+    this: AgroWorld,
+    filter: string,
+    order: string,
+    limit: number
+  ) {
+    await followThePages(this, { order, limit, filter });
   }
 );
 
 Then(
   'the {int} pages should list each seeded cultivation log entry exactly once, {word} day first',
   function (this: AgroWorld, pageCount: number, order: string) {
-    const pages = this.responses ?? [];
-    const listed = pages.flatMap(({ body }) =>
-      (body as LogPageBody).data.map(({ id }) => id)
-    );
     // Seeded entries come by id, and a stable sort keeps that as the tie-break.
     const seeded = [...(seededEntries.get(this) ?? [])]
       .sort(byPosition)
       .map(({ _id }) => fromMongoId(_id));
     if (requireOneOf(ORDERS, order, 'order') === 'newest') seeded.reverse();
 
-    assert.lengthOf(pages, pageCount);
     assert.isNotEmpty(seeded, 'No cultivation log entry was seeded');
-    assert.deepEqual(listed, seeded);
+    assertPagesList(this, pageCount, seeded);
+  }
+);
+
+Then(
+  'the {int} pages should list exactly the cultivation log entries {string}',
+  function (this: AgroWorld, pageCount: number, names: string) {
+    assertPagesList(this, pageCount, idsNamed(this, names));
   }
 );
 
@@ -369,8 +547,33 @@ Then(
 
     assert.deepEqual(
       data.map(({ id }) => id),
-      names.split(',').map((name) => named(this, name.trim()))
+      idsNamed(this, names)
     );
+  }
+);
+
+Then(
+  'the listed {string} of the cultivation log should be:',
+  async function (this: AgroWorld, field: string, docString: string) {
+    const { data } = (await currentResponse(this)).body as {
+      data: Record<string, unknown>[];
+    };
+
+    assert.deepEqual(
+      data.map((entry) => entry[field]),
+      JSON.parse(interpolateJson(docString, this.placeholders()))
+    );
+  }
+);
+
+Then(
+  'the only stored cultivation log entry should belong to {string} and name {string} as its author',
+  async function (this: AgroWorld, owner: string, author: string) {
+    const [only, ...rest] = await storedEntries();
+    assert.exists(only, 'No cultivation log entry is stored');
+    assert.isEmpty(rest);
+
+    await assertStoredFor(this, fromMongoId(only._id), owner, author);
   }
 );
 
@@ -386,9 +589,13 @@ Then(
 Then(
   'the stored cultivation log entry {string} should be the one in the response',
   async function (this: AgroWorld, reference: string) {
-    const { userId, ...fields } = (
-      await storedEntry(idIn(this, reference))
-    ).toPrimitives();
+    const {
+      userId,
+      originLocationId: _originLocationId,
+      originLocationName: _originLocationName,
+      version: _version,
+      ...fields
+    } = (await storedEntry(idIn(this, reference))).toPrimitives();
 
     assert.strictEqual(userId, suite().ids.user);
     assert.deepEqual((await currentResponse(this)).body, {
@@ -423,13 +630,19 @@ Then(
 );
 
 Given(
-  'the cultivation log holds entries about the bed {string} and about the crop {string}',
-  async function (this: AgroWorld, bedName: string, cropName: string) {
+  'the cultivation log holds entries about the bed {string} and about the crop {string}, alone and in a set with {string}',
+  async function (
+    this: AgroWorld,
+    bedName: string,
+    cropName: string,
+    companionName: string
+  ) {
     const bedId = named(this, bedName);
     const bed = await storedBed(bedId);
     const userId = fromMongoId(bed.userId);
     const locationId = bed.locationId ? fromMongoId(bed.locationId) : null;
     const plantInstanceId = named(this, cropName);
+    const companionId = named(this, companionName);
     const { plantId } = this;
     assert.exists(plantId, 'No plant was seeded');
     const entries = [
@@ -448,6 +661,17 @@ Given(
         locationId,
         plantInstanceId,
         cropsSnapshot: [{ plantInstanceId, plantId }]
+      }),
+      CultivationLogEntryMother.forCrops({
+        userId,
+        bedId,
+        bedName,
+        locationId,
+        plantInstanceIds: [plantInstanceId, companionId],
+        cropsSnapshot: [
+          { plantInstanceId, plantId },
+          { plantInstanceId: companionId, plantId }
+        ]
       }),
       CultivationLogEntryMother.of(
         { type: 'harvest', scope: 'bed' },
@@ -505,6 +729,34 @@ Then(
 
     assert.strictEqual(crop.instanceStatus, 'removed');
     assert.strictEqual(crop.removedAt, bed.deletedAt);
+  }
+);
+
+Then(
+  'the stored cultivation log entry {string} should belong to {string} and name {string} as its author',
+  async function (
+    this: AgroWorld,
+    reference: string,
+    owner: string,
+    author: string
+  ) {
+    await assertStoredFor(this, idIn(this, reference), owner, author);
+  }
+);
+
+Then(
+  'every seeded cultivation log entry should be as it was',
+  async function (this: AgroWorld) {
+    const seeded = seededEntries.get(this) ?? [];
+    assert.isNotEmpty(seeded, 'No cultivation log entry was seeded');
+    const seededIds = new Set(seeded.map(({ _id }) => fromMongoId(_id)));
+
+    assert.deepEqual(
+      (await storedEntries()).filter(({ _id }) =>
+        seededIds.has(fromMongoId(_id))
+      ),
+      seeded
+    );
   }
 );
 

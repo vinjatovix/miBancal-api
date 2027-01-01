@@ -1,5 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type { PlantInstance } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
+  CropEndReason,
   isPresenceEnd,
   PlantInstanceLifecycleStatus,
   type PlantInstancePrimitives
@@ -53,6 +56,7 @@ const seedSourceOf = ({
 
 const outlineOf = (crop: PlantInstance): PlantInstanceOutline => {
   const plantedAt = crop.boughtSeedling?.plantedAt;
+  const arrivedAt = crop.arrival?.arrivedAt;
   const { transplantedAt } = crop;
 
   return {
@@ -68,6 +72,7 @@ const outlineOf = (crop: PlantInstance): PlantInstanceOutline => {
     ...(plantedAt !== undefined && {
       boughtSeedlingPlantedAt: plantedAt.toString()
     }),
+    ...(arrivedAt !== undefined && { arrivedAt: arrivedAt.toString() }),
     ...(transplantedAt !== undefined && {
       transplantedAt: transplantedAt.toString()
     }),
@@ -99,6 +104,9 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives
   ): Promise<WriteOutcome> {
+    if (isDeepStrictEqual(current, updated)) {
+      return Promise.resolve('unchanged');
+    }
     this.storage.set(
       updated.id,
       plantInstanceDomainMapper.fromPrimitives({
@@ -107,6 +115,32 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
       })
     );
     return Promise.resolve('written');
+  }
+
+  takeBackSowings(
+    ids: readonly string[],
+    userId: string,
+    { by, at }: { by: string; at: Date }
+  ): Promise<void> {
+    for (const crop of this.storage.values()) {
+      const { sownHere, ...primitives } = crop.toPrimitives();
+      if (
+        sownHere &&
+        ids.includes(crop.id) &&
+        crop.userId === userId &&
+        crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
+      ) {
+        this.storage.set(
+          crop.id,
+          plantInstanceDomainMapper.fromPrimitives({
+            ...primitives,
+            metadata: { ...primitives.metadata, updatedAt: at, updatedBy: by },
+            version: primitives.version + 1
+          })
+        );
+      }
+    }
+    return Promise.resolve();
   }
 
   readonly anyOwnerQueries: string[][] = [];
@@ -136,6 +170,38 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     );
   }
 
+  findOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>> {
+    this.anyOwnerQueries.push([id]);
+    const instance = this.storage.get(id);
+
+    return Promise.resolve(instance ? detached(instance) : null);
+  }
+
+  findOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]> {
+    this.anyOwnerQueries.push([...ids]);
+
+    return Promise.resolve(this.storedAmong(ids));
+  }
+
+  readonly ownedByIdsQueries: Array<{ ids: string[]; userId: string }> = [];
+
+  findOwnedByIds(
+    ids: readonly string[],
+    userId: string
+  ): Promise<PlantInstance[]> {
+    this.ownedByIdsQueries.push({ ids: [...ids], userId });
+
+    return Promise.resolve(
+      this.storedAmong(ids).filter((crop) => crop.userId === userId)
+    );
+  }
+
+  private storedAmong(ids: readonly string[]): PlantInstance[] {
+    return Array.from(this.storage.values())
+      .filter((crop) => ids.includes(crop.id))
+      .map(detached);
+  }
+
   readonly ownedByIdQueries: Array<{ id: string; userId: string }> = [];
 
   findOwnedById(id: string, userId: string): Promise<Nullable<PlantInstance>> {
@@ -145,26 +211,6 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
 
     return Promise.resolve(
       instance.userId === userId ? detached(instance) : null
-    );
-  }
-
-  readonly activeByIdsQueries: Array<{ ids: string[]; userId: string }> = [];
-
-  findOwnedActiveByIds(
-    ids: string[],
-    userId: string
-  ): Promise<PlantInstance[]> {
-    this.activeByIdsQueries.push({ ids, userId });
-
-    return Promise.resolve(
-      Array.from(this.storage.values())
-        .filter(
-          (c) =>
-            ids.includes(c.id) &&
-            c.userId === userId &&
-            c.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE
-        )
-        .map(detached)
     );
   }
 
@@ -246,6 +292,24 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     );
   }
 
+  hasCropRemovedAsThinnedSince(
+    bedId: string,
+    userId: string,
+    since: Date
+  ): Promise<boolean> {
+    const sinceIso = since.toISOString();
+    return Promise.resolve(
+      Array.from(this.storage.values()).some(
+        (crop) =>
+          crop.userId === userId &&
+          crop.bedId === bedId &&
+          crop.endReason === CropEndReason.THINNED &&
+          crop.removedAt !== undefined &&
+          crop.removedAt.toISOString() >= sinceIso
+      )
+    );
+  }
+
   readonly endedStaySourcesQueries: EndedStaySourceParams[] = [];
 
   findEndedStaySources(
@@ -319,7 +383,9 @@ export class PlantInstanceRepositoryMock implements PlantInstanceRepository {
     this.retiredWithBedQueries.push({ bedId, userId, deletedAt });
     const wentAwayWithTheBed = (crop: PlantInstance): boolean =>
       crop.instanceStatus === PlantInstanceLifecycleStatus.ACTIVE ||
-      (crop.removedAt !== undefined && crop.removedAt >= deletedAt);
+      (crop.endReason === undefined &&
+        crop.removedAt !== undefined &&
+        crop.removedAt >= deletedAt);
 
     return Promise.resolve(
       Array.from(this.storage.values())

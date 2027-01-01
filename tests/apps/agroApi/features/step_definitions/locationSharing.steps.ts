@@ -1,6 +1,7 @@
-import { Given, Then } from '@cucumber/cucumber';
+import { Given, Then, type DataTable } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
+import { CropGrowthStatus } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import {
   fromMongoId,
   toMongoId
@@ -15,11 +16,15 @@ import {
   buildRequest,
   compareResponseObject,
   currentResponse,
+  emailOf,
+  gardenerNamed,
+  idOf,
   interpolateJson,
   interpolateRoute,
   openSession,
   parseJsonObject,
   rawCollection,
+  registerCropGroup,
   suite,
   type AgroWorld,
   type RawDocument
@@ -34,32 +39,21 @@ const GARDEN_COLLECTIONS = [
   'greenhouses',
   'beds',
   'plant_instances',
-  'seed_lots'
+  'seed_lots',
+  'cultivation_log_entries',
+  'reminders'
 ] as const;
 
 type StoredGardens = Record<string, RawDocument[]>;
 
-const recordedGardens = new WeakMap<AgroWorld, StoredGardens>();
+const recordedGardens = new WeakMap<AgroWorld, Map<string, StoredGardens>>();
+
+const pairOf = (first: string, second: string): string =>
+  `${first} and ${second}`;
 
 const seeder = () => LocationSharingSeeder(suite().container);
 
-const emailOf = (name: string): string => `${name}@seeded.com`;
-
 const nameIn = (email: string): string => email.slice(0, email.indexOf('@'));
-
-const gardenerNamed = (world: AgroWorld, name: string): SeededUser => {
-  const gardener = world.seededUsers.get(emailOf(name));
-  assert.exists(gardener, `No gardener ${name} was seeded`);
-
-  return gardener;
-};
-
-const idOf = (world: AgroWorld, name: string): string => {
-  const id = world.namedIds.get(name);
-  assert.exists(id, `Nothing named ${name} was seeded`);
-
-  return id;
-};
 
 const currentPlantId = (world: AgroWorld): string => {
   assert.exists(world.plantId, 'Seed a family and a plant first');
@@ -112,7 +106,17 @@ const storedGardensOf = async (
     )
   );
 
-  return Object.fromEntries(entries);
+  return {
+    ...Object.fromEntries(entries),
+    outbox: await rawCollection('outbox')
+      .find({
+        'payload.ownerId': {
+          $in: names.map((name) => gardenerNamed(world, name).id)
+        }
+      })
+      .sort({ _id: 1 })
+      .toArray()
+  };
 };
 
 Given(
@@ -206,6 +210,133 @@ Given(
 );
 
 Given(
+  'the bed {string} has a crop named {string} of the catalog plant {string}',
+  async function (this: AgroWorld, bed: string, name: string, plant: string) {
+    this.namedIds.set(
+      name,
+      await seeder().crop(idOf(this, bed), idOf(this, plant))
+    );
+  }
+);
+
+const GROWTH_STATUSES: readonly string[] = Object.values(CropGrowthStatus);
+
+const isGrowthStatus = (value: string): value is CropGrowthStatus =>
+  GROWTH_STATUSES.includes(value);
+
+type CropGroup = {
+  bed: string;
+  plantId: string;
+  count: number;
+  growthStatus: string;
+  group: string;
+};
+
+/** Each crop is `<group>.<n>`, and the name of the group stands for all. */
+const seedCropGroup = async (
+  world: AgroWorld,
+  { bed, plantId, count, growthStatus, group }: CropGroup
+): Promise<void> => {
+  if (!isGrowthStatus(growthStatus)) {
+    assert.fail(`Unknown growth status "${growthStatus}"`);
+  }
+  const ids = await seeder().crops(
+    idOf(world, bed),
+    plantId,
+    growthStatus,
+    count
+  );
+  const names = ids.map((_id, index) => `${group}.${index + 1}`);
+
+  names.forEach((name, index) => {
+    world.namedIds.set(name, ids[index] ?? '');
+  });
+  registerCropGroup(world, group, names);
+};
+
+Given(
+  'the bed {string} has {int} {word} crop(s) of the plant called {string}',
+  async function (
+    this: AgroWorld,
+    bed: string,
+    count: number,
+    growthStatus: string,
+    group: string
+  ) {
+    const plantId = currentPlantId(this);
+    await seedCropGroup(this, { bed, plantId, count, growthStatus, group });
+  }
+);
+
+Given(
+  'the bed {string} has {int} {word} crop(s) of the plant {string} called {string}',
+  async function (
+    this: AgroWorld,
+    bed: string,
+    count: number,
+    growthStatus: string,
+    plant: string,
+    group: string
+  ) {
+    const plantId = idOf(this, plant);
+    await seedCropGroup(this, { bed, plantId, count, growthStatus, group });
+  }
+);
+
+const seedMovedCrop = async (
+  world: AgroWorld,
+  name: string,
+  table: DataTable,
+  harvestedOn?: string
+): Promise<void> => {
+  const stays = table.hashes().map(({ bed = '', since }) => ({
+    bedId: idOf(world, bed),
+    ...(since && { since })
+  }));
+
+  world.namedIds.set(
+    name,
+    await seeder().movedCrop(stays, currentPlantId(world), harvestedOn)
+  );
+};
+
+Given(
+  'the gardener {string} has a bed named {string} without a location',
+  async function (this: AgroWorld, owner: string, name: string) {
+    this.namedIds.set(
+      name,
+      await seeder().bedWithoutLocation(gardenerNamed(this, owner), name)
+    );
+  }
+);
+
+Given(
+  'the crop {string} of the plant stood in these beds:',
+  async function (this: AgroWorld, name: string, table: DataTable) {
+    await seedMovedCrop(this, name, table);
+  }
+);
+
+Given(
+  'the crop {string} of the plant was harvested on {string} after it stood in these beds:',
+  async function (
+    this: AgroWorld,
+    name: string,
+    day: string,
+    table: DataTable
+  ) {
+    await seedMovedCrop(this, name, table, day);
+  }
+);
+
+Given(
+  'the bed {string} moved to the location {string}',
+  async function (this: AgroWorld, bed: string, location: string) {
+    await seeder().moveBed(idOf(this, bed), idOf(this, location));
+  }
+);
+
+Given(
   'the gardener {string} has a seed lot named {string} of the plant',
   async function (this: AgroWorld, owner: string, name: string) {
     this.namedIds.set(
@@ -226,6 +357,17 @@ Given(
   'the gardener {string} no longer edits the location {string}',
   async function (this: AgroWorld, editor: string, location: string) {
     await seeder().endedAccess(
+      idOf(this, location),
+      gardenerNamed(this, editor).id
+    );
+  }
+);
+
+/** For someone who edits it so far; the step above gives and ends the access. */
+Given(
+  'the gardener {string} stopped editing the location {string}',
+  async function (this: AgroWorld, editor: string, location: string) {
+    await seeder().stoppedAccess(
       idOf(this, location),
       gardenerNamed(this, editor).id
     );
@@ -385,14 +527,20 @@ Given(
 Given(
   'the stored gardens of {string} and {string} are recorded',
   async function (this: AgroWorld, first: string, second: string) {
-    recordedGardens.set(this, await storedGardensOf(this, [first, second]));
+    const recorded =
+      recordedGardens.get(this) ?? new Map<string, StoredGardens>();
+    recorded.set(
+      pairOf(first, second),
+      await storedGardensOf(this, [first, second])
+    );
+    recordedGardens.set(this, recorded);
   }
 );
 
 Then(
   'the stored gardens of {string} and {string} should be unchanged',
   async function (this: AgroWorld, first: string, second: string) {
-    const recorded = recordedGardens.get(this);
+    const recorded = recordedGardens.get(this)?.get(pairOf(first, second));
     assert.exists(recorded, 'No stored gardens were recorded');
 
     assert.deepEqual(await storedGardensOf(this, [first, second]), recorded);
@@ -606,12 +754,133 @@ Then(
 );
 
 Then(
+  'the gardener {string} should find an empty list in {string}',
+  async function (this: AgroWorld, name: string, route: string) {
+    const { data } = await readAs(this, name, route);
+
+    assert.deepEqual(data, []);
+  }
+);
+
+Then(
+  'the gardener {string} should get a {int} from {string}',
+  async function (
+    this: AgroWorld,
+    name: string,
+    status: number,
+    route: string
+  ) {
+    await buildRequest({
+      method: 'get',
+      route: interpolateRoute(route, this.placeholders()),
+      token: await sessionTokenOf(gardenerNamed(this, name))
+    }).expect(status);
+  }
+);
+
+type ListPageBody = {
+  data: Array<{ id: string }>;
+  pagination: { nextCursor?: string; totalPages?: number };
+};
+
+const queryOfNextPage = (
+  { pagination }: ListPageBody,
+  page: number
+): string | undefined => {
+  if (pagination.nextCursor !== undefined) {
+    return `pagination[cursor]=${pagination.nextCursor}`;
+  }
+
+  return page < (pagination.totalPages ?? 0)
+    ? `pagination[page]=${page + 1}`
+    : undefined;
+};
+
+Then(
+  'the gardener {string} should read {string} in order from {string} in pages of {int}',
+  async function (
+    this: AgroWorld,
+    reader: string,
+    names: string,
+    route: string,
+    limit: number
+  ) {
+    const read: string[] = [];
+    let page = 1;
+    let query: string | undefined = `pagination[limit]=${limit}`;
+
+    while (query !== undefined) {
+      const body = (await readAs(
+        this,
+        reader,
+        `${route}?${query}`
+      )) as unknown as ListPageBody;
+      assert.isAtMost(body.data.length, limit);
+      read.push(...body.data.map(({ id }) => id));
+      const next = queryOfNextPage(body, page);
+      query =
+        next === undefined ? undefined : `pagination[limit]=${limit}&${next}`;
+      page += 1;
+    }
+
+    assert.deepEqual(
+      read,
+      names.split(', ').map((name) => idOf(this, name))
+    );
+  }
+);
+
+Then(
+  'the listed items should be marked as:',
+  async function (this: AgroWorld, table: DataTable) {
+    const { data } = (await currentResponse(this)).body as {
+      data: Array<{ id: string; permission?: string; locationId?: string }>;
+    };
+
+    assert.deepEqual(
+      data.map(({ id, permission, locationId }) => ({
+        id,
+        permission,
+        locationId
+      })),
+      table.hashes().map(({ name = '', permission, location }) => ({
+        id: idOf(this, name),
+        permission,
+        locationId: location ? idOf(this, location) : undefined
+      }))
+    );
+  }
+);
+
+Then(
+  'the response body should hold the id of {string}',
+  async function (this: AgroWorld, name: string) {
+    assert.include(
+      JSON.stringify((await currentResponse(this)).body),
+      idOf(this, name)
+    );
+  }
+);
+
+Then(
   'the response body should not hold the id of {string}',
   async function (this: AgroWorld, name: string) {
     assert.notInclude(
       JSON.stringify((await currentResponse(this)).body),
       idOf(this, name)
     );
+  }
+);
+
+Then(
+  'the response body should identify none of {string}',
+  async function (this: AgroWorld, names: string) {
+    const body = JSON.stringify((await currentResponse(this)).body);
+
+    for (const name of names.split(', ')) {
+      assert.notInclude(body, idOf(this, name));
+      assert.notInclude(body, name);
+    }
   }
 );
 

@@ -15,4 +15,12 @@ export interface SeedLotLookup {
     ids: readonly SeedLotId[],
     userId: string
   ): Promise<LiveSeedLot[]>;
+  /**
+   * The variety that each of those lots of `ownerId` has, deleted lots
+   * included. A lot without one is missing, as an unknown one is.
+   */
+  findVarietiesOwnedByIds(
+    ids: readonly SeedLotId[],
+    ownerId: string
+  ): Promise<ReadonlyMap<SeedLotId, string>>;
 }

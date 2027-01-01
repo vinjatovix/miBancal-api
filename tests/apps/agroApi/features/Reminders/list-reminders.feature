@@ -61,6 +61,32 @@ Feature: See my care agenda
       | type  | in       | pruning,treatment  |
     And the listed "scheduledDate" should be "2026-12-02,2026-12-03"
 
+  Scenario Outline: Filter reminders by new kinds (<what>)
+    Given a pending reminder of type watering exists on "2026-12-01" for the bed
+    And a pending reminder of type weeding exists on "2026-12-02" for the bed
+    And a pending reminder of type mulching exists on "2026-12-03" for the bed
+    And a pending reminder of type staking exists on "2026-12-04" for the bed
+    And a pending reminder of type soilPreparation exists on "2026-12-05" for the bed
+    And a pending reminder of type thinning exists on "2026-12-06" for the bed
+    And a pending reminder of type prickingOut exists on "2026-12-07" for the bed
+    And a pending reminder of type sowing exists on "2026-12-08" for the bed
+    When I send a GET user request to "/api/v1/reminders?<filter>"
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the listed "scheduledDate" should be "<dates>"
+
+    Examples:
+      | what                  | filter                                                                                                  | dates                                                                          |
+      | weeding alone         | filter[type][eq]=weeding                                                                                | 2026-12-02                                                                     |
+      | mulching alone        | filter[type][eq]=mulching                                                                               | 2026-12-03                                                                     |
+      | staking alone         | filter[type][eq]=staking                                                                                | 2026-12-04                                                                     |
+      | soilPreparation alone | filter[type][eq]=soilPreparation                                                                        | 2026-12-05                                                                     |
+      | thinning alone        | filter[type][eq]=thinning                                                                               | 2026-12-06                                                                     |
+      | prickingOut alone     | filter[type][eq]=prickingOut                                                                            | 2026-12-07                                                                     |
+      | sowing alone          | filter[type][eq]=sowing                                                                                 | 2026-12-08                                                                     |
+      | new kinds together    | filter[type][in]=weeding,mulching,staking,soilPreparation,thinning,prickingOut,sowing                    | 2026-12-02,2026-12-03,2026-12-04,2026-12-05,2026-12-06,2026-12-07,2026-12-08 |
+      | old and new together  | filter[type][in]=watering,weeding,sowing                                                                | 2026-12-01,2026-12-02,2026-12-08                                              |
+
   Scenario: Filter by bed
     Given reminders exist on the days "2026-12-01,2026-12-02"
     And a bed exists
@@ -147,12 +173,22 @@ Feature: See my care agenda
     And response matches OpenAPI contract
     And the listed "scheduledDate" should be "2026-11-30,2026-12-01"
 
-  Scenario: A range that starts after it ends gives an empty page
-    Given reminders exist on the days "2026-12-01,2026-12-04"
-    When I send a GET user request to "/api/v1/reminders?filter[scheduledDate][gte]=2026-12-07&filter[scheduledDate][lte]=2026-12-01"
+  Scenario: Filter by a single due day
+    Given reminders exist on the days "2026-11-30,2026-12-01,2026-12-02"
+    When I send a GET user request to "/api/v1/reminders?filter[scheduledDate][gte]=2026-12-01&filter[scheduledDate][lte]=2026-12-01"
     Then the response status code should be 200
     And response matches OpenAPI contract
-    And the list should be empty
+    And every item should match:
+      | field         | operator | value      |
+      | scheduledDate | eq       | 2026-12-01 |
+    And the listed "scheduledDate" should be "2026-12-01"
+
+  Scenario: A range that starts after it ends is refused
+    Given reminders exist on the days "2026-12-01,2026-12-04"
+    When I send a GET user request to "/api/v1/reminders?filter[scheduledDate][gte]=2026-12-07&filter[scheduledDate][lte]=2026-12-01"
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response errors should include "filter.scheduledDate"
 
   Scenario Outline: Refuse a listing query the agenda does not declare (<case>)
     When I send a GET user request to "/api/v1/reminders?<query>"

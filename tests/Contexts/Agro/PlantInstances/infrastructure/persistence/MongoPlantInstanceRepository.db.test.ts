@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { asClass } from 'awilix';
-import type { Db } from 'mongodb';
+import { Collection, type Db } from 'mongodb';
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import { up as moveToSowingDays } from '../../../../../../migrations/scripts/20261124120000-plant-instances-sown-at.js';
 import { up as indexTransplantSources } from '../../../../../../migrations/scripts/20261206120000-plant-instances-transplant-source-index.js';
@@ -16,11 +16,13 @@ import {
   CropGrowthStatus,
   PlantInstanceLifecycleStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { MongoPlantInstanceRepository } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import type { MongoPlantInstanceDocument } from '../../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/types/MongoPlantInstanceDocument.js';
 import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
+import type { UnitOfWork } from '../../../../../../src/Contexts/shared/application/interfaces/index.js';
 import { DomainConflictException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import {
@@ -31,7 +33,10 @@ import {
   createDbTestContext,
   type DbTestContext
 } from '../../../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
-import { planOfTheOnlyFind } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
+import {
+  executionOfTheOnlyFind,
+  planOfTheOnlyFind
+} from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
 let context: DbTestContext;
@@ -279,6 +284,31 @@ describe('MongoPlantInstanceRepository (integration)', () => {
         version: 0,
         sownAt: '2026-03-01',
         boughtSeedlingPlantedAt: '2026-04-02'
+      });
+    });
+
+    it('reads the day a crop arrived from another owner', async () => {
+      const crop = PlantInstanceMother.arrived({
+        sownAt: '2026-03-01',
+        arrivedAt: '2026-05-12',
+        sownAtEstimated: true
+      });
+      await repository.save(crop);
+
+      const [outline] = await repository.findActiveOutlinesByBedIds(
+        [crop.bedId],
+        crop.userId
+      );
+
+      expect(outline).toStrictEqual({
+        id: crop.id,
+        bedId: crop.bedId,
+        plantId: crop.plantId,
+        position: { x: 50, y: 50 },
+        growthStatus: crop.growthStatus,
+        version: 0,
+        sownAt: '2026-03-01',
+        arrivedAt: '2026-05-12'
       });
     });
 
@@ -646,6 +676,22 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  it('removes the estimated mark of an arrival together with the new sowing day', async () => {
+    const crop = PlantInstanceMother.arrived({
+      sownAt: '2026-03-01',
+      arrivedAt: '2026-05-12',
+      sownAtEstimated: true
+    });
+    await repository.save(crop);
+
+    const doc = await writeChange(crop, {
+      sownAt: PlantInstanceMother.sownOn('2026-03-05')
+    });
+
+    expect(doc.sownAt).toBe('2026-03-05');
+    expect(doc.arrival).toStrictEqual({ arrivedAt: '2026-05-12' });
+  });
+
   describe('bought seedlings', () => {
     const planted = (value: string): CalendarDate =>
       CalendarDate.parse(value, 'boughtSeedling.plantedAt');
@@ -697,6 +743,35 @@ describe('MongoPlantInstanceRepository (integration)', () => {
 
       expect(doc.boughtSeedling).toEqual({ plantedAt: '2026-05-10' });
       expect(doc.boughtSeedling).not.toHaveProperty('sownAtEstimated');
+    });
+
+    it('reads back a bought seedling with its nursery', async () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25',
+        nursery: 'Vivero del barrio'
+      });
+      await repository.save(crop);
+
+      const stored = await repository.findOwnedById(crop.id, crop.userId);
+
+      expect(stored?.toPrimitives()).toEqual(crop.toPrimitives());
+      expect(stored?.boughtSeedling?.nursery).toBe('Vivero del barrio');
+    });
+
+    it('removes the nursery name instead of storing null', async () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25',
+        nursery: 'Vivero del barrio'
+      });
+      await repository.save(crop);
+
+      const doc = await writeChange(crop, {
+        boughtSeedling: { nursery: null }
+      });
+
+      expect(doc.boughtSeedling).toStrictEqual({ plantedAt: '2026-05-10' });
     });
 
     it('removes the record instead of storing null', async () => {
@@ -1113,6 +1188,70 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  describe('a set of crops in any status', () => {
+    const idsOf = (crops: readonly PlantInstance[]): string[] =>
+      crops.map(({ id }) => id).sort((a, b) => a.localeCompare(b));
+
+    it('returns growing and removed crops, only those of the owner when one is given', async () => {
+      const userId = randomUserId();
+      const growing = PlantInstanceMother.create({ userId });
+      const removed = PlantInstanceMother.removedWith(
+        CropEndReason.HARVESTED,
+        undefined,
+        { userId }
+      );
+      const foreign = PlantInstanceMother.create();
+      await repository.saveMany([growing, removed, foreign]);
+      const ids = [
+        growing.id,
+        growing.id,
+        removed.id,
+        foreign.id,
+        randomPlantInstanceId()
+      ];
+
+      expect(idsOf(await repository.findOwnedByIds(ids, userId))).toEqual(
+        idsOf([growing, removed])
+      );
+      expect(idsOf(await repository.findOfAnyOwnerByIds(ids))).toEqual(
+        idsOf([growing, removed, foreign])
+      );
+    });
+
+    it('returns nothing without asking the database when no crop is given', async () => {
+      const find = jest.spyOn(Collection.prototype, 'find');
+
+      try {
+        expect(await repository.findOwnedByIds([], randomUserId())).toEqual([]);
+        expect(await repository.findOfAnyOwnerByIds([])).toEqual([]);
+        expect(find).not.toHaveBeenCalled();
+      } finally {
+        find.mockRestore();
+      }
+    });
+
+    it('sees a crop where the transaction it runs in moved it', async () => {
+      const crop = PlantInstanceMother.create();
+      const before = crop.toPrimitives();
+      await repository.save(crop);
+      const bedId = randomBedId();
+      const [owned, ofAnyOwner] = await context.container
+        .resolve<UnitOfWork>('unitOfWork')
+        .run(async () => {
+          await repository.updateWithDiff(before, { ...before, bedId });
+          const byOwner = await repository.findOwnedByIds(
+            [crop.id],
+            crop.userId
+          );
+
+          return [byOwner, await repository.findOfAnyOwnerByIds([crop.id])];
+        });
+
+      expect(owned?.map((found) => found.bedId)).toEqual([bedId]);
+      expect(ofAnyOwner?.map((found) => found.bedId)).toEqual([bedId]);
+    });
+  });
+
   describe('findAllOwnedBy', () => {
     it("returns every crop of the owner, removed ones included, and none of another user's", async () => {
       const userId = randomUserId();
@@ -1461,6 +1600,25 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       expect(found).toEqual([movedIn.id]);
     });
 
+    it.each([
+      CropEndReason.HANDED_OVER,
+      CropEndReason.DEAD,
+      CropEndReason.MISTAKE
+    ])(
+      'leaves out a crop removed at that instant as %s, which was announced on its own',
+      async (reason) => {
+        await repository.save(
+          PlantInstanceMother.removedWith(reason, '2026-12-08', {
+            userId,
+            bedId,
+            removedAt: DELETED_AT
+          })
+        );
+
+        await expect(retiredIds()).resolves.toEqual([]);
+      }
+    );
+
     it('leaves out crops moved out, removed before the deletion, or of another gardener', async () => {
       await repository.saveMany([
         PlantInstanceMother.withTransplants(
@@ -1501,6 +1659,62 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
   });
 
+  describe('confirmed sowings', () => {
+    it('removes the field when the confirmation is taken back', async () => {
+      const crop = PlantInstanceMother.sownHere();
+      await repository.save(crop);
+      expect(await storedRecord(crop)).toHaveProperty('sownHere', true);
+
+      expect(await writeChange(crop, { sownHere: false })).not.toHaveProperty(
+        'sownHere'
+      );
+    });
+
+    it('takes back in one write only those of the active crops of the list and owner', async () => {
+      const userId = randomUserId();
+      const confirmed = [
+        PlantInstanceMother.sownHere({ userId, version: 2 }),
+        PlantInstanceMother.sownHere({ userId })
+      ];
+      const untouched = [
+        PlantInstanceMother.sownHere({ userId }),
+        PlantInstanceMother.create({ userId }),
+        PlantInstanceMother.removedWith(CropEndReason.HARVESTED, undefined, {
+          userId,
+          sownHere: true
+        }),
+        PlantInstanceMother.sownHere()
+      ];
+      await repository.saveMany([...confirmed, ...untouched]);
+      const recordsOf = (crops: PlantInstance[]) =>
+        Promise.all(crops.map((crop) => storedRecord(crop)));
+      const before = await recordsOf(untouched);
+      const updateMany = jest.spyOn(Collection.prototype, 'updateMany');
+
+      try {
+        await repository.takeBackSowings(
+          [...confirmed, ...untouched.slice(1)].map(({ id }) => id),
+          userId,
+          { by: 'editor', at: EDITED_AT }
+        );
+        expect(updateMany).toHaveBeenCalledTimes(1);
+      } finally {
+        updateMany.mockRestore();
+      }
+
+      const taken = await recordsOf(confirmed);
+      expect(taken.map(({ version }) => version)).toEqual([3, 1]);
+      for (const record of taken) {
+        expect(record).not.toHaveProperty('sownHere');
+        expect(record.metadata).toMatchObject({
+          updatedAt: EDITED_AT,
+          updatedBy: 'editor'
+        });
+      }
+      expect(await recordsOf(untouched)).toEqual(before);
+    });
+  });
+
   describe('crops of any owner', () => {
     it('finds the one of another owner and not a deleted one', async () => {
       const foreign = PlantInstanceMother.create();
@@ -1523,6 +1737,241 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       await expect(repository.findActiveOfAnyOwnerByIds([])).resolves.toEqual(
         []
       );
+    });
+
+    it('finds a removed one when asked for any state', async () => {
+      const removed = PlantInstanceMother.removedWith(CropEndReason.HARVESTED);
+      await repository.save(removed);
+
+      const found = await repository.findOfAnyOwnerById(removed.id);
+
+      expect(found?.toPrimitives()).toEqual(removed.toPrimitives());
+      await expect(
+        repository.findOfAnyOwnerById(randomPlantInstanceId())
+      ).resolves.toBeNull();
+    });
+
+    it('sees a crop stored by the transaction it runs in', async () => {
+      const crop = PlantInstanceMother.create();
+
+      const found = await context.container
+        .resolve<UnitOfWork>('unitOfWork')
+        .run(async () => {
+          await repository.save(crop);
+          return repository.findOfAnyOwnerById(crop.id);
+        });
+
+      expect(found?.id).toBe(crop.id);
+    });
+  });
+
+  describe('hasCropRemovedAsThinnedSince', () => {
+    const userId = randomUserId();
+    const bedId = randomBedId();
+    const targetInstant = new Date('2026-12-08T10:15:30.000Z');
+
+    it('returns true when a crop of the bed was removed as thinned at the exact instant', async () => {
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId,
+          removedAt: targetInstant
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('returns true when a crop of the bed was removed as thinned after the instant', async () => {
+      const later = new Date(targetInstant.getTime() + 1000);
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId,
+          removedAt: later
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(true);
+    });
+
+    it('returns false when a crop was removed as thinned before the instant', async () => {
+      const earlier = new Date(targetInstant.getTime() - 1000);
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId,
+          removedAt: earlier
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(false);
+    });
+
+    it.each([
+      CropEndReason.HARVESTED,
+      CropEndReason.DEAD,
+      CropEndReason.MISTAKE,
+      CropEndReason.NOT_GERMINATED
+    ])(
+      'returns false when a crop was removed as %s at the instant',
+      async (reason) => {
+        const crop = PlantInstanceMother.removedWith(reason, '2026-12-08', {
+          userId,
+          bedId,
+          removedAt: targetInstant
+        });
+        await repository.save(crop);
+
+        const result = await repository.hasCropRemovedAsThinnedSince(
+          bedId,
+          userId,
+          targetInstant
+        );
+
+        expect(result).toBe(false);
+      }
+    );
+
+    it('returns false when a crop was removed as thinned for a different bed', async () => {
+      const otherBedId = randomBedId();
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId: otherBedId,
+          removedAt: targetInstant
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(false);
+    });
+
+    it('returns false when a crop was removed as thinned for a different owner', async () => {
+      const otherOwnerId = randomUserId();
+      const crop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId: otherOwnerId,
+          bedId,
+          removedAt: targetInstant
+        }
+      );
+      await repository.save(crop);
+
+      const result = await repository.hasCropRemovedAsThinnedSince(
+        bedId,
+        userId,
+        targetInstant
+      );
+
+      expect(result).toBe(false);
+    });
+
+    it('reads through the bed index, never COLLSCAN, bounded by the crops of that bed', async () => {
+      const otherBeds = Array.from({ length: 50 }, () => randomBedId());
+      const otherReasons = [
+        CropEndReason.HARVESTED,
+        CropEndReason.DEAD,
+        CropEndReason.MISTAKE,
+        CropEndReason.NOT_GERMINATED
+      ];
+      const otherOwnerBedsCrops = otherBeds.map((otherBedId) =>
+        PlantInstanceMother.removedWith(CropEndReason.THINNED, '2026-12-08', {
+          userId,
+          bedId: otherBedId,
+          removedAt: targetInstant
+        })
+      );
+      const otherOwnersCrops = Array.from({ length: 50 }, () =>
+        PlantInstanceMother.removedWith(CropEndReason.THINNED, '2026-12-08', {
+          userId: randomUserId(),
+          bedId,
+          removedAt: targetInstant
+        })
+      );
+      const otherDaysCrop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-07',
+        {
+          userId,
+          bedId,
+          removedAt: new Date(targetInstant.getTime() - 86400000)
+        }
+      );
+      const otherEndReasonsCrops = otherReasons.map((reason) =>
+        PlantInstanceMother.removedWith(reason, '2026-12-08', {
+          userId,
+          bedId,
+          removedAt: targetInstant
+        })
+      );
+      const matchingCrop = PlantInstanceMother.removedWith(
+        CropEndReason.THINNED,
+        '2026-12-08',
+        {
+          userId,
+          bedId,
+          removedAt: targetInstant
+        }
+      );
+
+      await repository.saveMany([
+        ...otherOwnerBedsCrops,
+        ...otherOwnersCrops,
+        otherDaysCrop,
+        ...otherEndReasonsCrops,
+        matchingCrop
+      ]);
+
+      const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
+        'plant_instances',
+        () =>
+          repository.hasCropRemovedAsThinnedSince(bedId, userId, targetInstant)
+      );
+
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'plant_instances_user_bed_idx'
+      });
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(totalDocsExamined).toBeLessThanOrEqual(otherReasons.length + 2);
     });
   });
 });

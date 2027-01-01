@@ -12,6 +12,7 @@ import { MongoPageQuery } from '../../../../shared/infrastructure/persistence/mo
 import type { PlantInstance } from '../../domain/entities/PlantInstance.js';
 import type { TransplantRecordPrimitives } from '../../domain/entities/TransplantRecord.js';
 import {
+  CropEndReason,
   PlantInstanceLifecycleStatus,
   type PlantInstancePrimitives,
   PRESENCE_END_REASONS
@@ -40,6 +41,7 @@ type MongoPlantInstanceOutline = Pick<
   | 'version'
   | 'sownAt'
   | 'boughtSeedling'
+  | 'arrival'
   | 'transplantedAt'
   | 'seedLotId'
   | 'holeId'
@@ -54,6 +56,7 @@ const OUTLINE_PROJECTION = {
   version: 1,
   sownAt: 1,
   'boughtSeedling.plantedAt': 1,
+  'arrival.arrivedAt': 1,
   transplantedAt: 1,
   seedLotId: 1,
   holeId: 1
@@ -79,6 +82,7 @@ const toOutline = (doc: MongoPlantInstanceOutline): PlantInstanceOutline => ({
   ...(doc.boughtSeedling && {
     boughtSeedlingPlantedAt: doc.boughtSeedling.plantedAt
   }),
+  ...(doc.arrival && { arrivedAt: doc.arrival.arrivedAt }),
   ...(doc.transplantedAt !== undefined && {
     transplantedAt: doc.transplantedAt
   }),
@@ -171,6 +175,27 @@ export class MongoPlantInstanceRepository
     );
   }
 
+  async takeBackSowings(
+    ids: readonly string[],
+    userId: string,
+    { by, at }: { by: string; at: Date }
+  ): Promise<void> {
+    await this.collection().updateMany(
+      {
+        _id: { $in: ids.map((id) => toMongoId(id)) },
+        userId: toMongoId(userId),
+        instanceStatus: PlantInstanceLifecycleStatus.ACTIVE,
+        sownHere: true
+      },
+      {
+        $unset: { sownHere: '' },
+        $set: { 'metadata.updatedAt': at, 'metadata.updatedBy': by },
+        $inc: { version: 1 }
+      },
+      this.sessionOptions()
+    );
+  }
+
   async findActiveOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>> {
     return this.findActiveById(id);
   }
@@ -181,6 +206,21 @@ export class MongoPlantInstanceRepository
     return this.findManyActiveByIds(ids);
   }
 
+  async findOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>> {
+    return this.findById(id);
+  }
+
+  async findOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]> {
+    return this.findInAnyStatus(ids);
+  }
+
+  async findOwnedByIds(
+    ids: readonly string[],
+    userId: string
+  ): Promise<PlantInstance[]> {
+    return this.findInAnyStatus(ids, { userId: toMongoId(userId) });
+  }
+
   async findOwnedById(
     id: string,
     userId: string
@@ -189,26 +229,6 @@ export class MongoPlantInstanceRepository
       _id: toMongoId(id),
       userId: toMongoId(userId)
     });
-  }
-
-  async findOwnedActiveByIds(
-    ids: string[],
-    userId: string
-  ): Promise<PlantInstance[]> {
-    if (ids.length === 0) return [];
-    const documents = await this.collection()
-      .find<MongoPlantInstanceDocument>(
-        {
-          _id: { $in: ids.map((id) => toMongoId(id)) },
-          userId: toMongoId(userId),
-          ...this.activeFilter()
-        },
-        this.sessionOptions()
-      )
-      .sort(BED_CROPS_SORT)
-      .toArray();
-
-    return documents.map((doc) => this.toDomain(doc));
   }
 
   async findAllOwnedBy(userId: string): Promise<PlantInstance[]> {
@@ -310,6 +330,30 @@ export class MongoPlantInstanceRepository
     return this.findActiveByBedIds([bedId], userId);
   }
 
+  async hasCropRemovedAsThinnedSince(
+    bedId: string,
+    userId: string,
+    since: Date
+  ): Promise<boolean> {
+    const documents = await this.collection()
+      .find(
+        {
+          userId: toMongoId(userId),
+          bedId: toMongoId(bedId),
+          endReason: CropEndReason.THINNED,
+          removedAt: { $gte: since.toISOString() }
+        },
+        {
+          projection: { _id: 1 },
+          limit: 1,
+          ...this.sessionOptions()
+        }
+      )
+      .toArray();
+
+    return documents.length > 0;
+  }
+
   async findEndedStaySources({
     userId,
     bedIds,
@@ -364,7 +408,10 @@ export class MongoPlantInstanceRepository
           bedId: toMongoId(bedId),
           $or: [
             this.activeFilter(),
-            { removedAt: { $gte: deletedAt.toISOString() } }
+            {
+              removedAt: { $gte: deletedAt.toISOString() },
+              endReason: { $exists: false }
+            }
           ]
         },
         { ...this.sessionOptions(), projection: { _id: 1 } }
@@ -399,6 +446,25 @@ export class MongoPlantInstanceRepository
     );
 
     return result.modifiedCount;
+  }
+
+  private async findInAnyStatus(
+    ids: readonly string[],
+    owner: UnknownRecord = {}
+  ): Promise<PlantInstance[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoPlantInstanceDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          ...owner
+        },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((doc) => this.toDomain(doc));
   }
 
   private listedCropsFilter({

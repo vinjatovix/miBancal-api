@@ -13,6 +13,7 @@ import { plantInstancePersistenceMapper } from '../../../../../../src/Contexts/A
 import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { toMongoId } from '../../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/index.js';
 import {
   createDbTestContext,
   type DbTestContext
@@ -104,6 +105,31 @@ describe('MongoSownSeedReader', () => {
     await expect(reader.findSownFromLot(seedLotId, userId)).resolves.toEqual(
       []
     );
+  });
+
+  it('returns a crop handed over to its giver only, and never the one that arrived', async () => {
+    const given = fromLot();
+    const receiverId = randomUserId();
+    const on = CalendarDate.parse('2026-05-10', 'day');
+    const at = new Date('2026-05-10T10:00:00.000Z');
+    const arrived = given.arriveIn(
+      { on, receiverId, bedId: randomBedId() },
+      'giver',
+      at
+    );
+    given.handOver(on, 'giver', at);
+    await store(given, arrived);
+
+    await expect(
+      reader.findSownFromLot(seedLotId, receiverId)
+    ).resolves.toEqual([]);
+    const seeds = await reader.findSownFromLot(seedLotId, userId);
+    expect(seeds).toHaveLength(1);
+    expect(seeds[0]).toMatchObject({
+      id: given.id,
+      removed: true,
+      endReason: 'handed_over'
+    });
   });
 
   it('places a seedling moved twice in the bed it was sown in', async () => {

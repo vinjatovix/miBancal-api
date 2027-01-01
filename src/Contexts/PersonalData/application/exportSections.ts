@@ -12,6 +12,7 @@ import type { GreenhousePrimitives } from '../../Agro/Greenhouses/domain/entitie
 import type { LocationPrimitives } from '../../Agro/Locations/domain/entities/types/LocationPrimitives.js';
 import type { TransplantRecordPrimitives } from '../../Agro/PlantInstances/domain/entities/TransplantRecord.js';
 import type { PlantInstancePrimitives } from '../../Agro/PlantInstances/domain/entities/types/PlantInstancePrimitives.js';
+import type { ArrivalPrimitives } from '../../Agro/PlantInstances/domain/value-objects/Arrival.js';
 import type { BoughtSeedlingPrimitives } from '../../Agro/PlantInstances/domain/value-objects/BoughtSeedling.js';
 import type { PlantLikePrimitives } from '../../Agro/PlantLikes/domain/entities/types/PlantLikePrimitives.js';
 import type { ReminderPrimitives } from '../../Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
@@ -36,7 +37,9 @@ import type {
   ExportedReminder,
   ExportedSeedLot,
   ExportedTermsAcceptance,
-  PersonalDataSections
+  ExportedSharedCultivationLogEntry,
+  PersonalDataSections,
+  SharedWorkSections
 } from './types/index.js';
 
 export type PlantNamesById = ReadonlyMap<string, PlantNames>;
@@ -52,6 +55,12 @@ export type OwnedRecords = {
   readonly bookmarks: Nullable<UserBookmarksPrimitives>;
   readonly plantLikes: readonly PlantLikePrimitives[];
 };
+
+/** What the account did in the gardens of others. */
+export type SharedWork = Pick<
+  OwnedRecords,
+  'reminders' | 'cultivationLogEntries'
+>;
 
 const optional = <K extends string, V>(
   key: K,
@@ -77,6 +86,12 @@ const creationThenId = (entry: { createdAt: string; id: string }): SortKeys => [
   entry.createdAt,
   entry.id
 ];
+
+const dayThenRecordThenId = (entry: {
+  date: string;
+  recordedAt: string;
+  id: string;
+}): SortKeys => [entry.date, entry.recordedAt, entry.id];
 
 const plantReference = (
   plantId: string,
@@ -105,12 +120,22 @@ const toPositionExport = ({
   y: number;
 }): ExportedBedPosition => ({ x, y });
 
+const toArrivalExport = ({
+  arrivedAt,
+  sownAtEstimated
+}: ArrivalPrimitives): ArrivalPrimitives => ({
+  arrivedAt,
+  ...optional('sownAtEstimated', sownAtEstimated)
+});
+
 const toBoughtSeedlingExport = ({
   plantedAt,
-  sownAtEstimated
+  sownAtEstimated,
+  nursery
 }: BoughtSeedlingPrimitives): BoughtSeedlingPrimitives => ({
   plantedAt,
-  ...optional('sownAtEstimated', sownAtEstimated)
+  ...optional('sownAtEstimated', sownAtEstimated),
+  ...optional('nursery', nursery)
 });
 
 const toTransplantExport = (
@@ -207,6 +232,7 @@ const toCropExport = (
     'boughtSeedling',
     mapDefined(crop.boughtSeedling, toBoughtSeedlingExport)
   ),
+  ...optional('arrival', mapDefined(crop.arrival, toArrivalExport)),
   ...optional('transplantedAt', crop.transplantedAt),
   ...optional(
     'transplants',
@@ -217,6 +243,7 @@ const toCropExport = (
   ...optional('removedAt', crop.removedAt),
   ...optional('endReason', crop.endReason),
   ...optional('endedAt', crop.endedAt),
+  ...optional('sownHere', crop.sownHere),
   ...optional('seedLotId', crop.seedLotId),
   ...optional('holeId', crop.holeId),
   ...optional('germinatedAt', crop.germinatedAt),
@@ -323,7 +350,16 @@ const LOG_DETAILS_EXPORTS: {
     ...optional('anomalySlug', anomalySlug)
   }),
   transplant: ({ fromBedId, toBedId }) => ({ fromBedId, toBedId }),
-  recovery: ({ anomalySlug }) => ({ anomalySlug })
+  recovery: ({ anomalySlug }) => ({ anomalySlug }),
+  handover: ({ direction }) => ({ direction }),
+  weeding: () => ({}),
+  mulching: ({ material }) => optional('material', material),
+  staking: () => ({}),
+  soilPreparation: ({ method }) => optional('method', method),
+  thinning: () => ({}),
+  prickingOut: ({ fromBedId, toBedId }) => ({ fromBedId, toBedId }),
+  sowing: () => ({}),
+  seedlingPlanting: ({ nursery }) => optional('nursery', nursery)
 };
 
 const toLogDetailsExport = <T extends CultivationLogType>(
@@ -331,18 +367,15 @@ const toLogDetailsExport = <T extends CultivationLogType>(
   details: CultivationLogDetailsByType[T]
 ): CultivationLogDetailsByType[T] => LOG_DETAILS_EXPORTS[type](details);
 
-const toCultivationLogEntryExport = (
+const toSharedLogEntryExport = (
   entry: CultivationLogEntryPrimitives,
   names: PlantNamesById
-): ExportedCultivationLogEntry => ({
+): ExportedSharedCultivationLogEntry => ({
   id: entry.id,
   scope: entry.scope,
   bedId: entry.bedId,
-  ...optional('bedName', entry.bedName),
-  ...optional('locationId', entry.locationId),
-  ...optional('locationName', entry.locationName),
-  ...optional('originBedName', entry.originBedName),
   ...optional('plantInstanceId', entry.plantInstanceId),
+  ...optional('plantInstanceIds', entry.plantInstanceIds),
   ...optional(
     'plant',
     mapDefined(entry.plantId, (plantId) => plantReference(plantId, names))
@@ -357,6 +390,32 @@ const toCultivationLogEntryExport = (
   ),
   ...optional('notes', entry.notes),
   recordedAt: instant(entry.recordedAt)
+});
+
+const toCultivationLogEntryExport = (
+  entry: CultivationLogEntryPrimitives,
+  names: PlantNamesById
+): ExportedCultivationLogEntry => ({
+  ...toSharedLogEntryExport(entry, names),
+  ...optional('bedName', entry.bedName),
+  ...optional('locationId', entry.locationId),
+  ...optional('locationName', entry.locationName),
+  ...optional('originBedName', entry.originBedName),
+  ...optional('originLocationId', entry.originLocationId),
+  ...optional('originLocationName', entry.originLocationName)
+});
+
+/** The owner can rewrite a reminder, and their words are not of its creator. */
+const withoutWordsOfOthers = (
+  { notesByOther, notes, dismissedReason, ...reminder }: ReminderPrimitives,
+  username: string
+): ReminderPrimitives => ({
+  ...reminder,
+  ...optional('notes', notesByOther ? undefined : notes),
+  ...optional(
+    'dismissedReason',
+    reminder.metadata.updatedBy === username ? dismissedReason : undefined
+  )
 });
 
 const toBookmarkExports = (
@@ -376,15 +435,19 @@ const toPlantLikeExport = (
   likedAt: like.likedAt
 });
 
-export const referencedPlantIds = (records: OwnedRecords): string[] => [
+export const referencedPlantIds = (
+  records: OwnedRecords,
+  shared: SharedWork
+): string[] => [
   ...new Set([
     ...records.crops.map(({ plantId }) => plantId),
     ...records.seedLots.map(({ plantId }) => plantId),
     ...(records.bookmarks?.plants ?? []).map(({ plantId }) => plantId),
     ...records.plantLikes.map(({ plantId }) => plantId),
-    ...records.cultivationLogEntries.flatMap(({ plantId }) =>
-      plantId === undefined ? [] : [plantId]
-    )
+    ...[
+      ...records.cultivationLogEntries,
+      ...shared.cultivationLogEntries
+    ].flatMap(({ plantId }) => (plantId === undefined ? [] : [plantId]))
   ])
 ];
 
@@ -411,7 +474,7 @@ export const toPersonalDataSections = (
     records.cultivationLogEntries.map((entry) =>
       toCultivationLogEntryExport(entry, names)
     ),
-    ({ date, recordedAt, id }) => [date, recordedAt, id]
+    dayThenRecordThenId
   ),
   bookmarks: sortedBy(
     toBookmarkExports(records.bookmarks, names),
@@ -420,5 +483,22 @@ export const toPersonalDataSections = (
   plantLikes: sortedBy(
     records.plantLikes.map((like) => toPlantLikeExport(like, names)),
     ({ likedAt, plant }) => [likedAt, plant.id]
+  )
+});
+
+export const toSharedWorkSections = (
+  { reminders, cultivationLogEntries }: SharedWork,
+  names: PlantNamesById,
+  username: string
+): SharedWorkSections => ({
+  sharedCultivationLogEntries: sortedBy(
+    cultivationLogEntries.map((entry) => toSharedLogEntryExport(entry, names)),
+    dayThenRecordThenId
+  ),
+  sharedReminders: sortedBy(
+    reminders.map((reminder) =>
+      toReminderExport(withoutWordsOfOthers(reminder, username))
+    ),
+    creationThenId
   )
 });

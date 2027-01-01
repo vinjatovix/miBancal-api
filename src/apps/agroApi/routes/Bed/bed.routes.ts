@@ -5,6 +5,7 @@ import {
   createBedRequest,
   deleteBedRequest,
   getBedByIdRequest,
+  handOverBedRequest,
   listBedsRequest,
   updateBedRequest
 } from '../../controllers/Beds/requestSchemas.js';
@@ -32,6 +33,14 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(copyBedRequest),
     bedApiInvoker('copyBed')
+  );
+
+  router.post(
+    `${prefix}/:id/handover`,
+    auth,
+    requireIfMatch,
+    validateRequest(handOverBedRequest),
+    bedApiInvoker('handOverBed')
   );
 
   router.get(

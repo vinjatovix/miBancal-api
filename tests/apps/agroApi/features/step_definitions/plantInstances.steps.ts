@@ -169,11 +169,16 @@ const boughtSeedlingFields = (
   id: string,
   sownAt: string,
   plantedAt: string,
-  sownAtEstimated: boolean
+  sownAtEstimated: boolean,
+  nursery?: string
 ): Record<string, unknown> => ({
   _id: toMongoId(id),
   sownAt,
-  boughtSeedling: { plantedAt, ...(sownAtEstimated && { sownAtEstimated }) }
+  boughtSeedling: {
+    plantedAt,
+    ...(sownAtEstimated && { sownAtEstimated }),
+    ...(nursery !== undefined && { nursery })
+  }
 });
 
 Given(
@@ -205,6 +210,24 @@ Given(
   ) {
     await seedCropInCurrentBed(this, {
       ...boughtSeedlingFields(id, sownAt, plantedAt, true),
+      position: { x, y }
+    });
+  }
+);
+
+Given(
+  'a bought seedling with id {string} sown on {string}, planted on {string} and bought at {string} exists in the bed at {int}, {int}',
+  async function (
+    this: AgroWorld,
+    id: string,
+    sownAt: string,
+    plantedAt: string,
+    nursery: string,
+    x: number,
+    y: number
+  ) {
+    await seedCropInCurrentBed(this, {
+      ...boughtSeedlingFields(id, sownAt, plantedAt, false, nursery),
       position: { x, y }
     });
   }

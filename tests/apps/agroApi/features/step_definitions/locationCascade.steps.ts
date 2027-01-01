@@ -15,9 +15,11 @@ import { locationPersistenceMapper } from '../../../../../src/Contexts/Agro/Loca
 import { RemoveCropsOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/PlantInstances/application/consumers/RemoveCropsOnBedDeletedConsumer.js';
 import { MongoPlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
+import { AlignRemindersOnCropTransplantedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/AlignRemindersOnCropTransplantedConsumer.js';
 import { DismissRemindersOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import { DismissRemindersOnBedEmptiedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
+import { RemindersFollowCrops } from '../../../../../src/Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import { MongoReminderRepository } from '../../../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import type { DomainEventConsumer } from '../../../../../src/Contexts/shared/application/consumers/index.js';
@@ -200,6 +202,7 @@ const buildConsumers = (): DomainEventConsumer[] => {
     new DismissRemindersOnCropRemovedConsumer({
       processedEventsRepository,
       reminderRepository,
+      plantInstanceRepository,
       unitOfWork,
       logger,
       clock
@@ -209,6 +212,16 @@ const buildConsumers = (): DomainEventConsumer[] => {
       bedRepository,
       plantInstanceRepository,
       reminderRepository,
+      unitOfWork,
+      logger,
+      clock
+    }),
+    new AlignRemindersOnCropTransplantedConsumer({
+      processedEventsRepository,
+      remindersFollowCrops: new RemindersFollowCrops({
+        reminderRepository,
+        plantInstanceRepository
+      }),
       unitOfWork,
       logger,
       clock

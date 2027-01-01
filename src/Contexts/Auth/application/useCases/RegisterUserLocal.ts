@@ -11,6 +11,7 @@ import {
 } from '../../../shared/plugins/index.js';
 import { User } from '../../domain/entities/User.js';
 import type { AuthRepository } from '../../domain/repositories/interfaces/AuthRepository.js';
+import { RESERVED_USERNAME } from '../../domain/reservedUsername.js';
 import { createUserId, type UserId } from '../../domain/UserId.js';
 import {
   EmailToken,
@@ -230,13 +231,18 @@ export class RegisterUserLocal {
 
   /**
    * Every stored account holds its username, except the expired pending
-   * account of the same email that this registration replaces.
+   * account of the same email that this registration replaces. The reserved
+   * name is answered as one more username already taken.
    */
   private async ensureUsernameIsFree(
     username: string,
     existing: User | null,
     at: Date
   ): Promise<void> {
+    if (username === RESERVED_USERNAME) {
+      throw new DomainConflictException(USERNAME_TAKEN_MESSAGE);
+    }
+
     const holders = await this.authRepository.findByQuery({ username });
     const replaced = existing?.isReplaceableAt(at) ? existing.id : null;
 

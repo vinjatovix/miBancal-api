@@ -3,6 +3,7 @@ import {
   batchPlacePlantInstancesRequest,
   batchRemovePlantInstancesRequest,
   batchUpdatePlantInstancesRequest,
+  handOverPlantInstancesRequest,
   MAX_CROP_BATCH_ITEMS,
   transplantPlantInstancesRequest
 } from '../../../../../src/apps/agroApi/controllers/PlantInstances/requestSchemas.js';
@@ -136,7 +137,7 @@ describe('batchRequestSchemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants', 'arrival'])(
       'refuses the %s field on an item',
       async (field) => {
         const errors = await errorsOf(batchPlacePlantInstancesRequest, {
@@ -165,7 +166,11 @@ describe('batchRequestSchemas', () => {
               id: validCropId2,
               plantId: validPlantId,
               sownAt,
-              boughtSeedling: { plantedAt: '2026-05-10', sownAtEstimated: true }
+              boughtSeedling: {
+                plantedAt: '2026-05-10',
+                sownAtEstimated: true,
+                nursery: 'Vivero del barrio'
+              }
             }
           ]
         }
@@ -193,7 +198,10 @@ describe('batchRequestSchemas', () => {
 
     it.each([
       [{ plantedAt: '2026-05-10', sownAtEstimated: null }, 'sownAtEstimated'],
-      [{ plantedAt: '2026-05-10', nursery: 'Local' }, 'nursery']
+      [{ plantedAt: '2026-05-10', price: '2' }, 'price'],
+      [{ plantedAt: '2026-05-10', nursery: null }, 'nursery'],
+      [{ plantedAt: '2026-05-10', nursery: '   ' }, 'nursery'],
+      [{ plantedAt: '2026-05-10', nursery: 'v'.repeat(101) }, 'nursery']
     ])(
       'refuses the record %o on an item naming %s',
       async (boughtSeedling, field) => {
@@ -333,7 +341,9 @@ describe('batchRequestSchemas', () => {
       null,
       {},
       { plantedAt: '2026-05-10' },
-      { sownAtEstimated: false }
+      { sownAtEstimated: false },
+      { nursery: 'Vivero del barrio' },
+      { nursery: null }
     ])('accepts the bought-seedling change %o on an item', async (change) => {
       const req = buildRequest({
         body: {
@@ -350,7 +360,9 @@ describe('batchRequestSchemas', () => {
     it.each([
       [{ plantedAt: '2026-5-10' }, 'plantedAt'],
       [{ sownAtEstimated: null }, 'sownAtEstimated'],
-      [{ nursery: 'Local' }, 'nursery']
+      [{ price: '2' }, 'price'],
+      [{ nursery: '   ' }, 'nursery'],
+      [{ nursery: 'v'.repeat(101) }, 'nursery']
     ])(
       'refuses the bought-seedling change %o on an item naming %s',
       async (change, field) => {
@@ -361,6 +373,20 @@ describe('batchRequestSchemas', () => {
         expect(errors).toHaveProperty([`items.0.boughtSeedling.${field}`]);
       }
     );
+
+    it('refuses the arrival of an item', async () => {
+      const errors = await errorsOf(batchUpdatePlantInstancesRequest, {
+        items: [
+          {
+            id: validCropId1,
+            version: 0,
+            arrival: { arrivedAt: '2026-05-12' }
+          }
+        ]
+      });
+
+      expect(errors).toEqual({ 'items.0.arrival': 'Unknown field' });
+    });
 
     it('refuses a transplant history on an item', async () => {
       const errors = await errorsOf(batchUpdatePlantInstancesRequest, {
@@ -510,6 +536,12 @@ describe('batchRequestSchemas', () => {
               version: 1,
               reason: 'harvested',
               endedAt: '2026-09-15'
+            },
+            {
+              id: '1c2d3e4f-0000-4000-8000-000000000003',
+              version: 0,
+              reason: 'thinned',
+              endedAt: '2026-09-15'
             }
           ]
         }
@@ -556,26 +588,31 @@ describe('batchRequestSchemas', () => {
       expect(Object.keys(errors)).toEqual(['items.1.reason']);
     });
 
-    it('refuses an unknown reason', async () => {
-      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
-        items: [{ id: validCropId1, version: 0, reason: 'eaten' }]
-      });
-
-      expect(Object.keys(errors)).toEqual(['items.0.reason']);
-    });
-
-    it.each(['not_germinated', 'thinned'])(
-      'refuses an end day on an item removed as %s',
+    it.each(['eaten', 'handed_over'])(
+      'refuses the reason %s',
       async (reason) => {
         const errors = await errorsOf(batchRemovePlantInstancesRequest, {
-          items: [
-            { id: validCropId1, version: 0, reason, endedAt: '2026-09-15' }
-          ]
+          items: [{ id: validCropId1, version: 0, reason }]
         });
 
-        expect(Object.keys(errors)).toEqual(['items.0.endedAt']);
+        expect(Object.keys(errors)).toEqual(['items.0.reason']);
       }
     );
+
+    it('refuses an end day on an item removed as not_germinated', async () => {
+      const errors = await errorsOf(batchRemovePlantInstancesRequest, {
+        items: [
+          {
+            id: validCropId1,
+            version: 0,
+            reason: 'not_germinated',
+            endedAt: '2026-09-15'
+          }
+        ]
+      });
+
+      expect(Object.keys(errors)).toEqual(['items.0.endedAt']);
+    });
 
     it('refuses an end day on an item removed by mistake', async () => {
       const errors = await errorsOf(batchRemovePlantInstancesRequest, {
@@ -699,6 +736,61 @@ describe('batchRequestSchemas', () => {
       ).resolves.toBeUndefined();
     });
 
+    it.each([
+      [
+        'sown items',
+        batchPlacePlantInstancesRequest,
+        { bedId: validBedId },
+        { plantId: validPlantId, sownAt }
+      ],
+      ['update items', batchUpdatePlantInstancesRequest, {}, { version: 0 }]
+    ])(
+      'takes the confirmation of the sowing as an optional boolean on %s',
+      async (_case, request, top, item) => {
+        const body = {
+          ...top,
+          items: [
+            { id: validCropId1, ...item, sownHere: true },
+            { id: validCropId2, ...item, sownHere: false }
+          ]
+        };
+        const { res } = buildResponse();
+
+        const validation = runWithValidation(
+          request,
+          buildRequest({ body }),
+          res
+        );
+
+        await expect(validation).resolves.toBeUndefined();
+      }
+    );
+
+    it.each([
+      [
+        'sown items',
+        batchPlacePlantInstancesRequest,
+        { bedId: validBedId },
+        { plantId: validPlantId, sownAt }
+      ],
+      ['update items', batchUpdatePlantInstancesRequest, {}, { version: 0 }]
+    ])(
+      'rejects null as the confirmation of the sowing on %s',
+      async (_case, request, top, item) => {
+        const body = {
+          ...top,
+          items: [
+            { id: validCropId1, ...item, sownHere: true },
+            { id: validCropId2, ...item, sownHere: null }
+          ]
+        };
+
+        const errors = await errorsOf(request, body);
+
+        expect(Object.keys(errors)).toEqual(['items.1.sownHere']);
+      }
+    );
+
     it('accepts a corrected lot, a cleared lot and a germination day on update items', async () => {
       const req = buildRequest({
         body: {
@@ -731,6 +823,66 @@ describe('batchRequestSchemas', () => {
       expect(errors).toEqual({
         'items.1.holeId': 'cannot be changed after sowing'
       });
+    });
+  });
+
+  describe('handOverPlantInstancesRequest', () => {
+    const handedOverAt = '2026-05-12';
+    const item = (id = validCropId1): Record<string, unknown> => ({
+      id,
+      version: 0,
+      bedId: validBedId
+    });
+
+    it('accepts a day and items with and without a position', async () => {
+      const req = buildRequest({
+        body: {
+          handedOverAt,
+          items: [{ ...item(), position: { x: 10, y: 20 } }, item(validCropId2)]
+        }
+      });
+      const { res } = buildResponse();
+
+      await expect(
+        runWithValidation(handOverPlantInstancesRequest, req, res)
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['no day', { items: [item()] }, 'handedOverAt'],
+      [
+        'an instant as the day',
+        { handedOverAt: '2026-05-12T08:00:00Z', items: [item()] },
+        'handedOverAt'
+      ],
+      ['no items', { handedOverAt, items: [] }, 'items'],
+      [
+        'more items than the batch limit',
+        {
+          handedOverAt,
+          items: Array.from({ length: MAX_CROP_BATCH_ITEMS + 1 }, (_u, index) =>
+            item(
+              `${index.toString(16).padStart(8, '0')}-3333-4333-8333-333333333333`
+            )
+          )
+        },
+        'items'
+      ],
+      ['a repeated crop', { handedOverAt, items: [item(), item()] }, 'items'],
+      [
+        'an unknown field',
+        { handedOverAt, items: [item()], locationId: validBedId },
+        'locationId'
+      ],
+      [
+        'an unknown field in an item',
+        { handedOverAt, items: [{ ...item(), notes: 'x' }] },
+        'items.0.notes'
+      ]
+    ])('refuses %s', async (_label, body, field) => {
+      const errors = await errorsOf(handOverPlantInstancesRequest, body);
+
+      expect(errors).toHaveProperty([field]);
     });
   });
 });

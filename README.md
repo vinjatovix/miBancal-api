@@ -1,4 +1,4 @@
-# miBancal-api [![Version](https://img.shields.io/static/v1?label=Version&message=v2.3.1&color=blue)](https://semver.org) <!-- x-release-please-version -->
+# miBancal-api [![Version](https://img.shields.io/static/v1?label=Version&message=v2.4.0&color=blue)](https://semver.org) <!-- x-release-please-version -->
 
 REST API behind [miBancal](https://www.mibancal.app), an app to plan and run a vegetable garden: beds and their crops, a plant catalog with companion relations, a seed bank, reminders, and pest and disease risk alerts driven by each site's weather.
 
@@ -242,6 +242,7 @@ npm run test
 
 ```bash
 npm run check        # lint, typecheck, DI wiring and formatting, without tests
+npm run check:quiet  # every closing check, tests included, with short output
 npm run full-check   # format, lint, typecheck, build, circular dependencies and every test: run it before opening a PR
 ```
 

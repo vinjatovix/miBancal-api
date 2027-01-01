@@ -70,14 +70,21 @@ Feature: Dismiss the crop work of a bed left without crops
       | version | eq       | <version> |
 
     Examples:
-      | type          | outcome                    | status    | version |
-      | pruning       | is dismissed               | dismissed | 1       |
-      | treatment     | is dismissed               | dismissed | 1       |
-      | harvest       | is dismissed               | dismissed | 1       |
-      | watering      | stays to care for the soil | pending   | 0       |
-      | fertilization | stays for the next crop    | pending   | 0       |
-      | rotation      | stays for the next crop    | pending   | 0       |
-      | transplant    | stays for the next crop    | pending   | 0       |
+      | type            | outcome                    | status    | version |
+      | pruning         | is dismissed               | dismissed | 1       |
+      | treatment       | is dismissed               | dismissed | 1       |
+      | harvest         | is dismissed               | dismissed | 1       |
+      | staking         | is dismissed               | dismissed | 1       |
+      | watering        | stays to care for the soil | pending   | 0       |
+      | weeding         | stays to care for the soil | pending   | 0       |
+      | mulching        | stays to care for the soil | pending   | 0       |
+      | fertilization   | stays for the next crop    | pending   | 0       |
+      | rotation        | stays for the next crop    | pending   | 0       |
+      | transplant      | stays for the next crop    | pending   | 0       |
+      | soilPreparation | stays for the next crop    | pending   | 0       |
+      | sowing          | stays for the next crop    | pending   | 0       |
+      | prickingOut     | stays for the next crop    | pending   | 0       |
+      | thinning        | is dismissed               | dismissed | 1       |
 
   Scenario: Moving the only crop to another bed keeps the watering of the bed it left
     Given a pending watering reminder with id "5e000000-0000-4000-8000-000000003025" exists for the bed "North"
@@ -175,7 +182,11 @@ Feature: Dismiss the crop work of a bed left without crops
     When I transplant the crops "c1" on "2026-12-01" to bed "South" in a row from 50, 50 every 10 cm
     Then the response status code should be 200
     When the reminders consumer processes staged events
-    Then the stored reminder "5e000000-0000-4000-8000-000000003071" should be unchanged since it was seeded
+    Then the stored reminder "5e000000-0000-4000-8000-000000003071" should match:
+      | field   | operator | value   |
+      | bedId   | eq       | <South> |
+      | status  | eq       | pending |
+      | version | eq       | 1       |
 
   Scenario: A crop leaving a bed deleted in the meantime gives no reminder the emptying code
     Given a pending pruning reminder with id "5e000000-0000-4000-8000-000000003081" exists for the bed "North"
@@ -259,3 +270,14 @@ Feature: Dismiss the crop work of a bed left without crops
       | field          | operator | value      |
       | status         | eq       | dismissed  |
       | resolutionCode | eq       | bedEmptied |
+
+  Scenario: Removing the only crop as thinned keeps the bed thinning reminder pending
+    Given a pending thinning reminder with id "5e000000-0000-4000-8000-000000003211" exists for the bed "North"
+    And I use If-Match '"0"'
+    When I send a DELETE user request to "/api/v1/plant-instances/<c1>?reason=thinned"
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000003211" should match:
+      | field   | operator | value   |
+      | status  | eq       | pending |
+      | version | eq       | 0       |

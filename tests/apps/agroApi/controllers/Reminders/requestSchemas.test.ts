@@ -11,7 +11,7 @@ import {
   type RequestSchemas
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
 import { REMINDER_TYPES } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
-import { MAX_CROP_SET } from '../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderTarget.js';
+import { MAX_CROP_SET } from '../../../../../src/Contexts/Agro/shared/domain/cropSet.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import {
   buildRequest,
@@ -99,6 +99,12 @@ describe('reminder request schemas', () => {
     ])('accepts %s', async (_label, body) => {
       await expect(
         validate(createReminderRequest, { body })
+      ).resolves.toBeUndefined();
+    });
+
+    it.each(REMINDER_TYPES)('accepts a %s of a whole bed', async (type) => {
+      await expect(
+        validate(createReminderRequest, { body: { ...bedReminder, type } })
       ).resolves.toBeUndefined();
     });
 
@@ -309,9 +315,31 @@ describe('reminder request schemas', () => {
   });
 
   describe('listing', () => {
+    it('accepts one or both permissions', async () => {
+      await expect(
+        parsedQuery({ query: { filter: { permission: { eq: 'editor' } } } })
+      ).resolves.toMatchObject({ filter: { permission: { eq: 'editor' } } });
+      await expect(
+        parsedQuery({
+          query: { filter: { permission: { in: 'owner,editor' } } }
+        })
+      ).resolves.toMatchObject({
+        filter: { permission: { in: ['owner', 'editor'] } }
+      });
+    });
+
+    it('refuses an unknown permission', async () => {
+      const errors = await errorsOf(listRemindersRequest, {
+        query: { filter: { permission: { eq: 'viewer' } } }
+      });
+
+      expect(Object.keys(errors)).toEqual(['filter.permission.eq']);
+    });
+
     it.each([
       ['status', { eq: 'pending' }],
       ['type', { in: 'watering,pruning' }],
+      ['type', { in: 'sowing,thinning,prickingOut,soilPreparation' }],
       ['bedId', { eq: BED_ID }],
       ['plantInstanceIds', { has: CROP_ID }],
       ['plantInstanceIds', { hasAny: `${CROP_ID},${OTHER_CROP_ID}` }],
@@ -351,6 +379,16 @@ describe('reminder request schemas', () => {
       });
 
       expect(errors).toHaveProperty([`filter.${field}.${operator}`]);
+    });
+
+    it('refuses a range of due days that starts after it ends', async () => {
+      const errors = await errorsOf(listRemindersRequest, {
+        query: {
+          filter: { scheduledDate: { gte: '2026-12-07', lte: '2026-12-01' } }
+        }
+      });
+
+      expect(Object.keys(errors)).toEqual(['filter.scheduledDate']);
     });
 
     it('refuses a crop filter item that is not a UUID', async () => {
@@ -431,6 +469,7 @@ describe('reminder request schemas', () => {
       ],
       ['a reschedule', { scheduledDate: '2026-12-09' }],
       ['a new type', { type: 'pruning' }],
+      ['a change into a sowing', { type: 'sowing' }],
       ['new notes', { notes: 'Use rain water' }],
       ['cleared notes', { notes: null }]
     ])('accepts %s', async (_label, body) => {

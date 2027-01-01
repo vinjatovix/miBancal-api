@@ -30,6 +30,7 @@ import {
   DBClientFactory,
   DBConfigFactory
 } from '../../shared/infrastructure/persistence/index.js';
+import { type AbortableWait, waitUnlessAborted } from './abortableWait.js';
 import {
   getConsumerConfig,
   type ConsumerConfig
@@ -39,6 +40,13 @@ import {
   type ConsumerContainer,
   type CreateConsumerContainerDeps
 } from './container.js';
+import { type JoinOutcome, joinWithRetry } from './joinWithRetry.js';
+import {
+  KafkaReading,
+  type OnDefinitiveStop,
+  type ScheduleDelay,
+  scheduleWithSetTimeout
+} from './KafkaReading.js';
 import {
   PeriodicTask,
   type ScheduleInterval,
@@ -58,6 +66,14 @@ type RoutingDependencies = {
   retryContext: RetryContext;
 };
 
+type KafkaClients = {
+  consumer: Consumer;
+  retryProducer: Producer;
+  reading: KafkaReading;
+  messagePublisher: MessagePublisher;
+  routing: RoutingDependencies;
+};
+
 type MessageContext = {
   topic: string;
   key: string;
@@ -67,19 +83,20 @@ type MessageContext = {
   now: Date;
 };
 
-export type ScheduleDelay = (callback: () => void, delayMs: number) => void;
-
 export type ConsumerWorkerAppDependencies = {
   logger: AppLogger;
+  onDefinitiveStop: OnDefinitiveStop;
   connect?: () => Promise<MongoClient>;
   buildContainer?: (deps: CreateConsumerContainerDeps) => ConsumerContainer;
   consumerConfig?: ConsumerConfig;
   scheduleDelay?: ScheduleDelay;
   scheduleInterval?: ScheduleInterval;
+  waitBetweenAttempts?: AbortableWait;
 };
 
 export class ConsumerWorkerApp {
   private readonly logger: AppLogger;
+  private readonly onDefinitiveStop: OnDefinitiveStop;
   private readonly connect: () => Promise<MongoClient>;
   private readonly buildContainer: (
     deps: CreateConsumerContainerDeps
@@ -87,22 +104,28 @@ export class ConsumerWorkerApp {
   private readonly consumerConfig: ConsumerConfig;
   private readonly scheduleDelay: ScheduleDelay;
   private readonly scheduleInterval: ScheduleInterval;
+  private readonly waitBetweenAttempts: AbortableWait;
+  private readonly startAbort = new AbortController();
 
   private client?: MongoClient;
   private consumer?: Consumer;
+  private reading?: KafkaReading;
   private retryProducer?: Producer;
   private heartbeatGauge?: DependencyHeartbeatGauge;
   private periodicTasks: PeriodicTask[] = [];
 
   constructor({
     logger,
+    onDefinitiveStop,
     connect,
     buildContainer,
     consumerConfig,
     scheduleDelay,
-    scheduleInterval
+    scheduleInterval,
+    waitBetweenAttempts = waitUnlessAborted
   }: ConsumerWorkerAppDependencies) {
     this.logger = logger;
+    this.onDefinitiveStop = onDefinitiveStop;
     this.connect =
       connect ??
       (() =>
@@ -112,72 +135,25 @@ export class ConsumerWorkerApp {
         ));
     this.buildContainer = buildContainer ?? createConsumerContainer;
     this.consumerConfig = consumerConfig ?? getConsumerConfig();
-    this.scheduleDelay =
-      scheduleDelay ??
-      ((callback, delayMs) => {
-        setTimeout(callback, delayMs);
-      });
+    this.scheduleDelay = scheduleDelay ?? scheduleWithSetTimeout;
     this.scheduleInterval = scheduleInterval ?? scheduleWithSetInterval;
+    this.waitBetweenAttempts = waitBetweenAttempts;
   }
 
   public async start(): Promise<void> {
-    this.client = await this.connect();
-    const container = this.buildContainer({
-      db: this.client.db(),
-      client: this.client,
-      logger: this.logger,
-      consumerConfig: this.consumerConfig
-    });
-    const heartbeatGauge = container.resolve('dependencyHeartbeatGauge');
-    this.heartbeatGauge = heartbeatGauge;
-    heartbeatGauge.start();
-    trackMongoHeartbeats(this.client, heartbeatGauge);
-
-    await this.assertClaimsOutliveTopicRetention(
-      container.resolve('processedEventsRepository')
-    );
-
-    this.consumer = container.resolve('kafkaConsumer');
-    this.retryProducer = container.resolve('kafkaRetryProducer');
-    const messagePublisher = container.resolve('messagePublisher');
-    const routing: RoutingDependencies = {
-      dispatcher: container.resolve('consumerDispatcher'),
-      retryRouter: container.resolve('retryRouter'),
-      delayGate: container.resolve('delayGate'),
-      retryContext: container.resolve('retryContext')
-    };
-
-    await this.retryProducer.connect();
-    await this.ensureRetryTopics(messagePublisher);
-
-    await this.consumer.connect();
-    this.logger.info('Kafka consumer connected');
-
-    const topics = this.subscriptionTopics();
-    // Only for a partition whose saved position is missing or already deleted:
-    // starting at its end would skip, with no error, what was published while
-    // the worker was stopped.
-    await this.consumer.subscribe({ topics, fromBeginning: true });
-    this.logger.info('Kafka consumer subscribed', { topics });
-
-    this.consumer.on(this.consumer.events.HEARTBEAT, () => {
-      heartbeatGauge.heartbeat('kafka');
-    });
-    const consumerGroupMetrics = container.resolve('consumerGroupMetrics');
-    this.consumer.on(this.consumer.events.GROUP_JOIN, () => {
-      consumerGroupMetrics.groupJoined();
-    });
-    await this.consumer.run({
-      eachBatchAutoResolve: false,
-      eachBatch: (payload) => this.processBatch(payload, routing)
-    });
+    const container = await this.openDatabase();
+    if (!container) return;
 
     this.startPeriodicTasks(container);
 
-    this.logger.info('Consumer worker started; listening for domain events');
+    const outcome = await this.joinConsumerGroup(container);
+    if (outcome === 'joined') {
+      this.logger.info('Consumer worker started; listening for domain events');
+    }
   }
 
   public async stop(): Promise<void> {
+    this.startAbort.abort();
     this.heartbeatGauge?.stop();
     try {
       await Promise.all(this.periodicTasks.map((task) => task.stop()));
@@ -196,6 +172,117 @@ export class ConsumerWorkerApp {
         this.logger.info('Consumer worker database connection closed');
       }
     }
+  }
+
+  private async openDatabase(): Promise<ConsumerContainer | undefined> {
+    const client = await this.connect();
+    if (this.startAbort.signal.aborted) {
+      await client.close();
+      return undefined;
+    }
+
+    this.client = client;
+    const container = this.buildContainer({
+      db: client.db(),
+      client,
+      logger: this.logger,
+      consumerConfig: this.consumerConfig
+    });
+    this.heartbeatGauge = container.resolve('dependencyHeartbeatGauge');
+    this.heartbeatGauge.start();
+    trackMongoHeartbeats(client, this.heartbeatGauge);
+
+    await this.assertClaimsOutliveTopicRetention(
+      container.resolve('processedEventsRepository')
+    );
+
+    return this.startAbort.signal.aborted ? undefined : container;
+  }
+
+  private async joinConsumerGroup(
+    container: ConsumerContainer
+  ): Promise<JoinOutcome> {
+    const consumer = container.resolve('kafkaConsumer');
+    const retryProducer = container.resolve('kafkaRetryProducer');
+    const reading = new KafkaReading({
+      consumer,
+      heartbeatGauge: container.resolve('dependencyHeartbeatGauge'),
+      consumerGroupMetrics: container.resolve('consumerGroupMetrics'),
+      onDefinitiveStop: this.onDefinitiveStop,
+      scheduleDelay: this.scheduleDelay
+    });
+    this.consumer = consumer;
+    this.retryProducer = retryProducer;
+    this.reading = reading;
+
+    const clients: KafkaClients = {
+      consumer,
+      retryProducer,
+      reading,
+      messagePublisher: container.resolve('messagePublisher'),
+      routing: {
+        dispatcher: container.resolve('consumerDispatcher'),
+        retryRouter: container.resolve('retryRouter'),
+        delayGate: container.resolve('delayGate'),
+        retryContext: container.resolve('retryContext')
+      }
+    };
+
+    return joinWithRetry({
+      attempt: () => this.attemptToJoin(clients),
+      disconnect: async () => {
+        try {
+          await consumer.disconnect();
+        } finally {
+          await retryProducer.disconnect();
+        }
+      },
+      logger: this.logger,
+      signal: this.startAbort.signal,
+      wait: this.waitBetweenAttempts
+    });
+  }
+
+  private async attemptToJoin(clients: KafkaClients): Promise<void> {
+    const steps = [
+      () => clients.retryProducer.connect(),
+      () => this.ensureRetryTopics(clients.messagePublisher),
+      () => this.connectConsumer(clients.consumer),
+      () => this.subscribe(clients.consumer),
+      () => this.runUntilJoined(clients)
+    ];
+
+    for (const step of steps) {
+      if (this.startAbort.signal.aborted) return;
+      await step();
+    }
+  }
+
+  private async connectConsumer(consumer: Consumer): Promise<void> {
+    await consumer.connect();
+    this.logger.info('Kafka consumer connected');
+  }
+
+  private async subscribe(consumer: Consumer): Promise<void> {
+    const topics = this.subscriptionTopics();
+    // Only for a partition whose saved position is missing or already deleted:
+    // starting at its end would skip, with no error, what was published while
+    // the worker was stopped.
+    await consumer.subscribe({ topics, fromBeginning: true });
+    this.logger.info('Kafka consumer subscribed', { topics });
+  }
+
+  private async runUntilJoined({
+    consumer,
+    reading,
+    routing
+  }: KafkaClients): Promise<void> {
+    const joined = reading.nextJoin();
+    await consumer.run({
+      eachBatchAutoResolve: false,
+      eachBatch: (payload) => this.processBatch(payload, routing)
+    });
+    await joined;
   }
 
   /**
@@ -413,12 +500,13 @@ export class ConsumerWorkerApp {
     remainingMs: number
   ): void {
     const consumer = this.consumer;
-    if (!consumer) {
+    const reading = this.reading;
+    if (!consumer || !reading) {
       return;
     }
     consumer.pause([{ topic, partitions: [partition] }]);
     consumer.seek({ topic, partition, offset });
-    this.scheduleDelay(() => {
+    reading.resumeAfter(() => {
       consumer.resume([{ topic, partitions: [partition] }]);
     }, remainingMs);
   }

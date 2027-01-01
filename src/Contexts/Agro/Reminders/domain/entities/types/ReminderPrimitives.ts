@@ -19,6 +19,8 @@ export type ReminderPrimitives = {
   resolvedAt?: Date;
   dismissedReason?: string;
   notes?: string;
+  /** Someone other than the creator wrote the current notes. */
+  notesByOther?: true;
   origin: ReminderOrigin;
   anomalySlug?: string;
   cause?: ReminderCausePrimitives;

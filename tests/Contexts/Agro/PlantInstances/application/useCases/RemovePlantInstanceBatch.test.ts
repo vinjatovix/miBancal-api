@@ -10,11 +10,13 @@ import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/applic
 import { createUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import type { EventBus } from '../../../../../../src/Contexts/shared/application/eventBus/index.js';
 import {
+  DomainConflictException,
   DomainNotFoundException,
   DomainStaleVersionException,
   InvalidArgumentException
 } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { DomainEvent } from '../../../../../../src/Contexts/shared/domain/events/index.js';
+import { CalendarDate } from '../../../../../../src/shared/domain/value-objects/CalendarDate.js';
 import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
 import { random } from '../../../../shared/fixtures/random.js';
 import { BedRepositoryMock } from '../../../Beds/__mocks__/BedRepositoryMock.js';
@@ -22,10 +24,12 @@ import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
+import { CropStartLogMock } from '../../__mocks__/CropStartLogMock.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
+import { ThinningLogMock } from '../../__mocks__/ThinningLogMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
-const BY_MISTAKE = { reason: CropEndReason.MISTAKE };
+const BY_MISTAKE = { reason: CropEndReason.MISTAKE } as const;
 
 describe('RemovePlantInstanceBatch', () => {
   let bedRepository: BedRepositoryMock;
@@ -33,6 +37,8 @@ describe('RemovePlantInstanceBatch', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let unitOfWork: UnitOfWorkMock;
   let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let cropStartLog: CropStartLogMock;
+  let thinningLog: ThinningLogMock;
   let useCase: RemovePlantInstanceBatch;
 
   const user: UserSessionInfo = {
@@ -49,6 +55,8 @@ describe('RemovePlantInstanceBatch', () => {
     unitOfWork = new UnitOfWorkMock();
     publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
     const eventBus: EventBus = { publish, subscribe: jest.fn() };
+    cropStartLog = new CropStartLogMock();
+    thinningLog = new ThinningLogMock();
 
     useCase = new RemovePlantInstanceBatch({
       gardenAccess: gardenAccessOver({
@@ -58,7 +66,10 @@ describe('RemovePlantInstanceBatch', () => {
       bedRepository,
       plantInstanceRepository,
       unitOfWork,
-      eventBus
+      eventBus,
+      cropStartLog,
+      thinningLog,
+      clock: () => new Date()
     });
   });
 
@@ -416,7 +427,7 @@ describe('RemovePlantInstanceBatch', () => {
         CropEndReason.HARVESTED,
         CropEndReason.DEAD,
         CropEndReason.MISTAKE
-      ];
+      ] as const;
       const updateWithDiff = unitOfWork.trace(
         'updateWithDiff',
         plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
@@ -489,6 +500,196 @@ describe('RemovePlantInstanceBatch', () => {
           events.map((event) => event.aggregateId)
         )
       ).toEqual([cropIds, cropIds]);
+    });
+  });
+
+  it('takes out of the log at once the confirmed crops removed as a mistake', async () => {
+    const bed = BedFactory.fromUser(user);
+    bedRepository.addToStorage(bed);
+    const [mistaken, harvested, unconfirmed] = [true, true, false].map(
+      (confirmed) => {
+        const crop = PlantInstanceMother.create({
+          userId: createUserId(user.id),
+          bedId: bed.id,
+          ...(confirmed && { sownHere: true })
+        });
+        plantInstanceRepository.addToStorage(crop);
+
+        return crop;
+      }
+    );
+    const follow = unitOfWork.trace(
+      'follow',
+      cropStartLog.follow.bind(cropStartLog)
+    );
+    jest.spyOn(cropStartLog, 'follow').mockImplementation(follow);
+
+    await useCase.execute(
+      {
+        items: [
+          { id: mistaken!.id, version: 0, ...BY_MISTAKE },
+          { id: harvested!.id, version: 0, reason: CropEndReason.HARVESTED },
+          { id: unconfirmed!.id, version: 0, ...BY_MISTAKE }
+        ]
+      },
+      user
+    );
+
+    expect(unitOfWork.tracedCalls).toMatchObject([{ insideUnit: true }]);
+    expect(
+      cropStartLog.reports.map(({ crops }) => crops.map(({ cropId }) => cropId))
+    ).toEqual([[mistaken!.id]]);
+  });
+
+  it('ends in the log only the plantings removed as a mistake', async () => {
+    const bed = BedFactory.fromUser(user);
+    bedRepository.addToStorage(bed);
+    const endings = [
+      CropEndReason.MISTAKE,
+      CropEndReason.HARVESTED,
+      CropEndReason.DEAD,
+      CropEndReason.NOT_GERMINATED,
+      CropEndReason.THINNED
+    ] as const;
+    const crops = endings.map((reason) => {
+      const crop = PlantInstanceMother.boughtSeedling(
+        { plantedAt: '2026-05-10', sownAt: '2026-03-25' },
+        { userId: createUserId(user.id), bedId: bed.id }
+      );
+      plantInstanceRepository.addToStorage(crop);
+
+      return { crop, reason };
+    });
+
+    await useCase.execute(
+      {
+        items: crops.map(({ crop, reason }) => ({
+          id: crop.id,
+          version: 0,
+          reason
+        }))
+      },
+      user
+    );
+
+    expect(cropStartLog.reports.map((report) => report.crops)).toMatchObject([
+      [
+        {
+          cropId: crops[0]!.crop.id,
+          before: { type: 'seedlingPlanting' },
+          after: undefined
+        }
+      ]
+    ]);
+    expect(cropStartLog.reports[0]?.crops).toHaveLength(1);
+  });
+
+  describe('thinning log', () => {
+    it('records only thinned crops in the thinning log, inside the unit of work', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const [thinned1, harvested, thinned2] = [0, 1, 2].map(() => {
+        const crop = PlantInstanceMother.create({
+          userId: createUserId(user.id),
+          bedId: bed.id
+        });
+        plantInstanceRepository.addToStorage(crop);
+        return crop;
+      });
+      const record = unitOfWork.trace(
+        'record',
+        thinningLog.record.bind(thinningLog)
+      );
+      jest.spyOn(thinningLog, 'record').mockImplementation(record);
+
+      await useCase.execute(
+        {
+          items: [
+            {
+              id: thinned1!.id,
+              version: 0,
+              reason: CropEndReason.THINNED,
+              endedAt: '2026-06-10'
+            },
+            { id: harvested!.id, version: 0, reason: CropEndReason.HARVESTED },
+            {
+              id: thinned2!.id,
+              version: 0,
+              reason: CropEndReason.THINNED,
+              endedAt: '2026-06-11'
+            }
+          ]
+        },
+        user
+      );
+
+      expect(unitOfWork.tracedCalls).toMatchObject([{ insideUnit: true }]);
+      expect(thinningLog.reports).toMatchObject([
+        {
+          ownerId: user.id,
+          actor: user.username,
+          bedId: bed.id,
+          crops: [
+            {
+              id: thinned1!.id,
+              endedAt: CalendarDate.parse('2026-06-10', 'endedAt')
+            },
+            {
+              id: thinned2!.id,
+              endedAt: CalendarDate.parse('2026-06-11', 'endedAt')
+            }
+          ]
+        }
+      ]);
+    });
+
+    it('does not call the thinning log when no items are thinned', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const crop = PlantInstanceMother.create({
+        userId: createUserId(user.id),
+        bedId: bed.id
+      });
+      plantInstanceRepository.addToStorage(crop);
+
+      await useCase.execute(
+        {
+          items: [{ id: crop.id, version: 0, reason: CropEndReason.HARVESTED }]
+        },
+        user
+      );
+
+      expect(thinningLog.reports).toEqual([]);
+    });
+
+    it('fails with the thinning log and announces nothing', async () => {
+      const bed = BedFactory.fromUser(user);
+      bedRepository.addToStorage(bed);
+      const crop = PlantInstanceMother.create({
+        userId: createUserId(user.id),
+        bedId: bed.id
+      });
+      plantInstanceRepository.addToStorage(crop);
+      const failure = new DomainConflictException('busy');
+      jest.spyOn(thinningLog, 'record').mockRejectedValue(failure);
+
+      await expect(
+        useCase.execute(
+          {
+            items: [
+              {
+                id: crop.id,
+                version: 0,
+                reason: CropEndReason.THINNED,
+                endedAt: '2026-06-10'
+              }
+            ]
+          },
+          user
+        )
+      ).rejects.toBe(failure);
+
+      expect(publish).not.toHaveBeenCalled();
     });
   });
 });

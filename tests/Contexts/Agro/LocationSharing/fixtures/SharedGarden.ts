@@ -58,13 +58,7 @@ export class SharedGarden {
   readonly editorsOwn = this.addLocation(this.editor, 'Huerta de la editora');
 
   constructor() {
-    this.locationAccessRepository.addToStorage(
-      LocationAccessMother.create({
-        locationId: this.shared.id,
-        ownerId: createUserId(this.owner.id),
-        editorId: createUserId(this.editor.id)
-      })
-    );
+    this.share(this.shared, this.editor);
   }
 
   addLocation(owner: UserSessionInfo, name: string): Location {
@@ -100,6 +94,42 @@ export class SharedGarden {
     this.plantInstanceRepository.addToStorage(crop);
 
     return crop;
+  }
+
+  /** A crop that stood in each bed in turn; `days` are those of its moves. */
+  addMovedCrop(
+    beds: readonly Bed[],
+    days: readonly string[],
+    overrides: Partial<PlantInstanceProps> = {}
+  ): PlantInstance {
+    const crop = PlantInstanceMother.withTransplants(
+      beds.map(({ id }) => createBedId(id)),
+      days,
+      { userId: createUserId(this.owner.id), ...overrides }
+    );
+    this.plantInstanceRepository.addToStorage(crop);
+
+    return crop;
+  }
+
+  addDeletedBed(location: Location): Bed {
+    const bed = BedFactory.randomDeleted({
+      userId: location.userId,
+      locationId: location.id
+    });
+    this.bedRepository.addToStorage(bed);
+
+    return bed;
+  }
+
+  share(location: Location, editor: UserSessionInfo): void {
+    this.locationAccessRepository.addToStorage(
+      LocationAccessMother.create({
+        locationId: location.id,
+        ownerId: location.userId,
+        editorId: createUserId(editor.id)
+      })
+    );
   }
 
   addSeedLot(owner: UserSessionInfo): SeedLot {

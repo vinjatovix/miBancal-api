@@ -198,4 +198,48 @@ describe('request logger middleware', () => {
       expect(logger.info).not.toHaveBeenCalled();
     });
   });
+
+  describe('the health check', () => {
+    const healthCheck = (response?: FakeResponse): ReturnType<typeof handle> =>
+      handle(
+        buildFakeRequest({
+          path: '/api/v1/health',
+          routePath: '/api/v1/health'
+        }),
+        response
+      );
+
+    it('should log nothing when it passes and hand the request on', () => {
+      const { logger, next, response } = healthCheck();
+
+      response.emit('finish');
+      response.emit('close');
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(logger.info).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it.each([400, 503])('should log one that answers %i', (statusCode) => {
+      const { logger, response } = healthCheck(
+        buildFakeResponse({ statusCode })
+      );
+
+      response.emit('finish');
+
+      expect(logger.info).toHaveBeenCalledTimes(1);
+      expect(logger.info.mock.calls[0]?.[1]?.[STATUS_CODE]).toBe(statusCode);
+    });
+
+    it('should log one that is aborted', () => {
+      const { logger, response } = healthCheck(
+        buildFakeResponse({ writableEnded: false })
+      );
+
+      response.emit('close');
+
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn.mock.calls[0]?.[0]).toBe(REQUEST_ABORTED);
+    });
+  });
 });

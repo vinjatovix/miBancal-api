@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from '../../../../../src/Contexts/Agro/Reminders/domain/systemActor.js';
 import {
   PASSWORDS_DO_NOT_MATCH_MESSAGE,
   RegisterUserLocal,
@@ -293,6 +294,15 @@ describe('RegisterUserLocal', () => {
       ).resolves.toBeUndefined();
 
       notifier.assertNothingSent();
+    });
+
+    it('should refuse the name that the app signs with as one already taken', async () => {
+      await expect(
+        registerUser.run({
+          ...RegisterUserRequestMother.random(),
+          username: SYSTEM_ACTOR
+        })
+      ).rejects.toThrow(USERNAME_TAKEN_MESSAGE);
     });
 
     it('should refuse a username taken between the check and the insert', async () => {

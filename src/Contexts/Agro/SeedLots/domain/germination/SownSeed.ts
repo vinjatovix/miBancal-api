@@ -3,7 +3,7 @@
  * module needs, kept local so the lot module does not reach into the crops.
  */
 export type SownSeedEndReason =
-  'harvested' | 'dead' | 'not_germinated' | 'thinned';
+  'harvested' | 'dead' | 'not_germinated' | 'thinned' | 'handed_over';
 
 /** One crop sown from a lot, as the germination ratio reads it; days are `YYYY-MM-DD`. */
 export type SownSeed = {

@@ -40,20 +40,28 @@ const errorsOf = async (
   return (error as HttpError).errors ?? {};
 };
 
-const parsedQuery = async <S extends RequestSchemas>(
-  schemas: S,
+const validated = async (
+  schemas: RequestSchemas,
   parts: RequestParts
-): Promise<unknown> => {
+): Promise<Record<string, unknown>> => {
   const { res } = buildResponse();
 
   await expect(
     runWithValidation(schemas, buildRequest(parts), res)
   ).resolves.toBeUndefined();
 
-  const validated: Record<string, unknown> = getValidatedRequest(res, schemas);
-
-  return validated.query;
+  return getValidatedRequest(res, schemas);
 };
+
+const parsedQuery = async (
+  schemas: RequestSchemas,
+  parts: RequestParts
+): Promise<unknown> => (await validated(schemas, parts)).query;
+
+const parsedBody = async (
+  schemas: RequestSchemas,
+  parts: RequestParts
+): Promise<unknown> => (await validated(schemas, parts)).body;
 
 const UNKNOWN_FIELD = 'Unknown field';
 const CROP_ID = '0b5d1c3e-8f1a-4c2b-9d3e-7a6b5c4d3e2f';
@@ -99,7 +107,7 @@ describe('plant instance request schemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants', 'arrival'])(
       'refuses the %s field',
       async (field) => {
         const errors = await errorsOf(placePlantInstanceRequest, {
@@ -153,7 +161,7 @@ describe('plant instance request schemas', () => {
       }
     );
 
-    it.each(['plantedAt', 'transplantedAt', 'transplants'])(
+    it.each(['plantedAt', 'transplantedAt', 'transplants', 'arrival'])(
       'refuses the %s field',
       async (field) => {
         const errors = await errorsOf(updatePlantInstanceRequest, {
@@ -179,6 +187,56 @@ describe('plant instance request schemas', () => {
         })
       ).resolves.toBeUndefined();
     });
+
+    it.each([
+      [
+        'a placement with true',
+        placePlantInstanceRequest,
+        { body: sowing },
+        true
+      ],
+      [
+        'a placement with false',
+        placePlantInstanceRequest,
+        { body: sowing },
+        false
+      ],
+      [
+        'an update with true',
+        updatePlantInstanceRequest,
+        { params, body: {} },
+        true
+      ],
+      [
+        'an update with false',
+        updatePlantInstanceRequest,
+        { params, body: {} },
+        false
+      ]
+    ])('accepts sownHere in %s', async (_desc, request, valid, sownHere) => {
+      await expect(
+        validate(request, { ...valid, body: { ...valid.body, sownHere } })
+      ).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['a placement', placePlantInstanceRequest, { body: sowing }, null],
+      ['a placement', placePlantInstanceRequest, { body: sowing }, 'true'],
+      ['a placement', placePlantInstanceRequest, { body: sowing }, 1],
+      ['an update', updatePlantInstanceRequest, { params, body: {} }, null],
+      ['an update', updatePlantInstanceRequest, { params, body: {} }, 'true'],
+      ['an update', updatePlantInstanceRequest, { params, body: {} }, 1]
+    ])(
+      'refuses sownHere as %p in %s',
+      async (_case, request, valid, sownHere) => {
+        const errors = await errorsOf(request, {
+          ...valid,
+          body: { ...valid.body, sownHere }
+        });
+
+        expect(Object.keys(errors)).toEqual(['sownHere']);
+      }
+    );
 
     it.each(['seedLotId', 'holeId'])(
       'refuses a %s that is not a UUID when sowing',
@@ -265,11 +323,11 @@ describe('plant instance request schemas', () => {
       const errors = await errorsOf(placePlantInstanceRequest, {
         body: {
           ...sowing,
-          boughtSeedling: { plantedAt: '2026-05-10', nursery: 'Local' }
+          boughtSeedling: { plantedAt: '2026-05-10', price: '2' }
         }
       });
 
-      expect(errors).toEqual({ 'boughtSeedling.nursery': UNKNOWN_FIELD });
+      expect(errors).toEqual({ 'boughtSeedling.price': UNKNOWN_FIELD });
     });
 
     it('refuses a cleared record', async () => {
@@ -278,6 +336,66 @@ describe('plant instance request schemas', () => {
       });
 
       expect(errors).toHaveProperty(['boughtSeedling']);
+    });
+  });
+
+  describe('nursery name of a bought seedling', () => {
+    const params = { id: cropId };
+    const recordOf = (nursery: unknown) => ({
+      plantedAt: '2026-05-10',
+      nursery
+    });
+    const placing = (nursery: unknown): RequestParts => ({
+      body: {
+        ...placement,
+        sownAt: '2026-03-25',
+        boughtSeedling: recordOf(nursery)
+      }
+    });
+    const updating = (nursery: unknown): RequestParts => ({
+      params,
+      body: { boughtSeedling: recordOf(nursery) }
+    });
+
+    it('trims the name on a placement', async () => {
+      await expect(
+        parsedBody(placePlantInstanceRequest, placing('  Vivero del barrio '))
+      ).resolves.toHaveProperty('boughtSeedling.nursery', 'Vivero del barrio');
+    });
+
+    it('trims the name on an update', async () => {
+      await expect(
+        parsedBody(updatePlantInstanceRequest, updating('  Vivero del barrio '))
+      ).resolves.toHaveProperty('boughtSeedling.nursery', 'Vivero del barrio');
+    });
+
+    it.each(['v'.repeat(101), '', '   '])(
+      'refuses the name "%s" on a placement and on an update',
+      async (nursery) => {
+        const placed = await errorsOf(
+          placePlantInstanceRequest,
+          placing(nursery)
+        );
+        const updated = await errorsOf(
+          updatePlantInstanceRequest,
+          updating(nursery)
+        );
+
+        expect(Object.keys(placed)).toEqual(['boughtSeedling.nursery']);
+        expect(Object.keys(updated)).toEqual(['boughtSeedling.nursery']);
+      }
+    );
+
+    it('accepts a cleared name on an update', async () => {
+      await expect(
+        parsedBody(updatePlantInstanceRequest, updating(null))
+      ).resolves.toHaveProperty('boughtSeedling.nursery', null);
+    });
+
+    it('refuses a cleared name on a placement', async () => {
+      const errors = await errorsOf(placePlantInstanceRequest, placing(null));
+
+      expect(Object.keys(errors)).toEqual(['boughtSeedling.nursery']);
     });
   });
 
@@ -323,10 +441,10 @@ describe('plant instance request schemas', () => {
     it('refuses an unknown field inside the change', async () => {
       const errors = await errorsOf(updatePlantInstanceRequest, {
         params,
-        body: { boughtSeedling: { nursery: 'Local' } }
+        body: { boughtSeedling: { price: '2' } }
       });
 
-      expect(errors).toEqual({ 'boughtSeedling.nursery': UNKNOWN_FIELD });
+      expect(errors).toEqual({ 'boughtSeedling.price': UNKNOWN_FIELD });
     });
   });
 
@@ -425,7 +543,8 @@ describe('plant instance request schemas', () => {
       [{ reason: 'dead' }],
       [{ reason: 'mistake' }],
       [{ reason: 'not_germinated' }],
-      [{ reason: 'thinned' }]
+      [{ reason: 'thinned' }],
+      [{ reason: 'thinned', endedAt: '2026-09-15' }]
     ])('accepts %p', async (query) => {
       await expect(
         parsedQuery(deletePlantInstanceRequest, removal(query))
@@ -438,14 +557,17 @@ describe('plant instance request schemas', () => {
       expect(Object.keys(errors)).toEqual(['reason']);
     });
 
-    it('refuses an unknown reason', async () => {
-      const errors = await errorsOf(
-        deletePlantInstanceRequest,
-        removal({ reason: 'eaten' })
-      );
+    it.each(['eaten', 'handed_over'])(
+      'refuses the reason %s',
+      async (reason) => {
+        const errors = await errorsOf(
+          deletePlantInstanceRequest,
+          removal({ reason })
+        );
 
-      expect(Object.keys(errors)).toEqual(['reason']);
-    });
+        expect(Object.keys(errors)).toEqual(['reason']);
+      }
+    );
 
     it.each(MALFORMED_DAYS)('refuses the end day %p', async (endedAt) => {
       const errors = await errorsOf(
@@ -456,7 +578,7 @@ describe('plant instance request schemas', () => {
       expect(Object.keys(errors)).toEqual(['endedAt']);
     });
 
-    it.each(['mistake', 'not_germinated', 'thinned'])(
+    it.each(['mistake', 'not_germinated'])(
       'refuses an end day with the reason %s',
       async (reason) => {
         const errors = await errorsOf(
@@ -531,6 +653,7 @@ describe('plant instance request schemas', () => {
       'mistake',
       'not_germinated',
       'thinned',
+      'handed_over',
       'transplanted'
     ])('accepts the end reason %s', async (reason) => {
       await expect(
@@ -573,6 +696,16 @@ describe('plant instance request schemas', () => {
           }
         },
         'filter.occupiedOn.gte'
+      ],
+      [
+        'a range that starts after it ends',
+        {
+          filter: {
+            bedId: { eq: CROP_ID },
+            occupiedOn: { gte: '2026-12-31', lte: '2026-01-01' }
+          }
+        },
+        'filter.occupiedOn'
       ],
       [
         'an unknown end reason',

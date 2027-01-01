@@ -45,6 +45,9 @@ describe('RemoveCropsOnBedDeletedConsumer', () => {
       claim,
       has,
       count: jest.fn().mockResolvedValue(0),
+      claimAll: jest.fn(),
+      hasAll: jest.fn(),
+      findClaimed: jest.fn(),
       claimTtlSeconds: jest.fn()
     };
     const plantInstanceRepository = {

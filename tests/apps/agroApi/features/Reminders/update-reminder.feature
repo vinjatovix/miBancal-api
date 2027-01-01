@@ -192,3 +192,84 @@ Feature: Reschedule or correct a pending care task
       | version | eq       | 1     |
       | notes   | absent   |       |
     And the stored reminder "5e000000-0000-4000-8000-000000000321" should hold the crops "c2" in order
+
+  Scenario Outline: Change a reminder of <target> into a <type>
+    Given a crop exists in the bed
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000321" exists for the <target>
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000321" with body
+      """
+      { "type": "<type>" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored reminder "5e000000-0000-4000-8000-000000000321" should match:
+      | field  | operator | value   |
+      | type   | eq       | <type>  |
+      | status | eq       | pending |
+
+    Examples:
+      | type            | target |
+      | weeding         | bed    |
+      | weeding         | crop   |
+      | mulching        | bed    |
+      | mulching        | crop   |
+      | staking         | bed    |
+      | staking         | crop   |
+      | soilPreparation | bed    |
+      | soilPreparation | crop   |
+      | thinning        | bed    |
+      | thinning        | crop   |
+
+  Scenario: Refuse changing the type of a crop reminder to sowing
+    Given a crop exists in the bed
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000322" exists for the crop
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000322" with body
+      """
+      { "type": "sowing" }
+      """
+    Then the response status code should be 400
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "errors": { "type": "does not fit: a sowing needs the scope bed" } }
+      """
+    And the stored reminder "5e000000-0000-4000-8000-000000000322" should match:
+      | field | operator | value    |
+      | type  | eq       | watering |
+
+  Scenario: Change a reminder for several crops into a thinning
+    Given a family exists
+    And a plant with min spacing 10 exists
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And today is "2026-12-02"
+    And a growing crop "c1" sown on "2026-03-10" grows in bed "North" at 20, 20
+    And a growing crop "c2" sown on "2026-03-10" grows in bed "North" at 50, 50
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000323" exists for the crops "c1,c2"
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000323" with body
+      """
+      { "type": "thinning" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored reminder "5e000000-0000-4000-8000-000000000323" should match:
+      | field  | operator | value    |
+      | type   | eq       | thinning |
+      | status | eq       | pending  |
+
+  Scenario: Change a bed reminder into a sowing
+    Given a pending watering reminder with id "5e000000-0000-4000-8000-000000000324" exists for the bed
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000324" with body
+      """
+      { "type": "sowing" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored reminder "5e000000-0000-4000-8000-000000000324" should match:
+      | field  | operator | value   |
+      | type   | eq       | sowing  |
+      | status | eq       | pending |

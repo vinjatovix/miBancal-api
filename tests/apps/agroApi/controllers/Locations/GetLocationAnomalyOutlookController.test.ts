@@ -12,6 +12,7 @@ import { AnomalyReadRepositoryMock } from '../../../../Contexts/Agro/Anomalies/_
 import { RemedySummaryReaderMock } from '../../../../Contexts/Agro/Anomalies/__mocks__/RemedySummaryReaderMock.js';
 import { LocationRepositoryMock } from '../../../../Contexts/Agro/Locations/__mocks__/LocationRepositoryMock.js';
 import { LocationFactory } from '../../../../Contexts/Agro/Locations/domain/mothers/LocationFactory.js';
+import { gardenAccessOver } from '../../../../Contexts/Agro/LocationSharing/fixtures/gardenAccess.js';
 import { LivingCropsSetup } from '../../../../Contexts/Agro/PlantInstances/application/useCases/LivingCropsSetup.js';
 import { SiteWeatherReaderFake } from '../../../../Contexts/Agro/shared/__mocks__/SiteWeatherReaderFake.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
@@ -37,7 +38,7 @@ describe('GetLocationAnomalyOutlookController', () => {
     locations = new LocationRepositoryMock();
     controller = new GetLocationAnomalyOutlookController({
       getLocationAnomalyOutlook: new GetLocationAnomalyOutlook({
-        locationRepository: locations,
+        gardenAccess: gardenAccessOver({ locationRepository: locations }),
         anomalyReadRepository: new AnomalyReadRepositoryMock(),
         siteWeatherReader: new SiteWeatherReaderFake(),
         remedySummaryReader: new RemedySummaryReaderMock(),

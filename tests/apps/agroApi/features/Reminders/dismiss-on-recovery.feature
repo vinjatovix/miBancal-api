@@ -150,3 +150,28 @@ Feature: Dismiss the treatments that a recovery makes unnecessary
       | status         | eq       | dismissed        |
       | resolutionCode | eq       | anomalyRecovered |
       | version        | eq       | 3                |
+
+  Scenario: The recovery of a set dismisses the treatments of its crops and leaves the one that has another crop
+    Given a pending treatment reminder with id "5e000000-0000-4000-8000-000000005301" against "aphid" due on "2026-12-20" exists for the crops "c1, c2"
+    And a pending treatment reminder with id "5e000000-0000-4000-8000-000000005302" against "aphid" due on "2026-12-20" exists for the crops "c2"
+    And a pending treatment reminder with id "5e000000-0000-4000-8000-000000005303" against "aphid" due on "2026-12-20" exists for the crops "c1, c3"
+    And a pending treatment reminder with id "5e000000-0000-4000-8000-000000005304" against "aphid" due on "2026-12-20" exists for the bed "North"
+    When I log this work:
+      | type     | bed   | crops  | anomaly | date       |
+      | recovery | North | c1, c2 | aphid   | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have dismissed the reminders "5e000000-0000-4000-8000-000000005301, 5e000000-0000-4000-8000-000000005302" because the anomaly is over
+    And the stored reminder "5e000000-0000-4000-8000-000000005303" should be unchanged since it was seeded
+    And the stored reminder "5e000000-0000-4000-8000-000000005304" should be unchanged since it was seeded
+
+  Scenario: The recovery of every plant of a bed dismisses the treatment of the bed
+    Given a pending treatment reminder with id "5e000000-0000-4000-8000-000000005311" against "aphid" due on "2026-12-20" exists for the bed "North"
+    When I log this work:
+      | type     | bed   | crops      | anomaly | date       |
+      | recovery | North | c3, c1, c2 | aphid   | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have dismissed the reminder "5e000000-0000-4000-8000-000000005311" because the anomaly is over

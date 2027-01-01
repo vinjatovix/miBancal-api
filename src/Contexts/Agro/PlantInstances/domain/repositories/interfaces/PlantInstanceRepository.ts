@@ -51,6 +51,7 @@ export type PlantInstanceOutline = {
   version: number;
   sownAt: string;
   boughtSeedlingPlantedAt?: string;
+  arrivedAt?: string;
   transplantedAt?: string;
   seedLotId?: string;
   holeId?: string;
@@ -78,13 +79,30 @@ export interface PlantInstanceRepository {
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives
   ): Promise<WriteOutcome>;
+  /**
+   * Takes back the confirmed sowing of the active crops among `ids`. Each one
+   * that changes gets a new version; the removed ones keep theirs.
+   */
+  takeBackSowings(
+    ids: readonly string[],
+    userId: string,
+    change: { by: string; at: Date }
+  ): Promise<void>;
   /** Not scoped to an owner: only the access rule may call it, before anything is shown. */
   findActiveOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>>;
   /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; missing or deleted crops are left out. */
   findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]>;
+  /** Not scoped to an owner, like `findActiveOfAnyOwnerById`; the crop can be in any status, removed ones included. */
+  findOfAnyOwnerById(id: string): Promise<Nullable<PlantInstance>>;
+  /** Not scoped to an owner: only the access rule may call it. The crops can be in any status, removed ones included. */
+  findOfAnyOwnerByIds(ids: readonly string[]): Promise<PlantInstance[]>;
+  /** The crops of the owner in any status, removed ones included, in no particular order. */
+  findOwnedByIds(
+    ids: readonly string[],
+    userId: string
+  ): Promise<PlantInstance[]>;
   /** A crop of the owner in any status, removed ones included. */
   findOwnedById(id: string, userId: string): Promise<Nullable<PlantInstance>>;
-  findOwnedActiveByIds(ids: string[], userId: string): Promise<PlantInstance[]>;
   /** Every crop of the owner, removed ones included, in no particular order. */
   findAllOwnedBy(userId: string): Promise<PlantInstance[]>;
   listOwnedActive(
@@ -106,8 +124,18 @@ export interface PlantInstanceRepository {
     userId: string
   ): Promise<PlantInstanceOutline[]>;
   findActiveByBedId(bedId: string, userId: string): Promise<PlantInstance[]>;
+  /** Whether a crop of the bed was removed as thinned at or after `since`. */
+  hasCropRemovedAsThinnedSince(
+    bedId: string,
+    userId: string,
+    since: Date
+  ): Promise<boolean>;
   /** The user's crops removed from the beds or transplanted out of them. */
   findEndedStaySources(params: EndedStaySourceParams): Promise<PlantInstance[]>;
+  /**
+   * The crops that the deletion of the bed ends. One removed with a reason of
+   * its own is left out: it was announced on its own.
+   */
   findIdsRetiredWithBed(
     bedId: string,
     userId: string,

@@ -168,6 +168,7 @@ Feature: Write down the work done in the garden
       | A detail the type does not know       | watering | "details": { "yieldGrams": 300 }  | details.yieldGrams   |
       | An amount of nothing                  | watering | "details": { "amountLiters": 0 }  | details.amountLiters |
       | An explicit null in an optional field | watering | "notes": null                     | notes                |
+      | A handover, which only the API writes | handover | "details": { "direction": "arrival" } | type           |
 
   Scenario: Nobody records without signing in
     Given a bed exists

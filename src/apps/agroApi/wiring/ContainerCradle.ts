@@ -20,6 +20,7 @@ import type {
   CreateBed,
   DeleteBed,
   GetBedById,
+  HandOverBed,
   ListUserBeds,
   UpdateBed
 } from '../../../Contexts/Agro/Beds/application/useCases/index.js';
@@ -37,8 +38,7 @@ import type {
   DeleteCultivationLogEntry,
   GetCultivationLogEntryById,
   ListCultivationLogEntries,
-  RecordCultivationLogEntry,
-  RecordTransplantOnPlantInstanceTransplanted
+  RecordCultivationLogEntry
 } from '../../../Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { MongoCultivationLogEntryRepository } from '../../../Contexts/Agro/CultivationLogs/infrastructure/persistence/MongoCultivationLogEntryRepository.js';
 import type { CultivationLogEntryPersistenceMapper } from '../../../Contexts/Agro/CultivationLogs/mappers/interfaces/CultivationLogEntryPersistenceMapper.js';
@@ -98,6 +98,11 @@ import type { WithdrawInvitedEmail } from '../../../Contexts/Agro/LocationSharin
 import type { MongoInvitationQuotaRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoInvitationQuotaRepository.js';
 import type { MongoInvitedEmailRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoInvitedEmailRepository.js';
 import type { MongoLocationAccessRepository } from '../../../Contexts/Agro/LocationSharing/infrastructure/persistence/MongoLocationAccessRepository.js';
+import type { CropMoveFollower } from '../../../Contexts/Agro/PlantInstances/application/interfaces/CropMoveFollower.js';
+import type { CropMoveLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/CropMoveLog.js';
+import type { CropStartLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/CropStartLog.js';
+import type { HandoverLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/HandoverLog.js';
+import type { ThinningLog } from '../../../Contexts/Agro/PlantInstances/application/interfaces/ThinningLog.js';
 import type {
   PlantAnomalyListReader,
   PlantRotationTraitsReader,
@@ -106,6 +111,7 @@ import type {
 import type {
   ComputeThermalProgress,
   GetPlantInstanceById,
+  HandOverPlantInstances,
   ListCropHistory,
   ListLocationLivingCrops,
   ListPlantInstances,
@@ -270,6 +276,7 @@ import type {
   DeleteBedController,
   GetBedByIdController,
   GetUserBedsController,
+  HandOverBedController,
   UpdateBedController
 } from '../controllers/Beds/index.js';
 import type {
@@ -328,6 +335,7 @@ import type {
 } from '../controllers/LocationSharing/index.js';
 import type {
   GetPlantInstanceByIdController,
+  HandOverPlantInstancesController,
   ListCropHistoryController,
   ListPlantInstancesController,
   PlacePlantInstanceController,
@@ -406,6 +414,11 @@ export type ContainerCradle = {
   cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenceMapper;
   cropSpatialService: CropSpatialService;
   companionEvaluationService: CompanionEvaluationService;
+  cropMoveFollower: CropMoveFollower;
+  cropMoveLog: CropMoveLog;
+  handoverLog: HandoverLog;
+  cropStartLog: CropStartLog;
+  thinningLog: ThinningLog;
   unitOfWork: UnitOfWork;
   affectedPlantsReader: AffectedPlantsReader;
   familySummaryReader: FamilySummaryReader & PlantRelationFamilySummaryReader;
@@ -534,7 +547,6 @@ export type ContainerCradle = {
   deleteLocation: DeleteLocation;
   createReminder: CreateReminder;
   recordCultivationLogEntry: RecordCultivationLogEntry;
-  recordTransplantOnPlantInstanceTransplanted: RecordTransplantOnPlantInstanceTransplanted;
   deleteCultivationLogEntry: DeleteCultivationLogEntry;
   getCultivationLogEntryById: GetCultivationLogEntryById;
   listCultivationLogEntries: ListCultivationLogEntries;
@@ -573,6 +585,7 @@ export type ContainerCradle = {
   getBedById: GetBedById;
   updateBed: UpdateBed;
   deleteBed: DeleteBed;
+  handOverBed: HandOverBed;
   placePlantInstance: PlacePlantInstance;
   placePlantInstanceBatch: PlacePlantInstanceBatch;
   computeThermalProgress: ComputeThermalProgress;
@@ -585,6 +598,7 @@ export type ContainerCradle = {
   removePlantInstance: RemovePlantInstance;
   removePlantInstanceBatch: RemovePlantInstanceBatch;
   transplantPlantInstances: TransplantPlantInstances;
+  handOverPlantInstances: HandOverPlantInstances;
   addPlantBookmark: AddPlantBookmark;
   removePlantBookmark: RemovePlantBookmark;
   getUserBookmarks: GetUserBookmarks;
@@ -685,6 +699,7 @@ export type ContainerCradle = {
   getBedByIdController: GetBedByIdController;
   updateBedController: UpdateBedController;
   deleteBedController: DeleteBedController;
+  handOverBedController: HandOverBedController;
   createPlantRelationController: CreatePlantRelationController;
   getPlantRelationByIdController: GetPlantRelationByIdController;
   listPlantRelationsController: ListPlantRelationsController;
@@ -700,6 +715,7 @@ export type ContainerCradle = {
   removePlantInstanceController: RemovePlantInstanceController;
   removePlantInstanceBatchController: RemovePlantInstanceBatchController;
   transplantPlantInstancesController: TransplantPlantInstancesController;
+  handOverPlantInstancesController: HandOverPlantInstancesController;
   addPlantBookmarkController: AddPlantBookmarkController;
   removePlantBookmarkController: RemovePlantBookmarkController;
   getUserBookmarksController: GetUserBookmarksController;

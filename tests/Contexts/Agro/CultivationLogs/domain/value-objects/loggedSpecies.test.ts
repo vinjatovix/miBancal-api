@@ -18,10 +18,10 @@ const kindsThatNameASpecies = kindsWhere(
 );
 const kindsThatRefuseASpecies = kindsWhere(
   ({ scope, type }) =>
-    scope === 'instance' || !BED_TYPES_THAT_NAME_A_SPECIES.has(type)
+    scope !== 'bed' || !BED_TYPES_THAT_NAME_A_SPECIES.has(type)
 );
 const kindsThatMayGoWithoutASpecies = kindsWhere(
-  ({ scope, type }) => scope === 'instance' || type !== 'harvest'
+  ({ scope, type }) => scope !== 'bed' || type !== 'harvest'
 );
 
 const refusedFieldsOf = (kind: EntryKind, plantId: unknown): string[] =>

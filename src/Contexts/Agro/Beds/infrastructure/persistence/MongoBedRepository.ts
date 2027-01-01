@@ -10,7 +10,11 @@ import {
 import type { Bed } from '../../domain/entities/Bed.js';
 import type { BedFilter } from '../../domain/entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../domain/entities/types/BedPrimitives.js';
-import type { BedRepository } from '../../domain/repositories/interfaces/BedRepository.js';
+import type {
+  BedRef,
+  BedRepository,
+  SharedLocations
+} from '../../domain/repositories/interfaces/BedRepository.js';
 import type { BedPersistenceMapper } from '../../mappers/interfaces/BedPersistenceMapper.js';
 import type { MongoBedDocument } from './types/MongoBedDocument.js';
 
@@ -106,6 +110,44 @@ export class MongoBedRepository
 
   async findActiveOfAnyOwnerByIds(ids: readonly string[]): Promise<Bed[]> {
     return this.findManyActiveByIds(ids);
+  }
+
+  async findOfAnyOwnerByIds(ids: readonly string[]): Promise<Bed[]> {
+    if (ids.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<MongoBedDocument>(
+        { _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) } },
+        this.sessionOptions()
+      )
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
+  async findActiveRefsBySharedLocations(
+    shared: readonly SharedLocations[]
+  ): Promise<BedRef[]> {
+    const places = shared.filter(({ locationIds }) => locationIds.length > 0);
+    if (places.length === 0) return [];
+
+    const documents = await this.collection()
+      .find<Pick<MongoBedDocument, '_id' | 'userId'>>(
+        {
+          $or: places.map(({ ownerId, locationIds }) => ({
+            userId: toMongoId(ownerId),
+            locationId: { $in: locationIds.map((id) => toMongoId(id)) },
+            deleted: false
+          }))
+        },
+        { projection: { _id: 1, userId: 1 }, ...this.sessionOptions() }
+      )
+      .toArray();
+
+    return documents.map(({ _id, userId }) => ({
+      id: fromMongoId(_id),
+      ownerId: fromMongoId(userId)
+    }));
   }
 
   async findActiveByLocation(
@@ -229,6 +271,24 @@ export class MongoBedRepository
       ...(Object.keys(unset).length > 0 && { $unset: unset }),
       $inc: { version: 1 }
     };
+  }
+
+  async raiseSowingsRevision(
+    ids: readonly string[],
+    userId: string
+  ): Promise<void> {
+    if (ids.length === 0) return;
+
+    await this.handleMongoError(() =>
+      this.collection().updateMany(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(userId)
+        },
+        { $inc: { sowingsRevision: 1 } },
+        this.sessionOptions()
+      )
+    );
   }
 
   async saveMany(beds: Bed[]): Promise<void> {

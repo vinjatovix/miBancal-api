@@ -306,6 +306,19 @@ describe('EraseDueAccounts', () => {
       expect(outcome).toMatchObject({ erasedAccounts: 1, deletedRecords: 2 });
     });
 
+    it.each(['reminders', 'cultivationLogEntries'] as const)(
+      'takes the name out of the %s that others keep, in batches of 100',
+      async (kind) => {
+        dueAccount();
+        authorEraser.names(USERNAME, kind, BATCH_SIZE + 1);
+
+        const outcome = await eraseDueAccounts.execute();
+
+        expect(outcome).toMatchObject({ erasedAccounts: 1, deletedRecords: 0 });
+        expect(await authorEraser.namesAny(USERNAME)).toBe(false);
+      }
+    );
+
     it('goes on in batches of 100 with the invitations and the names', async () => {
       const userId = dueAccount();
       eraser.receiveInvitations(userId, BATCH_SIZE + 1);

@@ -47,6 +47,9 @@ const snapshotsFromMongo = (document: MongoCultivationLogEntryDocument) => ({
   ...(notEmpty(document.originBedName) && {
     originBedName: document.originBedName
   }),
+  ...(document.originLocationId !== undefined && {
+    originLocationId: fromMongoId(document.originLocationId)
+  }),
   ...(document.cropsSnapshot !== undefined && {
     cropsSnapshot: document.cropsSnapshot.map((crop) => ({
       plantInstanceId: fromMongoId(crop.plantInstanceId),
@@ -68,6 +71,9 @@ const snapshotsToMongo = (primitives: CultivationLogEntryPrimitives) => ({
   ...(notEmpty(primitives.originBedName) && {
     originBedName: primitives.originBedName
   }),
+  ...(primitives.originLocationId !== undefined && {
+    originLocationId: toMongoId(primitives.originLocationId)
+  }),
   ...(primitives.cropsSnapshot !== undefined && {
     cropsSnapshot: primitives.cropsSnapshot.map((crop) => ({
       plantInstanceId: toMongoId(crop.plantInstanceId),
@@ -86,12 +92,14 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         userId,
         bedId,
         plantInstanceId,
+        plantInstanceIds,
         plantId,
         details,
         bedName: _bedName,
         locationId: _locationId,
         locationName: _locationName,
         originBedName: _originBedName,
+        originLocationId: _originLocationId,
         cropsSnapshot: _cropsSnapshot,
         ...fields
       } = document;
@@ -104,6 +112,11 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         ...snapshotsFromMongo(document),
         ...(plantInstanceId !== undefined && {
           plantInstanceId: fromMongoId(plantInstanceId)
+        }),
+        ...(plantInstanceIds !== undefined && {
+          plantInstanceIds: plantInstanceIds.map((cropId) =>
+            fromMongoId(cropId)
+          )
         }),
         ...(plantId !== undefined && { plantId: fromMongoId(plantId) }),
         ...(details !== undefined && { details: detailsFromMongo(details) })
@@ -119,12 +132,14 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         userId,
         bedId,
         plantInstanceId,
+        plantInstanceIds,
         plantId,
         details,
         bedName: _bedName,
         locationId: _locationId,
         locationName: _locationName,
         originBedName: _originBedName,
+        originLocationId: _originLocationId,
         cropsSnapshot: _cropsSnapshot,
         ...fields
       } = primitives;
@@ -136,6 +151,9 @@ export const cultivationLogEntryPersistenceMapper: CultivationLogEntryPersistenc
         ...snapshotsToMongo(primitives),
         ...(plantInstanceId !== undefined && {
           plantInstanceId: toMongoId(plantInstanceId)
+        }),
+        ...(plantInstanceIds !== undefined && {
+          plantInstanceIds: plantInstanceIds.map((cropId) => toMongoId(cropId))
         }),
         ...(plantId !== undefined && { plantId: toMongoId(plantId) }),
         ...(details !== undefined && { details: detailsToMongo(details) }),

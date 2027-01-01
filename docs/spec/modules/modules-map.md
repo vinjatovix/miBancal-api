@@ -101,8 +101,8 @@ Rules:
 
 Rules:
 
-- append-only: an entry is recorded once, never edited, and only its owner deletes it
-- every entry references a Bed; it references a PlantInstance only with scope `instance`
+- append-only: an entry is recorded once and never edited through user endpoints; only the application changes one: a sowing follows the confirmation and the sowing day of its crops, and the name of an erased author is replaced. The owner of the garden deletes it, or the editor who recorded it, except an entry of a handover, which only the owner deletes
+- every entry references a Bed; it references a PlantInstance only with scope `instance`, and several of that bed with scope `crops`
 - no domain mutation
 
 ---
@@ -657,7 +657,8 @@ No mutation allowed
 ### 5.9bis Location Sharing ↔ Locations, Greenhouses, Beds, PlantInstances & SeedLots
 
 - Each use case opens its records through `GardenAccess` and then queries by the id of their owner ([ADR 0008](../../adr/0008-location-access-rule.md)).
-- Reminders, the cultivation log and the anomaly outlook still work with the session's id ([location-sharing.md](location-sharing.md)).
+- Reminders, the cultivation log and the anomaly outlook use it too, since Iteration 94b ([location-sharing.md](location-sharing.md)).
+- A handover ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden)) is a use case of Beds (`HandOverBed`) or of PlantInstances (`HandOverPlantInstances`). Both write the log through the port `HandoverLog` of PlantInstances, which `RecordHandover` of CultivationLogs implements, so neither depends on the log.
 
 ---
 
@@ -665,7 +666,7 @@ No mutation allowed
 
 - Reminders reference Beds and optional PlantInstances.
 - Deleting a Bed or soft-deleting a PlantInstance triggers automatic cascading invalidations (dismissal) of corresponding future Reminders.
-- Recording an entry in the cultivation log completes the Reminders that it covers, and a logged watering plans the next one. A `recovery` dismisses the pending treatments against its anomaly in that bed or crop. The reaction is asynchronous ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
+- Recording an entry in the cultivation log completes the Reminders that it covers, and a logged watering plans the next one. A `recovery` dismisses the pending treatments against its anomaly that it covers. The reaction is asynchronous ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
 
 ---
 

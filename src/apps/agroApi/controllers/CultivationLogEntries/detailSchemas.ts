@@ -4,8 +4,11 @@ import {
   AMOUNT_UNITS,
   CONCENTRATION_UNITS,
   FERTILIZATION_METHODS,
+  HANDOVER_DIRECTIONS,
+  MULCH_MATERIALS,
   PRUNING_INTENSITIES,
   PRUNING_KINDS,
+  SOIL_PREPARATION_METHODS,
   TREATMENT_TARGETS
 } from '../../../../Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
 
@@ -57,6 +60,33 @@ export const transplantDetailsSchema = z.strictObject({
   toBedId: z.uuid()
 });
 
+export const shownTransplantDetailsSchema = z.union([
+  transplantDetailsSchema,
+  transplantDetailsSchema.pick({ fromBedId: true }),
+  transplantDetailsSchema.pick({ toBedId: true })
+]);
+
 export const recoveryDetailsSchema = z.strictObject({
   anomalySlug: z.string()
+});
+
+const holdsSomeDetail = (details: object): boolean =>
+  Object.keys(details).length > 0;
+
+const NO_DETAILS = 'must hold a detail, or be left out';
+
+export const mulchingDetailsSchema = z
+  .strictObject({ material: z.enum(MULCH_MATERIALS).exactOptional() })
+  .refine(holdsSomeDetail, NO_DETAILS);
+
+export const soilPreparationDetailsSchema = z
+  .strictObject({ method: z.enum(SOIL_PREPARATION_METHODS).exactOptional() })
+  .refine(holdsSomeDetail, NO_DETAILS);
+
+export const seedlingPlantingDetailsSchema = z.strictObject({
+  nursery: z.string()
+});
+
+export const handoverDetailsSchema = z.strictObject({
+  direction: z.enum(HANDOVER_DIRECTIONS)
 });

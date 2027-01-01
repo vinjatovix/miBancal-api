@@ -5,18 +5,33 @@ export enum CropEndReason {
   DEAD = 'dead',
   MISTAKE = 'mistake',
   NOT_GERMINATED = 'not_germinated',
-  THINNED = 'thinned'
+  THINNED = 'thinned',
+  HANDED_OVER = 'handed_over'
 }
 
 /** Ends the crop's growth cycle: it gets an end day and counts for rotation. */
 export type CycleEndReason = CropEndReason.HARVESTED | CropEndReason.DEAD;
 
 /**
- * Ends only the crop's presence in its bed: no end day, growth status kept,
- * never counted for rotation.
+ * Ends only the crop's presence in its bed: growth status kept, never counted
+ * for rotation. Only `thinned` has an end day, absent in the oldest ones.
  */
 export type PresenceEndReason =
   CropEndReason.MISTAKE | CropEndReason.NOT_GERMINATED | CropEndReason.THINNED;
+
+/**
+ * Why a person removes a crop. The other reason, a handover, is only written by
+ * the handover itself: it has an end day and keeps the growth status.
+ */
+export type RemovalReason = CycleEndReason | PresenceEndReason;
+
+export const REMOVAL_REASONS = [
+  CropEndReason.HARVESTED,
+  CropEndReason.DEAD,
+  CropEndReason.MISTAKE,
+  CropEndReason.NOT_GERMINATED,
+  CropEndReason.THINNED
+] as const satisfies readonly RemovalReason[];
 
 export const PRESENCE_END_REASONS: readonly PresenceEndReason[] = [
   CropEndReason.MISTAKE,

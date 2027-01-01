@@ -1,4 +1,3 @@
-import { ensureFound } from '../../../../shared/application/utils/ensureFound.js';
 import type {
   AnomalyReadRepository,
   PestEmergenceView,
@@ -12,16 +11,16 @@ import {
   outlookPastFrom,
   remedySlugsOf
 } from '../../../Anomalies/domain/outlook/index.js';
+import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import type { ListLocationLivingCrops } from '../../../PlantInstances/application/useCases/index.js';
 import {
   requireSiteWeather,
   type SiteWeatherReader
 } from '../../../shared/application/weather/index.js';
 import { outlookSiteOf } from '../../domain/outlookSite.js';
-import type { LocationRepository } from '../../domain/repositories/interfaces/LocationRepository.js';
 
 export type GetLocationAnomalyOutlookDependencies = {
-  locationRepository: LocationRepository;
+  gardenAccess: GardenAccess;
   anomalyReadRepository: AnomalyReadRepository;
   siteWeatherReader: SiteWeatherReader;
   remedySummaryReader: RemedySummaryReader;
@@ -30,7 +29,7 @@ export type GetLocationAnomalyOutlookDependencies = {
 };
 
 export class GetLocationAnomalyOutlook {
-  private readonly locationRepository: LocationRepository;
+  private readonly gardenAccess: GardenAccess;
   private readonly anomalyReadRepository: AnomalyReadRepository;
   private readonly siteWeatherReader: SiteWeatherReader;
   private readonly remedySummaryReader: RemedySummaryReader;
@@ -38,14 +37,14 @@ export class GetLocationAnomalyOutlook {
   private readonly clock: () => Date;
 
   constructor({
-    locationRepository,
+    gardenAccess,
     anomalyReadRepository,
     siteWeatherReader,
     remedySummaryReader,
     listLocationLivingCrops,
     clock
   }: GetLocationAnomalyOutlookDependencies) {
-    this.locationRepository = locationRepository;
+    this.gardenAccess = gardenAccess;
     this.anomalyReadRepository = anomalyReadRepository;
     this.siteWeatherReader = siteWeatherReader;
     this.remedySummaryReader = remedySummaryReader;
@@ -57,10 +56,9 @@ export class GetLocationAnomalyOutlook {
     locationId: string,
     userId: string
   ): Promise<AnomalyOutlookPrimitives> {
-    const location = ensureFound(
-      await this.locationRepository.findOwnedActiveById(locationId, userId),
-      'Location',
-      locationId
+    const { record: location, ownerId } = await this.gardenAccess.openLocation(
+      locationId,
+      userId
     );
     const site = outlookSiteOf(location);
 
@@ -75,7 +73,7 @@ export class GetLocationAnomalyOutlook {
     const [pests, weatherRisks, crops] = await Promise.all([
       this.anomalyReadRepository.listActivePestEmergences(),
       this.anomalyReadRepository.listActiveWeatherRisks(),
-      this.listLocationLivingCrops.execute(location.id, userId)
+      this.listLocationLivingCrops.execute(location.id, ownerId)
     ]);
     const pastFrom = outlookPastFrom({
       pests,

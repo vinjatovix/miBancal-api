@@ -1,7 +1,4 @@
-import {
-  CalendarDate,
-  Coordinates
-} from '../../../../../shared/domain/value-objects/index.js';
+import { Coordinates } from '../../../../../shared/domain/value-objects/index.js';
 import type { UserSessionInfo } from '../../../../Auth/application/index.js';
 import type { EventBus } from '../../../../shared/application/eventBus/index.js';
 import type { UnitOfWork } from '../../../../shared/application/interfaces/index.js';
@@ -26,13 +23,15 @@ import {
   type PlantInstanceId
 } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
-import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
+import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import { parseStartedDay } from '../../domain/startedDay.js';
 import type {
-  BatchSpatialItem,
-  CropSpatialService
-} from '../../domain/services/CropSpatialService.js';
+  CropMove,
+  CropMoveFollower
+} from '../interfaces/CropMoveFollower.js';
+import type { CropMoveLog } from '../interfaces/CropMoveLog.js';
 import { assertBatchVersions } from './assertBatchVersions.js';
-import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
+import { checkArrivals } from './checkArrivals.js';
 import { openBatchCrops } from './openBatchCrops.js';
 
 export type TransplantPlantInstanceItemInput = {
@@ -53,6 +52,8 @@ export type TransplantPlantInstancesDependencies = {
   plantRepository: PlantRepository;
   plantInstanceRepository: PlantInstanceRepository;
   cropSpatialService: CropSpatialService;
+  cropMoveFollower: CropMoveFollower;
+  cropMoveLog: CropMoveLog;
   unitOfWork: UnitOfWork;
   eventBus: EventBus;
 };
@@ -68,6 +69,15 @@ type PlannedMove = RequestedMove & {
   target: Bed;
 };
 
+type MoveSignature = Pick<CropMove, 'on' | 'at'> & { actingUser: string };
+
+type CommittedMoves = Omit<CropMove, 'crops'> & {
+  actor: string;
+  moves: PlannedMove[];
+  touchedBeds: Bed[];
+  events: DomainEvent[];
+};
+
 const siteOf = (bed: Bed): CropSite => ({
   bedId: bed.id,
   ...(bed.locationId !== null && { locationId: bed.locationId }),
@@ -79,28 +89,14 @@ const positionOf = (
 ): Coordinates | undefined =>
   item.position && new Coordinates(item.position.x, item.position.y);
 
-type TargetGroup = { target: Bed; moves: PlannedMove[] };
-
-const groupByTarget = (moves: PlannedMove[]): TargetGroup[] => {
-  const groups = new Map<string, TargetGroup>();
-  for (const move of moves) {
-    const group = groups.get(move.target.id) ?? {
-      target: move.target,
-      moves: []
-    };
-    group.moves.push(move);
-    groups.set(move.target.id, group);
-  }
-
-  return [...groups.values()];
-};
-
 export class TransplantPlantInstances {
   private readonly gardenAccess: GardenAccess;
   private readonly bedRepository: BedRepository;
   private readonly plantRepository: PlantRepository;
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly cropSpatialService: CropSpatialService;
+  private readonly cropMoveFollower: CropMoveFollower;
+  private readonly cropMoveLog: CropMoveLog;
   private readonly unitOfWork: UnitOfWork;
   private readonly eventBus: EventBus;
 
@@ -110,6 +106,8 @@ export class TransplantPlantInstances {
     plantRepository,
     plantInstanceRepository,
     cropSpatialService,
+    cropMoveFollower,
+    cropMoveLog,
     unitOfWork,
     eventBus
   }: TransplantPlantInstancesDependencies) {
@@ -118,6 +116,8 @@ export class TransplantPlantInstances {
     this.plantRepository = plantRepository;
     this.plantInstanceRepository = plantInstanceRepository;
     this.cropSpatialService = cropSpatialService;
+    this.cropMoveFollower = cropMoveFollower;
+    this.cropMoveLog = cropMoveLog;
     this.unitOfWork = unitOfWork;
     this.eventBus = eventBus;
   }
@@ -126,7 +126,8 @@ export class TransplantPlantInstances {
     input: TransplantPlantInstancesInput,
     user: UserSessionInfo
   ): Promise<PlantInstance[]> {
-    const on = CalendarDate.parse(input.transplantedAt, 'transplantedAt');
+    const at = new Date();
+    const on = parseStartedDay(input.transplantedAt, 'transplantedAt', at);
     const { openedCrops, cropsMap } = await openBatchCrops({
       items: input.items,
       userId: user.id,
@@ -134,18 +135,44 @@ export class TransplantPlantInstances {
     });
     const requested = this.requestedMoves(input.items, cropsMap);
     const openedBeds = await this.openBeds(requested, user.id);
-    ensureSameOwner([...openedCrops, ...openedBeds]);
+    const ownerId = ensureSameOwner([...openedCrops, ...openedBeds]);
     const beds = new Map<string, Bed>(
       openedBeds.map(({ record }) => [record.id, record])
     );
     assertBatchVersions(input.items, cropsMap);
 
-    const planned = this.moveCrops(requested, beds, on, user.username);
-    await this.checkTargetBeds(planned);
+    const planned = this.moveCrops(requested, beds, {
+      on,
+      at,
+      actingUser: user.username
+    });
+    await checkArrivals(
+      planned.map(({ index, item, crop, target }) => ({
+        index,
+        id: crop.id,
+        plantId: crop.plantId,
+        target,
+        position: item.position
+      })),
+      new Set(planned.map(({ crop }) => crop.id)),
+      {
+        plantRepository: this.plantRepository,
+        plantInstanceRepository: this.plantInstanceRepository,
+        cropSpatialService: this.cropSpatialService
+      }
+    );
 
     // Pulled before `run` because the unit of work may retry its callback.
     const events = planned.flatMap(({ crop }) => crop.pullDomainEvents());
-    const outcomes = await this.commit(planned, [...beds.values()], events);
+    const outcomes = await this.commit({
+      actor: user.username,
+      moves: planned,
+      touchedBeds: [...beds.values()],
+      events,
+      ownerId,
+      on,
+      at
+    });
 
     planned.forEach(({ crop }, index) => {
       crop.syncVersion(outcomes[index] ?? 'written');
@@ -189,11 +216,8 @@ export class TransplantPlantInstances {
   private moveCrops(
     moves: RequestedMove[],
     beds: ReadonlyMap<string, Bed>,
-    on: CalendarDate,
-    actingUser: string
+    { on, at, actingUser }: MoveSignature
   ): PlannedMove[] {
-    const at = new Date();
-
     return moves.map((move) => {
       const origin = this.bedFrom(beds, move.crop.bedId);
       const target = this.bedFrom(beds, move.item.bedId);
@@ -214,70 +238,30 @@ export class TransplantPlantInstances {
     });
   }
 
-  private async checkTargetBeds(moves: PlannedMove[]): Promise<void> {
-    const positioned = groupByTarget(moves).filter((group) =>
-      group.moves.some(({ item }) => item.position !== undefined)
-    );
-    if (positioned.length === 0) return;
-
-    const vitalRadii = await this.vitalRadiiOf(
-      positioned.flatMap((group) => group.moves)
-    );
-    const excludeCropIds = new Set(moves.map(({ crop }) => crop.id));
-    const neighbours = await Promise.all(
-      positioned.map(({ target }) =>
-        loadPlacedNeighbors(
-          this.plantInstanceRepository,
-          this.plantRepository,
-          {
-            bedId: target.id,
-            userId: target.userId
-          }
-        )
-      )
-    );
-
-    positioned.forEach(({ target, moves: group }, groupIndex) => {
-      this.cropSpatialService.validateBatchMovement({
-        bed: target.outline,
-        items: group.map((move) => this.spatialItemOf(move, vitalRadii)),
-        existingCrops: neighbours[groupIndex] ?? [],
-        excludeCropIds,
-        rule: placementRuleFor(target.bedType)
-      });
-    });
-  }
-
-  private async vitalRadiiOf(
-    moves: PlannedMove[]
-  ): Promise<Map<string, number>> {
-    const plantIds = [...new Set(moves.map(({ crop }) => crop.plantId))];
-    const plants = await this.plantRepository.findByIds(plantIds);
-
-    return new Map(
-      plants.map((plant) => [plant.id, plant.traits.spacingCm.min / 2])
-    );
-  }
-
-  private spatialItemOf(
-    { index, item, crop }: PlannedMove,
-    vitalRadii: ReadonlyMap<string, number>
-  ): BatchSpatialItem {
-    return {
-      itemIndex: index,
-      id: crop.id,
-      position: item.position,
-      vitalRadiusCm: vitalRadii.get(crop.plantId) ?? 0
-    };
-  }
-
-  private async commit(
-    moves: PlannedMove[],
-    touchedBeds: Bed[],
-    events: DomainEvent[]
-  ): Promise<WriteOutcome[]> {
+  private async commit({
+    actor,
+    moves,
+    touchedBeds,
+    events,
+    ownerId,
+    on,
+    at
+  }: CommittedMoves): Promise<WriteOutcome[]> {
     return this.unitOfWork.run(async () => {
       const outcomes: WriteOutcome[] = [];
+      await this.cropMoveLog.record({
+        ownerId,
+        actor,
+        at,
+        on,
+        crops: moves.map(({ crop, current, target }) => ({
+          id: crop.id,
+          plantId: crop.plantId,
+          fromBedId: current.bedId,
+          toBedId: target.id,
+          toSeedbed: target.isSeedbed()
+        }))
+      });
       // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
       for (const bed of touchedBeds) {
         await this.bedRepository.conditionalIncrementVersion(
@@ -293,6 +277,15 @@ export class TransplantPlantInstances {
           )
         );
       }
+      await this.cropMoveFollower.follow({
+        ownerId,
+        crops: moves.map(({ crop, target }) => ({
+          id: crop.id,
+          toSeedbed: target.isSeedbed()
+        })),
+        on,
+        at
+      });
       await this.eventBus.publish(events);
 
       return outcomes;

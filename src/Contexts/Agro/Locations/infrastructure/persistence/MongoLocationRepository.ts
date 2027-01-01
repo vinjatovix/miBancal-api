@@ -170,10 +170,13 @@ export class MongoLocationRepository
     if (ids.length === 0) return [];
 
     const documents = await this.collection()
-      .find<MongoLocationDocument>({
-        _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
-        userId: toMongoId(userId)
-      })
+      .find<MongoLocationDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(userId)
+        },
+        this.sessionOptions()
+      )
       .toArray();
 
     return documents.map((document) => this.toDomain(document));
@@ -193,19 +196,6 @@ export class MongoLocationRepository
     return document === null ? null : this.toDomain(document);
   }
 
-  async findByUserId(userId: string): Promise<Location[]> {
-    const documents = await this.collection()
-      .find<MongoLocationDocument>({
-        userId: toMongoId(userId),
-        ...this.activeFilter()
-      })
-      .collation(NAME_COLLATION)
-      .sort({ name: 1, _id: 1 })
-      .toArray();
-
-    return documents.map((document) => this.toDomain(document));
-  }
-
   async listOwnedOrShared(
     userId: string,
     sharedIds: readonly string[],
@@ -215,13 +205,7 @@ export class MongoLocationRepository
       // Untyped on purpose: `PagedCollection` expects the default `_id` type.
       this.db.collection(this.collectionName()),
       {
-        filter: {
-          $or: [
-            { userId: toMongoId(userId) },
-            { _id: { $in: sharedIds.map((id) => toMongoId(id)) } }
-          ],
-          ...this.activeFilter()
-        },
+        filter: this.ownedOrShared(userId, sharedIds),
         toSortField: (key) => this.toMongoSortField(key),
         // Two owners can use one name, so a tie needs a stable order across pages.
         sort: { ...sort, _id: 'asc' },
@@ -233,6 +217,32 @@ export class MongoLocationRepository
     return {
       data: page.documents.map((document) => this.toDomain(document)),
       pagination: page.pagination
+    };
+  }
+
+  async findAllOwnedOrShared(
+    userId: string,
+    sharedIds: readonly string[]
+  ): Promise<Location[]> {
+    const documents = await this.collection()
+      .find<MongoLocationDocument>(this.ownedOrShared(userId, sharedIds))
+      .collation(NAME_COLLATION)
+      .sort({ name: 1, _id: 1 })
+      .toArray();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
+  private ownedOrShared(
+    userId: string,
+    sharedIds: readonly string[]
+  ): UnknownRecord {
+    return {
+      $or: [
+        { userId: toMongoId(userId) },
+        { _id: { $in: sharedIds.map((id) => toMongoId(id)) } }
+      ],
+      ...this.activeFilter()
     };
   }
 

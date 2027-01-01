@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { UuidValidator } from '../../../../shared/domain/valueObject/index.js';
+import { CropEndReason } from '../../domain/entities/types/index.js';
 import type { PlantInstanceRemovedPayload } from '../../domain/events/index.js';
 
 // Removals staged before the payload named the bed lack `bedId`; only the bed
@@ -11,5 +12,10 @@ export const plantInstanceRemovedFromBedPayloadSchema = z.object({
   }),
   bedId: z.string().refine((id) => UuidValidator.isValid(id), {
     message: 'Expected bedId to be a valid UUID'
-  })
-}) satisfies z.ZodType<Pick<PlantInstanceRemovedPayload, 'ownerId' | 'bedId'>>;
+  }),
+  reason: z.enum(CropEndReason).optional()
+}) satisfies z.ZodType<
+  Pick<PlantInstanceRemovedPayload, 'ownerId' | 'bedId'> & {
+    reason?: CropEndReason | undefined;
+  }
+>;

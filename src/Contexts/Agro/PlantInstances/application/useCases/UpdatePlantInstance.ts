@@ -20,7 +20,12 @@ import type {
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
+import type {
+  CropStartLog,
+  CropStartReport
+} from '../interfaces/CropStartLog.js';
 import type { SeedLotLookup } from '../queries/index.js';
+import { cropStartChangesOf } from '../services/cropStartChangesOf.js';
 import { checkSeedLots } from './assertSeedLotsMatch.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
 import {
@@ -39,6 +44,7 @@ export type UpdatePlantInstanceInput = SeedingChangesInput & {
   growthStatus?: CropGrowthStatus | undefined;
   sownAt?: string | undefined;
   boughtSeedling?: BoughtSeedlingChangeInput;
+  sownHere?: boolean | undefined;
   variety?: string | null | undefined;
   notes?: string | null | undefined;
 };
@@ -51,6 +57,8 @@ export type UpdatePlantInstanceDependencies = {
   cropSpatialService: CropSpatialService;
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
+  cropStartLog: CropStartLog;
+  clock: () => Date;
 };
 
 function extractDetailChanges(
@@ -65,6 +73,7 @@ function extractDetailChanges(
         ? undefined
         : CalendarDate.parse(input.sownAt, 'sownAt'),
     boughtSeedling: parseBoughtSeedlingChange(input.boughtSeedling, ''),
+    sownHere: input.sownHere,
     ...parseSeedingChanges(input, '')
   };
 }
@@ -77,6 +86,8 @@ export class UpdatePlantInstance {
   private readonly cropSpatialService: CropSpatialService;
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
+  private readonly cropStartLog: CropStartLog;
+  private readonly clock: () => Date;
 
   constructor({
     gardenAccess,
@@ -85,7 +96,9 @@ export class UpdatePlantInstance {
     plantInstanceRepository,
     cropSpatialService,
     seedLotLookup,
-    unitOfWork
+    unitOfWork,
+    cropStartLog,
+    clock
   }: UpdatePlantInstanceDependencies) {
     this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
@@ -94,6 +107,8 @@ export class UpdatePlantInstance {
     this.cropSpatialService = cropSpatialService;
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
+    this.cropStartLog = cropStartLog;
+    this.clock = clock;
   }
 
   async execute(
@@ -114,7 +129,8 @@ export class UpdatePlantInstance {
     );
 
     const currentPrimitives = crop.toPrimitives();
-    const at = new Date();
+    const startBefore = crop.start;
+    const at = this.clock();
 
     const movedInBed =
       input.position !== undefined
@@ -128,7 +144,22 @@ export class UpdatePlantInstance {
     const outcome = await this.persist(
       currentPrimitives,
       updatedPrimitives,
-      movedInBed
+      movedInBed,
+      {
+        ownerId,
+        actor: user.username,
+        at,
+        crops: cropStartChangesOf(
+          [
+            {
+              crop,
+              startBefore,
+              savesSeedling: input.boughtSeedling !== undefined
+            }
+          ],
+          at
+        )
+      }
     );
 
     // Outside the unit: `work` may be retried, and syncing inside it would
@@ -141,24 +172,35 @@ export class UpdatePlantInstance {
   /**
    * Every rule has passed. A move raises the bed version and writes the crop
    * together or not at all, so a rejected request never invalidates the bed
-   * ETag; a details-only edit touches the crop alone and needs no unit.
+   * ETag. A change of the start writes the log in the same unit and leaves the
+   * bed version alone; any other edit of the details touches the crop alone and
+   * needs no unit.
    */
   private async persist(
     current: PlantInstancePrimitives,
     updated: PlantInstancePrimitives,
-    movedInBed: Bed | undefined
+    movedInBed: Bed | undefined,
+    startReport: CropStartReport
   ): Promise<WriteOutcome> {
-    if (movedInBed === undefined) {
+    const changesStart = startReport.crops.length > 0;
+    if (movedInBed === undefined && !changesStart) {
       return this.plantInstanceRepository.updateWithDiff(current, updated);
     }
 
     return this.unitOfWork.run(async () => {
-      await this.bedRepository.conditionalIncrementVersion(
-        movedInBed.id,
-        movedInBed.version
+      if (movedInBed !== undefined) {
+        await this.bedRepository.conditionalIncrementVersion(
+          movedInBed.id,
+          movedInBed.version
+        );
+      }
+      const outcome = await this.plantInstanceRepository.updateWithDiff(
+        current,
+        updated
       );
+      if (changesStart) await this.cropStartLog.follow(startReport);
 
-      return this.plantInstanceRepository.updateWithDiff(current, updated);
+      return outcome;
     });
   }
 

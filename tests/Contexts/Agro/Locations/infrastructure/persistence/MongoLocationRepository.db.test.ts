@@ -200,41 +200,6 @@ describe('MongoLocationRepository', () => {
 
       expect(found).toBeNull();
     });
-
-    it('findByUserId only lists the owner active locations', async () => {
-      const userId = randomUserId();
-      const mine = LocationFactory.domainBase({ userId });
-      const other = LocationFactory.domainBase({});
-      await repository.create(mine);
-      await repository.create(other);
-
-      const found = await repository.findByUserId(userId);
-
-      expect(found.map((location) => location.id)).toEqual([mine.id]);
-    });
-
-    it('findByUserId orders the owner active locations by name, ignoring case and accents', async () => {
-      const userId = randomUserId();
-      const named = (name: string) =>
-        LocationFactory.domainBase({ userId, name });
-      const zanja = named('zanja');
-      const huerta = named('Huerta');
-      const ebano = named('ébano');
-      for (const location of [zanja, huerta, ebano]) {
-        await repository.create(location);
-      }
-      await repository.create(
-        LocationFactory.deleted({ userId, name: 'acequia' })
-      );
-
-      const found = await repository.findByUserId(userId);
-
-      expect(found.map(({ name }) => name)).toEqual([
-        'ébano',
-        'Huerta',
-        'zanja'
-      ]);
-    });
   });
 
   describe('findOwnedByIds', () => {
@@ -284,6 +249,19 @@ describe('MongoLocationRepository', () => {
       );
 
       expect(found.map((location) => location.id)).toEqual([own.id]);
+    });
+
+    it('reads what its unit of work has written', async () => {
+      const location = LocationFactory.domainBase({});
+
+      const found = await context.container
+        .resolve('unitOfWork')
+        .run(async () => {
+          await repository.create(location);
+          return repository.findOwnedByIds([location.id], location.userId);
+        });
+
+      expect(found.map(({ id }) => id)).toEqual([location.id]);
     });
 
     it('returns an empty list for no ids', async () => {
@@ -588,12 +566,50 @@ describe('MongoLocationRepository', () => {
       expect(second.data.map(({ id }) => id)).toEqual([own.id, higherId.id]);
     });
 
-    it('reads through indexes', async () => {
-      const plan = await planOfTheOnlyFind('locations', () =>
-        repository.listOwnedOrShared(randomUserId(), [randomLocationId()])
+    it('finds all of them at once, by name ignoring case and accents, beyond the size of a page', async () => {
+      const shared = LocationFactory.domainBase({ name: 'invernadero' });
+      const unshared = LocationFactory.domainBase({ name: 'invernal' });
+      await repository.create(shared);
+      await repository.create(unshared);
+      const userId = randomUserId();
+      const names = [
+        'zanja',
+        'ébano',
+        'Huerta',
+        ...Array.from(
+          { length: 27 },
+          (_value, index) => `parcela ${index + 10}`
+        )
+      ];
+      for (const name of names) {
+        await repository.create(LocationFactory.domainBase({ userId, name }));
+      }
+      await repository.create(
+        LocationFactory.deleted({ userId, name: 'acequia' })
       );
 
-      expect(plan.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      const found = await repository.findAllOwnedOrShared(userId, [shared.id]);
+
+      expect(found).toHaveLength(names.length + 1);
+      expect(found.slice(0, 3).map(({ name }) => name)).toEqual([
+        'ébano',
+        'Huerta',
+        'invernadero'
+      ]);
+      expect(found.at(-1)?.name).toBe('zanja');
+    });
+
+    it('reads through indexes', async () => {
+      const paged = await planOfTheOnlyFind('locations', () =>
+        repository.listOwnedOrShared(randomUserId(), [randomLocationId()])
+      );
+      const whole = await planOfTheOnlyFind('locations', () =>
+        repository.findAllOwnedOrShared(randomUserId(), [randomLocationId()])
+      );
+
+      for (const plan of [paged, whole]) {
+        expect(plan.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      }
     });
   });
 });

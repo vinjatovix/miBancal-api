@@ -142,7 +142,7 @@ Feature: Account deletion
     And the gardener owns a live seed lot and a seed lot deleted at "2026-11-17T10:00:00.000Z"
     And the gardener owns a pending, a completed and a dismissed reminder
     And the gardener owns a greenhouse and a greenhouse deleted at "2026-11-18T10:00:00.000Z"
-    And the gardener owns a cultivation log entry for a bed and another for a crop
+    And the gardener owns cultivation log entries for a bed, for a crop and for a set of crops
     And a family exists
     And a plant exists
     And the gardener grows, bookmarked and liked the plant
@@ -217,6 +217,13 @@ Feature: Account deletion
     And the location "Huerta" has a bed named "Norte"
     And the location "Huerta" has a bed named "Sur"
     And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the gardener "lucia" has these reminders:
+      | name  | bed   |
+      | aviso | Norte |
+    And the cultivation log of the gardener "lucia" holds:
+      | name     | bed   | crops  | location | author |
+      | riego    | Norte |        | Huerta   | marta  |
+      | en grupo | Norte | Tomate | Huerta   | marta  |
     And the gardener "marta" created and last changed everything in the gardens of "lucia"
     And the bed "Sur" was deleted
     And the gardener "marta" <access> the location "Huerta"
@@ -227,16 +234,51 @@ Feature: Account deletion
     Then the signed-in account should no longer be stored
     And the signed-in gardener should hold no record in any personal data collection
     And no stored garden record should name "marta"
-    And 5 stored garden records should name the mark of a deleted account
+    And 8 stored garden records should name the mark of a deleted account
     And the gardener "lucia" should still hold 1 record in "locations"
     And the gardener "lucia" should still hold 1 record in "greenhouses"
     And the gardener "lucia" should still hold 2 records in "beds"
     And the gardener "lucia" should still hold 1 record in "crops"
+    And the gardener "lucia" should still hold 1 record in "reminders"
+    And the gardener "lucia" should still hold 2 records in "cultivationLogEntries"
 
     Examples:
       | access          |
       | edits           |
       | no longer edits |
+
+  Scenario Outline: The owner reads <what> of an erased editor who <access> the garden, with the mark of a deleted account
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" has these reminders:
+      | name  | bed   | creator | notes      |
+      | aviso | Norte | marta   | Rain water |
+    And the cultivation log of the gardener "lucia" holds:
+      | name  | bed   | location | author | notes      | recordedAt               |
+      | riego | Norte | Huerta   | marta  | Rain water | 2026-12-10T18:20:00.000Z |
+    And the gardener "marta" <access> the location "Huerta"
+    And the gardener "marta" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    And the gardener "lucia" is signed in
+    And I use If-None-Match '"<old tag>"'
+    When I send a GET logged-in request to "/api/v1/<route>"
+    Then the response status code should be 200
+    And the response should have ETag '"<new tag>"'
+    And the response body should contain
+      """
+      <body>
+      """
+    And response matches OpenAPI contract
+
+    Examples:
+      | what         | access          | route                            | old tag         | new tag         | body                                                                                                                            |
+      | the entry    | edits           | cultivation-log-entries/<riego>  | 1796926800000-0 | 1796926800000-1 | { "recordedBy": "deleted-account-holder", "notes": "Rain water" }                                                               |
+      | the entry    | no longer edits | cultivation-log-entries/<riego>  | 1796926800000-0 | 1796926800000-1 | { "recordedBy": "deleted-account-holder", "notes": "Rain water" }                                                               |
+      | the reminder | edits           | reminders/<aviso>                | 0               | 1               | { "notes": "Rain water", "metadata": { "createdBy": "deleted-account-holder", "updatedBy": "deleted-account-holder" } } |
+      | the reminder | no longer edits | reminders/<aviso>                | 0               | 1               | { "notes": "Rain water", "metadata": { "createdBy": "deleted-account-holder", "updatedBy": "deleted-account-holder" } } |
 
   Scenario Outline: The email of an erased person stays invited, without their <state> invitation
     Given the gardener "lucia" has an activated account
@@ -290,6 +332,112 @@ Feature: Account deletion
     Then the response status code should be 200
     And the list should be empty
     And response matches OpenAPI contract
+
+  Scenario Outline: What an editor did in the garden of an erased owner leaves <route>
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" has these reminders:
+      | name  | bed   | creator |
+      | aviso | Norte | marta   |
+    And the cultivation log of the gardener "lucia" holds:
+      | name  | bed   | location | author |
+      | riego | Norte | Huerta   | marta  |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/<route>"
+    Then the response status code should be 200
+    And the response body should identify none of "Huerta, Norte, aviso, riego"
+    And response matches OpenAPI contract
+
+    Examples:
+      | route                   |
+      | reminders               |
+      | cultivation-log-entries |
+      | users/me/export         |
+
+  Scenario Outline: The erasure of an editor takes their name from <kind> and leaves the entry
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the location "Huerta" has a bed named "Sur"
+    And a family exists
+    And a plant with min spacing 10 exists
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the cultivation log of the gardener "lucia" holds:
+      | name    | type   | bed   | crops  | location | author | from   | nursery   |
+      | trabajo | <type> | Norte | Tomate | Huerta   | marta  | <from> | <nursery> |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "marta" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    And the gardener "lucia" is signed in
+    When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<trabajo>"
+    Then the response status code should be 200
+    And the response body should contain
+      """
+      { "type": "<type>", "recordedBy": "deleted-account-holder" }
+      """
+    And response matches OpenAPI contract
+
+    Examples:
+      | kind         | type             | from | nursery           |
+      | sowing       | sowing           |      |                   |
+      | planting     | seedlingPlanting |      | Vivero del barrio |
+      | thinning     | thinning         |      |                   |
+      | pricking out | prickingOut      | Sur  |                   |
+
+  Scenario: The erasure of an owner deletes the automatic entries recorded by an editor
+    Given the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the location "Huerta" has a bed named "Sur"
+    And a family exists
+    And a plant with min spacing 10 exists
+    And the bed "Norte" has a crop named "Tomate" of the plant at 20, 20
+    And the cultivation log of the gardener "lucia" holds:
+      | name       | type             | bed   | crops  | location | author | from | nursery           |
+      | siembra    | sowing           | Norte | Tomate | Huerta   | marta  |      |                   |
+      | plantacion | seedlingPlanting | Norte | Tomate | Huerta   | marta  |      | Vivero del barrio |
+      | raleo      | thinning         | Norte | Tomate | Huerta   | marta  |      |                   |
+      | repique    | prickingOut      | Norte | Tomate | Huerta   | marta  | Sur  |                   |
+    And the gardener "marta" edits the location "Huerta"
+    And the gardener "lucia" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    And the account erasure has run
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+    And the gardener "marta" is signed in
+    When I send a GET logged-in request to "/api/v1/cultivation-log-entries"
+    Then the response status code should be 200
+    And the response body should identify none of "Huerta, Norte, siembra, plantacion, raleo, repique"
+    And response matches OpenAPI contract
+
+  Scenario: The erasure of an owner leaves no bought seedling, no planting and no nursery name
+    Given a family exists
+    And a plant with min spacing 1 exists
+    And the gardener "lucia" has an activated account
+    And the gardener "marta" has an activated account
+    And the gardener "lucia" has a location named "Huerta"
+    And the location "Huerta" has a bed named "Norte"
+    And the gardener "lucia" planted these bought seedlings:
+      | name  | bed   | plantedAt  | nursery           |
+      | fresa | Norte | 2026-05-01 | Vivero del barrio |
+    And the gardener "marta" planted these bought seedlings:
+      | name | bed   | plantedAt  | nursery |
+      | otra | Norte | 2026-05-01 | Mercado |
+    And the gardener "lucia" is signed in
+    And the signed-in account asked to be deleted longer ago than one session lifetime
+    When the account erasure runs
+    Then the signed-in account should no longer be stored
+    And none of the crops "fresa, otra" should be stored
+    And the log of "lucia" should hold no seedlingPlanting entry
 
   Scenario: Stored change events expire after 90 days, the erasure deadline
     When the indexes of the migrated "outbox" collection are read

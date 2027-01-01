@@ -1,43 +1,318 @@
 import { DeleteCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
-import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
-import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
+import {
+  DomainForbiddenException,
+  DomainNotFoundException
+} from '../../../../../../src/Contexts/shared/domain/errors/index.js';
+import { UnitOfWorkMock } from '../../../../shared/__mocks__/UnitOfWorkMock.js';
+import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js';
 import { CultivationLogEntryRepositoryMock } from '../../__mocks__/CultivationLogEntryRepositoryMock.js';
 import { CultivationLogEntryMother } from '../../domain/mothers/CultivationLogEntryMother.js';
 
+const DELETED_AT = new Date('2026-12-12T12:00:00.000Z');
+
 describe('DeleteCultivationLogEntry', () => {
+  let garden: SharedGarden;
   let repository: CultivationLogEntryRepositoryMock;
+  let unitOfWork: UnitOfWorkMock;
   let useCase: DeleteCultivationLogEntry;
 
   beforeEach(() => {
+    garden = new SharedGarden();
     repository = new CultivationLogEntryRepositoryMock();
+    unitOfWork = new UnitOfWorkMock();
     useCase = new DeleteCultivationLogEntry({
-      cultivationLogEntryRepository: repository
+      cultivationLogEntryRepository: repository,
+      gardenAccess: garden.gardenAccess,
+      bedRepository: garden.bedRepository,
+      plantInstanceRepository: garden.plantInstanceRepository,
+      unitOfWork,
+      clock: () => DELETED_AT
     });
   });
 
-  it('deletes an entry of the gardener', async () => {
-    const entry = CultivationLogEntryMother.forBed();
+  const stored = (entry: CultivationLogEntry): CultivationLogEntry => {
     repository.addToStorage(entry);
+    return entry;
+  };
 
-    await useCase.execute(entry.id, entry.userId);
+  const sharedWorkBy = (recordedBy: string): CultivationLogEntry =>
+    stored(
+      CultivationLogEntryMother.forBed({
+        userId: garden.owner.id,
+        locationId: garden.shared.id,
+        recordedBy
+      })
+    );
+
+  const deleteAs = (
+    { id: userId, username }: UserSessionInfo,
+    id: string
+  ): Promise<void> => useCase.execute({ id, userId, username });
+
+  it('lets the owner delete any entry of the garden', async () => {
+    const own = sharedWorkBy(garden.owner.username);
+    const ofTheEditor = sharedWorkBy(garden.editor.username);
+
+    await deleteAs(garden.owner, own.id);
+    await deleteAs(garden.owner, ofTheEditor.id);
 
     expect(repository.stored()).toEqual([]);
   });
 
-  it('refuses to delete the entry of another gardener as not found', async () => {
-    const entry = CultivationLogEntryMother.forBed();
-    repository.addToStorage(entry);
+  it('lets an editor delete an entry that they recorded', async () => {
+    await deleteAs(garden.editor, sharedWorkBy(garden.editor.username).id);
 
-    await expect(
-      useCase.execute(entry.id, randomUserId())
-    ).rejects.toBeInstanceOf(DomainNotFoundException);
+    expect(repository.stored()).toEqual([]);
+  });
+
+  it('refuses an editor the entry of someone else without naming its author', async () => {
+    const entry = sharedWorkBy('another-editor');
+
+    const refusal = deleteAs(garden.editor, entry.id);
+
+    await expect(refusal).rejects.toBeInstanceOf(DomainForbiddenException);
+    await expect(refusal).rejects.not.toHaveProperty(
+      'message',
+      expect.stringContaining('another-editor')
+    );
+    expect(repository.stored()).toEqual([entry]);
+  });
+
+  it('refuses an editor an entry without author', async () => {
+    const { recordedBy: _author, ...old } = sharedWorkBy('x').toPrimitives();
+    const entry = stored(CultivationLogEntry.fromPrimitives(old));
+
+    await expect(deleteAs(garden.editor, entry.id)).rejects.toBeInstanceOf(
+      DomainForbiddenException
+    );
+    expect(repository.stored()).toEqual([entry]);
+  });
+
+  it('refuses an editor the departure of a crop, also when they recorded it', async () => {
+    const entry = stored(
+      CultivationLogEntryMother.betweenLocations({
+        userId: garden.owner.id,
+        locationId: garden.unshared.id,
+        originLocationId: garden.shared.id,
+        recordedBy: garden.editor.username
+      })
+    );
+
+    await expect(deleteAs(garden.editor, entry.id)).rejects.toBeInstanceOf(
+      DomainForbiddenException
+    );
+    expect(repository.stored()).toEqual([entry]);
+  });
+
+  describe.each(['arrival', 'departure'] as const)(
+    'the %s of a handover',
+    (direction) => {
+      const handoverBy = (recordedBy: string): CultivationLogEntry =>
+        stored(
+          CultivationLogEntryMother.handover(direction, {
+            userId: garden.owner.id,
+            locationId: garden.shared.id,
+            recordedBy
+          })
+        );
+
+      it('is deleted by the owner of the log, whoever recorded it', async () => {
+        await deleteAs(garden.owner, handoverBy(garden.editor.username).id);
+
+        expect(repository.stored()).toEqual([]);
+      });
+
+      it('is refused to every editor, its author included', async () => {
+        const entries = [
+          handoverBy(garden.editor.username),
+          handoverBy('another-editor')
+        ];
+
+        for (const { id } of entries) {
+          await expect(deleteAs(garden.editor, id)).rejects.toBeInstanceOf(
+            DomainForbiddenException
+          );
+        }
+        expect(repository.stored()).toEqual(entries);
+      });
+
+      it('does not exist for a stranger nor for an author without access', async () => {
+        const entry = handoverBy(garden.editor.username);
+        await garden.endAccess();
+
+        for (const person of [garden.stranger, garden.editor]) {
+          await expect(deleteAs(person, entry.id)).rejects.toBeInstanceOf(
+            DomainNotFoundException
+          );
+        }
+        expect(repository.stored()).toEqual([entry]);
+      });
+    }
+  );
+
+  it('does not find the entry for a stranger or for whoever lost the access', async () => {
+    const entry = sharedWorkBy(garden.editor.username);
+    await garden.endAccess();
+
+    for (const person of [garden.stranger, garden.editor]) {
+      await expect(deleteAs(person, entry.id)).rejects.toBeInstanceOf(
+        DomainNotFoundException
+      );
+    }
     expect(repository.stored()).toEqual([entry]);
   });
 
   it('refuses to delete a missing entry as not found', async () => {
     await expect(
-      useCase.execute(randomCultivationLogEntryId(), randomUserId())
+      deleteAs(garden.owner, randomCultivationLogEntryId())
     ).rejects.toBeInstanceOf(DomainNotFoundException);
+  });
+
+  it('answers not found when someone else deletes the entry first', async () => {
+    const entry = sharedWorkBy(garden.owner.username);
+    jest.spyOn(repository, 'deleteOwned').mockResolvedValue(false);
+
+    await expect(deleteAs(garden.owner, entry.id)).rejects.toBeInstanceOf(
+      DomainNotFoundException
+    );
+  });
+
+  describe('of a sowing', () => {
+    const sownCrops = (recordedBy = garden.owner.username) => {
+      const bed = garden.addBed(garden.shared);
+      const crops = [
+        garden.addCrop(bed, { sownHere: true }),
+        garden.addCrop(bed, { sownHere: true })
+      ];
+      const entry = stored(
+        CultivationLogEntryMother.sowing({
+          userId: garden.owner.id,
+          bedId: bed.id,
+          locationId: garden.shared.id,
+          recordedBy,
+          cropsSnapshot: crops.map(({ id, plantId }) => ({
+            plantInstanceId: id,
+            plantId
+          }))
+        })
+      );
+
+      return { bed, crops, entry };
+    };
+
+    const current = ({ id }: { id: string }) =>
+      garden.plantInstanceRepository.getStored(id);
+
+    it('takes the confirmation back from its crops, all in one unit of work', async () => {
+      const { bed, crops, entry } = sownCrops();
+      const deletion = unitOfWork.trace(
+        'delete',
+        repository.deleteOwned.bind(repository)
+      );
+      const calls = jest
+        .spyOn(repository, 'deleteOwned')
+        .mockImplementation(deletion);
+      const marks = unitOfWork.trace(
+        'takeBack',
+        garden.plantInstanceRepository.takeBackSowings.bind(
+          garden.plantInstanceRepository
+        )
+      );
+      const takeBack = jest
+        .spyOn(garden.plantInstanceRepository, 'takeBackSowings')
+        .mockImplementation(marks);
+      const readAgain = jest.spyOn(repository, 'findOwnedById');
+      const raise = jest.spyOn(garden.bedRepository, 'raiseSowingsRevision');
+
+      await deleteAs(garden.owner, entry.id);
+
+      expect(repository.stored()).toEqual([]);
+      expect(garden.bedRepository.raisedSowingsRevisions).toEqual([
+        { ids: [bed.id], userId: garden.owner.id }
+      ]);
+      for (const crop of crops) {
+        expect(current(crop)).toMatchObject({
+          version: 1,
+          metadata: {
+            updatedAt: DELETED_AT,
+            updatedBy: garden.owner.username
+          }
+        });
+        expect(current(crop)?.sownHere).toBeUndefined();
+      }
+      expect(unitOfWork.tracedCalls).toMatchObject([
+        { name: 'delete', insideUnit: true, unit: 1 },
+        { name: 'takeBack', insideUnit: true, unit: 1 }
+      ]);
+      const order = [raise, readAgain, calls, takeBack].map(
+        (spy) => spy.mock.invocationCallOrder.at(-1) ?? 0
+      );
+      expect(order).toEqual(order.toSorted((one, other) => one - other));
+    });
+
+    it('is not found when it is gone on the new read, and changes no crop', async () => {
+      const { crops, entry } = sownCrops();
+      jest.spyOn(repository, 'findOwnedById').mockResolvedValue(null);
+
+      await expect(deleteAs(garden.owner, entry.id)).rejects.toBeInstanceOf(
+        DomainNotFoundException
+      );
+      expect(crops.map((crop) => current(crop)?.sownHere)).toEqual([
+        true,
+        true
+      ]);
+    });
+
+    it('is allowed to an editor only when they recorded it', async () => {
+      const own = sownCrops(garden.editor.username);
+      const ofTheOwner = sownCrops();
+
+      await deleteAs(garden.editor, own.entry.id);
+      await expect(
+        deleteAs(garden.editor, ofTheOwner.entry.id)
+      ).rejects.toBeInstanceOf(DomainForbiddenException);
+
+      expect(repository.stored()).toEqual([ofTheOwner.entry]);
+      expect(ofTheOwner.crops.map((crop) => current(crop)?.sownHere)).toEqual([
+        true,
+        true
+      ]);
+    });
+
+    it('is the only deletion that opens a unit of work or touches a crop', async () => {
+      const takeBack = jest.spyOn(
+        garden.plantInstanceRepository,
+        'takeBackSowings'
+      );
+
+      await deleteAs(garden.owner, sharedWorkBy(garden.owner.username).id);
+
+      expect(unitOfWork.runCount).toBe(0);
+      expect(takeBack).not.toHaveBeenCalled();
+    });
+  });
+
+  it('deletes a planting without touching its crops or the counter of the bed', async () => {
+    const takeBack = jest.spyOn(
+      garden.plantInstanceRepository,
+      'takeBackSowings'
+    );
+    const planting = stored(
+      CultivationLogEntryMother.seedlingPlanting({
+        userId: garden.owner.id,
+        bedId: garden.addBed(garden.shared).id,
+        locationId: garden.shared.id,
+        recordedBy: garden.editor.username
+      })
+    );
+
+    await deleteAs(garden.editor, planting.id);
+
+    expect(repository.stored()).toEqual([]);
+    expect(takeBack).not.toHaveBeenCalled();
+    expect(garden.bedRepository.raisedSowingsRevisions).toEqual([]);
   });
 });

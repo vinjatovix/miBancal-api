@@ -437,3 +437,52 @@ Feature: Release a removed crop from its reminders
       | version | eq       | 1       |
     And the stored reminder "5e000000-0000-4000-8000-000000001271" should hold the crops "c2" in order
 
+  Scenario: Removing all five crops of a thinning reminder as thinned keeps it pending with all crops
+    Given 5 growing crops "c" sown on "2026-03-10" grow in bed "North"
+    And a pending thinning reminder with id "5e000000-0000-4000-8000-000000001281" exists for the crops "c"
+    When I remove the crops "c" as thinned in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000001281" should match:
+      | field   | operator | value   |
+      | status  | eq       | pending |
+      | version | eq       | 0       |
+    And the stored reminder "5e000000-0000-4000-8000-000000001281" should hold the crops "c" in order
+
+  Scenario: Removing three of five crops of a thinning reminder as thinned leaves the other two active crops
+    Given 5 growing crops "c" sown on "2026-03-10" grow in bed "North"
+    And a pending thinning reminder with id "5e000000-0000-4000-8000-000000001282" exists for the crops "c"
+    When I remove the crops "c.1,c.2,c.3" as thinned in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000001282" should match:
+      | field   | operator | value   |
+      | status  | eq       | pending |
+      | version | eq       | 1       |
+    And the stored reminder "5e000000-0000-4000-8000-000000001282" should hold the crops "c.4,c.5" in order
+
+  Scenario: Two crops dead and later three thinned leaves the three thinned crops pending even in shuffled order
+    Given 5 growing crops "c" sown on "2026-03-10" grow in bed "North"
+    And a pending thinning reminder with id "5e000000-0000-4000-8000-000000001283" exists for the crops "c"
+    When I remove the crops "c.1,c.2" as dead in one batch
+    Then the response status code should be 204
+    Given 10 minutes pass
+    When I remove the crops "c.3,c.4,c.5" as thinned in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events in shuffled order
+    Then the stored reminder "5e000000-0000-4000-8000-000000001283" should match:
+      | field   | operator | value   |
+      | status  | eq       | pending |
+    And the stored reminder "5e000000-0000-4000-8000-000000001283" should hold the crops "c.3,c.4,c.5" in order
+
+  Scenario: Removing all five crops of a thinning reminder as dead dismisses it
+    Given 5 growing crops "c" sown on "2026-03-10" grow in bed "North"
+    And a pending thinning reminder with id "5e000000-0000-4000-8000-000000001284" exists for the crops "c"
+    When I remove the crops "c" as dead in one batch
+    Then the response status code should be 204
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000001284" should match:
+      | field          | operator | value           |
+      | status         | eq       | dismissed       |
+      | resolutionCode | eq       | instanceRemoved |
+

@@ -4,6 +4,7 @@ import {
   canvasFixture,
   type CanvasFixture
 } from '../../../Greenhouses/application/canvasFixture.js';
+import { CropStartLogMock } from '../../../PlantInstances/__mocks__/CropStartLogMock.js';
 import { PlantInstanceRepositoryMock } from '../../../PlantInstances/__mocks__/PlantInstanceRepositoryMock.js';
 import { SeedLotLookupMock } from '../../../PlantInstances/__mocks__/SeedLotLookupMock.js';
 import { CopyBedInputMother } from '../mothers/CopyBedInputMother.js';
@@ -19,6 +20,7 @@ describe('CopyBed next to greenhouses', () => {
       ...canvas.dependencies,
       plantInstanceRepository: new PlantInstanceRepositoryMock(),
       seedLotLookup: new SeedLotLookupMock(),
+      cropStartLog: new CropStartLogMock(),
       clock: () => new Date()
     });
   });

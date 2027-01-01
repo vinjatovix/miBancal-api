@@ -1,5 +1,7 @@
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedType } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
+import type { CropMove } from '../../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/CropMoveFollower.js';
+import type { CropMoveReport } from '../../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/CropMoveLog.js';
 import {
   TransplantPlantInstances,
   type TransplantPlantInstanceItemInput
@@ -31,6 +33,7 @@ import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
+import { CropMoveLogMock } from '../../__mocks__/CropMoveLogMock.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
 
@@ -42,7 +45,9 @@ describe('TransplantPlantInstances', () => {
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
+  let cropMoveLog: CropMoveLogMock;
   let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let follow: jest.Mock<Promise<void>, [CropMove]>;
   let useCase: TransplantPlantInstances;
   let plant: Plant;
 
@@ -107,9 +112,12 @@ describe('TransplantPlantInstances', () => {
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
     publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
+    follow = jest.fn<Promise<void>, [CropMove]>().mockResolvedValue();
     const eventBus: EventBus = { publish, subscribe: jest.fn() };
     plant = PlantFactory.withMinSpacing(20);
     plantRepository.addToStorage(plant);
+
+    cropMoveLog = new CropMoveLogMock();
 
     useCase = new TransplantPlantInstances({
       gardenAccess: gardenAccessOver({
@@ -120,6 +128,8 @@ describe('TransplantPlantInstances', () => {
       plantRepository,
       plantInstanceRepository,
       cropSpatialService: spatialService,
+      cropMoveFollower: { follow },
+      cropMoveLog,
       unitOfWork,
       eventBus
     });
@@ -413,6 +423,129 @@ describe('TransplantPlantInstances', () => {
     });
   });
 
+  describe('telling what follows the crops', () => {
+    it('tells once, inside the unit, after the crops and before the events', async () => {
+      const [origin, targetA, targetB] = [bed(), bed(), bed()];
+      const crops = [cropIn(origin, 10, 10), cropIn(origin, 60, 60)];
+      const tracedWrite = unitOfWork.trace(
+        'crop',
+        plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
+      );
+      jest
+        .spyOn(plantInstanceRepository, 'updateWithDiff')
+        .mockImplementation(tracedWrite);
+      follow.mockImplementation(
+        unitOfWork.trace('follow', (): Promise<void> => Promise.resolve())
+      );
+      publish.mockImplementation(
+        unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
+      );
+
+      await transplant([
+        itemFor(crops[0]!, targetA),
+        itemFor(crops[1]!, targetB)
+      ]);
+
+      expect(
+        unitOfWork.tracedCalls.map(({ name, insideUnit }) => [name, insideUnit])
+      ).toEqual([
+        ['crop', true],
+        ['crop', true],
+        ['follow', true],
+        ['publish', true]
+      ]);
+      const [move] = follow.mock.calls[0]!;
+      expect(move).toMatchObject({
+        ownerId: user.id,
+        crops: [
+          { id: crops[0]!.id, toSeedbed: targetA.isSeedbed() },
+          { id: crops[1]!.id, toSeedbed: targetB.isSeedbed() }
+        ]
+      });
+      expect(move.on.toString()).toBe(DAY);
+      const [events] = publish.mock.calls[0]!;
+      expect(
+        new Set(events.map(({ occurredAt }) => occurredAt.getTime()))
+      ).toEqual(new Set([move.at.getTime()]));
+    });
+
+    it('tells nothing of a refused transplant', async () => {
+      const crop = cropIn(bed(), 10, 10);
+
+      await expect(
+        transplant([{ ...itemFor(crop, bed()), version: crop.version + 1 }])
+      ).rejects.toThrow(DomainStaleVersionException);
+      await expect(
+        transplant([itemFor(crop, bed(), { x: 500, y: 50 })])
+      ).rejects.toThrow(DomainConflictException);
+      expect(follow).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('recording the moves', () => {
+    it('gives the port every move, once, inside the unit of work', async () => {
+      const origin = bed();
+      const gardenBed = bed('raised_bed');
+      const seedbed = bed('seedbed');
+      const toGarden = cropIn(origin, 10, 10);
+      const toSeedbed = cropIn(origin, 60, 60);
+
+      const record = jest
+        .fn<Promise<void>, [CropMoveReport]>()
+        .mockResolvedValue();
+      const tracedRecord = unitOfWork.trace('cropMoveLog', record);
+      cropMoveLog.record = tracedRecord;
+
+      await transplant([
+        itemFor(toGarden, gardenBed),
+        itemFor(toSeedbed, seedbed)
+      ]);
+
+      expect(record).toHaveBeenCalledTimes(1);
+      const [report] = record.mock.calls[0]!;
+      expect(report).toMatchObject({
+        ownerId: user.id,
+        actor: user.username,
+        crops: [
+          {
+            id: toGarden.id,
+            plantId: toGarden.plantId,
+            fromBedId: origin.id,
+            toBedId: gardenBed.id,
+            toSeedbed: false
+          },
+          {
+            id: toSeedbed.id,
+            plantId: toSeedbed.plantId,
+            fromBedId: origin.id,
+            toBedId: seedbed.id,
+            toSeedbed: true
+          }
+        ]
+      });
+      expect(report.on.toString()).toBe(DAY);
+      expect(
+        unitOfWork.tracedCalls.find(({ name }) => name === 'cropMoveLog')
+          ?.insideUnit
+      ).toBe(true);
+    });
+
+    it('moves nothing when the port fails', async () => {
+      const origin = bed();
+      const seedbed = bed('seedbed');
+      const crop = cropIn(origin, 10, 10);
+
+      cropMoveLog.record = jest
+        .fn()
+        .mockRejectedValue(new Error('Log write failed'));
+
+      await expect(transplant([itemFor(crop, seedbed)])).rejects.toThrow(
+        'Log write failed'
+      );
+      expect(plantInstanceRepository.getStored(crop.id)?.bedId).toBe(origin.id);
+    });
+  });
+
   describe('refusing the whole request', () => {
     let raise: jest.SpyInstance;
     let write: jest.SpyInstance;
@@ -443,6 +576,53 @@ describe('TransplantPlantInstances', () => {
         expectNothingWritten();
       }
     );
+
+    describe('on a day that has not started everywhere', () => {
+      beforeEach(() => {
+        jest.useFakeTimers({
+          now: new Date('2026-05-20T10:00:00.000Z'),
+          doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate']
+        });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it.each<[string, BedType]>([
+        ['a garden bed', 'raised_bed'],
+        ['a seedbed', 'seedbed']
+      ])(
+        'refuses a move to %s on a day that has started nowhere, naming only the day',
+        async (_label, bedType) => {
+          const crop = cropIn(bed(), 10, 10);
+
+          await expect(
+            transplant([itemFor(crop, bed(bedType))], '2026-05-22')
+          ).rejects.toHaveProperty('errors', {
+            transplantedAt: expect.any(String) as string
+          });
+          expectNothingWritten();
+        }
+      );
+
+      it.each<[string, BedType]>([
+        ['a garden bed', 'raised_bed'],
+        ['a seedbed', 'seedbed']
+      ])(
+        'accepts a move to %s on the day that has only started in the furthest time zone',
+        async (_label, bedType) => {
+          const crop = cropIn(bed(), 10, 10);
+          const target = bed(bedType);
+
+          await transplant([itemFor(crop, target)], '2026-05-21');
+
+          expect(plantInstanceRepository.getStored(crop.id)?.bedId).toBe(
+            target.id
+          );
+        }
+      );
+    });
 
     it('refuses a foreign crop after reading only the bed that would share it', async () => {
       const crop = cropIn(bed(), 10, 10);

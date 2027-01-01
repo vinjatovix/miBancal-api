@@ -127,6 +127,17 @@ export const deleteBedRequest = {
   body: emptyBody
 } satisfies RequestSchemas;
 
+const handOverBedBody = z.object({
+  locationId: z.uuid(),
+  handedOverAt: z.iso.date()
+});
+
+export const handOverBedRequest = {
+  params: bedIdParams,
+  query: emptyQuery,
+  body: handOverBedBody
+} satisfies RequestSchemas;
+
 const copyItemSchema = z
   .object({
     id: z.uuid(),
@@ -142,6 +153,7 @@ const copyItemSchema = z
 const copyBedBody = z
   .object({
     includeCrops: z.boolean(),
+    sownHere: z.boolean().exactOptional(),
     copies: z
       .array(copyItemSchema)
       .min(1)

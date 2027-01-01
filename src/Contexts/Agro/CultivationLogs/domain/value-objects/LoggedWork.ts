@@ -2,13 +2,18 @@ import { deepFreeze } from '../../../../../shared/domain/utils/deepFreeze.js';
 import { requireOneOf } from '../../../../../shared/domain/utils/requireOneOf.js';
 import type { AnomalyCategory } from '../../../Anomalies/domain/entities/types/AnomalyCategory.js';
 import { type BedId, createBedId } from '../../../Beds/domain/BedId.js';
+import { nurseryName } from '../../../PlantInstances/domain/value-objects/index.js';
 import {
   type CultivationLogDetails,
   type CultivationLogDetailsByType,
   FERTILIZATION_METHODS,
   type FertilizationDetails,
+  HANDOVER_DIRECTIONS,
+  MULCH_MATERIALS,
+  type NoDetails,
   PRUNING_INTENSITIES,
   PRUNING_KINDS,
+  SOIL_PREPARATION_METHODS,
   type TransplantDetails,
   TREATMENT_TARGETS,
   type TreatmentTarget,
@@ -23,7 +28,8 @@ import {
   identifierAt,
   rejectField,
   rejectUnknownKeys,
-  slugAt
+  slugAt,
+  textAt
 } from './fieldChecks.js';
 import { productOf } from './loggedProduct.js';
 import { amountOf, concentrationOf, positiveQuantity } from './quantities.js';
@@ -55,7 +61,7 @@ const doseOf = (
   ...optionalDetail(given, 'concentration', concentrationOf)
 });
 
-const transplantOf = (given: UncheckedDetails): TransplantDetails => {
+const bedChangeOf = (given: UncheckedDetails): TransplantDetails => {
   const fromBedId = identifierAt(
     createBedId,
     given.fromBedId,
@@ -66,6 +72,16 @@ const transplantOf = (given: UncheckedDetails): TransplantDetails => {
   return fromBedId === toBedId
     ? rejectField(pathOf('toBedId'), 'must differ from fromBedId')
     : { fromBedId, toBedId };
+};
+
+const WITHOUT_DETAILS: DetailsSpec<NoDetails> = {
+  keys: [],
+  parse: () => ({})
+};
+
+const BED_CHANGE: DetailsSpec<TransplantDetails> = {
+  keys: ['fromBedId', 'toBedId'],
+  parse: bedChangeOf
 };
 
 const DETAILS_BY_TYPE: {
@@ -109,15 +125,48 @@ const DETAILS_BY_TYPE: {
       ...optionalDetail(given, 'anomalySlug', slugAt)
     })
   },
-  transplant: {
-    keys: ['fromBedId', 'toBedId'],
-    parse: transplantOf
-  },
+  transplant: BED_CHANGE,
   recovery: {
     keys: ['anomalySlug'],
     parse: (given) => ({
       anomalySlug: slugAt(given.anomalySlug, pathOf('anomalySlug'))
     })
+  },
+  handover: {
+    keys: ['direction'],
+    parse: (given) => ({
+      direction: choiceAt(
+        HANDOVER_DIRECTIONS,
+        given.direction,
+        pathOf('direction')
+      )
+    })
+  },
+  weeding: WITHOUT_DETAILS,
+  mulching: {
+    keys: ['material'],
+    parse: (given) =>
+      optionalDetail(given, 'material', (value, path) =>
+        choiceAt(MULCH_MATERIALS, value, path)
+      )
+  },
+  staking: WITHOUT_DETAILS,
+  soilPreparation: {
+    keys: ['method'],
+    parse: (given) =>
+      optionalDetail(given, 'method', (value, path) =>
+        choiceAt(SOIL_PREPARATION_METHODS, value, path)
+      )
+  },
+  thinning: WITHOUT_DETAILS,
+  prickingOut: BED_CHANGE,
+  sowing: WITHOUT_DETAILS,
+  seedlingPlanting: {
+    keys: ['nursery'],
+    parse: (given) =>
+      optionalDetail(given, 'nursery', (value, path) =>
+        nurseryName(textAt(value, path), path)
+      )
   }
 };
 
@@ -163,6 +212,12 @@ export class LoggedWork {
     const details = this.parsedDetails;
 
     return 'anomalySlug' in details ? details.anomalySlug : undefined;
+  }
+
+  get nursery(): string | undefined {
+    const details = this.parsedDetails;
+
+    return 'nursery' in details ? details.nursery : undefined;
   }
 
   get bedChange(): { fromBedId: BedId; toBedId: BedId } | undefined {

@@ -366,3 +366,203 @@ Feature: Complete the reminders of the work I log
       | old  | watering | bed   | North | 2026-12-10 |
     When the reminders consumer processes staged events
     Then the stored reminder "5e000000-0000-4000-8000-000000004271" should be unchanged since it was seeded
+
+  Scenario: Work on a set completes the reminders of its crops and leaves the one of another crop
+    Given a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004301" due on "2026-12-10" exists for the crops "c1, c2"
+    And a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004302" due on "2026-12-10" exists for the crops "c2"
+    And a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004303" due on "2026-12-10" exists for the crops "c1, c2, c3"
+    And a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004304" due on "2026-12-10" exists for the crops "c3"
+    When I log this work:
+      | type          | bed   | crops  | date       |
+      | fertilization | North | c2, c1 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminders "5e000000-0000-4000-8000-000000004301, 5e000000-0000-4000-8000-000000004302" for the logged work
+    And the stored reminder "5e000000-0000-4000-8000-000000004303" should be unchanged since it was seeded
+    And the stored reminder "5e000000-0000-4000-8000-000000004304" should be unchanged since it was seeded
+
+  Scenario: Work on more crops than the reminder holds completes it
+    Given a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004311" due on "2026-12-10" exists for the crops "c1, c3"
+    When I log this work:
+      | type          | bed   | crops      | date       |
+      | fertilization | North | c1, c2, c3 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004311" for the logged work
+
+  Scenario: The tomatoes of a mixed bed leave its reminder, and every plant completes it
+    Given a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004321" due on "2026-12-10" exists for the bed "North"
+    When I log this work:
+      | type          | bed   | crops  | date       |
+      | fertilization | North | c1, c2 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000004321" should be unchanged since it was seeded
+    When I log this work:
+      | type          | bed   | crops      | date       |
+      | fertilization | North | c1, c2, c3 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004321" for the logged work
+
+  Scenario Outline: Work on the only plant of a pot, <written>, completes the reminder of the pot
+    Given a growing crop "lemon" of the plant "tomato" sown on "2026-03-10" grows in bed "South"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000004331" due on "2026-12-10" exists for the bed "South"
+    When I log this work:
+      | type     | bed   | crop   | crops   | date       |
+      | watering | South | <crop> | <crops> | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004331" for the logged work
+
+    Examples:
+      | written       | crop  | crops |
+      | as one crop   | lemon |       |
+      | as a set      |       | lemon |
+
+  Scenario: A dead plant that is still in the bed is not needed
+    Given a dead crop "d1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000004341" due on "2026-12-10" exists for the crops "c1, d1"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000004342" due on "2026-12-10" exists for the bed "North"
+    When I log this work:
+      | type     | bed   | crops      | date       |
+      | watering | North | c1, c2, c3 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminders "5e000000-0000-4000-8000-000000004341, 5e000000-0000-4000-8000-000000004342" for the logged work
+
+  Scenario Outline: A lettuce removed before the watering of the others is written down is not needed, for work of <when>
+    Given the crop "c3" was harvested on "2026-12-09"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000004351" due on "2026-12-08" exists for the bed "North"
+    When I log this work:
+      | type     | bed   | crops  | date   |
+      | watering | North | c1, c2 | <date> |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004351" for the logged work
+
+    Examples:
+      | when           | date       |
+      | today          | 2026-12-10 |
+      | an earlier day | 2026-12-08 |
+
+  Scenario: Pruning the tomatoes of a bed completes its reminder once its only lettuce was removed
+    Given the crop "c3" was harvested on "2026-12-09"
+    And a pending pruning reminder with id "5e000000-0000-4000-8000-000000004361" due on "2026-12-08" exists for the bed "North"
+    When I log this work:
+      | type    | bed   | plant  | date       |
+      | pruning | North | tomato | 2026-12-08 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004361" for the logged work
+
+  Scenario: A lettuce moved to another bed after the day of the work is still needed
+    Given a growing crop "moved" of the plant "lettuce" sown on "2026-03-10" grows in bed "South" after a move from bed "North" on "2026-12-09"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000004371" due on "2026-12-08" exists for the bed "North"
+    When I log this work:
+      | type     | bed   | crops      | date       |
+      | watering | North | c1, c2, c3 | 2026-12-08 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000004371" should be unchanged since it was seeded
+
+  Scenario: The harvest of plants already marked as harvested completes its reminders
+    Given a harvested crop "h1" of the plant "tomato" sown on "2026-03-10" grows in bed "South"
+    And a harvested crop "h2" of the plant "tomato" sown on "2026-03-10" grows in bed "South"
+    And a pending harvest reminder with id "5e000000-0000-4000-8000-000000004381" due on "2026-12-10" exists for the crops "h1, h2"
+    And a pending harvest reminder with id "5e000000-0000-4000-8000-000000004382" due on "2026-12-10" exists for the bed "South"
+    When I log this work:
+      | type    | bed   | crops  | date       |
+      | harvest | South | h1, h2 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminders "5e000000-0000-4000-8000-000000004381, 5e000000-0000-4000-8000-000000004382" for the logged work
+
+  Scenario: Two entries that only together reach the reminder leave it pending
+    Given a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004391" due on "2026-12-10" exists for the crops "c1, c2, c3"
+    And this work was logged with its event staged:
+      | type          | bed   | crops  | date       |
+      | fertilization | North | c1, c2 | 2026-12-10 |
+    And the reminders consumer has processed staged events
+    When I log this work:
+      | type          | bed   | crops  | date       |
+      | fertilization | North | c2, c3 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the stored reminder "5e000000-0000-4000-8000-000000004391" should be unchanged since it was seeded
+
+  Scenario: Correcting the crops of the entry of today leaves the fertilization of next week
+    Given a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004401" due on "2026-12-10" exists for the crops "c1, c2"
+    And a pending fertilization reminder with id "5e000000-0000-4000-8000-000000004402" due on "2026-12-17" exists for the crops "c1, c2"
+    And this work was logged with its event staged:
+      | name  | type          | bed   | crops      | date       |
+      | wrong | fertilization | North | c1, c2, c3 | 2026-12-10 |
+    And the reminders consumer has processed staged events
+    And the cultivation log entry "wrong" was deleted
+    When I log this work:
+      | type          | bed   | crops  | date       |
+      | fertilization | North | c1, c2 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004401" for the logged work
+    And the stored reminder "5e000000-0000-4000-8000-000000004402" should be unchanged since it was seeded
+
+  Scenario Outline: The <type> of <done on> completes its reminder
+    Given a pending <type> reminder with id "5e000000-0000-4000-8000-000000004401" due on "2026-12-10" exists for the <planned for>
+    When I log this work:
+      | type   | bed   | crop   | crops   | date       |
+      | <type> | North | <crop> | <crops> | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004401" for the logged work
+    And exactly 1 reminder should be stored
+
+    Examples:
+      | type            | done on  | planned for    | crop | crops  |
+      | weeding         | a bed    | bed "North"    |      |        |
+      | weeding         | one crop | crops "c1"     | c1   |        |
+      | weeding         | a set    | crops "c1, c2" |      | c1, c2 |
+      | mulching        | a bed    | bed "North"    |      |        |
+      | mulching        | one crop | crops "c1"     | c1   |        |
+      | mulching        | a set    | crops "c1, c2" |      | c1, c2 |
+      | staking         | a bed    | bed "North"    |      |        |
+      | staking         | one crop | crops "c1"     | c1   |        |
+      | staking         | a set    | crops "c1, c2" |      | c1, c2 |
+      | soilPreparation | a bed    | bed "North"    |      |        |
+      | soilPreparation | one crop | crops "c1"     | c1   |        |
+      | soilPreparation | a set    | crops "c1, c2" |      | c1, c2 |
+
+  Scenario: Staking every tomato of a bed with a lettuce completes the reminder of the tomatoes
+    Given a pending staking reminder with id "5e000000-0000-4000-8000-000000004411" due on "2026-12-10" exists for the crops "c1, c2"
+    And a pending staking reminder with id "5e000000-0000-4000-8000-000000004412" due on "2026-12-10" exists for the bed "North"
+    When I log this work:
+      | type    | bed   | crops  | date       |
+      | staking | North | c1, c2 | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004411" for the logged work
+    And the stored reminder "5e000000-0000-4000-8000-000000004412" should be unchanged since it was seeded
+
+  Scenario: Preparing the soil of a bed without crops completes the preparation that was due
+    Given a pending soilPreparation reminder with id "5e000000-0000-4000-8000-000000004421" due on "2026-12-08" exists for the bed "South"
+    When I log this work:
+      | type            | bed   | date       |
+      | soilPreparation | South | 2026-12-10 |
+    Then the response status code should be 201
+    And response matches OpenAPI contract
+    When the reminders consumer processes staged events
+    Then the system should have completed the reminder "5e000000-0000-4000-8000-000000004421" for the logged work

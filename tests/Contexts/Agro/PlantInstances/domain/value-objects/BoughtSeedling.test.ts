@@ -52,4 +52,39 @@ describe('BoughtSeedling', () => {
     expect(recorded).toEqual({ plantedAt: '2026-05-10' });
     expect(recorded).not.toHaveProperty('sownAtEstimated');
   });
+
+  it('keeps the nursery name without the spaces around it', () => {
+    expect(
+      BoughtSeedling.fromPrimitives({
+        plantedAt: '2026-05-10',
+        nursery: '  Vivero del barrio '
+      }).toPrimitives()
+    ).toEqual({ plantedAt: '2026-05-10', nursery: 'Vivero del barrio' });
+  });
+
+  it('accepts a nursery name of 100 characters', () => {
+    const nursery = 'v'.repeat(100);
+
+    expect(
+      BoughtSeedling.fromPrimitives({ plantedAt: '2026-05-10', nursery })
+        .nursery
+    ).toBe(nursery);
+  });
+
+  it.each(['v'.repeat(101), '', '   '])(
+    'refuses the nursery name "%s" on the nursery field',
+    (nursery) => {
+      expect(
+        domainErrorFields(() =>
+          BoughtSeedling.fromPrimitives({ plantedAt: '2026-05-10', nursery })
+        )
+      ).toEqual(['boughtSeedling.nursery']);
+    }
+  );
+
+  it('serialises no nursery when it has no name', () => {
+    expect(
+      BoughtSeedling.fromPrimitives({ plantedAt: '2026-05-10' }).toPrimitives()
+    ).not.toHaveProperty('nursery');
+  });
 });

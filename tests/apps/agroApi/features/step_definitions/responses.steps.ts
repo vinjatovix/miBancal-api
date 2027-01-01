@@ -320,6 +320,19 @@ Then(
 );
 
 Then(
+  'the response errors should have exactly the keys {string}',
+  async function (this: AgroWorld, keys: string) {
+    const body = (await currentResponse(this)).body as { errors?: object };
+
+    assert.isObject(body.errors, 'Response body has no errors object');
+    assert.sameMembers(
+      Object.keys(body.errors ?? {}),
+      keys.split(',').map((key) => key.trim())
+    );
+  }
+);
+
+Then(
   'the response errors should not include {string}',
   async function (this: AgroWorld, key: string) {
     const body = (await currentResponse(this)).body as { errors?: unknown };

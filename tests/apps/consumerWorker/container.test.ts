@@ -19,6 +19,7 @@ import { MongoPlantLikeRepository } from '../../../src/Contexts/Agro/PlantLikes/
 import { PlantLikesCounterConsumer } from '../../../src/Contexts/Agro/Plants/application/consumers/PlantLikesCounterConsumer.js';
 import { MongoPlantLikesCounterRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import { MongoPlantRepository } from '../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
+import { AlignRemindersOnCropTransplantedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/AlignRemindersOnCropTransplantedConsumer.js';
 import { DismissRemindersOnBedDeletedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import { DismissRemindersOnBedEmptiedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
@@ -232,6 +233,9 @@ describe('createConsumerContainer', () => {
     expect(
       container.resolve('dismissRemindersOnCropRemovedConsumer')
     ).toBeInstanceOf(DismissRemindersOnCropRemovedConsumer);
+    expect(
+      container.resolve('alignRemindersOnCropTransplantedConsumer')
+    ).toBeInstanceOf(AlignRemindersOnCropTransplantedConsumer);
   });
 
   it('routes plant-instance.removed to both crop and bed emptying reminder dismissal consumers', async () => {
@@ -273,7 +277,7 @@ describe('createConsumerContainer', () => {
     );
   });
 
-  it('routes plant-instance.transplanted only to bed emptying reminder dismissal and not to crop removal', async () => {
+  it('routes plant-instance.transplanted to bed emptying reminder dismissal and to reminder alignment, and not to crop removal', async () => {
     const container = createConsumerContainer({
       db,
       client,
@@ -287,6 +291,12 @@ describe('createConsumerContainer', () => {
     const bedEmptiedConsumer = container.resolve<DomainEventConsumer>(
       'dismissRemindersOnBedEmptiedConsumer'
     );
+    const alignmentConsumer = container.resolve<DomainEventConsumer>(
+      'alignRemindersOnCropTransplantedConsumer'
+    );
+    const alignmentSpy = jest
+      .spyOn(alignmentConsumer, 'handle')
+      .mockResolvedValue(undefined);
     const cropSpy = jest
       .spyOn(cropRemovedConsumer, 'handle')
       .mockResolvedValue(undefined);
@@ -306,6 +316,7 @@ describe('createConsumerContainer', () => {
     expect(bedSpy).toHaveBeenCalledWith(
       expect.objectContaining({ eventName: 'plant-instance.transplanted' })
     );
+    expect(alignmentSpy).toHaveBeenCalledTimes(1);
     expect(cropSpy).not.toHaveBeenCalled();
   });
 

@@ -1,7 +1,19 @@
-import type { Binary, Db } from 'mongodb';
+import { asClass } from 'awilix';
+import type { Binary, Db, Document } from 'mongodb';
 
+import { HandOverBed } from '../../../../src/Contexts/Agro/Beds/application/useCases/HandOverBed.js';
+import { randomCultivationLogEntryId } from '../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import { CultivationLogEntry } from '../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import type { CultivationLogEntryRepository } from '../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type { MongoCultivationLogEntryDocument } from '../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
+import { UpdatePlantInstance } from '../../../../src/Contexts/Agro/PlantInstances/application/useCases/UpdatePlantInstance.js';
+import { CropGrowthStatus } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { randomPlantInstanceId } from '../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { MongoPlantLikesCounterRepository } from '../../../../src/Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
+import type { UserSessionInfo } from '../../../../src/Contexts/Auth/application/index.js';
 import type { User } from '../../../../src/Contexts/Auth/domain/entities/User.js';
+import { createUserId } from '../../../../src/Contexts/Auth/domain/UserId.js';
+import { Username } from '../../../../src/Contexts/Auth/domain/value-objects/index.js';
 import { MongoAuthRepository } from '../../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
 import { EraseDueAccounts } from '../../../../src/Contexts/PersonalData/application/index.js';
 import {
@@ -16,10 +28,16 @@ import {
 import type { UnitOfWork } from '../../../../src/Contexts/shared/application/interfaces/index.js';
 import { toMongoId } from '../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
+import { CalendarDate } from '../../../../src/shared/domain/value-objects/CalendarDate.js';
 import {
   createDbTestContext,
   type DbTestContext
 } from '../../../shared/infrastructure/persistence/mongo/dbTestContext.js';
+import { CultivationLogEntryMother } from '../../Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
+import {
+  handoverComponents,
+  StoredHandoverGarden
+} from '../../Agro/LocationSharing/fixtures/StoredHandoverGarden.js';
 import { UserMother } from '../../Auth/domain/mothers/UserMother.js';
 import {
   countOwnedRecords,
@@ -96,7 +114,11 @@ describe('EraseDueAccounts on MongoDB', () => {
   const noRecords = ERASABLE_RECORD_KINDS.map(() => 0);
 
   beforeAll(async () => {
-    context = await createDbTestContext();
+    context = await createDbTestContext({
+      ...handoverComponents(),
+      handOverBed: asClass(HandOverBed),
+      updatePlantInstance: asClass(UpdatePlantInstance).scoped()
+    });
     db = context.db;
     authRepository = new MongoAuthRepository({ db });
     eraseDueAccounts = erasureWith(
@@ -123,6 +145,28 @@ describe('EraseDueAccounts on MongoDB', () => {
     expect(await recordsLeft(user.id)).toEqual(
       ERASABLE_RECORD_KINDS.map(() => 1)
     );
+  });
+
+  it('erases the transplants of several crops of a due account and leaves those of others', async () => {
+    const due = await storeAccount(LONG_AGO);
+    const other = await storeAccount();
+    const moveOf = ({ id: userId }: User): CultivationLogEntry =>
+      CultivationLogEntryMother.betweenLocations({
+        userId,
+        plantInstanceIds: [randomPlantInstanceId(), randomPlantInstanceId()]
+      });
+    const kept = moveOf(other);
+    const repository = context.container.resolve<CultivationLogEntryRepository>(
+      'cultivationLogEntryRepository'
+    );
+    await repository.createMany([moveOf(due), moveOf(due), kept]);
+
+    await eraseDueAccounts.execute();
+
+    expect(await repository.findAllOwnedBy(due.id)).toEqual([]);
+    expect(
+      (await repository.findAllOwnedBy(other.id)).map(({ id }) => id)
+    ).toEqual([kept.id]);
   });
 
   it('erases every record of a due account and, once its editors have had time to finish, the account, leaving other accounts untouched', async () => {
@@ -241,6 +285,24 @@ describe('EraseDueAccounts on MongoDB', () => {
           }
         );
 
+        await storeOwnedRecords(db, 'reminders', owner.id, 1);
+        await db.collection('reminders').updateOne(
+          { userId: toMongoId(owner.id) },
+          {
+            $set: {
+              metadata: { createdBy: username, updatedBy: username },
+              version: 0
+            }
+          }
+        );
+        await storeOwnedRecords(db, 'cultivationLogEntries', owner.id, 1);
+        await db
+          .collection('cultivation_log_entries')
+          .updateOne(
+            { userId: toMongoId(owner.id) },
+            { $set: { recordedBy: username } }
+          );
+
         const stopped = await erasureWith(stoppingAfter(completed)).execute();
 
         expect(stopped).toMatchObject({ failedAccounts: 1, erasedAccounts: 0 });
@@ -263,7 +325,185 @@ describe('EraseDueAccounts on MongoDB', () => {
           },
           version: 1
         });
+        expect(
+          await db
+            .collection('reminders')
+            .findOne({ userId: toMongoId(owner.id) })
+        ).toMatchObject({
+          metadata: {
+            createdBy: ERASED_AUTHOR_MARK,
+            updatedBy: ERASED_AUTHOR_MARK
+          },
+          version: 1
+        });
+        const entry = await db
+          .collection('cultivation_log_entries')
+          .findOne({ userId: toMongoId(owner.id) });
+        expect(entry).toMatchObject({
+          recordedBy: ERASED_AUTHOR_MARK,
+          version: 1
+        });
+        expect(entry).not.toHaveProperty('metadata');
       }
     );
+  });
+
+  describe('after a handover', () => {
+    const COLLECTIONS = [
+      'beds',
+      'plant_instances',
+      'cultivation_log_entries'
+    ] as const;
+
+    let garden: StoredHandoverGarden;
+
+    const storeAccountOf = async (
+      { id, username }: UserSessionInfo,
+      askedAt?: Date
+    ): Promise<void> => {
+      const account = UserMother.active({
+        id: createUserId(id),
+        username: new Username(username)
+      });
+      await authRepository.create(
+        askedAt === undefined
+          ? account
+          : UserMother.pendingDeletion(account, askedAt)
+      );
+    };
+
+    const storedOf = ({ id }: UserSessionInfo): Promise<Document[][]> =>
+      Promise.all(
+        COLLECTIONS.map((name) =>
+          db
+            .collection(name)
+            .find({ userId: toMongoId(id) })
+            .sort({ _id: 1 })
+            .toArray()
+        )
+      );
+
+    const eraseCompletely = async (): Promise<void> => {
+      await eraseDueAccounts.execute();
+      await eraseDueAccounts.execute();
+    };
+
+    beforeEach(async () => {
+      garden = await StoredHandoverGarden.in(context);
+      const pot = await garden.addBed(garden.origin, {
+        bedType: 'container'
+      });
+      await garden.addCrop(pot, { growthStatus: CropGrowthStatus.GROWING });
+      await context.container.resolve('handOverBed').execute(
+        {
+          id: pot.id,
+          locationId: garden.destination.id,
+          handedOverAt: '2026-05-10'
+        },
+        garden.giver,
+        [pot.version]
+      );
+    });
+
+    it('keeps what arrived, with the neutral mark, when its giver is erased', async () => {
+      await storeAccountOf(garden.giver, LONG_AGO);
+      await storeAccountOf(garden.receiver);
+      const [beds = [], crops = [], entries = []] = await storedOf(
+        garden.receiver
+      );
+      const audited = (record: Document): Document => ({
+        ...record,
+        version: (record.version as number) + 1,
+        metadata: {
+          ...(record.metadata as Document),
+          createdBy: ERASED_AUTHOR_MARK,
+          updatedBy: ERASED_AUTHOR_MARK
+        }
+      });
+      expect([beds, crops, entries].map(({ length }) => length)).toEqual([
+        1, 1, 1
+      ]);
+
+      await eraseCompletely();
+
+      expect(await authRepository.searchById(garden.giver.id)).toBeNull();
+      expect(await storedOf(garden.giver)).toEqual([[], [], []]);
+      expect(await storedOf(garden.receiver)).toEqual([
+        beds.map((bed) => audited(bed)),
+        crops.map((crop) => audited(crop)),
+        entries.map((entry) => ({
+          ...entry,
+          version: 1,
+          recordedBy: ERASED_AUTHOR_MARK
+        }))
+      ]);
+    });
+
+    it('keeps the closed records of the giver as they were when the receiver is erased', async () => {
+      await storeAccountOf(garden.receiver, LONG_AGO);
+      await storeAccountOf(garden.giver);
+      const before = await storedOf(garden.giver);
+      expect(before.map(({ length }) => length)).toEqual([1, 1, 1]);
+
+      await eraseCompletely();
+
+      expect(await authRepository.searchById(garden.receiver.id)).toBeNull();
+      expect(await storedOf(garden.receiver)).toEqual([[], [], []]);
+      expect(await storedOf(garden.giver)).toEqual(before);
+    });
+
+    it('leaves one sowing when a crop is corrected after the erasure of the person who confirmed it', async () => {
+      const bed = await garden.addBed(garden.destination);
+      const crop = await garden.addCrop(bed, {
+        growthStatus: CropGrowthStatus.GROWING,
+        sownHere: true,
+        sownAt: CalendarDate.parse('2026-05-01', 'sownAt')
+      });
+      const entry = CultivationLogEntry.recordAutomatic({
+        id: randomCultivationLogEntryId(),
+        userId: createUserId(garden.receiver.id),
+        type: 'sowing',
+        bedId: bed.id,
+        date: CalendarDate.parse('2026-05-01', 'date'),
+        crops: [{ plantInstanceId: crop.id, plantId: crop.plantId }],
+        recordedAt: new Date('2026-05-01T10:00:00.000Z'),
+        recordedBy: garden.giver.username,
+        locationId: garden.destination.id,
+        locationName: garden.destination.name,
+        bedName: bed.name.value
+      });
+      await context.container
+        .resolve<CultivationLogEntryRepository>('cultivationLogEntryRepository')
+        .create(entry);
+      await storeAccountOf(garden.giver, LONG_AGO);
+      await storeAccountOf(garden.receiver);
+
+      await eraseCompletely();
+
+      expect(await authRepository.searchById(garden.giver.id)).toBeNull();
+      const storedEntry = await db
+        .collection<MongoCultivationLogEntryDocument>('cultivation_log_entries')
+        .findOne({ _id: toMongoId(entry.id) });
+      expect(storedEntry).toMatchObject({
+        recordedBy: ERASED_AUTHOR_MARK,
+        version: 1
+      });
+
+      await context.container
+        .resolve<UpdatePlantInstance>('updatePlantInstance')
+        .execute({ id: crop.id, sownAt: '2026-05-02' }, garden.receiver, [
+          crop.version
+        ]);
+
+      const sowings = await db
+        .collection('cultivation_log_entries')
+        .find({ userId: toMongoId(garden.receiver.id), type: 'sowing' })
+        .toArray();
+      expect(sowings).toHaveLength(1);
+      expect(sowings[0]).toMatchObject({
+        date: '2026-05-02',
+        recordedBy: ERASED_AUTHOR_MARK
+      });
+    });
   });
 });

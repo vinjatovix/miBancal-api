@@ -140,6 +140,17 @@ Given(
 );
 
 Given(
+  'the crop {string} was handed over on {string}',
+  async function (this: AgroWorld, cropName: string, day: string) {
+    await endCrop(this, cropName, {
+      removedAt: removalInstantOn(day),
+      endReason: 'handed_over',
+      endedAt: day
+    });
+  }
+);
+
+Given(
   'the crop {string} was removed on {string} before end reasons existed',
   async function (this: AgroWorld, cropName: string, day: string) {
     await endCrop(this, cropName, { removedAt: removalInstantOn(day) });
@@ -255,6 +266,23 @@ Then(
       named(this, cropName),
       reason,
       endDay,
+      growthStatus
+    );
+  }
+);
+
+Then(
+  'the stored crop {string} should be removed with reason {string}, end day today and growth status {string}',
+  async function (
+    this: AgroWorld,
+    cropName: string,
+    reason: string,
+    growthStatus: string
+  ) {
+    await assertRemovedWith(
+      named(this, cropName),
+      reason,
+      todayUtc(),
       growthStatus
     );
   }

@@ -22,6 +22,7 @@ import { BedFactory } from '../../../Beds/domain/mothers/BedFactory.js';
 import { gardenAccessOver } from '../../../LocationSharing/fixtures/gardenAccess.js';
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
+import { CropStartLogMock } from '../../__mocks__/CropStartLogMock.js';
 import { PlantInstanceRepositoryMock } from '../../__mocks__/PlantInstanceRepositoryMock.js';
 import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
 import { PlantInstanceMother } from '../../domain/mothers/PlantInstanceMother.js';
@@ -34,6 +35,7 @@ describe('PlacePlantInstanceBatch', () => {
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
   let seedLotLookup: SeedLotLookupMock;
+  let cropStartLog: CropStartLogMock;
   let useCase: PlacePlantInstanceBatch;
 
   const user: UserSessionInfo = {
@@ -50,6 +52,7 @@ describe('PlacePlantInstanceBatch', () => {
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
     seedLotLookup = new SeedLotLookupMock();
+    cropStartLog = new CropStartLogMock();
 
     useCase = new PlacePlantInstanceBatch({
       gardenAccess: gardenAccessOver({
@@ -61,7 +64,9 @@ describe('PlacePlantInstanceBatch', () => {
       plantInstanceRepository,
       cropSpatialService: spatialService,
       seedLotLookup,
-      unitOfWork
+      unitOfWork,
+      cropStartLog,
+      clock: () => new Date()
     });
   });
 
@@ -418,6 +423,69 @@ describe('PlacePlantInstanceBatch', () => {
       ).toEqual({ plantedAt: '2026-05-10', sownAtEstimated: true });
     });
 
+    it('stores the nursery name of each item', async () => {
+      const { bedId, plantId } = setUp();
+      const [firstId, secondId] = [random.uuid(), random.uuid()];
+
+      await useCase.execute(
+        {
+          bedId,
+          items: [
+            {
+              id: firstId,
+              plantId,
+              sownAt: SOWN_AT,
+              position: { x: 20, y: 20 },
+              boughtSeedling: {
+                plantedAt: SOWN_AT,
+                nursery: 'Vivero del barrio'
+              }
+            },
+            {
+              id: secondId,
+              plantId,
+              sownAt: SOWN_AT,
+              position: { x: 60, y: 60 },
+              boughtSeedling: { plantedAt: SOWN_AT, nursery: 'Semillas Ana' }
+            }
+          ]
+        },
+        user
+      );
+
+      expect(
+        plantInstanceRepository.getStored(firstId)?.boughtSeedling?.nursery
+      ).toBe('Vivero del barrio');
+      expect(
+        plantInstanceRepository.getStored(secondId)?.boughtSeedling?.nursery
+      ).toBe('Semillas Ana');
+    });
+
+    it('refuses an item whose nursery name is too long, naming the item', async () => {
+      const { bedId, plantId } = setUp();
+
+      const rejection = useCase.execute(
+        {
+          bedId,
+          items: [
+            { id: random.uuid(), plantId, sownAt: SOWN_AT },
+            {
+              id: random.uuid(),
+              plantId,
+              sownAt: SOWN_AT,
+              boughtSeedling: { plantedAt: SOWN_AT, nursery: 'v'.repeat(101) }
+            }
+          ]
+        },
+        user
+      );
+
+      await expect(rejection).rejects.toHaveProperty('errors', {
+        'items.1.boughtSeedling.nursery': expect.any(String) as string
+      });
+      expect(plantInstanceRepository.saveManyCalls).toHaveLength(0);
+    });
+
     it('refuses an item whose planting day is not a real day, naming the item', async () => {
       const { bedId, plantId } = setUp();
 
@@ -713,6 +781,99 @@ describe('PlacePlantInstanceBatch', () => {
 
       expect(Object.keys(errors)).toEqual(['items.1.holeId']);
       expect(seedLotLookup.calls).toEqual([]);
+    });
+  });
+
+  describe('with confirmed sowings', () => {
+    const inputOf = (
+      ...items: {
+        sownHere?: boolean;
+        sownAt?: string;
+        boughtSeedling?: { plantedAt: string };
+      }[]
+    ) => {
+      const bed = BedFactory.fromUser(user, {
+        width: PositiveNumber.create(2000)
+      });
+      const plant = PlantFactory.random();
+      bedRepository.addToStorage(bed);
+      plantRepository.addToStorage(plant);
+
+      return {
+        bedId: bed.id,
+        items: items.map((item) => ({
+          id: random.uuid(),
+          plantId: plant.id,
+          sownAt: SOWN_AT,
+          ...item
+        }))
+      };
+    };
+
+    it('follows all of them in the log at once, inside the unit of work', async () => {
+      const follow = unitOfWork.trace(
+        'follow',
+        cropStartLog.follow.bind(cropStartLog)
+      );
+      jest.spyOn(cropStartLog, 'follow').mockImplementation(follow);
+
+      const [first, , third] = await useCase.execute(
+        inputOf({ sownHere: true }, {}, { sownHere: true }),
+        user
+      );
+
+      expect(unitOfWork.tracedCalls).toMatchObject([{ insideUnit: true }]);
+      expect(
+        cropStartLog.reports.map(({ crops }) =>
+          crops.map(({ cropId }) => cropId)
+        )
+      ).toEqual([[first?.id, third?.id]]);
+    });
+
+    it('tells the log the started plantings and stores the planned one', async () => {
+      const [started, planned] = await useCase.execute(
+        inputOf(
+          { boughtSeedling: { plantedAt: SOWN_AT } },
+          { boughtSeedling: { plantedAt: '2999-01-01' } }
+        ),
+        user
+      );
+
+      expect(plantInstanceRepository.getStored(planned!.id)).toBeDefined();
+      expect(cropStartLog.reports).toMatchObject([
+        {
+          ownerId: user.id,
+          actor: user.username,
+          crops: [
+            {
+              cropId: started!.id,
+              before: undefined,
+              after: { type: 'seedlingPlanting' }
+            }
+          ]
+        }
+      ]);
+      expect(cropStartLog.reports[0]?.crops).toHaveLength(1);
+    });
+
+    it('writes no sowing without a confirmation', async () => {
+      await useCase.execute(inputOf({}, { sownHere: false }), user);
+
+      expect(cropStartLog.reports).toEqual([]);
+    });
+
+    it('names the item whose sowing cannot be confirmed yet', async () => {
+      const input = inputOf(
+        { sownHere: true },
+        { sownHere: true, sownAt: '2999-01-01' }
+      );
+
+      const errors = await rejectedArgumentErrorsOf(
+        useCase.execute(input, user)
+      );
+
+      expect(Object.keys(errors)).toEqual(['items.1.sownHere']);
+      expect(cropStartLog.reports).toEqual([]);
     });
   });
 });

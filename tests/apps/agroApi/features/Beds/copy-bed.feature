@@ -755,3 +755,101 @@ Feature: Copy Bed
             """
             { "errors": { "conflictType": "structureBoundary" } }
             """
+
+    Scenario: The copies of confirmed crops are written in the log, one sowing for each copy
+        Given today is "2026-12-12"
+        And the gardener "lucia" is the user of the shared tests
+        And a family exists
+        And a plant with min spacing 10 exists
+        And a placed bed named "Bancal" exists in location "Huerto Principal" with:
+            | width | height | depth | shape     | type       | environment | rotation | x  | y  |
+            | 100   | 100    | 30    | rectangle | raised_bed | outdoor     | 0        | 10 | 10 |
+        And the bed "Bancal" has these crops of the plant:
+            | name       | status  | sownAt     | boughtOn   | sownHere | x  | y  |
+            | zanahoria1 | growing | 2026-10-01 |            | yes      | 10 | 10 |
+            | zanahoria2 | growing | 2026-10-05 |            | yes      | 30 | 10 |
+            | tomate     | growing | 2026-10-01 | 2026-10-20 |          | 50 | 10 |
+            | esqueje    | growing | 2026-10-01 |            |          | 70 | 10 |
+        When I send a POST user request to copy the bed "Bancal" with body
+            """
+            {
+                "includeCrops": true,
+                "sownHere": true,
+                "copies": [
+                    { "id": "19191919-1919-4919-8919-191919191901", "position": { "x": 500, "y": 100 } },
+                    { "id": "19191919-1919-4919-8919-191919191902", "position": { "x": 800, "y": 100 } }
+                ]
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And each copy should list 4 crop ids
+        And each bed copied from "Bancal" should have one sowing on "2026-12-12" with its 2 confirmed crops
+
+    Scenario Outline: A copy <case> writes no sowing
+        Given the gardener "lucia" is the user of the shared tests
+        And a family exists
+        And a plant with min spacing 10 exists
+        And a placed bed named "Bancal" exists in location "Huerto Principal" with:
+            | width | height | depth | shape     | type       | environment | rotation | x  | y  |
+            | 100   | 100    | 30    | rectangle | raised_bed | outdoor     | 0        | 10 | 10 |
+        And the bed "Bancal" has these crops of the plant:
+            | name      | status  | sownAt     | sownHere    | x  | y  |
+            | zanahoria | growing | 2026-10-01 | <confirmed> | 10 | 10 |
+        When I send a POST user request to copy the bed "Bancal" with body
+            """
+            { <fields>, "copies": [{ "id": "19191919-1919-4919-8919-191919191903", "position": { "x": 500, "y": 100 } }] }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And each copy should list <crops> crop ids
+        And no crop of the bed with id "19191919-1919-4919-8919-191919191903" should be stored as sown in the garden
+        And the log of "lucia" should hold no sowing entry
+
+        Examples:
+            | case                             | confirmed | fields                                    | crops |
+            | without the confirmation         | yes       | "includeCrops": true                      | 1     |
+            | that says that it is not sown    | yes       | "includeCrops": true, "sownHere": false   | 1     |
+            | of a bed with no confirmed crop  | no        | "includeCrops": true, "sownHere": true    | 1     |
+            | without the crops                | yes       | "includeCrops": false, "sownHere": true   | 0     |
+
+    Scenario: A copy refused for the space writes no sowing
+        Given the gardener "lucia" is the user of the shared tests
+        And a family exists
+        And a plant with min spacing 10 exists
+        And a placed bed named "Bancal" exists in location "Huerto Principal" with:
+            | width | height | depth | shape     | type       | environment | rotation | x  | y  |
+            | 100   | 100    | 30    | rectangle | raised_bed | outdoor     | 0        | 10 | 10 |
+        And the bed "Bancal" has these crops of the plant:
+            | name      | status  | sownAt     | sownHere | x  | y  |
+            | zanahoria | growing | 2026-10-01 | yes      | 10 | 10 |
+        When I send a POST user request to copy the bed "Bancal" with body
+            """
+            { "includeCrops": true, "sownHere": true, "copies": [{ "id": "19191919-1919-4919-8919-191919191904", "position": { "x": 50, "y": 50 } }] }
+            """
+        Then the response status code should be 409
+        And response matches OpenAPI contract
+        And the log of "lucia" should hold no sowing entry
+
+    Scenario: The copies of a bought seedling are not bought, and the log keeps only the planting of the first
+        Given the gardener "lucia" is the user of the shared tests
+        And today is "2026-12-12"
+        And a family exists
+        And a plant with min spacing 10 exists
+        And a placed bed named "Bancal" exists in location "Huerto Principal" with:
+            | width | height | depth | shape     | type       | environment | rotation | x  | y  |
+            | 100   | 100    | 30    | rectangle | raised_bed | outdoor     | 0        | 10 | 10 |
+        And the gardener "lucia" planted these bought seedlings:
+            | name  | bed    | plantedAt  | nursery           |
+            | fresa | Bancal | 2026-10-01 | Vivero del barrio |
+        When I send a POST user request to copy the bed "Bancal" with body
+            """
+            { "includeCrops": true, "copies": [{ "id": "19191919-1919-4919-8919-191919191904", "position": { "x": 500, "y": 100 } }] }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And each copy should list 1 crop ids
+        And all crops of the copies should be sown on "2026-12-12" with growth status "planted" and no optional fields
+        And the log of "lucia" should hold these seedlingPlanting entries:
+            | bed    | date       | nursery           | crops |
+            | Bancal | 2026-10-01 | Vivero del barrio | fresa |

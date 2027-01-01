@@ -10,7 +10,8 @@ Feature: The cultivation log outlives what it talks about
         And a location named "Garden" exists
         And a raised_bed bed "Raised" of 100 by 100 cm exists in location "Garden"
         And a growing crop "c1" sown on "2026-03-01" grows in bed "Raised" at 50, 50
-        And the cultivation log holds entries about the bed "Raised" and about the crop "c1"
+        And a growing crop "c2" sown on "2026-03-01" grows in bed "Raised" at 20, 20
+        And the cultivation log holds entries about the bed "Raised" and about the crop "c1", alone and in a set with "c2"
 
     Scenario: Moving a crop to another bed leaves its entries as they were
         Given a raised_bed bed "Other" of 100 by 100 cm exists in location "Garden"
@@ -19,6 +20,7 @@ Feature: The cultivation log outlives what it talks about
         And response matches OpenAPI contract
         When the domain event consumers process staged events until none remain
         Then the stored crop "c1" should be in bed "Other" at 50, 50
+        And every seeded cultivation log entry should be as it was
         When I send a GET user request to "/api/v1/cultivation-log-entries"
         Then the response status code should be 200
         And response matches OpenAPI contract

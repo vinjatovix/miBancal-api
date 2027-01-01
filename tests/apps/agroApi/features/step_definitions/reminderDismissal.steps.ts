@@ -9,11 +9,15 @@ import { MongoCultivationLogEntryRepository } from '../../../../../src/Contexts/
 import { cultivationLogEntryPersistenceMapper } from '../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import {
   CropEndReason,
-  type CropEnding
+  type CropEnding,
+  REMOVAL_REASONS,
+  type RemovalReason
 } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { PlantInstanceTransplanted } from '../../../../../src/Contexts/Agro/PlantInstances/domain/events/index.js';
 import { MongoPlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/infrastructure/persistence/MongoPlantInstanceRepository.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import type { PlantRepository } from '../../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantRepository.js';
+import { AlignRemindersOnCropTransplantedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/AlignRemindersOnCropTransplantedConsumer.js';
 import { DismissRemindersOnBedDeletedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedDeletedConsumer.js';
 import { DismissRemindersOnBedEmptiedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnBedEmptiedConsumer.js';
 import { DismissRemindersOnCropRemovedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/DismissRemindersOnCropRemovedConsumer.js';
@@ -21,6 +25,7 @@ import { UpdateRemindersOnWorkLoggedConsumer } from '../../../../../src/Contexts
 import { LoggedWorkLedger } from '../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import { NextWateringPlanner } from '../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
+import { RemindersFollowCrops } from '../../../../../src/Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import {
   REMINDER_TYPES,
@@ -54,7 +59,8 @@ import {
   seedCropInCurrentBed,
   storedBed,
   suite,
-  type AgroWorld
+  type AgroWorld,
+  idBehind
 } from './utils/index.js';
 
 type Ownership = { userId: string; bedId: string };
@@ -77,13 +83,13 @@ const asReminderType = (value: string): ReminderType => {
   return type;
 };
 
-const CROP_END_REASONS: readonly string[] = Object.values(CropEndReason);
+const CROP_REMOVAL_REASONS: readonly string[] = REMOVAL_REASONS;
 
-const isCropEndReason = (value: string): value is CropEndReason =>
-  CROP_END_REASONS.includes(value);
+const isRemovalReason = (value: string): value is RemovalReason =>
+  CROP_REMOVAL_REASONS.includes(value);
 
 const asCropEnding = (value: string): CropEnding => {
-  if (!isCropEndReason(value)) {
+  if (!isRemovalReason(value)) {
     assert.fail(`Unknown removal reason "${value}"`);
   }
 
@@ -196,7 +202,10 @@ const buildReminderConsumers = (): DomainEventConsumer[] => {
   const loggedWorkLedger = new LoggedWorkLedger(shared);
 
   return [
-    new DismissRemindersOnCropRemovedConsumer(shared),
+    new DismissRemindersOnCropRemovedConsumer({
+      ...shared,
+      plantInstanceRepository: plantInstanceRepository()
+    }),
     new DismissRemindersOnBedDeletedConsumer({
       ...shared,
       plantInstanceRepository: plantInstanceRepository()
@@ -205,6 +214,13 @@ const buildReminderConsumers = (): DomainEventConsumer[] => {
       ...shared,
       bedRepository: bedRepository(),
       plantInstanceRepository: plantInstanceRepository()
+    }),
+    new AlignRemindersOnCropTransplantedConsumer({
+      ...shared,
+      remindersFollowCrops: new RemindersFollowCrops({
+        ...shared,
+        plantInstanceRepository: plantInstanceRepository()
+      })
     }),
     new UpdateRemindersOnWorkLoggedConsumer({
       ...shared,
@@ -653,6 +669,35 @@ Given(
 );
 
 Given(
+  'the move of the crop {string} from bed {string} to bed {string} on {string} is staged',
+  async function (
+    this: AgroWorld,
+    crop: string,
+    fromBed: string,
+    toBed: string,
+    transplantedAt: string
+  ) {
+    const plantInstanceId = named(this, crop);
+    const { userId: ownerId } = await storedCropOwnership(plantInstanceId);
+
+    await outbox().stage([
+      new PlantInstanceTransplanted(
+        {
+          plantInstanceId,
+          ownerId,
+          fromBedId: named(this, fromBed),
+          toBedId: named(this, toBed),
+          transplantedAt,
+          transplantedBy: 'gardener',
+          toSeedbed: false
+        },
+        suite().clock.now()
+      )
+    ]);
+  }
+);
+
+Given(
   'a reminder with id {string} for the bed {string} was dismissed by the system as {word}',
   async function (this: AgroWorld, id: string, bedName: string, code: string) {
     const bedId = named(this, bedName);
@@ -779,7 +824,7 @@ Then(
     scheduledDate: string,
     bedName: string
   ) {
-    await assertNextWatering(previousId, {
+    await assertNextWatering(idBehind(this, previousId), {
       scope: 'bed',
       bedId: named(this, bedName),
       scheduledDate
@@ -796,7 +841,7 @@ Then(
     crops: string,
     bedName: string
   ) {
-    await assertNextWatering(previousId, {
+    await assertNextWatering(idBehind(this, previousId), {
       scope: 'crops',
       bedId: named(this, bedName),
       plantInstanceIds: cropIdsOf(this, crops),
@@ -820,7 +865,7 @@ Then(
 Given(
   'the next watering after {string} is called {string}',
   async function (this: AgroWorld, previousId: string, name: string) {
-    const [next, ...others] = await nextAfter(previousId);
+    const [next, ...others] = await nextAfter(idBehind(this, previousId));
     assert.exists(next, `No reminder follows ${previousId}`);
     assert.isEmpty(others, `Several reminders follow ${previousId}`);
 

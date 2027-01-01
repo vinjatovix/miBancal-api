@@ -22,6 +22,7 @@ export type MongoCultivationLogEntryDocument = {
   scope: CultivationLogEntryPrimitives['scope'];
   bedId: MongoUuid;
   plantInstanceId?: MongoUuid;
+  plantInstanceIds?: MongoUuid[];
   plantId?: MongoUuid;
   type: CultivationLogEntryPrimitives['type'];
   date: string;
@@ -33,4 +34,8 @@ export type MongoCultivationLogEntryDocument = {
   locationName?: string | null;
   originBedName?: string | null;
   cropsSnapshot?: Array<{ plantInstanceId: MongoUuid; plantId: MongoUuid }>;
+  recordedBy?: string;
+  originLocationId?: MongoUuid;
+  originLocationName?: string;
+  version?: number;
 };

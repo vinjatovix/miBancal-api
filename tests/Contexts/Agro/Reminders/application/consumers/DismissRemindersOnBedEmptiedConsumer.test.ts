@@ -71,6 +71,9 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
       claim,
       has,
       count: jest.fn().mockResolvedValue(0),
+      claimAll: jest.fn(),
+      hasAll: jest.fn(),
+      findClaimed: jest.fn(),
       claimTtlSeconds: jest.fn()
     };
 
@@ -123,7 +126,8 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
           fromBedId: bedId,
           toBedId: randomBedId(),
           transplantedAt: '2026-12-08',
-          transplantedBy: 'gardener'
+          transplantedBy: 'gardener',
+          toSeedbed: false
         },
         LEFT_AT
       ),
@@ -177,26 +181,27 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   );
 
   it('dismisses only the reminders that need a crop and keeps the care of the soil', async () => {
-    const needCrops = (['pruning', 'treatment', 'harvest'] as const).map(
-      bedReminderOfType
-    );
+    const needCrops = (
+      ['pruning', 'treatment', 'harvest', 'staking'] as const
+    ).map(bedReminderOfType);
     const soilCare = (
-      ['watering', 'fertilization', 'rotation', 'transplant'] as const
+      [
+        'watering',
+        'fertilization',
+        'rotation',
+        'transplant',
+        'weeding',
+        'mulching',
+        'soilPreparation',
+        'sowing',
+        'prickingOut'
+      ] as const
     ).map(bedReminderOfType);
 
     await consumer.handle(cropRemovedEnvelope());
 
-    expect(needCrops.map(statusOf)).toEqual([
-      'dismissed',
-      'dismissed',
-      'dismissed'
-    ]);
-    expect(soilCare.map(statusOf)).toEqual([
-      'pending',
-      'pending',
-      'pending',
-      'pending'
-    ]);
+    expect(needCrops.map(statusOf)).toEqual(needCrops.map(() => 'dismissed'));
+    expect(soilCare.map(statusOf)).toEqual(soilCare.map(() => 'pending'));
   });
 
   it('reads the bed and the reminders of the owner and bed the crop left', async () => {
@@ -402,4 +407,265 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
       expect(statusOf(pruning)).toBe('pending');
     }
   );
+
+  describe('thinning reminder for an emptied bed (Decision 12)', () => {
+    const MONDAY = new Date('2026-12-07T10:00:00.000Z');
+    const TUESDAY = new Date('2026-12-08T10:00:00.000Z');
+
+    const thinningEnvelope = (
+      occurredAt: Date = TUESDAY
+    ): KafkaDomainEventEnvelope =>
+      asEnvelope(
+        new PlantInstanceRemoved(
+          {
+            plantInstanceId: randomPlantInstanceId(),
+            ownerId,
+            bedId,
+            reason: CropEndReason.THINNED,
+            removedAt: occurredAt.toISOString(),
+            removedBy: 'gardener'
+          },
+          occurredAt
+        ),
+        {}
+      );
+
+    const harvestEnvelope = (
+      occurredAt: Date = MONDAY
+    ): KafkaDomainEventEnvelope =>
+      asEnvelope(
+        new PlantInstanceRemoved(
+          {
+            plantInstanceId: randomPlantInstanceId(),
+            ownerId,
+            bedId,
+            reason: CropEndReason.HARVESTED,
+            removedAt: occurredAt.toISOString(),
+            removedBy: 'gardener'
+          },
+          occurredAt
+        ),
+        {}
+      );
+
+    const deadEnvelope = (
+      occurredAt: Date = TUESDAY
+    ): KafkaDomainEventEnvelope =>
+      asEnvelope(
+        new PlantInstanceRemoved(
+          {
+            plantInstanceId: randomPlantInstanceId(),
+            ownerId,
+            bedId,
+            reason: CropEndReason.DEAD,
+            removedAt: occurredAt.toISOString(),
+            removedBy: 'gardener'
+          },
+          occurredAt
+        ),
+        {}
+      );
+
+    const transplantEnvelope = (
+      occurredAt: Date = TUESDAY
+    ): KafkaDomainEventEnvelope =>
+      asEnvelope(
+        new PlantInstanceTransplanted(
+          {
+            plantInstanceId: randomPlantInstanceId(),
+            ownerId,
+            fromBedId: bedId,
+            toBedId: randomBedId(),
+            transplantedAt: occurredAt.toISOString().slice(0, 10),
+            transplantedBy: 'gardener',
+            toSeedbed: false
+          },
+          occurredAt
+        ),
+        {}
+      );
+
+    it.each([
+      [
+        'harvest then thinning',
+        [harvestEnvelope(MONDAY), thinningEnvelope(TUESDAY)]
+      ],
+      [
+        'thinning then late harvest',
+        [thinningEnvelope(TUESDAY), harvestEnvelope(MONDAY)]
+      ],
+      [
+        'repeated arrivals',
+        [
+          harvestEnvelope(MONDAY),
+          thinningEnvelope(TUESDAY),
+          harvestEnvelope(MONDAY)
+        ]
+      ]
+    ])(
+      'row 1: keeps thinning pending when harvested on Monday and last thinned on Tuesday (%s)',
+      async (_order, envelopes) => {
+        const thinning = storedBedReminder({
+          type: 'thinning',
+          createdAt: new Date(MONDAY.getTime() - 1000)
+        });
+        plantInstanceRepository.addToStorage(
+          PlantInstanceMother.removedWith(CropEndReason.THINNED, '2026-12-08', {
+            userId: ownerId,
+            bedId,
+            removedAt: TUESDAY
+          })
+        );
+
+        for (const envelope of envelopes) {
+          await consumer.handle(envelope);
+        }
+
+        expect(statusOf(thinning)).toBe('pending');
+      }
+    );
+
+    it.each([
+      [
+        'thinning then transplant',
+        [thinningEnvelope(MONDAY), transplantEnvelope(TUESDAY)]
+      ],
+      [
+        'transplant then thinning',
+        [transplantEnvelope(TUESDAY), thinningEnvelope(MONDAY)]
+      ],
+      [
+        'repeated arrivals',
+        [
+          transplantEnvelope(TUESDAY),
+          thinningEnvelope(MONDAY),
+          transplantEnvelope(TUESDAY)
+        ]
+      ]
+    ])(
+      'row 2: dismisses thinning when thinned on Monday and last transplanted out on Tuesday (%s)',
+      async (_order, envelopes) => {
+        const thinning = storedBedReminder({
+          type: 'thinning',
+          createdAt: new Date(MONDAY.getTime() - 1000)
+        });
+        plantInstanceRepository.addToStorage(
+          PlantInstanceMother.removedWith(CropEndReason.THINNED, '2026-12-07', {
+            userId: ownerId,
+            bedId,
+            removedAt: MONDAY
+          })
+        );
+
+        for (const envelope of envelopes) {
+          await consumer.handle(envelope);
+        }
+
+        expect(statusOf(thinning)).toBe('dismissed');
+      }
+    );
+
+    it.each([
+      ['dead then thinned', [deadEnvelope(TUESDAY), thinningEnvelope(TUESDAY)]],
+      ['thinned then dead', [thinningEnvelope(TUESDAY), deadEnvelope(TUESDAY)]],
+      [
+        'repeated arrivals',
+        [
+          deadEnvelope(TUESDAY),
+          thinningEnvelope(TUESDAY),
+          deadEnvelope(TUESDAY)
+        ]
+      ]
+    ])(
+      'row 3: keeps thinning pending when last ones removed together thinned and dead (%s)',
+      async (_order, envelopes) => {
+        const thinning = storedBedReminder({
+          type: 'thinning',
+          createdAt: new Date(TUESDAY.getTime() - 1000)
+        });
+        plantInstanceRepository.addToStorage(
+          PlantInstanceMother.removedWith(CropEndReason.THINNED, '2026-12-08', {
+            userId: ownerId,
+            bedId,
+            removedAt: TUESDAY
+          })
+        );
+
+        for (const envelope of envelopes) {
+          await consumer.handle(envelope);
+        }
+
+        expect(statusOf(thinning)).toBe('pending');
+      }
+    );
+
+    it.each([
+      [
+        'thinned then harvested',
+        [thinningEnvelope(MONDAY), harvestEnvelope(TUESDAY)]
+      ],
+      [
+        'harvested then thinned',
+        [harvestEnvelope(TUESDAY), thinningEnvelope(MONDAY)]
+      ],
+      [
+        'repeated arrivals',
+        [
+          harvestEnvelope(TUESDAY),
+          thinningEnvelope(MONDAY),
+          harvestEnvelope(TUESDAY)
+        ]
+      ]
+    ])(
+      'row 4: dismisses thinning when thinned on Monday and last harvested on Tuesday (%s)',
+      async (_order, envelopes) => {
+        const thinning = storedBedReminder({
+          type: 'thinning',
+          createdAt: new Date(MONDAY.getTime() - 1000)
+        });
+        plantInstanceRepository.addToStorage(
+          PlantInstanceMother.removedWith(CropEndReason.THINNED, '2026-12-07', {
+            userId: ownerId,
+            bedId,
+            removedAt: MONDAY
+          })
+        );
+
+        for (const envelope of envelopes) {
+          await consumer.handle(envelope);
+        }
+
+        expect(statusOf(thinning)).toBe('dismissed');
+      }
+    );
+
+    it('keeps a thinning reminder planned after the emptying event', async () => {
+      const laterThinning = storedBedReminder({
+        type: 'thinning',
+        createdAt: new Date(TUESDAY.getTime() + 1000)
+      });
+
+      await consumer.handle(harvestEnvelope(TUESDAY));
+
+      expect(statusOf(laterThinning)).toBe('pending');
+    });
+
+    it('dismisses other crop-dependent reminders when bed is emptied by thinning', async () => {
+      const pruning = bedReminderOfType('pruning');
+      const staking = bedReminderOfType('staking');
+      const treatment = bedReminderOfType('treatment');
+      const harvest = bedReminderOfType('harvest');
+      const thinning = bedReminderOfType('thinning');
+
+      await consumer.handle(thinningEnvelope(TUESDAY));
+
+      expect([pruning, staking, treatment, harvest].map(statusOf)).toEqual([
+        'dismissed',
+        'dismissed',
+        'dismissed',
+        'dismissed'
+      ]);
+      expect(statusOf(thinning)).toBe('pending');
+    });
+  });
 });

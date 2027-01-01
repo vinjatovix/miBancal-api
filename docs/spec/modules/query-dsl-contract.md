@@ -1,6 +1,6 @@
 # MODULE: QUERY DSL CONTRACT
 
-version: 1.5.0
+version: 1.6.0
 source-spec: v1.5.0
 status: formalized (derived from feature tests + QueryOptions implementation)
 
@@ -123,7 +123,7 @@ Semantics:
 - eq: Represents the exact available environmental or physical value (e.g., soil pH, sunlight hours, available spacing). The domain-specific query mappers translate this single value under the hood to find plants whose biological optimal range covers it (exact-match-to-interval queries).
 
 Note on traditional comparison operators (gt, gte, lt, lte):
-These traditional range operators are supported by `MongoQueryTranslator` as generic technical features. Only `gte` and `lte` are declared today, and only on a day-range field (the reminders' `scheduledDate`, see §4.4); `gt` and `lt` answer `400` everywhere. Biological catalog queries adhere strictly to suitability-interval rules.
+These traditional range operators are supported by `MongoQueryTranslator` as generic technical features. Only `gte` and `lte` are declared today, and only on a day-range field (`date` of the cultivation log, `scheduledDate` of the reminders and `occupiedOn` of the crop history, see §4.4); `gt` and `lt` answer `400` everywhere. Biological catalog queries adhere strictly to suitability-interval rules.
 
 ---
 
@@ -141,7 +141,8 @@ Each resource declares its filter fields and their type; a field accepts the ope
 | boolean    | `eq`                                             | `true` or `false`                |
 | day range  | `gte`, `lte` or both                             | a real calendar day `YYYY-MM-DD` |
 
-- **One operator per field**: a field with no operator or with more than one operator answers `400` (`"Use one operator per field"` at `filter.<field>`). The day-range field is the one exception: it takes `gte`, `lte` or both, both bounds included; with no bound it answers `400` (`"Use 'gte', 'lte' or both"` at `filter.<field>`). A start after the end is not an error: it matches nothing.
+- **`filter[permission]`** ([Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts)): an enumerated field with `owner` and `editor`, only in `GET /reminders` and `GET /cultivation-log-entries`. It keeps the items of the user's own garden or those of the locations shared with them. It selects the scope of the query and matches no stored field. Without it, the list mixes both.
+- **One operator per field**: a field with no operator or with more than one operator answers `400` (`"Use one operator per field"` at `filter.<field>`). The day-range field is the one exception: it takes `gte`, `lte` or both, both bounds included; with no bound it answers `400` (`"Use 'gte', 'lte' or both"` at `filter.<field>`). A first day after the last one answers `400` (`"The first day must not be after the last"` at `filter.<field>`); it is checked only when the bounds and the operators are valid, and two equal days are a valid range.
 - **Hints**: `has`/`hasAny` on a text, identifier or enumerated field answers `"Use 'in' to match any of several values"`; `in` on a list field answers `"Use 'hasAny' to match any of several values"`; a comma in `eq` or `has` gives the same hints.
 - **List values** (`in`, `hasAny`): a comma-separated string or a repeated key; entries trimmed, blanks dropped, 1–50 entries left; an invalid entry is reported at its index (`filter.lifeCycle.in.1`).
 
@@ -224,7 +225,8 @@ pagination: { limit: number; nextCursor?: string }  // response: no page, no tot
 - `sort[date]` is the only sort key, `desc` by default. Its direction applies to `date`, `recordedAt` and `id`.
 - `400` at `pagination.cursor` for a malformed cursor and for a cursor of the other direction. `pagination[page]` → `400`.
 - The cursor is not signed. One edited by hand that stays well formed is accepted, because every page is limited to the entries of the caller.
-- A cursor can be used with other filters: the page starts after its position under the new filters.
+- A cursor can be used with other filters: the page starts after its position under the new filters. With another range of days it can therefore be empty or leave out entries of the new range, so a client that changes the days asks for the first page without a cursor.
+- `filter[plantInstanceId]` (`eq` or `in`) matches two stored fields: the crop of an entry and the crops of a set ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops)). A set that holds several of the asked crops comes once.
 
 #### Other listings `[TARGET STATE]`
 
@@ -305,6 +307,7 @@ Enforced by the Zod listing schema (`listQuerySchema`) through `validateRequest`
 - values are decoded by the field's type, never guessed from the text; a value outside the type → `400`
 - blank values (`filter[name][contains]=`) → `400`; nested objects (`eq[$ne]=x`) and repeated keys on single-value operators → `400`
 - one operator per field (a day-range field: `gte`, `lte` or both)
+- a day-range field whose first day is after the last → `400` at `filter.<field>`
 - pagination enforces the numeric constraints of §6.1
 
 ---

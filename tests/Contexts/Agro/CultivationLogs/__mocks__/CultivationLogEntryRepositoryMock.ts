@@ -1,18 +1,25 @@
 import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type { CultivationLogPage } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogPage.js';
-import type {
-  CultivationLogPageQuery,
-  CultivationLogType
+import {
+  CROP_START_LOG_TYPES,
+  type CultivationLogPageQuery,
+  type CultivationLogType
 } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
-import type { CultivationLogEntryRepository } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type {
+  CultivationLogEntryRepository,
+  CropStartsQuery,
+  CropStartWrites
+} from '../../../../../src/Contexts/Agro/CultivationLogs/domain/repositories/interfaces/CultivationLogEntryRepository.js';
+import type { GardenReach } from '../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
+import type { GardenAuthor } from '../../../../../src/Contexts/Agro/shared/domain/GardenAuthor.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 import type { CalendarDate } from '../../../../../src/shared/domain/value-objects/CalendarDate.js';
 
 export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRepository {
-  readonly findPageOwnedBy = jest.fn<
+  readonly findPageSeenFrom = jest.fn<
     Promise<CultivationLogPage>,
-    [userId: string, query: CultivationLogPageQuery]
+    [reach: GardenReach, query: CultivationLogPageQuery]
   >();
 
   readonly laterThanQueries: {
@@ -34,10 +41,20 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
     return Promise.resolve();
   }
 
+  async createMany(entries: readonly CultivationLogEntry[]): Promise<void> {
+    for (const entry of entries) {
+      await this.create(entry);
+    }
+  }
+
   deleteOwned(id: string, userId: string): Promise<boolean> {
     const isOwned = this.owned(id, userId) !== undefined;
 
     return Promise.resolve(isOwned && this.storage.delete(id));
+  }
+
+  findOfAnyOwnerById(id: string): Promise<Nullable<CultivationLogEntry>> {
+    return Promise.resolve(this.storage.get(id) ?? null);
   }
 
   findOwnedById(
@@ -60,6 +77,17 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
     );
   }
 
+  findAllRecordedForOthersBy({
+    userId,
+    username
+  }: GardenAuthor): Promise<CultivationLogEntry[]> {
+    return Promise.resolve(
+      this.stored().filter(
+        (entry) => entry.userId !== userId && entry.recordedBy === username
+      )
+    );
+  }
+
   findLaterThan(
     userId: string,
     type: CultivationLogType,
@@ -75,6 +103,32 @@ export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRep
           day.isBefore(entry.date)
       )
     );
+  }
+
+  readonly cropStartsQueries: CropStartsQuery[] = [];
+
+  findCropStarts(query: CropStartsQuery): Promise<CultivationLogEntry[]> {
+    this.cropStartsQueries.push(query);
+    const startTypes: readonly CultivationLogType[] = CROP_START_LOG_TYPES;
+
+    return Promise.resolve(
+      this.stored().filter(
+        (entry) =>
+          startTypes.includes(entry.type) &&
+          entry.userId === query.userId &&
+          query.bedIds.includes(entry.bedId) &&
+          query.days.includes(entry.date.toString())
+      )
+    );
+  }
+
+  readonly cropStartWrites: CropStartWrites[] = [];
+
+  async writeCropStarts(writes: CropStartWrites): Promise<void> {
+    this.cropStartWrites.push(writes);
+    await this.createMany(writes.created);
+    for (const entry of writes.changed) this.storage.set(entry.id, entry);
+    for (const { id } of writes.deleted) this.storage.delete(id);
   }
 
   addToStorage(entry: CultivationLogEntry): void {

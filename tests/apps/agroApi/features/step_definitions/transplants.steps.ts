@@ -1,4 +1,4 @@
-import { Given, Then, When } from '@cucumber/cucumber';
+import { type DataTable, Given, Then, When } from '@cucumber/cucumber';
 import { assert } from 'chai';
 
 import { assertBedType } from '../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
@@ -10,6 +10,7 @@ import { random } from '../../../../Contexts/shared/fixtures/random.js';
 import { BedSeeder } from '../shared/seeders/index.js';
 import { currentSeedLotId } from './seedLots.steps.js';
 import {
+  cropIdsOf,
   currentResponse,
   historyInto,
   prepareRequest,
@@ -274,6 +275,36 @@ When(
       route: '/api/v1/plant-instances/transplant',
       role: 'user',
       body: JSON.stringify({ transplantedAt, items })
+    });
+  }
+);
+
+When(
+  'the signed-in gardener transplants on {string}:',
+  async function (this: AgroWorld, transplantedAt: string, table: DataTable) {
+    const moves = table
+      .hashes()
+      .flatMap(({ crops = '', bed = '' }) =>
+        cropIdsOf(this, crops).map((id) => ({ id, bedId: named(this, bed) }))
+      );
+    const stored = await rawCollection('plant_instances')
+      .find({ _id: { $in: moves.map(({ id }) => toMongoId(id)) } })
+      .toArray();
+    const versions = new Map(
+      stored.map(({ _id, version }) => [fromMongoId(_id), version as number])
+    );
+
+    prepareRequest(this, {
+      method: 'POST',
+      route: '/api/v1/plant-instances/transplant',
+      role: 'loggedIn',
+      body: JSON.stringify({
+        transplantedAt,
+        items: moves.map((move) => ({
+          ...move,
+          version: versions.get(move.id) ?? 0
+        }))
+      })
     });
   }
 );

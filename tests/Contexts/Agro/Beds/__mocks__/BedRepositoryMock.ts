@@ -1,7 +1,11 @@
 import type { Bed } from '../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedFilter } from '../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedFilter.js';
 import type { BedPrimitives } from '../../../../../src/Contexts/Agro/Beds/domain/entities/types/BedPrimitives.js';
-import type { BedRepository } from '../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import type {
+  BedRef,
+  BedRepository,
+  SharedLocations
+} from '../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
 import { bedDomainMapper } from '../../../../../src/Contexts/Agro/Beds/mappers/bedDomainMapper.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
@@ -38,6 +42,13 @@ export class BedRepositoryMock
   findExistingIds(ids: string[]): Promise<string[]> {
     const existing = [...new Set(ids)].filter((id) => this.storage.has(id));
     return Promise.resolve(existing);
+  }
+
+  readonly raisedSowingsRevisions: { ids: string[]; userId: string }[] = [];
+
+  raiseSowingsRevision(ids: readonly string[], userId: string): Promise<void> {
+    this.raisedSowingsRevisions.push({ ids: [...ids], userId });
+    return Promise.resolve();
   }
 
   confirmVersion(id: string, version: number): Promise<void> {
@@ -81,6 +92,36 @@ export class BedRepositoryMock
             this.isActive(bed)
         )
         .map((bed) => this.toDomain(this.toPrimitives(bed)))
+    );
+  }
+
+  findOfAnyOwnerByIds(ids: readonly string[]): Promise<Bed[]> {
+    this.anyOwnerQueries.push([...ids]);
+
+    return Promise.resolve(
+      [...new Set(ids)]
+        .flatMap((id) => this.storage.get(id) ?? [])
+        .map((bed) => this.toDomain(this.toPrimitives(bed)))
+    );
+  }
+
+  readonly sharedLocationQueries: SharedLocations[][] = [];
+
+  findActiveRefsBySharedLocations(
+    shared: readonly SharedLocations[]
+  ): Promise<BedRef[]> {
+    this.sharedLocationQueries.push([...shared]);
+    const isShared = ({ userId, locationId }: Bed): boolean =>
+      locationId !== null &&
+      shared.some(
+        ({ ownerId, locationIds }) =>
+          ownerId === userId && locationIds.includes(locationId)
+      );
+
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter((bed) => this.isActive(bed) && isShared(bed))
+        .map(({ id, userId }) => ({ id, ownerId: userId }))
     );
   }
 

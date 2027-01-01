@@ -141,7 +141,7 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
   ): Promise<AppliedLogContext> {
     const laterWork = await this.laterWork(entry, work);
     const served = await this.alreadyServed(entry, work, laterWork);
-    const groups = remindersCompletedBy(entry, work.covered, ({ id }) =>
+    const groups = remindersCompletedBy(entry.date, work.covered, ({ id }) =>
       served.has(id)
     );
     const completedReminders = await completeAllBySystem(
@@ -174,10 +174,11 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
   }
 
   private async alreadyServed(
-    { date }: CultivationLogEntry,
+    entry: CultivationLogEntry,
     { covered, coverage }: LoggedWork,
     laterWork: readonly LoggedAction[]
   ): Promise<ReadonlySet<string>> {
+    const { date } = entry;
     const served = new Set<string>();
     const servedByLaterWork = (reminder: Reminder): boolean =>
       laterWork.some(
@@ -193,7 +194,7 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
         servedByLaterWork(reminder) ||
         (await this.loggedWorkLedger.hasSameDayWorkFor(
           reminder,
-          coverage.placesCovering(reminder.target, date),
+          coverage.placesCovering(reminder.target, entry),
           date
         )); // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
       if (isServed) served.add(reminder.id);

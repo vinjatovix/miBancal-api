@@ -1,6 +1,6 @@
 # MODULE: REMINDERS SYSTEM
 
-version: 1.8.0
+version: 1.11.0
 source-spec: v1.5.0
 status: evolving
 
@@ -28,19 +28,20 @@ Persisting explicit reminder records (with statuses: `pending`, `completed`, `di
 
 ### 3.1 Reminder (Aggregate Root)
 
-Each Reminder is owned by one user and anchored to one of their beds, or to a set of crops in that bed.
+Each Reminder is owned by the owner of the garden and anchored to one of their beds, or to a set of crops in that bed.
 
 - `id`: UUID, sent by the client on creation; a reused id → `409`.
-- `userId`: UUID, the owner. Set from the authenticated user, never from the body.
+- `userId`: UUID, the owner of the bed. Set from the bed, never from the body, also when an editor of the location creates the reminder (§3.8).
 - `scope`: `'bed'` | `'crops'` (§4).
-- `bedId`: UUID of the anchoring bed.
-- `plantInstanceIds`: the crops the reminder covers, 1 to 1000 distinct UUIDs, in the order sent at creation less the crops released since (§6). Present exactly when `scope` is `'crops'`; a bed reminder has no such field at all. A single plant is a set of one. Never empty: a reminder dismissed because its crops left keeps the last ones.
-- `type`: `'watering'` | `'fertilization'` | `'pruning'` | `'treatment'` | `'rotation'` | `'harvest'` | `'transplant'`.
+- `bedId`: UUID of the anchoring bed. For a pending crop reminder it is the bed where its crops are now: the system changes it when they are transplanted (§6 rule 3).
+- `plantInstanceIds`: the crops the reminder covers, 1 to 1000 distinct UUIDs, in the order sent at creation less the crops released since and those that went to another bed (§6). Present exactly when `scope` is `'crops'`; a bed reminder has no such field at all. A single plant is a set of one. Never empty: a reminder dismissed because its crops left keeps the last ones.
+- `type`: `'watering'` | `'fertilization'` | `'pruning'` | `'treatment'` | `'rotation'` | `'harvest'` | `'transplant'` | `'weeding'` | `'mulching'` | `'staking'` | `'soilPreparation'` | `'thinning'` | `'prickingOut'` | `'sowing'`. A sowing has target scope `'bed'`, as its crops do not exist yet when planned. Work in the log completes the reminders of its type (§5), except `rotation`, `sowing`, `thinning`, and a `transplant` or `prickingOut` of a whole bed, which the gardener completes by hand. The planting of bought seedlings (`seedlingPlanting`) is no type of reminder and completes none, not even a pending `transplant`.
 - `scheduledDate`: the calendar day the task is due (`YYYY-MM-DD`), with no time of day. A day already past is accepted.
 - `status`: `'pending'` | `'completed'` | `'dismissed'`.
 - `resolvedAt`: instant the reminder was completed or dismissed, stamped by the server. Present exactly when `status` is not `'pending'`.
 - `dismissedReason`: free text, trimmed, 1–200 characters. Present only when `status` is `'dismissed'`, and optional then.
 - `notes`: free text, trimmed, 1–1000 characters, optional.
+- `notesByOther`: stored as `true` when the current notes were written by someone else than the creator. Internal: only the export reads it (§3.8), and no answer of the API holds it.
 - `origin`: `'user'` | `'system'`, who made the reminder. Always present (§3.7).
 - `anomalySlug`: slug of the anomaly a `treatment` fights. Optional; never changes (§3.7).
 - `cause`: why the system made the reminder. Present exactly when `origin` is `'system'` (§3.7).
@@ -49,11 +50,11 @@ Each Reminder is owned by one user and anchored to one of their beds, or to a se
 - `metadata`: audit metadata (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`).
 - `version`: optimistic-concurrency version, exposed as a strong `ETag`. A matching `If-None-Match` on `GET /api/v1/reminders/{id}` answers `304`.
 
-No field is ever stored or answered as `null`: an optional field without a value is left out. The scope, bed and set never change after creation, except that the system takes removed crops out of the set (§6); no operation adds a crop.
+No field is ever stored or answered as `null`: an optional field without a value is left out. The client never changes the scope, the bed or the set. The bed and the set of a crop reminder change in three cases: the system takes removed crops out of the set, a transplant moves or divides a pending one, and a reopening places a finished one (§6). No operation adds a crop.
 
 ### 3.2 Creation rules
 
-- The bed must be one of the owner's active beds; otherwise `404` (missing, foreign or soft-deleted). Seedbeds and indoor beds are accepted.
+- The bed must be active and one that the user can open: their own, or one of a location they edit. Otherwise `404` (missing, foreign or soft-deleted). Seedbeds and indoor beds are accepted.
 - For a crop reminder, `plantInstanceIds` holds 1 to 1000 distinct UUIDs (`400` otherwise: key `plantInstanceIds` for an empty or too long list, `plantInstanceIds.<index>: is repeated` for each repeat after its first occurrence). The bed is checked first; then the set is read in one query and every crop must be one of the owner's active crops (`404` when missing, foreign or removed, `not found`), live in the named bed (`400`, `must live in the reminder bed`) and still grow (`409` when harvested or dead, `no longer grows: it is harvested or dead`). The kinds are checked in that order and the first kind found is the answer, naming every crop of that kind as `plantInstanceIds.<index>` (its position in the sent set) and no crop of the other kinds. Crops of several species may share a set.
 - These checks run at creation only. A reminder whose crops are later removed or harvested, or whose bed is later soft-deleted, can still be read, resolved, reopened and deleted.
 - A new reminder is `pending`, at version `0`, with `origin: 'user'`.
@@ -77,20 +78,22 @@ One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carri
 - **Type lock**: changing `type` to another value on a reminder that is system-made or carries an `anomalySlug` → `409`; sending its current type changes nothing. A reminder that is not pending answers `409` first, as for every detail.
 - **System traces**: moving `scheduledDate` to another day removes `deferral`; the same day keeps it. A real status change (complete, dismiss, reopen) removes `resolutionCode`; the current status again keeps it. Changing only the reason keeps it.
 - **Immutable fields**: `scope`, `bedId`, `plantInstanceIds`, `userId`, `resolvedAt`, `version`, `origin`, `anomalySlug`, `cause`, `deferral` and `resolutionCode` in the body → `400`.
+- **Reopening a crop reminder**: it goes to the bed where its crops are now, by the placement rule of §6 rule 3, and it is divided when they are in several. The other changes of the request apply first, so the parts carry them. The original and its parts are written in one transaction and signed by the person who reopened. The answer holds only the original; the parts are in the agenda. A stale version answers `412`, as always.
+- **Finished crop reminders of a shared garden**: an editor changes one only while they can open the place of every crop of its set, otherwise `403` (§3.8). Order of the refusals: `404`, `403`, `412`, `409`.
 - A request that changes nothing keeps the version.
 
 ### 3.4 Deletion
 
-`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays.
+`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays. An editor deletes only the reminders they created: any other answers `403`, before the version is checked. So does a finished crop reminder with a crop in a place that they cannot open, also to its author (§3.8).
 
 ### 3.5 Agenda
 
-`GET /api/v1/reminders` lists the owner's reminders, paginated, with no `ETag`:
+`GET /api/v1/reminders` lists the reminders of the user and those of the locations they edit, paginated, with no `ETag`. Each item holds `permission` (`owner` or `editor`) and `locationId`, where its bed is now, absent when the bed has none:
 
-- filters `status`, `type` (`eq`/`in`), `bedId`, `anomaly` (`eq`/`in`), the crop filter `filter[plantInstanceIds][has]` (reminders whose set holds the crop) or `filter[plantInstanceIds][hasAny]` (holds any of the crops, each reminder once; the list operators of [query-dsl-contract.md](query-dsl-contract.md)), the retired `filter[plantInstanceId]` being refused as an unknown field, and the due-day range `filter[scheduledDate][gte|lte]`, both bounds included, one bound or both ([query-dsl-contract.md §4.4](query-dsl-contract.md)); a start after the end gives an empty page;
+- filters `permission` (`eq`/`in`, `owner` and `editor`; both kinds without it), `status`, `type` (`eq`/`in`), `bedId`, `anomaly` (`eq`/`in`), the crop filter `filter[plantInstanceIds][has]` (reminders whose set holds the crop) or `filter[plantInstanceIds][hasAny]` (holds any of the crops, each reminder once; the list operators of [query-dsl-contract.md](query-dsl-contract.md)), the retired `filter[plantInstanceId]` being refused as an unknown field, and the due-day range `filter[scheduledDate][gte|lte]`, both bounds included, one bound or both ([query-dsl-contract.md §4.4](query-dsl-contract.md)); a first day after the last answers `400` at `filter.scheduledDate`;
 - sorted by `scheduledDate` (ascending when no `sort` is given, `desc` on request), with `_id` breaking ties in the same direction, so reminders due on the same day keep a stable order across pages.
 
-A reminder of another user answers `404` everywhere and never says whether it exists.
+A reminder that the user cannot open answers `404` everywhere and never says whether it exists.
 
 ### 3.6 Collection `reminders`
 
@@ -100,7 +103,8 @@ Created by the DDL-only migration `20261202120000-create-reminders-collection.js
 - **`reminders_userId_status_scheduledDate`** `{ userId: 1, status: 1, scheduledDate: 1, _id: 1 }`: serves the agenda filtered by state ("pending this week"), with its sort.
 - **`reminders_userId_scheduledDate`** `{ userId: 1, scheduledDate: 1, _id: 1 }`: serves the agenda with no state filter, with its sort.
 - **`reminders_userId_anomalySlug_status_scheduledDate`** `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }`, partial on `{ anomalySlug: { $exists: true } }`: serves `filter[anomaly]`, with or without a state filter. Created by the DDL-only migration `20261202130000-create-reminders-anomaly-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it). The `scheduledDate, _id` suffix, added to the decided `{ userId, anomalySlug, status }`, lets the outlook's query (several anomalies, pending, by due day) take its sort from the index; only linked reminders enter it.
-- **`reminders_userId_plantInstanceIds_status_scheduledDate`** `{ userId: 1, plantInstanceIds: 1, status: 1, scheduledDate: 1, _id: 1 }`, multikey, partial on `{ plantInstanceIds: { $exists: true } }`: serves the crop reactions (the owner's pending reminders whose set holds any of some crops, §5 and §6 rules 1 and 2) and the agenda's `filter[plantInstanceIds][has|hasAny]` with or without a state filter. Created by the migration `20261209121000-replace-reminders-crop-index.js` (`up` reconciles it by name, comparing key and partial filter, and drops the single-crop index `reminders_userId_plantInstanceId_status_scheduledDate` of `20261208120000-create-reminders-crop-index.js`; `down` restores it). Only crop reminders enter it.
+- **`reminders_userId_plantInstanceIds_status_scheduledDate`** `{ userId: 1, plantInstanceIds: 1, status: 1, scheduledDate: 1, _id: 1 }`, multikey, partial on `{ plantInstanceIds: { $exists: true } }`: serves the crop reactions (the owner's pending reminders whose set holds any of some crops, §5 and §6 rules 1 to 3) and the agenda's `filter[plantInstanceIds][has|hasAny]` with or without a state filter. Created by the migration `20261209121000-replace-reminders-crop-index.js` (`up` reconciles it by name, comparing key and partial filter, and drops the single-crop index `reminders_userId_plantInstanceId_status_scheduledDate` of `20261208120000-create-reminders-crop-index.js`; `down` restores it). Only crop reminders enter it.
+- **`reminders_metadata_createdBy_userId`** `{ 'metadata.createdBy': 1, userId: 1 }` and **`reminders_metadata_updatedBy`** `{ 'metadata.updatedBy': 1 }`: serve the export and the erasure of an editor. Created by the migration `20261227120000-create-shared-work-indexes.js`.
 - **Conversion**: the schema migration `20261209120000-reminders-crop-sets.js` turned every stored `scope: 'instance'` reminder into `scope: 'crops'` with `plantInstanceIds: [<its crop>]`, version + 1, `metadata.updatedBy: 'system'` (so cached representations revalidate). Its `down` refuses, changing nothing, while any set holds more than one crop.
 - **`reminders_userId_bedId_status_scheduledDate`** `{ userId: 1, bedId: 1, status: 1, scheduledDate: 1, _id: 1 }`, not partial (every reminder has a bed): serves the reactions to the log and the bed dismissals (the owner's pending reminders of one bed, §5 and §6 rule 2) and the agenda's `filter[bedId]`. With a state filter the agenda takes its sort from the index; without one `status` stays unbounded, so the bed's reminders are read from the index and sorted in memory, a sort over one bed's reminders only. `status` stays before `scheduledDate` on purpose, so the dismissals never read a bed's resolved history. Created by the DDL-only migration `20261208130000-create-reminders-bed-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it).
 
@@ -118,7 +122,7 @@ Delivered as an amendment of [Iteration 79](../../roadmap.md#iteration-79-implem
 | `deferral`       | only when the system moved `scheduledDate`               | system                    | `{ originalDate: 'YYYY-MM-DD', reason: 'rain' }`                                                                          |
 | `resolutionCode` | only when the system completed or dismissed the reminder | system                    | completed: `actionLogged`; dismissed: `anomalyRecovered`, `instanceRemoved`, `bedRemoved`, `bedEmptied`, `riskSubsided`   |
 
-Who writes each code: `actionLogged`, `anomalyRecovered` and `cause.followUp` (Iteration 80, delivered, §5); `instanceRemoved` (81); `bedRemoved` and `bedEmptied` (82); `cause.anomalyRisk` and `riskSubsided` (84r); `deferral` with `rain` (85).
+Who writes each code: `actionLogged` (also by the transplant that completes its reminder, §6 rule 3), `anomalyRecovered` and `cause.followUp` (Iteration 80, delivered, §5); `instanceRemoved` (81); `bedRemoved` and `bedEmptied` (82); `cause.anomalyRisk` and `riskSubsided` (84r); `deferral` with `rain` (85).
 
 **Rules**
 
@@ -134,6 +138,19 @@ Who writes each code: `actionLogged`, `anomalyRecovered` and `cause.followUp` (I
 - **Forward compatibility**: clients treat an unknown `cause.kind`, `outlookEntry`, `deferral.reason` or `resolutionCode` as unavailable (show it as "made / moved / closed by the system" without detail), as in the outlook ([location.md §3.1](location.md#31-anomaly-outlook-iterations-84g-84h-84i-and-84y)). These lists may grow without a new version. `origin` is a closed pair.
 - **Storage**: `origin` always stored; the other four only when they have a value, never `null`. `cause.previousReminderId` is a UUID binary, `deferral.originalDate` a `YYYY-MM-DD` string. A DDL-only migration adds the by-anomaly index `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }` restricted to documents that carry `anomalySlug` (§3.6); the Iteration 79 migration is left as it ran. The local `reminders` collection held 0 documents on 2026-12-02, so no backfill is needed.
 
+### 3.8 Shared locations `[DELIVERED ([Iteration 94b](../../roadmap.md#iteration-94b-shared-work-log-reminders-and-alerts))]`
+
+The owner and the editors of a location share the reminders of its beds.
+
+- **Access follows the bed**: an editor opens a reminder while its bed is active and stands in a location they edit. When the bed leaves the location, its reminders leave with it. The reminders of a deleted bed are readable only by the owner.
+- **Pending reminders follow their crops** ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations)): a transplant takes them to the new bed (§6 rule 3). So an editor stops finding the work of a crop that leaves for an unshared location, also when they created it, and finds the work of one that arrives. When only some crops leave, the editor keeps the reminder with those that stay. No answer tells them that it was divided: it holds no id of another part, of its crops or of its bed. The exception is the export, below.
+- **Finished reminders stay in the bed where the work was done**, as its history. Whoever opens the bed reads them. An editor edits, reopens or deletes one only when every crop of its set is, or last stood, in a place that they can open (`GardenAccess.cropsInOpenPlaces`). A removed crop counts by its last bed, a deleted bed by its location, and a crop that is no longer stored closes the reminder. Otherwise the answer is `403`, which names no crop or place, and nothing changes. The owner always changes them. No field tells an editor in advance; a mark in the agenda is a proposal ([Iteration 94f](../../roadmap.md#iteration-94f-proposal-unscheduled-mark-the-finished-reminders-that-an-editor-cannot-change)). A finished reminder of an unshared bed answers `404` to the editor, also when its crop is now in the shared location.
+- An editor creates, reads, edits, resolves and reopens as the owner does. Only the finished crop reminders above are different. They delete only the reminders they created, never those of the system.
+- `metadata.createdBy` and `metadata.updatedBy` name whoever acted. The reminder belongs to the owner.
+- The reactions of §5 and §6 use the owner of the garden, so the work that an editor logs updates the agenda exactly as the work of the owner.
+- **Export**: the reminders that a person created in the gardens of others are in their section `sharedReminders`, whether or not they still have access. Notes that someone else rewrote are left out, and so is a dismissal reason unless the person made the last change ([auth.md §3.7](auth.md)). The section includes the reminders that followed their crops and the parts separated from them, with the ids of their current bed and crops, also when the person can no longer open them. The owner of the application accepted that exception on 2026-12-27.
+- **Erasure**: the name of an erased editor becomes `deleted-account-holder` in the audit data, with version + 1.
+
 ---
 
 ## 4. EXPLICIT TARGET SCOPE (NO MAGIC NULLS)
@@ -143,7 +160,7 @@ To maintain clear domain interfaces, every Reminder features an explicit `scope`
 1. **Crops Scope (`scope === 'crops'`):**
    - Target: a set of 1 to 1000 physical crops, of one or several species, all living and growing in the reminder's bed when the reminder is planned (one plant, every carrot of the bed, or a selection on the plan).
    - `plantInstanceIds` is mandatory, never empty and holds no repeated id; its order is the order sent.
-   - The set only shrinks, as its crops are removed (§6); it never grows and is never edited.
+   - The set only shrinks, as its crops are removed or go to another bed (§6); it never grows and the client never edits it.
    - Replaces the single-crop scope `'instance'` (retired; stored reminders converted to sets of one, §3.6).
 
 2. **Bed Scope (`scope === 'bed'`):**
@@ -159,19 +176,37 @@ System codes written by later iterations go to `resolutionCode`, never to `dismi
 
 A gardener logs the work done ([cultivation-logs.md](cultivation-logs.md)), and the agenda follows. Recording an entry stages `cultivation-log-entry.recorded` ([event-bus.md §3.2](event-bus.md)). The consumer `work-logged-reminder-update` (consumer worker) reads the entry from the log and reacts. The answer of the `POST` does not wait for it and does not change.
 
-The reaction to one entry is one transaction with its `processed_events` claim. It only touches reminders that are pending, belong to the same gardener and were planned before the entry was recorded. Each change is stamped by `system`, and the gardener can correct it afterwards (§3.7). The same entry never acts again.
+The reaction to one entry is one transaction with its `processed_events` claim. It only touches reminders that are pending, belong to the owner of the garden and were planned before the entry was recorded. Each change is stamped by `system`, and the gardener can correct it afterwards (§3.7). The same entry never acts again.
 
 ### 5.1 What an entry covers
 
-An entry covers a reminder when its work reached **everything** the reminder is about. A part is not enough, and entries are never added up.
+An entry covers a reminder when its work reached **every crop that the reminder needs** ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops)). A part is not enough, and entries are never added up: one for tomato 1 and another for tomato 2 do not cover a reminder of both.
 
-| Entry               | Covers a bed reminder when                            | Covers a crop reminder when                            |
-| ------------------- | ----------------------------------------------------- | ------------------------------------------------------ |
-| bed, no species     | it is the same bed                                    | every crop of the set was in that bed on the day       |
-| bed, with a species | the same, and no other species grew there on that day | the same, and every crop of the set is of that species |
-| crop                | never                                                 | the set holds that crop and no other, whatever its bed |
+**The needed crops.** A crop reminder starts from its set, and a bed reminder from the crops that stood in the bed on the day of the work. A crop _lives_ when it counts as growing and was not removed before the entry was recorded. A crop that stands in the bed `harvested` or `dead`, or that was removed as `mistake` or `not_germinated`, does not count as growing.
 
-The day is the day of the work, not the day it was written down. On the day of a move, a crop counts in the bed it moved to. A crop that stands in the bed `harvested` or `dead`, or that was removed as `mistake` or `not_germinated`, does not count as another species.
+| Does any of them live? | Needed crops                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| Yes                    | all that live                                                                        |
+| No                     | one of two groups is enough: all that count as growing, or all that were not removed |
+
+| Entry               | Covers a bed reminder when                                                                                | Covers a crop reminder when                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| bed, no species     | it is the same bed                                                                                        | every needed crop was in that bed on the day        |
+| bed, with a species | the same, and every needed crop is of that species, or no crop there counts as growing                    | the same, and every needed crop is of that species  |
+| crop, or a set      | it is the same bed, the type is not `transplant` nor `prickingOut`, and the entry names every needed crop | the entry names every needed crop, whatever its bed |
+
+A `transplant` or `prickingOut` entry of several crops counts as one entry for each crop: it covers a crop reminder only when a single crop is needed. The move itself completes the reminders of several (§6 rule 3).
+
+For example:
+
+- 6 tomatoes and 4 basils grow in a bed. Watering the tomatoes leaves the watering of the bed pending. Watering the 10 plants completes it, and so does watering the only plant of a pot.
+- One of 6 tomatoes is dead and still in the bed. Watering the other 5 is enough.
+- One of 10 lettuces is removed in the application, and then a watering of the other 9 is recorded. The watering of the bed is completed.
+- The 9 living lettuces are harvested and removed, and the tenth is dead in the bed. A harvest of the 9 completes the harvest of the bed.
+
+A bed where no crop stood on that day is covered only by a bed entry.
+
+The day is the day of the work, not the day it was written down. On the day of a move, a crop counts in the bed it moved to.
 
 The type must be the same. A treatment reminder that names an anomaly needs an entry that names the same one. A reminder that names none is completed by any treatment that covers it.
 
@@ -185,7 +220,7 @@ Among the covered reminders of one bed, or of one set of crops, the entry comple
 The second rule does not apply when other work already serves that future reminder. That other work has the same type, covers the reminder and names its anomaly if it has one. It is one of these:
 
 - work of a later day in the log;
-- work of the same day that the system already reacted to, also when its entry was deleted. So only the first work of a type on a day completes a future reminder, and correcting an entry never closes the next one.
+- work of the same day that the system already reacted to, also when its entry was deleted. So only the first work of a type on a day completes a future reminder, and correcting an entry never closes the next one. One entry must have reached all the crops that the reminder needs: an entry of A and another of B are not earlier work on A and B, but one of A, B and C is.
 
 ### 5.3 Planning the next watering
 
@@ -199,7 +234,7 @@ Only a `watering` that completes a reminder plans the next one. Every other type
 
 ### 5.4 Recoveries
 
-A `recovery` dismisses the pending `treatment` reminders that name its anomaly and that the entry covers, whatever their due day and whoever made them (`resolutionCode: 'anomalyRecovered'`, no `dismissedReason`). It reaches **only the bed or the crop that the entry names**: an anomaly gone from several beds needs one entry per bed. It plans nothing. A treatment that the gardener reopens stays pending until a new recovery is logged.
+A `recovery` dismisses the pending `treatment` reminders that name its anomaly and that the entry covers, whatever their due day and whoever made them (`resolutionCode: 'anomalyRecovered'`, no `dismissedReason`). It reaches **only the bed or the crops that the entry names**, by the rule of §5.1: the recovery of A and B leaves the treatment of A and C, and one that names every living plant of a bed dismisses the treatment of the bed. An anomaly gone from several beds needs one entry per bed. It plans nothing. A treatment that the gardener reopens stays pending until a new recovery is logged.
 
 ### 5.5 Deleted entries
 
@@ -207,12 +242,21 @@ Deleting an entry undoes nothing: the reminders that it completed, dismissed or 
 
 ### 5.6 Known limits
 
-- The log records a transplant one crop at a time, so a transplant reminder for several crops or for a bed is always completed by hand.
-- The harvest of a bed names one species, so the harvest reminder of a bed where several species grow is completed by hand.
+- The entry of a transplant or a pricking out completes only a reminder that needs one crop: that of one crop, or of a set whose others are dead, harvested or removed. The move itself completes that of several crops that moved together, also when they are of several species and the log has one entry for each (§6 rule 3). That of a whole bed is always completed by hand.
+- A person can still record by hand, as a transplant, a move to a seedbed. The log then has two lines for it, and the transplant completes its reminders as today.
+- A crop pricked out and transplanted on the same day counts as moved twice. A reminder to transplant several plants, due up to 7 days later, then stays pending. The same happens to one to prick out several plants when they went first to another garden bed that day. The gardener completes it by hand.
+- A kept reminder to thin names plants that are already removed. The front end shows it without a link to them.
+- A set of two crops has two transplant reminders, one due and one due within 7 days. If one crop is removed before the entries of the move are processed, each reminder is left with one crop and the second one can be completed too. The gardener reopens it.
+- A harvest is of one species, for a bed and for a set, so the harvest reminder of a bed or a set where several species grow is completed by hand.
+- What counts is the order in the application. If the watering of 9 lettuces is recorded first and the tenth is removed afterwards, the watering of the bed stays pending. If the removal comes first it is completed, even if the tenth was never watered.
+- A crop that moved to another bed after the day of the work is still needed for the reminder of the bed that it left, because a move keeps its day and not its instant. An entry for the whole bed completes it.
+- If the same crops were already recorded on that day, before another one was removed, a second entry does not complete a reminder due up to 7 days later. The gardener completes it by hand.
+- The system does not know since when a crop is dead or harvested. If one that the entry does not name is removed after the recording and before the system reacts, it counts as needed and the reminder stays pending. The gardener completes the reminder by hand.
+- If crops are watered in one bed, moved to another on the same day and recorded again there, the first work also counts for the reminder of the new bed. A reminder due up to 7 days later then stays pending.
 - An entry corrected with another day, or more than 35 days after the first one, counts as the first work of its day. It can complete a reminder due up to 7 days later. The gardener reopens it.
 - The memory of the logged work grew from 14 to 35 days with [Iteration 51f](../../roadmap.md#iteration-51f-never-lose-a-domain-event-in-silence), but what was already forgotten does not come back (accepted on 2026-12-24). During the 21 days after that deployment, logging an old watering, older than another one logged 14 to 35 days before, can plan one watering too many. The gardener dismisses it.
 - Two waterings of different days sent within milliseconds (accepted on 2026-12-20): the next one can be counted from the earlier day, so it can be due some days early. The next logged watering corrects it.
-- Two copies of the worker that handle at the same instant a watering of a bed and one of a single crop of it, both of one day, with a reminder for that crop planned between the two (accepted on 2026-12-20): neither plans the next watering of that crop until the gardener plans one.
+- Two copies of the worker that handle at the same instant a watering of a bed and one of some crops of it, both of one day, with a reminder for those crops planned between the two (accepted on 2026-12-20): neither plans the next watering of those crops until the gardener plans one.
 - Entries recorded before this reaction existed announced nothing, so they change no reminder.
 
 ---
@@ -223,15 +267,31 @@ To protect data consistency and avoid ghost alerts, the system enforces automati
 
 1. **PlantInstance Soft-Deletion `[CURRENT STATE (Done in [Iteration 81](../../roadmap.md#iteration-81-dismiss-reminders-on-plantinstance-deletion), sets in [Iteration 82b](../../roadmap.md#iteration-82b-reminders-for-a-set-of-crops-in-one-bed))]`:**
    - When a gardener removes a crop, alone (`DELETE /api/v1/plant-instances/{id}`) or in a batch (`DELETE /api/v1/plant-instances/batch`), for any reason, the removal stages one `plant-instance.removed` event per crop in its own transaction ([event-bus.md](event-bus.md)). A refused removal stages nothing, and the removal answer is unchanged.
-   - The consumer `crop-removed-reminder-dismissal` (consumer worker) loads the owner's pending reminders whose set holds that crop through `reminders_userId_plantInstanceIds_status_scheduledDate` and applies `Reminder.releaseCrops([crop], 'instanceRemoved')` to each. A set left with other crops **shrinks**: the crop leaves it, the order of the rest is kept, the reminder stays pending, `metadata.updatedAt` at the consumer's clock, `metadata.updatedBy: 'system'`, version + 1. A set whose last crop leaves is **dismissed**: `status: 'dismissed'`, `resolvedAt` and `metadata.updatedAt` at the consumer's clock, `metadata.updatedBy: 'system'`, version + 1, no `dismissedReason`, and the set keeps that last crop. Every change goes through the aggregate and the version-guarded diff write (no `$pull`). Completed and dismissed reminders are never loaded, so they stay as they are. The reminder is found by crop and owner, never by bed, so a reminder planned in a bed the crop has since left is dismissed too.
+   - The consumer `crop-removed-reminder-dismissal` (consumer worker) loads the owner's pending reminders whose set holds that crop through `reminders_userId_plantInstanceIds_status_scheduledDate` and applies `Reminder.releaseCrops([crop], 'instanceRemoved')` to each. A set left with other crops **shrinks**: the crop leaves it, the order of the rest is kept, the reminder stays pending, `metadata.updatedAt` at the consumer's clock, `metadata.updatedBy: 'system'`, version + 1. A set whose last crop leaves is **dismissed**: `status: 'dismissed'`, `resolvedAt` and `metadata.updatedAt` at the consumer's clock, `metadata.updatedBy: 'system'`, version + 1, no `dismissedReason`, and the set keeps that last crop. A `thinning` is the exception ([Iteration 72f](../../roadmap.md#iteration-72f-more-kinds-of-work), `Reminder.settleCrops`): when no crop of its set is left and one of those removed last was removed as `thinned`, it stays pending with the crops of that last removal. Every change goes through the aggregate and the version-guarded diff write (no `$pull`). Completed and dismissed reminders are never loaded, so they stay as they are. The reminder is found by crop and owner, never by bed, so one that a simultaneous transplant left in another bed (rule 3) is dismissed too.
    - The effect is applied once per event (`processed_events` claim in the same transaction). A batch removal of N crops of one set delivers N events about the same reminder: each one that finds the reminder changed since it read it (another removal, or the gardener) makes the transaction conflict: the unit of work retries it and, if the conflict persists, the event goes back to the retry flow (`DomainConcurrentModificationException` is retryable), which re-reads it and skips it once it is no longer pending. After the dismissal the gardener keeps full control (§3.7): adding a `dismissedReason` keeps the code, reopening or completing removes it, and nothing dismisses it again.
    - Not covered here: crops retired by the bed deletion cascade do not announce `plant-instance.removed`; they leave their sets with the bed (rule 2, `bedRemoved`). Marking a crop `harvested` or `dead` without removing it changes no set. No backfill for crops removed before this iteration.
 
 2. **Bed Deletion or Empty Bed `[CURRENT STATE (Done in [Iteration 82](../../roadmap.md#iteration-82-dismiss-reminders-on-bed-deletion), sets in [Iteration 82b](../../roadmap.md#iteration-82b-reminders-for-a-set-of-crops-in-one-bed))]`:**
-   - **Deletion.** `DELETE /api/v1/beds/{id}` stages `bed.deleted` in its own transaction ([event-bus.md](event-bus.md)); a refused deletion stages nothing and the answer is unchanged. The consumer `bed-deleted-reminder-dismissal` (consumer worker) applies `dismissBySystem('bedRemoved')` to the owner's pending bed reminders of that bed (`scope: 'bed'`, through `reminders_userId_bedId_status_scheduledDate`) and releases the crops that went away with the bed from every pending crop reminder holding any of them, wherever it was planned (by crop, through `reminders_userId_plantInstanceIds_status_scheduledDate`), with `Reminder.releaseCrops(retired, 'bedRemoved')`: a set whose remaining crops all went away is dismissed with `bedRemoved`, keeping its set as it was; a set still holding a crop that is elsewhere (moved out before the deletion) shrinks to it, as in rule 1. A crop went away with the bed when its current bed is the deleted one and it is still active or was removed at or after the deletion instant (the crop cascade and the reconciliation sweep stamp it with the deletion instant). So the dismissal does not depend on whether the crop cascade has run, and crops the cascade misses and the sweep retires later are covered. A crop moved out before the deletion stays in its sets; a crop moved in leaves the sets planned in its earlier bed.
-   - **Emptying.** A bed is emptied when a crop leaves it, removed (`plant-instance.removed`, whose payload names the crop's `bedId`) or moved out (`plant-instance.transplanted`, `fromBedId`), and no active crop remains. The consumer `bed-emptied-reminder-dismissal` judges the bed when it processes the event: if the bed is no longer active it does nothing (a deleted bed is not emptied: its reminders belong to the deletion, whatever the order of events); if an active crop remains, including one only marked `harvested` or `dead` without being removed, it does nothing. Otherwise it applies `dismissBySystem('bedEmptied')` to the bed's pending bed reminders that were created before the bed was emptied (`Reminder.wasPlannedBefore(occurredAt)`, so an event that arrives late never dismisses a reminder created after it) and whose type needs a crop: `pruning`, `treatment` and `harvest` (`CROP_DEPENDENT_REMINDER_TYPES`, `Reminder.dependsOnCrops()`). `watering` stays pending because the soil needs care also without crops (decision of the owner, 2026-12-25; until then it was dismissed too). `fertilization`, `rotation` and `transplant` prepare the bed for the next crop and stay pending; a type added later is not crop-dependent unless it is added to the list. A crop's own reminders are never touched by the emptying (rule 1 applies to a removed crop; a moved crop keeps them). A batch removing or moving every crop of a bed delivers one event per crop: the first that finds the bed empty dismisses, the rest find nothing pending of those types. **Accepted exception (2026-12-24):** if the event arrives late and the bed already holds crops again, no reminder is dismissed, so a pruning, treatment or harvest planned for the old crops can stay. The gardener dismisses it.
+   - **Deletion.** `DELETE /api/v1/beds/{id}` stages `bed.deleted` in its own transaction ([event-bus.md](event-bus.md)); a refused deletion stages nothing and the answer is unchanged. The consumer `bed-deleted-reminder-dismissal` (consumer worker) applies `dismissBySystem('bedRemoved')` to the owner's pending bed reminders of that bed (`scope: 'bed'`, through `reminders_userId_bedId_status_scheduledDate`) and releases the crops that went away with the bed from every pending crop reminder holding any of them, whatever its bed (by crop, through `reminders_userId_plantInstanceIds_status_scheduledDate`), with `Reminder.releaseCrops(retired, 'bedRemoved')`: a set whose remaining crops all went away is dismissed with `bedRemoved`, keeping its set as it was; a set still holding a crop that is elsewhere (moved out before the deletion) shrinks to it, as in rule 1. A crop went away with the bed when its current bed is the deleted one and it is still active or was removed at or after the deletion instant (the crop cascade and the reconciliation sweep stamp it with the deletion instant). So the dismissal does not depend on whether the crop cascade has run, and crops the cascade misses and the sweep retires later are covered. A crop moved out before the deletion stays in its sets; a crop moved in leaves the sets planned in its earlier bed. Last, it dismisses with `bedRemoved` every pending crop reminder of that bed whose crops had all been removed before the deletion, at least one of them as `thinned`, whatever its type: a `thinning` kept by rule 1. With no thinned crop, the event of the removal is only late, and rule 1 dismisses the reminder when it arrives.
+   - **Emptying.** A bed is emptied when a crop leaves it, removed (`plant-instance.removed`, whose payload names the crop's `bedId` and removal `reason`) or moved out (`plant-instance.transplanted`, `fromBedId`), and no active crop remains. The consumer `bed-emptied-reminder-dismissal` judges the bed when it processes the event: if the bed is no longer active it does nothing (a deleted bed is not emptied: its reminders belong to the deletion, whatever the order of events); if an active crop remains, including one only marked `harvested` or `dead` without being removed, it does nothing. Otherwise it applies `dismissBySystem('bedEmptied')` to the bed's pending bed reminders that were created before the bed was emptied (`Reminder.wasPlannedBefore(occurredAt)`, so an event that arrives late never dismisses a reminder created after it) and whose type needs a crop: `pruning`, `treatment`, `harvest`, `staking` and `thinning` (`CROP_DEPENDENT_REMINDER_TYPES`, `Reminder.dependsOnCrops()`). If a thinning emptied the bed (the event has `reason: 'thinned'`, or a crop of the bed was removed as `thinned` at that instant or later), its pending `thinning` reminders are kept. `watering` stays pending because the soil needs care also without crops (decision of the owner, 2026-12-25; until then it was dismissed too). `fertilization`, `rotation`, `transplant`, `prickingOut`, `weeding`, `mulching`, `soilPreparation` and `sowing` do not need the crops that left and stay pending; a type added later is not crop-dependent unless it is added to the list. A crop's own reminders are never touched by the emptying (rule 1 applies to a removed crop; a moved crop takes them with it, rule 3). A batch removing or moving every crop of a bed delivers one event per crop: the first that finds the bed empty dismisses, the rest find nothing pending of those types. **Accepted exception (2026-12-24):** if the event arrives late and the bed already holds crops again, no reminder is dismissed, so a pruning, treatment or harvest planned for the old crops can stay. The gardener dismisses it.
    - Both write as rule 1 does: `status: 'dismissed'`, `resolvedAt` and `metadata.updatedAt` at the consumer's clock, `metadata.updatedBy: 'system'`, version + 1, no `dismissedReason`; completed and dismissed reminders are never loaded. Each effect is applied once per event, a concurrent change goes back to the retry flow, and the gardener keeps full control after the dismissal (§3.7): adding a reason keeps the code, reopening or completing removes it, and the same event never dismisses it again.
    - Not covered: no backfill for beds deleted or emptied before this iteration, waterings dismissed with `bedEmptied` before 2026-12-25 stay dismissed until the gardener reopens them, and a reopened reminder is only dismissed again by a later deletion or emptying.
+
+3. **Transplanted Crops `[CURRENT STATE ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations))]`:**
+   - **Placement rule** (`Reminder.followCrops`). The crops of the set are grouped by the bed where each one is now, or last stood if it was removed. If any crop grows, the groups without a growing crop leave the reminder. The original stays in its bed if a group remains there; if not, it goes with the first growing crop of the set. Each other group becomes a new reminder, a **part**. If neither the bed nor the set changes, nothing is written. A bed reminder never moves.
+   - **Parts.** A part has a new id and copies the day, type, notes, `notesByOther`, anomaly, origin, cause, deferral and the creation data. Its version is the next one of the original, not `0`, so it looks like a reminder that moved whole. Parts that meet again in one bed are not joined.
+   - **When.** `POST /api/v1/plant-instances/transplant` applies the rule in its own transaction, through the port `CropMoveFollower` of `PlantInstances`, which `RemindersFollowCrops` implements. Reminders and crops move together or not at all. A reminder that someone changes at the same time makes the transaction repeat with the new data, and answers `409` if it never stops changing. Finished reminders are not read. A reopening applies the same rule (§3.3).
+   - **The move is the planned work.** Among the pending reminders of the crops that moved, for sets of several crops, a move to a seedbed looks at those of type `prickingOut` and any other move at those of type `transplant`. It completes every one due on or before its day. If there is none, it completes the first one due 1 to 7 days later, unless every crop had already moved on that day. This is the rule of §5.2, with `resolutionCode: 'actionLogged'`. A move to a seedbed completes no `transplant` reminder, and any other move no `prickingOut` one. The crops that did not move keep theirs pending. A reminder of one crop, also a part of one, is left to the log entry of the move (§5), and so is that of a set where some crop did not move, which the entry completes when the others are not needed. So each reminder has one reaction.
+   - **Repair.** The consumer `crop-transplanted-reminder-alignment` reacts to `plant-instance.transplanted`. It places the pending reminders of the crop that are in another bed, and completes none. It normally finds nothing to do.
+   - **Accepted window (2026-12-27):** a reminder that is created, reopened or planned by the system in the same instant as the transplant of its crop can be left in the old bed, where an editor could see it, or not see it, by mistake. The consumer corrects it when it processes the move. If it was saved even later than that, the next move of the crop corrects it.
+   - **Who signs.** `metadata.updatedBy` is `system` in a move, a division, a completion by the move and a repair. In a reopening it is the person who reopened, also in the parts.
+   - Reminders of crops that moved before this iteration: the count in production of 2026-12-28 found none in another bed, so no migration corrects them. The count is repeated just before and just after the release.
+
+4. **Handovers `[CURRENT STATE ([Iteration 94c](../../roadmap.md#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden))]`:**
+   - No reminder passes to the new owner. In the account of the giver, the rules above do the work, because a handover announces what a removal and a deletion announce: `plant-instance.removed` per crop, and `bed.deleted` for a container.
+   - Loose crops leave their pending sets, and a set without crops is dismissed with `instanceRemoved` (rule 1). A bed left without crops is an emptied bed (rule 2).
+   - The reminders of a container are dismissed with `bedRemoved` (rule 2), and those of its crops with `instanceRemoved` or `bedRemoved`, whichever event arrives first.
+   - Completed and dismissed reminders stay as they were.
 
 ---
 
@@ -269,12 +329,12 @@ The Reminders Engine turns the crop risks of the location's anomaly outlook ([lo
 - **Protected Environment Boundary**: crops in `indoor` beds never appear in `affectedCrops`, so they get no treatment reminder.
 - **Lifecycle & Dismissal**:
   - If the attention drops before the scheduled day, the pending reminder is dismissed with `resolutionCode: 'riskSubsided'`.
-  - Logging a `recovery` from the anomaly dismisses the pending treatment reminders of the bed or crop that the entry names, with `resolutionCode: 'anomalyRecovered'` (§5.4). Other beds keep theirs.
+  - Logging a `recovery` from the anomaly dismisses the pending treatment reminders that the entry covers, with `resolutionCode: 'anomalyRecovered'` (§5.4). Other beds keep theirs.
 
 ---
 
 ## 8. SYSTEM BOUNDARIES
 
-- Reminders depend on: `Auth`, `Bed`, `PlantInstance`, `Events`, the cultivation log (the entry that was announced and the later ones, §5) and the plant catalog (the watering interval, §5.3). The log and the catalog do not depend on the reminders.
+- Reminders depend on: `Auth`, `Bed`, `PlantInstance` (its reads, and the port `CropMoveFollower` that a transplant calls), `Events`, the cultivation log (the entry that was announced and the later ones, §5) and the plant catalog (the watering interval, §5.3). The log, the catalog and the crops do not depend on the reminders.
 - The domain layer is pure; scheduling intervals and weather logic are computed via pure domain services.
 - Integration with Redis, Open-Meteo, and database transactions is isolated within the infrastructure layer.

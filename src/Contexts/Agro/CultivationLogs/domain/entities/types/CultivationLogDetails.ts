@@ -28,6 +28,30 @@ export const TREATMENT_TARGETS = ['pest', 'fungus', 'disease'] as const;
 
 export type TreatmentTarget = (typeof TREATMENT_TARGETS)[number];
 
+export const MULCH_MATERIALS = [
+  'straw',
+  'leaves',
+  'grassClippings',
+  'woodChips',
+  'compost',
+  'cardboard',
+  'film',
+  'other'
+] as const;
+
+export type MulchMaterial = (typeof MULCH_MATERIALS)[number];
+
+export const SOIL_PREPARATION_METHODS = [
+  'digging',
+  'ploughing',
+  'tilling',
+  'loosening',
+  'raking',
+  'other'
+] as const;
+
+export type SoilPreparationMethod = (typeof SOIL_PREPARATION_METHODS)[number];
+
 export type MeasuredQuantity<TUnit extends string> = {
   value: number;
   unit: TUnit;
@@ -73,6 +97,28 @@ export type RecoveryDetails = {
   anomalySlug: string;
 };
 
+export const HANDOVER_DIRECTIONS = ['departure', 'arrival'] as const;
+
+export type HandoverDirection = (typeof HANDOVER_DIRECTIONS)[number];
+
+export type HandoverDetails = {
+  direction: HandoverDirection;
+};
+
+export type MulchingDetails = {
+  material?: MulchMaterial;
+};
+
+export type SoilPreparationDetails = {
+  method?: SoilPreparationMethod;
+};
+
+export type SeedlingPlantingDetails = {
+  nursery?: string;
+};
+
+export type NoDetails = Record<string, never>;
+
 export type CultivationLogDetailsByType = {
   watering: WateringDetails;
   fertilization: FertilizationDetails;
@@ -81,6 +127,15 @@ export type CultivationLogDetailsByType = {
   treatment: TreatmentDetails;
   transplant: TransplantDetails;
   recovery: RecoveryDetails;
+  handover: HandoverDetails;
+  weeding: NoDetails;
+  mulching: MulchingDetails;
+  staking: NoDetails;
+  soilPreparation: SoilPreparationDetails;
+  thinning: NoDetails;
+  prickingOut: TransplantDetails;
+  sowing: NoDetails;
+  seedlingPlanting: SeedlingPlantingDetails;
 };
 
 export type CultivationLogDetails =

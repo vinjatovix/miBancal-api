@@ -4,7 +4,8 @@ import type { ListUserReminders } from '../../../../Contexts/Agro/Reminders/appl
 import type { UserSessionInfo } from '../../../../Contexts/Auth/application/index.js';
 import { getValidatedRequest } from '../../middlewares/validateRequest.js';
 import { HttpController } from '../../shared/HttpController.js';
-import { toReminderResponse } from './reminderResponse.js';
+import { splitPermission } from '../../shared/permissionFilter.js';
+import { toListedReminderResponse } from './reminderResponse.js';
 import { listRemindersRequest } from './requestSchemas.js';
 
 export type ListRemindersControllerDependencies = {
@@ -29,13 +30,13 @@ export class ListRemindersController extends HttpController {
       const user = res.locals.user as UserSessionInfo;
 
       const page = await this.listUserReminders.execute(user.id, {
-        ...(query.filter && { filter: query.filter }),
+        ...splitPermission(query.filter),
         ...(query.sort && { sort: query.sort }),
         pagination: query.pagination
       });
 
       res.status(this.status()).json({
-        data: page.data.map(toReminderResponse),
+        data: page.data.map(toListedReminderResponse),
         pagination: page.pagination
       });
     } catch (error) {

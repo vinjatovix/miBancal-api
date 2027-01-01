@@ -1,5 +1,5 @@
 import { asClass } from 'awilix';
-import { Collection, type MongoClient } from 'mongodb';
+import { type ClientSession, Collection, type MongoClient } from 'mongodb';
 import { up as createBedLocationIdIndex } from '../../../../../../../migrations/scripts/20261105120000-bed-location-id-index.js';
 import { up as createBedsSoftDeletedIndex } from '../../../../../../../migrations/scripts/20261117120000-create-beds-soft-deleted-index.js';
 import { randomBedId } from '../../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
@@ -1082,6 +1082,88 @@ describe('MongoBedRepository', () => {
     });
   });
 
+  describe('raiseSowingsRevision', () => {
+    const stored = (id: string) =>
+      client
+        .db()
+        .collection<MongoBedDocument>('beds')
+        .findOne({ _id: toMongoId(id) });
+
+    it('adds one to the beds of the owner, deleted ones included, and to no other', async () => {
+      const userId = randomUserId();
+      const [active, other] = [
+        BedFactory.create({ userId, version: 3 }),
+        BedFactory.create({ userId })
+      ];
+      const deleted = BedFactory.create({ userId });
+      deleted.markAsDeleted('gardener');
+      const foreign = BedFactory.create();
+      await repository.saveMany([active, other, deleted, foreign]);
+
+      await repository.raiseSowingsRevision(
+        [active.id, deleted.id, foreign.id],
+        userId
+      );
+      await repository.raiseSowingsRevision([active.id], userId);
+
+      expect(await stored(active.id)).toMatchObject({
+        sowingsRevision: 2,
+        version: 3
+      });
+      expect((await stored(deleted.id))?.sowingsRevision).toBe(1);
+      expect(await stored(other.id)).not.toHaveProperty('sowingsRevision');
+      expect(await stored(foreign.id)).not.toHaveProperty('sowingsRevision');
+    });
+
+    it('is kept by a later update and stays out of the bed that is read', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+      await repository.raiseSowingsRevision([bed.id], bed.userId);
+      const read = await findExisting(bed.id);
+      const current = bedDomainMapper.toPrimitives(read);
+
+      expect(current).toEqual(bedDomainMapper.toPrimitives(bed));
+
+      await repository.updateWithDiff(current, {
+        ...current,
+        name: 'North bed'
+      });
+
+      expect((await stored(bed.id))?.sowingsRevision).toBe(1);
+    });
+
+    it('lets only one of two open transactions add to a bed', async () => {
+      const bed = BedFactory.create();
+      await repository.save(bed);
+      const [one, other] = [client.startSession(), client.startSession()];
+      const addIn = (session: ClientSession) =>
+        client
+          .db()
+          .collection<MongoBedDocument>('beds')
+          .updateOne(
+            { _id: toMongoId(bed.id) },
+            { $inc: { sowingsRevision: 1 } },
+            { session }
+          );
+
+      try {
+        one.startTransaction();
+        other.startTransaction();
+        await addIn(one);
+
+        await expect(addIn(other)).rejects.toMatchObject({
+          codeName: 'WriteConflict'
+        });
+        await one.commitTransaction();
+      } finally {
+        await one.endSession();
+        await other.endSession();
+      }
+
+      expect((await stored(bed.id))?.sowingsRevision).toBe(1);
+    });
+  });
+
   describe('beds of any owner', () => {
     it('finds the one of another owner and not a deleted one', async () => {
       const foreign = BedFactory.create();
@@ -1104,6 +1186,110 @@ describe('MongoBedRepository', () => {
       await expect(repository.findActiveOfAnyOwnerByIds([])).resolves.toEqual(
         []
       );
+    });
+
+    it('finds deleted ones too when asked for any state', async () => {
+      const foreign = BedFactory.create();
+      const deleted = BedFactory.randomDeleted();
+      await repository.saveMany([foreign, deleted, BedFactory.create()]);
+
+      const found = await repository.findOfAnyOwnerByIds([
+        foreign.id,
+        foreign.id,
+        deleted.id,
+        randomBedId()
+      ]);
+
+      expect(new Set(found.map(({ id }) => id))).toEqual(
+        new Set([foreign.id, deleted.id])
+      );
+      expect(found).toHaveLength(2);
+      await expect(repository.findOfAnyOwnerByIds([])).resolves.toEqual([]);
+    });
+
+    it('sees a bed stored by the transaction it runs in', async () => {
+      const bed = BedFactory.create();
+
+      const found = await unitOfWork.run(async () => {
+        await repository.save(bed);
+        return repository.findOfAnyOwnerByIds([bed.id]);
+      });
+
+      expect(found.map(({ id }) => id)).toEqual([bed.id]);
+    });
+  });
+
+  describe('beds of shared locations', () => {
+    it('answers the active beds that each owner has in their own locations', async () => {
+      const [first, second, kept] = [
+        random.uuid(),
+        random.uuid(),
+        random.uuid()
+      ];
+      const [owner, otherOwner] = [randomUserId(), randomUserId()];
+      const inFirst = BedFactory.create({ userId: owner, locationId: first });
+      const inSecond = BedFactory.create({
+        userId: otherOwner,
+        locationId: second
+      });
+      await repository.saveMany([
+        inFirst,
+        inSecond,
+        BedFactory.create({ userId: owner, locationId: kept }),
+        BedFactory.create({ userId: owner, locationId: second }),
+        BedFactory.create({ userId: owner, locationId: null }),
+        BedFactory.randomDeleted({ userId: owner, locationId: first })
+      ]);
+
+      const refs = await repository.findActiveRefsBySharedLocations([
+        { ownerId: owner, locationIds: [first] },
+        { ownerId: otherOwner, locationIds: [second] }
+      ]);
+
+      expect(new Set(refs)).toEqual(
+        new Set([
+          { id: inFirst.id, ownerId: owner },
+          { id: inSecond.id, ownerId: otherOwner }
+        ])
+      );
+    });
+
+    it('finds nothing in a location paired with another owner', async () => {
+      const bed = BedFactory.create({ locationId: random.uuid() });
+      await repository.save(bed);
+
+      await expect(
+        repository.findActiveRefsBySharedLocations([
+          { ownerId: randomUserId(), locationIds: [bed.locationId ?? ''] }
+        ])
+      ).resolves.toEqual([]);
+    });
+
+    it('asks nothing when no location is shared', async () => {
+      const find = jest.spyOn(Collection.prototype, 'find');
+
+      try {
+        await expect(
+          repository.findActiveRefsBySharedLocations([])
+        ).resolves.toEqual([]);
+        expect(find).not.toHaveBeenCalled();
+      } finally {
+        find.mockRestore();
+      }
+    });
+
+    it('reads the beds of several owners without scanning the collection', async () => {
+      const stages = await planOfTheOnlyFind('beds', () =>
+        repository.findActiveRefsBySharedLocations(
+          Array.from({ length: 3 }, () => ({
+            ownerId: randomUserId(),
+            locationIds: [random.uuid(), random.uuid()]
+          }))
+        )
+      );
+
+      expect(stages.map(({ stage }) => stage)).toContain('IXSCAN');
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
     });
   });
 });

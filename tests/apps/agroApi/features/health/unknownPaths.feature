@@ -23,6 +23,13 @@ Feature: Paths the API does not serve
       | /wp-admin                 |
       | /api/v1/no-such-resource  |
       | /api/v9/plants            |
+      | /docs/.env                |
+      | /docs/phpinfo.php         |
+      | /docs/package.json        |
+
+  Scenario: The documentation page is still served
+    When I send a GET request to "/docs/"
+    Then the response status code should be 200
 
   Scenario: A POST request to an unknown path gets the JSON not found error
     When I send a POST request to "/api/v1/no-such-resource" with body

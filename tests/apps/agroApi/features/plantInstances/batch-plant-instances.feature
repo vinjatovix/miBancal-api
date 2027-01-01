@@ -483,7 +483,7 @@ Feature: Batch Plant Instances Operations
             """
         Then the response status code should be 204
         And the stored crop "c1" should be removed with reason "not_germinated", no end day and growth status "seeded"
-        And the stored crop "c2" should be removed with reason "thinned", no end day and growth status "growing"
+        And the stored crop "c2" should be removed with reason "thinned", end day today and growth status "growing"
 
     Scenario Outline: A batch removal with an item with <case> changes nothing
         Given a family exists
@@ -511,8 +511,8 @@ Feature: Batch Plant Instances Operations
         Examples:
             | case                         | second                                              | field           |
             | no reason                    |                                                     | items.1.reason  |
+            | the reason of a handover     | , "reason": "handed_over"                           | items.1.reason  |
             | an end day with a mistake    | , "reason": "mistake", "endedAt": "2026-09-15"      | items.1.endedAt |
-            | an end day when thinned      | , "reason": "thinned", "endedAt": "2026-09-15"      | items.1.endedAt |
             | an end day before the sowing | , "reason": "dead", "endedAt": "2026-03-09"         | items.1.endedAt |
             | an end day in the future     | , "reason": "dead", "endedAt": "2999-01-01"         | items.1.endedAt |
 

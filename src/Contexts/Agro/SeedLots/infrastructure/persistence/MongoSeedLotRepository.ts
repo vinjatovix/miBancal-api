@@ -30,6 +30,10 @@ export type MongoSeedLotRepositoryDependencies = {
 
 type LotPlantDocument = Pick<MongoSeedLotDocument, '_id' | 'plantId'>;
 
+type LotVarietyDocument = Pick<MongoSeedLotDocument, '_id'> & {
+  variety: string;
+};
+
 // Lots created at the same instant keep a stable order across pages: `_id`
 // breaks ties in the direction of the creation sort, as the indexes store it.
 const withCreationOrder = (sort: SortOptions | undefined): SortOptions => {
@@ -135,5 +139,30 @@ export class MongoSeedLotRepository
       id: createSeedLotId(fromMongoId(document._id)),
       plantId: createPlantId(fromMongoId(document.plantId))
     }));
+  }
+
+  async findVarietiesOwnedByIds(
+    ids: readonly SeedLotId[],
+    ownerId: string
+  ): Promise<ReadonlyMap<SeedLotId, string>> {
+    if (ids.length === 0) return new Map();
+
+    const documents = await this.collection()
+      .find<LotVarietyDocument>(
+        {
+          _id: { $in: [...new Set(ids)].map((id) => toMongoId(id)) },
+          userId: toMongoId(ownerId),
+          variety: { $exists: true }
+        },
+        { projection: { _id: 1, variety: 1 }, ...this.sessionOptions() }
+      )
+      .toArray();
+
+    return new Map(
+      documents.map(({ _id, variety }) => [
+        createSeedLotId(fromMongoId(_id)),
+        variety
+      ])
+    );
   }
 }

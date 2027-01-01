@@ -17,7 +17,12 @@ import {
   placedWalls
 } from '../../../Locations/domain/services/canvasRules.js';
 import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
+import type {
+  CropStartLog,
+  CropStartReport
+} from '../../../PlantInstances/application/interfaces/CropStartLog.js';
 import type { SeedLotLookup } from '../../../PlantInstances/application/queries/index.js';
+import { cropStartChangesOf } from '../../../PlantInstances/application/services/cropStartChangesOf.js';
 import type { PlantInstance } from '../../../PlantInstances/domain/entities/PlantInstance.js';
 import type { PlantInstanceRepository } from '../../../PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import { sowCropCopies } from '../../../PlantInstances/domain/services/sowCropCopies.js';
@@ -42,6 +47,7 @@ export type CopyBedDependencies = {
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
   clock: () => Date;
+  cropStartLog: CropStartLog;
 };
 
 export type CopyBedResult = {
@@ -66,6 +72,7 @@ export class CopyBed {
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
   private readonly clock: () => Date;
+  private readonly cropStartLog: CropStartLog;
 
   constructor({
     gardenAccess,
@@ -75,7 +82,8 @@ export class CopyBed {
     plantInstanceRepository,
     seedLotLookup,
     unitOfWork,
-    clock
+    clock,
+    cropStartLog
   }: CopyBedDependencies) {
     this.gardenAccess = gardenAccess;
     this.bedRepository = bedRepository;
@@ -85,6 +93,7 @@ export class CopyBed {
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
     this.clock = clock;
+    this.cropStartLog = cropStartLog;
   }
 
   async execute(
@@ -96,13 +105,15 @@ export class CopyBed {
 
     await this.assertCopyIdsAvailable(input.copies);
 
+    const at = this.clock();
     const copiesWithCrops = this.buildCopiesWithCrops(
       input,
       originalBed,
       cropsToCopy,
       location,
       ownerBeds.map((bed) => bed.name.value),
-      user.username
+      user.username,
+      at
     );
 
     this.assertNoSpatialOverlap(
@@ -116,7 +127,15 @@ export class CopyBed {
       user.username
     );
 
-    await this.persistCopiesAndCrops(originalBed, location, copiesWithCrops);
+    await this.persistCopiesAndCrops(originalBed, location, copiesWithCrops, {
+      ownerId,
+      actor: user.username,
+      at,
+      crops: cropStartChangesOf(
+        copiesWithCrops.flatMap(({ crops }) => crops.map((crop) => ({ crop }))),
+        at
+      )
+    });
 
     const layoutTag = await this.readLayoutTag(location.id, ownerId);
 
@@ -219,7 +238,8 @@ export class CopyBed {
     { crops: originalCrops, liveSeedLotIds }: CropsToCopy,
     location: Location,
     takenNames: string[],
-    actor: string
+    actor: string,
+    at: Date
   ): Array<{ bed: Bed; crops: PlantInstance[] }> {
     const names = bedCopyNames(
       originalBed.name.value,
@@ -227,7 +247,6 @@ export class CopyBed {
       input.copies.length
     );
     const geographicSnapshot = toBedGeographicSnapshot(location);
-    const at = this.clock();
     const sownAt = CalendarDate.utcDayOf(at);
 
     return input.copies.map((requestedCopy, index) => {
@@ -249,6 +268,7 @@ export class CopyBed {
         bedType: copy.bedType,
         liveSeedLotIds,
         sownAt,
+        sownHere: input.sownHere,
         actor,
         at
       });
@@ -333,7 +353,8 @@ export class CopyBed {
   private async persistCopiesAndCrops(
     originalBed: Bed,
     location: Location,
-    copiesWithCrops: Array<{ bed: Bed; crops: PlantInstance[] }>
+    copiesWithCrops: Array<{ bed: Bed; crops: PlantInstance[] }>,
+    startReport: CropStartReport
   ): Promise<void> {
     await this.unitOfWork.run(async () => {
       await this.bedRepository.confirmVersion(
@@ -351,6 +372,9 @@ export class CopyBed {
       const allCrops = copiesWithCrops.flatMap((item) => item.crops);
       if (allCrops.length > 0) {
         await this.plantInstanceRepository.saveMany(allCrops);
+      }
+      if (startReport.crops.length > 0) {
+        await this.cropStartLog.follow(startReport);
       }
     });
   }

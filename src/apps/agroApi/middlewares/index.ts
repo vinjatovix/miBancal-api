@@ -12,6 +12,10 @@ export {
   registrationLimiter,
   userRateLimiter
 } from './rateLimiters.js';
+export {
+  createUnknownPathLimiter,
+  type UnknownPathLimiter
+} from './unknownPathLimiter.js';
 export * from './auth.js';
 export * from './isAdmin.js';
 export * from './isCatalogMaintainer.js';

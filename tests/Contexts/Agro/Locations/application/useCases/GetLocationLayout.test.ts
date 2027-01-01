@@ -243,6 +243,19 @@ describe('GetLocationLayout', () => {
       expect(layout.placedBeds[0]?.crops[0]?.enteredAt).toBe('2026-05-20');
     });
 
+    it('lists the day a crop arrived from another owner rather than its sowing day', async () => {
+      const location = seedLocation();
+      const bed = placedBed(location.id, 0);
+      cropIn(bed.id, {
+        sownAt: PlantInstanceMother.sownOn('2026-03-10'),
+        arrival: PlantInstanceMother.arrivalRecord('2026-05-12')
+      });
+
+      const { layout } = await useCase.execute(location.id, USER_ID);
+
+      expect(layout.placedBeds[0]?.crops[0]?.enteredAt).toBe('2026-05-12');
+    });
+
     it('leaves the position out of a crop without one', async () => {
       const location = seedLocation();
       const bed = placedBed(location.id, 0);

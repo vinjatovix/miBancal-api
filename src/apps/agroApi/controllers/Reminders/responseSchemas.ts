@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import { REMINDER_ORIGINS } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderOrigin.js';
 import { REMINDER_SCOPES } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderScope.js';
 import { REMINDER_STATUSES } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderStatus.js';
@@ -57,3 +58,12 @@ export const reminderResponseSchema = z.strictObject({
 });
 
 export type ReminderResponse = z.input<typeof reminderResponseSchema>;
+
+export const listedReminderResponseSchema = reminderResponseSchema.extend({
+  permission: z.enum(LOCATION_PERMISSIONS),
+  locationId: z.uuid().exactOptional()
+});
+
+export type ListedReminderResponse = z.input<
+  typeof listedReminderResponseSchema
+>;
