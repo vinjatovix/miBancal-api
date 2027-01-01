@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.4.0](https://github.com/vinjatovix/miBancal-api/compare/v2.3.1...v2.4.0) (2027-01-01)
+
+
+### Features
+
+* **consumer:** restart the consumer worker when its Kafka consumer stops for good ([05ed067](https://github.com/vinjatovix/miBancal-api/commit/05ed06773c224efb84323e1f256ef71baf095810))
+* **cultivation-logs:** add seven kinds of work to reminders and log ([67301d7](https://github.com/vinjatovix/miBancal-api/commit/67301d7c40767afa318c2d8eda21f70b5b97485f))
+* **cultivation-logs:** filter the log by the day of the work ([1e6600a](https://github.com/vinjatovix/miBancal-api/commit/1e6600a5e8c59db04aa6e299649baaa16bf48187))
+* **cultivation-logs:** record one entry for a set of crops ([d928747](https://github.com/vinjatovix/miBancal-api/commit/d928747a4a283e5f4868a0550b45c5e2cbcd9f4d))
+* **cultivation-logs:** record one entry for the plants of a species moved together ([f7e5a65](https://github.com/vinjatovix/miBancal-api/commit/f7e5a65a4456177e66020ba639758cf3ef5ac0bf))
+* **cultivation-logs:** record the planting of bought seedlings ([a507908](https://github.com/vinjatovix/miBancal-api/commit/a5079080a2cce2c9015bdc7f3f39694e053a15c2))
+* **location-sharing:** hand over beds and plants to a shared garden ([d26f82f](https://github.com/vinjatovix/miBancal-api/commit/d26f82fd2c55d92a04d9ef71f41509239c069e54))
+* **location-sharing:** share the work log, reminders and alerts of a garden ([4edc79c](https://github.com/vinjatovix/miBancal-api/commit/4edc79c3a326deee1a5d8e0bd89b9de956dc409a))
+* **observability:** alert on a silent API and on a few server errors ([d4d57a5](https://github.com/vinjatovix/miBancal-api/commit/d4d57a5f8e4ef8fc43e8ed400f66611a09234f2e))
+* **rate-limit:** refuse addresses that sweep paths the API does not serve ([2fa32db](https://github.com/vinjatovix/miBancal-api/commit/2fa32dbe260e741e0692cb6df5d38efa73b1f3ff))
+* **reminders:** move the pending reminders of a crop with its transplant ([d4f440f](https://github.com/vinjatovix/miBancal-api/commit/d4f440f94cc0c9c8230711a8b2386b6881a53254))
+
+
+### Bug Fixes
+
+* **observability:** stop logging the health checks that pass ([bf72f2a](https://github.com/vinjatovix/miBancal-api/commit/bf72f2af94bf561a5f2f79ebce0c0c7fd5dc7350))
+* **plant-instances:** read back thinned crops that were harvested or dead ([190cfe1](https://github.com/vinjatovix/miBancal-api/commit/190cfe1e6a2b6a9eb7c149ab7e114422c44f2258))
+
 ## [2.3.1](https://github.com/vinjatovix/miBancal-api/compare/v2.3.0...v2.3.1) (2026-12-27)
 
 
