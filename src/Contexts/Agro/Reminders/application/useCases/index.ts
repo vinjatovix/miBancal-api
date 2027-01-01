@@ -1,3 +1,4 @@
+export { CompleteReminder } from './CompleteReminder.js';
 export { CreateReminder } from './CreateReminder.js';
 export { DeleteReminder } from './DeleteReminder.js';
 export { GetReminderById } from './GetReminderById.js';

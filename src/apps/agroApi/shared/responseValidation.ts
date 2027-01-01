@@ -18,6 +18,7 @@ export type CheckContext = {
     | 'PlantRelation'
     | 'CropHistory'
     | 'CultivationLogEntry'
+    | 'CompletedReminder'
     | 'Weather'
     | 'SeedLot'
     | 'SeedLotGerminationRatio'

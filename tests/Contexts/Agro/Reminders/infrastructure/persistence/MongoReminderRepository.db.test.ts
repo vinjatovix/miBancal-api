@@ -8,6 +8,7 @@ import { up as createRemindersBedIndex } from '../../../../../../migrations/scri
 import { up as replaceRemindersCropIndex } from '../../../../../../migrations/scripts/20261209121000-replace-reminders-crop-index.js';
 import { up as createSharedWorkIndexes } from '../../../../../../migrations/scripts/20261227120000-create-shared-work-indexes.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import type { BedReach } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import {
   type PlantInstanceId,
@@ -469,6 +470,51 @@ describe('MongoReminderRepository', () => {
       expect(await storedDocument(reminder.id)).not.toHaveProperty(
         'notesByOther'
       );
+    });
+  });
+
+  describe('the entries of the work of a reminder', () => {
+    const recordedEntryIds = [
+      randomCultivationLogEntryId(),
+      randomCultivationLogEntryId()
+    ];
+    const storedIds = recordedEntryIds.map((id) => toMongoId(id));
+
+    it('should be stored by a creation as UUID binaries and read back', async () => {
+      const reminder = ReminderMother.completed({ recordedEntryIds });
+
+      await repository.create(reminder);
+
+      expect((await storedDocument(reminder.id))?.recordedEntryIds).toEqual(
+        storedIds
+      );
+      expect(
+        (await repository.findOfAnyOwnerById(reminder.id))?.toPrimitives()
+      ).toEqual(reminder.toPrimitives());
+    });
+
+    it('should be stored by an update, and removed without null when it is reopened', async () => {
+      const reminder = ReminderMother.pendingForBed();
+      await repository.create(reminder);
+
+      await writeChange(reminder, (pending) => {
+        pending.completeWithWork(recordedEntryIds, ACTOR, AT);
+      });
+
+      expect((await storedDocument(reminder.id))?.recordedEntryIds).toEqual(
+        storedIds
+      );
+      expect(
+        (await repository.findOfAnyOwnerById(reminder.id))?.toPrimitives()
+      ).toEqual(reminder.toPrimitives());
+
+      await writeChange(reminder, (completed) => {
+        completed.reopen(ACTOR, AT);
+      });
+
+      const reopened = await storedDocument(reminder.id);
+      expect(reopened).not.toHaveProperty('recordedEntryIds');
+      expect(hasNoNull(reopened)).toBe(true);
     });
   });
 

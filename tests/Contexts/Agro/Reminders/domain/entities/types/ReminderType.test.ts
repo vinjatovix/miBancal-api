@@ -1,6 +1,23 @@
-import { isCropDependent } from '../../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
+import {
+  isCropDependent,
+  REMINDER_TYPES,
+  WORK_RECORDING_REMINDER_TYPES
+} from '../../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 
 describe('ReminderType', () => {
+  it('leaves without a log entry only the types completed by their status', () => {
+    const recording: readonly string[] = WORK_RECORDING_REMINDER_TYPES;
+
+    expect(recording).toHaveLength(9);
+    expect(REMINDER_TYPES.filter((type) => !recording.includes(type))).toEqual([
+      'rotation',
+      'transplant',
+      'thinning',
+      'prickingOut',
+      'sowing'
+    ]);
+  });
+
   describe('isCropDependent', () => {
     it.each([
       ['watering', false],

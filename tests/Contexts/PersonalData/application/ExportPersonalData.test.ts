@@ -1,3 +1,4 @@
+import { randomCultivationLogEntryId } from '../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { randomLocationId } from '../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import { CropEndReason } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { randomPlantId } from '../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
@@ -416,6 +417,21 @@ describe('ExportPersonalData', () => {
         status: 'dismissed',
         dismissedReason: 'Too much rain'
       });
+    });
+
+    it('exports a completed reminder without the link to its log entries', async () => {
+      const { id: userId } = account();
+      reminderRepository.addToStorage(
+        ReminderMother.completed({
+          userId,
+          recordedEntryIds: [randomCultivationLogEntryId()]
+        })
+      );
+
+      const { reminders } = await exportFor(userId);
+
+      expect(reminders).toHaveLength(1);
+      expect(reminders[0]).not.toHaveProperty('recordedEntryIds');
     });
 
     it.each(CultivationLogEntryMother.KINDS)(

@@ -41,6 +41,7 @@ import {
   assertField,
   buildRequest,
   cropIdsOf,
+  currentResponse,
   gardenerNamed,
   idBehind,
   idOf,
@@ -660,5 +661,53 @@ Then(
       body.data.map((item) => item.id),
       ids.split(',').map((id) => id.trim())
     );
+  }
+);
+
+type CompletionBody = {
+  reminder: { id: string };
+  entries: { id: string; plantInstanceIds?: string[] }[];
+  nextReminders: { id: string }[];
+};
+
+const completionOf = async (world: AgroWorld): Promise<CompletionBody> =>
+  (await currentResponse(world)).body as CompletionBody;
+
+Then(
+  'the completion should have recorded {int} entry/entries and planned {int} next reminder(s)',
+  async function (this: AgroWorld, entryCount: number, nextCount: number) {
+    const { reminder, entries, nextReminders } = await completionOf(this);
+    const entryIds = entries.map(({ id }) => id);
+    const followers = await reminders()
+      .find({ 'cause.previousReminderId': toMongoId(reminder.id) })
+      .toArray();
+
+    assert.lengthOf(entryIds, entryCount);
+    assert.lengthOf(nextReminders, nextCount);
+    assert.deepEqual(
+      (await storedReminder(reminder.id)).recordedEntryIds,
+      entryIds
+    );
+    assert.strictEqual(
+      await rawCollection('cultivation_log_entries').countDocuments({
+        _id: { $in: entryIds.map((id) => toMongoId(id)) }
+      }),
+      entryCount
+    );
+    assert.sameMembers(
+      nextReminders.map(({ id }) => id),
+      followers.map(({ _id }) => fromMongoId(_id))
+    );
+  }
+);
+
+Then(
+  'the only entry of the completion should hold the crops {string} in order',
+  async function (this: AgroWorld, crops: string) {
+    const [only, ...rest] = (await completionOf(this)).entries;
+    assert.exists(only, 'The completion recorded no entry');
+    assert.isEmpty(rest);
+
+    assert.deepEqual(only.plantInstanceIds, cropIdsOf(this, crops));
   }
 );

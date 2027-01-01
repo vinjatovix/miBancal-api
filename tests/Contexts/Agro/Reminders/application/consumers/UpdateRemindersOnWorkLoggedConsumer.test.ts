@@ -11,6 +11,7 @@ import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
@@ -90,12 +91,15 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
         reminderRepository
       }),
       loggedWorkLedger,
-      nextWateringPlanner: new NextWateringPlanner({
-        bedRepository,
-        plantRepository,
-        reminderRepository,
+      loggedWorkSettlement: new LoggedWorkSettlement({
         loggedWorkLedger,
-        clock: () => NOW
+        nextWateringPlanner: new NextWateringPlanner({
+          bedRepository,
+          plantRepository,
+          reminderRepository,
+          loggedWorkLedger,
+          clock: () => NOW
+        })
       }),
       unitOfWork,
       logger,

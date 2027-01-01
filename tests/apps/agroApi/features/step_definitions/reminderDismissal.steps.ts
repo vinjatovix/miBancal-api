@@ -24,6 +24,7 @@ import { DismissRemindersOnCropRemovedConsumer } from '../../../../../src/Contex
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import { RemindersFollowCrops } from '../../../../../src/Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
@@ -233,12 +234,15 @@ const buildReminderConsumers = (): DomainEventConsumer[] => {
         plantInstanceRepository: plantInstanceRepository()
       }),
       loggedWorkLedger,
-      nextWateringPlanner: new NextWateringPlanner({
-        ...shared,
-        bedRepository: bedRepository(),
-        plantRepository:
-          suite().container.resolve<PlantRepository>('plantRepository'),
-        loggedWorkLedger
+      loggedWorkSettlement: new LoggedWorkSettlement({
+        loggedWorkLedger,
+        nextWateringPlanner: new NextWateringPlanner({
+          ...shared,
+          bedRepository: bedRepository(),
+          plantRepository:
+            suite().container.resolve<PlantRepository>('plantRepository'),
+          loggedWorkLedger
+        })
       })
     })
   ];

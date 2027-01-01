@@ -9,7 +9,8 @@ import {
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import {
   type AutomaticWork,
-  CultivationLogEntry
+  CultivationLogEntry,
+  type RecordedWork
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type {
   CropSnapshot,
@@ -524,6 +525,27 @@ describe('CultivationLogEntry', () => {
         userId: entry.userId,
         recordedAt: NOW
       });
+    });
+  });
+
+  describe('recording the work of a reminder', () => {
+    it('keeps the same as work written by hand and announces nothing', () => {
+      const given = CultivationLogEntryMother.input(BED_WATERING);
+      const work: RecordedWork = {
+        recordedBy: CultivationLogEntryMother.AUTHOR,
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        bedId: createBedId(given.bedId ?? ''),
+        reported: ReportedWork.create(given, NOW),
+        recordedAt: NOW
+      };
+
+      const planned = CultivationLogEntry.recordPlanned(work);
+      const byHand = CultivationLogEntry.record(work);
+
+      expect(planned.toPrimitives()).toStrictEqual(byHand.toPrimitives());
+      expect(planned.pullDomainEvents()).toEqual([]);
+      expect(byHand.pullDomainEvents()).toHaveLength(1);
     });
   });
 
@@ -1388,7 +1410,8 @@ describe('CultivationLogEntry', () => {
   describe('recording work that names an anomaly', () => {
     const treat = (
       target: string,
-      anomalyCategory?: AnomalyCategory
+      anomalyCategory?: AnomalyCategory,
+      write: 'record' | 'recordPlanned' = 'record'
     ): CultivationLogEntry => {
       const input = CultivationLogEntryMother.input(BED_TREATMENT, {
         details: {
@@ -1400,7 +1423,7 @@ describe('CultivationLogEntry', () => {
         }
       });
 
-      return CultivationLogEntry.record({
+      return CultivationLogEntry[write]({
         recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
@@ -1440,6 +1463,12 @@ describe('CultivationLogEntry', () => {
         ]);
       }
     );
+
+    it('refuses in the same way the work of a reminder', () => {
+      expect(
+        domainErrorFields(() => treat('fungus', 'pest', 'recordPlanned'))
+      ).toEqual(['details.target']);
+    });
 
     it('accepts a treatment that names no anomaly', () => {
       expect(treat('pest').details).not.toHaveProperty('anomalySlug');

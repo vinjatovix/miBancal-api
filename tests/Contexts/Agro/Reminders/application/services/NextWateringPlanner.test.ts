@@ -11,6 +11,7 @@ import { LoggedWorkLedger } from '../../../../../../src/Contexts/Agro/Reminders/
 import { LoggedWorkReader } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import { NextWateringPlanner } from '../../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
+import { LaterWorkRule } from '../../../../../../src/Contexts/Agro/Reminders/domain/services/followUpDay.js';
 import { remindersCompletedBy } from '../../../../../../src/Contexts/Agro/Reminders/domain/services/remindersCompletedBy.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
 import { ProcessedEventsRepositoryFake } from '../../../../shared/__mocks__/ProcessedEventsRepositoryFake.js';
@@ -149,8 +150,9 @@ describe('NextWateringPlanner', () => {
     });
 
   const wateredBed = async (
-    laterWork: readonly CultivationLogEntry[] = []
-  ): Promise<number> => {
+    laterWork: readonly CultivationLogEntry[] = [],
+    laterWorkRule: LaterWorkRule = LaterWorkRule.STOPS_ONCE_REACTED
+  ): Promise<Reminder[]> => {
     const entry = watering();
     const work = await new LoggedWorkReader({
       plantInstanceRepository,
@@ -163,13 +165,30 @@ describe('NextWateringPlanner', () => {
       reminderRepository
     );
 
-    return planner.plan({ entry, ownerId, work, groups, laterWork });
+    return planner.plan({
+      entry,
+      ownerId,
+      work,
+      groups,
+      laterWork,
+      laterWorkRule
+    });
   };
 
   const planned = async (): Promise<Reminder[]> =>
     (await reminderRepository.findAllOwnedBy(ownerId)).filter(
       ({ origin }) => origin === 'system'
     );
+
+  const expectStoredPlans = async (
+    answered: readonly Reminder[],
+    count: number
+  ): Promise<void> => {
+    expect(answered).toHaveLength(count);
+    expect(answered.map((reminder) => reminder.toPrimitives())).toEqual(
+      (await planned()).map((reminder) => reminder.toPrimitives())
+    );
+  };
 
   const plannedDays = async (): Promise<string[]> =>
     (await planned()).map(({ scheduledDate }) => scheduledDate.toString());
@@ -184,7 +203,7 @@ describe('NextWateringPlanner', () => {
     cropWatered('weekly');
     const previous = forBed({ scheduledDate: '2026-12-01' });
 
-    expect(await wateredBed()).toBe(1);
+    await expectStoredPlans(await wateredBed(), 1);
 
     const [next, ...others] = await planned();
     expect(others).toEqual([]);
@@ -212,7 +231,7 @@ describe('NextWateringPlanner', () => {
     cropWatered('weekly');
     const early = forBed({ scheduledDate: AFTER_WORK_DAY });
 
-    expect(await wateredBed()).toBe(1);
+    await expectStoredPlans(await wateredBed(), 1);
 
     expect(
       (await planned()).map(({ cause, scheduledDate }) => [
@@ -227,7 +246,7 @@ describe('NextWateringPlanner', () => {
   it('plans nothing when the watering completed nothing', async () => {
     cropWatered('weekly');
 
-    expect(await wateredBed()).toBe(0);
+    await expectStoredPlans(await wateredBed(), 0);
     expect(await planned()).toEqual([]);
   });
 
@@ -270,7 +289,7 @@ describe('NextWateringPlanner', () => {
       forBed();
       forBed({ scheduledDate: '2026-12-30', ...overrides });
 
-      expect(await wateredBed()).toBe(0);
+      await expectStoredPlans(await wateredBed(), 0);
     });
 
     it.each([
@@ -289,7 +308,7 @@ describe('NextWateringPlanner', () => {
       forBed();
       forBed({ createdAt: NOW, ...overrides });
 
-      expect(await wateredBed()).toBe(1);
+      await expectStoredPlans(await wateredBed(), 1);
     });
   });
 
@@ -328,14 +347,14 @@ describe('NextWateringPlanner', () => {
         cropWatered(frequency);
         forBed();
 
-        expect(await wateredBed()).toBe(0);
+        await expectStoredPlans(await wateredBed(), 0);
       }
     );
 
     it('is missing for an empty bed, so nothing is planned', async () => {
       forBed();
 
-      expect(await wateredBed()).toBe(0);
+      await expectStoredPlans(await wateredBed(), 0);
     });
   });
 
@@ -351,7 +370,7 @@ describe('NextWateringPlanner', () => {
       })
     );
 
-    expect(await wateredBed()).toBe(0);
+    await expectStoredPlans(await wateredBed(), 0);
   });
 
   describe('for a set of crops', () => {
@@ -382,7 +401,7 @@ describe('NextWateringPlanner', () => {
     it('plans nothing when none of them grows', async () => {
       forCrops([deadCrop()]);
 
-      expect(await wateredBed()).toBe(0);
+      await expectStoredPlans(await wateredBed(), 0);
     });
 
     it('plans one per bed, each as often as its own crops need', async () => {
@@ -431,7 +450,7 @@ describe('NextWateringPlanner', () => {
       forCrops(crops);
       forCrops(crops, { scheduledDate: '2026-12-30' });
 
-      expect(await wateredBed()).toBe(0);
+      await expectStoredPlans(await wateredBed(), 0);
     });
 
     it('plans once for two sets that come down to the same crops', async () => {
@@ -441,7 +460,7 @@ describe('NextWateringPlanner', () => {
         scheduledDate: '2026-12-02'
       });
 
-      expect(await wateredBed()).toBe(1);
+      await expectStoredPlans(await wateredBed(), 1);
 
       expect(
         (await planned()).map(({ cause }) => cause?.toPrimitives())
@@ -465,7 +484,7 @@ describe('NextWateringPlanner', () => {
       const later = watering({ date: '2026-12-06' });
       await ledger.note(later);
 
-      expect(await wateredBed([later])).toBe(0);
+      await expectStoredPlans(await wateredBed([later]), 0);
     });
 
     it('does not count when it was done somewhere else', async () => {
@@ -497,6 +516,47 @@ describe('NextWateringPlanner', () => {
       ]);
 
       expect(await plannedDays()).toEqual([A_WEEK_LATER]);
+    });
+  });
+
+  describe('when a completion counts from the latest watering', () => {
+    const completedBed = (
+      laterWork: readonly CultivationLogEntry[] = []
+    ): Promise<Reminder[]> =>
+      wateredBed(laterWork, LaterWorkRule.COUNTS_FROM_LATEST);
+
+    it('plans from a later day that the system already reacted to', async () => {
+      cropWatered('weekly');
+      forBed();
+      const later = watering({ date: '2026-12-06' });
+      await ledger.note(later);
+
+      await expectStoredPlans(await completedBed([later]), 1);
+
+      expect(await plannedDays()).toEqual(['2026-12-13']);
+    });
+
+    it('takes the latest of two later waterings', async () => {
+      cropWatered('weekly');
+      forBed();
+      const latest = watering({ date: '2026-12-08' });
+      const later = watering({ date: '2026-12-06' });
+      await ledger.note(latest);
+
+      await expectStoredPlans(await completedBed([latest, later]), 1);
+
+      expect(await plannedDays()).toEqual(['2026-12-15']);
+    });
+
+    it('plans nothing when another watering is pending after the work', async () => {
+      cropWatered('weekly');
+      forBed();
+      forBed({ scheduledDate: '2026-12-30' });
+      const later = watering({ date: '2026-12-06' });
+      await ledger.note(later);
+
+      expect(await completedBed([later])).toEqual([]);
+      expect(await planned()).toEqual([]);
     });
   });
 });

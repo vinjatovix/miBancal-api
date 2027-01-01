@@ -2,6 +2,7 @@ import type { NextFunction } from 'express';
 
 import { errorHandler } from '../../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import type { BedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { LogEntryComposer } from '../../../../../src/Contexts/Agro/CultivationLogs/application/services/LogEntryComposer.js';
 import { DeleteCultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/DeleteCultivationLogEntry.js';
 import { RecordCultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/RecordCultivationLogEntry.js';
 import { MailerLocationInvitationNotifier } from '../../../../../src/Contexts/Agro/LocationSharing/application/notifications/MailerLocationInvitationNotifier.js';
@@ -194,12 +195,14 @@ describe('what sharing a location logs', () => {
 
       return new RecordCultivationLogEntry({
         cultivationLogEntryRepository: entries,
-        bedRepository,
-        locationRepository,
-        gardenAccess,
-        plantRepository: new PlantRepositoryMock(),
-        gardenInputRepository: new GardenInputRepositoryMock(),
-        anomalyRepository: new AnomalyRepositoryMock(),
+        logEntryComposer: new LogEntryComposer({
+          bedRepository,
+          locationRepository,
+          gardenAccess,
+          plantRepository: new PlantRepositoryMock(),
+          gardenInputRepository: new GardenInputRepositoryMock(),
+          anomalyRepository: new AnomalyRepositoryMock()
+        }),
         eventBus: { publish, subscribe: jest.fn() },
         unitOfWork: desk.unitOfWork,
         clock: () => DAY

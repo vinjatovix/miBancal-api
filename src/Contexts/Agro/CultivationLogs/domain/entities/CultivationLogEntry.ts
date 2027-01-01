@@ -136,7 +136,15 @@ export class CultivationLogEntry
     this.#cropsSnapshot = props.cropsSnapshot;
   }
 
-  static record({
+  static record(work: RecordedWork): CultivationLogEntry {
+    const entry = CultivationLogEntry.recordPlanned(work);
+    entry.announce();
+
+    return entry;
+  }
+
+  /** Not announced: whoever completes the reminder already reacts to it. */
+  static recordPlanned({
     anomalyCategory,
     ...props
   }: RecordedWork): CultivationLogEntry {
@@ -144,10 +152,7 @@ export class CultivationLogEntry
       props.reported.work.assertFightsA(anomalyCategory);
     }
 
-    const entry = new CultivationLogEntry(props);
-    entry.announce();
-
-    return entry;
+    return new CultivationLogEntry(props);
   }
 
   static recordHandover({

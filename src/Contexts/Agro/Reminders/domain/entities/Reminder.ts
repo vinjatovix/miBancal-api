@@ -11,6 +11,10 @@ import {
 } from '../../../../shared/domain/repositories/WriteOutcome.js';
 import { Metadata } from '../../../../shared/domain/valueObject/Metadata.js';
 import { createBedId } from '../../../Beds/domain/BedId.js';
+import {
+  createCultivationLogEntryId,
+  type CultivationLogEntryId
+} from '../../../CultivationLogs/domain/CultivationLogEntryId.js';
 import { createPlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
 import type { LoggedAction } from '../LoggedAction.js';
 import {
@@ -77,6 +81,15 @@ const sameText = (
   current: { value: string } | undefined,
   next: { value: string } | null
 ): boolean => (current?.value ?? null) === (next?.value ?? null);
+
+// A previous version of the API reopens a reminder and leaves the link behind.
+const recordedEntryIdsOf = ({
+  status,
+  recordedEntryIds
+}: ReminderPrimitives): CultivationLogEntryId[] | undefined =>
+  status === 'completed'
+    ? recordedEntryIds?.map(createCultivationLogEntryId)
+    : undefined;
 
 export class Reminder extends AggregateRoot<ReminderId> {
   private props: Readonly<ReminderProps>;
@@ -146,6 +159,7 @@ export class Reminder extends AggregateRoot<ReminderId> {
           ? undefined
           : ReminderDeferral.fromPrimitives(primitives.deferral),
       resolutionCode: primitives.resolutionCode,
+      recordedEntryIds: recordedEntryIdsOf(primitives),
       metadata: Metadata.fromPrimitives(primitives.metadata),
       version: primitives.version
     });
@@ -175,6 +189,9 @@ export class Reminder extends AggregateRoot<ReminderId> {
       }),
       ...(props.resolutionCode !== undefined && {
         resolutionCode: props.resolutionCode
+      }),
+      ...(props.recordedEntryIds !== undefined && {
+        recordedEntryIds: [...props.recordedEntryIds]
       }),
       metadata: props.metadata.toPrimitives(),
       version: props.version
@@ -287,16 +304,26 @@ export class Reminder extends AggregateRoot<ReminderId> {
   complete(actor: string, at: Date): void {
     if (this.props.status === 'completed') return;
 
-    this.commit(
-      {
-        status: 'completed',
-        resolvedAt: at,
-        dismissedReason: undefined,
-        resolutionCode: undefined
-      },
-      actor,
-      at
+    this.commitCompletion({}, actor, at);
+  }
+
+  assertAwaitsWork(type: ReminderType): void {
+    this.assertNotCompleted();
+    if (type === this.props.type) return;
+
+    throw new DomainConflictException(
+      `Reminder ${this.id} is a ${this.props.type}, not a ${type}`
     );
+  }
+
+  completeWithWork(
+    recordedEntryIds: readonly CultivationLogEntryId[],
+    actor: string,
+    at: Date
+  ): void {
+    this.assertNotCompleted();
+
+    this.commitCompletion({ recordedEntryIds }, actor, at);
   }
 
   dismiss(reason: DismissalReason | undefined, actor: string, at: Date): void {
@@ -310,7 +337,8 @@ export class Reminder extends AggregateRoot<ReminderId> {
         status: 'dismissed',
         resolvedAt: at,
         dismissedReason: reason,
-        resolutionCode: undefined
+        resolutionCode: undefined,
+        recordedEntryIds: undefined
       },
       actor,
       at
@@ -325,7 +353,8 @@ export class Reminder extends AggregateRoot<ReminderId> {
         status: 'pending',
         resolvedAt: undefined,
         dismissedReason: undefined,
-        resolutionCode: undefined
+        resolutionCode: undefined,
+        recordedEntryIds: undefined
       },
       actor,
       at
@@ -615,6 +644,32 @@ export class Reminder extends AggregateRoot<ReminderId> {
 
     throw new DomainConflictException(
       `Reminder ${this.id} is system-made or linked to an anomaly: its type cannot change`
+    );
+  }
+
+  private assertNotCompleted(): void {
+    if (this.props.status !== 'completed') return;
+
+    throw new DomainConflictException(
+      `Reminder ${this.id} is already completed`
+    );
+  }
+
+  private commitCompletion(
+    work: Pick<ReminderProps, 'recordedEntryIds'>,
+    actor: string,
+    at: Date
+  ): void {
+    this.commit(
+      {
+        ...work,
+        status: 'completed',
+        resolvedAt: at,
+        dismissedReason: undefined,
+        resolutionCode: undefined
+      },
+      actor,
+      at
     );
   }
 

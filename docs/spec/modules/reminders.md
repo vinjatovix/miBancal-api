@@ -35,12 +35,13 @@ Each Reminder is owned by the owner of the garden and anchored to one of their b
 - `scope`: `'bed'` | `'crops'` (§4).
 - `bedId`: UUID of the anchoring bed. For a pending crop reminder it is the bed where its crops are now: the system changes it when they are transplanted (§6 rule 3).
 - `plantInstanceIds`: the crops the reminder covers, 1 to 1000 distinct UUIDs, in the order sent at creation less the crops released since and those that went to another bed (§6). Present exactly when `scope` is `'crops'`; a bed reminder has no such field at all. A single plant is a set of one. Never empty: a reminder dismissed because its crops left keeps the last ones.
-- `type`: `'watering'` | `'fertilization'` | `'pruning'` | `'treatment'` | `'rotation'` | `'harvest'` | `'transplant'` | `'weeding'` | `'mulching'` | `'staking'` | `'soilPreparation'` | `'thinning'` | `'prickingOut'` | `'sowing'`. A sowing has target scope `'bed'`, as its crops do not exist yet when planned. Work in the log completes the reminders of its type (§5), except `rotation`, `sowing`, `thinning`, and a `transplant` or `prickingOut` of a whole bed, which the gardener completes by hand. The planting of bought seedlings (`seedlingPlanting`) is no type of reminder and completes none, not even a pending `transplant`.
+- `type`: `'watering'` | `'fertilization'` | `'pruning'` | `'treatment'` | `'rotation'` | `'harvest'` | `'transplant'` | `'weeding'` | `'mulching'` | `'staking'` | `'soilPreparation'` | `'thinning'` | `'prickingOut'` | `'sowing'`. A sowing has target scope `'bed'`, as its crops do not exist yet when planned. Work in the log completes the reminders of its type (§5), except `rotation`, `sowing`, `thinning`, and a `transplant` or `prickingOut` of a whole bed, which the gardener completes by their status (§3.3). Nine types can also be completed with their work, which is then recorded (§3.3.1). The planting of bought seedlings (`seedlingPlanting`) is no type of reminder and completes none, not even a pending `transplant`.
 - `scheduledDate`: the calendar day the task is due (`YYYY-MM-DD`), with no time of day. A day already past is accepted.
 - `status`: `'pending'` | `'completed'` | `'dismissed'`.
 - `resolvedAt`: instant the reminder was completed or dismissed, stamped by the server. Present exactly when `status` is not `'pending'`.
 - `dismissedReason`: free text, trimmed, 1–200 characters. Present only when `status` is `'dismissed'`, and optional then.
 - `notes`: free text, trimmed, 1–1000 characters, optional.
+- `recordedEntryIds`: the ids of the log entries written when it was completed with its work (§3.3.1). Present only while the reminder is completed that way. Internal: no answer of the API and no export holds it.
 - `notesByOther`: stored as `true` when the current notes were written by someone else than the creator. Internal: only the export reads it (§3.8), and no answer of the API holds it.
 - `origin`: `'user'` | `'system'`, who made the reminder. Always present (§3.7).
 - `anomalySlug`: slug of the anomaly a `treatment` fights. Optional; never changes (§3.7).
@@ -62,7 +63,7 @@ No field is ever stored or answered as `null`: an optional field without a value
 
 ### 3.3 State changes and edits
 
-One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carries both state changes (`status`, `dismissedReason`) and edits (`scheduledDate`, `type`, `notes`). It is applied in a fixed order: reopen, details, resolve, reason.
+One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carries both state changes (`status`, `dismissedReason`) and edits (`scheduledDate`, `type`, `notes`). It is applied in a fixed order: reopen, details, resolve, reason. Completing this way records nothing in the log and plans nothing; §3.3.1 does both.
 
 | From                      | To              | Effect                                                        |
 | :------------------------ | :-------------- | :------------------------------------------------------------ |
@@ -82,9 +83,49 @@ One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carri
 - **Finished crop reminders of a shared garden**: an editor changes one only while they can open the place of every crop of its set, otherwise `403` (§3.8). Order of the refusals: `404`, `403`, `412`, `409`.
 - A request that changes nothing keeps the version.
 
+### 3.3.1 Completing a reminder with its work
+
+`POST /api/v1/reminders/{id}/completion` (`If-Match` required, [Iteration 80b](../../roadmap.md#iteration-80b-completing-a-reminder-records-the-work)) completes the reminder, records its work in the cultivation log and plans the next watering. The three are one transaction: all is stored or nothing is. It is open to whoever can change the reminder with `PATCH`, and accepts a pending or a dismissed one.
+
+**Body.** `type`, which must be that of the reminder, `date`, the day of the work, and optional `notes`. The client sends the day because the application does not know the time zone of the gardener. The rest depends on the type, with the details of the same entry written by hand ([cultivation-logs.md §5](cultivation-logs.md#5-types-and-details)):
+
+| `type`                                               | Besides the day                                         |
+| ---------------------------------------------------- | ------------------------------------------------------- |
+| `watering`, `pruning`, `mulching`, `soilPreparation` | `details`, optional                                     |
+| `weeding`, `staking`                                 | nothing                                                 |
+| `fertilization`, `treatment`                         | `details`, required                                     |
+| `harvest`                                            | `harvests`: 1 to 50 species, `{ plantId, yieldGrams? }` |
+
+`transplant`, `rotation`, `sowing`, `thinning` and `prickingOut` record no work here (`400` on `type`). They are completed by their status only.
+
+**What is recorded**
+
+- One entry, with the target of the reminder: the whole bed, or exactly the crops that its set holds. A set of one crop gives an entry with scope `instance`.
+- A harvest gives one entry for each species sent, with its own weight. In a set, each entry names the crops of its species. The reminder is completed also for the species left out.
+- The entry of crops names the bed where they were on `date`. The next watering is planned for the bed where they are now.
+- The entry of a treatment names the anomaly of the reminder, also when that anomaly was retired since.
+- The entry belongs to the owner of the garden and names in `recordedBy` whoever completed the reminder. The notes of the reminder are not copied.
+- The entries announce no event, so no other reminder is completed, dismissed or moved. Their work still counts as earlier work of its day (§5.2).
+
+**Answer.** `200` with `{ reminder, entries, nextReminders }`. `nextReminders` is empty when nothing is planned (§5.3), and has one reminder for each bed when the crops of the set now live in several. There is no `ETag`, because the answer holds several resources: the version is in `reminder.version`.
+
+**Refusals.** Nothing changes in any of them. The order is that of `PATCH`, and then:
+
+1. `409`: the reminder is already completed, or its type is not the one sent.
+2. `404`: the bed was deleted, or a crop is missing or stood on that day in a place that the user cannot open.
+3. `400`, with the name of the field: `date` (a day that has not started anywhere on Earth, or the crops of one entry were in several beds or any in none), `harvests.<index>.plantId` (repeated, not in the set or not an active plant), `harvests.<index>.yieldGrams`, and `details` with its fields, as by hand. `details.anomalySlug` is also refused when it is not the anomaly of the reminder.
+
+For a whole bed, the `400` of the day and of the details goes before the `404` of the deleted bed.
+
+**Repeated requests.** The version guards the reminder, so a repeated request answers `412`, or `409` with the new version, and records nothing. When two people complete it at once, one is refused. After a lost answer, a `5xx`, a `409` or a `412`, the client reads the reminder again. If it is completed, by this request or by another person, it is shown as closed and nothing is sent again. If not, the person can try again with the version just read.
+
+**Already recorded.** `PATCH` with `status: completed` closes the reminder, records nothing and plans nothing. It serves for work that is already in the log, for the five types above, for the reminder of a deleted bed and for the applications that do not know the new route.
+
+**Link.** The reminder keeps the ids of its entries in `recordedEntryIds`, and the `recordedAt` of each one equals its `resolvedAt`. Reopening or dismissing removes the link and leaves the entries in the log. Undoing both together is [Iteration 80c](../../roadmap.md#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together). Until then, reopening a reminder and completing it again with its work writes a second entry.
+
 ### 3.4 Deletion
 
-`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays. An editor deletes only the reminders they created: any other answers `403`, before the version is checked. So does a finished crop reminder with a crop in a place that they cannot open, also to its author (§3.8).
+`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays. The entries that it recorded stay in the log. An editor deletes only the reminders they created: any other answers `403`, before the version is checked. So does a finished crop reminder with a crop in a place that they cannot open, also to its author (§3.8).
 
 ### 3.5 Agenda
 
@@ -99,7 +140,7 @@ A reminder that the user cannot open answers `404` everywhere and never says whe
 
 Created by the DDL-only migration `20261202120000-create-reminders-collection.js` (no seed data; `up` safe to rerun, `down` drops the indexes and keeps the collection).
 
-- **Document**: `_id`, `userId`, `bedId` and, for a crop reminder, `plantInstanceIds` (an array) as UUID binaries; `scope`, `type`, `status`, `origin` and `scheduledDate` (`YYYY-MM-DD`) as strings; `resolvedAt` as a BSON date; optional `dismissedReason`, `notes`, `anomalySlug`, `cause` (its `previousReminderId` as a UUID binary), `deferral` (`originalDate` as `YYYY-MM-DD`) and `resolutionCode`; `metadata`; `version`. Absent values are left out, never stored as `null`.
+- **Document**: `_id`, `userId`, `bedId` and, for a crop reminder, `plantInstanceIds` (an array) as UUID binaries; `scope`, `type`, `status`, `origin` and `scheduledDate` (`YYYY-MM-DD`) as strings; `resolvedAt` as a BSON date; optional `dismissedReason`, `notes`, `anomalySlug`, `cause` (its `previousReminderId` as a UUID binary), `deferral` (`originalDate` as `YYYY-MM-DD`), `resolutionCode` and `recordedEntryIds` (an array of UUID binaries, which no index or query uses); `metadata`; `version`. Absent values are left out, never stored as `null`.
 - **`reminders_userId_status_scheduledDate`** `{ userId: 1, status: 1, scheduledDate: 1, _id: 1 }`: serves the agenda filtered by state ("pending this week"), with its sort.
 - **`reminders_userId_scheduledDate`** `{ userId: 1, scheduledDate: 1, _id: 1 }`: serves the agenda with no state filter, with its sort.
 - **`reminders_userId_anomalySlug_status_scheduledDate`** `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }`, partial on `{ anomalySlug: { $exists: true } }`: serves `filter[anomaly]`, with or without a state filter. Created by the DDL-only migration `20261202130000-create-reminders-anomaly-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it). The `scheduledDate, _id` suffix, added to the decided `{ userId, anomalySlug, status }`, lets the outlook's query (several anomalies, pending, by due day) take its sort from the index; only linked reminders enter it.
@@ -176,6 +217,8 @@ System codes written by later iterations go to `resolutionCode`, never to `dismi
 
 A gardener logs the work done ([cultivation-logs.md](cultivation-logs.md)), and the agenda follows. Recording an entry stages `cultivation-log-entry.recorded` ([event-bus.md §3.2](event-bus.md)). The consumer `work-logged-reminder-update` (consumer worker) reads the entry from the log and reacts. The answer of the `POST` does not wait for it and does not change.
 
+The entries written by completing a reminder (§3.3.1) announce no event, so this consumer never reads them. The completion applies §5.3 itself, in its own transaction, and notes the work as this reaction does.
+
 The reaction to one entry is one transaction with its `processed_events` claim. It only touches reminders that are pending, belong to the owner of the garden and were planned before the entry was recorded. Each change is stamped by `system`, and the gardener can correct it afterwards (§3.7). The same entry never acts again.
 
 ### 5.1 What an entry covers
@@ -220,14 +263,15 @@ Among the covered reminders of one bed, or of one set of crops, the entry comple
 The second rule does not apply when other work already serves that future reminder. That other work has the same type, covers the reminder and names its anomaly if it has one. It is one of these:
 
 - work of a later day in the log;
-- work of the same day that the system already reacted to, also when its entry was deleted. So only the first work of a type on a day completes a future reminder, and correcting an entry never closes the next one. One entry must have reached all the crops that the reminder needs: an entry of A and another of B are not earlier work on A and B, but one of A, B and C is.
+- work of the same day that the system already reacted to, also when its entry was deleted. Work recorded by completing a reminder counts too. So only the first work of a type on a day completes a future reminder, and correcting an entry never closes the next one. One entry must have reached all the crops that the reminder needs: an entry of A and another of B are not earlier work on A and B, but one of A, B and C is.
 
 ### 5.3 Planning the next watering
 
-Only a `watering` that completes a reminder plans the next one. Every other type completes its reminders and plans none. The next one is a new reminder with `origin: 'system'` and `cause: { kind: 'followUp', previousReminderId }`, without notes, for the same bed or crops. The previous reminder is the completed one with the latest due day.
+Only a `watering` that completes a reminder plans the next one. Completing a watering reminder with its work (§3.3.1) plans it in the same way. Every other type completes its reminders and plans none. The next one is a new reminder with `origin: 'system'` and `cause: { kind: 'followUp', previousReminderId }`, without notes, for the same bed or crops. The previous reminder is the completed one with the latest due day.
 
 - **Due day**: the day of the work plus the shortest interval of the crops that still grow there. The interval comes from the plant catalog ([plant.md](plant.md): `watering.frequency`). Without an interval, nothing is planned. The day can be already past.
-- **Later work**: if the log already holds a later watering of the same bed or crops, the day is counted from the latest one when the system has not reacted to any of them, and nothing is planned when it has reacted to one. So the order of the reactions does not matter, and an entry written out of order never moves the agenda back.
+- **Later work, for an entry written by hand**: if the log already holds a later watering of the same bed or crops, the day is counted from the latest one when the system has not reacted to any of them, and nothing is planned when it has reacted to one. So the order of the reactions does not matter, and an entry written out of order never moves the agenda back.
+- **Later work, for a completion**: the day is always counted from the latest watering of the same bed or crops, also when the system already reacted to it. The reminder that is closed can be the one planned by that later watering, and the bed would be left without a next one. For example, a bed that needs water every week was watered on Monday 7, and its reminder of Monday 14 is completed with the day Sunday 6: the log holds Sunday, and the next watering is on Monday 14.
 - **Nothing is planned** when a pending watering for the same bed or crops is due after the day of the work, whoever made it, or when the bed is deleted or no crop of the set grows.
 - **Bed without crops**: its pending watering stays in the agenda (§6) and a logged watering completes it, but plans no other, because no crop gives an interval. If the last crop leaves while the system reacts, the next watering is planned only if the reaction read the crop before it left, and then it stays pending. Planning waterings for empty beds is a proposal ([Iteration 82c](../../roadmap.md#iteration-82c-proposal-unscheduled-keep-watering-beds-without-crops)).
 - **Sets**: the next reminder holds only the crops that still grow, with one reminder per bed when they now live in several.
@@ -242,21 +286,22 @@ Deleting an entry undoes nothing: the reminders that it completed, dismissed or 
 
 ### 5.6 Known limits
 
-- The entry of a transplant or a pricking out completes only a reminder that needs one crop: that of one crop, or of a set whose others are dead, harvested or removed. The move itself completes that of several crops that moved together, also when they are of several species and the log has one entry for each (§6 rule 3). That of a whole bed is always completed by hand.
+- The entry of a transplant or a pricking out completes only a reminder that needs one crop: that of one crop, or of a set whose others are dead, harvested or removed. The move itself completes that of several crops that moved together, also when they are of several species and the log has one entry for each (§6 rule 3). That of a whole bed is always completed by its status.
 - A person can still record by hand, as a transplant, a move to a seedbed. The log then has two lines for it, and the transplant completes its reminders as today.
-- A crop pricked out and transplanted on the same day counts as moved twice. A reminder to transplant several plants, due up to 7 days later, then stays pending. The same happens to one to prick out several plants when they went first to another garden bed that day. The gardener completes it by hand.
+- A crop pricked out and transplanted on the same day counts as moved twice. A reminder to transplant several plants, due up to 7 days later, then stays pending. The same happens to one to prick out several plants when they went first to another garden bed that day. The gardener completes it by its status.
 - A kept reminder to thin names plants that are already removed. The front end shows it without a link to them.
 - A set of two crops has two transplant reminders, one due and one due within 7 days. If one crop is removed before the entries of the move are processed, each reminder is left with one crop and the second one can be completed too. The gardener reopens it.
-- A harvest is of one species, for a bed and for a set, so the harvest reminder of a bed or a set where several species grow is completed by hand.
+- A harvest entry is of one species, for a bed and for a set, so entries written by hand never complete the harvest reminder of a bed or a set where several species grow. The gardener closes it by its status. If the harvest is not in the log yet, completing the reminder with its species records it (§3.3.1).
 - What counts is the order in the application. If the watering of 9 lettuces is recorded first and the tenth is removed afterwards, the watering of the bed stays pending. If the removal comes first it is completed, even if the tenth was never watered.
 - A crop that moved to another bed after the day of the work is still needed for the reminder of the bed that it left, because a move keeps its day and not its instant. An entry for the whole bed completes it.
-- If the same crops were already recorded on that day, before another one was removed, a second entry does not complete a reminder due up to 7 days later. The gardener completes it by hand.
-- The system does not know since when a crop is dead or harvested. If one that the entry does not name is removed after the recording and before the system reacts, it counts as needed and the reminder stays pending. The gardener completes the reminder by hand.
+- If the same crops were already recorded on that day, before another one was removed, a second entry does not complete a reminder due up to 7 days later. The gardener completes it by its status.
+- The system does not know since when a crop is dead or harvested. If one that the entry does not name is removed after the recording and before the system reacts, it counts as needed and the reminder stays pending. The gardener completes the reminder by its status.
 - If crops are watered in one bed, moved to another on the same day and recorded again there, the first work also counts for the reminder of the new bed. A reminder due up to 7 days later then stays pending.
 - An entry corrected with another day, or more than 35 days after the first one, counts as the first work of its day. It can complete a reminder due up to 7 days later. The gardener reopens it.
 - The memory of the logged work grew from 14 to 35 days with [Iteration 51f](../../roadmap.md#iteration-51f-never-lose-a-domain-event-in-silence), but what was already forgotten does not come back (accepted on 2026-12-24). During the 21 days after that deployment, logging an old watering, older than another one logged 14 to 35 days before, can plan one watering too many. The gardener dismisses it.
 - Two waterings of different days sent within milliseconds (accepted on 2026-12-20): the next one can be counted from the earlier day, so it can be due some days early. The next logged watering corrects it.
 - Two copies of the worker that handle at the same instant a watering of a bed and one of some crops of it, both of one day, with a reminder for those crops planned between the two (accepted on 2026-12-20): neither plans the next watering of those crops until the gardener plans one.
+- Two waterings of the same bed or crops, both overdue and completed with their work at the same instant: neither sees the other, so each can plan the next one. The client sends several completions one after another, and the gardener dismisses the extra one.
 - Entries recorded before this reaction existed announced nothing, so they change no reminder.
 
 ---
@@ -335,6 +380,6 @@ The Reminders Engine turns the crop risks of the location's anomaly outlook ([lo
 
 ## 8. SYSTEM BOUNDARIES
 
-- Reminders depend on: `Auth`, `Bed`, `PlantInstance` (its reads, and the port `CropMoveFollower` that a transplant calls), `Events`, the cultivation log (the entry that was announced and the later ones, §5) and the plant catalog (the watering interval, §5.3). The log, the catalog and the crops do not depend on the reminders.
+- Reminders depend on: `Auth`, `Bed`, `PlantInstance` (its reads, and the port `CropMoveFollower` that a transplant calls), `Events`, the cultivation log (the entry that was announced and the later ones, §5, and the entries that a completion writes, §3.3.1) and the plant catalog (the watering interval, §5.3). The log, the catalog and the crops do not depend on the reminders.
 - The domain layer is pure; scheduling intervals and weather logic are computed via pure domain services.
 - Integration with Redis, Open-Meteo, and database transactions is isolated within the infrastructure layer.

@@ -15,6 +15,8 @@ import {
   dateResponseSchema,
   metadataResponseSchema
 } from '../../shared/responseSchemas.js';
+import { cultivationLogEntryResponseSchema } from '../CultivationLogEntries/responseSchemas.js';
+import { MAX_HARVESTED_SPECIES } from './requestSchemas.js';
 
 const causeResponseSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -67,3 +69,12 @@ export const listedReminderResponseSchema = reminderResponseSchema.extend({
 export type ListedReminderResponse = z.input<
   typeof listedReminderResponseSchema
 >;
+
+export const completedReminderResponseSchema = z.strictObject({
+  reminder: reminderResponseSchema,
+  entries: z
+    .array(cultivationLogEntryResponseSchema)
+    .min(1)
+    .max(MAX_HARVESTED_SPECIES),
+  nextReminders: z.array(reminderResponseSchema)
+});

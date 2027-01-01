@@ -4796,6 +4796,11 @@ paths:
         `resolutionCode` in the body → 400. A change of `type` to a different
         value on a reminder that is system-made or carries an `anomalySlug` →
         409.
+
+        `status: completed` only closes the reminder: it records nothing in the
+        cultivation log and plans no next watering. It serves for work that is
+        already in the log and for the types that record none. `POST
+        /reminders/{id}/completion` completes the reminder and records its work.
       security:
         - bearerAuth: []
       parameters:
@@ -4867,6 +4872,87 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/reminders/{id}/completion:
+    post:
+      tags:
+        - Reminders
+      summary: Complete a reminder and record its work
+      description: >
+        Completes the reminder, records its work in the cultivation log and, for
+        a `watering`, plans the next one. All is stored or nothing is. Open to
+        who can change the reminder with `PATCH /reminders/{id}`. A pending
+        reminder or a dismissed one can be completed.
+
+        The entry is for the target of the reminder: the whole bed, or the crops
+        of its set, in the bed where they were on `date`. A `harvest` records
+        one entry for each species in `harvests`, and the reminder is completed
+        also for the species left out. The entry belongs to the owner of the
+        garden and names in `recordedBy` who completed the reminder. The notes
+        of the reminder are not copied. No other reminder is completed,
+        dismissed or moved.
+
+        The next watering is counted from the latest of `date` and the later
+        waterings in the log that cover the same bed or crops. None is planned
+        while another watering of them, due after `date`, is pending, or when
+        their plants have no watering interval.
+
+        Check order: authentication, presence of If-Match, request validation,
+        404, 403, 412, then 409 when the reminder is already completed or its
+        type is not the `type` sent. Then the work is checked. The bed was
+        deleted, or a crop is missing or stood that day in a location that the
+        user cannot open → 404. The rest → 400, and `errors` names the field:
+        `date` for a day that has not started, or when the crops of one entry
+        were in several beds or any was in none; `harvests.<index>.plantId` for
+        a species that is repeated, not in the set or not active;
+        `harvests.<index>.yieldGrams`; `details` and its fields, as in `POST
+        /cultivation-log-entries`; `details.anomalySlug` also when it is not the
+        anomaly of the reminder. In every refusal nothing changes.
+
+        A `type` that records no work (`transplant`, `rotation`, `sowing`,
+        `thinning`, `prickingOut`) → 400 on `type`. Such a reminder is completed
+        with `PATCH /reminders/{id}`. A repeated request is refused and records
+        nothing again. The answer has no `ETag`: the version of the reminder is
+        in `reminder.version`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteReminderRequest'
+      responses:
+        '200':
+          description: Completed reminder, its log entries and what follows it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompletedReminder'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
         '413':
@@ -13833,6 +13919,243 @@ components:
           maxLength: 1000
           nullable: true
           description: A string replaces the notes; `null` removes them.
+    CompleteReminderRequest:
+      description: >
+        Work done for a reminder. `type` must be that of the reminder and
+        decides the rest of the body.
+      oneOf:
+        - $ref: '#/components/schemas/CompleteWateringReminderRequest'
+        - $ref: '#/components/schemas/CompleteFertilizationReminderRequest'
+        - $ref: '#/components/schemas/CompletePruningReminderRequest'
+        - $ref: '#/components/schemas/CompleteTreatmentReminderRequest'
+        - $ref: '#/components/schemas/CompleteHarvestReminderRequest'
+        - $ref: '#/components/schemas/CompleteWeedingReminderRequest'
+        - $ref: '#/components/schemas/CompleteMulchingReminderRequest'
+        - $ref: '#/components/schemas/CompleteStakingReminderRequest'
+        - $ref: '#/components/schemas/CompleteSoilPreparationReminderRequest'
+      discriminator:
+        propertyName: type
+        mapping:
+          watering: '#/components/schemas/CompleteWateringReminderRequest'
+          fertilization: '#/components/schemas/CompleteFertilizationReminderRequest'
+          pruning: '#/components/schemas/CompletePruningReminderRequest'
+          treatment: '#/components/schemas/CompleteTreatmentReminderRequest'
+          harvest: '#/components/schemas/CompleteHarvestReminderRequest'
+          weeding: '#/components/schemas/CompleteWeedingReminderRequest'
+          mulching: '#/components/schemas/CompleteMulchingReminderRequest'
+          staking: '#/components/schemas/CompleteStakingReminderRequest'
+          soilPreparation: '#/components/schemas/CompleteSoilPreparationReminderRequest'
+    CompleteWateringReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - watering
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogWateringDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteFertilizationReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+        - details
+      properties:
+        type:
+          type: string
+          enum:
+            - fertilization
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogFertilizationDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompletePruningReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - pruning
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogPruningDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteTreatmentReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+        - details
+      properties:
+        type:
+          type: string
+          enum:
+            - treatment
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          allOf:
+            - $ref: '#/components/schemas/CultivationLogTreatmentDetails'
+          description: >
+            Without `anomalySlug`, the entry names the anomaly of the reminder,
+            if it has one. A different one → 400.
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteHarvestReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+        - harvests
+      properties:
+        type:
+          type: string
+          enum:
+            - harvest
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        harvests:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >
+            Species harvested, each one once. Each gives one entry, in this
+            order.
+          items:
+            $ref: '#/components/schemas/ReminderSpeciesHarvest'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteWeedingReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - weeding
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteMulchingReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - mulching
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogMulchingDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteStakingReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - staking
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteSoilPreparationReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - soilPreparation
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogSoilPreparationDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    ReminderWorkDay:
+      type: string
+      format: date
+      description: Day the work was done, as the gardener gives it.
+    ReminderSpeciesHarvest:
+      type: object
+      additionalProperties: false
+      required:
+        - plantId
+      properties:
+        plantId:
+          type: string
+          format: uuid
+          description: >
+            Species harvested. In a reminder for crops, one of those in its set.
+        yieldGrams:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: >
+            Grams harvested from all the plants of the species that the entry
+            covers; never from each plant.
+    CompletedReminder:
+      type: object
+      additionalProperties: false
+      required:
+        - reminder
+        - entries
+        - nextReminders
+      properties:
+        reminder:
+          $ref: '#/components/schemas/Reminder'
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >
+            What was recorded in the cultivation log: one entry, or one for each
+            species of a harvest.
+          items:
+            $ref: '#/components/schemas/CultivationLogEntry'
+        nextReminders:
+          type: array
+          description: >
+            The next watering, or none. Several only when the crops of the
+            reminder are now in several beds, one for each bed.
+          items:
+            $ref: '#/components/schemas/Reminder'
     ReminderListFilter:
       type: object
       additionalProperties: false

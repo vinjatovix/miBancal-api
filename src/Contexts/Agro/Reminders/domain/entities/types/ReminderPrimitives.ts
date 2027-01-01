@@ -26,6 +26,8 @@ export type ReminderPrimitives = {
   cause?: ReminderCausePrimitives;
   deferral?: ReminderDeferralPrimitives;
   resolutionCode?: ResolutionCode;
+  /** The log entries written by its completion. */
+  recordedEntryIds?: string[];
   metadata: MetadataPrimitives;
   version: number;
 };
