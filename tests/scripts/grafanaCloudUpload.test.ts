@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
+import { load } from 'js-yaml';
+
 import {
   ALERT_RULES_FILE,
   runUpload,
@@ -7,6 +9,7 @@ import {
   type UploadFetch
 } from '../../scripts/grafanaCloudUpload.js';
 import { readHeadings } from '../../scripts/markdownLinks.js';
+import { REQUEST_COMPLETED } from '../../src/apps/agroApi/middlewares/requestLogger.js';
 import {
   COPY_STORED,
   NOT_COMPARED,
@@ -41,6 +44,8 @@ const RUNBOOK_SECTION =
   /^https:\/\/github\.com\/vinjatovix\/miBancal-api\/blob\/develop\/(docs\/runbooks\/[\w-]+\.md)#(\S+)$/;
 // A date, the same in every environment.
 const RULE_WITHOUT_ENVIRONMENT = 'agro-backup-check-due';
+const SERVER_ERROR_FILTER =
+  /http_response_status_code\s*(?:>=\s*500|=~\s*"5\.\.)/;
 
 const buildDashboard = (): Record<string, unknown> => ({
   id: 7,
@@ -162,6 +167,10 @@ type UploadedRuleGroup = {
   title: string;
   interval: number;
   rules: UploadedRule[];
+};
+
+type AlertRulesFile = {
+  deleteRules?: Array<{ orgId: number; uid: string }>;
 };
 
 type LogsDashboard = {
@@ -488,6 +497,98 @@ describe('Grafana Cloud upload', () => {
           'absent_over_time(agro_dependency_heartbeat_age_seconds{deployment_environment_name="prod",job="consumer-worker",agro_dependency="mongodb"}[15m])'
         );
         expect(rule?.data[0]?.relativeTimeRange?.from).toBe(900);
+      });
+    });
+
+    describe('an API that sends no data', () => {
+      const uploadedSilenceRule = (): Promise<UploadedRule | undefined> =>
+        uploadedRule(RULE_GROUP_PATH, 'agro-api-silent');
+
+      it('should look for the database heartbeat of the API, which needs no requests, over 15 minutes', async () => {
+        const [query] = (await uploadedSilenceRule())?.data ?? [];
+
+        expect(query?.model.expr).toBe(
+          'absent_over_time(agro_dependency_heartbeat_age_seconds{deployment_environment_name="prod",job="agro-api",agro_dependency="mongodb"}[15m])'
+        );
+        expect(query?.relativeTimeRange?.from).toBe(900);
+      });
+
+      it('should fire at the first evaluation without the heartbeat, as critical', async () => {
+        const rule = await uploadedSilenceRule();
+
+        expect(rule).toMatchObject({
+          for: '0s',
+          noDataState: 'OK',
+          execErrState: 'Error',
+          labels: { severity: 'critical' }
+        });
+        expect(rule?.data.at(-1)?.model.conditions).toEqual([
+          { evaluator: { type: 'gt', params: [0] } }
+        ]);
+      });
+
+      it('should link to its steps in the production runbook', async () => {
+        const rule = await uploadedSilenceRule();
+
+        expect(rule?.annotations?.runbook_url).toMatch(
+          /production-observability\.md#api-stopped-sending-data$/
+        );
+      });
+    });
+
+    describe('server errors of the API', () => {
+      const uploadedServerErrorsRule = (): Promise<UploadedRule | undefined> =>
+        uploadedRule(RULE_GROUP_PATH, 'agro-api-server-errors');
+
+      it('should count the answered requests that the API logs with a 5xx over 15 minutes, all routes together', async () => {
+        const [query] = (await uploadedServerErrorsRule())?.data ?? [];
+
+        expect(query?.model).toMatchObject({
+          expr: `sum(count_over_time({deployment_environment_name="prod", service_name="agro-api"} |= "${REQUEST_COMPLETED}" | http_response_status_code >= 500 [15m]))`,
+          queryType: 'instant'
+        });
+        expect(query?.relativeTimeRange?.from).toBe(900);
+      });
+
+      it('should fire at the first evaluation that counts 3 errors, as a warning', async () => {
+        const rule = await uploadedServerErrorsRule();
+
+        expect(rule).toMatchObject({
+          for: '0s',
+          noDataState: 'OK',
+          execErrState: 'Error',
+          labels: { severity: 'warning' }
+        });
+        expect(rule?.data.at(-1)?.model.conditions).toEqual([
+          { evaluator: { type: 'gt', params: [2] } }
+        ]);
+      });
+
+      it('should link to its steps in the production runbook', async () => {
+        const rule = await uploadedServerErrorsRule();
+
+        expect(rule?.annotations?.runbook_url).toMatch(
+          /production-observability\.md#3-api-5xx-responses-in-15-minutes$/
+        );
+      });
+
+      it('should be the only rule about server errors, so that one burst raises one alert', async () => {
+        const { deps, requests } = buildHarness();
+
+        await runUpload(deps);
+
+        const serverErrorRules = uploadedRules(requests).filter((rule) =>
+          SERVER_ERROR_FILTER.test(rule.data[0]?.model.expr ?? '')
+        );
+        expect(serverErrorRules.map(({ uid }) => uid)).toEqual([
+          'agro-api-server-errors'
+        ]);
+      });
+
+      it('should remove the percentage rule from a local Grafana that already holds it', () => {
+        const { deleteRules } = load(REAL_ALERT_RULES) as AlertRulesFile;
+
+        expect(deleteRules).toEqual([{ orgId: 1, uid: 'agro-api-5xx-ratio' }]);
       });
     });
 

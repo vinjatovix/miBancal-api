@@ -7,6 +7,12 @@
 # rewrites it to "prod" for Grafana Cloud.
 apiVersion: 1
 
+# Loading this file only creates and updates rules: one removed from it stays in
+# the volume of the local Grafana, and keeps firing, unless its uid is here.
+deleteRules:
+  - orgId: 1
+    uid: agro-api-5xx-ratio
+
 groups:
   - orgId: 1
     name: agro
@@ -116,23 +122,20 @@ groups:
             its own after 24 hours without new dead letters.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#domain-event-sent-to-the-dlq
 
-      - uid: agro-api-5xx-ratio
-        title: API 5xx responses above 5 %
+      - uid: agro-api-server-errors
+        title: 3 API 5xx responses in 15 minutes
         condition: C
         data:
           - refId: A
             relativeTimeRange:
-              from: 600
+              from: 900
               to: 0
-            datasourceUid: ${AGRO_PROMETHEUS_UID}
+            datasourceUid: ${AGRO_LOKI_UID}
             model:
               refId: A
               expr: >-
-                (sum(increase(http_server_request_duration_seconds_count{deployment_environment_name="local",job="agro-api",http_response_status_code=~"5.."}[5m]))
-                / sum(increase(http_server_request_duration_seconds_count{deployment_environment_name="local",job="agro-api"}[5m])))
-                and on() (sum(increase(http_server_request_duration_seconds_count{deployment_environment_name="local",job="agro-api"}[5m])) >= 10)
-              instant: true
-              range: false
+                sum(count_over_time({deployment_environment_name="local", service_name="agro-api"} |= "Request completed" | http_response_status_code >= 500 [15m]))
+              queryType: instant
           - refId: B
             datasourceUid: __expr__
             model:
@@ -152,7 +155,7 @@ groups:
               conditions:
                 - evaluator:
                     type: gt
-                    params: [0.05]
+                    params: [2]
               datasource:
                 type: __expr__
                 uid: __expr__
@@ -162,12 +165,13 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: More than 5 % of the API requests in the last 5 minutes were 5xx.
+          summary: The API answered 3 or more requests with a server error in 15 minutes.
           description: >-
-            Only fires with at least 10 requests in the window, so a lone error
-            on a quiet API does not page anyone. The 5 % threshold is
-            provisional: review it after the first week of production traffic.
-          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/local-observability-metrics.md#api-5xx-responses-above-5-
+            Every route counts, and so do the failures of outside providers
+            (503). One broken screen can give 3 answers by itself, because the
+            web application repeats a failed read. The threshold of 3 is
+            provisional: review it by 2027-02-28.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#3-api-5xx-responses-in-15-minutes
 
       - uid: agro-mongodb-unreachable
         title: MongoDB unreachable
@@ -690,6 +694,56 @@ groups:
             before 7 days pass: from then on Kafka can delete events that nobody
             handled.
           runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#consumer-worker-stopped-sending-data
+
+      - uid: agro-api-silent
+        title: API stopped sending data
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: ${AGRO_PROMETHEUS_UID}
+            model:
+              refId: A
+              expr: absent_over_time(agro_dependency_heartbeat_age_seconds{deployment_environment_name="local",job="agro-api",agro_dependency="mongodb"}[15m])
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: The API has sent no data for 15 minutes.
+          description: >-
+            Open the health route first. If it answers, the API works and only
+            its telemetry fails. If it does not, the API is down and nothing
+            works for any user.
+          runbook_url: https://github.com/vinjatovix/miBancal-api/blob/develop/docs/runbooks/production-observability.md#api-stopped-sending-data
 
   - orgId: 1
     name: agro-backups
