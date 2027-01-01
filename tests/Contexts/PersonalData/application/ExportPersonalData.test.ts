@@ -434,6 +434,35 @@ describe('ExportPersonalData', () => {
       expect(reminders[0]).not.toHaveProperty('recordedEntryIds');
     });
 
+    it('exports a plan of the system without telling that a person changed it', async () => {
+      const { id: userId } = account();
+      const reminder = ReminderMother.systemFollowUp(randomReminderId(), {
+        userId
+      });
+      reminder.complete(ReminderMother.ACTOR, ReminderMother.RESOLVED_AT);
+      reminderRepository.addToStorage(reminder);
+
+      const { reminders } = await exportFor(userId);
+
+      expect(reminders).toHaveLength(1);
+      expect(reminders[0]).not.toHaveProperty('changedByPerson');
+    });
+
+    it('exports a completed reminder without the entry that closed it', async () => {
+      const { id: userId } = account();
+      const reminder = ReminderMother.pendingForBed({ userId });
+      reminder.completeBySystem(ReminderMother.SYSTEM_AT, {
+        id: randomCultivationLogEntryId(),
+        recordedAt: ReminderMother.RESOLVED_AT
+      });
+      reminderRepository.addToStorage(reminder);
+
+      const { reminders } = await exportFor(userId);
+
+      expect(reminders).toHaveLength(1);
+      expect(reminders[0]).not.toHaveProperty('resolvedByEntry');
+    });
+
     it.each(CultivationLogEntryMother.KINDS)(
       'exports every field of a $type logged with scope $scope but its owner and its author',
       async (kind) => {

@@ -1,4 +1,6 @@
+import type { EntryDeletion } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/interfaces/EntryDeletionFollower.js';
 import { DeleteCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
+import type { DeleteCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/DeleteCultivationLogEntryInput.js';
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
@@ -17,17 +19,22 @@ describe('DeleteCultivationLogEntry', () => {
   let garden: SharedGarden;
   let repository: CultivationLogEntryRepositoryMock;
   let unitOfWork: UnitOfWorkMock;
+  let follow: jest.Mock<Promise<void>, [EntryDeletion]>;
   let useCase: DeleteCultivationLogEntry;
 
   beforeEach(() => {
     garden = new SharedGarden();
     repository = new CultivationLogEntryRepositoryMock();
     unitOfWork = new UnitOfWorkMock();
+    follow = jest
+      .fn<Promise<void>, [EntryDeletion]>()
+      .mockResolvedValue(undefined);
     useCase = new DeleteCultivationLogEntry({
       cultivationLogEntryRepository: repository,
       gardenAccess: garden.gardenAccess,
       bedRepository: garden.bedRepository,
       plantInstanceRepository: garden.plantInstanceRepository,
+      entryDeletionFollower: { follow },
       unitOfWork,
       clock: () => DELETED_AT
     });
@@ -49,8 +56,9 @@ describe('DeleteCultivationLogEntry', () => {
 
   const deleteAs = (
     { id: userId, username }: UserSessionInfo,
-    id: string
-  ): Promise<void> => useCase.execute({ id, userId, username });
+    id: string,
+    choice: Pick<DeleteCultivationLogEntryInput, 'reopenReminders'> = {}
+  ): Promise<void> => useCase.execute({ id, userId, username, ...choice });
 
   it('lets the owner delete any entry of the garden', async () => {
     const own = sharedWorkBy(garden.owner.username);
@@ -178,6 +186,123 @@ describe('DeleteCultivationLogEntry', () => {
     await expect(deleteAs(garden.owner, entry.id)).rejects.toBeInstanceOf(
       DomainNotFoundException
     );
+  });
+
+  describe('with the choice to reopen what the entry closed', () => {
+    const REOPEN = { reopenReminders: true };
+
+    const traceDeletion = (): void => {
+      const deletion = unitOfWork.trace(
+        'delete',
+        repository.deleteOwned.bind(repository)
+      );
+      jest.spyOn(repository, 'deleteOwned').mockImplementation(deletion);
+      follow.mockImplementation(
+        unitOfWork.trace('follow', () => Promise.resolve())
+      );
+    };
+
+    it.each([[{}], [{ reopenReminders: false }]])(
+      'changes no reminder when it is %j',
+      async (choice) => {
+        await deleteAs(
+          garden.owner,
+          sharedWorkBy(garden.owner.username).id,
+          choice
+        );
+
+        expect(repository.stored()).toEqual([]);
+        expect(follow).not.toHaveBeenCalled();
+        expect(unitOfWork.runCount).toBe(0);
+      }
+    );
+
+    it('follows the deletion once, for the person and in the same unit of work', async () => {
+      const entry = sharedWorkBy(garden.editor.username);
+      traceDeletion();
+
+      await deleteAs(garden.editor, entry.id, REOPEN);
+
+      expect(repository.stored()).toEqual([]);
+      expect(follow.mock.calls).toEqual([
+        [
+          {
+            entry,
+            userId: garden.editor.id,
+            actor: garden.editor.username,
+            at: DELETED_AT
+          }
+        ]
+      ]);
+      expect(unitOfWork.tracedCalls).toMatchObject([
+        { name: 'delete', insideUnit: true, unit: 1 },
+        { name: 'follow', insideUnit: true, unit: 1 }
+      ]);
+    });
+
+    it('neither deletes nor reopens when the access is refused', async () => {
+      const entry = sharedWorkBy(garden.owner.username);
+
+      await expect(
+        deleteAs(garden.editor, entry.id, REOPEN)
+      ).rejects.toBeInstanceOf(DomainForbiddenException);
+
+      expect(repository.stored()).toEqual([entry]);
+      expect(follow).not.toHaveBeenCalled();
+    });
+
+    it('reopens nothing when someone else deletes the entry first', async () => {
+      const entry = sharedWorkBy(garden.owner.username);
+      jest.spyOn(repository, 'deleteOwned').mockResolvedValue(false);
+
+      await expect(
+        deleteAs(garden.owner, entry.id, REOPEN)
+      ).rejects.toBeInstanceOf(DomainNotFoundException);
+
+      expect(follow).not.toHaveBeenCalled();
+    });
+
+    it('changes no reminder when a sowing is deleted without the choice', async () => {
+      const bed = garden.addBed(garden.shared);
+      const sowing = stored(
+        CultivationLogEntryMother.sowing({
+          userId: garden.owner.id,
+          bedId: bed.id,
+          locationId: garden.shared.id
+        })
+      );
+
+      await deleteAs(garden.owner, sowing.id);
+
+      expect(repository.stored()).toEqual([]);
+      expect(follow).not.toHaveBeenCalled();
+    });
+
+    it('deletes a sowing with its marks in that unit of work too', async () => {
+      const bed = garden.addBed(garden.shared);
+      const crop = garden.addCrop(bed, { sownHere: true });
+      const sowing = stored(
+        CultivationLogEntryMother.sowing({
+          userId: garden.owner.id,
+          bedId: bed.id,
+          locationId: garden.shared.id,
+          cropsSnapshot: [{ plantInstanceId: crop.id, plantId: crop.plantId }]
+        })
+      );
+      traceDeletion();
+
+      await deleteAs(garden.owner, sowing.id, REOPEN);
+
+      expect(repository.stored()).toEqual([]);
+      expect(
+        garden.plantInstanceRepository.getStored(crop.id)?.sownHere
+      ).toBeUndefined();
+      expect(unitOfWork.runCount).toBe(1);
+      expect(unitOfWork.tracedCalls).toMatchObject([
+        { name: 'delete', insideUnit: true, unit: 1 },
+        { name: 'follow', insideUnit: true, unit: 1 }
+      ]);
+    });
   });
 
   describe('of a sowing', () => {

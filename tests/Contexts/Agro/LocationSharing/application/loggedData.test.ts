@@ -11,6 +11,7 @@ import { DeclineLocationInvitation } from '../../../../../src/Contexts/Agro/Loca
 import { InviteToLocation } from '../../../../../src/Contexts/Agro/LocationSharing/application/useCases/InviteToLocation.js';
 import { LeaveLocation } from '../../../../../src/Contexts/Agro/LocationSharing/application/useCases/LeaveLocation.js';
 import { RevokeLocationEditor } from '../../../../../src/Contexts/Agro/LocationSharing/application/useCases/RevokeLocationEditor.js';
+import { ReminderReopener } from '../../../../../src/Contexts/Agro/Reminders/application/services/ReminderReopener.js';
 import { CreateReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/CreateReminder.js';
 import { DeleteReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/DeleteReminder.js';
 import { UpdateReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/UpdateReminder.js';
@@ -241,6 +242,7 @@ describe('what sharing a location logs', () => {
         gardenAccess: desk.garden.gardenAccess,
         bedRepository: desk.garden.bedRepository,
         plantInstanceRepository: desk.garden.plantInstanceRepository,
+        entryDeletionFollower: { follow: () => Promise.resolve() },
         unitOfWork: new UnitOfWorkMock(),
         clock: () => new Date()
       }).execute({ id, userId, username });
@@ -260,7 +262,11 @@ describe('what sharing a location logs', () => {
     ) =>
       new UpdateReminder({
         reminderRepository: reminders,
-        plantInstanceRepository: desk.garden.plantInstanceRepository,
+        reminderReopener: new ReminderReopener({
+          reminderRepository: reminders,
+          plantInstanceRepository: desk.garden.plantInstanceRepository,
+          gardenAccess: desk.garden.gardenAccess
+        }),
         gardenAccess: desk.garden.gardenAccess,
         unitOfWork: desk.unitOfWork,
         clock: () => DAY

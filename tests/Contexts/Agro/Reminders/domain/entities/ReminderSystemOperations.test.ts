@@ -1,4 +1,5 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import {
   CULTIVATION_LOG_TYPES,
   isAutomaticCropSetType
@@ -14,6 +15,7 @@ import { DISMISSAL_CODES } from '../../../../../../src/Contexts/Agro/Reminders/d
 import type { LoggedAction } from '../../../../../../src/Contexts/Agro/Reminders/domain/LoggedAction.js';
 import { randomReminderId } from '../../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { SYSTEM_ACTOR } from '../../../../../../src/Contexts/Agro/Reminders/domain/systemActor.js';
+import { DismissalReason } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/DismissalReason.js';
 import { ReminderAnomalySlug } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderAnomalySlug.js';
 import { ReminderCause } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderCause.js';
 import { ReminderTarget } from '../../../../../../src/Contexts/Agro/Reminders/domain/value-objects/ReminderTarget.js';
@@ -240,6 +242,156 @@ describe('Reminder system operations', () => {
         expect(reminder.dismissedReason).toBeUndefined();
       }
     );
+  });
+
+  describe('being closed by an entry of the log', () => {
+    const entry = {
+      id: randomCultivationLogEntryId(),
+      recordedAt: new Date('2026-12-06T04:59:58.000Z')
+    };
+    const recordedAgain = { ...entry, recordedAt: AT };
+    const completedByEntry = (): Reminder => {
+      const reminder = ReminderMother.pendingForBed();
+      reminder.completeBySystem(AT, entry);
+
+      return reminder;
+    };
+    const dismissedByEntry = (): Reminder => {
+      const reminder = ReminderMother.pendingForBed();
+      reminder.dismissBySystem('anomalyRecovered', AT, entry);
+
+      return reminder;
+    };
+
+    it.each([
+      ['completed', completedByEntry],
+      ['dismissed', dismissedByEntry]
+    ])(
+      'should tell the entry that left it %s from another with its id',
+      (_status, build) => {
+        const reminder = build();
+
+        expect(reminder.toPrimitives().resolvedByEntry).toEqual(entry);
+        expect(reminder.isClosedBy(entry)).toBe(true);
+        expect(reminder.isClosedBy(recordedAgain)).toBe(false);
+        expect(
+          reminder.isClosedBy({ ...entry, id: randomCultivationLogEntryId() })
+        ).toBe(false);
+      }
+    );
+
+    it('should keep no entry when the system closes it for another reason', () => {
+      const completed = ReminderMother.completedBySystem();
+      const dismissed = ReminderMother.dismissedBySystem('bedRemoved');
+
+      for (const reminder of [completed, dismissed]) {
+        expect(reminder.toPrimitives()).not.toHaveProperty('resolvedByEntry');
+        expect(reminder.isClosedBy(entry)).toBe(false);
+      }
+    });
+
+    it.each<[string, () => Reminder, (reminder: Reminder) => void]>([
+      [
+        'reopens it',
+        completedByEntry,
+        (reminder) => {
+          reminder.reopen('gardener', AT);
+        }
+      ],
+      [
+        'dismisses it',
+        completedByEntry,
+        (reminder) => {
+          reminder.dismiss(undefined, 'gardener', AT);
+        }
+      ],
+      [
+        'completes it',
+        dismissedByEntry,
+        (reminder) => {
+          reminder.complete('gardener', AT);
+        }
+      ],
+      [
+        'completes it with its work',
+        dismissedByEntry,
+        (reminder) => {
+          reminder.completeWithWork(
+            [randomCultivationLogEntryId()],
+            'gardener',
+            AT
+          );
+        }
+      ]
+    ])('should forget the entry when a person %s', (_change, build, change) => {
+      const reminder = build();
+
+      change(reminder);
+
+      expect(reminder.toPrimitives()).not.toHaveProperty('resolvedByEntry');
+      expect(reminder.isClosedBy(entry)).toBe(false);
+    });
+
+    it('should keep the entry when a person changes the reason of the dismissal', () => {
+      const reminder = dismissedByEntry();
+
+      reminder.changeDismissalReason(
+        DismissalReason.create('No aphids left'),
+        'gardener',
+        AT
+      );
+
+      expect(reminder.isClosedBy(entry)).toBe(true);
+    });
+
+    it.each([
+      ['pending', ReminderMother.bedPrimitives()],
+      [
+        'closed without a code of the system',
+        ReminderMother.completed().toPrimitives()
+      ],
+      [
+        'closed by the system for a reason that is no entry',
+        ReminderMother.dismissedBySystem('bedRemoved').toPrimitives()
+      ]
+    ])('should ignore the entry left in one that is %s', (_state, stored) => {
+      const reminder = Reminder.fromPrimitives({
+        ...stored,
+        resolvedByEntry: entry
+      });
+
+      expect(reminder.toPrimitives()).not.toHaveProperty('resolvedByEntry');
+      expect(reminder.isClosedBy(entry)).toBe(false);
+    });
+
+    it.each([
+      ['completed', completedByEntry],
+      ['dismissed', dismissedByEntry]
+    ])('should read back the entry that left it %s', (_status, build) => {
+      const primitives = build().toPrimitives();
+
+      expect(Reminder.fromPrimitives(primitives).toPrimitives()).toEqual(
+        primitives
+      );
+    });
+
+    it('should be closed by each entry of its own work', () => {
+      const ids = [
+        randomCultivationLogEntryId(),
+        randomCultivationLogEntryId()
+      ];
+      const reminder = ReminderMother.pendingForBed();
+      reminder.completeWithWork(ids, 'gardener', AT);
+
+      expect(
+        ids.map((id) => reminder.isClosedBy({ id, recordedAt: new Date(AT) }))
+      ).toEqual([true, true]);
+      expect(
+        ids.map((id) =>
+          reminder.isClosedBy({ id, recordedAt: entry.recordedAt })
+        )
+      ).toEqual([false, false]);
+    });
   });
 
   describe('releasing crops', () => {

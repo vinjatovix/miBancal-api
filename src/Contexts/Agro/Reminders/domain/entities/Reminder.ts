@@ -16,7 +16,7 @@ import {
   type CultivationLogEntryId
 } from '../../../CultivationLogs/domain/CultivationLogEntryId.js';
 import { createPlantInstanceId } from '../../../PlantInstances/domain/PlantInstanceId.js';
-import type { LoggedAction } from '../LoggedAction.js';
+import type { LoggedAction, LoggedEntryKey } from '../LoggedAction.js';
 import {
   createReminderId,
   randomReminderId,
@@ -82,14 +82,36 @@ const sameText = (
   next: { value: string } | null
 ): boolean => (current?.value ?? null) === (next?.value ?? null);
 
-// A previous version of the API reopens a reminder and leaves the link behind.
+// A previous version of the API reopens a reminder and leaves the link behind,
+// and the system, which signs with a code, can complete it later.
 const recordedEntryIdsOf = ({
   status,
+  resolutionCode,
   recordedEntryIds
 }: ReminderPrimitives): CultivationLogEntryId[] | undefined =>
-  status === 'completed'
+  status === 'completed' && resolutionCode === undefined
     ? recordedEntryIds?.map(createCultivationLogEntryId)
     : undefined;
+
+// The same previous version leaves this link behind when it reopens one.
+const CODES_OF_AN_ENTRY: readonly (ResolutionCode | undefined)[] = [
+  'actionLogged',
+  'anomalyRecovered'
+] satisfies ResolutionCode[];
+
+const resolvedByEntryOf = ({
+  status,
+  resolutionCode,
+  resolvedByEntry
+}: ReminderPrimitives): LoggedEntryKey | undefined =>
+  status !== 'pending' && CODES_OF_AN_ENTRY.includes(resolutionCode)
+    ? resolvedByEntry
+    : undefined;
+
+const keyOf = ({ id, recordedAt }: LoggedEntryKey): LoggedEntryKey => ({
+  id: createCultivationLogEntryId(id),
+  recordedAt
+});
 
 export class Reminder extends AggregateRoot<ReminderId> {
   private props: Readonly<ReminderProps>;
@@ -160,6 +182,8 @@ export class Reminder extends AggregateRoot<ReminderId> {
           : ReminderDeferral.fromPrimitives(primitives.deferral),
       resolutionCode: primitives.resolutionCode,
       recordedEntryIds: recordedEntryIdsOf(primitives),
+      resolvedByEntry: resolvedByEntryOf(primitives),
+      changedByPerson: primitives.changedByPerson,
       metadata: Metadata.fromPrimitives(primitives.metadata),
       version: primitives.version
     });
@@ -192,6 +216,12 @@ export class Reminder extends AggregateRoot<ReminderId> {
       }),
       ...(props.recordedEntryIds !== undefined && {
         recordedEntryIds: [...props.recordedEntryIds]
+      }),
+      ...(props.resolvedByEntry !== undefined && {
+        resolvedByEntry: { ...props.resolvedByEntry }
+      }),
+      ...(props.changedByPerson !== undefined && {
+        changedByPerson: props.changedByPerson
       }),
       metadata: props.metadata.toPrimitives(),
       version: props.version
@@ -250,6 +280,10 @@ export class Reminder extends AggregateRoot<ReminderId> {
     return this.props.resolutionCode;
   }
 
+  get recordedEntryIds(): readonly CultivationLogEntryId[] | undefined {
+    return this.props.recordedEntryIds;
+  }
+
   get metadata(): Metadata {
     return this.props.metadata;
   }
@@ -260,6 +294,42 @@ export class Reminder extends AggregateRoot<ReminderId> {
 
   isPending(): boolean {
     return this.props.status === 'pending';
+  }
+
+  hasRecordedWork(): boolean {
+    return this.props.recordedEntryIds !== undefined;
+  }
+
+  /** By the work that it recorded, or by what the system did with the entry. */
+  isClosedBy({ id, recordedAt }: LoggedEntryKey): boolean {
+    const { recordedEntryIds = [], resolvedAt, resolvedByEntry } = this.props;
+    const closings = [
+      ...recordedEntryIds.map((ownId) => ({
+        id: ownId,
+        recordedAt: resolvedAt
+      })),
+      ...(resolvedByEntry === undefined ? [] : [resolvedByEntry])
+    ];
+
+    return closings.some(
+      (closing) =>
+        closing.id === id &&
+        closing.recordedAt?.getTime() === recordedAt.getTime()
+    );
+  }
+
+  /**
+   * The last author is not enough: a crop that moves after the change of a
+   * person signs as the system again. It still tells the changes made through
+   * a previous version of the API, which leaves no mark.
+   */
+  isUntouchedPlan(): boolean {
+    return (
+      this.isPending() &&
+      this.origin === 'system' &&
+      this.props.metadata.updatedBy === SYSTEM_ACTOR &&
+      this.props.changedByPerson === undefined
+    );
   }
 
   /** The system signs with a name of its own, so the origin counts too. */
@@ -309,11 +379,20 @@ export class Reminder extends AggregateRoot<ReminderId> {
 
   assertAwaitsWork(type: ReminderType): void {
     this.assertNotCompleted();
-    if (type === this.props.type) return;
+    this.assertIsOf(type);
+  }
+
+  assertRecordedWork(): void {
+    if (this.hasRecordedWork()) return;
 
     throw new DomainConflictException(
-      `Reminder ${this.id} is a ${this.props.type}, not a ${type}`
+      `Reminder ${this.id} holds no work recorded by its completion`
     );
+  }
+
+  assertRecordedWorkOf(type: ReminderType): void {
+    this.assertRecordedWork();
+    this.assertIsOf(type);
   }
 
   completeWithWork(
@@ -322,6 +401,16 @@ export class Reminder extends AggregateRoot<ReminderId> {
     at: Date
   ): void {
     this.assertNotCompleted();
+
+    this.commitCompletion({ recordedEntryIds }, actor, at);
+  }
+
+  correctWork(
+    recordedEntryIds: readonly CultivationLogEntryId[],
+    actor: string,
+    at: Date
+  ): void {
+    this.assertRecordedWork();
 
     this.commitCompletion({ recordedEntryIds }, actor, at);
   }
@@ -338,7 +427,8 @@ export class Reminder extends AggregateRoot<ReminderId> {
         resolvedAt: at,
         dismissedReason: reason,
         resolutionCode: undefined,
-        recordedEntryIds: undefined
+        recordedEntryIds: undefined,
+        resolvedByEntry: undefined
       },
       actor,
       at
@@ -354,7 +444,8 @@ export class Reminder extends AggregateRoot<ReminderId> {
         resolvedAt: undefined,
         dismissedReason: undefined,
         resolutionCode: undefined,
-        recordedEntryIds: undefined
+        recordedEntryIds: undefined,
+        resolvedByEntry: undefined
       },
       actor,
       at
@@ -433,21 +524,31 @@ export class Reminder extends AggregateRoot<ReminderId> {
     this.commit({ scheduledDate: day, deferral }, SYSTEM_ACTOR, at);
   }
 
-  completeBySystem(at: Date): void {
+  completeBySystem(at: Date, entry?: LoggedEntryKey): void {
     this.assertPendingForSystem();
 
     this.commit(
-      { status: 'completed', resolvedAt: at, resolutionCode: 'actionLogged' },
+      {
+        status: 'completed',
+        resolvedAt: at,
+        resolutionCode: 'actionLogged',
+        resolvedByEntry: entry && keyOf(entry)
+      },
       SYSTEM_ACTOR,
       at
     );
   }
 
-  dismissBySystem(code: DismissalCode, at: Date): void {
+  dismissBySystem(code: DismissalCode, at: Date, entry?: LoggedEntryKey): void {
     this.assertPendingForSystem();
 
     this.commit(
-      { status: 'dismissed', resolvedAt: at, resolutionCode: code },
+      {
+        status: 'dismissed',
+        resolvedAt: at,
+        resolutionCode: code,
+        resolvedByEntry: entry && keyOf(entry)
+      },
       SYSTEM_ACTOR,
       at
     );
@@ -647,6 +748,14 @@ export class Reminder extends AggregateRoot<ReminderId> {
     );
   }
 
+  private assertIsOf(type: ReminderType): void {
+    if (type === this.props.type) return;
+
+    throw new DomainConflictException(
+      `Reminder ${this.id} is a ${this.props.type}, not a ${type}`
+    );
+  }
+
   private assertNotCompleted(): void {
     if (this.props.status !== 'completed') return;
 
@@ -666,7 +775,8 @@ export class Reminder extends AggregateRoot<ReminderId> {
         status: 'completed',
         resolvedAt: at,
         dismissedReason: undefined,
-        resolutionCode: undefined
+        resolutionCode: undefined,
+        resolvedByEntry: undefined
       },
       actor,
       at
@@ -681,11 +791,18 @@ export class Reminder extends AggregateRoot<ReminderId> {
     const next = {
       ...this.props,
       ...changes,
+      changedByPerson: this.markAfterChangeBy(actor),
       metadata: Metadata.update(this.props.metadata, actor, at)
     };
 
     Reminder.assertInvariants(next);
     this.props = Object.freeze(next);
+  }
+
+  private markAfterChangeBy(actor: string): true | undefined {
+    return this.origin === 'system' && actor !== SYSTEM_ACTOR
+      ? true
+      : this.props.changedByPerson;
   }
 
   private static assertInvariants(props: ReminderProps): void {

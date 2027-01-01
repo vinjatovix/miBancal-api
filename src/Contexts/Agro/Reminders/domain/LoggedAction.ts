@@ -29,6 +29,9 @@ export type LoggedAction = {
 /** One entry of the log, which an id alone does not tell: it can be reused. */
 export type LoggedEntry = LoggedAction & { readonly id: string };
 
+/** What tells one entry from a later one recorded with its id. */
+export type LoggedEntryKey = Pick<LoggedEntry, 'id' | 'recordedAt'>;
+
 export type WorkedCrop = {
   readonly id: PlantInstanceId;
   readonly plantId: PlantId;

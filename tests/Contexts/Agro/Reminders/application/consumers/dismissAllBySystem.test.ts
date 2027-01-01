@@ -1,3 +1,4 @@
+import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { dismissAllBySystem } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/dismissAllBySystem.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import {
@@ -42,6 +43,32 @@ describe('dismissAllBySystem', () => {
         metadata: { ...before.metadata, updatedBy: 'system', updatedAt: AT }
       });
     }
+  });
+
+  it('links them to an entry of the log only when one dismisses them', async () => {
+    const entry = { id: randomCultivationLogEntryId(), recordedAt: AT };
+    const [byEntry, byTheBed] = [
+      ReminderMother.pendingForBed(),
+      ReminderMother.pendingForBed()
+    ];
+    stored(byEntry, byTheBed);
+
+    await dismissAllBySystem(
+      [byEntry],
+      'anomalyRecovered',
+      AT,
+      repository,
+      entry
+    );
+    await dismissAllBySystem([byTheBed], 'bedRemoved', AT, repository);
+
+    expect(repository.getStoredPrimitives(byEntry.id)).toHaveProperty(
+      'resolvedByEntry',
+      entry
+    );
+    expect(repository.getStoredPrimitives(byTheBed.id)).not.toHaveProperty(
+      'resolvedByEntry'
+    );
   });
 
   it('writes each reminder once, in order, from its state before the dismissal', async () => {

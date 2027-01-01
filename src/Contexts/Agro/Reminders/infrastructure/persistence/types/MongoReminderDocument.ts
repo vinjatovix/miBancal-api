@@ -29,6 +29,10 @@ export type MongoReminderDocument = {
   deferral?: NonNullable<ReminderPrimitives['deferral']>;
   resolutionCode?: NonNullable<ReminderPrimitives['resolutionCode']>;
   recordedEntryIds?: MongoUuid[];
+  /** The log entry that made the system close it. */
+  resolvedByEntry?: { id: MongoUuid; recordedAt: Date };
+  /** A person changed a reminder made by the system, whoever changed it last. */
+  changedByPerson?: true;
   metadata: ReminderPrimitives['metadata'];
   version: number;
 };

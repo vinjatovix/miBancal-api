@@ -94,6 +94,31 @@ describe('toReminderResponse', () => {
     expect(body).not.toHaveProperty('recordedEntryIds');
   });
 
+  it('does not tell that a person changed a plan of the system', () => {
+    const reminder = ReminderMother.systemFollowUp(randomReminderId());
+    reminder.complete(ReminderMother.ACTOR, ReminderMother.RESOLVED_AT);
+
+    const body = asJson(reminder);
+
+    expect(body).toMatchObject({ status: 'completed', origin: 'system' });
+    expect(body).not.toHaveProperty('changedByPerson');
+    expect(reminderResponseSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('does not tell which entry of the log closed it', () => {
+    const reminder = ReminderMother.pendingForBed();
+    reminder.completeBySystem(ReminderMother.SYSTEM_AT, {
+      id: randomCultivationLogEntryId(),
+      recordedAt: ReminderMother.RESOLVED_AT
+    });
+
+    const body = asJson(reminder);
+
+    expect(body).toMatchObject({ resolutionCode: 'actionLogged' });
+    expect(body).not.toHaveProperty('resolvedByEntry');
+    expect(reminderResponseSchema.safeParse(body).success).toBe(true);
+  });
+
   it('nests the audit metadata as ISO instants and carries the version', () => {
     const reminder = ReminderMother.withNotes('Use rain water');
     const { metadata } = reminder.toPrimitives();

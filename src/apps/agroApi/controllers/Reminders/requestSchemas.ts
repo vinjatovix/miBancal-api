@@ -212,6 +212,18 @@ export const completeReminderRequest = {
   body: completeReminderBody
 } satisfies RequestSchemas;
 
+export const getReminderCompletionRequest = {
+  params: reminderIdParams,
+  query: emptyQuery,
+  body: emptyBody
+} satisfies RequestSchemas;
+
+export const undoReminderCompletionRequest = {
+  params: reminderIdParams,
+  query: emptyQuery,
+  body: emptyBody
+} satisfies RequestSchemas;
+
 export const deleteReminderRequest = {
   params: reminderIdParams,
   query: emptyQuery,

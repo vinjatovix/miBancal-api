@@ -35,6 +35,7 @@ export const reminderPersistenceMapper: ReminderPersistenceMapper = {
       plantInstanceIds,
       cause,
       recordedEntryIds,
+      resolvedByEntry,
       ...fields
     } = document;
 
@@ -49,6 +50,12 @@ export const reminderPersistenceMapper: ReminderPersistenceMapper = {
       ...(cause !== undefined && { cause: causeFromMongo(cause) }),
       ...(recordedEntryIds !== undefined && {
         recordedEntryIds: recordedEntryIds.map((id) => fromMongoId(id))
+      }),
+      ...(resolvedByEntry !== undefined && {
+        resolvedByEntry: {
+          id: fromMongoId(resolvedByEntry.id),
+          recordedAt: resolvedByEntry.recordedAt
+        }
       })
     });
   },
@@ -61,6 +68,7 @@ export const reminderPersistenceMapper: ReminderPersistenceMapper = {
       plantInstanceIds,
       cause,
       recordedEntryIds,
+      resolvedByEntry,
       ...fields
     } = reminder.toPrimitives();
 
@@ -74,6 +82,12 @@ export const reminderPersistenceMapper: ReminderPersistenceMapper = {
       ...(cause !== undefined && { cause: causeToMongo(cause) }),
       ...(recordedEntryIds !== undefined && {
         recordedEntryIds: recordedEntryIds.map((id) => toMongoId(id))
+      }),
+      ...(resolvedByEntry !== undefined && {
+        resolvedByEntry: {
+          id: toMongoId(resolvedByEntry.id),
+          recordedAt: resolvedByEntry.recordedAt
+        }
       }),
       ...fields
     };

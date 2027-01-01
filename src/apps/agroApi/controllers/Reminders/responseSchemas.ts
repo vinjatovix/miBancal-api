@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
+import { COMPLETION_UNDO_STATES } from '../../../../Contexts/Agro/Reminders/application/useCases/GetReminderCompletion.js';
 import { REMINDER_ORIGINS } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderOrigin.js';
 import { REMINDER_SCOPES } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderScope.js';
 import { REMINDER_STATUSES } from '../../../../Contexts/Agro/Reminders/domain/entities/types/ReminderStatus.js';
@@ -77,4 +78,9 @@ export const completedReminderResponseSchema = z.strictObject({
     .min(1)
     .max(MAX_HARVESTED_SPECIES),
   nextReminders: z.array(reminderResponseSchema)
+});
+
+export const reminderCompletionResponseSchema = z.strictObject({
+  undo: z.enum(COMPLETION_UNDO_STATES),
+  entries: z.array(cultivationLogEntryResponseSchema).max(MAX_HARVESTED_SPECIES)
 });

@@ -157,4 +157,27 @@ describe('LoggedWorkSettlement', () => {
     expect(await isDayNoted('watering', entry)).toBe(true);
     expect(await ledger.hasReactedTo(entry)).toBe(true);
   });
+
+  describe('only noting the work', () => {
+    it('notes the day and the entry of a watering and plans nothing', async () => {
+      growsCropWateredWeekly();
+      const entry = logged('watering');
+      expect(await ledger.hasReactedTo(entry)).toBe(false);
+
+      await settlement.note(entry);
+
+      expect(await isDayNoted('watering', entry)).toBe(true);
+      expect(await ledger.hasReactedTo(entry)).toBe(true);
+      reminderRepository.assertNothingCreated();
+    });
+
+    it('notes only the day of a pruning', async () => {
+      const entry = logged('pruning');
+
+      await settlement.note(entry);
+
+      expect(await isDayNoted('pruning', entry)).toBe(true);
+      expect(await ledger.hasReactedTo(entry)).toBe(false);
+    });
+  });
 });

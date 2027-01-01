@@ -98,7 +98,13 @@ When(
 When(
   'I send a PUT {role} request to {string} with body',
   function (this: AgroWorld, role: Role, route: string, body: string) {
-    prepareRequest(this, { method: 'PUT', route, role, body });
+    prepareRequest(this, {
+      method: 'PUT',
+      route,
+      role,
+      body,
+      conditional: true
+    });
   }
 );
 

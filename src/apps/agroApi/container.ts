@@ -37,7 +37,12 @@ import { LoggedWorkLedger } from '../../Contexts/Agro/Reminders/application/serv
 import { LoggedWorkReader } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import { LoggedWorkSettlement } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
+import { PlannedWorkRecorder } from '../../Contexts/Agro/Reminders/application/services/PlannedWorkRecorder.js';
+import { RecordedCompletion } from '../../Contexts/Agro/Reminders/application/services/RecordedCompletion.js';
+import { ReminderReopener } from '../../Contexts/Agro/Reminders/application/services/ReminderReopener.js';
+import { RemindersClosedByEntry } from '../../Contexts/Agro/Reminders/application/services/RemindersClosedByEntry.js';
 import { RemindersFollowCrops } from '../../Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
+import { UntouchedFollowUps } from '../../Contexts/Agro/Reminders/application/services/UntouchedFollowUps.js';
 import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { seedLotPersistenceMapper } from '../../Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
 import { OutlookSiteWeatherReader } from '../../Contexts/Agro/shared/infrastructure/weather/OutlookSiteWeatherReader.js';
@@ -142,6 +147,12 @@ export function buildExplicitRegistrations({
     loggedWorkLedger: asClass(LoggedWorkLedger).singleton(),
     nextWateringPlanner: asClass(NextWateringPlanner).singleton(),
     loggedWorkSettlement: asClass(LoggedWorkSettlement).singleton(),
+    plannedWorkRecorder: asClass(PlannedWorkRecorder).singleton(),
+    reminderReopener: asClass(ReminderReopener).singleton(),
+    recordedCompletion: asClass(RecordedCompletion).singleton(),
+    untouchedFollowUps: asClass(UntouchedFollowUps).singleton(),
+    remindersClosedByEntry: asClass(RemindersClosedByEntry).singleton(),
+    entryDeletionFollower: aliasTo('remindersClosedByEntry'),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
     affectedPlantsReader: aliasTo('plantReadRepository'),
     familySummaryReader: aliasTo('familyReadRepository'),
