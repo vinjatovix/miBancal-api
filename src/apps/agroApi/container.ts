@@ -14,6 +14,7 @@ import type { Db, MongoClient } from 'mongodb';
 import { anomalyPersistenceMapper } from '../../Contexts/Agro/Anomalies/mappers/anomalyPersistenceMapper.js';
 import { bedPersistenceMapper } from '../../Contexts/Agro/Beds/mappers/bedPersistenceMapper.js';
 import { userBookmarksPersistenceMapper } from '../../Contexts/Agro/Bookmarks/mappers/userBookmarksPersistenceMapper.js';
+import { LogEntryComposer } from '../../Contexts/Agro/CultivationLogs/application/services/LogEntryComposer.js';
 import { RecordCropMoves } from '../../Contexts/Agro/CultivationLogs/application/services/RecordCropMoves.js';
 import { RecordCropStarts } from '../../Contexts/Agro/CultivationLogs/application/services/RecordCropStarts.js';
 import { RecordHandover } from '../../Contexts/Agro/CultivationLogs/application/services/RecordHandover.js';
@@ -32,6 +33,10 @@ import { plantLikePersistenceMapper } from '../../Contexts/Agro/PlantLikes/mappe
 import { CompanionEvaluationService } from '../../Contexts/Agro/PlantRelations/domain/services/CompanionEvaluationService.js';
 import { plantRelationPersistenceMapper } from '../../Contexts/Agro/PlantRelations/mappers/plantRelationPersistenceMapper.js';
 import { plantPersistenceMapper } from '../../Contexts/Agro/Plants/mappers/plantPersistenceMapper.js';
+import { LoggedWorkLedger } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
+import { LoggedWorkReader } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
+import { NextWateringPlanner } from '../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import { RemindersFollowCrops } from '../../Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import { reminderPersistenceMapper } from '../../Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
 import { seedLotPersistenceMapper } from '../../Contexts/Agro/SeedLots/mappers/seedLotPersistenceMapper.js';
@@ -55,6 +60,7 @@ import {
 } from '../../Contexts/shared/infrastructure/eventBus/index.js';
 import { createMailer } from '../../Contexts/shared/infrastructure/mailer/index.js';
 import { MongoOutboxRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoOutboxRepository.js';
+import { MongoProcessedEventsRepository } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoProcessedEventsRepository.js';
 import { MongoUnitOfWork } from '../../Contexts/shared/infrastructure/persistence/mongo/MongoUnitOfWork.js';
 import {
   agroMeter,
@@ -128,6 +134,14 @@ export function buildExplicitRegistrations({
     handoverLog: asClass(RecordHandover).singleton(),
     cropStartLog: asClass(RecordCropStarts).singleton(),
     thinningLog: asClass(RecordThinnings).singleton(),
+    logEntryComposer: asClass(LogEntryComposer).singleton(),
+    processedEventsRepository: asClass(
+      MongoProcessedEventsRepository
+    ).singleton(),
+    loggedWorkReader: asClass(LoggedWorkReader).singleton(),
+    loggedWorkLedger: asClass(LoggedWorkLedger).singleton(),
+    nextWateringPlanner: asClass(NextWateringPlanner).singleton(),
+    loggedWorkSettlement: asClass(LoggedWorkSettlement).singleton(),
     unitOfWork: asClass(MongoUnitOfWork).singleton(),
     affectedPlantsReader: aliasTo('plantReadRepository'),
     familySummaryReader: aliasTo('familyReadRepository'),

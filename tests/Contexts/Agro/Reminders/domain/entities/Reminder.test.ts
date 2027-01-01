@@ -1,4 +1,5 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderPrimitives } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
@@ -520,6 +521,115 @@ describe('Reminder', () => {
 
       expect(reminder.metadata.updatedAt).toEqual(AT);
       expect(reminder.metadata.updatedBy).toBe(ACTOR);
+    });
+  });
+
+  describe('completing with the work recorded in the log', () => {
+    const entryIds = [
+      randomCultivationLogEntryId(),
+      randomCultivationLogEntryId()
+    ];
+    const LATER = new Date('2026-12-07T09:30:00.000Z');
+
+    const completedWithWork = (): Reminder => {
+      const reminder = ReminderMother.pendingForBed();
+      reminder.completeWithWork(entryIds, ACTOR, AT);
+
+      return reminder;
+    };
+
+    it.each([
+      ['pending', () => ReminderMother.pendingForBed()],
+      ['dismissed', () => ReminderMother.dismissedWithReason('rain')],
+      [
+        'dismissed by the system',
+        () => ReminderMother.dismissedBySystem('anomalyRecovered')
+      ]
+    ])(
+      'should complete a %s reminder and keep its entries',
+      (_label, build) => {
+        const reminder = build();
+
+        reminder.completeWithWork(entryIds, ACTOR, AT);
+
+        const primitives = reminder.toPrimitives();
+        expect(primitives).toMatchObject({
+          status: 'completed',
+          resolvedAt: AT,
+          recordedEntryIds: entryIds,
+          metadata: { updatedBy: ACTOR, updatedAt: AT }
+        });
+        expect(primitives).not.toHaveProperty('dismissedReason');
+        expect(primitives).not.toHaveProperty('resolutionCode');
+      }
+    );
+
+    it('should refuse a reminder already completed and leave it as it was', () => {
+      const reminder = ReminderMother.completed();
+      const before = reminder.toPrimitives();
+
+      expect(() => {
+        reminder.completeWithWork(entryIds, ACTOR, AT);
+      }).toThrow(DomainConflictException);
+      expect(reminder.toPrimitives()).toEqual(before);
+    });
+
+    it('should change nothing when it is completed again by its status', () => {
+      const reminder = completedWithWork();
+      const before = reminder.toPrimitives();
+
+      reminder.revise({ status: 'completed' }, 'someone-else', LATER);
+
+      expect(reminder.toPrimitives()).toEqual(before);
+    });
+
+    it('should keep no entries when it is completed by its status only', () => {
+      const reminder = ReminderMother.pendingForBed();
+
+      reminder.complete(ACTOR, AT);
+
+      expect(reminder.toPrimitives()).not.toHaveProperty('recordedEntryIds');
+    });
+
+    it.each(['pending', 'dismissed'] as const)(
+      'should forget its entries when it becomes %s',
+      (status) => {
+        const reminder = completedWithWork();
+
+        reminder.revise({ status }, ACTOR, LATER);
+
+        expect(reminder.status).toBe(status);
+        expect(reminder.toPrimitives()).not.toHaveProperty('recordedEntryIds');
+      }
+    );
+
+    it('should read a pending reminder without the entries left in it', () => {
+      const reminder = ReminderMother.pendingForBed({
+        recordedEntryIds: entryIds
+      });
+
+      expect(reminder.toPrimitives()).not.toHaveProperty('recordedEntryIds');
+    });
+
+    it.each([
+      ['it is completed', ReminderMother.completed(), 'watering'],
+      ['its type is another', ReminderMother.ofType('pruning'), 'watering']
+    ] as const)(
+      'should refuse to record its work when %s',
+      (_label, reminder, type) => {
+        expect(() => {
+          reminder.assertAwaitsWork(type);
+        }).toThrow(DomainConflictException);
+      }
+    );
+
+    it.each([
+      ReminderMother.ofType('pruning'),
+      ReminderMother.dismissed({ type: 'pruning' })
+    ])('should accept the work of its type while $status', (reminder) => {
+      expect(() => {
+        reminder.assertAwaitsWork('pruning');
+      }).not.toThrow();
     });
   });
 

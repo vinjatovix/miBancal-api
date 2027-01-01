@@ -1,6 +1,7 @@
 import type { Router } from 'express';
 
 import {
+  completeReminderRequest,
   createReminderRequest,
   deleteReminderRequest,
   getReminderByIdRequest,
@@ -46,6 +47,14 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     requireIfMatch,
     validateRequest(updateReminderRequest),
     reminderApiInvoker('updateReminder')
+  );
+
+  router.post(
+    `${prefix}/:id/completion`,
+    auth,
+    requireIfMatch,
+    validateRequest(completeReminderRequest),
+    reminderApiInvoker('completeReminder')
   );
 
   router.delete(

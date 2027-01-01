@@ -42,6 +42,7 @@ import { DismissRemindersOnCropRemovedConsumer } from '../../Contexts/Agro/Remin
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import { RemindersFollowCrops } from '../../Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import type { ReminderRepository } from '../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
@@ -253,6 +254,7 @@ export function createConsumerContainer({
     loggedWorkReader: asClass(LoggedWorkReader).singleton(),
     loggedWorkLedger: asClass(LoggedWorkLedger).singleton(),
     nextWateringPlanner: asClass(NextWateringPlanner).singleton(),
+    loggedWorkSettlement: asClass(LoggedWorkSettlement).singleton(),
     updateRemindersOnWorkLoggedConsumer: asClass(
       UpdateRemindersOnWorkLoggedConsumer
     ).singleton(),

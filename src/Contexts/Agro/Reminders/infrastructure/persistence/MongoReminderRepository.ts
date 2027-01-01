@@ -26,6 +26,8 @@ export type MongoReminderRepositoryDependencies = {
   reminderPersistenceMapper: ReminderPersistenceMapper;
 };
 
+const ID_LIST_FIELDS = ['plantInstanceIds', 'recordedEntryIds'] as const;
+
 const NO_PAGINATION: PaginationParams = { page: 1, limit: 1 };
 
 // Reminders due on the same day keep a stable order across pages: `_id`
@@ -133,10 +135,11 @@ export class MongoReminderRepository
       patch.set.bedId = toMongoId(patch.set.bedId);
     }
 
-    if (Array.isArray(patch.set.plantInstanceIds)) {
-      patch.set.plantInstanceIds = (patch.set.plantInstanceIds as string[]).map(
-        (id) => toMongoId(id)
-      );
+    for (const field of ID_LIST_FIELDS) {
+      const ids = patch.set[field];
+      if (Array.isArray(ids)) {
+        patch.set[field] = (ids as string[]).map((id) => toMongoId(id));
+      }
     }
 
     return patch;

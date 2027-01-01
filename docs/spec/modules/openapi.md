@@ -324,7 +324,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 - GET /api/v1/cultivation-log-entries
 - GET /api/v1/cultivation-log-entries/:id
 - DELETE /api/v1/cultivation-log-entries/:id (no `If-Match`)
-- Reminders endpoints (`/api/v1/reminders`): POST, GET, GET /:id, PATCH /:id, DELETE /:id. A reminder is completed or dismissed with `PATCH`
+- Reminders endpoints (`/api/v1/reminders`): POST, GET, GET /:id, PATCH /:id, DELETE /:id, and POST /:id/completion. `PATCH` completes or dismisses a reminder and records nothing. `POST /:id/completion` (`If-Match`, answer without `ETag`) completes it and records its work
 
 #### Query parameters
 
@@ -343,6 +343,7 @@ Crop dates ([Iteration 74](../../roadmap.md#iteration-74-seedbeds-as-beds-and-ex
 - the request of a `transplant` is always about one crop: it requires `plantInstanceId` and has no `bedId`. Its entry holds the destination as `bedId`, and is about one crop (`instance`) or several of one species (`crops`), as the application writes it from a move ([Iteration 72i](../../roadmap.md#iteration-72i-one-log-entry-for-the-plants-transplanted-together))
 - `POST` and the read by id send `ETag` with the instant of recording in milliseconds. It gains `-<version>` when updated (such as a sowing or a planting whose crops changed, or author erasure), and an entry with a hidden side has no tag. A matching `If-None-Match` on the read by id answers `304`
 - scope `crops` ([Iteration 72d](../../roadmap.md#iteration-72d-log-entries-for-a-set-of-crops), [Iteration 72f](../../roadmap.md#iteration-72f-more-kinds-of-work)): the requests of every type but `transplant` accept `bedId` with `plantInstanceIds` (1 to 1000 UUIDs, `uniqueItems`), and their entries hold `plantInstanceIds` exactly with that scope. The entries of `sowing`, `seedlingPlanting`, `thinning` and `prickingOut` have only this scope, also for one crop. The transplant entries have the scopes `instance` and `crops`, and the handover entries `bed` and `instance`. `plantInstanceId` of the filter also finds the sets that hold the crop. The refusals and their keys are in [cultivation-logs.md](cultivation-logs.md) §4.1
+- **Completion of a reminder** ([Iteration 80b](../../roadmap.md#iteration-80b-completing-a-reminder-records-the-work), [reminders.md §3.3.1](reminders.md#331-completing-a-reminder-with-its-work)): `CompleteReminderRequest` is a `oneOf` of nine schemas with `type` as discriminator (`CompleteWateringReminderRequest`…), one for each type that records work. Their `details` are the schemas of the log, and a harvest has `harvests` (1 to 50 `ReminderSpeciesHarvest`). `date` is a `ReminderWorkDay`. `CompletedReminder` holds `reminder`, `entries` (1 to 50 `CultivationLogEntry`) and `nextReminders`
 - **Agenda / Reminders schemas**: `ReminderType` has 14 types (7 new: `weeding`, `mulching`, `staking`, `soilPreparation`, `thinning`, `prickingOut`, `sowing`). A `sowing` accepts only the scope `bed`: with crops it answers `400`, on `scope` in a `POST` and on `type` in a `PATCH`. The others accept `bed` and `crops`. A `thinning` can stay pending with crops already removed ([reminders.md §6](reminders.md#6-cascading-invalidation-rules))
 
 #### Schemas shared with the personal data export `[DELIVERED (Iteration 70, 72f)]`

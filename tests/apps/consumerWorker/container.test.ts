@@ -26,6 +26,7 @@ import { DismissRemindersOnCropRemovedConsumer } from '../../../src/Contexts/Agr
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import { MongoReminderRepository } from '../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { MongoAuthRepository } from '../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
@@ -368,6 +369,9 @@ describe('createConsumerContainer', () => {
     );
     expect(container.resolve('nextWateringPlanner')).toBeInstanceOf(
       NextWateringPlanner
+    );
+    expect(container.resolve('loggedWorkSettlement')).toBeInstanceOf(
+      LoggedWorkSettlement
     );
     expect(
       container.resolve('updateRemindersOnWorkLoggedConsumer')

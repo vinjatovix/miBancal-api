@@ -1,5 +1,6 @@
 import { makeInvoker } from 'awilix-express';
 
+import type { CompleteReminderController } from '../../controllers/Reminders/CompleteReminderController.js';
 import type { CreateReminderController } from '../../controllers/Reminders/CreateReminderController.js';
 import type { DeleteReminderController } from '../../controllers/Reminders/DeleteReminderController.js';
 import type { GetReminderByIdController } from '../../controllers/Reminders/GetReminderByIdController.js';
@@ -11,18 +12,21 @@ const api = ({
   listRemindersController,
   getReminderByIdController,
   updateReminderController,
+  completeReminderController,
   deleteReminderController
 }: {
   createReminderController: CreateReminderController;
   listRemindersController: ListRemindersController;
   getReminderByIdController: GetReminderByIdController;
   updateReminderController: UpdateReminderController;
+  completeReminderController: CompleteReminderController;
   deleteReminderController: DeleteReminderController;
 }) => ({
   createReminder: createReminderController.run,
   listReminders: listRemindersController.run,
   getReminderById: getReminderByIdController.run,
   updateReminder: updateReminderController.run,
+  completeReminder: completeReminderController.run,
   deleteReminder: deleteReminderController.run
 });
 

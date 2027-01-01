@@ -24,6 +24,7 @@ import type { DismissRemindersOnCropRemovedConsumer } from '../../../Contexts/Ag
 import type { UpdateRemindersOnWorkLoggedConsumer } from '../../../Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import type { LoggedWorkLedger } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import type { LoggedWorkReader } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import type { LoggedWorkSettlement } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import type { NextWateringPlanner } from '../../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { RemindersFollowCrops } from '../../../Contexts/Agro/Reminders/application/services/RemindersFollowCrops.js';
 import type { ReminderRepository } from '../../../Contexts/Agro/Reminders/domain/repositories/interfaces/ReminderRepository.js';
@@ -98,6 +99,7 @@ export type ConsumerContainerCradle = {
   loggedWorkReader: LoggedWorkReader;
   loggedWorkLedger: LoggedWorkLedger;
   nextWateringPlanner: NextWateringPlanner;
+  loggedWorkSettlement: LoggedWorkSettlement;
   updateRemindersOnWorkLoggedConsumer: UpdateRemindersOnWorkLoggedConsumer;
   locationContentsCascade: LocationContentsCascade;
   deleteContentsOnLocationDeletedConsumer: DeleteContentsOnLocationDeletedConsumer;

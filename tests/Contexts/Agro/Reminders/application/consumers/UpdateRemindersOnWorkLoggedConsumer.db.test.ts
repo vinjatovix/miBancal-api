@@ -32,6 +32,7 @@ import { DismissRemindersOnCropRemovedConsumer } from '../../../../../../src/Con
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { REMINDER_TYPES } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
@@ -158,10 +159,13 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       cultivationLogEntryRepository,
       loggedWorkReader: new LoggedWorkReader(shared),
       loggedWorkLedger,
-      nextWateringPlanner: new NextWateringPlanner({
-        ...shared,
-        plantRepository,
-        loggedWorkLedger
+      loggedWorkSettlement: new LoggedWorkSettlement({
+        loggedWorkLedger,
+        nextWateringPlanner: new NextWateringPlanner({
+          ...shared,
+          plantRepository,
+          loggedWorkLedger
+        })
       })
     });
     bedDeleted = new DismissRemindersOnBedDeletedConsumer(shared);

@@ -28,6 +28,7 @@ export type MongoReminderDocument = {
   cause?: MongoReminderCause;
   deferral?: NonNullable<ReminderPrimitives['deferral']>;
   resolutionCode?: NonNullable<ReminderPrimitives['resolutionCode']>;
+  recordedEntryIds?: MongoUuid[];
   metadata: ReminderPrimitives['metadata'];
   version: number;
 };

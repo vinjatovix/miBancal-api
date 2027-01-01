@@ -1,5 +1,9 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
+import {
+  LogEntryComposer,
+  type LogEntryComposerDependencies
+} from '../../../../../../src/Contexts/Agro/CultivationLogs/application/services/LogEntryComposer.js';
 import { RecordCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { RecordCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/RecordCultivationLogEntryInput.js';
 import type { CultivationLogType } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
@@ -67,23 +71,39 @@ describe('RecordCultivationLogEntry', () => {
     publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
     eventBus = { publish, subscribe: jest.fn() };
     unitOfWork = new UnitOfWorkMock();
-    useCase = new RecordCultivationLogEntry({
-      cultivationLogEntryRepository,
+    useCase = useCaseIn({
       bedRepository,
       locationRepository,
       gardenAccess: gardenAccessOver({
         bedRepository,
         locationRepository,
         plantInstanceRepository
+      })
+    });
+  });
+
+  const useCaseIn = ({
+    bedRepository: beds,
+    locationRepository: locations,
+    gardenAccess
+  }: Pick<
+    LogEntryComposerDependencies,
+    'bedRepository' | 'locationRepository' | 'gardenAccess'
+  >): RecordCultivationLogEntry =>
+    new RecordCultivationLogEntry({
+      cultivationLogEntryRepository,
+      logEntryComposer: new LogEntryComposer({
+        bedRepository: beds,
+        locationRepository: locations,
+        gardenAccess,
+        plantRepository,
+        gardenInputRepository,
+        anomalyRepository
       }),
-      plantRepository,
-      gardenInputRepository,
-      anomalyRepository,
       eventBus,
       unitOfWork,
       clock: () => NOW
     });
-  });
 
   const ownedBed = (): Bed => {
     const bed = BedFactory.create();
@@ -549,18 +569,7 @@ describe('RecordCultivationLogEntry', () => {
     beforeEach(() => {
       garden = new SharedGarden();
       bed = garden.addBed(garden.shared);
-      useCase = new RecordCultivationLogEntry({
-        cultivationLogEntryRepository,
-        bedRepository: garden.bedRepository,
-        locationRepository: garden.locationRepository,
-        gardenAccess: garden.gardenAccess,
-        plantRepository,
-        gardenInputRepository,
-        anomalyRepository,
-        eventBus,
-        unitOfWork,
-        clock: () => NOW
-      });
+      useCase = useCaseIn(garden);
     });
 
     const onCrops = (
@@ -952,18 +961,7 @@ describe('RecordCultivationLogEntry', () => {
       garden = new SharedGarden();
       sharedBed = garden.addBed(garden.shared);
       unsharedBed = garden.addBed(garden.unshared);
-      useCase = new RecordCultivationLogEntry({
-        cultivationLogEntryRepository,
-        bedRepository: garden.bedRepository,
-        locationRepository: garden.locationRepository,
-        gardenAccess: garden.gardenAccess,
-        plantRepository,
-        gardenInputRepository,
-        anomalyRepository,
-        eventBus,
-        unitOfWork,
-        clock: () => NOW
-      });
+      useCase = useCaseIn(garden);
     });
 
     const asEditor = (

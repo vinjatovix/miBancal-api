@@ -1,3 +1,4 @@
+import { randomCultivationLogEntryId } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
@@ -35,6 +36,23 @@ describe('reminderPersistenceMapper', () => {
     ).toEqual(ids);
   });
 
+  it('should store the entries of its work as UUID binaries and read them back', () => {
+    const recordedEntryIds = [
+      randomCultivationLogEntryId(),
+      randomCultivationLogEntryId()
+    ];
+    const reminder = ReminderMother.completed({ recordedEntryIds });
+
+    const document = reminderPersistenceMapper.toMongoDocument(reminder);
+
+    expect(document.recordedEntryIds).toEqual(
+      recordedEntryIds.map((id) => toMongoId(id))
+    );
+    expect(
+      reminderPersistenceMapper.fromMongoDocument(document).toPrimitives()
+    ).toEqual(reminder.toPrimitives());
+  });
+
   it('should leave absent optional fields out of a bed reminder document', () => {
     const document = reminderPersistenceMapper.toMongoDocument(
       ReminderMother.pendingForBed()
@@ -50,6 +68,7 @@ describe('reminderPersistenceMapper', () => {
     expect(document).not.toHaveProperty('cause');
     expect(document).not.toHaveProperty('deferral');
     expect(document).not.toHaveProperty('resolutionCode');
+    expect(document).not.toHaveProperty('recordedEntryIds');
   });
 
   it('should store who made the reminder', () => {
