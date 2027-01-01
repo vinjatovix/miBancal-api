@@ -430,6 +430,10 @@ OpenAPI MUST define:
 
 A path or method the API does not serve (the root `/` included, `OPTIONS` excluded) MUST answer `404` with the `ApiErrorResponse` body `{ "message": "Not found" }` and a JSON content type, never an HTML page or a text that names the framework. This rule is stated here and is not listed per path in `openapi.yaml`, because unknown paths cannot be listed there. A method that a real path does not accept (for example `PATCH` on a cultivation log entry) MUST answer the same `404`, not `405`.
 
+After 10 such requests from one address in 15 minutes, the API MUST answer `429` with the `ApiErrorResponse` body to that address until the window ends, on every path. A request with an `Origin` of the web application, and the reading of `/api/v1/health`, `/favicon.ico` and `/robots.txt`, neither count nor are refused. The limit is described in [observability-pipeline.md](observability-pipeline.md).
+
+Under `/docs`, the API MUST serve only the documentation, and only to `GET` and `HEAD`: `/docs/` (`/docs` redirects to it), `swagger-ui.css`, `swagger-ui.css.map`, `swagger-ui-bundle.js`, `swagger-ui-standalone-preset.js`, `swagger-ui-init.js`, `favicon-32x32.png` and `favicon-16x16.png`. Any other path there is a path that the API does not serve.
+
 ---
 
 ### 7.1 Validation error behavior (Validation & Error Contract alignment)

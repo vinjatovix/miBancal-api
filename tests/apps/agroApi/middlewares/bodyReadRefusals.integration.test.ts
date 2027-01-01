@@ -253,9 +253,10 @@ const buildApp = (
 
 const mountRealIntake = (app: Express): void =>
   mountRequestIntake(app, {
-    allowedOrigins: '',
+    allowedOrigins: [],
     jsonBodyLimit: BODY_LIMIT_BYTES,
     formBodyLimit: BODY_LIMIT_BYTES,
+    refuseSweeper: (_req, _res, next) => next(),
     limiter: (_req, _res, next) => next()
   });
 

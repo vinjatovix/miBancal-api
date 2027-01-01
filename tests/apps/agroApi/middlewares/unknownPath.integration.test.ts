@@ -22,6 +22,7 @@ import {
   buildRecordingLogger,
   type RecordingLogger
 } from './fixtures/requestLoggerFakes.js';
+import { expectUnknownPathAnswer } from './fixtures/unknownPathAnswer.js';
 
 const DURATION_METRIC = 'http.server.request.duration';
 const BODY_LIMIT_BYTES = 1024;
@@ -76,12 +77,6 @@ const buildApp = (rateLimitMax = DEFAULT_RATE_LIMIT_MAX): TestApp => {
   app.use(errorHandler({ logger }));
 
   return { app, metrics, logger, handlerCalls };
-};
-
-const expectUnknownPathAnswer = (response: request.Response): void => {
-  expect(response.status).toBe(httpStatus.NOT_FOUND);
-  expect(response.headers['content-type']).toMatch(/^application\/json/);
-  expect(response.body).toStrictEqual({ message: UNKNOWN_PATH_MESSAGE });
 };
 
 const collectPoints = async (

@@ -49,9 +49,10 @@ const buildApp = ({
 }: IntakeSetup): Express => {
   const app = express();
   mountRequestIntake(app, {
-    allowedOrigins: `${ALLOWED_ORIGIN}, ${OTHER_ALLOWED_ORIGIN}`,
+    allowedOrigins: [ALLOWED_ORIGIN, OTHER_ALLOWED_ORIGIN],
     jsonBodyLimit,
     formBodyLimit,
+    refuseSweeper: (_req, _res, next) => next(),
     ...limiting
   });
   app.post('/echo', (_req, res) => {

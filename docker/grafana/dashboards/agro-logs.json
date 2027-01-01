@@ -1055,7 +1055,7 @@
       "id": 23,
       "type": "timeseries",
       "title": "Scanning (unmatched paths, 404)",
-      "description": "Requests for paths no route matches, answered 404: background scanning of the internet. Act only on a sudden change of baseline.",
+      "description": "Requests for paths no route matches, answered 404: background scanning of the internet. Each sweep leaves about 10 entries for each window, because the API then refuses the address without a request log. The whole volume is in the request metric, with the route unmatched. Act only on a sudden change of baseline.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
@@ -1112,7 +1112,7 @@
       "id": 25,
       "type": "timeseries",
       "title": "Rate limits reached",
-      "description": "One entry per limiter, client and window in each replica. A global refusal leaves no request log, so this is its only trace with an address.",
+      "description": "One entry per limiter, client and window in each replica. A global or unknownPath refusal leaves no request log, so this is its only trace with an address. Each sweep leaves about 10 entries for each window, because the API then refuses the address without a request log. The whole volume is in the request metric, with the route unmatched.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
