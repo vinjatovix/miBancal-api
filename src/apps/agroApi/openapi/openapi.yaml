@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: MiBancal API
-  version: 2.3.1
+  version: 2.4.0
   description: API for managing plants and user authentication in the MiBancal application.
   termsOfService: http://example.com/terms/
   contact:
@@ -1491,8 +1491,7 @@ paths:
             format: uuid
         - in: query
           name: filter[locationId][eq]
-          description: >-
-            Canonical syntax of `filter[locationId]`, with the same result.
+          description: Canonical syntax of `filter[locationId]`, with the same result.
           schema:
             type: string
             format: uuid
@@ -2163,31 +2162,30 @@ paths:
       summary: Pest and disease outlook of a location and the crops it threatens
       description: >
         For the owner and the editors of the location, with the same content.
-        Lists every active pest whose sheet holds an
-        emergence model, with the degree days accumulated at the site since the
-        model's count-from day in the current season and, for each flight of the
-        season, its state and, for each of its thresholds, the day it was
-        reached or when it is expected. Computed on each read from the site's
-        outdoor weather (stored days, the 16-day forecast, then the site's
-        typical temperatures ±1.5 °C, up to one year). It also reads the
-        location's living crops (active, neither harvested nor dead, in beds
-        that are not deleted) and their plants' anomaly lists: each entry lists
-        the crops whose plant names that anomaly, the remedies to apply and an
-        attention level. Every modelled anomaly is listed even when it affects
-        no crop, and the attention depends on the weather only. Orientative:
-        present dates as "start watching". A location without coordinates
-        answers `unavailable`. Never carries an ETag: its content changes with
-        the weather while the location's version does not. The first read for a
-        site whose forecast is not cached takes as long as a forecast request.
-        It also lists every active disease and pest with a risk season, with
-        each day of the 7 completed days before `asOf` and of the forecast from
-        `asOf` (up to 16 days) marked in season or not; for sheets with
-        infection criteria, each day is also marked `met`, `notMet` or
-        `withoutWeather`, and the infection events are listed. Past and forecast
-        days are judged on the same measures: the daily temperatures, the hours
-        of relative humidity of at least 90 % and the daily precipitation.
-        Present `watch` as "in season: inspect", and an event as "infection
-        conditions".
+        Lists every active pest whose sheet holds an emergence model, with the
+        degree days accumulated at the site since the model's count-from day in
+        the current season and, for each flight of the season, its state and,
+        for each of its thresholds, the day it was reached or when it is
+        expected. Computed on each read from the site's outdoor weather (stored
+        days, the 16-day forecast, then the site's typical temperatures ±1.5 °C,
+        up to one year). It also reads the location's living crops (active,
+        neither harvested nor dead, in beds that are not deleted) and their
+        plants' anomaly lists: each entry lists the crops whose plant names that
+        anomaly, the remedies to apply and an attention level. Every modelled
+        anomaly is listed even when it affects no crop, and the attention
+        depends on the weather only. Orientative: present dates as "start
+        watching". A location without coordinates answers `unavailable`. Never
+        carries an ETag: its content changes with the weather while the
+        location's version does not. The first read for a site whose forecast is
+        not cached takes as long as a forecast request. It also lists every
+        active disease and pest with a risk season, with each day of the 7
+        completed days before `asOf` and of the forecast from `asOf` (up to 16
+        days) marked in season or not; for sheets with infection criteria, each
+        day is also marked `met`, `notMet` or `withoutWeather`, and the
+        infection events are listed. Past and forecast days are judged on the
+        same measures: the daily temperatures, the hours of relative humidity of
+        at least 90 % and the daily precipitation. Present `watch` as "in
+        season: inspect", and an event as "infection conditions".
       security:
         - bearerAuth: []
       parameters:
@@ -2223,28 +2221,29 @@ paths:
       description: >
         For the authenticated user. Lists every location that they own or that
         is shared with them and is not deleted; `permission` tells which. Own
-        and shared ones come together, ordered by name (case and accents ignored), then by id,
-        including locations with nothing to report. For each location with
-        coordinates it gives how many distinct anomalies of its anomaly outlook
-        (`GET /api/v1/locations/{id}/anomaly-outlook`) have attention `now` and
-        how many `soon`, counting only outlook entries whose `affectedCrops` is
-        not empty. An anomaly that appears both as an emergence window and as a
-        weather-risk entry counts once, at the most urgent level among its
-        entries with affected crops. The counts are computed with the same rules
-        and data as the outlook read at the same moment, so they always agree;
-        the detail (which anomalies, which crops, which remedies) is in each
-        location's outlook. A location without coordinates is `unavailable` with
-        the outlook's reason and adds nothing to the totals: never present it as
-        "no risk". Clients treat an unknown `status` or `reason` as unavailable;
-        these lists may grow without a new version. This is a computed read of
-        the user's workspace, bounded by their few locations, not a listing of a
-        stored resource: it takes no `filter`, `sort` or `pagination` and
-        answers one object, not `{ data, pagination }`. Never carries an ETag:
-        its content changes with the weather. Locations in the same weather cell
-        share one weather read. The first read for a cell whose forecast is not
-        cached takes as long as a forecast request; a weather provider failure
-        does not fail the request, each location then counts with the weather
-        that is available, as its outlook would.
+        and shared ones come together, ordered by name (case and accents
+        ignored), then by id, including locations with nothing to report. For
+        each location with coordinates it gives how many distinct anomalies of
+        its anomaly outlook (`GET /api/v1/locations/{id}/anomaly-outlook`) have
+        attention `now` and how many `soon`, counting only outlook entries whose
+        `affectedCrops` is not empty. An anomaly that appears both as an
+        emergence window and as a weather-risk entry counts once, at the most
+        urgent level among its entries with affected crops. The counts are
+        computed with the same rules and data as the outlook read at the same
+        moment, so they always agree; the detail (which anomalies, which crops,
+        which remedies) is in each location's outlook. A location without
+        coordinates is `unavailable` with the outlook's reason and adds nothing
+        to the totals: never present it as "no risk". Clients treat an unknown
+        `status` or `reason` as unavailable; these lists may grow without a new
+        version. This is a computed read of the user's workspace, bounded by
+        their few locations, not a listing of a stored resource: it takes no
+        `filter`, `sort` or `pagination` and answers one object, not `{ data,
+        pagination }`. Never carries an ETag: its content changes with the
+        weather. Locations in the same weather cell share one weather read. The
+        first read for a cell whose forecast is not cached takes as long as a
+        forecast request; a weather provider failure does not fail the request,
+        each location then counts with the weather that is available, as its
+        outlook would.
       security:
         - bearerAuth: []
       responses:
@@ -3041,9 +3040,9 @@ paths:
         user cannot open give no crops. Also supports filtering by plant
         (`filter[plantId][eq]` or `filter[plantId][in]`), which alone lists only
         the user's crops, and sorting by sowing day with `sort[sownAt]` (ties
-        broken by crop id).
-        `include=thermalProgress` adds each crop's degree-day progress. Removed
-        crops are listed by `GET /api/v1/plant-instances/history`.
+        broken by crop id). `include=thermalProgress` adds each crop's
+        degree-day progress. Removed crops are listed by `GET
+        /api/v1/plant-instances/history`.
       security:
         - bearerAuth: []
       parameters:
@@ -3224,9 +3223,9 @@ paths:
         and, for `harvested`, `dead` and `thinned`, its end day (`endedAt`);
         harvested and dead crops keep that status as their final growth status.
         The crops removed as `thinned` are also recorded in the cultivation log,
-        in one thinning for each day. All the crops must be in the same bed (`400`
-        otherwise); send one request per bed. Any invalid item refuses the whole
-        batch with `400` naming it (`errors["items.<i>.reason"]`,
+        in one thinning for each day. All the crops must be in the same bed
+        (`400` otherwise); send one request per bed. Any invalid item refuses
+        the whole batch with `400` naming it (`errors["items.<i>.reason"]`,
         `errors["items.<i>.endedAt"]`). The reason `mistake` also takes the
         crops out of their sowings and plantings in the cultivation log. A bed
         changed concurrently answers `409` with `errors.conflictType:
@@ -3294,15 +3293,15 @@ paths:
         species in the request. It is a `prickingOut` when the destination is a
         `seedbed`, always with scope `crops`, and a `transplant` otherwise, with
         scope `crops` for several crops and `instance` for only one. The pending
-        reminders of the moved crops go with them in the same
-        operation. When only some crops of a reminder move, it is divided, and
-        each bed gets its own. The reminders for named crops that the move
-        fulfils are completed: `transplant` ones when the destination is not a
-        `seedbed`, and `prickingOut` ones when it is. Those for several crops
-        are completed at once, also when the crops are of several species, and
-        those for one crop shortly after. A `transplantedAt` that has not
-        started anywhere on Earth → 400, whatever the destination. When the
-        answer is `413`, split the batch into smaller requests.
+        reminders of the moved crops go with them in the same operation. When
+        only some crops of a reminder move, it is divided, and each bed gets its
+        own. The reminders for named crops that the move fulfils are completed:
+        `transplant` ones when the destination is not a `seedbed`, and
+        `prickingOut` ones when it is. Those for several crops are completed at
+        once, also when the crops are of several species, and those for one crop
+        shortly after. A `transplantedAt` that has not started anywhere on Earth
+        → 400, whatever the destination. When the answer is `413`, split the
+        batch into smaller requests.
       operationId: transplantPlantInstances
       security:
         - bearerAuth: []
@@ -3373,8 +3372,8 @@ paths:
         before the one on which a crop entered its bed answers `400` with
         `items.<i>.handedOverAt`, for the first crop at fault; so does a crop
         whose sowing is planned for a later day. A repeated request answers
-        `404`, because the crops are already closed. When the answer is
-        `413`, split the batch into smaller requests.
+        `404`, because the crops are already closed. When the answer is `413`,
+        split the batch into smaller requests.
       operationId: handOverPlantInstances
       security:
         - bearerAuth: []
@@ -3389,7 +3388,8 @@ paths:
       responses:
         '201':
           description: >-
-            The new crops, which belong to the receiver, in the order of `items`.
+            The new crops, which belong to the receiver, in the order of
+            `items`.
           content:
             application/json:
               schema:
@@ -3407,8 +3407,8 @@ paths:
         '409':
           description: >-
             Beds of the giver, beds of more than one person, a harvested or dead
-            crop, a position outside the target bed, no room for a crop, or a bed
-            changed concurrently.
+            crop, a position outside the target bed, no room for a crop, or a
+            bed changed concurrently.
           content:
             application/json:
               schema:
@@ -3432,14 +3432,14 @@ paths:
       description: >
         One entry per ended stay of a crop in a bed: the crop was removed from
         that bed, transplanted out of it, or handed over to another person. The
-        current stay of an active crop is never listed. `filter[bedId]` is required: without it the answer is
-        `400`, also for the user's own beds. It accepts the user's beds and
-        those of a location shared with them: an editor gets the same entries as
-        the owner, and own and shared beds named together give the entries of
-        both. Beds that the user cannot open or that were deleted give no
-        entries. Crops removed as `mistake`, `not_germinated` or `thinned` are
-        left out (all their stays) unless that reason is named in
-        `filter[endReason]`. Crops removed before end reasons
+        current stay of an active crop is never listed. `filter[bedId]` is
+        required: without it the answer is `400`, also for the user's own beds.
+        It accepts the user's beds and those of a location shared with them: an
+        editor gets the same entries as the owner, and own and shared beds named
+        together give the entries of both. Beds that the user cannot open or
+        that were deleted give no entries. Crops removed as `mistake`,
+        `not_germinated` or `thinned` are left out (all their stays) unless that
+        reason is named in `filter[endReason]`. Crops removed before end reasons
         existed are listed without `endReason` and `endedAt`, placed in time by
         `removedAt`. Family, genus and spacing are read from the catalogue at
         request time. Default order: most recent end first (`endedAt`, or the
@@ -3629,9 +3629,9 @@ paths:
         reason `mistake` also takes a crop out of its sowing or planting in the
         cultivation log; then, simultaneous requests for the sowings or
         plantings of one bed can answer 409 with `errors.conflictType:
-        concurrentModification`, and the request can be repeated. `400`
-        for a missing or unknown `reason`, an `endedAt` sent with a reason other
-        than `harvested`, `dead` or `thinned`, `not_germinated` on a crop with
+        concurrentModification`, and the request can be repeated. `400` for a
+        missing or unknown `reason`, an `endedAt` sent with a reason other than
+        `harvested`, `dead` or `thinned`, `not_germinated` on a crop with
         `germinatedAt` or a transplant (`errors.reason`), or an end day before
         the crop entered its bed or not yet started anywhere on Earth
         (`errors.endedAt`).
@@ -3872,13 +3872,14 @@ paths:
         in the gardens of others comes apart, in `sharedCultivationLogEntries`
         and `sharedReminders`, whether or not they still have access, and
         without the names of the garden, its beds or any other person. Nothing
-        else of a location of another person is included. Catalog plants appear by reference
-        (id and names). Credentials, email tokens, external provider account ids
-        and document versions are never included. Computed on each request and
-        never stored; no pagination, no ETag, and marked so that no cache keeps
-        a copy. Only ever concerns the requester: there is no way to export
-        another user's data. Not available once the account waits to be deleted:
-        its sessions are closed, so the request gets the usual 401.
+        else of a location of another person is included. Catalog plants appear
+        by reference (id and names). Credentials, email tokens, external
+        provider account ids and document versions are never included. Computed
+        on each request and never stored; no pagination, no ETag, and marked so
+        that no cache keeps a copy. Only ever concerns the requester: there is
+        no way to export another user's data. Not available once the account
+        waits to be deleted: its sessions are closed, so the request gets the
+        usual 401.
       operationId: exportPersonalData
       security:
         - bearerAuth: []
@@ -4604,14 +4605,15 @@ paths:
         filter by a bed that the user cannot open returns an empty page. A
         filter by a crop that the user cannot open returns only the completed
         and dismissed reminders of that crop that are in a shared bed.
-        `permission` tells own (`owner`) from shared (`editor`) reminders,
-        and `filter[permission]` asks for one kind. Read from storage; nothing is computed on read. Without `sort`, reminders come by `scheduledDate` ascending.
-        Reminders due on the same day keep a stable order across pages.
-        `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]` bound the
-        due day, both bounds included; a first day after the last → 400.
-        `filter[anomaly]` (one slug with `eq`, or a list with `in`)
-        returns the reminders linked to that anomaly, matched as stored; the
-        catalog is not checked, so a retired anomaly is still found.
+        `permission` tells own (`owner`) from shared (`editor`) reminders, and
+        `filter[permission]` asks for one kind. Read from storage; nothing is
+        computed on read. Without `sort`, reminders come by `scheduledDate`
+        ascending. Reminders due on the same day keep a stable order across
+        pages. `filter[scheduledDate][gte]` and `filter[scheduledDate][lte]`
+        bound the due day, both bounds included; a first day after the last →
+        400. `filter[anomaly]` (one slug with `eq`, or a list with `in`) returns
+        the reminders linked to that anomaly, matched as stored; the catalog is
+        not checked, so a retired anomaly is still found.
         `filter[plantInstanceIds][has]` (one crop) or
         `filter[plantInstanceIds][hasAny]` (several) returns the crop reminders
         whose set holds that crop or any of them, each reminder once.
@@ -4683,17 +4685,17 @@ paths:
         The bed must be an active bed of the user or of a location shared with
         them. The reminder belongs to the owner of that bed (`userId`), and
         `metadata.createdBy` names who planned it. For a crop reminder, every
-        crop must be an active crop that the user can open, living in that bed and still growing. A missing, foreign or soft-deleted
-        bed → 404, before any crop is checked. Missing, foreign or removed crops
-        → 404; crops in another bed → 400; harvested or dead crops → 409; in
-        that order, each refusal naming every crop of its kind as
-        `plantInstanceIds.<index>`. A reused id → 409. `anomalySlug` links a
-        treatment to the anomaly it fights: it is accepted only with `type:
-        treatment` and must name an active anomaly, otherwise 400 (also for a
-        blank, malformed or `null` slug). `origin`, `cause`, `deferral` and
-        `resolutionCode` are set by the server and cannot be sent (400). The
-        planned reminder has `origin: user` and no `cause`, `deferral` or
-        `resolutionCode`.
+        crop must be an active crop that the user can open, living in that bed
+        and still growing. A missing, foreign or soft-deleted bed → 404, before
+        any crop is checked. Missing, foreign or removed crops → 404; crops in
+        another bed → 400; harvested or dead crops → 409; in that order, each
+        refusal naming every crop of its kind as `plantInstanceIds.<index>`. A
+        reused id → 409. `anomalySlug` links a treatment to the anomaly it
+        fights: it is accepted only with `type: treatment` and must name an
+        active anomaly, otherwise 400 (also for a blank, malformed or `null`
+        slug). `origin`, `cause`, `deferral` and `resolutionCode` are set by the
+        server and cannot be sent (400). The planned reminder has `origin: user`
+        and no `cause`, `deferral` or `resolutionCode`.
       security:
         - bearerAuth: []
       requestBody:
@@ -4777,23 +4779,23 @@ paths:
       summary: Resolve, reopen or edit a reminder
       description: >
         Open to the owner and to the editors of the location where the bed is
-        now, under the same rules; `metadata.updatedBy` names who did it.
-        A completed or dismissed reminder for crops stays in the bed where the
+        now, under the same rules; `metadata.updatedBy` names who did it. A
+        completed or dismissed reminder for crops stays in the bed where the
         work was done, also when its crops leave. An editor changes it, or
         reopens it, only while every crop of its set is, or last stood, in a
         location shared with them. If not → 403 and nothing changes; the body
         does not tell which crop or place it is, and no field of the reminder
-        tells it in advance. The owner always changes it.
-        Reopening a reminder for crops takes it to the bed where its crops are
-        now. If they are in several beds, the reminder is divided: the answer is
-        the one with this id, so its `bedId` and `plantInstanceIds` can differ
-        from the previous ones, and each other bed gets a new reminder, which
-        `GET /reminders` lists. All carry the changes of the request.
-        Check order: authentication, presence of If-Match, request validation,
-        404, 403, 412, then 409.
-        `origin`, `cause`, `anomalySlug`, `deferral` or `resolutionCode` in the
-        body → 400. A change of `type` to a different value on a reminder that
-        is system-made or carries an `anomalySlug` → 409.
+        tells it in advance. The owner always changes it. Reopening a reminder
+        for crops takes it to the bed where its crops are now. If they are in
+        several beds, the reminder is divided: the answer is the one with this
+        id, so its `bedId` and `plantInstanceIds` can differ from the previous
+        ones, and each other bed gets a new reminder, which `GET /reminders`
+        lists. All carry the changes of the request. Check order:
+        authentication, presence of If-Match, request validation, 404, 403, 412,
+        then 409. `origin`, `cause`, `anomalySlug`, `deferral` or
+        `resolutionCode` in the body → 400. A change of `type` to a different
+        value on a reminder that is system-made or carries an `anomalySlug` →
+        409.
       security:
         - bearerAuth: []
       parameters:
@@ -4844,12 +4846,11 @@ paths:
       description: >
         Removes the reminder permanently, whatever its state. The owner of the
         garden deletes any reminder. An editor deletes only those they created;
-        any other one that they can see, also one made by the system → 403.
-        A completed or dismissed reminder for crops also answers 403 to the
-        editor who created it when any of its crops is, or last stood, in a
-        location that is not shared with them.
-        Check order: authentication, presence of If-Match, request validation,
-        404, 403, then 412. No query, no body.
+        any other one that they can see, also one made by the system → 403. A
+        completed or dismissed reminder for crops also answers 403 to the editor
+        who created it when any of its crops is, or last stood, in a location
+        that is not shared with them. Check order: authentication, presence of
+        If-Match, request validation, 404, 403, then 412. No query, no body.
       security:
         - bearerAuth: []
       parameters:
@@ -4887,28 +4888,27 @@ paths:
         The user's own entries, and those of the locations that others share
         with them, each as `GET /cultivation-log-entries/{id}` answers it and
         with `permission`, which tells own (`owner`) from shared (`editor`);
-        `filter[permission]` asks for one kind.
-        Entries come by `date`, then by `recordedAt`, then by
-        `id`, newest first unless `sort[date]=asc`; the direction applies to the
-        three. The log is paged by cursor: send `nextCursor` of a page as
-        `pagination[cursor]` to read what follows it. The last page has no
-        `nextCursor`, and no page gives totals. A page starts right after the
-        position of its cursor, whether that entry still exists or not, so
-        entries recorded or deleted meanwhile never repeat or skip others. A
-        cursor may be used with other filters, but only with the direction it
-        was given for. The page then still starts after the position of the
-        cursor and can leave out entries of a new range of days, so a client
-        that changes the days asks for the first page without a cursor.
-        `filter[date][gte]` and `filter[date][lte]` bound the day of the work,
-        both days included; a first day after the last → 400. `filter[bedId]`
-        matches the entries of the bed and those of the crops that were in it; a
-        transplant or a pricking out matches the `bedId` of its answer, which is
-        its destination unless an editor can only open the origin.
-        `filter[plantInstanceId]` matches the entries of the crop and those of
-        the sets that hold it, each one once, but not those of a whole bed nor
-        those of a handed-over container. An editor who can open only the origin
-        of a transplant or a pricking out finds it too.
-        An entry of a set of crops comes once, with all its crops.
+        `filter[permission]` asks for one kind. Entries come by `date`, then by
+        `recordedAt`, then by `id`, newest first unless `sort[date]=asc`; the
+        direction applies to the three. The log is paged by cursor: send
+        `nextCursor` of a page as `pagination[cursor]` to read what follows it.
+        The last page has no `nextCursor`, and no page gives totals. A page
+        starts right after the position of its cursor, whether that entry still
+        exists or not, so entries recorded or deleted meanwhile never repeat or
+        skip others. A cursor may be used with other filters, but only with the
+        direction it was given for. The page then still starts after the
+        position of the cursor and can leave out entries of a new range of days,
+        so a client that changes the days asks for the first page without a
+        cursor. `filter[date][gte]` and `filter[date][lte]` bound the day of the
+        work, both days included; a first day after the last → 400.
+        `filter[bedId]` matches the entries of the bed and those of the crops
+        that were in it; a transplant or a pricking out matches the `bedId` of
+        its answer, which is its destination unless an editor can only open the
+        origin. `filter[plantInstanceId]` matches the entries of the crop and
+        those of the sets that hold it, each one once, but not those of a whole
+        bed nor those of a handed-over container. An editor who can open only
+        the origin of a transplant or a pricking out finds it too. An entry of a
+        set of crops comes once, with all its crops.
       security:
         - bearerAuth: []
       parameters:
@@ -4916,9 +4916,9 @@ paths:
           name: filter
           description: >
             Declared fields only, one operator per field except the range of
-            days, which takes `gte`, `lte` or both. Unknown fields, operators
-            or values of the wrong type → 400.
-            `plantInstanceId` also finds the sets of crops that hold it.
+            days, which takes `gte`, `lte` or both. Unknown fields, operators or
+            values of the wrong type → 400. `plantInstanceId` also finds the
+            sets of crops that hold it.
           style: deepObject
           explode: true
           schema:
@@ -4971,27 +4971,27 @@ paths:
         required and names an active bed that the user can open. With scope
         `instance`, `plantInstanceId` is required, `bedId` is refused and the
         bed is the one the crop was in on `date`. With scope `crops`, `bedId`
-        and `plantInstanceIds` are required: 1 to 1000 different crops that
-        were in that bed on `date`, also when the bed or some crops were removed
+        and `plantInstanceIds` are required: 1 to 1000 different crops that were
+        in that bed on `date`, also when the bed or some crops were removed
         since. `sowing`, `seedlingPlanting`, `thinning`, `prickingOut` and
-        `handover` are written by the API and refused on `type`. Every other type but `transplant` accepts
-        a set, of one or several
-        species, except a `harvest`, whose crops are of one species. Its
-        litres, weight and amounts are those of the whole set. `plantId` is
-        required for the harvest of a bed, optional for the pruning of a bed
-        and refused otherwise. A day that has not started, a day the crop was in no bed, a
+        `handover` are written by the API and refused on `type`. Every other
+        type but `transplant` accepts a set, of one or several species, except a
+        `harvest`, whose crops are of one species. Its litres, weight and
+        amounts are those of the whole set. `plantId` is required for the
+        harvest of a bed, optional for the pruning of a bed and refused
+        otherwise. A day that has not started, a day the crop was in no bed, a
         plant, garden input or anomaly that is not active, or a treatment target
         incompatible with the anomaly's category (e.g. `pest` target for a
-        `disease` anomaly) → 400. A bed or a crop that is missing or that
-        the user cannot open → 404; for an editor, also a crop on a day when it
-        stood in a location not shared with them. An id in use → 409.
-        A set is refused whole. `errors` names each crop at fault by its place
-        in the set, from 0, as `plantInstanceIds.<index>`: a repeated crop or
-        one that was not in the bed that day → 400; one that is missing or
-        that the user cannot open → 404. A set that is missing, empty or over
-        1000 crops, and a harvest of several species, are named by
-        `plantInstanceIds`; a transplant of a set, by `scope`. One answer names
-        one kind of fault, and closed crops come before misplaced ones.
+        `disease` anomaly) → 400. A bed or a crop that is missing or that the
+        user cannot open → 404; for an editor, also a crop on a day when it
+        stood in a location not shared with them. An id in use → 409. A set is
+        refused whole. `errors` names each crop at fault by its place in the
+        set, from 0, as `plantInstanceIds.<index>`: a repeated crop or one that
+        was not in the bed that day → 400; one that is missing or that the user
+        cannot open → 404. A set that is missing, empty or over 1000 crops, and
+        a harvest of several species, are named by `plantInstanceIds`; a
+        transplant of a set, by `scope`. One answer names one kind of fault, and
+        closed crops come before misplaced ones.
       security:
         - bearerAuth: []
       requestBody:
@@ -5059,14 +5059,13 @@ paths:
         The owner of the garden and the editors of the location that the entry
         states can read it. A missing entry, or one that the user cannot see →
         404. A transplant or a pricking out leaves out the side that an editor
-        cannot open: with
-        only the destination shared, `originBedName` and `details.fromBedId`
-        are absent; with only the origin shared, the entry tells that the crops
-        left, with the origin as its bed and location and without
-        `details.toBedId` and `notes`. The `ETag` names the instant of
+        cannot open: with only the destination shared, `originBedName` and
+        `details.fromBedId` are absent; with only the origin shared, the entry
+        tells that the crops left, with the origin as its bed and location and
+        without `details.toBedId` and `notes`. The `ETag` names the instant of
         recording, and changes only when the account of the author is erased or
-        when a sowing or a planting of bought seedlings gains or loses crops.
-        An answer that leaves out a side has no `ETag`.
+        when a sowing or a planting of bought seedlings gains or loses crops. An
+        answer that leaves out a side has no `ETag`.
       security:
         - bearerAuth: []
       parameters:
@@ -5108,15 +5107,14 @@ paths:
         get a new `version`, so their `ETag` changes too. Those already removed
         stay as they are. The crops of a `seedlingPlanting` do not change, and a
         later request that saves their `boughtSeedling` writes the entry again.
-        The owner of the garden deletes any entry. An editor deletes only those they recorded;
-        any other one that they can see, or one of which they see only that the
-        crop left, → 403. An entry of type `handover` is deleted only by the
-        owner of the log that holds it; any editor who sees it, its author
-        included, gets 403. Nobody can edit an entry, so no `If-Match` is
+        The owner of the garden deletes any entry. An editor deletes only those
+        they recorded; any other one that they can see, or one of which they see
+        only that the crop left, → 403. An entry of type `handover` is deleted
+        only by the owner of the log that holds it; any editor who sees it, its
+        author included, gets 403. Nobody can edit an entry, so no `If-Match` is
         needed. The deletion of a sowing can answer 409 when another request
         changes its crops or the sowings of the bed at the same time; nothing is
-        deleted, and the request can be repeated.
-        No query, no body.
+        deleted, and the request can be repeated. No query, no body.
       security:
         - bearerAuth: []
       parameters:
@@ -9803,8 +9801,8 @@ components:
           description: >-
             Confirms that the crop was sown in this bed on `sownAt`, and writes
             the sowing in the cultivation log. Absent is the same as `false`.
-            Refused (400 at `sownHere`) with `boughtSeedling` and
-            with a `sownAt` that has not yet started anywhere on Earth.
+            Refused (400 at `sownHere`) with `boughtSeedling` and with a
+            `sownAt` that has not yet started anywhere on Earth.
         seedLotId:
           type: string
           format: uuid
@@ -9846,9 +9844,9 @@ components:
             Corrects the sowing day; cannot be cleared (`null` is refused). Not
             later than the crop's first transplant nor than
             `boughtSeedling.plantedAt` or `arrival.arrivedAt` (same day
-            allowed). A change removes `arrival.sownAtEstimated`.
-            On a confirmed crop (`sownHere`), a day that has not yet started
-            anywhere on Earth is refused (400 at `sownAt`).
+            allowed). A change removes `arrival.sownAtEstimated`. On a confirmed
+            crop (`sownHere`), a day that has not yet started anywhere on Earth
+            is refused (400 at `sownAt`).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
@@ -10048,8 +10046,8 @@ components:
         Why a crop leaves its bed. `harvested` and `dead` end its cycle: they
         become its final `growthStatus` and its end day (`endedAt`) counts for
         crop rotation. The other reasons end the crop's presence only: they
-        leave the growth status unchanged, never count for rotation and are
-        left out of the history unless explicitly requested. `mistake` and
+        leave the growth status unchanged, never count for rotation and are left
+        out of the history unless explicitly requested. `mistake` and
         `not_germinated` record no end day. `thinned`: pulled out when thinning
         or pricking out; it counts as germinated in the germination ratio,
         records its end day, and writes a thinning in the cultivation log. A
@@ -10064,14 +10062,14 @@ components:
         Calendar day the cycle ended (`YYYY-MM-DD`). Only with `harvested`,
         `dead` or `thinned` (refused with any other reason); defaults to the
         current UTC day or, only with `thinned`, to the day of entry when that
-        one is later and has started. Not earlier than the day the crop entered its current bed
-        (latest transplant day, else the day it arrived with a handover, else a
-        bought seedling's planting day, else `sownAt`),
-        which the location layout lists as each crop's `enteredAt`, and not a
-        day that has not yet started anywhere on Earth. Clients should always
-        send the gardener's local day: the server does not know their time zone,
-        so the default can be the day before or after it, and the crop then
-        keeps that wrong end day for good.
+        one is later and has started. Not earlier than the day the crop entered
+        its current bed (latest transplant day, else the day it arrived with a
+        handover, else a bought seedling's planting day, else `sownAt`), which
+        the location layout lists as each crop's `enteredAt`, and not a day that
+        has not yet started anywhere on Earth. Clients should always send the
+        gardener's local day: the server does not know their time zone, so the
+        default can be the day before or after it, and the crop then keeps that
+        wrong end day for good.
     CropStayEndReason:
       type: string
       enum:
@@ -10509,8 +10507,7 @@ components:
         - locations
       properties:
         totals:
-          description: >-
-            Sums of the counts of the available locations, own and shared.
+          description: Sums of the counts of the available locations, own and shared.
           allOf:
             - $ref: '#/components/schemas/AnomalyAlertCounts'
         locations:
@@ -11200,9 +11197,9 @@ components:
           description: >-
             Day of the transplant, as the gardener's local calendar day.
             Required; the server never fills it in. A day that has not started
-            anywhere on Earth is refused. Not before any item's
-            `sownAt`, or its `boughtSeedling.plantedAt` for a bought seedling, or
-            its `arrival.arrivedAt` for a crop that arrived with a handover, nor
+            anywhere on Earth is refused. Not before any item's `sownAt`, or its
+            `boughtSeedling.plantedAt` for a bought seedling, or its
+            `arrival.arrivedAt` for a crop that arrived with a handover, nor
             before its latest transplant (same day allowed).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
@@ -11425,17 +11422,17 @@ components:
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
           description: >-
-            First day in this bed. In the first bed of a crop that arrived with a
-            handover, the day it arrived.
+            First day in this bed. In the first bed of a crop that arrived with
+            a handover, the day it arrived.
         endedAt:
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
           description: >
             Transplant day, day of the handover, or the removal's end day
-            (including thinned crops). Absent on the last stay of
-            a crop removed as `mistake` or `not_germinated`, on stored crops
-            removed as `thinned` before thinning days existed, and for crops
-            removed before end reasons existed.
+            (including thinned crops). Absent on the last stay of a crop removed
+            as `mistake` or `not_germinated`, on stored crops removed as
+            `thinned` before thinning days existed, and for crops removed before
+            end reasons existed.
         removedAt:
           type: string
           format: date-time
@@ -11513,8 +11510,8 @@ components:
           description: >-
             Confirms that the crop was sown in this bed on `sownAt`, and writes
             the sowing in the cultivation log. Absent is the same as `false`.
-            Refused (400 at `items.<n>.sownHere`) with `boughtSeedling` and
-            with a `sownAt` that has not yet started anywhere on Earth.
+            Refused (400 at `items.<n>.sownHere`) with `boughtSeedling` and with
+            a `sownAt` that has not yet started anywhere on Earth.
         seedLotId:
           type: string
           format: uuid
@@ -11576,9 +11573,9 @@ components:
             Corrects the sowing day; cannot be cleared. Not later than the
             crop's first transplant nor than `boughtSeedling.plantedAt` or
             `arrival.arrivedAt` (same day allowed). A change removes
-            `arrival.sownAtEstimated`.
-            On a confirmed crop (`sownHere`), a day that has not yet started
-            anywhere on Earth is refused (400 at `items.<n>.sownAt`).
+            `arrival.sownAtEstimated`. On a confirmed crop (`sownHere`), a day
+            that has not yet started anywhere on Earth is refused (400 at
+            `items.<n>.sownAt`).
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         boughtSeedling:
@@ -11588,11 +11585,11 @@ components:
           description: >-
             Confirms that the crop was sown in the garden on `sownAt`, in the
             bed where it started, or takes that back with `false`; absent
-            changes nothing. Refused (400 at `items.<n>.sownHere`) on a bought seedling
-            that the request does not clear, on a crop that arrived with a
-            handover, and with a sowing day that has not yet started anywhere on
-            Earth. A `boughtSeedling` object sent alone takes the confirmation
-            back.
+            changes nothing. Refused (400 at `items.<n>.sownHere`) on a bought
+            seedling that the request does not clear, on a crop that arrived
+            with a handover, and with a sowing day that has not yet started
+            anywhere on Earth. A `boughtSeedling` object sent alone takes the
+            confirmation back.
         seedLotId:
           type: string
           format: uuid
@@ -11761,14 +11758,14 @@ components:
                 - sameOwner
                 - differentOwner
               description: >-
-                `sameOwner`: a target bed belongs to the giver; use a transplant.
-                `differentOwner`: the target beds belong to more than one person.
-                `bounds`: the item lies outside the bed. `internal`: the item
-                collides with another item of the request. `existing`: the item
-                collides with a crop already in the bed.
-                `concurrentModification`: a bed was changed by another request at
-                the same time; reload and retry. Absent only for a harvested or
-                dead crop.
+                `sameOwner`: a target bed belongs to the giver; use a
+                transplant. `differentOwner`: the target beds belong to more
+                than one person. `bounds`: the item lies outside the bed.
+                `internal`: the item collides with another item of the request.
+                `existing`: the item collides with a crop already in the bed.
+                `concurrentModification`: a bed was changed by another request
+                at the same time; reload and retry. Absent only for a harvested
+                or dead crop.
             itemIndex:
               type: string
               description: Zero-based index of the offending item in `items`.
@@ -12881,14 +12878,14 @@ components:
           description: >
             First day of the crop's stay in this bed: its latest transplant day,
             else the day it arrived with a handover, else a bought seedling's
-            planting day, else its sowing day
-            (`sownAt`). Always present, including on crops created before
-            transplants or bought seedlings existed. It is the earliest end day
-            (`CropEndDay`) a `harvested`, `dead` or `thinned` removal accepts
-            for this crop, and the `enteredAt` the crop history reports for this
-            stay once it ends. May be later than today when the sowing day is
-            planned ahead; then only a removal without an end day (`mistake`
-            or `not_germinated`) is possible.
+            planting day, else its sowing day (`sownAt`). Always present,
+            including on crops created before transplants or bought seedlings
+            existed. It is the earliest end day (`CropEndDay`) a `harvested`,
+            `dead` or `thinned` removal accepts for this crop, and the
+            `enteredAt` the crop history reports for this stay once it ends. May
+            be later than today when the sowing day is planned ahead; then only
+            a removal without an end day (`mistake` or `not_germinated`) is
+            possible.
           allOf:
             - $ref: '#/components/schemas/CalendarDate'
         seedLotId:
@@ -13604,10 +13601,10 @@ components:
       description: >
         Present only when the system closed the reminder: `actionLogged` on a
         completed one, because the work was logged or because a transplant did
-        what the reminder planned; the others on a dismissed one. Removed by any status
-        change made by the owner. Clients treat an unknown value as unavailable
-        and show the reminder as closed by the system without detail; this list
-        may grow without a new version.
+        what the reminder planned; the others on a dismissed one. Removed by any
+        status change made by the owner. Clients treat an unknown value as
+        unavailable and show the reminder as closed by the system without
+        detail; this list may grow without a new version.
     ReminderMetadata:
       type: object
       required:
@@ -13682,7 +13679,7 @@ components:
         userId:
           type: string
           format: uuid
-          description: >
+          description: |
             Owner of the garden, whoever planned the reminder.
         scope:
           $ref: '#/components/schemas/ReminderScope'
@@ -13802,8 +13799,8 @@ components:
       description: >
         JSON Merge Patch. An omitted field is left unchanged and `null` clears
         an optional field. `{}` is a no-op. The scope, bed and set cannot be
-        sent (400). Reopening a completed or dismissed reminder for crops takes it
-        to the bed where its crops are now, so its bed and set can change.
+        sent (400). Reopening a completed or dismissed reminder for crops takes
+        it to the bed where its crops are now, so its bed and set can change.
         `scheduledDate`, `type` and `notes` change only while the reminder is
         pending, or in the same request that reopens or resolves it. A string
         `dismissedReason` is accepted only with `status: dismissed` or on a
@@ -13891,8 +13888,8 @@ components:
           minProperties: 1
           maxProperties: 2
           description: >-
-            Due-day range, both bounds included. One or both bounds. A first
-            day after the last → 400.
+            Due-day range, both bounds included. One or both bounds. A first day
+            after the last → 400.
           properties:
             gte:
               type: string
@@ -14149,9 +14146,8 @@ components:
         removed and has no `germinatedAt`. A seed in none of these (for example
         growing with no recorded day, or handed over before it sprouted) counts
         only in `sown`, so `sown` can be more than the sum of the others.
-        `percentage` is
-        germinated ÷ (germinated + notGerminated) on a 0.0–100.0 scale, rounded
-        to one decimal; it is absent when that denominator is 0.
+        `percentage` is germinated ÷ (germinated + notGerminated) on a 0.0–100.0
+        scale, rounded to one decimal; it is absent when that denominator is 0.
       properties:
         sown:
           type: integer
@@ -14430,9 +14426,9 @@ components:
             `createdAt` and then by `id`, as they are now. They include those
             that followed their crops to another bed and those separated from
             them, with the ids of their current bed and crops, also when the
-            user can no longer open them. `notes` is present
-            only while the user wrote the current ones, and `dismissedReason`
-            only if the user made the last change.
+            user can no longer open them. `notes` is present only while the user
+            wrote the current ones, and `dismissedReason` only if the user made
+            the last change.
           items:
             $ref: '#/components/schemas/ExportedReminder'
     ExportedAccount:
@@ -14842,8 +14838,8 @@ components:
     ExportedCultivationLogEntry:
       type: object
       description: >-
-        `plant` is present only on a bed entry that names a species; an
-        entry of one crop or of a set gets the species from the crops.
+        `plant` is present only on a bed entry that names a species; an entry of
+        one crop or of a set gets the species from the crops.
       additionalProperties: false
       required:
         - id
@@ -14910,8 +14906,9 @@ components:
       type: object
       description: >-
         Work of the user in the garden of another person, without the names of
-        the garden and its beds. `plant` is present only on a bed entry that names a species; an
-        entry of one crop or of a set gets the species from the crops.
+        the garden and its beds. `plant` is present only on a bed entry that
+        names a species; an entry of one crop or of a set gets the species from
+        the crops.
       additionalProperties: false
       required:
         - id
@@ -15678,9 +15675,7 @@ components:
         plantId:
           type: string
           format: uuid
-          description: >-
-            Species harvested; required with scope `bed`, refused
-            otherwise.
+          description: Species harvested; required with scope `bed`, refused otherwise.
         type:
           type: string
           enum:
@@ -16390,8 +16385,8 @@ components:
           type: string
           format: uuid
           description: >
-            Seedbed the crops were moved into, the same as `details.toBedId`. When
-            the answer has no `details.toBedId`, the bed they left.
+            Seedbed the crops were moved into, the same as `details.toBedId`.
+            When the answer has no `details.toBedId`, the bed they left.
         bedName:
           type: string
           description: Snapshot of the bed name at recording time.
@@ -16704,8 +16699,8 @@ components:
     CultivationLogScope:
       type: string
       description: >-
-        What the work was done on: a whole bed (`bed`), one crop (`instance`)
-        or a set of crops of one bed (`crops`).
+        What the work was done on: a whole bed (`bed`), one crop (`instance`) or
+        a set of crops of one bed (`crops`).
       enum:
         - bed
         - instance
@@ -16713,9 +16708,9 @@ components:
     CultivationLogCropSet:
       type: array
       description: >-
-        The crops of a set, in the order sent. With scope `crops` it is
-        required and always answered; with the other scopes it is refused and
-        never answered.
+        The crops of a set, in the order sent. With scope `crops` it is required
+        and always answered; with the other scopes it is refused and never
+        answered.
       minItems: 1
       maxItems: 1000
       uniqueItems: true
