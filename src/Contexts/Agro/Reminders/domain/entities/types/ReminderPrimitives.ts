@@ -1,4 +1,5 @@
 import type { MetadataPrimitives } from '../../../../../shared/domain/MetadataPrimitives.js';
+import type { LoggedEntryKey } from '../../LoggedAction.js';
 import type { ReminderCausePrimitives } from '../../value-objects/ReminderCause.js';
 import type { ReminderDeferralPrimitives } from '../../value-objects/ReminderDeferral.js';
 import type { ReminderOrigin } from './ReminderOrigin.js';
@@ -28,6 +29,10 @@ export type ReminderPrimitives = {
   resolutionCode?: ResolutionCode;
   /** The log entries written by its completion. */
   recordedEntryIds?: string[];
+  /** The log entry that made the system close it. */
+  resolvedByEntry?: LoggedEntryKey;
+  /** A person changed a reminder made by the system, whoever changed it last. */
+  changedByPerson?: true;
   metadata: MetadataPrimitives;
   version: number;
 };

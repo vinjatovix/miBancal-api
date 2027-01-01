@@ -511,3 +511,31 @@ Feature: Mark a care task as done or dismiss it
     And response matches OpenAPI contract
     And the cultivation log of "lucia" should hold 0 entries
     And exactly 1 reminder should be stored
+
+  Scenario Outline: A watering that <case> keeps its entry and its next one when its status becomes <status>
+    Given a family exists
+    And the gardener "lucia" is the user of the shared tests
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And the gardener "lucia" has these waterings completed with their work:
+      | name     | entry    | next    | bed   | day        | closedBy   |
+      | watering | recorded | follows | North | 2026-12-10 | <closedBy> |
+    And I use If-Match '"1"'
+    When I send a PATCH user request to "/api/v1/reminders/<watering>" with body
+      """
+      { "status": "<status>" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored reminder "watering" should match:
+      | field   | operator | value    |
+      | status  | eq       | <status> |
+      | version | eq       | 2        |
+    And the reminder "follows" should be stored as it was seeded
+    And the stored cultivation log entry "<recorded>" should belong to "lucia" and name "lucia" as its author
+
+    Examples:
+      | case                              | closedBy | status    |
+      | recorded its work                 |          | pending   |
+      | was closed by an entry of the log | entry    | pending   |
+      | recorded its work                 |          | dismissed |

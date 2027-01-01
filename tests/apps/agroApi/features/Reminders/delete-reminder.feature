@@ -76,3 +76,19 @@ Feature: Delete a reminder
     Then the response status code should be 204
     And response matches OpenAPI contract
     And no reminder should be stored with id "5e000000-0000-4000-8000-000000000409"
+
+  Scenario: Deleting a watering completed with its work keeps its entry and its next one
+    Given a family exists
+    And the gardener "lucia" is the user of the shared tests
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And the gardener "lucia" has these waterings completed with their work:
+      | name     | entry    | next    | bed   | day        |
+      | watering | recorded | follows | North | 2026-12-10 |
+    And I use If-Match '"1"'
+    When I send a DELETE user request to "/api/v1/reminders/<watering>"
+    Then the response status code should be 204
+    And response matches OpenAPI contract
+    And no reminder should be stored with id "watering"
+    And the reminder "follows" should be stored as it was seeded
+    And the stored cultivation log entry "<recorded>" should belong to "lucia" and name "lucia" as its author

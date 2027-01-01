@@ -31,7 +31,7 @@ export class DeleteCultivationLogEntryController extends HttpController {
     next: NextFunction
   ): Promise<void> => {
     try {
-      const { params } = getValidatedRequest(
+      const { params, query } = getValidatedRequest(
         res,
         deleteCultivationLogEntryRequest
       );
@@ -40,7 +40,8 @@ export class DeleteCultivationLogEntryController extends HttpController {
       await this.deleteCultivationLogEntry.execute({
         id: params.id,
         userId: user.id,
-        username: user.username
+        username: user.username,
+        ...query
       });
 
       res.status(this.status()).end();

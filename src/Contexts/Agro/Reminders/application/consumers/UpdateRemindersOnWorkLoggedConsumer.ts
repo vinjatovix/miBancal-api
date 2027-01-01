@@ -102,7 +102,7 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
     const work = await this.loggedWorkReader.read(entry, recorded.ownerId);
 
     return entry.type === 'recovery'
-      ? this.dismissTreatments(work)
+      ? this.dismissTreatments(entry, work)
       : this.reactToWork(entry, work);
   }
 
@@ -123,14 +123,16 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
       : undefined;
   }
 
-  private async dismissTreatments({
-    covered
-  }: LoggedWork): Promise<AppliedLogContext> {
+  private async dismissTreatments(
+    entry: CultivationLogEntry,
+    { covered }: LoggedWork
+  ): Promise<AppliedLogContext> {
     const dismissedReminders = await dismissAllBySystem(
       covered,
       'anomalyRecovered',
       this.clock(),
-      this.reminderRepository
+      this.reminderRepository,
+      entry
     );
 
     return { dismissedReminders };
@@ -148,7 +150,8 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
     const completedReminders = await completeAllBySystem(
       groups.flatMap(({ completed }) => completed),
       this.clock(),
-      this.reminderRepository
+      this.reminderRepository,
+      entry
     );
     const planned = await this.loggedWorkSettlement.settle({
       entry,

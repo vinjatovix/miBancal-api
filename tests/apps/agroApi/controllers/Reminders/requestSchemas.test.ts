@@ -4,8 +4,10 @@ import {
   createReminderRequest,
   deleteReminderRequest,
   getReminderByIdRequest,
+  getReminderCompletionRequest,
   listRemindersRequest,
   MAX_HARVESTED_SPECIES,
+  undoReminderCompletionRequest,
   updateReminderRequest
 } from '../../../../../src/apps/agroApi/controllers/Reminders/requestSchemas.js';
 import {
@@ -673,6 +675,23 @@ describe('reminder request schemas', () => {
       });
 
       expect(errors).toEqual({ [field]: UNKNOWN_FIELD });
+    });
+  });
+
+  describe.each([
+    ['reading its completion', getReminderCompletionRequest],
+    ['undoing its completion', undoReminderCompletionRequest]
+  ])('%s', (_label, request) => {
+    it('accepts a reminder id with no query or body', async () => {
+      await expect(validate(request, { params })).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['an id that is not a UUID', { params: { id: 'not-a-uuid' } }, 'id'],
+      ['a query string', { params, query: { force: 'true' } }, 'force'],
+      ['a body', { params, body: { date: '2026-12-05' } }, 'date']
+    ])('refuses %s', async (_case, parts, field) => {
+      expect(Object.keys(await errorsOf(request, parts))).toEqual([field]);
     });
   });
 

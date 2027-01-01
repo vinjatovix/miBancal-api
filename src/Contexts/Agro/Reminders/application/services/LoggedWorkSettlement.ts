@@ -1,4 +1,5 @@
 import type { Reminder } from '../../domain/entities/Reminder.js';
+import type { LoggedEntry } from '../../domain/LoggedAction.js';
 import type { LoggedWorkLedger } from './LoggedWorkLedger.js';
 import type {
   CompletedWaterings,
@@ -46,5 +47,11 @@ export class LoggedWorkSettlement {
     await this.loggedWorkLedger.note(entry);
 
     return planned;
+  }
+
+  /** For work that plans nothing. Without it, older work written by hand later would plan once more. */
+  async note(entry: LoggedEntry): Promise<void> {
+    await this.loggedWorkLedger.noteDay(entry);
+    if (entry.type === 'watering') await this.loggedWorkLedger.note(entry);
   }
 }

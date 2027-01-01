@@ -179,6 +179,19 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
     );
   };
 
+  const expectClosedBy = (
+    { id, recordedAt }: CultivationLogEntry,
+    reminders: readonly Reminder[]
+  ): void => {
+    expect(
+      reminders.map(
+        (reminder) =>
+          reminderRepository.getStored(reminder.id)?.toPrimitives()
+            .resolvedByEntry
+      )
+    ).toEqual(reminders.map(() => ({ id, recordedAt })));
+  };
+
   it('declares a stable name and handles only recorded entries of the log', () => {
     expect(consumer.name).toBe(CONSUMER_NAME);
     expect([...consumer.eventNames]).toEqual([
@@ -226,6 +239,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
           status: 'completed',
           resolutionCode: 'actionLogged',
           resolvedAt: NOW,
+          resolvedByEntry: { id: entry.id, recordedAt: entry.recordedAt },
           version: before.version + 1,
           metadata: { ...before.metadata, updatedBy: 'system', updatedAt: NOW }
         });
@@ -280,6 +294,15 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
         expectUnchanged(next);
       }
     );
+
+    it('links every overdue watering that it completes to the entry', async () => {
+      const overdue = [forBed(), forBed({ scheduledDate: '2026-12-01' })];
+      const entry = loggedOnBed('watering');
+
+      await consumer.handle(announced(entry));
+
+      expectClosedBy(entry, overdue);
+    });
 
     it('writes inside the claim unit and reports how many it completed', async () => {
       forBed();
@@ -729,13 +752,16 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
       ];
       const before = overdue.toPrimitives();
 
-      await consumer.handle(announced(loggedOnBed('recovery')));
+      const entry = loggedOnBed('recovery');
+
+      await consumer.handle(announced(entry));
 
       expect(reminderRepository.getStored(overdue.id)?.toPrimitives()).toEqual({
         ...before,
         status: 'dismissed',
         resolutionCode: 'anomalyRecovered',
         resolvedAt: NOW,
+        resolvedByEntry: { id: entry.id, recordedAt: entry.recordedAt },
         version: before.version + 1,
         metadata: { ...before.metadata, updatedBy: 'system', updatedAt: NOW }
       });
@@ -745,6 +771,17 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
         'Domain event applied',
         expect.objectContaining({ dismissedReminders: 2 })
       );
+    });
+
+    it('links the 3 treatments that it dismisses to the entry', async () => {
+      const treatments = ['2026-12-01', TODAY, '2027-01-10'].map(
+        (scheduledDate) => treatment({ scheduledDate })
+      );
+      const entry = loggedOnBed('recovery');
+
+      await consumer.handle(announced(entry));
+
+      expectClosedBy(entry, treatments);
     });
 
     it('looks for no later work and is not remembered as the work of its day', async () => {

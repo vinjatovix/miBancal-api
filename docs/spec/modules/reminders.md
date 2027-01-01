@@ -63,7 +63,7 @@ No field is ever stored or answered as `null`: an optional field without a value
 
 ### 3.3 State changes and edits
 
-One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carries both state changes (`status`, `dismissedReason`) and edits (`scheduledDate`, `type`, `notes`). It is applied in a fixed order: reopen, details, resolve, reason. Completing this way records nothing in the log and plans nothing; §3.3.1 does both.
+One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carries both state changes (`status`, `dismissedReason`) and edits (`scheduledDate`, `type`, `notes`). It is applied in a fixed order: reopen, details, resolve, reason. Completing this way records nothing in the log and plans nothing; §3.3.1 does both. Reopening this way changes only the reminder; §3.3.2 also undoes its work.
 
 | From                      | To              | Effect                                                        |
 | :------------------------ | :-------------- | :------------------------------------------------------------ |
@@ -77,7 +77,7 @@ One `PATCH /api/v1/reminders/{id}` (JSON Merge Patch, `If-Match` required) carri
 - **Reason**: a string sets or replaces it, `null` removes it; neither touches `resolvedAt`. A string reason is accepted with `status: dismissed` or on a reminder already dismissed: with another `status` in the body → `400`; on a reminder that is not dismissed → `409`.
 - **Details**: `scheduledDate`, `type` and `notes` (`null` removes the notes) change only while the reminder is pending, or in the same request that reopens or resolves it; otherwise `409`.
 - **Type lock**: changing `type` to another value on a reminder that is system-made or carries an `anomalySlug` → `409`; sending its current type changes nothing. A reminder that is not pending answers `409` first, as for every detail.
-- **System traces**: moving `scheduledDate` to another day removes `deferral`; the same day keeps it. A real status change (complete, dismiss, reopen) removes `resolutionCode`; the current status again keeps it. Changing only the reason keeps it.
+- **System traces**: moving `scheduledDate` to another day removes `deferral`; the same day keeps it. A real status change (complete, dismiss, reopen) removes `resolutionCode` and the link to the entries that closed the reminder (§3.6); the current status again keeps them. Changing only the reason keeps it.
 - **Immutable fields**: `scope`, `bedId`, `plantInstanceIds`, `userId`, `resolvedAt`, `version`, `origin`, `anomalySlug`, `cause`, `deferral` and `resolutionCode` in the body → `400`.
 - **Reopening a crop reminder**: it goes to the bed where its crops are now, by the placement rule of §6 rule 3, and it is divided when they are in several. The other changes of the request apply first, so the parts carry them. The original and its parts are written in one transaction and signed by the person who reopened. The answer holds only the original; the parts are in the agenda. A stale version answers `412`, as always.
 - **Finished crop reminders of a shared garden**: an editor changes one only while they can open the place of every crop of its set, otherwise `403` (§3.8). Order of the refusals: `404`, `403`, `412`, `409`.
@@ -121,11 +121,39 @@ For a whole bed, the `400` of the day and of the details goes before the `404` o
 
 **Already recorded.** `PATCH` with `status: completed` closes the reminder, records nothing and plans nothing. It serves for work that is already in the log, for the five types above, for the reminder of a deleted bed and for the applications that do not know the new route.
 
-**Link.** The reminder keeps the ids of its entries in `recordedEntryIds`, and the `recordedAt` of each one equals its `resolvedAt`. Reopening or dismissing removes the link and leaves the entries in the log. Undoing both together is [Iteration 80c](../../roadmap.md#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together). Until then, reopening a reminder and completing it again with its work writes a second entry.
+**Link.** The reminder keeps the ids of its entries in `recordedEntryIds`, and the `recordedAt` of each one equals its `resolvedAt`. Reopening with `PATCH` or dismissing removes the link and leaves the entries in the log, so a reminder reopened that way and completed again with its work writes a second entry. §3.3.2 undoes both together.
+
+### 3.3.2 Undoing and correcting a completion
+
+The work that a completion recorded is one resource of the reminder ([Iteration 80c](../../roadmap.md#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together)): it can be read, deleted and replaced at `/api/v1/reminders/{id}/completion`.
+
+**Reading.** `GET` answers `{ undo, entries }`, without `ETag`, to whoever can read the reminder.
+
+| `undo`        | When                                                                                           | `entries`              |
+| ------------- | ---------------------------------------------------------------------------------------------- | ---------------------- |
+| `undoable`    | the completion recorded its work and the reader can undo it                                    | those still in the log |
+| `forbidden`   | it recorded its work, but the reader cannot change the reminder or delete each of its entries  | empty                  |
+| `notRecorded` | the reminder is pending or dismissed, or it was completed by its status or by an entry by hand | empty                  |
+
+So the client can warn, before an undo, that details or notes will be lost. `undoable` with no entries means that they were already deleted: the undo is still possible.
+
+**Undoing.** `DELETE` (`If-Match` required) reopens the reminder, deletes every entry of its present completion and deletes its untouched next waterings. All is done or nothing is. It answers `200` with the reminder and its `ETag`. The reopening is that of §3.3: the day, the type and the notes stay, and the reminder goes where its crops are. One that was dismissed before its completion is left pending. There is no time limit, and a deleted bed or removed crops do not prevent it.
+
+**Untouched.** A next watering is untouched when it is pending and no person ever changed it. What the system does to it (following its crops, dividing it, taking out a removed crop) does not count, and every untouched part is deleted. One that a person moved, edited, completed, dismissed or reopened stays, also when the system changes it later. When a reminder closed by an entry written by hand is reopened and then completed with its work, undoing it also deletes the next watering that the entry had planned, if it is untouched.
+
+**Correcting.** `PUT` (`If-Match` required) replaces the work, to add litres or a note or to change the day. The body is that of `POST` (§3.3.1), whole: what is not sent is lost. The previous entries are deleted and the new ones recorded, with new ids and with whoever corrects in `recordedBy`. The reminder is completed at every moment, and its `resolvedAt` is that of the correction. It answers as `POST`, and `nextReminders` holds only what this request planned.
+
+- With the same day, or when the previous entries were already deleted, the agenda does not change.
+- With another day, the untouched next waterings are deleted and the next one is planned again from the new day (§5.3), only for the targets of the deleted ones. When it was divided and a person changed or closed one part, the crops of that part get no other. When there is none to delete, because a person changed or closed it, none is planned.
+- The new entries announce no event and close no other reminder.
+
+**Refusals.** Nothing changes in any of them. The order is `404`, `403` (§3.8), `412` and `409`. The `409` says that the completion recorded no work or, in a `PUT`, that the type is not the one sent. Then a `PUT` checks the work as `POST` does, with its `404` and `400`. A change at the same moment answers `412`, or `409` with `conflictType: concurrentModification`.
+
+**What does not undo.** `PATCH` with `status: pending` only reopens the reminder: its entries and its next watering stay, as the applications that do not know these routes expect. Dismissing or deleting a completed reminder leaves them too.
 
 ### 3.4 Deletion
 
-`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays. The entries that it recorded stay in the log. An editor deletes only the reminders they created: any other answers `403`, before the version is checked. So does a finished crop reminder with a crop in a place that they cannot open, also to its author (§3.8).
+`DELETE /api/v1/reminders/{id}` with `If-Match` removes the reminder for good, whatever its state (`204`). It is a hard delete, guarded by the version: a stale version → `412` and the reminder stays. The entries that it recorded stay in the log and its next watering stays in the agenda, so they can no longer be undone together. An editor deletes only the reminders they created: any other answers `403`, before the version is checked. So does a finished crop reminder with a crop in a place that they cannot open, also to its author (§3.8).
 
 ### 3.5 Agenda
 
@@ -140,11 +168,16 @@ A reminder that the user cannot open answers `404` everywhere and never says whe
 
 Created by the DDL-only migration `20261202120000-create-reminders-collection.js` (no seed data; `up` safe to rerun, `down` drops the indexes and keeps the collection).
 
-- **Document**: `_id`, `userId`, `bedId` and, for a crop reminder, `plantInstanceIds` (an array) as UUID binaries; `scope`, `type`, `status`, `origin` and `scheduledDate` (`YYYY-MM-DD`) as strings; `resolvedAt` as a BSON date; optional `dismissedReason`, `notes`, `anomalySlug`, `cause` (its `previousReminderId` as a UUID binary), `deferral` (`originalDate` as `YYYY-MM-DD`), `resolutionCode` and `recordedEntryIds` (an array of UUID binaries, which no index or query uses); `metadata`; `version`. Absent values are left out, never stored as `null`.
+- **Document**: `_id`, `userId`, `bedId` and, for a crop reminder, `plantInstanceIds` (an array) as UUID binaries; `scope`, `type`, `status`, `origin` and `scheduledDate` (`YYYY-MM-DD`) as strings; `resolvedAt` as a BSON date; optional `dismissedReason`, `notes`, `anomalySlug`, `cause` (its `previousReminderId` as a UUID binary), `deferral` (`originalDate` as `YYYY-MM-DD`), `resolutionCode`, `recordedEntryIds` (an array of UUID binaries), `resolvedByEntry` and `changedByPerson`; `metadata`; `version`. Absent values are left out, never stored as `null`.
+- **Internal fields**, which no answer and no export shows:
+  - `recordedEntryIds`: the entries that the completion recorded (§3.3.1).
+  - `resolvedByEntry` `{ id, recordedAt }`: the entry written by hand, or by a move, that made the system complete the reminder or dismiss it (§5). `recordedAt` tells it from a later entry with the same id. Every later change of status removes it. It is ignored when the reminder is pending or its `resolutionCode` is neither `actionLogged` nor `anomalyRecovered`.
+  - `changedByPerson` (`true`): a person changed a reminder made by the system. Nothing removes it, and the parts of a divided reminder keep it. A next watering without it, pending and last signed by `system`, is untouched (§3.3.2).
 - **`reminders_userId_status_scheduledDate`** `{ userId: 1, status: 1, scheduledDate: 1, _id: 1 }`: serves the agenda filtered by state ("pending this week"), with its sort.
 - **`reminders_userId_scheduledDate`** `{ userId: 1, scheduledDate: 1, _id: 1 }`: serves the agenda with no state filter, with its sort.
 - **`reminders_userId_anomalySlug_status_scheduledDate`** `{ userId: 1, anomalySlug: 1, status: 1, scheduledDate: 1, _id: 1 }`, partial on `{ anomalySlug: { $exists: true } }`: serves `filter[anomaly]`, with or without a state filter. Created by the DDL-only migration `20261202130000-create-reminders-anomaly-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it). The `scheduledDate, _id` suffix, added to the decided `{ userId, anomalySlug, status }`, lets the outlook's query (several anomalies, pending, by due day) take its sort from the index; only linked reminders enter it.
 - **`reminders_userId_plantInstanceIds_status_scheduledDate`** `{ userId: 1, plantInstanceIds: 1, status: 1, scheduledDate: 1, _id: 1 }`, multikey, partial on `{ plantInstanceIds: { $exists: true } }`: serves the crop reactions (the owner's pending reminders whose set holds any of some crops, §5 and §6 rules 1 to 3) and the agenda's `filter[plantInstanceIds][has|hasAny]` with or without a state filter. Created by the migration `20261209121000-replace-reminders-crop-index.js` (`up` reconciles it by name, comparing key and partial filter, and drops the single-crop index `reminders_userId_plantInstanceId_status_scheduledDate` of `20261208120000-create-reminders-crop-index.js`; `down` restores it). Only crop reminders enter it.
+- **`reminders_userId_resolvedByEntry`** `{ userId: 1, 'resolvedByEntry.id': 1 }`, partial on `{ 'resolvedByEntry.id': { $exists: true } }`, and **`reminders_userId_recordedEntryIds`** `{ userId: 1, recordedEntryIds: 1 }`, partial on `{ recordedEntryIds: { $exists: true } }`: find the reminders that an entry closed, before its deletion (§5.5). Created by the DDL-only migration `20270102120000-create-reminder-entry-link-indexes.js` (`down` drops them).
 - **`reminders_metadata_createdBy_userId`** `{ 'metadata.createdBy': 1, userId: 1 }` and **`reminders_metadata_updatedBy`** `{ 'metadata.updatedBy': 1 }`: serve the export and the erasure of an editor. Created by the migration `20261227120000-create-shared-work-indexes.js`.
 - **Conversion**: the schema migration `20261209120000-reminders-crop-sets.js` turned every stored `scope: 'instance'` reminder into `scope: 'crops'` with `plantInstanceIds: [<its crop>]`, version + 1, `metadata.updatedBy: 'system'` (so cached representations revalidate). Its `down` refuses, changing nothing, while any set holds more than one crop.
 - **`reminders_userId_bedId_status_scheduledDate`** `{ userId: 1, bedId: 1, status: 1, scheduledDate: 1, _id: 1 }`, not partial (every reminder has a bed): serves the reactions to the log and the bed dismissals (the owner's pending reminders of one bed, §5 and §6 rule 2) and the agenda's `filter[bedId]`. With a state filter the agenda takes its sort from the index; without one `status` stays unbounded, so the bed's reminders are read from the index and sorted in memory, a sort over one bed's reminders only. `status` stays before `scheduledDate` on purpose, so the dismissals never read a bed's resolved history. Created by the DDL-only migration `20261208130000-create-reminders-bed-index.js` (`up` reconciles it by name, comparing key and partial filter; `down` drops it).
@@ -185,8 +218,10 @@ The owner and the editors of a location share the reminders of its beds.
 
 - **Access follows the bed**: an editor opens a reminder while its bed is active and stands in a location they edit. When the bed leaves the location, its reminders leave with it. The reminders of a deleted bed are readable only by the owner.
 - **Pending reminders follow their crops** ([Iteration 94e](../../roadmap.md#iteration-94e-crop-reminders-between-shared-and-unshared-locations)): a transplant takes them to the new bed (§6 rule 3). So an editor stops finding the work of a crop that leaves for an unshared location, also when they created it, and finds the work of one that arrives. When only some crops leave, the editor keeps the reminder with those that stay. No answer tells them that it was divided: it holds no id of another part, of its crops or of its bed. The exception is the export, below.
-- **Finished reminders stay in the bed where the work was done**, as its history. Whoever opens the bed reads them. An editor edits, reopens or deletes one only when every crop of its set is, or last stood, in a place that they can open (`GardenAccess.cropsInOpenPlaces`). A removed crop counts by its last bed, a deleted bed by its location, and a crop that is no longer stored closes the reminder. Otherwise the answer is `403`, which names no crop or place, and nothing changes. The owner always changes them. No field tells an editor in advance; a mark in the agenda is a proposal ([Iteration 94f](../../roadmap.md#iteration-94f-proposal-unscheduled-mark-the-finished-reminders-that-an-editor-cannot-change)). A finished reminder of an unshared bed answers `404` to the editor, also when its crop is now in the shared location.
-- An editor creates, reads, edits, resolves and reopens as the owner does. Only the finished crop reminders above are different. They delete only the reminders they created, never those of the system.
+- **Finished reminders stay in the bed where the work was done**, as its history. Whoever opens the bed reads them. An editor edits, reopens or deletes one only when every crop of its set is, or last stood, in a place that they can open (`GardenAccess.cropsInOpenPlaces`). A removed crop counts by its last bed, a deleted bed by its location, and a crop that is no longer stored closes the reminder. Otherwise the answer is `403`, which names no crop or place, and nothing changes. The owner always changes them. No field of the reminder tells an editor in advance; a mark in the agenda is a proposal ([Iteration 94f](../../roadmap.md#iteration-94f-proposal-unscheduled-mark-the-finished-reminders-that-an-editor-cannot-change)). A finished reminder of an unshared bed answers `404` to the editor, also when its crop is now in the shared location.
+- An editor creates, reads, edits, resolves and reopens as the owner does. Only the finished crop reminders above are different. With `DELETE /reminders/{id}` they delete only the reminders they created, never those of the system. The exception is an untouched next watering, which goes away when they undo or correct a completion or reopen with the deletion of an entry (§3.3.2, §5.5).
+- **Undoing and correcting a completion** (§3.3.2): the owner can do it with every completion. An editor needs to be able to change the reminder and to delete each of its entries ([cultivation-logs.md §9.1](cultivation-logs.md)), so they undo only what they completed. Otherwise the answer is `403`, which does not say why. When every entry was already deleted, changing the reminder is enough.
+- **Reopening by the deletion of an entry** (§5.5) reaches only the reminders that the person can change. The others are not offered and stay closed.
 - `metadata.createdBy` and `metadata.updatedBy` name whoever acted. The reminder belongs to the owner.
 - The reactions of §5 and §6 use the owner of the garden, so the work that an editor logs updates the agenda exactly as the work of the owner.
 - **Export**: the reminders that a person created in the gardens of others are in their section `sharedReminders`, whether or not they still have access. Notes that someone else rewrote are left out, and so is a dismissal reason unless the person made the last change ([auth.md §3.7](auth.md)). The section includes the reminders that followed their crops and the parts separated from them, with the ids of their current bed and crops, also when the person can no longer open them. The owner of the application accepted that exception on 2026-12-27.
@@ -278,11 +313,19 @@ Only a `watering` that completes a reminder plans the next one. Completing a wat
 
 ### 5.4 Recoveries
 
-A `recovery` dismisses the pending `treatment` reminders that name its anomaly and that the entry covers, whatever their due day and whoever made them (`resolutionCode: 'anomalyRecovered'`, no `dismissedReason`). It reaches **only the bed or the crops that the entry names**, by the rule of §5.1: the recovery of A and B leaves the treatment of A and C, and one that names every living plant of a bed dismisses the treatment of the bed. An anomaly gone from several beds needs one entry per bed. It plans nothing. A treatment that the gardener reopens stays pending until a new recovery is logged.
+A `recovery` dismisses the pending `treatment` reminders that name its anomaly and that the entry covers, whatever their due day and whoever made them (`resolutionCode: 'anomalyRecovered'`, no `dismissedReason`). It reaches **only the bed or the crops that the entry names**, by the rule of §5.1: the recovery of A and B leaves the treatment of A and C, and one that names every living plant of a bed dismisses the treatment of the bed. An anomaly gone from several beds needs one entry per bed. It plans nothing. A treatment that the gardener reopens stays pending until a new recovery is logged. Deleting the recovery can bring back the treatments that it dismissed (§5.5).
 
 ### 5.5 Deleted entries
 
-Deleting an entry undoes nothing: the reminders that it completed, dismissed or planned stay as they are. An entry deleted before the system reacts to it does nothing. An id recorded again after a deletion is another entry.
+By default, deleting an entry undoes nothing: the reminders that it completed, dismissed or planned stay as they are. Since [Iteration 80c](../../roadmap.md#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together), whoever deletes it can choose that the reminders that it closed go back to pending.
+
+- **Asking first**: `GET /api/v1/cultivation-log-entries/{id}/deletion-preview` answers `{ reopenableReminders }`: the reminders still closed by that entry that the person can change, by `scheduledDate` and `id`. An empty list means that there is nothing to choose. It is open to whoever can delete the entry.
+- **Choosing**: `DELETE /api/v1/cultivation-log-entries/{id}?reopenReminders=true` deletes the entry, reopens all of those reminders with the rules of §3.3 and deletes their untouched next waterings (§3.3.2), in one transaction. The choice is for all of them together. Without the parameter, or with `false`, no reminder changes.
+- **Closed** is completed or, by a recovery, dismissed. It counts for an entry written by hand and for one that a completion recorded. Of a harvest with several species, the entries of the others stay in the log.
+- **Still closed by it**: a reminder that was reopened and closed in another way since is not reopened.
+- What was closed before the system kept this link, or by a worker of version 2.4.0, is never offered.
+
+An entry deleted before the system reacts to it does nothing. An id recorded again after a deletion is another entry.
 
 ### 5.6 Known limits
 
@@ -302,6 +345,10 @@ Deleting an entry undoes nothing: the reminders that it completed, dismissed or 
 - Two waterings of different days sent within milliseconds (accepted on 2026-12-20): the next one can be counted from the earlier day, so it can be due some days early. The next logged watering corrects it.
 - Two copies of the worker that handle at the same instant a watering of a bed and one of some crops of it, both of one day, with a reminder for those crops planned between the two (accepted on 2026-12-20): neither plans the next watering of those crops until the gardener plans one.
 - Two waterings of the same bed or crops, both overdue and completed with their work at the same instant: neither sees the other, so each can plan the next one. The client sends several completions one after another, and the gardener dismisses the extra one.
+- Undoing a completion (§3.3.2) does not erase the memory of its day. If the same work is then written by hand for that day, it completes a reminder due on or before it, but not one due up to 7 days later. Completing the reminder itself always works.
+- The move of several plants closes their `transplant` or `prickingOut` reminder by itself, not through its entry. Deleting the entry of the move offers nothing to reopen.
+- An entry deleted at the same instant that the system reacts to it can leave its reminder completed. The gardener reopens it.
+- While the APIs 2.4.0 and 2.5.0 run together, during the minutes of a deployment, the old one can reopen a reminder that the new worker closed, and it leaves the link to the entry behind. If a move of its crops completes that reminder later, the old link counts again: deleting the old entry with the choice to reopen would also reopen the reminder. It can only begin in those minutes, and the gardener completes the reminder by its status.
 - Entries recorded before this reaction existed announced nothing, so they change no reminder.
 
 ---
@@ -380,6 +427,6 @@ The Reminders Engine turns the crop risks of the location's anomaly outlook ([lo
 
 ## 8. SYSTEM BOUNDARIES
 
-- Reminders depend on: `Auth`, `Bed`, `PlantInstance` (its reads, and the port `CropMoveFollower` that a transplant calls), `Events`, the cultivation log (the entry that was announced and the later ones, §5, and the entries that a completion writes, §3.3.1) and the plant catalog (the watering interval, §5.3). The log, the catalog and the crops do not depend on the reminders.
+- Reminders depend on: `Auth`, `Bed`, `PlantInstance` (its reads, and the port `CropMoveFollower` that a transplant calls), `Events`, the cultivation log (the entry that was announced and the later ones, §5, and the entries that a completion writes, replaces or deletes, §3.3.1 and §3.3.2, and the port `EntryDeletionFollower` that the deletion of an entry calls, §5.5) and the plant catalog (the watering interval, §5.3). The log, the catalog and the crops do not depend on the reminders.
 - The domain layer is pure; scheduling intervals and weather logic are computed via pure domain services.
 - Integration with Redis, Open-Meteo, and database transactions is isolated within the infrastructure layer.

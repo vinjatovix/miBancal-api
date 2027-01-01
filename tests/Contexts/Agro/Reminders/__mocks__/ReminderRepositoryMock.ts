@@ -1,6 +1,7 @@
 import type { BedReach } from '../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderPrimitives } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
+import type { LoggedEntryKey } from '../../../../../src/Contexts/Agro/Reminders/domain/LoggedAction.js';
 import type {
   ReminderListOptions,
   ReminderRepository
@@ -132,6 +133,33 @@ export class ReminderRepositoryMock
             plantInstanceIds.includes(id)
           ) ?? false
       )
+    );
+  }
+
+  findPendingFollowUpsOf(
+    userId: string,
+    reminderIds: readonly string[]
+  ): Promise<Reminder[]> {
+    return Promise.resolve(
+      this.pendingOf(
+        userId,
+        ({ cause }) =>
+          cause?.kind === 'followUp' &&
+          reminderIds.includes(cause.previousReminderId)
+      )
+    );
+  }
+
+  findClosedByEntry(
+    userId: string,
+    entry: LoggedEntryKey
+  ): Promise<Reminder[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (reminder) => reminder.userId === userId && reminder.isClosedBy(entry)
+        )
+        .map((reminder) => this.toDomain(this.toPrimitives(reminder)))
     );
   }
 

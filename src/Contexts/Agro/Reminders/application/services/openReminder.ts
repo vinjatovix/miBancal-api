@@ -9,11 +9,13 @@ export type OpenReminderDependencies = {
   gardenAccess: GardenAccess;
 };
 
-const sharesTheBedOf = async (
+const isOpenTo = async (
   { userId: ownerId, target }: Reminder,
   userId: string,
   gardenAccess: GardenAccess
 ): Promise<boolean> => {
+  if (ownerId === userId) return true;
+
   const beds = await gardenAccess.openBeds([target.bedId], userId);
 
   return beds.some((bed) => bed.ownerId === ownerId);
@@ -34,11 +36,25 @@ export const openReminder = async (
     'Reminder',
     id
   );
-  const isOpen =
-    reminder.userId === userId ||
-    (await sharesTheBedOf(reminder, userId, gardenAccess));
+  const isOpen = await isOpenTo(reminder, userId, gardenAccess);
 
   return ensureFound(isOpen ? reminder : null, 'Reminder', id);
+};
+
+const reachesItsCrops = async (
+  reminder: Reminder,
+  userId: string,
+  gardenAccess: GardenAccess
+): Promise<boolean> => {
+  const { userId: ownerId, target } = reminder;
+  const cropIds = target.plantInstanceIds ?? [];
+  if (ownerId === userId || reminder.isPending() || cropIds.length === 0) {
+    return true;
+  }
+
+  const open = await gardenAccess.cropsInOpenPlaces(cropIds, ownerId, userId);
+
+  return cropIds.every((id) => open.has(id));
 };
 
 /**
@@ -51,17 +67,18 @@ export const ensureChangeable = async (
   userId: string,
   gardenAccess: GardenAccess
 ): Promise<void> => {
-  const { userId: ownerId, target } = reminder;
-  const cropIds = target.plantInstanceIds ?? [];
-  if (ownerId === userId || reminder.isPending() || cropIds.length === 0) {
-    return;
-  }
-
-  const open = await gardenAccess.cropsInOpenPlaces(cropIds, ownerId, userId);
-  if (!cropIds.every((id) => open.has(id))) {
+  if (!(await reachesItsCrops(reminder, userId, gardenAccess))) {
     throw new DomainForbiddenException('You cannot change this reminder');
   }
 };
+
+export const canChangeReminder = async (
+  reminder: Reminder,
+  userId: string,
+  gardenAccess: GardenAccess
+): Promise<boolean> =>
+  (await isOpenTo(reminder, userId, gardenAccess)) &&
+  (await reachesItsCrops(reminder, userId, gardenAccess));
 
 export const openReminderToChange = async (
   dependencies: OpenReminderDependencies,

@@ -6,6 +6,7 @@ import { LoggedWorkLedger } from '../../../../../../src/Contexts/Agro/Reminders/
 import { LoggedWorkReader } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
 import { LoggedWorkSettlement } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
+import { PlannedWorkRecorder } from '../../../../../../src/Contexts/Agro/Reminders/application/services/PlannedWorkRecorder.js';
 import {
   type CompletedReminder,
   CompleteReminder
@@ -80,18 +81,21 @@ describe('CompleteReminder', () => {
     });
     useCase = new CompleteReminder({
       ...shared,
-      cultivationLogEntryRepository: log,
-      logEntryComposer: new LogEntryComposer({
+      plannedWorkRecorder: new PlannedWorkRecorder({
         ...shared,
-        gardenInputRepository: new GardenInputRepositoryMock(),
-        anomalyRepository
-      }),
-      loggedWorkReader: new LoggedWorkReader(shared),
-      loggedWorkSettlement: new LoggedWorkSettlement({
-        loggedWorkLedger,
-        nextWateringPlanner: new NextWateringPlanner({
+        cultivationLogEntryRepository: log,
+        logEntryComposer: new LogEntryComposer({
           ...shared,
-          loggedWorkLedger
+          gardenInputRepository: new GardenInputRepositoryMock(),
+          anomalyRepository
+        }),
+        loggedWorkReader: new LoggedWorkReader(shared),
+        loggedWorkSettlement: new LoggedWorkSettlement({
+          loggedWorkLedger,
+          nextWateringPlanner: new NextWateringPlanner({
+            ...shared,
+            loggedWorkLedger
+          })
         })
       }),
       unitOfWork

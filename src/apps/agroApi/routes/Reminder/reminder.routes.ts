@@ -5,7 +5,9 @@ import {
   createReminderRequest,
   deleteReminderRequest,
   getReminderByIdRequest,
+  getReminderCompletionRequest,
   listRemindersRequest,
+  undoReminderCompletionRequest,
   updateReminderRequest
 } from '../../controllers/Reminders/requestSchemas.js';
 import {
@@ -49,12 +51,35 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     reminderApiInvoker('updateReminder')
   );
 
+  router.get(
+    `${prefix}/:id/completion`,
+    auth,
+    validateRequest(getReminderCompletionRequest),
+    reminderApiInvoker('getReminderCompletion')
+  );
+
+  router.delete(
+    `${prefix}/:id/completion`,
+    auth,
+    requireIfMatch,
+    validateRequest(undoReminderCompletionRequest),
+    reminderApiInvoker('undoReminderCompletion')
+  );
+
   router.post(
     `${prefix}/:id/completion`,
     auth,
     requireIfMatch,
     validateRequest(completeReminderRequest),
     reminderApiInvoker('completeReminder')
+  );
+
+  router.put(
+    `${prefix}/:id/completion`,
+    auth,
+    requireIfMatch,
+    validateRequest(completeReminderRequest),
+    reminderApiInvoker('correctReminderCompletion')
   );
 
   router.delete(

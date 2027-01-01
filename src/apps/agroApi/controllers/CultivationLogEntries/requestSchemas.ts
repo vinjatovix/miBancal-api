@@ -8,6 +8,7 @@ import {
 import { LOCATION_PERMISSIONS } from '../../../../Contexts/Agro/LocationSharing/domain/entities/LocationAccess.js';
 import type { RequestSchemas } from '../../middlewares/validateRequest.js';
 import {
+  booleanItem,
   cursorPaginationSchema,
   dayRangeField,
   enumField,
@@ -140,6 +141,12 @@ export const getCultivationLogEntryByIdRequest = {
 } satisfies RequestSchemas;
 
 export const deleteCultivationLogEntryRequest = {
+  params: entryIdParams,
+  query: z.object({ reopenReminders: booleanItem.exactOptional() }),
+  body: emptyBody
+} satisfies RequestSchemas;
+
+export const previewEntryDeletionRequest = {
   params: entryIdParams,
   query: emptyQuery,
   body: emptyBody

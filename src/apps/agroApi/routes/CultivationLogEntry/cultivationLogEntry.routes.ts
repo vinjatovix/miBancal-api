@@ -4,6 +4,7 @@ import {
   deleteCultivationLogEntryRequest,
   getCultivationLogEntryByIdRequest,
   listCultivationLogEntriesRequest,
+  previewEntryDeletionRequest,
   recordCultivationLogEntryRequest
 } from '../../controllers/CultivationLogEntries/requestSchemas.js';
 import { auth, validateRequest } from '../../middlewares/index.js';
@@ -35,6 +36,13 @@ export const registerRoutes: RegisterRoutes = (router: Router): void => {
     auth,
     validateRequest(getCultivationLogEntryByIdRequest),
     cultivationLogEntryApiInvoker('getCultivationLogEntryById')
+  );
+
+  router.get(
+    `${prefix}/:id/deletion-preview`,
+    auth,
+    validateRequest(previewEntryDeletionRequest),
+    cultivationLogEntryApiInvoker('previewEntryDeletion')
   );
 
   router.delete(

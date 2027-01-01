@@ -6,6 +6,7 @@ import {
   deleteCultivationLogEntryRequest,
   getCultivationLogEntryByIdRequest,
   listCultivationLogEntriesRequest,
+  previewEntryDeletionRequest,
   recordCultivationLogEntryRequest
 } from '../../../../../src/apps/agroApi/controllers/CultivationLogEntries/requestSchemas.js';
 import {
@@ -539,13 +540,55 @@ describe('cultivation log request schemas', () => {
     });
   });
 
+  describe('choosing to reopen what a deleted entry closed', () => {
+    const params = { id: randomCultivationLogEntryId() };
+
+    it.each<[string, Fields, boolean | undefined]>([
+      ['true', { reopenReminders: 'true' }, true],
+      ['false', { reopenReminders: 'false' }, false],
+      ['nothing', {}, undefined]
+    ])('accepts %s', async (_label, query, expected) => {
+      const { res } = buildResponse();
+
+      expect(
+        await runWithValidation(
+          deleteCultivationLogEntryRequest,
+          buildRequest({ params, query }),
+          res
+        )
+      ).toBeUndefined();
+      expect(
+        getValidatedRequest(res, deleteCultivationLogEntryRequest).query
+          .reopenReminders
+      ).toBe(expected);
+    });
+
+    it.each<[string, Fields, string]>([
+      ['another word', { reopenReminders: 'yes' }, 'reopenReminders'],
+      [
+        'a repeated key',
+        { reopenReminders: ['true', 'true'] },
+        'reopenReminders'
+      ],
+      ['an unknown key', { reopen: 'true' }, 'reopen']
+    ])('refuses %s', async (_label, query, field) => {
+      expect(
+        await refusedFields(deleteCultivationLogEntryRequest, {
+          params,
+          query
+        })
+      ).toEqual([field]);
+    });
+  });
+
   describe.each([
     ['reading one entry', getCultivationLogEntryByIdRequest],
-    ['deleting an entry', deleteCultivationLogEntryRequest]
+    ['deleting an entry', deleteCultivationLogEntryRequest],
+    ['asking what its deletion reopens', previewEntryDeletionRequest]
   ])('%s', (_label, schemas) => {
     const params = { id: randomCultivationLogEntryId() };
 
-    it('takes the id and no query', async () => {
+    it('takes the id and no unknown query', async () => {
       await expect(validate(schemas, { params })).resolves.toBeUndefined();
       expect(
         await refusedFields(schemas, { params, query: { include: 'bed' } })
