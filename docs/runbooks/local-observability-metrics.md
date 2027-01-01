@@ -54,7 +54,7 @@ Grafana → Dashboards → **Agro · Metrics**. **Metrics** and **Traces** pick 
 | Panel                                      | Query                                                                                                                                                                                                                                                                                                                   |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Requests per second by route               | `sum by (http_route) (rate(http_server_request_duration_seconds_count{job="agro-api",http_route=~"$route"}[$__rate_interval]))`                                                                                                                                                                                         |
-| 5xx ratio by route                         | `sum by (http_route) (rate(http_server_request_duration_seconds_count{job="agro-api",http_route=~"$route",http_response_status_code=~"5.."}[$__rate_interval])) / sum by (http_route) (rate(http_server_request_duration_seconds_count{job="agro-api",http_route=~"$route"}[$__rate_interval]))` — line at 5 %          |
+| 5xx ratio by route                         | `sum by (http_route) (rate(http_server_request_duration_seconds_count{job="agro-api",http_route=~"$route",http_response_status_code=~"5.."}[$__rate_interval])) / sum by (http_route) (rate(http_server_request_duration_seconds_count{job="agro-api",http_route=~"$route"}[$__rate_interval]))`                        |
 | 4xx ratio by route                         | the same with `http_response_status_code=~"4.."`                                                                                                                                                                                                                                                                        |
 | Duration p95 by route, p50 and p99 overall | `histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{job="agro-api",http_route=~"$route"}[$__rate_interval])))`, and with `0.5` and `0.99` grouped only by `le`, over all the selected routes — lines at 100 ms and 150 ms                                               |
 | Reads over 100 ms / writes over 150 ms     | `1 - sum(rate(http_server_request_duration_seconds_bucket{job="agro-api",http_request_method=~"GET\|HEAD",le="0.1"}[$__rate_interval])) / sum(rate(http_server_request_duration_seconds_count{job="agro-api",http_request_method=~"GET\|HEAD"}[$__rate_interval]))`; writes: `POST\|PUT\|PATCH\|DELETE` and `le="0.15"` |
@@ -92,12 +92,12 @@ Every rule except the reminder `Restore check of every 3 months` filters `deploy
 - **No data**: `Normal` (consumer worker not running, or no failure yet).
 - **When it fires**: the panel "DLQ messages by event and reason" names the event and the reason; the consumer worker logs `Domain event dead-lettered` with the event id and last error (`{service_name="consumer-worker"} | event="domain-event.dead-lettered"`). The rule keeps firing for 24 hours after the last dead letter, so one that nobody saw happen still shows; it then resolves on its own.
 
-### API 5xx responses above 5 %
+### 3 API 5xx responses in 15 minutes
 
-- **Query**: `(sum(increase(http_server_request_duration_seconds_count{job="agro-api",http_response_status_code=~"5.."}[5m])) / sum(increase(http_server_request_duration_seconds_count{job="agro-api"}[5m]))) and on() (sum(increase(http_server_request_duration_seconds_count{job="agro-api"}[5m])) >= 10)`, fires above `0.05` at once. Severity `warning`.
-- **No data**: `Normal` (no traffic, or fewer than 10 requests in the window: a lone error on a quiet API does not fire).
-- **When it fires**: the panel "5xx ratio by route" names the route; the API logs the unexpected errors with their request (`{service_name="agro-api"} | detected_level="error" | url_path!=""`).
-- **Threshold**: provisional; review it after the first week of production traffic.
+- **Query** (Loki): `sum(count_over_time({service_name="agro-api"} |= "Request completed" | http_response_status_code >= 500 [15m]))`, fires above `2` at once. Severity `warning`.
+- **No data**: `Normal`: the query returns nothing while no request fails.
+- **Threshold**: 3 answers, over all routes and whatever the traffic. Provisional; review it by 2027-02-28.
+- **When it fires**: the steps are in the [production runbook](production-observability.md#3-api-5xx-responses-in-15-minutes); use `local` in its queries.
 
 ### MongoDB unreachable
 
@@ -142,9 +142,16 @@ Every rule except the reminder `Restore check of every 3 months` filters `deploy
 - **In the local stack it fires whenever the consumer worker is not running.** That is expected, and it notifies nobody.
 - **When it fires** in production: the steps are in the [production runbook](production-observability.md#consumer-worker-stopped-sending-data).
 
+### API stopped sending data
+
+- **Query**: `absent_over_time(agro_dependency_heartbeat_age_seconds{job="agro-api",agro_dependency="mongodb"}[15m])`, fires above `0`. Severity `critical`.
+- **No data**: `Normal`: the query returns nothing while the API sends data.
+- **In the local stack it fires whenever the API is stopped** for 15 minutes, or has not sent data yet. That is expected, and it notifies nobody.
+- **When it fires** in production: the steps are in the [production runbook](production-observability.md#api-stopped-sending-data).
+
 ### Sensitive account changes
 
-Three rules of the group `agro` read Loki, not Prometheus. Their meaning, threshold and steps are in the production runbook: [Administrator role granted](production-observability.md#administrator-role-granted), [Registrations above 20 in 15 minutes](production-observability.md#registrations-above-20-in-15-minutes) and [Password reset requests above 20 in 15 minutes](production-observability.md#password-reset-requests-above-20-in-15-minutes).
+These three rules of the group `agro` read Loki, not Prometheus. Their meaning, threshold and steps are in the production runbook: [Administrator role granted](production-observability.md#administrator-role-granted), [Registrations above 20 in 15 minutes](production-observability.md#registrations-above-20-in-15-minutes) and [Password reset requests above 20 in 15 minutes](production-observability.md#password-reset-requests-above-20-in-15-minutes).
 
 The rule of the group `agro-email-quota` also reads Loki: [Emails sent above 50 in 24 hours](production-observability.md#emails-sent-above-50-in-24-hours).
 
@@ -167,11 +174,11 @@ Run them in Grafana → Explore → Prometheus.
 The files are the source of truth.
 
 - **Dashboard**: edit it in Grafana, then Dashboard → **Export** → **Export as JSON** with "Export the dashboard to use in another instance" **off**. Keep `"uid": "agro-metrics"` and every datasource as the dashboard variable (`${prometheus}`, `${tempo}`), not a concrete uid, overwrite `docker/grafana/dashboards/agro-metrics.json`, and reload as in the [logs runbook](local-observability-logs.md#keep-a-dashboard-change).
-- **Alert rules**: Grafana refuses or forgets on restart a change to a provisioned rule. Copy it to a new rule in the UI, or edit the YAML directly. To bring a rule from the UI into the repo: **Alerting** → **Alert rules** → **Export** (YAML), replace the `agro` group in `docker/grafana/alerting/agro-alerts.yaml` (keep the `uid`s, put back the `${AGRO_…}` placeholders and write no other `$`), then restart the container (`docker restart agro-api-lgtm`).
+- **Alert rules**: Grafana refuses or forgets on restart a change to a provisioned rule. Copy it to a new rule in the UI, or edit the YAML directly. To bring a rule from the UI into the repo: **Alerting** → **Alert rules** → **Export** (YAML), replace the `agro` group in `docker/grafana/alerting/agro-alerts.yaml` (keep the `uid`s, put back the `${AGRO_…}` placeholders and write no other `$`), then restart the container (`docker restart agro-api-lgtm`). A rule removed from the file stays in the volume of the local Grafana and keeps firing: add its `uid` to `deleteRules`, at the top of the file.
 
 ## Limitations
 
 - Counters live in the process: a restart starts them again from `0`. `rate` and `increase` handle the reset.
-- A counter series that appears with its first increment hides that increment from `increase`. The retry, DLQ and group join series start at `0` when the consumer worker starts, so the first dead letter fires the alert. HTTP series are new for each route and status: the stack passes `--enable-feature=created-timestamp-zero-ingestion` to Prometheus so that the first 5xx burst of a route counts too.
+- A counter series that appears with its first increment hides that increment from `increase`. The retry, DLQ and group join series start at `0` when the consumer worker starts, so the first dead letter fires the alert. HTTP series are new for each route and status: the stack passes `--enable-feature=created-timestamp-zero-ingestion` to Prometheus so that the first failures of a route count too. The rule `3 API 5xx responses in 15 minutes` reads the log and does not depend on that option.
 - Locally, two copies of the same process would write the same series: there is no replica id outside Railway. The outbox lag uses `max` for that reason.
 - No notification leaves the machine.
