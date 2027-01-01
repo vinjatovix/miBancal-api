@@ -830,3 +830,26 @@ Feature: Copy Bed
         Then the response status code should be 409
         And response matches OpenAPI contract
         And the log of "lucia" should hold no sowing entry
+
+    Scenario: The copies of a bought seedling are not bought, and the log keeps only the planting of the first
+        Given the gardener "lucia" is the user of the shared tests
+        And today is "2026-12-12"
+        And a family exists
+        And a plant with min spacing 10 exists
+        And a placed bed named "Bancal" exists in location "Huerto Principal" with:
+            | width | height | depth | shape     | type       | environment | rotation | x  | y  |
+            | 100   | 100    | 30    | rectangle | raised_bed | outdoor     | 0        | 10 | 10 |
+        And the gardener "lucia" planted these bought seedlings:
+            | name  | bed    | plantedAt  | nursery           |
+            | fresa | Bancal | 2026-10-01 | Vivero del barrio |
+        When I send a POST user request to copy the bed "Bancal" with body
+            """
+            { "includeCrops": true, "copies": [{ "id": "19191919-1919-4919-8919-191919191904", "position": { "x": 500, "y": 100 } }] }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And each copy should list 1 crop ids
+        And all crops of the copies should be sown on "2026-12-12" with growth status "planted" and no optional fields
+        And the log of "lucia" should hold these seedlingPlanting entries:
+            | bed    | date       | nursery           | crops |
+            | Bancal | 2026-10-01 | Vivero del barrio | fresa |

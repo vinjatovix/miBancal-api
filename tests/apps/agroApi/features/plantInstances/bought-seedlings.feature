@@ -391,6 +391,173 @@ Feature: Record the planting day of bought seedlings
         And the crop with id "b0d5eed1-0000-4000-8000-000000000029" should hold "2026-05-12" as "boughtSeedling.plantedAt"
         And the crop with id "b0d5eed1-0000-4000-8000-000000000029" should hold "2026-04-01" as "sownAt"
 
+    # Nursery of bought seedlings
+
+    Scenario: A bought seedling keeps the nursery where it was bought
+        When I send a POST user request to "/api/v1/plant-instances" with body
+            """
+            {
+                "id": "b0d5eed1-0000-4000-8000-000000000030",
+                "bedId": "<bedId>",
+                "plantId": "<plantId>",
+                "sownAt": "2026-03-25",
+                "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "  Vivero del barrio " }
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "Vivero del barrio" } }
+            """
+        And the crop with id "b0d5eed1-0000-4000-8000-000000000030" should hold "Vivero del barrio" as "boughtSeedling.nursery"
+
+    Scenario: A batch keeps the nursery of each crop
+        When I send a POST user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "bedId": "<bedId>",
+                "items": [
+                    {
+                        "id": "b0d5eed1-0000-4000-8000-000000000031",
+                        "plantId": "<plantId>",
+                        "position": { "x": 20, "y": 20 },
+                        "sownAt": "2026-03-25",
+                        "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "Vivero del barrio" }
+                    },
+                    {
+                        "id": "b0d5eed1-0000-4000-8000-000000000032",
+                        "plantId": "<plantId>",
+                        "position": { "x": 60, "y": 60 },
+                        "sownAt": "2026-03-25",
+                        "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "Semillas Ana" }
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And the crop with id "b0d5eed1-0000-4000-8000-000000000031" should hold "Vivero del barrio" as "boughtSeedling.nursery"
+        And the crop with id "b0d5eed1-0000-4000-8000-000000000032" should hold "Semillas Ana" as "boughtSeedling.nursery"
+
+    Scenario: Correcting only the planting day keeps the nursery
+        Given a bought seedling with id "b0d5eed1-0000-4000-8000-000000000033" sown on "2026-03-25", planted on "2026-05-10" and bought at "Vivero del barrio" exists in the bed at 30, 30
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            { "boughtSeedling": { "plantedAt": "2026-05-12" } }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "boughtSeedling": { "plantedAt": "2026-05-12", "nursery": "Vivero del barrio" } }
+            """
+        And the stored crop should hold "Vivero del barrio" as "boughtSeedling.nursery"
+
+    Scenario: Clearing only the nursery keeps the rest of the record
+        Given a bought seedling with id "b0d5eed1-0000-4000-8000-000000000034" sown on "2026-03-25", planted on "2026-05-10" and bought at "Vivero del barrio" exists in the bed at 30, 30
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            { "boughtSeedling": { "nursery": null } }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "boughtSeedling": { "plantedAt": "2026-05-10" } }
+            """
+        And the response body should not have the fields "boughtSeedling.nursery"
+        And the stored crop should not have the fields "boughtSeedling.nursery"
+
+    Scenario: Clearing the record clears its nursery too
+        Given a bought seedling with id "b0d5eed1-0000-4000-8000-000000000035" sown on "2026-03-25", planted on "2026-05-10" and bought at "Vivero del barrio" exists in the bed at 30, 30
+        And I use If-Match '"0"'
+        When I send a PATCH user request to "/api/v1/plant-instances/<cropId>" with body
+            """
+            { "boughtSeedling": null }
+            """
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should not have the fields "boughtSeedling"
+        And the stored crop should not have the fields "boughtSeedling"
+
+    Scenario: A nursery name that is too long is refused
+        When I send a POST user request to "/api/v1/plant-instances" with body
+            """
+            {
+                "id": "b0d5eed1-0000-4000-8000-000000000036",
+                "bedId": "<bedId>",
+                "plantId": "<plantId>",
+                "sownAt": "2026-03-25",
+                "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv" }
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "boughtSeedling.nursery"
+        And no crop should be stored with id "b0d5eed1-0000-4000-8000-000000000036"
+
+    Scenario: A batch with a blank nursery name is refused naming the item and stores nothing
+        When I send a POST user request to "/api/v1/plant-instances/batch" with body
+            """
+            {
+                "bedId": "<bedId>",
+                "items": [
+                    {
+                        "id": "b0d5eed1-0000-4000-8000-000000000037",
+                        "plantId": "<plantId>",
+                        "position": { "x": 20, "y": 20 },
+                        "sownAt": "2026-03-25",
+                        "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "Vivero del barrio" }
+                    },
+                    {
+                        "id": "b0d5eed1-0000-4000-8000-000000000038",
+                        "plantId": "<plantId>",
+                        "position": { "x": 60, "y": 60 },
+                        "sownAt": "2026-03-25",
+                        "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "   " }
+                    }
+                ]
+            }
+            """
+        Then the response status code should be 400
+        And response matches OpenAPI contract
+        And the response errors should include "items.1.boughtSeedling.nursery"
+        And no crop should be stored with id "b0d5eed1-0000-4000-8000-000000000037"
+        And no crop should be stored with id "b0d5eed1-0000-4000-8000-000000000038"
+
+    Scenario: Reading a bought seedling returns its nursery
+        Given a bought seedling with id "b0d5eed1-0000-4000-8000-000000000039" sown on "2026-03-25", planted on "2026-05-10" and bought at "Vivero del barrio" exists in the bed at 30, 30
+        When I send a GET user request to "/api/v1/plant-instances/<cropId>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "id": "b0d5eed1-0000-4000-8000-000000000039", "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "Vivero del barrio" } }
+            """
+
+    Scenario: Listing crops returns the nursery of a bought seedling
+        Given a bought seedling with id "b0d5eed1-0000-4000-8000-00000000003a" sown on "2026-03-25", planted on "2026-05-10" and bought at "Vivero del barrio" exists in the bed at 30, 30
+        When I send a GET user request to "/api/v1/plant-instances"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "data": [{ "id": "b0d5eed1-0000-4000-8000-00000000003a", "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "Vivero del barrio" } }] }
+            """
+
+    Scenario: Reading a bed with its crops returns the nursery of a bought seedling
+        Given a bought seedling with id "b0d5eed1-0000-4000-8000-00000000003b" sown on "2026-03-25", planted on "2026-05-10" and bought at "Vivero del barrio" exists in the bed at 30, 30
+        When I send a GET user request to "/api/v1/beds/<bedId>?include=plantInstances"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "plantInstances": [{ "id": "b0d5eed1-0000-4000-8000-00000000003b", "boughtSeedling": { "plantedAt": "2026-05-10", "nursery": "Vivero del barrio" } }] }
+            """
+
     # Transplanting bought seedlings
 
     Scenario: A transplant before the planting day is refused

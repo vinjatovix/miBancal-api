@@ -11,6 +11,7 @@ import {
   mulchingDetailsSchema,
   pruningDetailsSchema,
   recoveryDetailsSchema,
+  seedlingPlantingDetailsSchema,
   shownTransplantDetailsSchema,
   soilPreparationDetailsSchema,
   treatmentDetailsSchema,
@@ -142,6 +143,11 @@ const entrySchemaWith = <TFields extends typeof entryFields>(
     z.strictObject({
       ...automaticSetFields,
       type: z.literal('sowing')
+    }),
+    z.strictObject({
+      ...automaticSetFields,
+      type: z.literal('seedlingPlanting'),
+      details: seedlingPlantingDetailsSchema.exactOptional()
     })
   ]);
 };

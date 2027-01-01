@@ -1,4 +1,7 @@
-import { mergePatchField } from '../../../../shared/domain/utils/patchField.js';
+import {
+  mergePatchField,
+  patchField
+} from '../../../../shared/domain/utils/patchField.js';
 import { InvalidArgumentException } from '../../../shared/domain/errors/index.js';
 import type { BoughtSeedlingChange } from './entities/types/index.js';
 import { BoughtSeedling } from './value-objects/index.js';
@@ -7,7 +10,8 @@ type BoughtSeedlingFields = Exclude<BoughtSeedlingChange, null | undefined>;
 
 const convertedWith = ({
   plantedAt,
-  sownAtEstimated
+  sownAtEstimated,
+  nursery
 }: BoughtSeedlingFields): BoughtSeedling => {
   if (plantedAt === undefined) {
     throw new InvalidArgumentException(
@@ -18,17 +22,19 @@ const convertedWith = ({
 
   return BoughtSeedling.create({
     plantedAt,
-    sownAtEstimated: sownAtEstimated ?? false
+    sownAtEstimated: sownAtEstimated ?? false,
+    nursery: patchField(nursery, undefined)
   });
 };
 
 const correctedWith = (
-  { plantedAt, sownAtEstimated }: BoughtSeedlingFields,
+  { plantedAt, sownAtEstimated, nursery }: BoughtSeedlingFields,
   current: BoughtSeedling
 ): BoughtSeedling =>
   BoughtSeedling.create({
     plantedAt: plantedAt ?? current.plantedAt,
-    sownAtEstimated: sownAtEstimated ?? current.sownAtEstimated
+    sownAtEstimated: sownAtEstimated ?? current.sownAtEstimated,
+    nursery: patchField(nursery, current.nursery)
   });
 
 export const boughtSeedlingAfter = (

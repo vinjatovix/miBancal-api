@@ -3,6 +3,7 @@ import {
   CropGrowthStatus,
   STAY_END_REASONS
 } from '../../../../Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { NURSERY_NAME_MAX_LENGTH } from '../../../../Contexts/Agro/PlantInstances/domain/value-objects/index.js';
 import { metadataResponseSchema } from '../../shared/responseSchemas.js';
 
 export const coordinatesResponseSchema = z.object({
@@ -30,7 +31,8 @@ export const plantInstanceResponseSchema = z.object({
   boughtSeedling: z
     .strictObject({
       plantedAt: z.iso.date(),
-      sownAtEstimated: z.literal(true).exactOptional()
+      sownAtEstimated: z.literal(true).exactOptional(),
+      nursery: z.string().min(1).max(NURSERY_NAME_MAX_LENGTH).exactOptional()
     })
     .exactOptional(),
   arrival: z

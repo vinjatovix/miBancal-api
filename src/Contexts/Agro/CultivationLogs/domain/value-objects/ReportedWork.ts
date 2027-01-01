@@ -54,6 +54,7 @@ export type AutomaticReport = {
   readonly plantInstanceIds: readonly string[];
   readonly date: CalendarDate;
   readonly bedChange?: TransplantDetails | undefined;
+  readonly nursery?: string | undefined;
 };
 
 type ReportedWorkProps = {
@@ -147,7 +148,8 @@ export class ReportedWork {
     bedId,
     plantInstanceIds,
     date,
-    bedChange
+    bedChange,
+    nursery
   }: AutomaticReport): ReportedWork {
     const [plantInstanceId, ...others] = plantInstanceIds;
     const movesOneCrop = type === 'transplant' && others.length === 0;
@@ -159,7 +161,7 @@ export class ReportedWork {
           : { scope: 'crops', bedId, plantInstanceIds }
       ),
       date,
-      work: LoggedWork.create(type, bedChange)
+      work: LoggedWork.create(type, { ...bedChange, nursery })
     });
   }
 
@@ -218,6 +220,13 @@ export class ReportedWork {
 
   get notes(): string | undefined {
     return this.props.notes;
+  }
+
+  onCrops(bedId: BedId, plantInstanceIds: readonly string[]): ReportedWork {
+    return new ReportedWork({
+      ...this.props,
+      target: LogTarget.create({ scope: 'crops', bedId, plantInstanceIds })
+    });
   }
 
   assertDoneOn(crops: readonly LoggedCrop[], bedId: BedId): void {

@@ -11,7 +11,7 @@ This document serves as the absolute technical baseline and source of truth for 
 1.  **Botanical Knowledge Catalog:** A taxonomical and cultural reference library of plants (`plants`) and families (`families`) describing optimal requirements (soil pH, sunlight exposure, root depths, watering) and seasonality calendars.
 2.  **Spatial Distribution Validator:** A pure computational geometry engine that evaluates plant placement coordinate-by-coordinate in real-time. It computes spacing constraints and boundary collisions in an advisory, non-blocking manner (generating warnings), except for impossible $0\text{cm}$ physical overlaps which are strictly blocked.
 3.  **Standalone Crop Instance Manager:** A temporal tracker of living crops (`plantInstance`) sown in physical spaces, tracking their growth phenology, their sowing and transplant days, and dynamic warning lists.
-4.  **Chronological Journal & Suggested Care Engine:** A historical log of cultivation events (watering, pruning, harvests, sowings; append-only except sowings that follow their crops) that passively drives stateful, cached care reminders, dynamically adaptive to local weather forecasts (precipitation rain-silencing).
+4.  **Chronological Journal & Suggested Care Engine:** A historical log of cultivation events (watering, pruning, harvests, sowings; append-only except sowings and plantings of bought seedlings, which follow their crops) that passively drives stateful, cached care reminders, dynamically adaptive to local weather forecasts (precipitation rain-silencing).
 5.  **Ecological Remedy & Garden Inputs Knowledge Catalog:** A peer-reviewed, empirically verified encyclopedia of natural defenses, fertilizers, biostimulants, and soil amendments (`gardenInputs`), complete with structured multi-step recipes, precise volumetric dosages, safety thresholds, and academic citations (EU Basic Substances, EPA 25(b), university cooperative extensions).
 
 ---
@@ -207,7 +207,7 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `height`: Number (Positive).
 - `depth`: Number (Positive).
 - `version`: Number (OCC).
-- `sowingsRevision`: Number (Optional, incremented when sowings of the bed change).
+- `sowingsRevision`: Number (Optional, incremented when the sowings or the plantings of bought seedlings of the bed are written).
 - `deleted`: Boolean (Logical deletion flag).
 - `deletedAt`: ISODate (Optional).
 - `metadata`: Audit object.
@@ -223,7 +223,7 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `instanceStatus`: String (Enum: `active`, `removed`).
 - `sownAt`: String `YYYY-MM-DD` (calendar day, required; for a bought seedling, the day it was sown at the nursery).
 - `sownHere`: Boolean (Optional; `true` when the gardener confirms that they sowed the crop, in the bed where it started; never stored as `false`).
-- `boughtSeedling`: Object (Optional, only on a crop started as a bought seedling) `{ plantedAt: 'YYYY-MM-DD', sownAtEstimated?: true }`; `sownAt` ≤ `plantedAt` ≤ first transplant. Never stored as `null`, the flag never as `false`.
+- `boughtSeedling`: Object (Optional, only on a crop started as a bought seedling) `{ plantedAt: 'YYYY-MM-DD', sownAtEstimated?: true, nursery?: string }` (`nursery`: 1 to 100 characters); `sownAt` ≤ `plantedAt` ≤ first transplant. Never stored as `null`, the flag never as `false`.
 - `transplantedAt`: String `YYYY-MM-DD` (Optional; copy of the latest `transplants` day, never earlier than `sownAt`).
 - `transplants`: Array (Optional, omitted when empty) of `{ transplantedAt: 'YYYY-MM-DD', fromBedId: UUID, fromLocationId?: UUID, toBedId: UUID, toLocationId?: UUID }`, oldest first.
 - `endReason`: String (Optional; Enum: `harvested`, `dead`, `mistake`, `not_germinated`, `thinned`, `handed_over`).
@@ -317,16 +317,16 @@ The current MongoDB collection schemas are detailed below, highlighting embedded
 - `plantInstanceId`: Binary (UUID) - Foreign Key (only with scope `instance`).
 - `plantInstanceIds`: Array of Binary (UUID) (only with scope `crops`, 1 to 1000, whatever the type).
 - `plantId`: Binary (UUID) - Foreign Key (only with scope `bed`: required for `harvest`, optional for `pruning`, refused for the others).
-- `type`: String (Enum: 15 kinds — `watering`, `fertilization`, `pruning`, `harvest`, `treatment`, `transplant`, `recovery`, `weeding`, `mulching`, `staking`, `soilPreparation`, `handover`, `thinning`, `prickingOut`, `sowing`). The application alone writes the last four.
+- `type`: String (Enum: 16 kinds — `watering`, `fertilization`, `pruning`, `harvest`, `treatment`, `transplant`, `recovery`, `weeding`, `mulching`, `staking`, `soilPreparation`, `handover`, `thinning`, `prickingOut`, `sowing`, `seedlingPlanting`). The application alone writes the last five.
 - `date`: String `YYYY-MM-DD` (day of the work).
-- `details`: Object (Optional; by type, with `fromBedId` and `toBedId` as Binary UUID).
+- `details`: Object (Optional; by type, with `fromBedId` and `toBedId` as Binary UUID; `nursery`, String, in a `seedlingPlanting`).
 - `notes`: String (Optional).
 - `recordedAt`: ISODate.
 - `recordedBy`: String (username of the author, the owner included; `deleted-account-holder` once the account of an editor is erased; absent only in entries recorded before Iteration 94b).
 - `bedName`: String, `locationId`: Binary (UUID), `locationName`: String (Optional; the bed and its location at recording time).
 - `originBedName`: String, `originLocationId`: Binary (UUID), `originLocationName`: String (Optional; the bed that the crops left and its location, for a `transplant` or a `prickingOut`).
 - `cropsSnapshot`: Array of `{ plantInstanceId: UUID, plantId: UUID }` (the crops of the entry and their species, for any type; empty for work on a whole bed, and the crops that passed for the handover of a container).
-- `version`: Number (Optional; absent is `0`; grows when the crops of a sowing change or its author is erased).
+- `version`: Number (Optional; absent is `0`; grows when the crops of a sowing or of a planting of bought seedlings change or its author is erased).
 
 ---
 

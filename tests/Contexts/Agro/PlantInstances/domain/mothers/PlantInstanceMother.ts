@@ -29,10 +29,11 @@ import {
 import { random } from '../../../../shared/fixtures/random.js';
 import { TransplantRecordMother } from './TransplantRecordMother.js';
 
-type BoughtSeedlingDays = {
+type BoughtSeedlingData = {
   plantedAt: string;
   sownAt: string;
   sownAtEstimated?: boolean;
+  nursery?: string;
 };
 
 type ArrivalDays = {
@@ -172,23 +173,26 @@ export class PlantInstanceMother {
 
   static seedlingRecord(
     plantedAt: string,
-    sownAtEstimated = false
+    sownAtEstimated = false,
+    nursery?: string
   ): BoughtSeedling {
     return BoughtSeedling.create({
       plantedAt: CalendarDate.parse(plantedAt, 'boughtSeedling.plantedAt'),
-      sownAtEstimated
+      sownAtEstimated,
+      nursery
     });
   }
 
   static boughtSeedling(
-    { plantedAt, sownAt, sownAtEstimated = false }: BoughtSeedlingDays,
+    { plantedAt, sownAt, sownAtEstimated = false, nursery }: BoughtSeedlingData,
     overrides: Partial<PlantInstanceProps> = {}
   ): PlantInstance {
     return this.create({
       sownAt: PlantInstanceMother.sownOn(sownAt),
       boughtSeedling: PlantInstanceMother.seedlingRecord(
         plantedAt,
-        sownAtEstimated
+        sownAtEstimated,
+        nursery
       ),
       ...overrides
     });

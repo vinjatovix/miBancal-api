@@ -190,6 +190,7 @@ const sharedEntryFromRow = (
         originBedName: from,
         details: { fromBedId: named(world, from), toBedId: bedId }
       })),
+      ...whenGiven(row.nursery, (nursery) => ({ details: { nursery } })),
       ...whenGiven(row.origin, (origin) => ({
         originLocationId: named(world, origin),
         originLocationName: origin

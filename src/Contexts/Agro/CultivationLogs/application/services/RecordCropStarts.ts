@@ -2,59 +2,64 @@ import { createUserId } from '../../../../Auth/domain/UserId.js';
 import type { BedRepository } from '../../../Beds/domain/repositories/interfaces/BedRepository.js';
 import type { LocationRepository } from '../../../Locations/domain/repositories/interfaces/LocationRepository.js';
 import type {
-  SowingLog,
-  SowingReport
-} from '../../../PlantInstances/application/interfaces/SowingLog.js';
+  CropStartLog,
+  CropStartReport
+} from '../../../PlantInstances/application/interfaces/CropStartLog.js';
 import {
-  type CropSowingChange,
-  isSameSowing
+  type CropStartChange,
+  concernsTheLog,
+  nurseryOf
 } from '../../../PlantInstances/domain/entities/types/index.js';
 import { randomCultivationLogEntryId } from '../../domain/CultivationLogEntryId.js';
 import { CultivationLogEntry } from '../../domain/entities/CultivationLogEntry.js';
 import type { CultivationLogEntryRepository } from '../../domain/repositories/interfaces/CultivationLogEntryRepository.js';
 import {
-  type NewSowing,
-  sowingChanges
-} from '../../domain/services/sowingChanges.js';
+  type NewCropStart,
+  cropStartChanges
+} from '../../domain/services/cropStartChanges.js';
 import { type LogPlace, readLogPlaces } from './logPlaces.js';
 
-export type RecordSowingsDependencies = {
+export type RecordCropStartsDependencies = {
   bedRepository: BedRepository;
   cultivationLogEntryRepository: CultivationLogEntryRepository;
   locationRepository: LocationRepository;
 };
 
-const sowingsOf = (
-  crops: readonly CropSowingChange[]
+const placesOf = (
+  crops: readonly CropStartChange[]
 ): { bedIds: string[]; days: string[] } => {
-  const sowings = crops.flatMap(({ before, after }) =>
-    [before, after].filter((sowing) => sowing !== undefined)
+  const starts = crops.flatMap(({ before, after }) =>
+    [before, after].filter((start) => start !== undefined)
   );
 
   return {
-    bedIds: [...new Set(sowings.map(({ bedId }) => bedId))],
-    days: [...new Set(sowings.map(({ sownAt }) => sownAt.toString()))]
+    bedIds: [...new Set(starts.map(({ bedId }) => bedId))],
+    days: [...new Set(starts.map(({ day }) => day.toString()))]
   };
 };
 
 const entryOf = (
-  { bedId, sownAt, recordedBy, crops }: NewSowing,
-  { ownerId, at }: SowingReport,
+  start: NewCropStart,
+  { ownerId, at }: CropStartReport,
   places: ReadonlyMap<string, LogPlace>
-): CultivationLogEntry =>
-  CultivationLogEntry.recordAutomatic({
+): CultivationLogEntry => {
+  const { type, bedId, day, recordedBy, crops } = start;
+
+  return CultivationLogEntry.recordAutomatic({
     id: randomCultivationLogEntryId(),
     userId: createUserId(ownerId),
-    type: 'sowing',
+    type,
     bedId,
-    date: sownAt,
+    date: day,
+    nursery: nurseryOf(start),
     crops,
     recordedAt: at,
     recordedBy,
     ...places.get(bedId)
   });
+};
 
-export class RecordSowings implements SowingLog {
+export class RecordCropStarts implements CropStartLog {
   private readonly bedRepository: BedRepository;
   private readonly cultivationLogEntryRepository: CultivationLogEntryRepository;
   private readonly locationRepository: LocationRepository;
@@ -63,25 +68,23 @@ export class RecordSowings implements SowingLog {
     bedRepository,
     cultivationLogEntryRepository,
     locationRepository
-  }: RecordSowingsDependencies) {
+  }: RecordCropStartsDependencies) {
     this.bedRepository = bedRepository;
     this.cultivationLogEntryRepository = cultivationLogEntryRepository;
     this.locationRepository = locationRepository;
   }
 
-  async follow(report: SowingReport): Promise<void> {
+  async follow(report: CropStartReport): Promise<void> {
     const { ownerId, actor } = report;
-    const crops = report.crops.filter(
-      ({ before, after }) => !isSameSowing(before, after)
-    );
-    const { bedIds, days } = sowingsOf(crops);
+    const crops = report.crops.filter(concernsTheLog);
+    const { bedIds, days } = placesOf(crops);
     if (bedIds.length === 0) return;
 
     // Before any read: two people that confirm crops of one bed at once would
     // each write an entry of their own, because they change no common document.
     await this.bedRepository.raiseSowingsRevision(bedIds, ownerId);
-    const { created, changed, deleted } = sowingChanges(
-      await this.cultivationLogEntryRepository.findSowings({
+    const { created, changed, deleted } = cropStartChanges(
+      await this.cultivationLogEntryRepository.findCropStarts({
         userId: ownerId,
         bedIds,
         days
@@ -98,8 +101,8 @@ export class RecordSowings implements SowingLog {
       ownerId
     );
 
-    await this.cultivationLogEntryRepository.writeSowings({
-      created: created.map((sowing) => entryOf(sowing, report, places)),
+    await this.cultivationLogEntryRepository.writeCropStarts({
+      created: created.map((start) => entryOf(start, report, places)),
       changed,
       deleted
     });

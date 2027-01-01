@@ -5,7 +5,10 @@ import type { PlantId } from '../../Plants/domain/PlantId.js';
 import type { ReminderType } from './entities/types/ReminderType.js';
 
 export type LoggedActionType =
-  Exclude<ReminderType, 'rotation'> | 'recovery' | 'handover';
+  | Exclude<ReminderType, 'rotation'>
+  | 'recovery'
+  | 'handover'
+  | 'seedlingPlanting';
 
 export const isMove = (type: LoggedActionType): boolean =>
   type === 'transplant' || type === 'prickingOut';

@@ -243,3 +243,24 @@ Feature: The log entries of a handover
         And response matches OpenAPI contract
         And the response errors should have exactly the keys "sownHere"
         And the log of "lucia" should hold no sowing entry
+
+    Scenario: The planting of a bought seedling stays in the log of who gave it, and the crop that arrives has no record of it
+        Given the gardener "marta" planted these bought seedlings:
+            | name  | bed     | plantedAt  | nursery           |
+            | fresa | Bandeja | 2026-05-01 | Vivero del barrio |
+        And the gardener "marta" is signed in
+        When I send a POST logged-in request to "/api/v1/plant-instances/handover" with body
+            """
+            {
+              "handedOverAt": "2026-05-20",
+              "items": [{ "id": "<fresa>", "version": 0, "bedId": "<Norte>", "position": { "x": 50, "y": 50 } }]
+            }
+            """
+        Then the response status code should be 201
+        And response matches OpenAPI contract
+        And the crops of the response are called "nueva"
+        And the crops "nueva" should not be stored as bought
+        And the log of "lucia" should hold no seedlingPlanting entry
+        And the log of "marta" should hold these seedlingPlanting entries:
+            | bed     | date       | nursery           | crops |
+            | Bandeja | 2026-05-01 | Vivero del barrio | fresa |

@@ -1,32 +1,48 @@
 import {
-  type CropSowing,
-  type CropSowingChange,
-  isSameSowing
+  type CropStart,
+  type CropStartChange,
+  concernsTheLog
 } from '../../../PlantInstances/domain/entities/types/index.js';
 import { MAX_CROP_SET } from '../../../shared/domain/cropSet.js';
 import type { CultivationLogEntry } from '../entities/CultivationLogEntry.js';
-import type { CropSnapshot } from '../entities/types/index.js';
+import type {
+  CropSnapshot,
+  CultivationLogType
+} from '../entities/types/index.js';
 
-export type NewSowing = CropSowing & {
+export type NewCropStart = CropStart & {
   readonly recordedBy: string;
   readonly crops: readonly CropSnapshot[];
 };
 
-export type SowingChanges = {
-  readonly created: readonly NewSowing[];
+export type CropStartChanges = {
+  readonly created: readonly NewCropStart[];
   readonly changed: readonly CultivationLogEntry[];
   readonly deleted: readonly CultivationLogEntry[];
 };
 
-type JoiningCrop = CropSowing & {
+type JoiningCrop = CropStart & {
   readonly recordedBy: string;
   readonly crop: CropSnapshot;
 };
 
-type SowingPlace = CropSowing & { readonly recordedBy: string | undefined };
+type LoggedStart = Pick<CropStart, 'bedId' | 'day'> & {
+  readonly type: CultivationLogType;
+  readonly nursery?: string | undefined;
+};
 
-const placeKey = ({ bedId, sownAt, recordedBy }: SowingPlace): string =>
-  JSON.stringify([bedId, sownAt.toString(), recordedBy]);
+type StartPlace = LoggedStart & { readonly recordedBy: string | undefined };
+
+const startKey = ({ type, bedId, day, nursery }: LoggedStart): string =>
+  JSON.stringify([type, bedId, day.toString(), nursery]);
+
+const placeKey = (place: StartPlace): string =>
+  JSON.stringify([startKey(place), place.recordedBy]);
+
+const newEntryKey = (joiner: JoiningCrop): string =>
+  joiner.type === 'seedlingPlanting'
+    ? JSON.stringify([placeKey(joiner), joiner.crop.plantId])
+    : placeKey(joiner);
 
 const groupedBy = <T>(
   items: readonly T[],
@@ -50,7 +66,7 @@ const earliestFirst = (
   one.recordedAt.getTime() - other.recordedAt.getTime() ||
   one.id.localeCompare(other.id);
 
-class SowingRoster {
+class StartRoster {
   private readonly crops: Map<string, CropSnapshot>;
   private species: ReadonlySet<string> | undefined;
   private hasChanged = false;
@@ -65,10 +81,18 @@ class SowingRoster {
     return this.crops.size === 0;
   }
 
-  get place(): SowingPlace {
-    const { bedId, date, recordedBy } = this.entry;
+  get place(): StartPlace {
+    const { type, bedId, date, nursery, recordedBy } = this.entry;
 
-    return { bedId, sownAt: date, recordedBy };
+    return { type, bedId, day: date, nursery, recordedBy };
+  }
+
+  tells(start: CropStart): boolean {
+    return startKey(this.place) === startKey(start);
+  }
+
+  authorFor({ type }: CropStart): string | undefined {
+    return this.entry.type === type ? this.entry.recordedBy : undefined;
   }
 
   leave(cropId: string): void {
@@ -91,14 +115,14 @@ class SowingRoster {
 
   changedEntry(): CultivationLogEntry[] {
     return this.hasChanged && !this.isEmpty
-      ? [this.entry.sowingOf([...this.crops.values()])]
+      ? [this.entry.withCrops([...this.crops.values()])]
       : [];
   }
 }
 
 const rosterByCrop = (
-  rosters: readonly SowingRoster[]
-): Map<string, SowingRoster> =>
+  rosters: readonly StartRoster[]
+): Map<string, StartRoster> =>
   new Map(
     rosters.flatMap((roster) =>
       roster.entry.cropsSnapshot.map(
@@ -108,14 +132,15 @@ const rosterByCrop = (
   );
 
 const leaveRosters = (
-  rosters: readonly SowingRoster[],
-  changes: readonly CropSowingChange[],
+  rosters: readonly StartRoster[],
+  changes: readonly CropStartChange[],
   actor: string
 ): JoiningCrop[] => {
   const holding = rosterByCrop(rosters);
 
   return changes.flatMap(({ cropId, plantId, after }) => {
     const roster = holding.get(cropId);
+    if (after !== undefined && roster?.tells(after)) return [];
     roster?.leave(cropId);
 
     return after === undefined
@@ -123,49 +148,43 @@ const leaveRosters = (
       : [
           {
             ...after,
-            recordedBy: roster?.entry.recordedBy ?? actor,
+            recordedBy: roster?.authorFor(after) ?? actor,
             crop: { plantInstanceId: cropId, plantId }
           }
         ];
   });
 };
 
-const newSowingsOf = (crops: readonly JoiningCrop[]): NewSowing[] =>
-  [...groupedBy(crops, placeKey).values()].flatMap((group) =>
+const newStartsOf = (crops: readonly JoiningCrop[]): NewCropStart[] =>
+  [...groupedBy(crops, newEntryKey).values()].flatMap((group) =>
     Array.from({ length: Math.ceil(group.length / MAX_CROP_SET) }, (_, index) =>
       group.slice(index * MAX_CROP_SET, (index + 1) * MAX_CROP_SET)
     ).flatMap((part) => {
       const [first] = part;
       if (first === undefined) return [];
-      const { bedId, sownAt, recordedBy } = first;
+      const { crop: _crop, ...start } = first;
 
-      return [
-        { bedId, sownAt, recordedBy, crops: part.map(({ crop }) => crop) }
-      ];
+      return [{ ...start, crops: part.map(({ crop }) => crop) }];
     })
   );
 
 /**
- * What has to be written so that the sowings of the log name again the crops
- * that are confirmed. `sowings` holds those of every bed and day of the
+ * What has to be written so that the starts of the log name again the crops
+ * that are confirmed. `entries` holds those of every bed and day of the
  * changes, before and after.
  */
-export const sowingChanges = (
-  sowings: readonly CultivationLogEntry[],
-  crops: readonly CropSowingChange[],
+export const cropStartChanges = (
+  entries: readonly CultivationLogEntry[],
+  crops: readonly CropStartChange[],
   actor: string
-): SowingChanges => {
-  const rosters = sowings
+): CropStartChanges => {
+  const rosters = entries
     .toSorted(earliestFirst)
-    .map((entry) => new SowingRoster(entry));
-  const joining = leaveRosters(
-    rosters,
-    crops.filter(({ before, after }) => !isSameSowing(before, after)),
-    actor
-  );
+    .map((entry) => new StartRoster(entry));
+  const joining = leaveRosters(rosters, crops.filter(concernsTheLog), actor);
 
   const rostersAt = groupedBy(rosters, ({ place }) => placeKey(place));
-  const withoutSowing = joining.filter((joiner) => {
+  const withoutEntry = joining.filter((joiner) => {
     const roster = rostersAt
       .get(placeKey(joiner))
       ?.find((candidate) => candidate.accepts(joiner.crop));
@@ -175,7 +194,7 @@ export const sowingChanges = (
   });
 
   return {
-    created: newSowingsOf(withoutSowing),
+    created: newStartsOf(withoutEntry),
     changed: rosters.flatMap((roster) => roster.changedEntry()),
     deleted: rosters.filter(({ isEmpty }) => isEmpty).map(({ entry }) => entry)
   };

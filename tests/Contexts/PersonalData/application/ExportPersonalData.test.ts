@@ -275,6 +275,35 @@ describe('ExportPersonalData', () => {
       expect(exported(other.id)).not.toHaveProperty('sownHere');
     });
 
+    it.each([
+      [
+        'with its nursery',
+        'Vivero del barrio',
+        { plantedAt: '2026-05-10', nursery: 'Vivero del barrio' }
+      ],
+      ['without a nursery', undefined, { plantedAt: '2026-05-10' }]
+    ])(
+      'exports the planting of a bought seedling %s',
+      async (_case, nursery, expected) => {
+        const { id } = account();
+        plantInstanceRepository.addToStorage(
+          PlantInstanceMother.create({
+            userId: createUserId(id),
+            sownAt: PlantInstanceMother.sownOn('2026-03-25'),
+            boughtSeedling: PlantInstanceMother.seedlingRecord(
+              '2026-05-10',
+              false,
+              nursery
+            )
+          })
+        );
+
+        const { crops } = await exportFor(id);
+
+        expect(crops[0]?.boughtSeedling).toStrictEqual(expected);
+      }
+    );
+
     it('exports the lot, hole and germination day of a crop sown from a lot', async () => {
       const { id: userId } = account();
       const sown = PlantInstanceMother.sownFromLot({

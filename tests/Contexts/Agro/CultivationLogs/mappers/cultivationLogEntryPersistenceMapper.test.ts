@@ -22,6 +22,30 @@ describe('cultivationLogEntryPersistenceMapper', () => {
     }
   );
 
+  it('stores the nursery of a planting and reads it back', () => {
+    const entry = CultivationLogEntryMother.seedlingPlanting({
+      nursery: CultivationLogEntryMother.NURSERY
+    });
+    const document = mapper.toMongoDocument(entry);
+
+    expect(document.details).toEqual({
+      nursery: CultivationLogEntryMother.NURSERY
+    });
+    expect(mapper.fromMongoDocument(document).toPrimitives()).toStrictEqual(
+      entry.toPrimitives()
+    );
+  });
+
+  it('stores a planting without a nursery without details', () => {
+    const entry = CultivationLogEntryMother.seedlingPlanting();
+    const document = mapper.toMongoDocument(entry);
+
+    expect(document).not.toHaveProperty('details');
+    expect(mapper.fromMongoDocument(document).toPrimitives()).toStrictEqual(
+      entry.toPrimitives()
+    );
+  });
+
   it('stores the ids of an entry as UUID binaries', () => {
     const plantInstanceId = randomPlantInstanceId();
     const entry = CultivationLogEntryMother.forCrop({ plantInstanceId });

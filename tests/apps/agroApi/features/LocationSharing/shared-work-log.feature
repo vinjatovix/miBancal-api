@@ -671,3 +671,17 @@ Feature: The work log of a shared location
         Then the response status code should be 200
         And the list should be empty
         And response matches OpenAPI contract
+
+    Scenario: An editor reads the planting of the owner with its nursery
+        Given the gardener "lucia" planted these bought seedlings:
+            | name  | bed   | plantedAt  | nursery           |
+            | fresa | Norte | 2026-05-01 | Vivero del barrio |
+        And the planting of the crop "fresa" is called "plantacion"
+        And the gardener "marta" is signed in
+        When I send a GET logged-in request to "/api/v1/cultivation-log-entries/<plantacion>"
+        Then the response status code should be 200
+        And response matches OpenAPI contract
+        And the response body should contain
+            """
+            { "type": "seedlingPlanting", "date": "2026-05-01", "details": { "nursery": "Vivero del barrio" }, "recordedBy": "lucia" }
+            """

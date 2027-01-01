@@ -7,9 +7,9 @@ import type { BedRepository } from '../../../Beds/domain/repositories/interfaces
 import type { GardenAccess } from '../../../LocationSharing/application/services/GardenAccess.js';
 import { CropEndReason } from '../../domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
-import type { SowingLog } from '../interfaces/SowingLog.js';
+import type { CropStartLog } from '../interfaces/CropStartLog.js';
 import type { ThinningLog } from '../interfaces/ThinningLog.js';
-import { sowingChangesOf } from '../services/sowingChangesOf.js';
+import { cropStartChangesOf } from '../services/cropStartChangesOf.js';
 import { type CropEndingInput, parseCropEnding } from './parseCropEnding.js';
 
 export type RemovePlantInstanceDependencies = {
@@ -18,7 +18,7 @@ export type RemovePlantInstanceDependencies = {
   plantInstanceRepository: PlantInstanceRepository;
   unitOfWork: UnitOfWork;
   eventBus: EventBus;
-  sowingLog: SowingLog;
+  cropStartLog: CropStartLog;
   thinningLog: ThinningLog;
   clock: () => Date;
 };
@@ -29,7 +29,7 @@ export class RemovePlantInstance {
   private readonly plantInstanceRepository: PlantInstanceRepository;
   private readonly unitOfWork: UnitOfWork;
   private readonly eventBus: EventBus;
-  private readonly sowingLog: SowingLog;
+  private readonly cropStartLog: CropStartLog;
   private readonly thinningLog: ThinningLog;
   private readonly clock: () => Date;
 
@@ -39,7 +39,7 @@ export class RemovePlantInstance {
     plantInstanceRepository,
     unitOfWork,
     eventBus,
-    sowingLog,
+    cropStartLog,
     thinningLog,
     clock
   }: RemovePlantInstanceDependencies) {
@@ -48,7 +48,7 @@ export class RemovePlantInstance {
     this.plantInstanceRepository = plantInstanceRepository;
     this.unitOfWork = unitOfWork;
     this.eventBus = eventBus;
-    this.sowingLog = sowingLog;
+    this.cropStartLog = cropStartLog;
     this.thinningLog = thinningLog;
     this.clock = clock;
   }
@@ -73,13 +73,13 @@ export class RemovePlantInstance {
     );
 
     const currentPrimitives = crop.toPrimitives();
-    const sowingBefore = crop.sowing;
+    const startBefore = crop.start;
     const at = this.clock();
     crop.markAsRemoved(parsedEnding, user.username, at);
     const updatedPrimitives = crop.toPrimitives();
     // Pulled before `run` because the unit of work may retry its callback.
     const events = crop.pullDomainEvents();
-    const sowings = sowingChangesOf([{ crop, sowingBefore }]);
+    const startChanges = cropStartChangesOf([{ crop, startBefore }], at);
     const thinned =
       crop.endReason === CropEndReason.THINNED && crop.endedAt !== undefined
         ? [{ id: crop.id, plantId: crop.plantId, endedAt: crop.endedAt }]
@@ -92,12 +92,12 @@ export class RemovePlantInstance {
         currentPrimitives,
         updatedPrimitives
       );
-      if (sowings.length > 0) {
-        await this.sowingLog.follow({
+      if (startChanges.length > 0) {
+        await this.cropStartLog.follow({
           ownerId,
           actor: user.username,
           at,
-          crops: sowings
+          crops: startChanges
         });
       }
       if (thinned.length > 0) {

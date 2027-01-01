@@ -6,6 +6,10 @@ import type { Bed } from '../../../../../src/Contexts/Agro/Beds/domain/entities/
 import { DeleteCultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import {
+  CROP_START_LOG_TYPES,
+  type CultivationLogType
+} from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/types/index.js';
+import {
   PlacePlantInstanceBatch,
   type PlacePlantInstanceBatchItemInput,
   RemovePlantInstanceBatch,
@@ -34,6 +38,8 @@ const COLLECTIONS = [
   'cultivation_log_entries',
   'outbox'
 ] as const;
+
+const SOWN_AT_THE_NURSERY = '2026-04-01';
 
 export const sowingComponents =
   (): NameAndRegistrationPair<ContainerCradle> => ({
@@ -83,7 +89,7 @@ export const pauseNext = <T extends object>(
   return { reached: reached.sent, resume: resumed.send };
 };
 
-/** The shared garden of an owner and an editor, whose sowings are confirmed. */
+/** The shared garden of an owner and an editor, who sow and plant in it. */
 export class StoredSowingGarden {
   private constructor(
     private readonly garden: StoredHandoverGarden,
@@ -132,6 +138,22 @@ export class StoredSowingGarden {
       plantId: this.plantId,
       sownAt,
       sownHere: true
+    }));
+  }
+
+  boughtItems(
+    count: number,
+    plantedAt: string,
+    nursery?: string
+  ): PlacePlantInstanceBatchItemInput[] {
+    return Array.from({ length: count }, () => ({
+      id: randomPlantInstanceId(),
+      plantId: this.plantId,
+      sownAt: SOWN_AT_THE_NURSERY,
+      boughtSeedling: {
+        plantedAt,
+        ...(nursery !== undefined && { nursery })
+      }
     }));
   }
 
@@ -190,11 +212,22 @@ export class StoredSowingGarden {
   }
 
   async sowings(): Promise<CultivationLogEntry[]> {
+    return (await this.starts()).filter(({ type }) => type === 'sowing');
+  }
+
+  async plantings(): Promise<CultivationLogEntry[]> {
+    return (await this.starts()).filter(
+      ({ type }) => type === 'seedlingPlanting'
+    );
+  }
+
+  async starts(): Promise<CultivationLogEntry[]> {
     const entries = await this.context.container
       .resolve('cultivationLogEntryRepository')
       .findAllOwnedBy(this.owner.id);
+    const startTypes: readonly CultivationLogType[] = CROP_START_LOG_TYPES;
 
-    return entries.filter(({ type }) => type === 'sowing');
+    return entries.filter(({ type }) => startTypes.includes(type));
   }
 
   activeCrops(): Promise<PlantInstance[]> {

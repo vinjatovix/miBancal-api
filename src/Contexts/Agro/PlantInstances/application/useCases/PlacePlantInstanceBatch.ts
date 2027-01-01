@@ -22,9 +22,9 @@ import { createPlantInstanceId } from '../../domain/PlantInstanceId.js';
 import type { PlantInstanceRepository } from '../../domain/repositories/interfaces/PlantInstanceRepository.js';
 import { placementRuleFor } from '../../domain/services/CropPlacementRule.js';
 import type { CropSpatialService } from '../../domain/services/CropSpatialService.js';
-import type { SowingLog } from '../interfaces/SowingLog.js';
+import type { CropStartLog } from '../interfaces/CropStartLog.js';
 import type { SeedLotLookup } from '../queries/index.js';
-import { sowingChangesOf } from '../services/sowingChangesOf.js';
+import { cropStartChangesOf } from '../services/cropStartChangesOf.js';
 import { checkSeedLots, type SeedLotClaim } from './assertSeedLotsMatch.js';
 import { atBatchItem } from './atBatchItem.js';
 import { loadPlacedNeighbors } from './loadPlacedNeighbors.js';
@@ -61,7 +61,7 @@ export type PlacePlantInstanceBatchDependencies = {
   cropSpatialService: CropSpatialService;
   seedLotLookup: SeedLotLookup;
   unitOfWork: UnitOfWork;
-  sowingLog: SowingLog;
+  cropStartLog: CropStartLog;
   clock: () => Date;
 };
 
@@ -73,7 +73,7 @@ export class PlacePlantInstanceBatch {
   private readonly cropSpatialService: CropSpatialService;
   private readonly seedLotLookup: SeedLotLookup;
   private readonly unitOfWork: UnitOfWork;
-  private readonly sowingLog: SowingLog;
+  private readonly cropStartLog: CropStartLog;
   private readonly clock: () => Date;
 
   constructor({
@@ -84,7 +84,7 @@ export class PlacePlantInstanceBatch {
     cropSpatialService,
     seedLotLookup,
     unitOfWork,
-    sowingLog,
+    cropStartLog,
     clock
   }: PlacePlantInstanceBatchDependencies) {
     this.gardenAccess = gardenAccess;
@@ -94,7 +94,7 @@ export class PlacePlantInstanceBatch {
     this.cropSpatialService = cropSpatialService;
     this.seedLotLookup = seedLotLookup;
     this.unitOfWork = unitOfWork;
-    this.sowingLog = sowingLog;
+    this.cropStartLog = cropStartLog;
     this.clock = clock;
   }
 
@@ -207,17 +207,20 @@ export class PlacePlantInstanceBatch {
           return instance;
         })
     );
-    const sowings = sowingChangesOf(instances.map((crop) => ({ crop })));
+    const startChanges = cropStartChangesOf(
+      instances.map((crop) => ({ crop })),
+      at
+    );
 
     await this.unitOfWork.run(async () => {
       await this.bedRepository.conditionalIncrementVersion(bed.id, bed.version);
       await this.plantInstanceRepository.saveMany(instances);
-      if (sowings.length > 0) {
-        await this.sowingLog.follow({
+      if (startChanges.length > 0) {
+        await this.cropStartLog.follow({
           ownerId,
           actor: user.username,
           at,
-          crops: sowings
+          crops: startChanges
         });
       }
     });

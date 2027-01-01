@@ -745,6 +745,35 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       expect(doc.boughtSeedling).not.toHaveProperty('sownAtEstimated');
     });
 
+    it('reads back a bought seedling with its nursery', async () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25',
+        nursery: 'Vivero del barrio'
+      });
+      await repository.save(crop);
+
+      const stored = await repository.findOwnedById(crop.id, crop.userId);
+
+      expect(stored?.toPrimitives()).toEqual(crop.toPrimitives());
+      expect(stored?.boughtSeedling?.nursery).toBe('Vivero del barrio');
+    });
+
+    it('removes the nursery name instead of storing null', async () => {
+      const crop = PlantInstanceMother.boughtSeedling({
+        plantedAt: '2026-05-10',
+        sownAt: '2026-03-25',
+        nursery: 'Vivero del barrio'
+      });
+      await repository.save(crop);
+
+      const doc = await writeChange(crop, {
+        boughtSeedling: { nursery: null }
+      });
+
+      expect(doc.boughtSeedling).toStrictEqual({ plantedAt: '2026-05-10' });
+    });
+
     it('removes the record instead of storing null', async () => {
       const crop = PlantInstanceMother.boughtSeedling({
         plantedAt: '2026-05-10',

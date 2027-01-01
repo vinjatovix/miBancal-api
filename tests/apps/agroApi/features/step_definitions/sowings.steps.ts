@@ -5,8 +5,10 @@ import request from 'supertest';
 
 import type { MongoCultivationLogEntryDocument } from '../../../../../src/Contexts/Agro/CultivationLogs/infrastructure/persistence/types/MongoCultivationLogEntryDocument.js';
 import { cultivationLogEntryPersistenceMapper } from '../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
-import type { SowingLog } from '../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/SowingLog.js';
-import { sowingChangesOf } from '../../../../../src/Contexts/Agro/PlantInstances/application/services/sowingChangesOf.js';
+import type { CropStartLog } from '../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/CropStartLog.js';
+import { cropStartChangesOf } from '../../../../../src/Contexts/Agro/PlantInstances/application/services/cropStartChangesOf.js';
+import type { PlantInstance } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
+import type { CropStart } from '../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import type { PlantInstanceRepository } from '../../../../../src/Contexts/Agro/PlantInstances/domain/repositories/interfaces/PlantInstanceRepository.js';
 import type { UnitOfWork } from '../../../../../src/Contexts/shared/application/interfaces/index.js';
 import {
@@ -15,7 +17,10 @@ import {
 } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 import { random } from '../../../../Contexts/shared/fixtures/random.js';
-import { LocationSharingSeeder } from '../shared/seeders/index.js';
+import {
+  LocationSharingSeeder,
+  type SeededCrop
+} from '../shared/seeders/index.js';
 import {
   cropIdsOf,
   currentResponse,
@@ -37,6 +42,7 @@ type Row = Record<string, string>;
 const BATCH_ROUTE = '/api/v1/plant-instances/batch';
 const COLUMNS = 10;
 const STEP_CM = 10;
+const SEEDLING_SOWN_AT = '2026-03-25';
 
 /** `count` makes a group: its crops are called as the group plus a number. */
 const nameCrops = (
@@ -97,38 +103,50 @@ const batchItemsOf = async (
   }));
 };
 
-const followSowingsOf = async (
+const activeCrops = (ids: readonly string[]): Promise<PlantInstance[]> =>
+  suite()
+    .container.resolve<PlantInstanceRepository>('plantInstanceRepository')
+    .findActiveOfAnyOwnerByIds(ids);
+
+const followStartsOf = async (
   world: AgroWorld,
   ids: readonly string[],
-  author: string
+  author: string,
+  startsBefore: ReadonlyMap<string, CropStart | undefined> = new Map()
 ): Promise<void> => {
   const { container, clock } = suite();
-  const crops = await container
-    .resolve<PlantInstanceRepository>('plantInstanceRepository')
-    .findActiveOfAnyOwnerByIds(ids);
+  const crops = await activeCrops(ids);
   const [{ userId: ownerId } = assert.fail('No crop was seeded')] = crops;
+  const at = clock.now();
 
   await container.resolve<UnitOfWork>('unitOfWork').run(() =>
-    container.resolve<SowingLog>('sowingLog').follow({
+    container.resolve<CropStartLog>('cropStartLog').follow({
       ownerId,
       actor: gardenerNamed(world, author).username,
-      at: clock.now(),
-      crops: sowingChangesOf(crops.map((crop) => ({ crop })))
+      at,
+      crops: cropStartChangesOf(
+        crops.map((crop) => ({
+          crop,
+          startBefore: startsBefore.get(crop.id)
+        })),
+        at
+      )
     })
   );
 };
 
-const storedSowingOf = async (
+const storedStartOf = async (
   world: AgroWorld,
+  type: CropStart['type'],
   crop: string
 ): Promise<MongoCultivationLogEntryDocument> => {
   const document = await rawCollection(
     'cultivation_log_entries'
   ).findOne<MongoCultivationLogEntryDocument>({
-    type: 'sowing',
+    type,
     plantInstanceIds: toMongoId(idOf(world, crop))
   });
-  assert.exists(document, `The crop ${crop} is in no sowing`);
+  assert.exists(document, `The crop ${crop} is in no ${type}`);
 
   return document;
 };
@@ -205,28 +223,112 @@ Given(
   }
 );
 
+const seedCropRows = async (
+  world: AgroWorld,
+  table: DataTable,
+  fieldsOf: (row: Row) => SeededCrop
+): Promise<string[]> => {
+  const ids: string[] = [];
+  for (const row of table.hashes()) {
+    const names = nameCrops(world, row);
+    for (const [index, { name }] of names.entries()) {
+      const id = await LocationSharingSeeder(suite().container).cropWith(
+        idOf(world, row.bed ?? ''),
+        plantOf(world, row),
+        { position: spotNumber(index), ...fieldsOf(row) }
+      );
+      world.namedIds.set(name, id);
+      ids.push(id);
+    }
+  }
+
+  return ids;
+};
+
 Given(
   'the gardener {string} confirmed these sowings:',
   async function (this: AgroWorld, author: string, table: DataTable) {
-    const { container } = suite();
-    const ids: string[] = [];
-    for (const row of table.hashes()) {
-      const names = nameCrops(this, row);
-      for (const [index, { name }] of names.entries()) {
-        const id = await LocationSharingSeeder(container).cropWith(
-          idOf(this, row.bed ?? ''),
-          plantOf(this, row),
-          {
-            sownHere: true,
-            position: spotNumber(index),
-            ...whenGiven(row.sownAt, (sownAt) => ({ sownAt }))
-          }
-        );
-        this.namedIds.set(name, id);
-        ids.push(id);
-      }
-    }
-    await followSowingsOf(this, ids, author);
+    const ids = await seedCropRows(this, table, (row) => ({
+      sownHere: true,
+      ...whenGiven(row.sownAt, (sownAt) => ({ sownAt }))
+    }));
+
+    await followStartsOf(this, ids, author);
+  }
+);
+
+/** A day that has not started leaves no entry, as in the application. */
+Given(
+  'the gardener {string} planted these bought seedlings:',
+  async function (this: AgroWorld, author: string, table: DataTable) {
+    const ids = await seedCropRows(this, table, ({ plantedAt, nursery }) => {
+      assert.exists(plantedAt, 'A bought seedling needs its planting day');
+
+      return {
+        sownAt: SEEDLING_SOWN_AT,
+        boughtOn: plantedAt,
+        ...whenGiven(nursery, (name) => ({ nursery: name }))
+      };
+    });
+
+    await followStartsOf(this, ids, author);
+  }
+);
+
+Given(
+  'the gardener {string} had bought the crop {string} and planted it on {string}',
+  async function (
+    this: AgroWorld,
+    author: string,
+    crop: string,
+    plantedAt: string
+  ) {
+    const id = idOf(this, crop);
+    await rawCollection('plant_instances').updateOne(
+      { _id: toMongoId(id) },
+      { $set: { boughtSeedling: { plantedAt } } }
+    );
+
+    await followStartsOf(this, [id], author);
+  }
+);
+
+Given(
+  'the gardener {string} later named {string} as the nursery of the crops {string}',
+  async function (
+    this: AgroWorld,
+    author: string,
+    nursery: string,
+    crops: string
+  ) {
+    const ids = cropIdsOf(this, crops);
+    const startsBefore = new Map(
+      (await activeCrops(ids)).map(({ id, start }) => [id as string, start])
+    );
+    await rawCollection('plant_instances').updateMany(
+      { _id: { $in: ids.map((id) => toMongoId(id)) } },
+      { $set: { 'boughtSeedling.nursery': nursery } }
+    );
+
+    await followStartsOf(this, ids, author, startsBefore);
+  }
+);
+
+Given(
+  'the planting of the crop {string} was deleted from the log',
+  async function (this: AgroWorld, crop: string) {
+    const { _id } = await storedStartOf(this, 'seedlingPlanting', crop);
+
+    await rawCollection('cultivation_log_entries').deleteOne({ _id });
+  }
+);
+
+Given(
+  'the planting of the crop {string} is called {string}',
+  async function (this: AgroWorld, crop: string, name: string) {
+    const { _id } = await storedStartOf(this, 'seedlingPlanting', crop);
+
+    this.namedIds.set(name, fromMongoId(_id));
   }
 );
 
@@ -239,14 +341,14 @@ Given(
       { $set: { sownHere: true } }
     );
 
-    await followSowingsOf(this, ids, author);
+    await followStartsOf(this, ids, author);
   }
 );
 
 Given(
   'the sowing of the crop {string} was deleted from the log',
   async function (this: AgroWorld, crop: string) {
-    const entry = await storedSowingOf(this, crop);
+    const entry = await storedStartOf(this, 'sowing', crop);
 
     await rawCollection('cultivation_log_entries').deleteOne({
       _id: entry._id
@@ -261,7 +363,7 @@ Given(
 Given(
   'the sowing of the crop {string} is called {string}',
   async function (this: AgroWorld, crop: string, name: string) {
-    const document = await storedSowingOf(this, crop);
+    const document = await storedStartOf(this, 'sowing', crop);
 
     this.namedIds.set(name, fromMongoId(document._id));
   }
@@ -316,7 +418,10 @@ When(
           sownHere: sownHere === 'yes'
         })),
         ...whenGiven(row.boughtOn, (plantedAt) => ({
-          boughtSeedling: { plantedAt }
+          boughtSeedling: {
+            plantedAt,
+            ...whenGiven(row.nursery, (nursery) => ({ nursery }))
+          }
         }))
       }))
     );
@@ -389,6 +494,7 @@ type EntrySummary = {
   date: string;
   author: Nullable<string> | undefined;
   crops: string[];
+  nursery: string | undefined;
 };
 
 const summaryOf = (document: Document, withScope = false): EntrySummary => {
@@ -402,6 +508,7 @@ const summaryOf = (document: Document, withScope = false): EntrySummary => {
     bedName: entry.bedName,
     date: entry.date.toString(),
     author: entry.recordedBy,
+    nursery: entry.nursery,
     crops: (entry.namedCropIds ?? []).toSorted((one, other) =>
       one.localeCompare(other)
     )
@@ -410,7 +517,7 @@ const summaryOf = (document: Document, withScope = false): EntrySummary => {
 
 /**
  * Exact: no other entry of the type is in the log of that gardener. The column
- * `scope` is optional.
+ * `scope` is optional. Without a `nursery`, the entry must hold none.
  */
 Then(
   'the log of {string} should hold these {word} entries:',
@@ -423,16 +530,26 @@ Then(
     const withScope = table.raw()[0]?.includes('scope') ?? false;
     const expected = table
       .hashes()
-      .map(({ scope, bed = '', date = '', author = owner, crops = '' }) => ({
-        ...(withScope && { scope }),
-        bed: idBehind(this, bed),
-        bedName: bed,
-        date,
-        author: gardenerNamed(this, author).username,
-        crops: cropIdsOf(this, crops).toSorted((one, other) =>
-          one.localeCompare(other)
-        )
-      }));
+      .map(
+        ({
+          scope,
+          bed = '',
+          date = '',
+          author = owner,
+          nursery,
+          crops = ''
+        }) => ({
+          ...(withScope && { scope }),
+          bed: idBehind(this, bed),
+          bedName: bed,
+          date,
+          author: gardenerNamed(this, author).username,
+          nursery: nursery || undefined,
+          crops: cropIdsOf(this, crops).toSorted((one, other) =>
+            one.localeCompare(other)
+          )
+        })
+      );
 
     assert.sameDeepMembers(
       (await entriesOf(this, type, owner)).map((entry) =>
@@ -526,5 +643,39 @@ Then(
         };
       })
     );
+  }
+);
+
+Then(
+  /^the crops "([^"]+)" should be stored as bought on "([^"]+)"(?: from "([^"]+)")? at version (\d+)$/,
+  async function (
+    this: AgroWorld,
+    crops: string,
+    plantedAt: string,
+    nursery: string | null,
+    version: string
+  ) {
+    const ids = cropIdsOf(this, crops);
+    const stored = await storedCrops(ids);
+
+    assert.lengthOf(stored, ids.length);
+    for (const crop of stored) {
+      assert.deepEqual(crop.boughtSeedling, {
+        plantedAt,
+        ...(nursery && { nursery })
+      });
+      assert.strictEqual(crop.version, Number(version));
+    }
+  }
+);
+
+Then(
+  'the crops {string} should not be stored as bought',
+  async function (this: AgroWorld, crops: string) {
+    const ids = cropIdsOf(this, crops);
+    const stored = await storedCrops(ids);
+
+    assert.lengthOf(stored, ids.length);
+    for (const crop of stored) assert.notProperty(crop, 'boughtSeedling');
   }
 );

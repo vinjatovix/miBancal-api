@@ -28,8 +28,8 @@ import { SharedGarden } from '../../../LocationSharing/fixtures/SharedGarden.js'
 import { PlantRepositoryMock } from '../../../Plants/__mocks__/PlantRepositoryMock.js';
 import { PlantFactory } from '../../../Plants/domain/mothers/PlantFactory.js';
 import { CropMoveLogMock } from '../../__mocks__/CropMoveLogMock.js';
+import { CropStartLogMock } from '../../__mocks__/CropStartLogMock.js';
 import { SeedLotLookupMock } from '../../__mocks__/SeedLotLookupMock.js';
-import { SowingLogMock } from '../../__mocks__/SowingLogMock.js';
 import { ThinningLogMock } from '../../__mocks__/ThinningLogMock.js';
 
 const DAY = '2026-06-10';
@@ -44,6 +44,7 @@ describe('crop use cases in a shared garden', () => {
   let seedLotLookup: SeedLotLookupMock;
   let publish: jest.Mock;
   let follow: jest.Mock;
+  let cropStartLog: CropStartLogMock;
   let bed: Bed;
 
   const dependencies = () => ({
@@ -52,7 +53,7 @@ describe('crop use cases in a shared garden', () => {
     seedLotLookup,
     cropSpatialService: new CropSpatialService(),
     cropMoveFollower: { follow },
-    sowingLog: new SowingLogMock(),
+    cropStartLog,
     thinningLog: new ThinningLogMock(),
     cropMoveLog: new CropMoveLogMock(),
     clock: () => new Date(),
@@ -171,6 +172,7 @@ describe('crop use cases in a shared garden', () => {
     seedLotLookup = new SeedLotLookupMock();
     publish = jest.fn().mockResolvedValue(undefined);
     follow = jest.fn().mockResolvedValue(undefined);
+    cropStartLog = new CropStartLogMock();
     bed = bedIn();
   });
 
@@ -184,6 +186,23 @@ describe('crop use cases in a shared garden', () => {
       expect(crop.userId).toBe(garden.owner.id);
       expect(crop.metadata.createdBy).toBe(garden.editor.username);
     }
+  });
+
+  it('tells the log of the owner the plantings of an editor', async () => {
+    const boughtCrop = (x: number) => ({
+      ...newCrop(x),
+      boughtSeedling: { plantedAt: DAY }
+    });
+
+    await place(garden.editor, boughtCrop(100));
+    await placeBatch(garden.editor, [boughtCrop(160)]);
+
+    const report = {
+      ownerId: garden.owner.id,
+      actor: garden.editor.username,
+      crops: [{ after: { type: 'seedlingPlanting', bedId: bed.id } }]
+    };
+    expect(cropStartLog.reports).toMatchObject([report, report]);
   });
 
   it('refuses an editor a place that a crop of the owner takes', async () => {

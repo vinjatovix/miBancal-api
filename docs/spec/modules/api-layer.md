@@ -211,7 +211,7 @@ In addition to traditional CRUD actions, the Beds API supports interactive spati
 
 ### 5.4 Cultivation log (user) `[DELIVERED ([Iteration 72](../../roadmap.md#iteration-72-expose-endpoints-to-record-list-and-delete-cultivationlog-entries), [Iteration 72f](../../roadmap.md#iteration-72f-more-kinds-of-work))]`
 
-The journal of the work done on a bed, on a crop or on a set of crops of one bed, as its `scope: 'bed' | 'instance' | 'crops'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited by users ([cultivation-logs.md](cultivation-logs.md)). Sowings follow the crop and are updated exclusively by the application.
+The journal of the work done on a bed, on a crop or on a set of crops of one bed, as its `scope: 'bed' | 'instance' | 'crops'` says. Entries are recorded, read, listed and deleted under `/api/v1/cultivation-log-entries`, never edited by users ([cultivation-logs.md](cultivation-logs.md)). Sowings and plantings of bought seedlings follow the crop and are updated exclusively by the application.
 
 - **One controller per operation**, in `controllers/CultivationLogEntries/`.
 - **`DELETE` takes no `If-Match`**: an entry is not edited through HTTP endpoints, so there is no concurrent edit to protect from. An editor gets `403` for an entry that they may not delete, and always for one of a handover. Deleting a sowing unsets `sownHere` on its active crops.
@@ -224,7 +224,7 @@ The payload requires `scope`. With `scope === 'bed'` it requires `bedId` and for
 
 The presence of `plantId` (UUID of a catalog plant) depends on the scope and the type. The domain rule is delivered ([Iteration 71](../../roadmap.md#iteration-71-validate-plantid-presence-rules-per-cultivationlog-type)); the endpoints carry it since Iteration 72. The full table is in [cultivation-logs.md](cultivation-logs.md) §5.2.
 
-- **`handover`, `sowing`, `thinning`, `prickingOut`** have no request schemas: only the application writes them; `POST` refuses these automatic types with `400` (`errors.type`).
+- **`handover`, `sowing`, `seedlingPlanting`, `thinning`, `prickingOut`** have no request schemas: only the application writes them; `POST` refuses these automatic types with `400` (`errors.type`).
 - **`harvest`** with `scope === 'bed'`: `plantId` is **required**, to name the harvested species.
 - **`pruning`** with `scope === 'bed'`: `plantId` is **optional**, to name one species of a mixed bed.
 - **`watering`, `fertilization`, `treatment`, `recovery`, `weeding`, `mulching`, `staking`, `soilPreparation`** with `scope === 'bed'`: `plantId` is **forbidden**, because the work applies to the whole bed.

@@ -83,6 +83,10 @@ export const soilPreparationDetailsSchema = z
   .strictObject({ method: z.enum(SOIL_PREPARATION_METHODS).exactOptional() })
   .refine(holdsSomeDetail, NO_DETAILS);
 
+export const seedlingPlantingDetailsSchema = z.strictObject({
+  nursery: z.string()
+});
+
 export const handoverDetailsSchema = z.strictObject({
   direction: z.enum(HANDOVER_DIRECTIONS)
 });
