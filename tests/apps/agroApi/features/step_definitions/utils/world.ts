@@ -102,6 +102,8 @@ export class AgroWorld extends World {
 
   responses?: request.Response[];
   operationAnswers?: OperationAnswer[];
+  /** Puts back what the scenario changed in the process environment. */
+  restoreEnvironment?: () => void;
   storedDocument?: Nullable<Record<string, unknown>>;
 
   /**

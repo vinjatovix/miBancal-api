@@ -22,9 +22,12 @@ import {
 
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 
+export const TOO_MANY_REQUESTS_FROM_ADDRESS =
+  'Too many requests from this IP, please try again later';
+
 type Skip = (req: Request) => boolean;
 
-type LimiterOverrides = {
+export type LimiterOverrides = {
   skip?: Skip;
   logger?: AppLogger;
   windowMs?: number;
@@ -36,18 +39,22 @@ type LimiterPolicy = {
   message: string;
   max: number;
   keyOptions?: Partial<
-    Pick<Options, 'keyGenerator' | 'validate' | 'skipSuccessfulRequests'>
+    Pick<
+      Options,
+      'keyGenerator' | 'validate' | 'skipSuccessfulRequests' | 'store'
+    >
   >;
   userIdOf?: (res: Response) => string | undefined;
 };
 
-const PER_ADDRESS_VALIDATION = {
+export const PER_ADDRESS_VALIDATION = {
   trustProxy: false,
   xForwardedForHeader: false
 } as const;
 
 /** Limiters are off in the test suite, where every scenario shares one IP. */
-const skipInTests: Skip = (_req: Request) => process.env.NODE_ENV === 'test';
+export const skipInTests: Skip = (_req: Request) =>
+  process.env.NODE_ENV === 'test';
 
 const rateLimiterLogger = buildLogger('rateLimiter');
 
@@ -117,7 +124,7 @@ const createRefusalHandler = (
   };
 };
 
-const createNamedLimiter = (
+export const createNamedLimiter = (
   policy: LimiterPolicy,
   {
     skip = skipInTests,
@@ -148,7 +155,7 @@ export const createGlobalLimiter = (
     {
       name: 'global',
       max: 300,
-      message: 'Too many requests from this IP, please try again later',
+      message: TOO_MANY_REQUESTS_FROM_ADDRESS,
       keyOptions: {
         validate: PER_ADDRESS_VALIDATION,
         keyGenerator: getClientIp

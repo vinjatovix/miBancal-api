@@ -11,6 +11,7 @@ export {
 } from './authLogEntry.js';
 export { bodyReadRefusal } from './bodyReadRefusal.js';
 export { domainExceptionMapper } from './domainExceptionMapper.js';
+export { isReadRequest } from './isReadRequest.js';
 export {
   createReportedWindowGate,
   RATE_LIMIT_REACHED,

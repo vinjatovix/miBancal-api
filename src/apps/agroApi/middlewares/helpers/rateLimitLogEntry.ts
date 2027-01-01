@@ -5,7 +5,12 @@ import { clientHeaderFields, requestLogFields } from './requestLogContext.js';
 export const RATE_LIMIT_REACHED = 'Rate limit reached';
 
 export type RateLimiterName =
-  'global' | 'authentication' | 'registration' | 'forgotPassword' | 'user';
+  | 'global'
+  | 'authentication'
+  | 'registration'
+  | 'forgotPassword'
+  | 'user'
+  | 'unknownPath';
 
 const RATE_LIMIT_ATTRIBUTE_NAMES = {
   limiter: 'agro.rate_limiter'

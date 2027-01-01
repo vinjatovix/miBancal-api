@@ -7,13 +7,16 @@ import migrations from '../../../migrations/index.js';
 import type { BackgroundTasks } from '../../Contexts/shared/application/background/index.js';
 import { agroMeter } from '../../Contexts/shared/infrastructure/telemetry/index.js';
 import type { AppLogger } from '../../Contexts/shared/plugins/logger.plugin.js';
+import { parseAllowedOrigins } from './config/allowedOrigins.js';
 import { getEnvs } from './config/plugins/envs.plugin.js';
 import type { AppContainer } from './container.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import {
   answerUnknownPath,
   createHttpServerMetricsMiddleware,
-  createRequestLoggerMiddleware
+  createRequestLoggerMiddleware,
+  createUnknownPathLimiter,
+  type UnknownPathLimiter
 } from './middlewares/index.js';
 import { setupSwagger } from './openapi/setupSwagger.js';
 import { mountRequestIntake } from './requestIntake.js';
@@ -28,6 +31,7 @@ export class Server {
   private readonly host: string;
   private httpServer?: http.Server;
   private readonly logger: AppLogger;
+  private readonly unknownPathLimiter: UnknownPathLimiter;
 
   constructor(
     host: string,
@@ -36,6 +40,7 @@ export class Server {
     container: AppContainer
   ) {
     const envs = getEnvs();
+    const allowedOrigins = parseAllowedOrigins(envs.ALLOWED_ORIGINS);
     this.port = port;
     this.host = host;
     this.express = express();
@@ -44,14 +49,16 @@ export class Server {
     this.express.set('etag', false);
     this.container = container;
     this.logger = logger;
+    this.unknownPathLimiter = createUnknownPathLimiter(allowedOrigins);
 
     // First, so the rate limiter's and the body parser's rejections are
     // measured too.
     this.express.use(createHttpServerMetricsMiddleware(agroMeter()));
     mountRequestIntake(this.express, {
-      allowedOrigins: envs.ALLOWED_ORIGINS,
+      allowedOrigins,
       jsonBodyLimit: envs.JSON_BODY_LIMIT,
-      formBodyLimit: envs.URL_ENCODED_BODY_LIMIT
+      formBodyLimit: envs.URL_ENCODED_BODY_LIMIT,
+      refuseSweeper: this.unknownPathLimiter.refuseSweeper
     });
     this.express.set('query parser', (str: string) =>
       qs.parse(str, {
@@ -74,6 +81,7 @@ export class Server {
     const router = Router();
     await registerRoutes(router, this.logger);
     this.express.use(router);
+    this.express.use(this.unknownPathLimiter.countUnknownPath);
     this.express.use(answerUnknownPath);
     this.express.use(
       errorHandler({

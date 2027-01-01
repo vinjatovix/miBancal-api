@@ -71,7 +71,7 @@ Everything else is **structured metadata**: filter it after the selector (`{…}
 | `userId`                                                      | authentication logs: the account signed in, registered or changed; on rate limit entries, only those of the `user` limiter for a signed-in client                                                            |
 | `actorUserId`, `targetUserId`                                 | role change entries (`User roles changed`): the account that made the change and the one whose roles changed. `userId` does not find these entries                                                           |
 | `rolesAdded`, `rolesRemoved`                                  | role change entries: the roles that really changed, each list stored as JSON text (`["admin"]`, or `[]` when empty)                                                                                          |
-| `agro_rate_limiter`                                           | rate limit entries (`Rate limit reached`): the limiter that refused, `global`, `authentication`, `registration`, `forgotPassword` or `user`                                                                  |
+| `agro_rate_limiter`                                           | rate limit entries (`Rate limit reached`): the limiter that refused, `global`, `authentication`, `registration`, `forgotPassword`, `user` or `unknownPath`                                                   |
 | `reason`                                                      | authentication rejections: `missing_bearer`, `invalid_bearer`, `invalid_token`, `token_without_session`, `session_not_found`, `session_expired`, `session_closed`, `account_not_found`, `insufficient_role`… |
 | `cause`                                                       | `Sessions closed` entries, with `userId`: `signOutAll`, `passwordChange`, `passwordReset` or `deletionRequest`. A sign-out of one device writes `Signed out`, with `userId` alone                            |
 | `host_*`, `process_*`                                         | machine and process that wrote the entry                                                                                                                                                                     |
@@ -121,7 +121,7 @@ Each panel below gives its query and what to do with a finding. Where the action
 sum(count_over_time({deployment_environment_name="$environment", service_name="agro-api"} | http_route="unmatched" | http_response_status_code=404 [$__auto]))
 ```
 
-Background noise from scanners of the whole internet, with no alert. Act only on a sudden change of the baseline: then find the clients in **Clients with most failed requests**.
+Background noise from scanners of the whole internet, with no alert. Each sweep leaves about 10 entries for each window, because the API then refuses the address without a request log. The whole volume is in the request metric, with the route `unmatched`. Act only on a sudden change of the baseline: then find the clients in **Clients with most failed requests**.
 
 **Probing of real routes (401, 403)**
 
@@ -143,7 +143,7 @@ Many addresses with a few failures each is credential stuffing spread under the 
 sum by (agro_rate_limiter) (count_over_time({deployment_environment_name="$environment", service_name="agro-api"} |= "Rate limit reached" | agro_rate_limiter!="" [$__auto]))
 ```
 
-Each limiter writes 1 entry per client and window in each replica, at the first refusal; the refusals that follow in the same window write nothing. A `global` refusal leaves no request log, so this entry is its only trace with an address. With IPv6 every limiter keys an anonymous client by its /56 range, and the entry names the first refused address of that range. To see the clients, drop the `sum by` and read `client_address`, `url_path` and `user_agent_original` of each entry. A client that comes back window after window is worth a block.
+Each limiter writes 1 entry per client and window in each replica, at the first refusal; the refusals that follow in the same window write nothing. A `global` or `unknownPath` refusal leaves no request log, so this entry is its only trace with an address. `unknownPath` is an address that asked for 10 paths that the API does not serve. With IPv6 every limiter keys an anonymous client by its /56 range, and the entry names the first refused address of that range. To see the clients, drop the `sum by` and read `client_address`, `url_path` and `user_agent_original` of each entry. A client that comes back window after window is worth a block.
 
 **Clients with most failed requests**
 
