@@ -15,8 +15,8 @@ const listDashboardFiles = async (): Promise<string[]> =>
 
 const nodeFetch: UploadFetch = (url, init) => fetch(url, init);
 
-// Entry point kept apart from `grafanaCloudUpload.ts`: Jest compiles the
-// modules a test imports to CommonJS, where top-level `await` is not allowed.
+// Entry point kept apart from `grafanaCloudUpload.ts`, so a test can import
+// that module without uploading anything.
 process.exitCode = await runUpload({
   fetch: nodeFetch,
   env: process.env,

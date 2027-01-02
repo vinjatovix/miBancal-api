@@ -61,7 +61,7 @@ describe('a stored handover of crops', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -100,14 +100,14 @@ describe('a stored handover of crops', () => {
       if (name === 'handoverLog') {
         const log = context.container.resolve(name);
         const record = log.record.bind(log);
-        jest.spyOn(log, 'record').mockImplementation(async (handover) => {
+        vi.spyOn(log, 'record').mockImplementation(async (handover) => {
           await record(handover);
           throw new ForcedFailure();
         });
       } else {
-        jest
-          .spyOn(context.container.resolve(name), 'publish')
-          .mockRejectedValue(new ForcedFailure());
+        vi.spyOn(context.container.resolve(name), 'publish').mockRejectedValue(
+          new ForcedFailure()
+        );
       }
 
       await expect(handOver()).rejects.toBeInstanceOf(ForcedFailure);

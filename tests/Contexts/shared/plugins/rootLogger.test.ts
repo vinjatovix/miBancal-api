@@ -9,11 +9,11 @@ import { seeded } from './masking/__fixtures__/seededValues.js';
 
 describe('root logger', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('should mask what the application loggers write', async () => {
-    const created = jest.spyOn(winston, 'createLogger');
+    const created = vi.spyOn(winston, 'createLogger');
     const logger = buildLogger('maskingWiring');
     logger.debug('Creates the root logger');
     const root = created.mock.results[0]?.value as winston.Logger;

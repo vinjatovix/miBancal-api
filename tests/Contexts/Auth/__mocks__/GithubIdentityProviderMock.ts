@@ -1,4 +1,5 @@
-import { expect, jest } from '@jest/globals';
+import { expect, vi, type Mock } from 'vitest';
+
 import type {
   GithubIdentity,
   GithubIdentityProviderTool
@@ -6,12 +7,12 @@ import type {
 import type { Nullable } from '../../../../src/shared/domain/types/Nullable.js';
 
 export class GithubIdentityProviderMock implements GithubIdentityProviderTool {
-  private readonly fetchIdentityMock: jest.Mock<
+  private readonly fetchIdentityMock: Mock<
     (code: string, codeVerifier: string) => Promise<Nullable<GithubIdentity>>
   >;
 
   constructor(identity: Nullable<GithubIdentity> = null) {
-    this.fetchIdentityMock = jest
+    this.fetchIdentityMock = vi
       .fn<
         (
           code: string,

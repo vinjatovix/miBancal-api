@@ -114,8 +114,8 @@ describe('RecordCropStarts', () => {
 
   it('raises the counter of every bed before it reads the sowings', async () => {
     const other = garden.addBed(garden.shared);
-    const raise = jest.spyOn(garden.bedRepository, 'raiseSowingsRevision');
-    const read = jest.spyOn(entries, 'findCropStarts');
+    const raise = vi.spyOn(garden.bedRepository, 'raiseSowingsRevision');
+    const read = vi.spyOn(entries, 'findCropStarts');
 
     await cropStartLog.follow(
       report({ ...confirmed(), before: sowingIn(other) }, confirmed())

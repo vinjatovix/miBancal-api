@@ -195,9 +195,9 @@ describe('MongoCopyLoader', () => {
 
   it('fails when the database holds another number of documents than the copy', async () => {
     const users = texts('users');
-    jest.spyOn(users, 'countDocuments').mockResolvedValue(1);
+    vi.spyOn(users, 'countDocuments').mockResolvedValue(1);
     const db = Object.create(context.db) as typeof context.db;
-    jest.spyOn(db, 'collection').mockReturnValue(users as never);
+    vi.spyOn(db, 'collection').mockReturnValue(users as never);
 
     await expect(
       new MongoCopyLoader({ db }).load([

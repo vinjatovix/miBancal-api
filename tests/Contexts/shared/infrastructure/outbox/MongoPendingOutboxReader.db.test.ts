@@ -1,4 +1,5 @@
 import type { Collection, Document, FindCursor } from 'mongodb';
+import type { MockInstance } from 'vitest';
 
 import { up as createOutbox } from '../../../../../migrations/scripts/20261114120000-create-outbox-collection.js';
 import { MongoPendingOutboxReader } from '../../../../../src/Contexts/shared/infrastructure/outbox/index.js';
@@ -18,14 +19,14 @@ describe('MongoPendingOutboxReader (real database)', () => {
   let context: DbTestContext;
   let outbox: Collection<OutboxDocument>;
   let reader: MongoPendingOutboxReader;
-  let find: jest.SpyInstance<FindCursor<Document>>;
+  let find: MockInstance<() => FindCursor<Document>>;
 
   beforeAll(async () => {
     context = await createDbTestContext();
     await createOutbox(context.db);
     outbox = context.db.collection<OutboxDocument>('outbox');
     const outboxCollection = context.db.collection<Document>('outbox');
-    find = jest.spyOn(outboxCollection, 'find') as typeof find;
+    find = vi.spyOn(outboxCollection, 'find');
     reader = new MongoPendingOutboxReader({
       outboxCollection,
       workerConfig: { OUTBOX_WORKER_FALLBACK_BATCH_SIZE: PAGE_SIZE }

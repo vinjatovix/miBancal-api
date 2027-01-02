@@ -17,10 +17,12 @@ import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.j
 import type { CalendarDate } from '../../../../../src/shared/domain/value-objects/CalendarDate.js';
 
 export class CultivationLogEntryRepositoryMock implements CultivationLogEntryRepository {
-  readonly findPageSeenFrom = jest.fn<
-    Promise<CultivationLogPage>,
-    [reach: GardenReach, query: CultivationLogPageQuery]
-  >();
+  readonly findPageSeenFrom =
+    vi.fn<
+      (
+        ...args: [reach: GardenReach, query: CultivationLogPageQuery]
+      ) => Promise<CultivationLogPage>
+    >();
 
   readonly laterThanQueries: {
     userId: string;

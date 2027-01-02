@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { CreateSeedLot } from '../../../../../../src/Contexts/Agro/SeedLots/application/useCases/CreateSeedLot.js';
 import { rejectedArgumentErrorsOf } from '../../../../shared/fixtures/invalidArgumentErrorsOf.js';

@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type { GardenInput } from '../../../../../src/Contexts/Agro/GardenInputs/domain/entities/GardenInput.js';
 import type { GardenInputPrimitives } from '../../../../../src/Contexts/Agro/GardenInputs/domain/entities/types/GardenInputPrimitives.js';
 import type { GardenInputRepository } from '../../../../../src/Contexts/Agro/GardenInputs/domain/repositories/interfaces/GardenInputRepository.js';
@@ -9,8 +11,8 @@ export class GardenInputRepositoryMock
   extends BaseMongoCrudRepositoryMock<GardenInput, GardenInputPrimitives>
   implements GardenInputRepository
 {
-  protected readonly findBySlugMock = jest.fn();
-  protected readonly findActiveBySlugMock = jest.fn();
+  protected readonly findBySlugMock: Mock = vi.fn();
+  protected readonly findActiveBySlugMock: Mock = vi.fn();
 
   findBySlug(slug: string): Promise<Nullable<GardenInput>> {
     this.findBySlugMock(slug);

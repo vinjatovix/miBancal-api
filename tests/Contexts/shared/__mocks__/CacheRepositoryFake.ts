@@ -2,11 +2,12 @@ import type { CacheRepository } from '../../../../src/Contexts/shared/applicatio
 import type { Nullable } from '../../../../src/shared/domain/types/Nullable.js';
 
 export class CacheRepositoryFake implements CacheRepository {
-  public readonly getMock = jest.fn<void, [string]>();
-  public readonly setMock = jest.fn<void, [string, unknown, number]>();
-  public readonly deleteMock = jest.fn<void, [string]>();
-  public readonly bumpGenerationMock = jest.fn<void, [string]>();
-  public readonly currentGenerationMock = jest.fn<void, [string]>();
+  public readonly getMock = vi.fn<(...args: [string]) => void>();
+  public readonly setMock =
+    vi.fn<(...args: [string, unknown, number]) => void>();
+  public readonly deleteMock = vi.fn<(...args: [string]) => void>();
+  public readonly bumpGenerationMock = vi.fn<(...args: [string]) => void>();
+  public readonly currentGenerationMock = vi.fn<(...args: [string]) => void>();
 
   private readonly store = new Map<string, unknown>();
   private readonly generations = new Map<string, number>();

@@ -10,12 +10,12 @@ describe('InMemoryCache', () => {
     });
 
   beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-11-13T00:00:00.000Z'));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-13T00:00:00.000Z'));
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('returns null for an unknown key', async () => {
@@ -55,7 +55,7 @@ describe('InMemoryCache', () => {
     const cache = buildCache();
     await cache.set('k', 'v', 10);
 
-    jest.advanceTimersByTime(10_001);
+    vi.advanceTimersByTime(10_001);
 
     await expect(cache.get('k')).resolves.toBeNull();
   });
@@ -64,7 +64,7 @@ describe('InMemoryCache', () => {
     const cache = buildCache();
     await cache.set('k', 'v', 10);
 
-    jest.advanceTimersByTime(9_000);
+    vi.advanceTimersByTime(9_000);
 
     await expect(cache.get('k')).resolves.toBe('v');
   });

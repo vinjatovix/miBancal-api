@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   CopyBed,
   CreateBed,
@@ -30,14 +32,14 @@ const DIFFERENT_OWNER = { errors: { conflictType: 'differentOwner' } };
 describe('bed use cases in a shared garden', () => {
   let garden: SharedGarden;
   let seedLotLookup: SeedLotLookupMock;
-  let publish: jest.Mock;
+  let publish: Mock;
 
   const dependencies = () => ({
     ...garden,
     cropSpatialService: new CropSpatialService(),
     greenhouseRepository: new GreenhouseRepositoryMock(),
     unitOfWork: new UnitOfWorkMock(),
-    eventBus: { publish, subscribe: jest.fn() },
+    eventBus: { publish, subscribe: vi.fn() },
     seedLotLookup,
     cropStartLog: new CropStartLogMock(),
     clock: () => new Date()
@@ -102,7 +104,7 @@ describe('bed use cases in a shared garden', () => {
   beforeEach(() => {
     garden = new SharedGarden();
     seedLotLookup = new SeedLotLookupMock();
-    publish = jest.fn().mockResolvedValue(undefined);
+    publish = vi.fn().mockResolvedValue(undefined);
   });
 
   it('stores the bed of an editor as the owner’s, with the editor as author', async () => {

@@ -19,10 +19,10 @@ import {
 
 describe('CreatePlantRelationController', () => {
   const fakeLogger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   const user: UserSessionInfo = {
@@ -77,7 +77,7 @@ describe('CreatePlantRelationController', () => {
     });
 
     const createPlantRelation = {
-      execute: jest.fn().mockResolvedValue(relation)
+      execute: vi.fn().mockResolvedValue(relation)
     } as unknown as CreatePlantRelation;
 
     const controller = new CreatePlantRelationController({
@@ -135,7 +135,7 @@ describe('CreatePlantRelationController', () => {
     );
 
     const createPlantRelation = {
-      execute: jest.fn().mockResolvedValue(relation)
+      execute: vi.fn().mockResolvedValue(relation)
     } as unknown as CreatePlantRelation;
 
     const controller = new CreatePlantRelationController({
@@ -181,7 +181,7 @@ describe('CreatePlantRelationController', () => {
   it('forwards error to next when use case fails', async () => {
     const error = new Error('Creation failure');
     const createPlantRelation = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as CreatePlantRelation;
 
     const controller = new CreatePlantRelationController({
@@ -201,7 +201,7 @@ describe('CreatePlantRelationController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const createPlantRelation = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as CreatePlantRelation;
 
     const controller = new CreatePlantRelationController({

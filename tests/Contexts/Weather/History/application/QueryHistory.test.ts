@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import { QueryHistory } from '../../../../../src/Contexts/Weather/History/application/useCases/QueryHistory.js';
 import type { RegisterRequestedCell } from '../../../../../src/Contexts/Weather/History/application/useCases/RegisterRequestedCell.js';
@@ -28,18 +28,18 @@ const recordOn = (date: string): DailyWeatherRecord =>
 const buildRepository = (
   records: DailyWeatherRecord[]
 ): WeatherHistoryRepository => ({
-  replaceDays: jest.fn((): Promise<void> => Promise.resolve()),
-  addMissingDays: jest.fn((): Promise<void> => Promise.resolve()),
-  findDailyTemperatures: jest.fn(() => Promise.resolve([])),
-  findDailyWeather: jest.fn(() => Promise.resolve([])),
-  findInRange: jest.fn((): Promise<DailyWeatherRecord[]> =>
+  replaceDays: vi.fn((): Promise<void> => Promise.resolve()),
+  addMissingDays: vi.fn((): Promise<void> => Promise.resolve()),
+  findDailyTemperatures: vi.fn(() => Promise.resolve([])),
+  findDailyWeather: vi.fn(() => Promise.resolve([])),
+  findInRange: vi.fn((): Promise<DailyWeatherRecord[]> =>
     Promise.resolve(records)
   )
 });
 
 const registerRequestedCell = (): RegisterRequestedCell =>
   ({
-    execute: jest.fn((): Promise<void> => Promise.resolve())
+    execute: vi.fn((): Promise<void> => Promise.resolve())
   }) as unknown as RegisterRequestedCell;
 
 const buildUseCase = (

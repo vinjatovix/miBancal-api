@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { asClass } from 'awilix';
 import { Collection, type Db } from 'mongodb';
+
 import { up } from '../../../../../../migrations/scripts/20261005140000-create-plant-instances-collection.js';
 import { up as moveToSowingDays } from '../../../../../../migrations/scripts/20261124120000-plant-instances-sown-at.js';
 import { up as indexTransplantSources } from '../../../../../../migrations/scripts/20261206120000-plant-instances-transplant-source-index.js';
@@ -1219,7 +1220,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
     });
 
     it('returns nothing without asking the database when no crop is given', async () => {
-      const find = jest.spyOn(Collection.prototype, 'find');
+      const find = vi.spyOn(Collection.prototype, 'find');
 
       try {
         expect(await repository.findOwnedByIds([], randomUserId())).toEqual([]);
@@ -1689,7 +1690,7 @@ describe('MongoPlantInstanceRepository (integration)', () => {
       const recordsOf = (crops: PlantInstance[]) =>
         Promise.all(crops.map((crop) => storedRecord(crop)));
       const before = await recordsOf(untouched);
-      const updateMany = jest.spyOn(Collection.prototype, 'updateMany');
+      const updateMany = vi.spyOn(Collection.prototype, 'updateMany');
 
       try {
         await repository.takeBackSowings(

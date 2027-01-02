@@ -17,12 +17,12 @@ export class ReminderRepositoryMock
   extends BaseMongoCrudRepositoryMock<Reminder, ReminderPrimitives>
   implements ReminderRepository
 {
-  private readonly createMock = jest.fn();
-  private readonly listWithinMock = jest.fn();
-  private readonly deleteMock = jest.fn();
-  private readonly findPendingForBedMock = jest.fn();
-  private readonly findPendingWithCropsForBedMock = jest.fn();
-  private readonly findPendingForCropsMock = jest.fn();
+  private readonly createMock = vi.fn();
+  private readonly listWithinMock = vi.fn();
+  private readonly deleteMock = vi.fn();
+  private readonly findPendingForBedMock = vi.fn();
+  private readonly findPendingWithCropsForBedMock = vi.fn();
+  private readonly findPendingForCropsMock = vi.fn();
   private deleteOutcome: boolean | undefined;
 
   create(reminder: Reminder): Promise<void> {

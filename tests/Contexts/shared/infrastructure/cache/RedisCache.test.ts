@@ -8,16 +8,16 @@ const fakeClient = () => {
   return {
     store,
     client: {
-      get: jest.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
-      set: jest.fn((key: string, value: string) => {
+      get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
+      set: vi.fn((key: string, value: string) => {
         store.set(key, value);
         return Promise.resolve('OK');
       }),
-      del: jest.fn((key: string) => {
+      del: vi.fn((key: string) => {
         store.delete(key);
         return Promise.resolve(1);
       }),
-      incr: jest.fn((key: string) => {
+      incr: vi.fn((key: string) => {
         const next = (Number(store.get(key)) || 0) + 1;
         store.set(key, String(next));
         return Promise.resolve(next);

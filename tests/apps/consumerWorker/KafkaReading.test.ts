@@ -15,7 +15,7 @@ const buildHarness = () => {
   const consumer = buildFakeConsumerEvents();
   const heartbeatGauge = buildFakeHeartbeatGauge();
   const consumerGroupMetrics = buildFakeConsumerGroupMetrics();
-  const onDefinitiveStop = jest.fn<void, [unknown]>();
+  const onDefinitiveStop = vi.fn<(...args: [unknown]) => void>();
   const reading = new KafkaReading({
     consumer: consumer as unknown as Consumer,
     heartbeatGauge,
@@ -57,7 +57,7 @@ describe('KafkaReading', () => {
 
     it('keeps waiting after a crash that kafkajs restarts, until it joins', async () => {
       const { reading, consumer } = buildHarness();
-      const settled = jest.fn();
+      const settled = vi.fn();
       const join = reading.nextJoin().finally(settled);
 
       consumer.crash({ error: failure, restart: true });
@@ -130,36 +130,36 @@ describe('KafkaReading', () => {
 
   describe('deferred resumes', () => {
     beforeEach(() => {
-      jest.useFakeTimers();
+      vi.useFakeTimers();
     });
 
     afterEach(() => {
-      jest.useRealTimers();
+      vi.useRealTimers();
     });
 
     it('runs a resume once, after its delay', () => {
       const { reading } = buildHarness();
-      const resume = jest.fn();
+      const resume = vi.fn();
       reading.resumeAfter(resume, 3000);
 
-      jest.advanceTimersByTime(2999);
+      vi.advanceTimersByTime(2999);
       expect(resume).not.toHaveBeenCalled();
-      jest.advanceTimersByTime(60_000);
+      vi.advanceTimersByTime(60_000);
 
       expect(resume).toHaveBeenCalledTimes(1);
     });
 
     it('cancels every pending resume when the consumer stops', () => {
       const { reading, consumer } = buildHarness();
-      const resume = jest.fn();
+      const resume = vi.fn();
       reading.resumeAfter(resume, 3000);
       reading.resumeAfter(resume, 5000);
 
       consumer.stop();
-      jest.advanceTimersByTime(60_000);
+      vi.advanceTimersByTime(60_000);
 
       expect(resume).not.toHaveBeenCalled();
-      expect(jest.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

@@ -343,7 +343,7 @@ describe('MongoReminderRepository', () => {
 
     it('should answer an empty page without asking the database for an empty reach', async () => {
       await createAll([ReminderMother.pendingForBed()]);
-      const find = jest.spyOn(FindCursor.prototype, 'toArray');
+      const find = vi.spyOn(FindCursor.prototype, 'toArray');
 
       try {
         const page = await repository.listWithin(
@@ -1240,7 +1240,7 @@ describe('MongoReminderRepository', () => {
     it('should return nothing without asking the database when no crop is given', async () => {
       const userId = randomUserId();
       await createAll([ReminderMother.pendingForCrop({ userId })]);
-      const find = jest.spyOn(FindCursor.prototype, 'toArray');
+      const find = vi.spyOn(FindCursor.prototype, 'toArray');
 
       try {
         const found = await repository.findPendingForCrops(userId, []);

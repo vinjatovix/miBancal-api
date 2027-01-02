@@ -34,7 +34,7 @@ export const fakeLoadDatabaseCopy = (steps: string[]) => {
   );
 
   return {
-    execute: jest.fn(
+    execute: vi.fn(
       async ({
         beforeWrite
       }: LoadDatabaseCopyRequest = {}): Promise<LoadDatabaseCopyResult> => {

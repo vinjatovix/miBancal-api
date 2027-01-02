@@ -255,9 +255,9 @@ describe('RemindersFollowCrops', () => {
     it('asks for another attempt when a reminder changed meanwhile', async () => {
       const crop = movedTo(other);
       reminderFor([crop]);
-      jest
-        .spyOn(reminders, 'updateWithDiff')
-        .mockRejectedValue(new DomainStaleVersionException('changed'));
+      vi.spyOn(reminders, 'updateWithDiff').mockRejectedValue(
+        new DomainStaleVersionException('changed')
+      );
 
       await expect(follow([crop])).rejects.toBeInstanceOf(
         DomainConcurrentModificationException
@@ -291,7 +291,7 @@ describe('RemindersFollowCrops', () => {
       async (_case, day, expected) => {
         const held = [movedTo(other), movedTo(other)];
         const reminder = transplantDue(held, day);
-        const write = jest.spyOn(reminders, 'updateWithDiff');
+        const write = vi.spyOn(reminders, 'updateWithDiff');
 
         await follow(held);
 

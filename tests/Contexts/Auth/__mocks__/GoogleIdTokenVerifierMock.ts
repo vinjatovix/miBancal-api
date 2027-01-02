@@ -1,4 +1,5 @@
-import { expect, jest } from '@jest/globals';
+import { expect, vi, type Mock } from 'vitest';
+
 import type {
   GoogleIdTokenPayload,
   GoogleIdTokenVerifierTool
@@ -6,12 +7,12 @@ import type {
 import type { Nullable } from '../../../../src/shared/domain/types/Nullable.js';
 
 export class GoogleIdTokenVerifierMock implements GoogleIdTokenVerifierTool {
-  private readonly verifyIdTokenMock: jest.Mock<
+  private readonly verifyIdTokenMock: Mock<
     (idToken: string) => Promise<Nullable<GoogleIdTokenPayload>>
   >;
 
   constructor(payload: Nullable<GoogleIdTokenPayload> = null) {
-    this.verifyIdTokenMock = jest
+    this.verifyIdTokenMock = vi
       .fn<(idToken: string) => Promise<Nullable<GoogleIdTokenPayload>>>()
       .mockResolvedValue(payload);
   }

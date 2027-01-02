@@ -1,3 +1,5 @@
+import type { Mock, MockInstance } from 'vitest';
+
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedType } from '../../../../../../src/Contexts/Agro/Beds/domain/valueObjects/BedType.js';
 import type { CropMove } from '../../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/CropMoveFollower.js';
@@ -46,8 +48,8 @@ describe('TransplantPlantInstances', () => {
   let spatialService: CropSpatialService;
   let unitOfWork: UnitOfWorkMock;
   let cropMoveLog: CropMoveLogMock;
-  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
-  let follow: jest.Mock<Promise<void>, [CropMove]>;
+  let publish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
+  let follow: Mock<(...args: [CropMove]) => Promise<void>>;
   let useCase: TransplantPlantInstances;
   let plant: Plant;
 
@@ -111,9 +113,13 @@ describe('TransplantPlantInstances', () => {
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     spatialService = new CropSpatialService();
     unitOfWork = new UnitOfWorkMock();
-    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
-    follow = jest.fn<Promise<void>, [CropMove]>().mockResolvedValue();
-    const eventBus: EventBus = { publish, subscribe: jest.fn() };
+    publish = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+      .mockResolvedValue();
+    follow = vi
+      .fn<(...args: [CropMove]) => Promise<void>>()
+      .mockResolvedValue();
+    const eventBus: EventBus = { publish, subscribe: vi.fn() };
     plant = PlantFactory.withMinSpacing(20);
     plantRepository.addToStorage(plant);
 
@@ -187,11 +193,11 @@ describe('TransplantPlantInstances', () => {
       const targetA = bed();
       const targetB = bed();
       const crops = [cropIn(originA, 10, 10), cropIn(originB, 10, 10)];
-      const findCrops = jest.spyOn(
+      const findCrops = vi.spyOn(
         plantInstanceRepository,
         'findActiveOfAnyOwnerByIds'
       );
-      const findBeds = jest.spyOn(bedRepository, 'findActiveOfAnyOwnerByIds');
+      const findBeds = vi.spyOn(bedRepository, 'findActiveOfAnyOwnerByIds');
 
       await transplant([
         itemFor(crops[0]!, targetA),
@@ -209,7 +215,7 @@ describe('TransplantPlantInstances', () => {
       const origin = bed();
       const target = bed();
       const crops = [cropIn(origin, 10, 10), cropIn(origin, 60, 60)];
-      const raise = jest.spyOn(bedRepository, 'conditionalIncrementVersion');
+      const raise = vi.spyOn(bedRepository, 'conditionalIncrementVersion');
 
       await transplant(crops.map((crop) => itemFor(crop, target)));
 
@@ -225,7 +231,7 @@ describe('TransplantPlantInstances', () => {
       const target = bed();
       const crop = cropIn(origin, 10, 10);
       const before = crop.toPrimitives();
-      const write = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+      const write = vi.spyOn(plantInstanceRepository, 'updateWithDiff');
 
       await transplant([itemFor(crop, target)]);
 
@@ -348,11 +354,8 @@ describe('TransplantPlantInstances', () => {
         plantId: otherPlant.id
       });
       plantInstanceRepository.addToStorage(unpositioned);
-      const neighbours = jest.spyOn(
-        plantInstanceRepository,
-        'findActiveByBedId'
-      );
-      const plants = jest.spyOn(plantRepository, 'findByIds');
+      const neighbours = vi.spyOn(plantInstanceRepository, 'findActiveByBedId');
+      const plants = vi.spyOn(plantRepository, 'findByIds');
 
       await transplant([
         itemFor(crops[0]!, positionedTarget, { x: 20, y: 20 }),
@@ -395,9 +398,9 @@ describe('TransplantPlantInstances', () => {
         'updateWithDiff',
         plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
       );
-      jest
-        .spyOn(plantInstanceRepository, 'updateWithDiff')
-        .mockImplementation(tracedWrite);
+      vi.spyOn(plantInstanceRepository, 'updateWithDiff').mockImplementation(
+        tracedWrite
+      );
       publish.mockImplementation(
         unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
       );
@@ -431,9 +434,9 @@ describe('TransplantPlantInstances', () => {
         'crop',
         plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
       );
-      jest
-        .spyOn(plantInstanceRepository, 'updateWithDiff')
-        .mockImplementation(tracedWrite);
+      vi.spyOn(plantInstanceRepository, 'updateWithDiff').mockImplementation(
+        tracedWrite
+      );
       follow.mockImplementation(
         unitOfWork.trace('follow', (): Promise<void> => Promise.resolve())
       );
@@ -490,8 +493,8 @@ describe('TransplantPlantInstances', () => {
       const toGarden = cropIn(origin, 10, 10);
       const toSeedbed = cropIn(origin, 60, 60);
 
-      const record = jest
-        .fn<Promise<void>, [CropMoveReport]>()
+      const record = vi
+        .fn<(...args: [CropMoveReport]) => Promise<void>>()
         .mockResolvedValue();
       const tracedRecord = unitOfWork.trace('cropMoveLog', record);
       cropMoveLog.record = tracedRecord;
@@ -535,7 +538,7 @@ describe('TransplantPlantInstances', () => {
       const seedbed = bed('seedbed');
       const crop = cropIn(origin, 10, 10);
 
-      cropMoveLog.record = jest
+      cropMoveLog.record = vi
         .fn()
         .mockRejectedValue(new Error('Log write failed'));
 
@@ -547,12 +550,12 @@ describe('TransplantPlantInstances', () => {
   });
 
   describe('refusing the whole request', () => {
-    let raise: jest.SpyInstance;
-    let write: jest.SpyInstance;
+    let raise: MockInstance;
+    let write: MockInstance;
 
     beforeEach(() => {
-      raise = jest.spyOn(bedRepository, 'conditionalIncrementVersion');
-      write = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+      raise = vi.spyOn(bedRepository, 'conditionalIncrementVersion');
+      write = vi.spyOn(plantInstanceRepository, 'updateWithDiff');
     });
 
     const expectNothingWritten = (): void => {
@@ -579,14 +582,14 @@ describe('TransplantPlantInstances', () => {
 
     describe('on a day that has not started everywhere', () => {
       beforeEach(() => {
-        jest.useFakeTimers({
+        vi.useFakeTimers({
           now: new Date('2026-05-20T10:00:00.000Z'),
-          doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate']
+          toNotFake: ['nextTick', 'queueMicrotask', 'setImmediate']
         });
       });
 
       afterEach(() => {
-        jest.useRealTimers();
+        vi.useRealTimers();
       });
 
       it.each<[string, BedType]>([

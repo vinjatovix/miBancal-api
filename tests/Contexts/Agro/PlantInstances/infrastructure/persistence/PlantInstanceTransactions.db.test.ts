@@ -91,12 +91,12 @@ function failCropWriteAfterIt(): void {
   const writeCrop = plantInstanceRepository.updateWithDiff.bind(
     plantInstanceRepository
   );
-  jest
-    .spyOn(plantInstanceRepository, 'updateWithDiff')
-    .mockImplementation(async (...args) => {
+  vi.spyOn(plantInstanceRepository, 'updateWithDiff').mockImplementation(
+    async (...args) => {
       await writeCrop(...args);
       throw new ForcedFailure();
-    });
+    }
+  );
 }
 
 async function storedBedVersion(bed: Bed): Promise<number | undefined> {
@@ -133,7 +133,7 @@ describe('Crop transactions (integration)', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {

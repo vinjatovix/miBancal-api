@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { AstronomyEngineLunarEphemeris } from '../../../../../src/Contexts/Weather/shared/infrastructure/AstronomyEngineLunarEphemeris.js';
 

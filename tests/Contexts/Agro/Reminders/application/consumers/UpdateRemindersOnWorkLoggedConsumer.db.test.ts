@@ -85,10 +85,10 @@ const ROUNDS = 8;
 class ForcedFailure extends Error {}
 
 const silentLogger: AppLogger = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 };
 
 type Signal = { raise: () => void; raised: Promise<void> };
@@ -181,7 +181,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -289,14 +289,14 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
     const read = reminderRepository.findPendingForBed.bind(reminderRepository);
     const reached = signal();
     const resumed = signal();
-    jest
-      .spyOn(reminderRepository, 'findPendingForBed')
-      .mockImplementationOnce(async (userId, bedId) => {
+    vi.spyOn(reminderRepository, 'findPendingForBed').mockImplementationOnce(
+      async (userId, bedId) => {
         const found = await read(userId, bedId);
         reached.raise();
         await resumed.raised;
         return found;
-      });
+      }
+    );
     const reaction = reactTo(entry);
 
     try {
@@ -532,9 +532,9 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
     const garden = await storedGarden();
     const reminder = await storedReminder(garden);
     const entry = await recorded(garden, { date: SATURDAY });
-    jest
-      .spyOn(reminderRepository, 'create')
-      .mockRejectedValueOnce(new ForcedFailure());
+    vi.spyOn(reminderRepository, 'create').mockRejectedValueOnce(
+      new ForcedFailure()
+    );
 
     await expect(reactTo(entry)).rejects.toBeInstanceOf(ForcedFailure);
 
@@ -716,10 +716,10 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       const crops = await inTheSameBed(garden, 2);
       const due = await reminderOf(garden, crops);
       const entry = await recordedOn(garden, crops);
-      const noted = jest.spyOn(processedEventsRepository, 'claimAll');
-      jest
-        .spyOn(reminderRepository, 'create')
-        .mockRejectedValueOnce(new ForcedFailure());
+      const noted = vi.spyOn(processedEventsRepository, 'claimAll');
+      vi.spyOn(reminderRepository, 'create').mockRejectedValueOnce(
+        new ForcedFailure()
+      );
 
       await expect(reactTo(entry)).rejects.toBeInstanceOf(ForcedFailure);
 

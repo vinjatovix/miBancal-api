@@ -96,7 +96,7 @@ describe('CompleteReminder on MongoDB', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -399,11 +399,11 @@ describe('CompleteReminder on MongoDB', () => {
     it.each([
       [
         'of the entries',
-        () => jest.spyOn(components.cultivationLogEntryRepository, 'createMany')
+        () => vi.spyOn(components.cultivationLogEntryRepository, 'createMany')
       ],
       [
         'of the last note, after the next watering',
-        () => jest.spyOn(components.loggedWorkLedger, 'note')
+        () => vi.spyOn(components.loggedWorkLedger, 'note')
       ]
     ])('leaves everything as it was: that %s', async (_label, write) => {
       const bed = await bedWateredWeekly();
@@ -421,9 +421,9 @@ describe('CompleteReminder on MongoDB', () => {
     it('stores everything once when the transaction is tried again', async () => {
       const bed = await bedWateredWeekly();
       const reminder = await planned(bed, THURSDAY);
-      jest
-        .spyOn(components.loggedWorkLedger, 'note')
-        .mockRejectedValueOnce(transientError());
+      vi.spyOn(components.loggedWorkLedger, 'note').mockRejectedValueOnce(
+        transientError()
+      );
 
       const completed = await water(reminder, THURSDAY);
 

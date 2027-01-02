@@ -15,7 +15,7 @@ const buildHarness = (
   const steps: string[] = [];
   const terminal = fakeTerminal(answers, isInteractive);
   const loadDatabaseCopy = fakeLoadDatabaseCopy(steps);
-  const assertTargetIsEmpty = jest.fn(() => Promise.resolve());
+  const assertTargetIsEmpty = vi.fn(() => Promise.resolve());
 
   return {
     steps,

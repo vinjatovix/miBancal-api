@@ -1,7 +1,8 @@
+import type { Mock } from 'vitest';
 export type FakeConsumerGroupMetrics = {
-  groupJoined: jest.Mock<void, []>;
+  groupJoined: Mock<() => void>;
 };
 
 export const buildFakeConsumerGroupMetrics = (): FakeConsumerGroupMetrics => ({
-  groupJoined: jest.fn<void, []>()
+  groupJoined: vi.fn<() => void>()
 });

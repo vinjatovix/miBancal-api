@@ -42,7 +42,7 @@ describe('RegisterUserLocalController', () => {
   });
 
   it('passes the validated body to the use case', async () => {
-    const runSpy = jest.spyOn(registerUserLocal, 'run');
+    const runSpy = vi.spyOn(registerUserLocal, 'run');
     const body = buildRegisterBody();
     const req = buildRequest({ body });
     const { res, status, send } = buildResponse();

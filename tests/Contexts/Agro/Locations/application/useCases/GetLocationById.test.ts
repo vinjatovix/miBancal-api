@@ -1,4 +1,5 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
+
 import { GetLocationById } from '../../../../../../src/Contexts/Agro/Locations/application/useCases/GetLocationById.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { AccountNameReaderFake } from '../../../../Auth/__mocks__/AccountNameReaderFake.js';

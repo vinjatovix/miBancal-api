@@ -12,47 +12,43 @@ import {
 } from '../../../src/shared/infrastructure/persistence/index.js';
 import { SOURCE_ROOT } from '../../shared/sourceRoot.js';
 
-const listenMock = jest.fn<Promise<void>, []>();
-const stopMock = jest.fn<Promise<void>, []>();
-const getHTTPServerMock = jest.fn();
-const serverConstructorMock = jest.fn();
+const listenMock = vi.fn<() => Promise<void>>();
+const stopMock = vi.fn<() => Promise<void>>();
+const getHTTPServerMock = vi.fn();
+const serverConstructorMock = vi.fn();
 
-jest.mock('../../../src/apps/agroApi/server.js', () => ({
-  Server: jest
-    .fn()
-    .mockImplementation(
-      (
-        host: string,
-        port: string,
-        logger: AppLogger,
-        container: AppContainer
-      ) => {
-        serverConstructorMock(host, port, logger, container);
+vi.mock('../../../src/apps/agroApi/server.js', () => ({
+  Server: vi.fn(function Server(
+    host: string,
+    port: string,
+    logger: AppLogger,
+    container: AppContainer
+  ) {
+    serverConstructorMock(host, port, logger, container);
 
-        return {
-          listen: listenMock,
-          stop: stopMock,
-          getHTTPServer: getHTTPServerMock
-        };
-      }
-    )
+    return {
+      listen: listenMock,
+      stop: stopMock,
+      getHTTPServer: getHTTPServerMock
+    };
+  })
 }));
 
 describe('AgroBackApp', () => {
   let logger: AppLogger;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     listenMock.mockResolvedValue();
     stopMock.mockResolvedValue();
     getHTTPServerMock.mockReturnValue(undefined);
 
     logger = {
-      debug: jest.fn(),
-      info: jest.fn(),
-      warn: jest.fn(),
-      error: jest.fn()
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn()
     };
   });
 
@@ -156,7 +152,7 @@ describe('AgroBackApp', () => {
 
   it('should expose the current http server through getter', async () => {
     const httpServer = {
-      address: jest.fn()
+      address: vi.fn()
     };
 
     const app = new AgroBackApp({
@@ -187,7 +183,7 @@ describe('AgroBackApp', () => {
         port: '0',
         sourceRoot: SOURCE_ROOT
       });
-      const heartbeat = jest.spyOn(await startedGauge(app), 'heartbeat');
+      const heartbeat = vi.spyOn(await startedGauge(app), 'heartbeat');
       const client = await DBClientFactory.createClient(
         'agroApi',
         DBConfigFactory.createConfig()
@@ -207,7 +203,7 @@ describe('AgroBackApp', () => {
         port: '0',
         sourceRoot: SOURCE_ROOT
       });
-      const stop = jest.spyOn(await startedGauge(app), 'stop');
+      const stop = vi.spyOn(await startedGauge(app), 'stop');
 
       await app.stop(logger);
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   launchOneShotRun,
@@ -12,24 +12,24 @@ import { createError } from '../../../src/shared/errors/index.js';
 const INVALID_START = 'The run could not start: invalid configuration';
 
 const buildLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const buildLauncherHarness = (outcome: OneShotOutcome = 'succeeded') => {
   const app = {
-    runOnce: jest.fn((): Promise<OneShotOutcome> => Promise.resolve(outcome)),
-    interrupt: jest.fn((_reason: string): void => undefined)
+    runOnce: vi.fn((): Promise<OneShotOutcome> => Promise.resolve(outcome)),
+    interrupt: vi.fn((_reason: string): void => undefined)
   };
   const signalHandlers = new Map<TerminationSignal, () => void>();
-  const onSignal = jest.fn((signal: TerminationSignal, handler: () => void) => {
+  const onSignal = vi.fn((signal: TerminationSignal, handler: () => void) => {
     signalHandlers.set(signal, handler);
   });
-  const exit = jest.fn((_code: number): void => undefined);
+  const exit = vi.fn((_code: number): void => undefined);
   const logger = buildLogger();
-  const createApp = jest.fn((): OneShotRunnable => app);
+  const createApp = vi.fn((): OneShotRunnable => app);
 
   return {
     app,

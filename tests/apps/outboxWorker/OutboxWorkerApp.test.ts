@@ -12,10 +12,10 @@ import { settle } from '../../Contexts/shared/application/outbox/__fixtures__/ma
 import { buildFakeHeartbeatGauge } from '../../Contexts/shared/infrastructure/telemetry/__fixtures__/fakeHeartbeatGauge.js';
 
 const buildLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const WORKER_CONFIG = {
@@ -44,49 +44,49 @@ const WORKER_CONFIG = {
 
 const buildHarness = () => {
   const tailer = {
-    start: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    stop: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
+    start: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    stop: vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
   };
 
   const watchdog = {
-    start: jest.fn<void, []>(),
-    stop: jest.fn<void, []>()
+    start: vi.fn<() => void>(),
+    stop: vi.fn<() => void>()
   };
 
   const sweeper = {
-    start: jest.fn<void, []>(),
-    stop: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
+    start: vi.fn<() => void>(),
+    stop: vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
   };
 
   const lagGauge = {
-    start: jest.fn<void, []>(),
-    stop: jest.fn<void, []>()
+    start: vi.fn<() => void>(),
+    stop: vi.fn<() => void>()
   };
 
   const eventForwarder = {
-    forward: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
+    forward: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    connect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    disconnect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
   };
 
   const heartbeatGauge = buildFakeHeartbeatGauge();
 
-  const close = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const db = jest.fn().mockReturnValue({});
+  const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const db = vi.fn().mockReturnValue({});
   const clientEvents = new EventEmitter();
   const client = Object.assign(clientEvents, {
     db,
     close
   }) as unknown as MongoClient;
 
-  const connect = jest.fn<Promise<MongoClient>, []>().mockResolvedValue(client);
+  const connect = vi.fn<() => Promise<MongoClient>>().mockResolvedValue(client);
 
   const containerDeps: CreateWorkerContainerDeps[] = [];
-  const buildContainer = jest.fn(
+  const buildContainer = vi.fn(
     (deps: CreateWorkerContainerDeps): WorkerContainer => {
       containerDeps.push(deps);
       return {
-        resolve: jest.fn().mockImplementation((name: string) => {
+        resolve: vi.fn().mockImplementation((name: string) => {
           if (name === 'outboxTailer') return tailer;
           if (name === 'watchdog') return watchdog;
           if (name === 'pendingEventSweeper') return sweeper;

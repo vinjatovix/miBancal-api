@@ -15,13 +15,12 @@ import {
 } from '../../__mocks__/index.js';
 import { EmailTokenMother } from '../../domain/mothers/EmailTokenMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
-import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
 import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 
-jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
-  jest
-    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
-    .loggerPluginMock()
+vi.mock(
+  '../../../../../src/Contexts/shared/plugins/logger.plugin.js',
+  async () =>
+    (await import('../__fixtures__/recordedLogger.js')).loggerPluginMock()
 );
 
 const NEW_PASSWORD = 'NewPassword1!';
@@ -125,7 +124,7 @@ describe('ResetPassword', () => {
   ])(
     'should refuse a password that %s before looking the token up',
     async (_case, password, repeatPassword) => {
-      const searchSpy = jest.spyOn(repository, 'searchByEmailToken');
+      const searchSpy = vi.spyOn(repository, 'searchByEmailToken');
 
       await expect(
         resetPassword.run({ token, password, repeatPassword })
@@ -165,8 +164,7 @@ describe('ResetPassword', () => {
     const user = UserMother.activeWithResetToken(
       EmailTokenMother.passwordReset({ tokenHash })
     );
-    jest
-      .spyOn(repository, 'searchByEmailToken')
+    vi.spyOn(repository, 'searchByEmailToken')
       .mockResolvedValueOnce(user)
       .mockResolvedValueOnce(null);
     repository.setUpdateOutcomes('stale');
@@ -183,11 +181,9 @@ describe('ResetPassword', () => {
     const user = UserMother.activeWithResetToken(
       EmailTokenMother.passwordReset({ tokenHash })
     );
-    jest
-      .spyOn(repository, 'searchByEmailToken')
-      .mockImplementation(() =>
-        Promise.resolve(User.fromPrimitives(user.toPrimitives()))
-      );
+    vi.spyOn(repository, 'searchByEmailToken').mockImplementation(() =>
+      Promise.resolve(User.fromPrimitives(user.toPrimitives()))
+    );
 
     return user;
   };
@@ -195,7 +191,7 @@ describe('ResetPassword', () => {
   it('should reset after another change got ahead, hashing and notifying once', async () => {
     const user = storeWithResetToken();
     repository.setUpdateOutcomes('stale', 'written');
-    const hashSpy = jest.spyOn(encrypter, 'hash');
+    const hashSpy = vi.spyOn(encrypter, 'hash');
     recordedLogger.info.mockClear();
 
     await runWithNewPassword();

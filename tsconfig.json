@@ -7,7 +7,7 @@
     "module": "Node16",
     "moduleResolution": "Node16",
     "lib": ["ES2023"],
-    "types": ["node", "jest"],
+    "types": ["node", "vitest/globals"],
 
     "sourceMap": true,
     "declaration": true,
@@ -31,7 +31,7 @@
     "src/**/*.ts",
     "tests/**/*.ts",
     "setupTests.ts",
-    "jest.config.ts",
+    "vitest.config.ts",
     "scripts/**/*.ts",
     "migrations/**/*.ts"
   ],

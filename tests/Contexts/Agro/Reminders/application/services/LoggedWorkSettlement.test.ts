@@ -117,7 +117,7 @@ describe('LoggedWorkSettlement', () => {
 
   it('notes the day of a pruning without reading what a watering needs', async () => {
     const entry = logged('pruning');
-    const wateringContext = jest.fn<Promise<WateringContext>, []>();
+    const wateringContext = vi.fn<() => Promise<WateringContext>>();
 
     expect(await settle(entry, wateringContext)).toEqual([]);
 

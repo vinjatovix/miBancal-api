@@ -21,13 +21,13 @@ import { PlantReadViewMother } from '../application/queries/PlantReadViewMother.
  * `id` and the requested fields when the read has a fieldset.
  */
 export class PlantReadRepositoryMock implements PlantReadRepository {
-  private readonly findByIdMock = jest.fn();
-  private readonly findActiveByIdMock = jest.fn();
-  private readonly findBySlugMock = jest.fn();
-  private readonly findActiveBySlugMock = jest.fn();
-  private readonly findAllMock = jest.fn();
-  private readonly findSummariesByIdsMock = jest.fn();
-  private readonly findTaxonomiesByIdsMock = jest.fn();
+  private readonly findByIdMock = vi.fn();
+  private readonly findActiveByIdMock = vi.fn();
+  private readonly findBySlugMock = vi.fn();
+  private readonly findActiveBySlugMock = vi.fn();
+  private readonly findAllMock = vi.fn();
+  private readonly findSummariesByIdsMock = vi.fn();
+  private readonly findTaxonomiesByIdsMock = vi.fn();
   private readonly storage = new Map<string, PlantReadView>();
   private readonly slugIndex = new Map<string, PlantReadView>();
 

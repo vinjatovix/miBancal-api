@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
 
+import type { MockInstance } from 'vitest';
+
 import {
   createFatalErrorExit,
   installCrashGuards
@@ -12,11 +14,11 @@ const buildExit = () => {
   const steps: string[] = [];
   const logger = fakeLogger();
   logger.error.mockImplementation(() => steps.push('logged'));
-  const flush = jest.fn(() => {
+  const flush = vi.fn(() => {
     steps.push('flushed');
     return Promise.resolve();
   });
-  const exit = jest.fn((code: number) => {
+  const exit = vi.fn((code: number) => {
     steps.push(`exited ${code}`);
   });
   const exitOnFatalError = createFatalErrorExit({ logger, flush, exit });
@@ -25,10 +27,10 @@ const buildExit = () => {
 };
 
 describe('fatal errors', () => {
-  let consoleError: jest.SpyInstance;
+  let consoleError: MockInstance;
 
   beforeEach(() => {
-    consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {

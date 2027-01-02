@@ -20,6 +20,7 @@ import type {
   BatchSpanProcessorOptions,
   SpanProcessor
 } from '@opentelemetry/sdk-trace';
+import type { Mock } from 'vitest';
 
 import type { TelemetrySdk } from '../../../../../../src/Contexts/shared/infrastructure/telemetry/index.js';
 import type { TracingSdk } from '../../../../../../src/Contexts/shared/infrastructure/telemetry/tracingSetup.js';
@@ -37,19 +38,18 @@ import {
 } from './spanFixtures.js';
 
 export type FakeTelemetrySdk = {
-  loadSdk: jest.Mock<Promise<TelemetrySdk>, []>;
+  loadSdk: Mock<() => Promise<TelemetrySdk>>;
   nodeSdkConfigurations: Partial<NodeSDKConfiguration>[];
   batchProcessorOptions: BatchLogRecordProcessorOptions[];
   otlpExporter: FakeLogExporter;
   metricReaderOptions: PeriodicExportingMetricReaderOptions[];
   otlpMetricExporter: FakeMetricExporter;
-  createMetricReader: jest.Mock<
-    IMetricReader,
-    [PeriodicExportingMetricReaderOptions]
+  createMetricReader: Mock<
+    (...args: [PeriodicExportingMetricReaderOptions]) => IMetricReader
   >;
-  start: jest.Mock<void, []>;
-  shutdown: jest.Mock<Promise<void>, []>;
-  loadTracing: jest.Mock<Promise<TracingSdk>, []>;
+  start: Mock<() => void>;
+  shutdown: Mock<() => Promise<void>>;
+  loadTracing: Mock<() => Promise<TracingSdk>>;
   spanProcessorOptions: BatchSpanProcessorOptions[];
   otlpSpanExporter: FakeSpanExporter;
   httpInstrumentations: HttpInstrumentationConfig[];
@@ -96,15 +96,14 @@ export const buildFakeTelemetrySdk = (): FakeTelemetrySdk => {
   const otlpExporter = buildFakeLogExporter();
   const metricReaderOptions: PeriodicExportingMetricReaderOptions[] = [];
   const otlpMetricExporter = buildFakeMetricExporter();
-  const createMetricReader = jest.fn<
-    IMetricReader,
-    [PeriodicExportingMetricReaderOptions]
+  const createMetricReader = vi.fn<
+    (...args: [PeriodicExportingMetricReaderOptions]) => IMetricReader
   >((options) => {
     metricReaderOptions.push(options);
     return buildFakeMetricReader();
   });
-  const start = jest.fn<void, []>();
-  const shutdown = jest.fn<Promise<void>, []>(() => Promise.resolve());
+  const start = vi.fn<() => void>();
+  const shutdown = vi.fn<() => Promise<void>>(() => Promise.resolve());
 
   const spanProcessorOptions: BatchSpanProcessorOptions[] = [];
   const otlpSpanExporter = buildFakeSpanExporter();
@@ -126,7 +125,7 @@ export const buildFakeTelemetrySdk = (): FakeTelemetrySdk => {
     },
     dropAggregation: { type: AggregationType.DROP }
   };
-  const loadTracing = jest.fn<Promise<TracingSdk>, []>(() =>
+  const loadTracing = vi.fn<() => Promise<TracingSdk>>(() =>
     Promise.resolve(tracingSdk)
   );
 
@@ -148,7 +147,7 @@ export const buildFakeTelemetrySdk = (): FakeTelemetrySdk => {
   };
 
   return {
-    loadSdk: jest.fn<Promise<TelemetrySdk>, []>(() => Promise.resolve(sdk)),
+    loadSdk: vi.fn<() => Promise<TelemetrySdk>>(() => Promise.resolve(sdk)),
     nodeSdkConfigurations,
     batchProcessorOptions,
     otlpExporter,

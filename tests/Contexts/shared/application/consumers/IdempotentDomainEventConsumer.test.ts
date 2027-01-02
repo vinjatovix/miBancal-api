@@ -1,4 +1,5 @@
 import { v7 as uuidv7 } from 'uuid';
+import type { Mock } from 'vitest';
 
 import {
   type AppliedLogContext,
@@ -69,14 +70,14 @@ class RecordingConsumer extends IdempotentDomainEventConsumer<RecordingInput> {
 }
 
 describe('IdempotentDomainEventConsumer', () => {
-  const claim = jest.fn<Promise<void>, [string, string, Date?]>();
-  const has = jest.fn<Promise<boolean>, [string, string]>();
-  const run = jest.fn();
+  const claim = vi.fn<(...args: [string, string, Date?]) => Promise<void>>();
+  const has = vi.fn<(...args: [string, string]) => Promise<boolean>>();
+  const run = vi.fn();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   const createConsumer = (
@@ -85,11 +86,11 @@ describe('IdempotentDomainEventConsumer', () => {
     const processedEventsRepository: ProcessedEventsRepository = {
       claim,
       has,
-      count: jest.fn().mockResolvedValue(0),
-      claimAll: jest.fn(),
-      hasAll: jest.fn(),
-      findClaimed: jest.fn(),
-      claimTtlSeconds: jest.fn()
+      count: vi.fn().mockResolvedValue(0),
+      claimAll: vi.fn(),
+      hasAll: vi.fn(),
+      findClaimed: vi.fn(),
+      claimTtlSeconds: vi.fn()
     };
     const unitOfWork: UnitOfWork = { run };
 
@@ -115,7 +116,7 @@ describe('IdempotentDomainEventConsumer', () => {
   });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     claim.mockResolvedValue(undefined);
     has.mockResolvedValue(false);
     run.mockImplementation((operation: () => Promise<unknown>) => operation());
@@ -141,8 +142,8 @@ describe('IdempotentDomainEventConsumer', () => {
 
   it('skips a known duplicate before opening a transaction', async () => {
     has.mockResolvedValue(true);
-    const interpret = jest.fn();
-    const apply = jest.fn();
+    const interpret = vi.fn();
+    const apply = vi.fn();
     const consumer = createConsumer({ interpret, apply });
     const envelope = createEnvelope();
 
@@ -160,10 +161,10 @@ describe('IdempotentDomainEventConsumer', () => {
   });
 
   it('interprets the payload after the duplicate check and before the transaction', async () => {
-    const interpret = jest.fn((envelope: KafkaDomainEventEnvelope) => ({
+    const interpret = vi.fn((envelope: KafkaDomainEventEnvelope) => ({
       target: `interpreted-${envelope.aggregateId}`
     }));
-    const apply = jest.fn().mockResolvedValue({});
+    const apply = vi.fn().mockResolvedValue({});
     const consumer = createConsumer({ interpret, apply });
     const envelope = createEnvelope();
 
@@ -186,7 +187,7 @@ describe('IdempotentDomainEventConsumer', () => {
     const interpretError = new InvalidArgumentException(
       'Malformed payload for test event'
     );
-    const interpret = jest.fn(() => {
+    const interpret = vi.fn(() => {
       throw interpretError;
     });
     const consumer = createConsumer({ interpret });
@@ -209,7 +210,7 @@ describe('IdempotentDomainEventConsumer', () => {
       return operation();
     });
 
-    const apply = jest.fn(() => {
+    const apply = vi.fn(() => {
       appliedInsideRun = runCallCount === 1;
       return Promise.resolve({});
     });
@@ -240,7 +241,7 @@ describe('IdempotentDomainEventConsumer', () => {
   });
 
   it('logs the applied event with its identity and the context the effect reports', async () => {
-    const apply = jest.fn().mockResolvedValue({ removed: 2 });
+    const apply = vi.fn().mockResolvedValue({ removed: 2 });
     const consumer = createConsumer({ apply });
     const envelope = createEnvelope();
 
@@ -255,7 +256,7 @@ describe('IdempotentDomainEventConsumer', () => {
   });
 
   it('keeps the event identity in the applied log even when the effect reports the same keys', async () => {
-    const apply = jest.fn().mockResolvedValue({ eventId: 'spoofed' });
+    const apply = vi.fn().mockResolvedValue({ eventId: 'spoofed' });
     const consumer = createConsumer({ apply });
     const envelope = createEnvelope();
 
@@ -295,7 +296,7 @@ describe('IdempotentDomainEventConsumer', () => {
       aggregateId: envelope.aggregateId
     });
     const infoCalls = (
-      logger.info as jest.Mock<void, [string, Record<string, unknown>]>
+      logger.info as Mock<(...args: [string, Record<string, unknown>]) => void>
     ).mock.calls;
     const logMeta = infoCalls[0]?.[1];
     expect(logMeta && 'causationId' in logMeta).toBe(false);
@@ -345,7 +346,7 @@ describe('IdempotentDomainEventConsumer', () => {
     const businessConflict = new DomainConflictException(
       'Bed is already deleted'
     );
-    const apply = jest.fn(() => Promise.reject(businessConflict));
+    const apply = vi.fn(() => Promise.reject(businessConflict));
     const consumer = createConsumer({ apply });
     const envelope = createEnvelope();
 

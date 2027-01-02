@@ -105,7 +105,7 @@ describe('ListUserReminders', () => {
     });
 
     it('should read the beds of a page once, and none for an empty page', async () => {
-      const readBeds = jest.spyOn(garden.bedRepository, 'findOfAnyOwnerByIds');
+      const readBeds = vi.spyOn(garden.bedRepository, 'findOfAnyOwnerByIds');
       await useCase.execute(garden.owner.id);
       expect(readBeds).not.toHaveBeenCalled();
 

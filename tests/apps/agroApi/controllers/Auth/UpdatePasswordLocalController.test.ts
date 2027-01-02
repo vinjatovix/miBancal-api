@@ -43,7 +43,7 @@ describe('UpdatePasswordLocalController', () => {
   });
 
   it('passes the validated body and the current session to the use case', async () => {
-    const runSpy = jest.spyOn(updatePasswordLocal, 'run');
+    const runSpy = vi.spyOn(updatePasswordLocal, 'run');
     const body = buildUpdatePasswordBody();
     const req = buildRequest({ body });
     const { res, status } = buildResponse(locals);

@@ -20,7 +20,7 @@ const buildKafkaEntry = (
 
 describe('kafka log creator', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it.each([
@@ -125,7 +125,7 @@ describe('kafka log creator', () => {
 
   it('should write nothing to the console', () => {
     const consoleSpies = ['info', 'warn', 'error', 'log'].map((method) =>
-      jest.spyOn(console, method as 'info')
+      vi.spyOn(console, method as 'info')
     );
 
     kafkaLogCreator(fakeLogger())(logLevel.INFO)(

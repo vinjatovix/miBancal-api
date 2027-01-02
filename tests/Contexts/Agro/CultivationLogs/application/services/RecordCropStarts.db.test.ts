@@ -45,7 +45,7 @@ describe('RecordCropStarts with stored gardens', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -117,7 +117,7 @@ describe('RecordCropStarts with stored gardens', () => {
 
   it('writes no entry twice when the transaction is retried after the write', async () => {
     const write = entries().writeCropStarts.bind(entries());
-    const writes = jest
+    const writes = vi
       .spyOn(entries(), 'writeCropStarts')
       .mockImplementationOnce(async (changes) => {
         await write(changes);
@@ -148,11 +148,11 @@ describe('RecordCropStarts with stored gardens', () => {
       const follow = cropStartLog.follow.bind(cropStartLog);
       const spies = (
         ['find', 'insertMany', 'insertOne', 'updateMany', 'updateOne'] as const
-      ).map((method) => jest.spyOn(Collection.prototype, method));
+      ).map((method) => vi.spyOn(Collection.prototype, method));
       const calls = () =>
         spies.reduce((total, { mock }) => total + mock.calls.length, 0);
       const queries: number[] = [];
-      jest.spyOn(cropStartLog, 'follow').mockImplementation(async (report) => {
+      vi.spyOn(cropStartLog, 'follow').mockImplementation(async (report) => {
         const before = calls();
         await follow(report);
         queries.push(calls() - before);
@@ -176,12 +176,12 @@ describe('RecordCropStarts with stored gardens', () => {
   it('stores nothing when the log cannot be written', async () => {
     const before = await garden.everythingStored();
     const write = entries().writeCropStarts.bind(entries());
-    jest
-      .spyOn(entries(), 'writeCropStarts')
-      .mockImplementation(async (changes) => {
+    vi.spyOn(entries(), 'writeCropStarts').mockImplementation(
+      async (changes) => {
         await write(changes);
         throw new ForcedFailure();
-      });
+      }
+    );
 
     await expect(
       garden.place(bed, garden.sownItems(2, DAY))
@@ -266,12 +266,12 @@ describe('RecordCropStarts with stored gardens', () => {
       const id = await plantOne();
       const before = await garden.everythingStored();
       const write = entries().writeCropStarts.bind(entries());
-      jest
-        .spyOn(entries(), 'writeCropStarts')
-        .mockImplementation(async (changes) => {
+      vi.spyOn(entries(), 'writeCropStarts').mockImplementation(
+        async (changes) => {
           await write(changes);
           throw new ForcedFailure();
-        });
+        }
+      );
 
       for (const attempt of [
         () => garden.place(bed, garden.boughtItems(2, DAY)),

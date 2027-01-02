@@ -14,10 +14,10 @@ import {
 
 describe('ListPlantRelationsController', () => {
   const fakeLogger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   const sampleView: PlantRelationReadView = {
@@ -57,7 +57,7 @@ describe('ListPlantRelationsController', () => {
       }
     };
     const listPlantRelations = {
-      execute: jest.fn().mockResolvedValue(paginatedResult)
+      execute: vi.fn().mockResolvedValue(paginatedResult)
     } as unknown as ListPlantRelations;
     const controller = new ListPlantRelationsController({
       listPlantRelations,
@@ -120,7 +120,7 @@ describe('ListPlantRelationsController', () => {
         totalPages: 1
       }
     };
-    const executeMock = jest.fn().mockResolvedValue(paginatedResult);
+    const executeMock = vi.fn().mockResolvedValue(paginatedResult);
     const listPlantRelations = {
       execute: executeMock
     } as unknown as ListPlantRelations;
@@ -176,7 +176,7 @@ describe('ListPlantRelationsController', () => {
         totalPages: 1
       }
     };
-    const executeMock = jest.fn().mockResolvedValue(paginatedResult);
+    const executeMock = vi.fn().mockResolvedValue(paginatedResult);
     const listPlantRelations = {
       execute: executeMock
     } as unknown as ListPlantRelations;
@@ -207,7 +207,7 @@ describe('ListPlantRelationsController', () => {
   it('forwards error to next when use case fails', async () => {
     const error = new Error('Database connection failed');
     const listPlantRelations = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as ListPlantRelations;
     const controller = new ListPlantRelationsController({
       listPlantRelations,
@@ -225,7 +225,7 @@ describe('ListPlantRelationsController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const listPlantRelations = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as ListPlantRelations;
     const controller = new ListPlantRelationsController({
       listPlantRelations,

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InvalidArgumentException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import {
@@ -30,7 +30,7 @@ const providerAt = (
 
 describe('GetWeatherOutlook', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("takes today from the forecast's time zone after UTC midnight", async () => {
@@ -71,7 +71,7 @@ describe('GetWeatherOutlook', () => {
       providerAt({ timezone: 'UTC' }),
       clockAt('2026-06-10T08:00:00Z')
     );
-    const read = jest.spyOn(history, 'findDailyWeather');
+    const read = vi.spyOn(history, 'findDailyWeather');
 
     await outlook.execute(MADRID);
     await outlook.execute({ ...MADRID, from: '2026-06-10' });
@@ -113,8 +113,8 @@ describe('GetWeatherOutlook', () => {
       providerAt({ timezone: 'UTC' }),
       clockAt('2026-06-10T08:00:00Z')
     );
-    const temperaturesOnly = jest.spyOn(history, 'findDailyTemperatures');
-    const weather = jest.spyOn(history, 'findDailyWeather');
+    const temperaturesOnly = vi.spyOn(history, 'findDailyTemperatures');
+    const weather = vi.spyOn(history, 'findDailyWeather');
 
     await outlook.execute({ ...MADRID, from: '2026-06-06' });
 

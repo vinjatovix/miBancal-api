@@ -60,7 +60,7 @@ async function seedCrops(
 async function pipelineSentBy(
   read: () => Promise<unknown>
 ): Promise<Document[]> {
-  const aggregateSpy = jest.spyOn(Collection.prototype, 'aggregate');
+  const aggregateSpy = vi.spyOn(Collection.prototype, 'aggregate');
 
   try {
     await read();

@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 import winston from 'winston';
 
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
@@ -16,31 +17,35 @@ type TransportOptions = { silent?: boolean; format?: unknown };
 
 type LoadedLogger = {
   winston: FakeWinston;
-  otlpTransport: jest.Mock;
+  otlpTransport: Mock;
 };
 
 type FakeLoggerInstance = {
-  add: jest.Mock;
-  debug: jest.Mock;
-  info: jest.Mock;
-  warn: jest.Mock;
-  error: jest.Mock;
+  add: Mock;
+  debug: Mock;
+  info: Mock;
+  warn: Mock;
+  error: Mock;
   transports: unknown[];
 };
 
 type FakeWinston = {
-  createLogger: jest.Mock<FakeLoggerInstance, [{ transports: unknown[] }]>;
-  format: jest.Mock & {
-    combine: jest.Mock;
-    timestamp: jest.Mock;
-    json: jest.Mock;
-    colorize: jest.Mock;
-    printf: jest.Mock;
+  createLogger: Mock<
+    (...args: [{ transports: unknown[] }]) => FakeLoggerInstance
+  >;
+  format: Mock & {
+    combine: Mock;
+    timestamp: Mock;
+    json: Mock;
+    colorize: Mock;
+    printf: Mock;
   };
-  transports: { Console: jest.Mock };
+  transports: { Console: Mock<(options: TransportOptions) => void> };
 };
 
 type Environment = { NODE_ENV: string; TEST_LOGS: boolean };
+
+type LoggerModule = { buildLogger: (service: string) => AppLogger };
 
 type LoadOptions = { logExportEnabled?: boolean };
 
@@ -59,64 +64,62 @@ const MESSAGE = Symbol.for('message');
 
 const createFakeWinston = (): FakeWinston => {
   const loggerInstance: FakeLoggerInstance = {
-    add: jest.fn(),
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    add: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
     transports: []
   };
 
   return {
-    createLogger: jest.fn<FakeLoggerInstance, [{ transports: unknown[] }]>(
-      () => loggerInstance
-    ),
+    createLogger: vi.fn<
+      (...args: [{ transports: unknown[] }]) => FakeLoggerInstance
+    >(() => loggerInstance),
     format: Object.assign(
-      jest.fn(() => () => OTLP_ENTRY_FORMAT),
+      vi.fn(() => () => OTLP_ENTRY_FORMAT),
       {
-        combine: jest.fn(),
-        timestamp: jest.fn(),
-        json: jest.fn(() => JSON_FORMAT),
-        colorize: jest.fn(),
-        printf: jest.fn()
+        combine: vi.fn(),
+        timestamp: vi.fn(),
+        json: vi.fn(() => JSON_FORMAT),
+        colorize: vi.fn(),
+        printf: vi.fn()
       }
     ),
-    transports: { Console: jest.fn() }
+    transports: { Console: vi.fn() }
   };
 };
 
-const loadLogger = (
+const importLogger = async (): Promise<LoggerModule> =>
+  (await import(LOGGER_MODULE)) as LoggerModule;
+
+const loadLogger = async (
   environment: Environment,
   { logExportEnabled = false }: LoadOptions = {}
-): LoadedLogger => {
+): Promise<LoadedLogger> => {
   const winston = createFakeWinston();
-  const otlpTransport = jest.fn();
+  const otlpTransport = vi.fn();
 
-  jest.isolateModules(() => {
-    jest.doMock('winston', () => ({ __esModule: true, default: winston }));
-    jest.doMock(OTLP_TRANSPORT_MODULE, () => ({
-      OpenTelemetryTransportV3: otlpTransport
-    }));
-    jest.doMock(TELEMETRY_MODULE, () => ({
-      isLogExportEnabled: () => logExportEnabled
-    }));
-    jest.doMock(ENVS_MODULE, () => ({ getLoggerEnv: () => environment }));
-    jest
-      .requireActual<{ buildLogger: (s: string) => AppLogger }>(LOGGER_MODULE)
-      .buildLogger('test')
-      .info('trigger');
-  });
+  vi.resetModules();
+  vi.doMock('winston', () => ({ default: winston }));
+  vi.doMock(OTLP_TRANSPORT_MODULE, () => ({
+    OpenTelemetryTransportV3: otlpTransport
+  }));
+  vi.doMock(TELEMETRY_MODULE, () => ({
+    isLogExportEnabled: () => logExportEnabled
+  }));
+  vi.doMock(ENVS_MODULE, () => ({ getLoggerEnv: () => environment }));
+  const { buildLogger } = await importLogger();
+  buildLogger('test').info('trigger');
 
   return { winston, otlpTransport };
 };
 
-const loadLoggerWith = (environment: Environment): FakeWinston =>
-  loadLogger(environment).winston;
+const loadLoggerWith = async (environment: Environment): Promise<FakeWinston> =>
+  (await loadLogger(environment)).winston;
 
 const consoleOptions = (winston: FakeWinston): TransportOptions[] =>
-  winston.transports.Console.mock.calls.map(
-    ([options]: [TransportOptions]) => options
-  );
+  winston.transports.Console.mock.calls.map(([options]) => options);
 
 const rootTransports = ({ winston, otlpTransport }: LoadedLogger): string[] =>
   (winston.createLogger.mock.calls[0]?.[0].transports ?? []).map(
@@ -140,64 +143,52 @@ const serializedKeys = (entry: WinstonEntry): string[] => {
   );
 };
 
-const symbolKeysOfFirstCall = (method: jest.Mock): symbol[] => {
+const symbolKeysOfFirstCall = (method: Mock): symbol[] => {
   const [entry] = method.mock.calls[0] as [object];
   return Object.getOwnPropertySymbols(entry);
 };
 
 type WrittenLines = { logger: AppLogger; lines: () => string[] };
 
-const loadRealLogger = (environment: Environment): WrittenLines => {
+const loadRealLogger = async (
+  environment: Environment
+): Promise<WrittenLines> => {
   const lines: string[] = [];
-  let logger: AppLogger | undefined;
 
-  jest.isolateModules(() => {
-    jest.doMock(TELEMETRY_MODULE, () => ({ isLogExportEnabled: () => false }));
-    jest.doMock(ENVS_MODULE, () => ({ getLoggerEnv: () => environment }));
-    const realWinston = jest.requireActual<typeof winston>('winston');
-    // The fake winston other tests register with doMock outlives their isolation.
-    jest.doMock('winston', () => ({ __esModule: true, default: realWinston }));
-    const createLogger = jest.spyOn(realWinston, 'createLogger');
-    logger = jest
-      .requireActual<{ buildLogger: (s: string) => AppLogger }>(LOGGER_MODULE)
-      .buildLogger('consoleShape');
-    logger.debug('Creates the root logger');
-    const root = createLogger.mock.results[0]?.value as winston.Logger;
-    for (const transport of root.transports) {
-      jest
-        .spyOn(transport, 'log')
-        .mockImplementation(
-          (info: Record<symbol, unknown>, done: () => void) => {
-            lines.push(String(info[MESSAGE]));
-            done();
-          }
-        );
-    }
-  });
+  vi.resetModules();
+  vi.doUnmock('winston');
+  vi.doMock(TELEMETRY_MODULE, () => ({ isLogExportEnabled: () => false }));
+  vi.doMock(ENVS_MODULE, () => ({ getLoggerEnv: () => environment }));
+  const createLogger = vi.spyOn(winston, 'createLogger');
+  const { buildLogger } = await importLogger();
+  const logger = buildLogger('consoleShape');
+  logger.debug('Creates the root logger');
+  const root = createLogger.mock.results[0]?.value as winston.Logger;
+  for (const transport of root.transports) {
+    vi.spyOn(transport, 'log').mockImplementation(
+      (info: Record<symbol, unknown>, done: () => void) => {
+        lines.push(String(info[MESSAGE]));
+        done();
+      }
+    );
+  }
 
-  if (logger === undefined) throw new TypeError('The logger did not load');
   return { logger, lines: () => [...lines] };
 };
 
-const buildTestLogger = (): {
+const buildTestLogger = async (): Promise<{
   logger: AppLogger;
   rootLogger: FakeLoggerInstance;
-} => {
+}> => {
   const fakeWinston = createFakeWinston();
-  let logger: AppLogger | undefined;
 
-  jest.isolateModules(() => {
-    jest.doMock('winston', () => ({ __esModule: true, default: fakeWinston }));
-    jest.doMock(ENVS_MODULE, () => ({
-      getLoggerEnv: () => ({ NODE_ENV: 'test', TEST_LOGS: false })
-    }));
-    const { buildLogger } = jest.requireActual<{
-      buildLogger: (s: string) => AppLogger;
-    }>(LOGGER_MODULE);
-    logger = buildLogger('myService');
-  });
-
-  if (logger === undefined) throw new TypeError('The logger did not load');
+  vi.resetModules();
+  vi.doMock('winston', () => ({ default: fakeWinston }));
+  vi.doMock(ENVS_MODULE, () => ({
+    getLoggerEnv: () => ({ NODE_ENV: 'test', TEST_LOGS: false })
+  }));
+  const { buildLogger } = await importLogger();
+  const logger = buildLogger('myService');
   logger.info('trigger');
   const rootLogger = fakeWinston.createLogger.mock.results[0]
     ?.value as FakeLoggerInstance;
@@ -207,15 +198,21 @@ const buildTestLogger = (): {
 
 describe('logger plugin transports', () => {
   afterEach(() => {
-    jest.resetModules();
-    jest.restoreAllMocks();
+    ['winston', OTLP_TRANSPORT_MODULE, TELEMETRY_MODULE, ENVS_MODULE].forEach(
+      (module) => vi.doUnmock(module)
+    );
+    vi.resetModules();
+    vi.restoreAllMocks();
   });
 
   describe.each(['production', 'development', 'test'])(
     'under %s',
     (nodeEnv) => {
-      it('should write only to the console when the export is off', () => {
-        const loaded = loadLogger({ NODE_ENV: nodeEnv, TEST_LOGS: false });
+      it('should write only to the console when the export is off', async () => {
+        const loaded = await loadLogger({
+          NODE_ENV: nodeEnv,
+          TEST_LOGS: false
+        });
 
         expect(rootTransports(loaded)).toEqual(['console']);
       });
@@ -223,8 +220,8 @@ describe('logger plugin transports', () => {
   );
 
   describe.each(['production', 'development'])('under %s', (nodeEnv) => {
-    it('should write only to the console and the OTLP export when the export is on', () => {
-      const loaded = loadLogger(
+    it('should write only to the console and the OTLP export when the export is on', async () => {
+      const loaded = await loadLogger(
         { NODE_ENV: nodeEnv, TEST_LOGS: false },
         { logExportEnabled: true }
       );
@@ -234,16 +231,22 @@ describe('logger plugin transports', () => {
   });
 
   describe('under test', () => {
-    it('should keep the console silent by default', () => {
-      const winston = loadLoggerWith({ NODE_ENV: 'test', TEST_LOGS: false });
+    it('should keep the console silent by default', async () => {
+      const winston = await loadLoggerWith({
+        NODE_ENV: 'test',
+        TEST_LOGS: false
+      });
 
       expect(consoleOptions(winston)).toEqual([
         expect.objectContaining({ silent: true })
       ]);
     });
 
-    it('should print to the console when test logs are enabled', () => {
-      const winston = loadLoggerWith({ NODE_ENV: 'test', TEST_LOGS: true });
+    it('should print to the console when test logs are enabled', async () => {
+      const winston = await loadLoggerWith({
+        NODE_ENV: 'test',
+        TEST_LOGS: true
+      });
 
       expect(consoleOptions(winston)).toEqual([
         expect.objectContaining({ silent: false })
@@ -252,8 +255,8 @@ describe('logger plugin transports', () => {
   });
 
   describe('under development', () => {
-    it('should print colored lines to the console', () => {
-      const winston = loadLoggerWith({
+    it('should print colored lines to the console', async () => {
+      const winston = await loadLoggerWith({
         NODE_ENV: 'development',
         TEST_LOGS: false
       });
@@ -264,8 +267,8 @@ describe('logger plugin transports', () => {
       expect(winston.format.colorize).toHaveBeenCalledWith({ all: true });
     });
 
-    it('should write the colored line format unchanged', () => {
-      const { logger, lines } = loadRealLogger({
+    it('should write the colored line format unchanged', async () => {
+      const { logger, lines } = await loadRealLogger({
         NODE_ENV: 'development',
         TEST_LOGS: false
       });
@@ -280,8 +283,8 @@ describe('logger plugin transports', () => {
   });
 
   describe('under production', () => {
-    it('should write every level of the console as JSON to standard output', () => {
-      const winston = loadLoggerWith({
+    it('should write every level of the console as JSON to standard output', async () => {
+      const winston = await loadLoggerWith({
         NODE_ENV: 'production',
         TEST_LOGS: false
       });
@@ -289,8 +292,8 @@ describe('logger plugin transports', () => {
       expect(consoleOptions(winston)).toEqual([{ format: JSON_FORMAT }]);
     });
 
-    it('should write each entry as one line that parses as one JSON object', () => {
-      const { logger, lines } = loadRealLogger({
+    it('should write each entry as one line that parses as one JSON object', async () => {
+      const { logger, lines } = await loadRealLogger({
         NODE_ENV: 'production',
         TEST_LOGS: false
       });
@@ -315,8 +318,8 @@ describe('logger plugin transports', () => {
       });
     });
 
-    it('should mask a sensitive field in the console line', () => {
-      const { logger, lines } = loadRealLogger({
+    it('should mask a sensitive field in the console line', async () => {
+      const { logger, lines } = await loadRealLogger({
         NODE_ENV: 'production',
         TEST_LOGS: false
       });
@@ -334,8 +337,8 @@ describe('logger plugin transports', () => {
       expect(lines().join('')).not.toContain(seeded.email);
     });
 
-    it('should write no export-only or local-only value in the console line', () => {
-      const { logger, lines } = loadRealLogger({
+    it('should write no export-only or local-only value in the console line', async () => {
+      const { logger, lines } = await loadRealLogger({
         NODE_ENV: 'production',
         TEST_LOGS: false
       });
@@ -357,8 +360,8 @@ describe('logger plugin transports', () => {
   });
 
   describe('buildLogger metadata propagation', () => {
-    it('forwards message and metadata to winston on debug and info', () => {
-      const { logger, rootLogger } = buildTestLogger();
+    it('forwards message and metadata to winston on debug and info', async () => {
+      const { logger, rootLogger } = await buildTestLogger();
 
       logger.debug('debug msg', { extra: 'debugValue' });
 
@@ -376,8 +379,8 @@ describe('logger plugin transports', () => {
       });
     });
 
-    it('forwards message, error stack, and metadata to winston on warn and error', () => {
-      const { logger, rootLogger } = buildTestLogger();
+    it('forwards message, error stack, and metadata to winston on warn and error', async () => {
+      const { logger, rootLogger } = await buildTestLogger();
       const testError = new Error('boom');
 
       logger.warn('warn msg', testError, { attempt: 3 });
@@ -400,8 +403,8 @@ describe('logger plugin transports', () => {
       });
     });
 
-    it('keeps a non-Error value as is next to the raw value for the export', () => {
-      const { logger, rootLogger } = buildTestLogger();
+    it('keeps a non-Error value as is next to the raw value for the export', async () => {
+      const { logger, rootLogger } = await buildTestLogger();
 
       logger.error('error msg', 'broker unavailable');
 
@@ -413,8 +416,8 @@ describe('logger plugin transports', () => {
       });
     });
 
-    it('adds no raw error to debug and info entries', () => {
-      const { logger, rootLogger } = buildTestLogger();
+    it('adds no raw error to debug and info entries', async () => {
+      const { logger, rootLogger } = await buildTestLogger();
 
       logger.debug('debug msg');
       logger.info('info msg');
@@ -427,8 +430,8 @@ describe('logger plugin transports', () => {
   describe('OTLP export', () => {
     it.each(['development', 'production'])(
       'should add the OTLP transport with the OTLP entry format under %s when the export is on',
-      (nodeEnv) => {
-        const { otlpTransport } = loadLogger(
+      async (nodeEnv) => {
+        const { otlpTransport } = await loadLogger(
           { NODE_ENV: nodeEnv, TEST_LOGS: false },
           { logExportEnabled: true }
         );
@@ -442,8 +445,8 @@ describe('logger plugin transports', () => {
 
     it.each(['development', 'production'])(
       'should not add the OTLP transport under %s when the export is off',
-      (nodeEnv) => {
-        const { otlpTransport } = loadLogger({
+      async (nodeEnv) => {
+        const { otlpTransport } = await loadLogger({
           NODE_ENV: nodeEnv,
           TEST_LOGS: false
         });
@@ -452,8 +455,8 @@ describe('logger plugin transports', () => {
       }
     );
 
-    it('should never add the OTLP transport under test', () => {
-      const { otlpTransport } = loadLogger(
+    it('should never add the OTLP transport under test', async () => {
+      const { otlpTransport } = await loadLogger(
         { NODE_ENV: 'test', TEST_LOGS: false },
         { logExportEnabled: true }
       );

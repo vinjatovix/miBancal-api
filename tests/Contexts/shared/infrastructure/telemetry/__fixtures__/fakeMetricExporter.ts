@@ -6,6 +6,7 @@ import {
   type PushMetricExporter,
   type ResourceMetrics
 } from '@opentelemetry/sdk-metrics';
+import type { Mock } from 'vitest';
 
 type ExportArguments = Parameters<PushMetricExporter['export']>;
 type ExportResult = Parameters<ExportArguments[1]>[0];
@@ -21,14 +22,13 @@ export const METRIC_EXPORT_FAILED: ExportResult = {
 };
 
 export type FakeMetricExporter = {
-  export: jest.Mock<void, ExportArguments>;
-  forceFlush: jest.Mock<Promise<void>, []>;
-  shutdown: jest.Mock<Promise<void>, []>;
-  selectAggregationTemporality: jest.Mock<
-    AggregationTemporality,
-    [InstrumentType]
+  export: Mock<(...args: ExportArguments) => void>;
+  forceFlush: Mock<() => Promise<void>>;
+  shutdown: Mock<() => Promise<void>>;
+  selectAggregationTemporality: Mock<
+    (...args: [InstrumentType]) => AggregationTemporality
   >;
-  selectAggregation: jest.Mock<AggregationOption, [InstrumentType]>;
+  selectAggregation: Mock<(...args: [InstrumentType]) => AggregationOption>;
   answerWith: (result: ExportResult) => void;
 };
 
@@ -36,18 +36,21 @@ export const buildFakeMetricExporter = (): FakeMetricExporter => {
   let nextResult = METRIC_EXPORT_SUCCEEDED;
 
   return {
-    export: jest.fn<void, ExportArguments>((_metrics, resultCallback) => {
-      resultCallback(nextResult);
-    }),
-    forceFlush: jest.fn<Promise<void>, []>(() => Promise.resolve()),
-    shutdown: jest.fn<Promise<void>, []>(() => Promise.resolve()),
-    selectAggregationTemporality: jest.fn<
-      AggregationTemporality,
-      [InstrumentType]
+    export: vi.fn<(...args: ExportArguments) => void>(
+      (_metrics, resultCallback) => {
+        resultCallback(nextResult);
+      }
+    ),
+    forceFlush: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    shutdown: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    selectAggregationTemporality: vi.fn<
+      (...args: [InstrumentType]) => AggregationTemporality
     >(() => AggregationTemporality.CUMULATIVE),
-    selectAggregation: jest.fn<AggregationOption, [InstrumentType]>(() => ({
-      type: AggregationType.DEFAULT
-    })),
+    selectAggregation: vi.fn<(...args: [InstrumentType]) => AggregationOption>(
+      () => ({
+        type: AggregationType.DEFAULT
+      })
+    ),
     answerWith: (result) => {
       nextResult = result;
     }

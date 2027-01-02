@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { DateRange } from '../../../../../src/Contexts/Weather/shared/domain/DateRange.js';
 import { InvalidDateRangeError } from '../../../../../src/Contexts/Weather/shared/domain/errors/index.js';

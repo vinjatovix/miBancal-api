@@ -183,7 +183,7 @@ describe('GetAnomalyAlertSummary', () => {
     it('reads the living crops of each location once, for the user', async () => {
       const first = ownedSite();
       const second = ownedSite();
-      const readBeds = jest.spyOn(crops.beds, 'findByUserId');
+      const readBeds = vi.spyOn(crops.beds, 'findByUserId');
 
       await useCase.execute(owner);
 
@@ -213,28 +213,28 @@ describe('GetAnomalyAlertSummary', () => {
       [
         'the locations',
         () =>
-          jest
+          vi
             .spyOn(locations, 'findAllOwnedOrShared')
             .mockRejectedValue(new DomainNotFoundException('Location'))
       ],
       [
         'the catalog',
         () =>
-          jest
+          vi
             .spyOn(anomalies, 'listActivePestEmergences')
             .mockRejectedValue(new DomainNotFoundException('Anomaly'))
       ],
       [
         'the crops',
         () =>
-          jest
+          vi
             .spyOn(crops.beds, 'findByUserId')
             .mockRejectedValue(new DomainNotFoundException('Bed'))
       ],
       [
         'the weather',
         () =>
-          jest
+          vi
             .spyOn(weather, 'read')
             .mockRejectedValue(new DomainNotFoundException('Weather'))
       ]
@@ -277,7 +277,7 @@ describe('GetAnomalyAlertSummary', () => {
 
     it('reads neither the catalog, nor the crops, nor the weather when no location has coordinates', async () => {
       siteWithoutCoordinates();
-      const readBeds = jest.spyOn(crops.beds, 'findByUserId');
+      const readBeds = vi.spyOn(crops.beds, 'findByUserId');
 
       await useCase.execute(owner);
 

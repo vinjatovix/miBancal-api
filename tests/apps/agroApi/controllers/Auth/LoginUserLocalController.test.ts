@@ -33,7 +33,7 @@ describe('LoginUserLocalController', () => {
   });
 
   it('passes the validated body to the use case', async () => {
-    const runSpy = jest.spyOn(loginUserLocal, 'run');
+    const runSpy = vi.spyOn(loginUserLocal, 'run');
     const body = buildLoginBody();
     const req = buildRequest({ body });
     const { res, status, json } = buildResponse();

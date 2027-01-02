@@ -22,7 +22,7 @@ describe('GetUserBookmarksController', () => {
   it('answers 200 OK with bookmarks collection', async () => {
     const expectedResponse = { plants: [] };
     const getUserBookmarks = {
-      execute: jest.fn().mockResolvedValue(expectedResponse)
+      execute: vi.fn().mockResolvedValue(expectedResponse)
     } as unknown as GetUserBookmarks;
     const controller = new GetUserBookmarksController({ getUserBookmarks });
     const req = buildRequest({ query: {} });
@@ -40,7 +40,7 @@ describe('GetUserBookmarksController', () => {
   it('forwards error to next when use case execution fails', async () => {
     const error = new Error('Repository error');
     const getUserBookmarks = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as GetUserBookmarks;
     const controller = new GetUserBookmarksController({ getUserBookmarks });
     const req = buildRequest({ query: {} });
@@ -55,7 +55,7 @@ describe('GetUserBookmarksController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const getUserBookmarks = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as GetUserBookmarks;
     const controller = new GetUserBookmarksController({ getUserBookmarks });
     const req = buildRequest({ query: {} });

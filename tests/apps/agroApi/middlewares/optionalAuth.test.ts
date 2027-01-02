@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import type { Mock } from 'vitest';
 
 import {
   AUTHENTICATION_FAILED,
@@ -28,11 +29,11 @@ const requestWith = (
 
 describe('optionalAuth', () => {
   let res: Response;
-  let next: jest.Mock;
+  let next: Mock;
 
   beforeEach(() => {
     res = { locals: {} } as Response;
-    next = jest.fn();
+    next = vi.fn();
   });
 
   it.each([

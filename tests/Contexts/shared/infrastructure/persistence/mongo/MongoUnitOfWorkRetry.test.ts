@@ -1,4 +1,5 @@
 import type { MongoClient } from 'mongodb';
+import type { Mock } from 'vitest';
 
 import {
   DomainConcurrentModificationException,
@@ -17,32 +18,32 @@ import {
 } from '../../../../../shared/infrastructure/persistence/mongo/mongoDriverErrors.js';
 
 type FakeSession = {
-  startTransaction: jest.Mock;
-  commitTransaction: jest.Mock;
-  abortTransaction: jest.Mock;
-  endSession: jest.Mock;
+  startTransaction: Mock;
+  commitTransaction: Mock;
+  abortTransaction: Mock;
+  endSession: Mock;
 };
 
 type Fixture = {
   unitOfWork: MongoUnitOfWork;
   session: FakeSession;
-  startSession: jest.Mock;
-  logger: { [K in keyof AppLogger]: jest.Mock };
+  startSession: Mock;
+  logger: { [K in keyof AppLogger]: Mock };
 };
 
 function createFixture(): Fixture {
   const session: FakeSession = {
-    startTransaction: jest.fn(),
-    commitTransaction: jest.fn().mockResolvedValue(undefined),
-    abortTransaction: jest.fn().mockResolvedValue(undefined),
-    endSession: jest.fn().mockResolvedValue(undefined)
+    startTransaction: vi.fn(),
+    commitTransaction: vi.fn().mockResolvedValue(undefined),
+    abortTransaction: vi.fn().mockResolvedValue(undefined),
+    endSession: vi.fn().mockResolvedValue(undefined)
   };
-  const startSession = jest.fn().mockReturnValue(session);
+  const startSession = vi.fn().mockReturnValue(session);
   const logger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
   const client = { startSession } as unknown as MongoClient;
 
@@ -57,7 +58,7 @@ function createFixture(): Fixture {
 describe('MongoUnitOfWork (retry policy, fake driver)', () => {
   it('commits once and resolves with the value of work', async () => {
     const { unitOfWork, session } = createFixture();
-    const work = jest.fn().mockResolvedValue('done');
+    const work = vi.fn().mockResolvedValue('done');
 
     await expect(unitOfWork.run(work)).resolves.toBe('done');
 
@@ -89,7 +90,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
   it('aborts, rethrows unchanged and never retries a non-labelled error', async () => {
     const { unitOfWork, session } = createFixture();
     const failure = mongoServerError(2);
-    const work = jest.fn().mockRejectedValue(failure);
+    const work = vi.fn().mockRejectedValue(failure);
 
     await expect(unitOfWork.run(work)).rejects.toBe(failure);
 
@@ -102,7 +103,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
   it('aborts and rethrows a domain exception without retrying it', async () => {
     const { unitOfWork, session } = createFixture();
     const failure = new DomainConflictException();
-    const work = jest.fn().mockRejectedValue(failure);
+    const work = vi.fn().mockRejectedValue(failure);
 
     await expect(unitOfWork.run(work)).rejects.toBe(failure);
 
@@ -125,7 +126,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
   it('retries the whole unit after a transient error and logs the retry', async () => {
     const { unitOfWork, session, logger } = createFixture();
     const transient = transientTransactionError();
-    const work = jest
+    const work = vi
       .fn()
       .mockRejectedValueOnce(transient)
       .mockResolvedValue('done');
@@ -146,7 +147,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
   it('gives up after 3 attempts and rethrows the last transient driver error', async () => {
     const { unitOfWork, session, logger } = createFixture();
     const last = transientTransactionError();
-    const work = jest
+    const work = vi
       .fn()
       .mockRejectedValueOnce(transientTransactionError())
       .mockRejectedValueOnce(transientTransactionError())
@@ -170,7 +171,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
     const conflict = transientTransactionError(
       MONGO_ERROR_CODES.WRITE_CONFLICT
     );
-    const work = jest.fn().mockRejectedValue(conflict);
+    const work = vi.fn().mockRejectedValue(conflict);
 
     let thrownError: unknown;
     try {
@@ -195,7 +196,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
 
   it('retries only the commit when its result is unknown', async () => {
     const { unitOfWork, session, logger } = createFixture();
-    const work = jest.fn().mockResolvedValue('done');
+    const work = vi.fn().mockResolvedValue('done');
     const unknownCommit = unknownCommitResultError();
     session.commitTransaction
       .mockRejectedValueOnce(unknownCommit)
@@ -229,7 +230,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
   it('shares one budget between unit retries and commit retries', async () => {
     const { unitOfWork, session } = createFixture();
     const failure = unknownCommitResultError();
-    const work = jest
+    const work = vi
       .fn()
       .mockRejectedValueOnce(transientTransactionError())
       .mockResolvedValue('done');
@@ -243,7 +244,7 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
 
   it('retries the whole unit when the commit fails with a transient error', async () => {
     const { unitOfWork, session } = createFixture();
-    const work = jest.fn().mockResolvedValue('done');
+    const work = vi.fn().mockResolvedValue('done');
     session.commitTransaction
       .mockRejectedValueOnce(transientTransactionError())
       .mockResolvedValue(undefined);
@@ -257,11 +258,11 @@ describe('MongoUnitOfWork (retry policy, fake driver)', () => {
 
   it('joins an active unit when run is nested, without own transaction or retries', async () => {
     const { unitOfWork, session, startSession } = createFixture();
-    const inner = jest
+    const inner = vi
       .fn()
       .mockRejectedValueOnce(transientTransactionError())
       .mockResolvedValue('inner');
-    const outer = jest.fn(() => unitOfWork.run(inner));
+    const outer = vi.fn(() => unitOfWork.run(inner));
 
     await expect(unitOfWork.run(outer)).resolves.toBe('inner');
 

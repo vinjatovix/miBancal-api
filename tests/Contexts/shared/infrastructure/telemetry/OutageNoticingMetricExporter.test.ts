@@ -5,6 +5,7 @@ import {
   InstrumentType,
   type ResourceMetrics
 } from '@opentelemetry/sdk-metrics';
+import type { Mock } from 'vitest';
 
 import { createOtlpMetricExporter } from '../../../../../src/Contexts/shared/infrastructure/telemetry/otlpMetricExporter.js';
 import { OutageNoticingMetricExporter } from '../../../../../src/Contexts/shared/infrastructure/telemetry/OutageNoticingMetricExporter.js';
@@ -24,8 +25,8 @@ describe('OutageNoticingMetricExporter', () => {
   let inner: FakeMetricExporter;
   let exporter: OutageNoticingMetricExporter;
   let metrics: ResourceMetrics;
-  let warn: jest.Mock;
-  let info: jest.Mock;
+  let warn: Mock;
+  let info: Mock;
 
   beforeEach(() => {
     inner = buildFakeMetricExporter();
@@ -37,11 +38,11 @@ describe('OutageNoticingMetricExporter', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
-  const exportOnce = (): jest.Mock => {
-    const resultCallback = jest.fn();
+  const exportOnce = (): Mock => {
+    const resultCallback = vi.fn();
     exporter.export(metrics, resultCallback);
     return resultCallback;
   };

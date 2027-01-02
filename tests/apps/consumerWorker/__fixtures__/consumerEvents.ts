@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
 
+import type { Mock } from 'vitest';
+
 type Listener = (event: { payload: unknown }) => void;
 
 export type FakeConsumerEvents = {
@@ -9,7 +11,7 @@ export type FakeConsumerEvents = {
     CRASH: 'consumer.crash';
     STOP: 'consumer.stop';
   };
-  on: jest.Mock<() => void, [string, Listener]>;
+  on: Mock<(...args: [string, Listener]) => () => void>;
   heartbeat: () => void;
   join: () => void;
   stop: () => void;
@@ -30,7 +32,7 @@ export const buildFakeConsumerEvents = (): FakeConsumerEvents => {
       CRASH: 'consumer.crash',
       STOP: 'consumer.stop'
     },
-    on: jest.fn((event: string, listener: Listener) => {
+    on: vi.fn((event: string, listener: Listener) => {
       emitter.on(event, listener);
       return () => emitter.off(event, listener);
     }),

@@ -5,16 +5,16 @@ import { isCatalogMaintainer } from '../../../../src/apps/agroApi/middlewares/is
 
 describe('isCatalogMaintainer middleware', () => {
   it('should delegate to EnsureAuthentication.isCatalogMaintainer', () => {
-    const next = jest.fn() as NextFunction;
+    const next = vi.fn() as NextFunction;
     const res = {} as Response;
 
-    const spy = jest
+    const spy = vi
       .spyOn(EnsureAuthentication, 'isCatalogMaintainer')
       .mockImplementation(() => undefined);
 
     const req = {
       container: {
-        resolve: jest.fn().mockReturnValue('logger')
+        resolve: vi.fn().mockReturnValue('logger')
       }
     } as unknown as Request & { container: AppContainer };
 

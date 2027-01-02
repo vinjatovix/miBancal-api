@@ -20,15 +20,15 @@ import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.j
  * entries, and `findExistingSlugs` reports the stored ACTIVE slugs among its input.
  */
 export class AnomalyReadRepositoryMock implements AnomalyReadRepository {
-  private readonly findByIdMock = jest.fn();
-  private readonly findActiveByIdMock = jest.fn();
-  private readonly findBySlugMock = jest.fn();
-  private readonly findActiveBySlugMock = jest.fn();
-  private readonly findAllMock = jest.fn();
-  private readonly findExistingSlugsMock = jest.fn();
-  private readonly listActivePestEmergencesMock = jest.fn();
+  private readonly findByIdMock = vi.fn();
+  private readonly findActiveByIdMock = vi.fn();
+  private readonly findBySlugMock = vi.fn();
+  private readonly findActiveBySlugMock = vi.fn();
+  private readonly findAllMock = vi.fn();
+  private readonly findExistingSlugsMock = vi.fn();
+  private readonly listActivePestEmergencesMock = vi.fn();
   private pestEmergences: PestEmergenceView[] = [];
-  private readonly listActiveWeatherRisksMock = jest.fn();
+  private readonly listActiveWeatherRisksMock = vi.fn();
   private weatherRisks: WeatherRiskView[] = [];
   private readonly storage = new Map<string, AnomalyReadView>();
 

@@ -1,5 +1,5 @@
-import { expect, jest } from '@jest/globals';
 import { type Document, FindCursor } from 'mongodb';
+import { expect, vi } from 'vitest';
 
 export type PlanStage = { stage: string; indexName?: string };
 
@@ -37,7 +37,7 @@ export const executionOfTheOnlyFind = async (
   collectionName: string,
   run: () => Promise<unknown>
 ): Promise<FindExecution> => {
-  const toArray = jest.spyOn(FindCursor.prototype, 'toArray');
+  const toArray = vi.spyOn(FindCursor.prototype, 'toArray');
   let contexts: unknown[];
 
   try {

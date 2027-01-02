@@ -14,7 +14,7 @@ const SPEC_ID_PATTERN = new RegExp(conventionPatterns.specIdPattern);
 const GHERKIN_TITLE =
   /^\s*(?:Feature|Rule|Background|Scenario Outline|Scenario|Examples|Example):/;
 
-const FORCE_EXIT = /(?:^|\s)--forceExit\b/;
+const IGNORED_ERRORS = /(?:^|\s)--dangerouslyIgnoreUnhandledErrors\b/;
 
 export function formatFinding(finding: ConventionFinding): string {
   const location =
@@ -58,11 +58,11 @@ export function checkPackageScripts(
   scripts: Readonly<Record<string, string>>
 ): ConventionFinding[] {
   return Object.entries(scripts)
-    .filter(([, command]) => FORCE_EXIT.test(command))
+    .filter(([, command]) => IGNORED_ERRORS.test(command))
     .map(([name]) => ({
       path: 'package.json',
       convention: `Script "${name}"`,
       instruction:
-        'Never use --forceExit: find the open handle with npm run test:unit:leaks.'
+        'Never use --dangerouslyIgnoreUnhandledErrors: an error outside a test must fail the run.'
     }));
 }

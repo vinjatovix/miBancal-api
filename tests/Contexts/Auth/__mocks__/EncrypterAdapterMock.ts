@@ -1,4 +1,5 @@
-import { jest, expect } from '@jest/globals';
+import { vi, expect, type Mock } from 'vitest';
+
 import type { EncrypterAdapter } from '../../../../src/Contexts/shared/plugins/EncrypterAdapter.js';
 import type { Nullable } from '../../../../src/shared/domain/types/Nullable.js';
 import type { UnknownRecord } from '../../../../src/shared/domain/types/UnknownRecord.js';
@@ -21,32 +22,32 @@ const DEFAULT_OPTIONS: Options = {
 };
 
 export class EncrypterAdapterMock implements EncrypterAdapter {
-  private readonly hashMock: jest.Mock<(password: string) => Promise<string>>;
-  private readonly compareMock: jest.Mock<
+  private readonly hashMock: Mock<(password: string) => Promise<string>>;
+  private readonly compareMock: Mock<
     (value: string, encryptedValue: string) => Promise<boolean>
   >;
-  private readonly simulateCompareMock = jest
+  private readonly simulateCompareMock = vi
     .fn<(value: string) => Promise<void>>()
     .mockResolvedValue(undefined);
-  private readonly signTokenMock = jest
+  private readonly signTokenMock = vi
     .fn<(claims: UnknownRecord, expiresAt: Date) => Promise<Nullable<string>>>()
     .mockResolvedValue(random.word());
-  private readonly verifyTokenMock: jest.Mock<
+  private readonly verifyTokenMock: Mock<
     (token: string) => Promise<Nullable<UnknownRecord>>
   >;
 
   constructor({ login, token }: Options = DEFAULT_OPTIONS) {
-    this.hashMock = jest
+    this.hashMock = vi
       .fn<(password: string) => Promise<string>>()
       .mockResolvedValue(MOCK_PASSWORD_HASH);
-    this.compareMock = jest
+    this.compareMock = vi
       .fn<(value: string, encryptedValue: string) => Promise<boolean>>()
       .mockResolvedValue(login ?? false);
     this.verifyTokenMock = token
-      ? jest
+      ? vi
           .fn<(token: string) => Promise<Nullable<UnknownRecord>>>()
           .mockResolvedValue({ email: EmailMother.random().value })
-      : jest
+      : vi
           .fn<(token: string) => Promise<Nullable<UnknownRecord>>>()
           .mockResolvedValue(null);
   }

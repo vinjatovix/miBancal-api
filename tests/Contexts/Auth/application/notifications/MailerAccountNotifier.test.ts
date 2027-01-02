@@ -100,7 +100,7 @@ describe('MailerAccountNotifier', () => {
   });
 
   it('should schedule the send without waiting for the mailer', () => {
-    const sendSpy = jest.spyOn(mailer, 'send');
+    const sendSpy = vi.spyOn(mailer, 'send');
 
     notifier.registrationAttempt(email);
 

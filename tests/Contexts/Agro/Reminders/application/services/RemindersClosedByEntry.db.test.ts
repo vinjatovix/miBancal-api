@@ -91,7 +91,7 @@ describe('RemindersClosedByEntry on MongoDB', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -310,7 +310,7 @@ describe('RemindersClosedByEntry on MongoDB', () => {
   it('leaves the entry and the agenda as they were when the reopening fails', async () => {
     const { bed, entry } = await wateredByHand();
     const before = await storedStateOf(bed);
-    const failing = jest
+    const failing = vi
       .spyOn(components.reminderRepository, 'updateWithDiff')
       .mockRejectedValueOnce(new ForcedFailure());
 

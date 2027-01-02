@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OutlookSiteWeatherReader } from '../../../../../../src/Contexts/Agro/shared/infrastructure/weather/OutlookSiteWeatherReader.js';
 import {
@@ -42,12 +42,12 @@ const readerFixture = (clock?: () => Date) => {
 
 describe('OutlookSiteWeatherReader', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('asks for one outlook per distinct site', async () => {
     const { outlook, reader } = readerFixture();
-    const execute = jest.spyOn(outlook, 'execute');
+    const execute = vi.spyOn(outlook, 'execute');
 
     const sites = await reader.read([
       { siteId: 'a', coordinates: MADRID },
@@ -75,7 +75,7 @@ describe('OutlookSiteWeatherReader', () => {
 
   it('reads one outlook for the sites of one weather cell, from their earliest past day, and gives it to each', async () => {
     const { outlook, reader } = readerFixture();
-    const execute = jest.spyOn(outlook, 'execute');
+    const execute = vi.spyOn(outlook, 'execute');
 
     const sites = await reader.read([
       { siteId: 'a', coordinates: MADRID, pastFrom: day('2026-06-15') },
@@ -95,7 +95,7 @@ describe('OutlookSiteWeatherReader', () => {
     const released = new Promise<void>((resolve) => {
       release = resolve;
     });
-    jest.spyOn(outlook, 'execute').mockImplementation(async (input) => {
+    vi.spyOn(outlook, 'execute').mockImplementation(async (input) => {
       started.push(cellOf(input));
       await released;
 
@@ -120,7 +120,7 @@ describe('OutlookSiteWeatherReader', () => {
 
   it('sends the earliest past day as the start of the outlook', async () => {
     const { outlook, reader } = readerFixture();
-    const execute = jest.spyOn(outlook, 'execute');
+    const execute = vi.spyOn(outlook, 'execute');
 
     await reader.read([
       { siteId: 'a', coordinates: MADRID, pastFrom: day('2026-06-01') }
@@ -131,7 +131,7 @@ describe('OutlookSiteWeatherReader', () => {
 
   it('keeps the earliest past day when one site is asked for twice', async () => {
     const { outlook, reader } = readerFixture();
-    const execute = jest.spyOn(outlook, 'execute');
+    const execute = vi.spyOn(outlook, 'execute');
 
     await reader.read([
       { siteId: 'a', coordinates: MADRID, pastFrom: day('2026-06-01') },
@@ -251,9 +251,9 @@ describe('OutlookSiteWeatherReader', () => {
 
   it('lets a storage error through', async () => {
     const { history, reader } = readerFixture();
-    jest
-      .spyOn(history, 'findDailyWeather')
-      .mockRejectedValue(new TestError('storage down'));
+    vi.spyOn(history, 'findDailyWeather').mockRejectedValue(
+      new TestError('storage down')
+    );
 
     await expect(
       reader.read([

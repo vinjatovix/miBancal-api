@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { CacheRepository } from '../../../../../src/Contexts/shared/application/cache/index.js';
 import { GetForecast } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/GetForecast.js';
@@ -50,7 +50,7 @@ const buildCache = (seed?: WeatherForecast): CacheRepository => {
 };
 
 const buildUnavailableProvider = () => {
-  const fetchForecast = jest.fn((): Promise<never> =>
+  const fetchForecast = vi.fn((): Promise<never> =>
     Promise.reject(new WeatherProviderUnavailableError())
   );
   return { fetchForecast };
@@ -58,7 +58,7 @@ const buildUnavailableProvider = () => {
 
 const registerRequestedCell = (): RegisterRequestedCell =>
   ({
-    execute: jest.fn((): Promise<void> => Promise.resolve())
+    execute: vi.fn((): Promise<void> => Promise.resolve())
   }) as unknown as RegisterRequestedCell;
 
 const buildUseCase = (

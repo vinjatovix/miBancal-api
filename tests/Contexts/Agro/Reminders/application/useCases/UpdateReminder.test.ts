@@ -343,7 +343,7 @@ describe('UpdateReminder', () => {
 
     it('should start each attempt from what was stored', async () => {
       unitOfWork.retryWorkOnce();
-      const write = jest
+      const write = vi
         .spyOn(reminders, 'updateWithDiff')
         .mockResolvedValue('written');
       const reminder = finishedFor([growingIn(garden.addBed(garden.shared))]);
@@ -379,7 +379,7 @@ describe('UpdateReminder', () => {
       const hidden = garden.addBed(garden.unshared);
       const reminder = finishedFor([crop]);
       const run = unitOfWork.run.bind(unitOfWork);
-      jest.spyOn(unitOfWork, 'run').mockImplementation((work) => {
+      vi.spyOn(unitOfWork, 'run').mockImplementation((work) => {
         garden.plantInstanceRepository.addToStorage(
           PlantInstanceMother.create({
             id: crop.id,
@@ -399,9 +399,9 @@ describe('UpdateReminder', () => {
     });
 
     it('should answer stale when it changed before the write', async () => {
-      jest
-        .spyOn(reminders, 'updateWithDiff')
-        .mockRejectedValue(new DomainStaleVersionException('changed'));
+      vi.spyOn(reminders, 'updateWithDiff').mockRejectedValue(
+        new DomainStaleVersionException('changed')
+      );
 
       await expect(
         changeAs(garden.owner, finishedFor([growingIn(home)]))

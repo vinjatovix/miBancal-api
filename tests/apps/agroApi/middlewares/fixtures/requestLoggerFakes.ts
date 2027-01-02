@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
+
 import type { Request, Response } from 'express';
+import type { Mock } from 'vitest';
 
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/logger.plugin.js';
 
@@ -21,10 +23,10 @@ export type FakeResponse = EventEmitter & {
 };
 
 export type RecordingLogger = {
-  debug: jest.Mock<void, Parameters<AppLogger['debug']>>;
-  info: jest.Mock<void, Parameters<AppLogger['info']>>;
-  warn: jest.Mock<void, Parameters<AppLogger['warn']>>;
-  error: jest.Mock<void, Parameters<AppLogger['error']>>;
+  debug: Mock<(...args: Parameters<AppLogger['debug']>) => void>;
+  info: Mock<(...args: Parameters<AppLogger['info']>) => void>;
+  warn: Mock<(...args: Parameters<AppLogger['warn']>) => void>;
+  error: Mock<(...args: Parameters<AppLogger['error']>) => void>;
 };
 
 export const buildFakeRequest = (
@@ -61,10 +63,10 @@ export const asExpressResponse = (response: FakeResponse): Response =>
   response as unknown as Response;
 
 export const buildRecordingLogger = (): RecordingLogger => ({
-  debug: jest.fn<void, Parameters<AppLogger['debug']>>(),
-  info: jest.fn<void, Parameters<AppLogger['info']>>(),
-  warn: jest.fn<void, Parameters<AppLogger['warn']>>(),
-  error: jest.fn<void, Parameters<AppLogger['error']>>()
+  debug: vi.fn<(...args: Parameters<AppLogger['debug']>) => void>(),
+  info: vi.fn<(...args: Parameters<AppLogger['info']>) => void>(),
+  warn: vi.fn<(...args: Parameters<AppLogger['warn']>) => void>(),
+  error: vi.fn<(...args: Parameters<AppLogger['error']>) => void>()
 });
 
 const componentLoggers = new Map<string, RecordingLogger>();

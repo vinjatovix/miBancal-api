@@ -23,11 +23,11 @@ import { sessionLocalsOf } from './fixtures/sessionLocals.js';
 const user = UserMother.active();
 const session = UserSessionMother.of(user);
 
-const fakeUseCase = () => ({ execute: jest.fn().mockResolvedValue(undefined) });
+const fakeUseCase = () => ({ execute: vi.fn().mockResolvedValue(undefined) });
 
 describe('Controllers of the current session', () => {
   it('renews the session of the request with the expiry of its token', async () => {
-    const run = jest.fn().mockResolvedValue('renewed-token');
+    const run = vi.fn().mockResolvedValue('renewed-token');
     const controller = new RefreshTokenController({
       refreshToken: { run } as unknown as RefreshToken
     });

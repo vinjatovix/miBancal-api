@@ -79,7 +79,7 @@ export const pauseNext = <T extends object>(
   const run = host[method]?.bind(target);
   const reached = signal();
   const resumed = signal();
-  jest.spyOn(host, method).mockImplementationOnce(async (...args) => {
+  vi.spyOn(host, method).mockImplementationOnce(async (...args) => {
     reached.send();
     await resumed.sent;
 

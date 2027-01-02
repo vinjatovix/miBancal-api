@@ -193,7 +193,7 @@ describe('CorrectReminderCompletion', () => {
 
   it('does not look at the next watering when the day stays', async () => {
     const { reminder, next } = workedBy(garden.owner.username);
-    const search = jest.spyOn(reminders, 'findPendingFollowUpsOf');
+    const search = vi.spyOn(reminders, 'findPendingFollowUpsOf');
 
     await correct(reminder);
 
@@ -205,7 +205,7 @@ describe('CorrectReminderCompletion', () => {
   it('does not look at the next watering when its entry was already deleted', async () => {
     const { reminder, entry, next } = workedBy(garden.owner.username);
     await log.deleteOwned(entry.id, entry.userId);
-    const search = jest.spyOn(reminders, 'findPendingFollowUpsOf');
+    const search = vi.spyOn(reminders, 'findPendingFollowUpsOf');
 
     const { entries } = await correct(reminder, {
       type: 'watering',
@@ -347,7 +347,7 @@ describe('CorrectReminderCompletion', () => {
   describe('when the editor loses the access before it is written', () => {
     const beforeWriting = (change: () => Promise<void> | void): void => {
       const run = unitOfWork.run.bind(unitOfWork);
-      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+      vi.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
         await change();
 
         return run(work);
@@ -392,14 +392,14 @@ describe('CorrectReminderCompletion', () => {
   it('starts each attempt from what was stored', async () => {
     const { reminder, entry, next } = workedBy(garden.owner.username);
     unitOfWork.retryWorkOnce();
-    const update = jest
+    const update = vi
       .spyOn(reminders, 'updateWithDiff')
       .mockResolvedValue('written');
-    const deleteReminder = jest
+    const deleteReminder = vi
       .spyOn(reminders, 'delete')
       .mockResolvedValue(true);
-    const deleteEntry = jest.spyOn(log, 'deleteOwned').mockResolvedValue(true);
-    const createEntries = jest.spyOn(log, 'createMany').mockResolvedValue();
+    const deleteEntry = vi.spyOn(log, 'deleteOwned').mockResolvedValue(true);
+    const createEntries = vi.spyOn(log, 'createMany').mockResolvedValue();
 
     const corrected = await correct(reminder, {
       type: 'watering',

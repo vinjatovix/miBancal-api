@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type {
   PlantRelationField,
   PlantRelationReadRepository,
@@ -29,8 +31,8 @@ const appliesToSide = (
 };
 
 export class PlantRelationReadRepositoryMock implements PlantRelationReadRepository {
-  readonly findByIdMock = jest.fn();
-  readonly findAllMock = jest.fn();
+  readonly findByIdMock: Mock = vi.fn();
+  readonly findAllMock: Mock = vi.fn();
 
   private readonly storage = new Map<string, PlantRelationReadView>();
 

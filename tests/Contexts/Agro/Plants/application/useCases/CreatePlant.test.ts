@@ -85,7 +85,7 @@ describe('CreatePlant (use case)', () => {
     familyRepository.addToStorage(family);
     const dto = CreatePlantDtoMother.tomato();
 
-    jest.spyOn(repository, 'exists').mockResolvedValue(true);
+    vi.spyOn(repository, 'exists').mockResolvedValue(true);
 
     await expect(useCase.execute(dto)).rejects.toThrow(
       `Plant already exists: ${dto.id}`

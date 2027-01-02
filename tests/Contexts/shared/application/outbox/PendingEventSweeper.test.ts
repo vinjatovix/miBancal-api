@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   EventRefusedError,
   OutboxEventDelivery,
@@ -24,7 +26,7 @@ const REFUSED_REMAIN = 'Outbox events refused by the broker remain pending';
 const INTERRUPTED = 'Outbox search interrupted';
 
 describe('PendingEventSweeper', () => {
-  let forward: jest.Mock<Promise<void>, [OutboxRecord]>;
+  let forward: Mock<(...args: [OutboxRecord]) => Promise<void>>;
   let refusedByBroker: Set<string>;
   let dispatches: DispatchRepositoryFake;
   let outbox: PendingOutboxFake;
@@ -32,12 +34,12 @@ describe('PendingEventSweeper', () => {
   let logger: ReturnType<typeof fakeLogger>;
   let delivery: OutboxEventDelivery;
   let sweeper: PendingEventSweeper;
-  let sentBySearch: jest.Mock<void, [SearchSend]>;
+  let sentBySearch: Mock<(...args: [SearchSend]) => void>;
 
   beforeEach(() => {
     refusedByBroker = new Set();
-    forward = jest
-      .fn<Promise<void>, [OutboxRecord]>()
+    forward = vi
+      .fn<(...args: [OutboxRecord]) => Promise<void>>()
       .mockImplementation(({ eventId }) =>
         refusedByBroker.has(eventId)
           ? Promise.reject(new EventRefusedError(eventId, 'too large'))
@@ -53,7 +55,7 @@ describe('PendingEventSweeper', () => {
       clock: { now: () => 0 },
       logger
     });
-    sentBySearch = jest.fn<void, [SearchSend]>();
+    sentBySearch = vi.fn<(...args: [SearchSend]) => void>();
     sweeper = new PendingEventSweeper({
       pendingOutboxReader: outbox,
       outboxEventDelivery: delivery,

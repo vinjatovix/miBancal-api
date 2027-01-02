@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import httpStatus from 'http-status';
+import type { Mock } from 'vitest';
 
 import { errorHandler } from '../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import {
@@ -18,10 +19,10 @@ import { createError, HttpError } from '../../../../src/shared/errors/index.js';
 import { buildFakeRequest } from './fixtures/requestLoggerFakes.js';
 
 class MockAppLogger implements AppLogger {
-  debug = jest.fn();
-  info = jest.fn();
-  warn = jest.fn();
-  error = jest.fn();
+  debug = vi.fn();
+  info = vi.fn();
+  warn = vi.fn();
+  error = vi.fn();
 }
 
 interface RequestBodyError extends SyntaxError {
@@ -33,7 +34,7 @@ const malformedBodyError = (message?: string): RequestBodyError =>
 
 describe('errorHandler middleware', () => {
   let mockLogger: MockAppLogger;
-  let mockRes: { status: jest.Mock; json: jest.Mock; set: jest.Mock };
+  let mockRes: { status: Mock; json: Mock; set: Mock };
   let req: Request;
   let next: NextFunction;
   let res: Response;
@@ -41,16 +42,16 @@ describe('errorHandler middleware', () => {
   beforeEach(() => {
     mockLogger = new MockAppLogger();
     mockRes = {
-      status: jest.fn().mockReturnThis(),
-      json: jest.fn().mockReturnThis(),
-      set: jest.fn().mockReturnThis()
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn().mockReturnThis(),
+      set: vi.fn().mockReturnThis()
     };
     req = buildFakeRequest({
       method: 'POST',
       path: '/api/v1/beds/42',
       routePath: '/api/v1/beds/:id'
     });
-    next = jest.fn() as NextFunction;
+    next = vi.fn() as NextFunction;
     res = mockRes as unknown as Response;
   });
 

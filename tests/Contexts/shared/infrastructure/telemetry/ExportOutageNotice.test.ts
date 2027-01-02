@@ -25,7 +25,7 @@ describe('ExportOutageNotice', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   const messages = (): unknown[] =>
@@ -119,7 +119,7 @@ describe('ExportOutageNotice', () => {
 
   it('should write nothing through the other console methods', () => {
     const others = ['warn', 'info', 'error'].map((method) =>
-      jest.spyOn(console, method as 'warn')
+      vi.spyOn(console, method as 'warn')
     );
 
     new ExportOutageNotice('Trace').record(EXPORT_FAILED);

@@ -1,4 +1,3 @@
-import os from 'node:os';
 import { UUID } from 'bson';
 import { MongoClient } from 'mongodb';
 
@@ -45,8 +44,7 @@ export class MongoClientFactory {
     }
 
     const isTesting =
-      process.env.NODE_ENV === 'test' ||
-      process.env.JEST_WORKER_ID !== undefined;
+      process.env.NODE_ENV === 'test' || process.env.VITEST !== undefined;
 
     if (isTesting && config.connectionString.includes('mongodb.net')) {
       throw createError.internal(
@@ -59,10 +57,7 @@ export class MongoClientFactory {
         ignoreUndefined: true,
         pkFactory: {
           createPk: () => new UUID().toBinary()
-        },
-        // The driver otherwise loads `os` with a dynamic import(), which
-        // fails inside Jest and breaks the handshake (upstream NODE-7832).
-        runtimeAdapters: { os }
+        }
       });
 
       await client.connect();

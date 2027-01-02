@@ -1,7 +1,7 @@
 import { copyAssets } from './copy-assets.js';
 
-// Entry point kept apart from `copy-assets.ts`: Jest compiles the modules a
-// test imports to CommonJS, where top-level `await` is not allowed.
+// Entry point kept apart from `copy-assets.ts`, so a test can import that
+// module without copying anything.
 try {
   await copyAssets();
 } catch (error) {

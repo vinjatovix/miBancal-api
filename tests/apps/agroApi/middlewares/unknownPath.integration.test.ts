@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import httpStatus from 'http-status';
 import request from 'supertest';
+import type { Mock } from 'vitest';
 
 import { errorHandler } from '../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import {
@@ -41,13 +42,13 @@ type TestApp = {
   app: Express;
   metrics: InMemoryMeter;
   logger: RecordingLogger;
-  handlerCalls: jest.Mock;
+  handlerCalls: Mock;
 };
 
 const buildApp = (rateLimitMax = DEFAULT_RATE_LIMIT_MAX): TestApp => {
   const metrics = buildInMemoryMeter();
   const logger = buildRecordingLogger();
-  const handlerCalls = jest.fn();
+  const handlerCalls = vi.fn();
   const app = express();
 
   app.use(createHttpServerMetricsMiddleware(metrics.meter));

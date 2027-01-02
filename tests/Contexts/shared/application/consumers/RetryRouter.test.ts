@@ -1,4 +1,5 @@
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
+import type { Mock } from 'vitest';
 
 import {
   type ConsumerFailureMetrics,
@@ -32,30 +33,33 @@ const buildEnvelope = (): KafkaDomainEventEnvelope => {
 };
 
 class RecordingConsumerFailureMetrics implements ConsumerFailureMetrics {
-  messageRetried = jest.fn<
-    void,
-    Parameters<ConsumerFailureMetrics['messageRetried']>
-  >();
-  messageDeadLettered = jest.fn<
-    void,
-    Parameters<ConsumerFailureMetrics['messageDeadLettered']>
-  >();
+  messageRetried =
+    vi.fn<
+      (...args: Parameters<ConsumerFailureMetrics['messageRetried']>) => void
+    >();
+  messageDeadLettered =
+    vi.fn<
+      (
+        ...args: Parameters<ConsumerFailureMetrics['messageDeadLettered']>
+      ) => void
+    >();
 }
 
 const buildHarness = () => {
   const retry = buildRetryConfig();
-  const send = jest
-    .fn<Promise<void>, [OutboundMessage]>()
+  const send = vi
+    .fn<(...args: [OutboundMessage]) => Promise<void>>()
     .mockResolvedValue(undefined);
-  const ensureTopics = jest
-    .fn<Promise<void>, [string[]]>()
+  const ensureTopics = vi
+    .fn<(...args: [string[]]) => Promise<void>>()
     .mockResolvedValue(undefined);
   const messagePublisher: MessagePublisher = { send, ensureTopics };
-  const error = jest.fn<void, [string, unknown, Record<string, unknown>?]>();
+  const error =
+    vi.fn<(...args: [string, unknown, Record<string, unknown>?]) => void>();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
     error
   };
   const consumerFailureMetrics = new RecordingConsumerFailureMetrics();
@@ -235,7 +239,9 @@ describe('RetryRouter', () => {
     });
 
     const errorCalls = (
-      error as jest.Mock<void, [string, unknown, Record<string, unknown>]>
+      error as Mock<
+        (...args: [string, unknown, Record<string, unknown>]) => void
+      >
     ).mock.calls;
     const meta = errorCalls[0]?.[2];
     expect(meta && 'causationId' in meta).toBe(false);

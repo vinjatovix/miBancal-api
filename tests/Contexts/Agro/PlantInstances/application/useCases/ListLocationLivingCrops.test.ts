@@ -17,7 +17,7 @@ describe('ListLocationLivingCrops', () => {
   const list = () => setup.useCase().execute(locationId, owner);
 
   it('reads the beds of the location for the owner', async () => {
-    const readBeds = jest.spyOn(setup.beds, 'findByUserId');
+    const readBeds = vi.spyOn(setup.beds, 'findByUserId');
 
     await list();
 
@@ -28,7 +28,7 @@ describe('ListLocationLivingCrops', () => {
   it('reads the active crops of those beds once', async () => {
     const first = setup.bed(locationId);
     const second = setup.bed(locationId);
-    const readCrops = jest.spyOn(setup.crops, 'findActiveByBedIds');
+    const readCrops = vi.spyOn(setup.crops, 'findActiveByBedIds');
 
     await list();
 
@@ -105,7 +105,7 @@ describe('ListLocationLivingCrops', () => {
   });
 
   it('reads neither crops nor plants for a location without beds', async () => {
-    const readCrops = jest.spyOn(setup.crops, 'findActiveByBedIds');
+    const readCrops = vi.spyOn(setup.crops, 'findActiveByBedIds');
 
     await expect(list()).resolves.toEqual([]);
     expect(readCrops).not.toHaveBeenCalled();

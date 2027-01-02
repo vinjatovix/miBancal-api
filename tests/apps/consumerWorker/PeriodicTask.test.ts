@@ -1,3 +1,5 @@
+import type { Mock, Mocked } from 'vitest';
+
 import { PeriodicTask } from '../../../src/apps/consumerWorker/PeriodicTask.js';
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
 
@@ -11,17 +13,17 @@ const flushPromises = (): Promise<void> =>
   });
 
 const buildHarness = () => {
-  const logger: jest.Mocked<AppLogger> = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+  const logger: Mocked<AppLogger> = {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
-  const cancel = jest.fn();
-  const scheduleInterval = jest
-    .fn<{ cancel: () => void }, [() => void, number]>()
+  const cancel = vi.fn();
+  const scheduleInterval = vi
+    .fn<(...args: [() => void, number]) => { cancel: () => void }>()
     .mockReturnValue({ cancel });
-  const run = jest.fn<Promise<Outcome>, []>().mockResolvedValue({ done: 1 });
+  const run = vi.fn<() => Promise<Outcome>>().mockResolvedValue({ done: 1 });
   const task = new PeriodicTask({
     name: 'Cleanup',
     intervalMs: INTERVAL_MS,
@@ -39,7 +41,7 @@ const buildHarness = () => {
 };
 
 const pendingRun = (
-  run: jest.Mock<Promise<Outcome>, []>
+  run: Mock<() => Promise<Outcome>>
 ): { finish: (outcome: Outcome) => void } => {
   let resolveRun: ((outcome: Outcome) => void) | undefined;
   run.mockReturnValueOnce(

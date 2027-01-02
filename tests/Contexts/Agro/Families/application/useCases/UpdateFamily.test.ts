@@ -200,8 +200,7 @@ describe('UpdateFamily', () => {
   it('should return the edited family even if it is removed right after the write', async () => {
     const family = FamilyScenarios.domainRandom();
     repository.addToStorage(family);
-    jest
-      .spyOn(repository, 'findById')
+    vi.spyOn(repository, 'findById')
       .mockResolvedValueOnce(
         familyDomainMapper.fromPrimitives(
           familyDomainMapper.toPrimitives(family)
@@ -240,11 +239,9 @@ describe('UpdateFamily', () => {
   it('should return no family when the write fails', async () => {
     const family = FamilyScenarios.domainRandom();
     repository.addToStorage(family);
-    jest
-      .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValueOnce(
-        new DomainStaleVersionException(`Family was modified: ${family.id}`)
-      );
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValueOnce(
+      new DomainStaleVersionException(`Family was modified: ${family.id}`)
+    );
 
     await expect(
       useCase.execute(
@@ -335,9 +332,9 @@ describe('UpdateFamily', () => {
           version: family.version + 1
         })
       );
-      jest
-        .spyOn(repository, 'findById')
-        .mockResolvedValueOnce(familyDomainMapper.fromPrimitives(primitives));
+      vi.spyOn(repository, 'findById').mockResolvedValueOnce(
+        familyDomainMapper.fromPrimitives(primitives)
+      );
 
       await expect(
         useCase.execute({ idOrSlug: family.idValue }, 'test-user', [
@@ -348,7 +345,7 @@ describe('UpdateFamily', () => {
 
     it('should answer not found for a no-op when the family was removed after the read', async () => {
       const family = FamilyScenarios.domainRandom();
-      jest.spyOn(repository, 'findById').mockResolvedValueOnce(family);
+      vi.spyOn(repository, 'findById').mockResolvedValueOnce(family);
 
       await expect(
         useCase.execute(

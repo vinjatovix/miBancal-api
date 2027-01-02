@@ -54,7 +54,7 @@ describe('ComputeThermalProgress', () => {
       plant
     );
     const stayed = world.cropIn(garden, plant);
-    const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+    const findPlants = vi.spyOn(world.plantRepository, 'findByIds');
 
     await world.computeThermalProgress().execute([moved, stayed]);
 
@@ -167,7 +167,7 @@ describe('ComputeThermalProgress', () => {
 
   it('reads nothing at all without crops', async () => {
     const world = new ThermalProgressWorld();
-    const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+    const findPlants = vi.spyOn(world.plantRepository, 'findByIds');
 
     const progress = await world.computeThermalProgress().execute([]);
 

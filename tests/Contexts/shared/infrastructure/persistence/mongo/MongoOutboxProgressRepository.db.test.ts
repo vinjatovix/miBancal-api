@@ -194,7 +194,7 @@ describe('MongoOutboxProgressRepository', () => {
     it('does not load when the identity cannot be read', async () => {
       const failure = new TypeError('no primary');
       const db = Object.create(context.db) as typeof context.db;
-      jest.spyOn(db, 'listCollections').mockImplementation(() => {
+      vi.spyOn(db, 'listCollections').mockImplementation(() => {
         throw failure;
       });
 

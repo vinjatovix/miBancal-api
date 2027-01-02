@@ -17,25 +17,23 @@ const CONSUMER_NAME = 'bed-deleted-crop-cascade';
 const OCCURRED_AT = '2026-11-17T10:00:00.000Z';
 
 describe('RemoveCropsOnBedDeletedConsumer', () => {
-  const claim = jest.fn<Promise<void>, [string, string, Date?]>();
-  const has = jest.fn<Promise<boolean>, [string, string]>();
-  const markAllInBedAsRemoved = jest.fn<
-    Promise<number>,
-    [string, string, Date, string]
-  >();
-  const run = jest.fn();
+  const claim = vi.fn<(...args: [string, string, Date?]) => Promise<void>>();
+  const has = vi.fn<(...args: [string, string]) => Promise<boolean>>();
+  const markAllInBedAsRemoved =
+    vi.fn<(...args: [string, string, Date, string]) => Promise<number>>();
+  const run = vi.fn();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   let bedRepository: BedRepositoryMock;
   let consumer: RemoveCropsOnBedDeletedConsumer;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     claim.mockResolvedValue(undefined);
     has.mockResolvedValue(false);
     markAllInBedAsRemoved.mockResolvedValue(3);
@@ -44,11 +42,11 @@ describe('RemoveCropsOnBedDeletedConsumer', () => {
     const processedEventsRepository: ProcessedEventsRepository = {
       claim,
       has,
-      count: jest.fn().mockResolvedValue(0),
-      claimAll: jest.fn(),
-      hasAll: jest.fn(),
-      findClaimed: jest.fn(),
-      claimTtlSeconds: jest.fn()
+      count: vi.fn().mockResolvedValue(0),
+      claimAll: vi.fn(),
+      hasAll: vi.fn(),
+      findClaimed: vi.fn(),
+      claimTtlSeconds: vi.fn()
     };
     const plantInstanceRepository = {
       markAllInBedAsRemoved

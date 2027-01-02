@@ -1,10 +1,12 @@
+import type { Mock } from 'vitest';
+
 import type {
   PlantSummaryReader,
   PlantSummaryView
 } from '../../../../../src/Contexts/Agro/PlantRelations/application/queries/index.js';
 
 export class PlantSummaryReaderMock implements PlantSummaryReader {
-  readonly findSummariesByIdsMock = jest.fn();
+  readonly findSummariesByIdsMock: Mock = vi.fn();
   private readonly summaries = new Map<string, PlantSummaryView>();
 
   findSummariesByIds(

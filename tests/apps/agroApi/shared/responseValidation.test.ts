@@ -10,10 +10,10 @@ import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.p
 import { HttpError } from '../../../../src/shared/errors/index.js';
 
 class MockAppLogger implements AppLogger {
-  debug = jest.fn();
-  info = jest.fn();
-  warn = jest.fn();
-  error = jest.fn();
+  debug = vi.fn();
+  info = vi.fn();
+  warn = vi.fn();
+  error = vi.fn();
 }
 
 const itemSchema = z.object({

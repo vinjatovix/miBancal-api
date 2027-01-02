@@ -129,7 +129,7 @@ describe('LocationContentsCascade (integration with MongoDB)', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -181,9 +181,9 @@ describe('LocationContentsCascade (integration with MongoDB)', () => {
     await greenhouseRepository.create(greenhouse);
     await bedRepository.save(bed);
 
-    jest
-      .spyOn(outboxRepository, 'stage')
-      .mockRejectedValue(new ForcedFailure('Outbox stage failure'));
+    vi.spyOn(outboxRepository, 'stage').mockRejectedValue(
+      new ForcedFailure('Outbox stage failure')
+    );
 
     const envelope = buildEnvelope(locationId, userId);
     await expect(consumer.handle(envelope)).rejects.toThrow(ForcedFailure);

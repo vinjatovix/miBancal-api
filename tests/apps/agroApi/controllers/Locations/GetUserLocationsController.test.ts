@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextFunction } from 'express';
 import httpStatus from 'http-status';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GetUserLocationsController } from '../../../../../src/apps/agroApi/controllers/Locations/GetUserLocationsController.js';
 import { listLocationsRequest } from '../../../../../src/apps/agroApi/controllers/Locations/requestSchemas.js';
@@ -87,7 +87,7 @@ describe('GetUserLocationsController', () => {
 
   it('forwards error to next when use case execution fails', async () => {
     const error = new Error('Database read failure');
-    jest.spyOn(repository, 'findAll').mockRejectedValueOnce(error);
+    vi.spyOn(repository, 'findAll').mockRejectedValueOnce(error);
 
     const req = buildRequest({ query: {} });
     const { res } = buildResponse({ user: sessionUser });

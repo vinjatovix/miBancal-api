@@ -12,7 +12,10 @@ import {
   type WorkerContainer
 } from '../../../../src/apps/outboxWorker/container.js';
 import { OutboxWorkerApp } from '../../../../src/apps/outboxWorker/OutboxWorkerApp.js';
-import type { AppLogger } from '../../../../src/Contexts/shared/plugins/logger.plugin.js';
+import {
+  type FakeLogger,
+  fakeLogger
+} from '../../../Contexts/shared/infrastructure/mailer/fakeLogger.js';
 import {
   createDbTestContext,
   type DbTestContext
@@ -115,13 +118,8 @@ export const receivingLate =
     }) as Watch;
 
 export class OutboxWorkerHarness {
-  readonly exit = jest.fn<void, [number]>();
-  readonly logger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
-  } satisfies AppLogger;
+  readonly exit = vi.fn<(...args: [number]) => void>();
+  readonly logger: FakeLogger = fakeLogger();
 
   private readonly received: string[] = [];
   private worker: { app: OutboxWorkerApp; running: Promise<void> } | undefined;

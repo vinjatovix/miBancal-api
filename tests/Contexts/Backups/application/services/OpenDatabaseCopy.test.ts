@@ -9,9 +9,9 @@ const PACKED = Buffer.from('packed');
 
 const buildHarness = (names: string[] = [NEWER, OLDER, 'notes.txt']) => {
   const content = copyContent();
-  const download = jest.fn((_name: string) => Promise.resolve(ENCRYPTED));
-  const decrypt = jest.fn((_encrypted: Uint8Array) => Promise.resolve(PACKED));
-  const open = jest.fn((_packed: Uint8Array) => Promise.resolve(content));
+  const download = vi.fn((_name: string) => Promise.resolve(ENCRYPTED));
+  const decrypt = vi.fn((_encrypted: Uint8Array) => Promise.resolve(PACKED));
+  const open = vi.fn((_packed: Uint8Array) => Promise.resolve(content));
   const service = new OpenDatabaseCopy({
     copyStorage: { listNames: () => Promise.resolve(names), download },
     copyDecrypter: { decrypt },

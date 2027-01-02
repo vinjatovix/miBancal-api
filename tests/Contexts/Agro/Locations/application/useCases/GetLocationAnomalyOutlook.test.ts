@@ -251,7 +251,7 @@ describe('GetLocationAnomalyOutlook', () => {
     const location = stored(
       LocationFactory.withoutCoordinates({ userId: owner })
     );
-    const readBeds = jest.spyOn(crops.beds, 'findByUserId');
+    const readBeds = vi.spyOn(crops.beds, 'findByUserId');
     anomalies.givenPestEmergences(
       PestEmergenceViewMother.base({
         remedies: [AnomalyRemedyMother.of('malla-antiinsectos')]
@@ -382,18 +382,18 @@ describe('GetLocationAnomalyOutlook', () => {
     it('reads the beds of the location once, and the crops once, alongside the catalog reads', async () => {
       const location = ownedSite();
       crops.bed(location.id);
-      const readBeds = jest.spyOn(crops.beds, 'findByUserId');
-      const readCrops = jest.spyOn(crops.crops, 'findActiveByBedIds');
+      const readBeds = vi.spyOn(crops.beds, 'findByUserId');
+      const readCrops = vi.spyOn(crops.crops, 'findActiveByBedIds');
       let bedsReadDuringCatalogRead = false;
       const listPests = anomalies.listActivePestEmergences.bind(anomalies);
-      jest
-        .spyOn(anomalies, 'listActivePestEmergences')
-        .mockImplementation(async () => {
+      vi.spyOn(anomalies, 'listActivePestEmergences').mockImplementation(
+        async () => {
           await afterOneTick();
           bedsReadDuringCatalogRead = readBeds.mock.calls.length > 0;
 
           return listPests();
-        });
+        }
+      );
 
       await useCase.execute(location.id, owner);
 
@@ -457,10 +457,10 @@ describe('GetLocationAnomalyOutlook', () => {
           remedies: [AnomalyRemedyMother.of('aceite-de-neem', ['preventive'])]
         })
       );
-      const readNames = jest.spyOn(remedies, 'findActiveSummariesBySlugs');
+      const readNames = vi.spyOn(remedies, 'findActiveSummariesBySlugs');
       let namesReadDuringWeatherRead = false;
       const readWeather = weather.read.bind(weather);
-      jest.spyOn(weather, 'read').mockImplementation(async (requests) => {
+      vi.spyOn(weather, 'read').mockImplementation(async (requests) => {
         await afterOneTick();
         namesReadDuringWeatherRead = readNames.mock.calls.length > 0;
 

@@ -77,7 +77,7 @@ describe('ListFamilies', () => {
 
   it('serves a repeated listing from cache without re-querying the repository', async () => {
     repository.addToStorage(FamilyReadViewMother.random());
-    const findAll = jest.spyOn(repository, 'findAll');
+    const findAll = vi.spyOn(repository, 'findAll');
 
     await useCase.execute();
     await useCase.execute();
@@ -87,7 +87,7 @@ describe('ListFamilies', () => {
 
   it('re-queries after the catalog generation is bumped', async () => {
     repository.addToStorage(FamilyReadViewMother.random());
-    const findAll = jest.spyOn(repository, 'findAll');
+    const findAll = vi.spyOn(repository, 'findAll');
 
     await useCase.execute();
     await cache.bumpGeneration('agro:v1:families');

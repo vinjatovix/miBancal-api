@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import { assertBatchVersions } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/assertBatchVersions.js';

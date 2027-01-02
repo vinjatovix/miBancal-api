@@ -1,3 +1,5 @@
+import type { Mocked } from 'vitest';
+
 import { CheckPlantBookmark } from '../../../../../src/Contexts/Agro/Bookmarks/application/useCases/CheckPlantBookmark.js';
 import { UserBookmarks } from '../../../../../src/Contexts/Agro/Bookmarks/domain/entities/UserBookmarks.js';
 import type { UserBookmarksRepository } from '../../../../../src/Contexts/Agro/Bookmarks/domain/repositories/interfaces/UserBookmarksRepository.js';
@@ -24,11 +26,11 @@ describe('CheckPlantBookmark', () => {
   };
 
   const buildMocks = () => {
-    const userBookmarksRepository: jest.Mocked<UserBookmarksRepository> = {
-      findById: jest.fn(),
-      findByUserId: jest.fn(),
-      save: jest.fn(),
-      updateWithDiff: jest.fn()
+    const userBookmarksRepository: Mocked<UserBookmarksRepository> = {
+      findById: vi.fn(),
+      findByUserId: vi.fn(),
+      save: vi.fn(),
+      updateWithDiff: vi.fn()
     };
 
     return { userBookmarksRepository };

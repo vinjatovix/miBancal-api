@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { slugify } from '../../../../src/shared/domain/utils/slugify.js';
 

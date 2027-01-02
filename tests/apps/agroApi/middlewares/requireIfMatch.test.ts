@@ -7,7 +7,7 @@ import { HttpError } from '../../../../src/shared/errors/index.js';
 
 const buildReq = (ifMatch: string | undefined): Request =>
   ({
-    get: jest.fn((name: string) =>
+    get: vi.fn((name: string) =>
       name.toLowerCase() === 'if-match' ? ifMatch : undefined
     )
   }) as unknown as Request;
@@ -28,7 +28,7 @@ describe('requireIfMatch middleware', () => {
   it.each([[undefined], [''], ['   '], ['*'], [' * ']])(
     'should reject %p with 428 Precondition Required',
     (header) => {
-      const next = jest.fn() as NextFunction;
+      const next = vi.fn() as NextFunction;
       const res = buildRes();
 
       const error = captureError(() =>
@@ -47,7 +47,7 @@ describe('requireIfMatch middleware', () => {
   it.each([['3'], ['"3'], ['"3" "4"'], ['*, "3"'], ['W/3']])(
     'should reject the malformed %p with 400 and an if-match error key',
     (header) => {
-      const next = jest.fn() as NextFunction;
+      const next = vi.fn() as NextFunction;
       const res = buildRes();
 
       const error = captureError(() =>
@@ -75,7 +75,7 @@ describe('requireIfMatch middleware', () => {
   ])(
     'should accept %p and keep the expected versions %j',
     (header, expectedVersions) => {
-      const next = jest.fn() as NextFunction;
+      const next = vi.fn() as NextFunction;
       const res = buildRes();
 
       requireIfMatch(buildReq(header), res, next);

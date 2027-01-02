@@ -1,4 +1,5 @@
 import type { Collection, Document } from 'mongodb';
+import type { Mocked } from 'vitest';
 
 import { up as createOutbox } from '../../../../../migrations/scripts/20261114120000-create-outbox-collection.js';
 import { up as createOutboxProgress } from '../../../../../migrations/scripts/20261114130000-create-outbox-progress-collection.js';
@@ -33,10 +34,10 @@ const CONFIG: OutboxTailerConfig = {
 };
 
 const noopLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 class RecordingForwarder implements EventForwarder {
@@ -269,7 +270,7 @@ describe('ChangeStreamOutboxTailer (real change stream)', () => {
     type StartedReader = {
       forwarder: RecordingForwarder;
       tailer: ChangeStreamOutboxTailer;
-      logger: jest.Mocked<AppLogger>;
+      logger: Mocked<AppLogger>;
       waitUntilOpen: () => Promise<void>;
       stop: () => Promise<void>;
     };
@@ -277,14 +278,14 @@ describe('ChangeStreamOutboxTailer (real change stream)', () => {
     const startWithoutWaiting = (): StartedReader => {
       const forwarder = new RecordingForwarder();
       const { tailer, logger, liveReaderHealth } = buildReaders(forwarder);
-      const opened = jest.spyOn(liveReaderHealth, 'streamOpened');
-      const closed = jest.spyOn(liveReaderHealth, 'streamClosed');
+      const opened = vi.spyOn(liveReaderHealth, 'streamOpened');
+      const closed = vi.spyOn(liveReaderHealth, 'streamClosed');
       const started = tailer.start();
 
       return {
         forwarder,
         tailer,
-        logger: logger as jest.Mocked<AppLogger>,
+        logger: logger as Mocked<AppLogger>,
         // Noted when it starts to open and again when it is open; a refused
         // opening notes only the first.
         waitUntilOpen: () =>

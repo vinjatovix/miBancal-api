@@ -1,3 +1,5 @@
+import type { MockedFunction } from 'vitest';
+
 import { AddPlantBookmark } from '../../../../../src/Contexts/Agro/Bookmarks/application/useCases/AddPlantBookmark.js';
 import { UserBookmarks } from '../../../../../src/Contexts/Agro/Bookmarks/domain/entities/UserBookmarks.js';
 import type { UserBookmarksRepository } from '../../../../../src/Contexts/Agro/Bookmarks/domain/repositories/interfaces/UserBookmarksRepository.js';
@@ -31,12 +33,12 @@ describe('AddPlantBookmark', () => {
   } as unknown as Plant;
 
   const buildMocks = () => {
-    const saveMock: jest.MockedFunction<UserBookmarksRepository['save']> = jest
+    const saveMock: MockedFunction<UserBookmarksRepository['save']> = vi
       .fn()
       .mockResolvedValue(undefined);
-    const updateWithDiffMock = jest.fn().mockResolvedValue('written');
-    const findByUserIdMock = jest.fn();
-    const findByIdMock = jest.fn();
+    const updateWithDiffMock = vi.fn().mockResolvedValue('written');
+    const findByUserIdMock = vi.fn();
+    const findByIdMock = vi.fn();
 
     const userBookmarksRepository: UserBookmarksRepository = {
       findById: findByIdMock,
@@ -45,7 +47,7 @@ describe('AddPlantBookmark', () => {
       updateWithDiff: updateWithDiffMock
     };
 
-    const findActiveByIdMock = jest.fn();
+    const findActiveByIdMock = vi.fn();
     const plantRepository = {
       findActiveById: findActiveByIdMock
     } as unknown as PlantRepository;

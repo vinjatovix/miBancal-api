@@ -31,48 +31,41 @@ type UserQuery = { id?: string; username?: string };
  * local password). Results set with the `set*` helpers win over that default.
  */
 export class AuthRepositoryMock implements AuthRepository {
-  private readonly createMock = jest.fn<Promise<CreateUserOutcome>, [User]>();
-  private readonly updateMock = jest.fn<
-    Promise<UpdateUserOutcome>,
-    [UserPrimitives, UserPrimitives]
-  >();
-  private readonly updateRolesMock = jest.fn<
-    Promise<WriteOutcome>,
-    [UserPrimitives, UserPrimitives]
-  >();
-  private readonly updateProfileMock = jest.fn<
-    Promise<WriteOutcome>,
-    [UserPrimitives, UserPrimitives]
-  >();
-  private readonly searchByUsernameMock = jest.fn<Nullable<User>, [string]>();
-  private readonly countByRoleMock = jest.fn<Promise<number>, [UserRole]>();
-  private readonly reserveMinimumHolderGuardMock = jest.fn<
-    Promise<void>,
-    [ManageableRole]
-  >();
-  private readonly deleteIfReplaceableMock = jest.fn<
-    Promise<boolean>,
-    [User, Date]
-  >();
-  private readonly findIdsDueForErasureMock = jest.fn<
-    Promise<string[]>,
-    [Date, number]
-  >();
-  private readonly deleteIfDueForErasureMock = jest.fn<
-    Promise<boolean>,
-    [string, Date]
-  >();
-  private readonly searchMock = jest.fn<Nullable<User>, [string]>();
-  private readonly searchByIdMock = jest.fn<Nullable<User>, [string]>();
-  private readonly searchByEmailTokenMock = jest.fn<
-    Nullable<User>,
-    [EmailTokenPurpose, string]
-  >();
-  private readonly searchByProviderMock = jest.fn<
-    Nullable<User>,
-    [AuthProvider, string]
-  >();
-  private readonly findByQueryMock = jest.fn<Partial<User>[], [UserQuery]>();
+  private readonly createMock =
+    vi.fn<(...args: [User]) => Promise<CreateUserOutcome>>();
+  private readonly updateMock =
+    vi.fn<
+      (...args: [UserPrimitives, UserPrimitives]) => Promise<UpdateUserOutcome>
+    >();
+  private readonly updateRolesMock =
+    vi.fn<
+      (...args: [UserPrimitives, UserPrimitives]) => Promise<WriteOutcome>
+    >();
+  private readonly updateProfileMock =
+    vi.fn<
+      (...args: [UserPrimitives, UserPrimitives]) => Promise<WriteOutcome>
+    >();
+  private readonly searchByUsernameMock =
+    vi.fn<(...args: [string]) => Nullable<User>>();
+  private readonly countByRoleMock =
+    vi.fn<(...args: [UserRole]) => Promise<number>>();
+  private readonly reserveMinimumHolderGuardMock =
+    vi.fn<(...args: [ManageableRole]) => Promise<void>>();
+  private readonly deleteIfReplaceableMock =
+    vi.fn<(...args: [User, Date]) => Promise<boolean>>();
+  private readonly findIdsDueForErasureMock =
+    vi.fn<(...args: [Date, number]) => Promise<string[]>>();
+  private readonly deleteIfDueForErasureMock =
+    vi.fn<(...args: [string, Date]) => Promise<boolean>>();
+  private readonly searchMock = vi.fn<(...args: [string]) => Nullable<User>>();
+  private readonly searchByIdMock =
+    vi.fn<(...args: [string]) => Nullable<User>>();
+  private readonly searchByEmailTokenMock =
+    vi.fn<(...args: [EmailTokenPurpose, string]) => Nullable<User>>();
+  private readonly searchByProviderMock =
+    vi.fn<(...args: [AuthProvider, string]) => Nullable<User>>();
+  private readonly findByQueryMock =
+    vi.fn<(...args: [UserQuery]) => Partial<User>[]>();
   private readonly password = UserMother.randomPasswordHash();
   private readonly storage: User[] = [];
   private searchResult: Nullable<User> | undefined;

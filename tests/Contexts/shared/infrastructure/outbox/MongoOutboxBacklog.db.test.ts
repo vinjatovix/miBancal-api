@@ -42,7 +42,7 @@ const planStages = (node: unknown): PlanNode[] => {
 const explainTheBacklogQuery = async (
   backlog: MongoOutboxBacklog
 ): Promise<Document> => {
-  const find = jest.spyOn(Collection.prototype, 'find');
+  const find = vi.spyOn(Collection.prototype, 'find');
   let built: unknown[];
 
   try {

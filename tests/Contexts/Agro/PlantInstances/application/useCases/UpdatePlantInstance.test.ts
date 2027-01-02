@@ -309,20 +309,20 @@ describe('UpdatePlantInstance', () => {
         'raiseBed',
         bedRepository.conditionalIncrementVersion.bind(bedRepository)
       );
-      jest
-        .spyOn(bedRepository, 'conditionalIncrementVersion')
-        .mockImplementation(raiseBed);
+      vi.spyOn(bedRepository, 'conditionalIncrementVersion').mockImplementation(
+        raiseBed
+      );
       const writeCrop = unitOfWork.trace(
         'writeCrop',
         plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
       );
-      jest
-        .spyOn(plantInstanceRepository, 'updateWithDiff')
-        .mockImplementation(writeCrop);
+      vi.spyOn(plantInstanceRepository, 'updateWithDiff').mockImplementation(
+        writeCrop
+      );
     }
 
     afterEach(() => {
-      jest.restoreAllMocks();
+      vi.restoreAllMocks();
     });
 
     it('raises the bed version and writes the moved crop inside one unit', async () => {
@@ -347,11 +347,11 @@ describe('UpdatePlantInstance', () => {
     it('syncs the crop version outside the unit, so a retried unit syncs it once', async () => {
       const { crop } = seedCrop();
       const insideUnitAtSync: boolean[] = [];
-      jest
-        .spyOn(PlantInstance.prototype, 'syncVersion')
-        .mockImplementation(() => {
+      vi.spyOn(PlantInstance.prototype, 'syncVersion').mockImplementation(
+        () => {
           insideUnitAtSync.push(unitOfWork.isInsideUnit());
-        });
+        }
+      );
 
       await useCase.execute({ id: crop.id, position: { x: 60, y: 60 } }, user, [
         crop.version
@@ -426,7 +426,7 @@ describe('UpdatePlantInstance', () => {
     };
 
     afterEach(() => {
-      jest.restoreAllMocks();
+      vi.restoreAllMocks();
     });
 
     it('corrects the sowing day without a unit of work and leaves the bed version', async () => {
@@ -448,7 +448,7 @@ describe('UpdatePlantInstance', () => {
 
     it('hands storage an unchanged crop when the same sowing day is sent', async () => {
       const { crop } = seedSownCrop();
-      const write = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+      const write = vi.spyOn(plantInstanceRepository, 'updateWithDiff');
 
       await useCase.execute({ id: crop.id, sownAt: '2026-03-10' }, user, [
         crop.version
@@ -588,7 +588,7 @@ describe('UpdatePlantInstance', () => {
 
     it('refuses a conversion without a planting day and saves nothing', async () => {
       const { crop } = seedCrop();
-      const write = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+      const write = vi.spyOn(plantInstanceRepository, 'updateWithDiff');
 
       const rejection = useCase.execute(
         { id: crop.id, boughtSeedling: { sownAtEstimated: true } },
@@ -902,12 +902,12 @@ describe('UpdatePlantInstance', () => {
 
     it('follows it in the log inside a unit of work and leaves the version of the bed alone', async () => {
       const crop = storedCrop();
-      const raiseBed = jest.spyOn(bedRepository, 'conditionalIncrementVersion');
+      const raiseBed = vi.spyOn(bedRepository, 'conditionalIncrementVersion');
       const follow = unitOfWork.trace(
         'follow',
         cropStartLog.follow.bind(cropStartLog)
       );
-      jest.spyOn(cropStartLog, 'follow').mockImplementation(follow);
+      vi.spyOn(cropStartLog, 'follow').mockImplementation(follow);
 
       const updated = await update(crop, { sownHere: true });
 
@@ -948,10 +948,7 @@ describe('UpdatePlantInstance', () => {
     ])(
       'opens no unit of work for %s of a confirmed crop',
       async (_case, changes) => {
-        const raiseBed = jest.spyOn(
-          bedRepository,
-          'conditionalIncrementVersion'
-        );
+        const raiseBed = vi.spyOn(bedRepository, 'conditionalIncrementVersion');
 
         await update(storedCrop({ sownHere: true }), changes);
 
@@ -965,7 +962,7 @@ describe('UpdatePlantInstance', () => {
       const plant = PlantFactory.random();
       plantRepository.addToStorage(plant);
       const crop = storedCrop({ plantId: plant.id });
-      const raiseBed = jest.spyOn(bedRepository, 'conditionalIncrementVersion');
+      const raiseBed = vi.spyOn(bedRepository, 'conditionalIncrementVersion');
 
       await update(crop, { sownHere: true, position: { x: 60, y: 60 } });
 
@@ -976,7 +973,7 @@ describe('UpdatePlantInstance', () => {
 
     it('fails with the log', async () => {
       const failure = new DomainConflictException('busy');
-      jest.spyOn(cropStartLog, 'follow').mockRejectedValue(failure);
+      vi.spyOn(cropStartLog, 'follow').mockRejectedValue(failure);
 
       await expect(update(storedCrop(), { sownHere: true })).rejects.toBe(
         failure
@@ -1019,10 +1016,7 @@ describe('UpdatePlantInstance', () => {
       async (_case, boughtSeedling) => {
         const crop = storedSeedling();
         const { start } = crop;
-        const raiseBed = jest.spyOn(
-          bedRepository,
-          'conditionalIncrementVersion'
-        );
+        const raiseBed = vi.spyOn(bedRepository, 'conditionalIncrementVersion');
 
         const updated = await update(crop, { boughtSeedling });
 

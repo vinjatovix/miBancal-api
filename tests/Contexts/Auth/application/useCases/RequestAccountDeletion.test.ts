@@ -1,3 +1,5 @@
+import type { Mocked } from 'vitest';
+
 import { RequestAccountDeletion } from '../../../../../src/Contexts/Auth/application/useCases/RequestAccountDeletion.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/logger.plugin.js';
@@ -7,16 +9,16 @@ import { UserMother } from '../../domain/mothers/UserMother.js';
 const NOW = new Date('2026-12-10T10:00:00.000Z');
 const EARLIER = new Date('2026-12-10T08:00:00.000Z');
 
-const buildLogger = (): jest.Mocked<AppLogger> => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+const buildLogger = (): Mocked<AppLogger> => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 describe('RequestAccountDeletion', () => {
   let repository: AuthRepositoryMock;
-  let logger: jest.Mocked<AppLogger>;
+  let logger: Mocked<AppLogger>;
   let requestAccountDeletion: RequestAccountDeletion;
 
   beforeEach(() => {
@@ -67,8 +69,7 @@ describe('RequestAccountDeletion', () => {
 
   it('should succeed without a second write when a concurrent request stored first', async () => {
     const user = UserMother.active();
-    jest
-      .spyOn(repository, 'searchById')
+    vi.spyOn(repository, 'searchById')
       .mockResolvedValueOnce(user)
       .mockResolvedValueOnce(
         UserMother.pendingDeletion(UserMother.active(), EARLIER)

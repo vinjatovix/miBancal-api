@@ -87,7 +87,7 @@ describe('UndoReminderCompletion on MongoDB', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -356,7 +356,7 @@ describe('UndoReminderCompletion on MongoDB', () => {
   it('leaves everything as it was when the last write fails', async () => {
     const { bed, reminder } = await wateredBed();
     const before = await storedStateOf(bed);
-    const failing = jest
+    const failing = vi
       .spyOn(components.reminderRepository, 'updateWithDiff')
       .mockRejectedValueOnce(new ForcedFailure());
 

@@ -24,7 +24,7 @@ REST API behind [miBancal](https://www.mibancal.app), an app to plan and run a v
 - Daily encrypted backup of the database, with recovery commands
 - OpenTelemetry logs, metrics and traces exported to Grafana
 - Resilient cache (Redis with in-memory fallback; optional, degrades gracefully)
-- Jest + Cucumber testing pyramid (unit / feature / contract)
+- Vitest + Cucumber testing pyramid (unit / feature / contract)
 
 ## Installation
 
@@ -226,7 +226,7 @@ npm run test:unit:leaks  # slow diagnostic: shows where a leaked timer/socket wa
 
 > A test file opens a real Mongo connection if and only if it is named `*.db.test.ts`. A file that leaves timers, sockets or servers open fails with a pointer to `npm run test:unit:leaks`. Application logs are silent in tests and log files are never written; run any test command with `TEST_LOGS=1` to print them.
 
-> Repository tests run against the Docker MongoDB. Jest workers run in parallel and each one gets its own database (`test-1`, `test-2`…, see `tests/shared/infrastructure/persistence/mongo/testDBConfig.ts`); `docker/mongo/mongo-init.js` lets the test user write to `test-1`…`test-16`. A container created before this rule needs the grant once:
+> Repository tests run against the Docker MongoDB. Vitest workers run in parallel and each one gets its own database (`test-1`, `test-2`…, see `tests/shared/infrastructure/persistence/mongo/testDBConfig.ts`); `docker/mongo/mongo-init.js` lets the test user write to `test-1`…`test-16`. A container created before this rule needs the grant once:
 >
 > ```bash
 > docker exec agro-api-mongo mongosh -u root -p rootPassword --quiet --eval 'db.getSiblingDB("test").grantRolesToUser("localUser", Array.from({length:16},(_,i)=>({role:"readWrite",db:"test-"+(i+1)})))'

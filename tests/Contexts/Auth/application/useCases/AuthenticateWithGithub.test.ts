@@ -64,7 +64,7 @@ describe('AuthenticateWithGithub', () => {
   it('should fetch the identity, create the account through the resolver and issue a token', async () => {
     repository.setSearchByProviderResult(null);
     repository.setSearchResult(null);
-    const resolveSpy = jest.spyOn(resolver, 'resolve');
+    const resolveSpy = vi.spyOn(resolver, 'resolve');
 
     const token = await authenticateWithGithub.run(request);
 
@@ -100,8 +100,8 @@ describe('AuthenticateWithGithub', () => {
   });
 
   it('should refuse a terms version other than the current one before contacting GitHub or reading any account', async () => {
-    const searchByProviderSpy = jest.spyOn(repository, 'searchByProvider');
-    const searchSpy = jest.spyOn(repository, 'search');
+    const searchByProviderSpy = vi.spyOn(repository, 'searchByProvider');
+    const searchSpy = vi.spyOn(repository, 'search');
 
     const result = authenticateWithGithub.run({
       ...request,
@@ -118,7 +118,7 @@ describe('AuthenticateWithGithub', () => {
 
   it('should map a null identity to a 401 without writing', async () => {
     provider.setIdentity(null);
-    const resolveSpy = jest.spyOn(resolver, 'resolve');
+    const resolveSpy = vi.spyOn(resolver, 'resolve');
 
     const result = authenticateWithGithub.run(request);
 
@@ -132,7 +132,7 @@ describe('AuthenticateWithGithub', () => {
     provider.setFailure(
       new DomainServiceUnavailableException(GITHUB_UNAVAILABLE_MESSAGE)
     );
-    const resolveSpy = jest.spyOn(resolver, 'resolve');
+    const resolveSpy = vi.spyOn(resolver, 'resolve');
 
     await expect(authenticateWithGithub.run(request)).rejects.toThrow(
       DomainServiceUnavailableException

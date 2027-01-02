@@ -4,12 +4,12 @@ import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.j
 
 export class PlantLikeRepositoryMock implements PlantLikeRepository {
   private readonly likes: PlantLike[] = [];
-  private readonly addMock = jest.fn<Promise<boolean>, [PlantLike]>();
-  private readonly removeMock = jest.fn<Promise<boolean>, [string, string]>();
-  private readonly findMock = jest.fn<
-    Promise<Nullable<PlantLike>>,
-    [string, string]
-  >();
+  private readonly addMock =
+    vi.fn<(...args: [PlantLike]) => Promise<boolean>>();
+  private readonly removeMock =
+    vi.fn<(...args: [string, string]) => Promise<boolean>>();
+  private readonly findMock =
+    vi.fn<(...args: [string, string]) => Promise<Nullable<PlantLike>>>();
 
   add(like: PlantLike): Promise<boolean> {
     return this.addMock(like);
